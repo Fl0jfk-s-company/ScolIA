@@ -174,3 +174,18 @@ pub struct EchangeDto {
     /// `demande`, `accepte`, `valide`, `refuse` ou `annule`.
     pub etat: String,
 }
+
+/// Personne extérieure ou temporaire attendue un jour (PRS-136). Nom et nature d'engagement seulement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttenduDto {
+    pub agent_id: Uuid,
+    pub agent_nom: String,
+    /// Nature de l'engagement : `intervenant`, `vacataire`, `benevole`, `stagiaire_ecole`, `service_civique`.
+    pub nature: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    /// Référent interne (obligatoire pour ces natures d'engagement).
+    pub referent_nom: Option<String>,
+    /// Services de planning du jour, en clair (« Étude 08:00-12:00 »).
+    pub services: Vec<String>,
+}

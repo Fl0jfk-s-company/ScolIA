@@ -763,6 +763,50 @@ impl PgEnt {
             .collect())
     }
 
+    /// PRS-136 : intervenants et personnes extérieures attendus un jour (engagements `intervenant`, `vacataire`,
+    /// `benevole`, `stagiaire_ecole`, `service_civique` en cours), avec leurs services de la journée. Nom seul.
+    pub async fn attendus_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, jour: Option<NaiveDate>) -> Result<Vec<AttenduDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PlanningLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let auj = aujourdhui_tx(&mut tx, etab).await?;
+        let jour = jour.unwrap_or(auj);
+        if (jour - auj).num_days().abs() > 366 {
+            return Err(invalide("Date hors de la fenêtre admise."));
+        }
+        let lignes: Vec<(Uuid, String, String, NaiveDate, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+            "SELECT e.agent_id, btrim(coalesce(p.prenom || ' ', '') || p.nom), e.nature, e.du, e.au,
+                    (SELECT btrim(coalesce(rp.prenom || ' ', '') || rp.nom) FROM ent_agent ra
+                       JOIN ent_personne rp ON rp.etablissement_id = ra.etablissement_id AND rp.id = ra.personne_id
+                      WHERE ra.etablissement_id = e.etablissement_id AND ra.id = e.referent_agent_id)
+               FROM ent_agent_engagement e
+               JOIN ent_agent a ON a.etablissement_id = e.etablissement_id AND a.id = e.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE e.etablissement_id = $1 AND e.annule_le IS NULL AND e.du <= $2 AND (e.au IS NULL OR e.au >= $2)
+                AND e.nature IN ('intervenant', 'vacataire', 'benevole', 'stagiaire_ecole', 'service_civique')
+              ORDER BY 2, e.agent_id",
+        )
+        .bind(etab).bind(jour).fetch_all(&mut *tx).await.map_err(db)?;
+        let ctx = charger_tx(&mut tx, etab, jour, jour).await?;
+        let services = ctx.services(jour);
+        Ok(lignes
+            .into_iter()
+            .map(|(agent_id, agent_nom, nature, du, au, referent_nom)| AttenduDto {
+                referent_nom,
+                agent_id,
+                agent_nom,
+                nature,
+                du,
+                au,
+                services: services
+                    .keys()
+                    .filter(|(a, _)| *a == agent_id)
+                    .filter_map(|(_, p)| ctx.postes.get(p).map(|p| (p.heure_debut, p.libelle.clone(), p.heure_fin)))
+                    .map(|(d, l, f)| format!("{} {}-{}", l, d.format("%H:%M"), f.format("%H:%M")))
+                    .collect(),
+            })
+            .collect())
+    }
+
     // ---- Échanges (PRS-134) ------------------------------------------------------------------------------------------
 
     pub async fn demander_echange_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &DemanderEchangeBody) -> Result<EchangeDto, EntDbError> {
