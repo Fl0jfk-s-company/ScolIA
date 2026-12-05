@@ -5098,13 +5098,18 @@ struct CopiloteAskBody {
     question: String,
 }
 
+/// Quota par personne du copilote (DI-04) : 30 questions par minute, réglable par `ENT_RATE_COPILOTE_USER`.
+const QUOTA_COPILOTE_DEFAUT: ent_db::Quota = ent_db::Quota::new(30, 60);
+
 /// Copilote ENT — question en langage naturel, réponse lecture seule.
-/// Réservé au personnel (chaque intention revérifie la capacité du rôle).
+/// Réservé au personnel ; les droits sont ceux du moteur D-017, revérifiés pour chaque intention.
+/// Socle 30, CH0 : limite de débit par personne (429), refus de droit en **403** (corps inchangé).
 async fn copilote_ask(
     State(state): State<AppState>,
     session: EntSession,
     Json(body): Json<CopiloteAskBody>,
-) -> Result<Json<ent_db::ReponseCopilote>, (StatusCode, String)> {
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    use axum::response::IntoResponse;
     if !session
         .role_parsed()
         .map(|r| r.is_staff())
@@ -5122,6 +5127,24 @@ async fn copilote_ask(
             "question trop longue (300 caractères max)".into(),
         ));
     }
+    if let Some(quota) = ent_db::Quota::depuis_env("ENT_RATE_COPILOTE_USER", Some(QUOTA_COPILOTE_DEFAUT)) {
+        if let ent_db::Decision::Limite { retry_after_secs } = state
+            .ent
+            .limiteur_debit()
+            .verifier("copilote", "user", &session.user_id.to_string(), quota)
+            .await
+        {
+            let mut res = (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Trop de questions — réessayez dans un instant.",
+            )
+                .into_response();
+            if let Ok(v) = axum::http::HeaderValue::from_str(&retry_after_secs.to_string()) {
+                res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+            }
+            return Ok(res);
+        }
+    }
     let reponse = state
         .ent
         .copilote_repondre(
@@ -5132,7 +5155,8 @@ async fn copilote_ask(
         )
         .await
         .map_err(map_db)?;
-    Ok(Json(reponse))
+    let statut = if reponse.refusee { StatusCode::FORBIDDEN } else { StatusCode::OK };
+    Ok((statut, Json(reponse)).into_response())
 }
 
 /// Questions supportées par le copilote (aide / autocomplétion UI).
