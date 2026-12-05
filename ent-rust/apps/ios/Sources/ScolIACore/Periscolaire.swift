@@ -248,3 +248,70 @@ public enum Periscolaire {
         }
     }
 }
+
+// MARK: - Famille (lot P1) : `GET /famille/periscolaire/activites` et `/calendrier`
+
+public struct ActiviteFamille: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let eleveLibelle: String
+    public let activite: ActivitePeriscolaire
+    public let inscriptionId: String?
+    /// `inscrit`, `attente`, `attente_autorisation` ; nil = pas inscrit.
+    public let inscriptionEtat: String?
+    public var id: String { activite.id + ":" + eleveId }
+    public init(eleveId: String, eleveLibelle: String = "", activite: ActivitePeriscolaire, inscriptionId: String? = nil, inscriptionEtat: String? = nil) {
+        self.eleveId = eleveId; self.eleveLibelle = eleveLibelle; self.activite = activite
+        self.inscriptionId = inscriptionId; self.inscriptionEtat = inscriptionEtat
+    }
+}
+
+public struct SeanceFamille: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let eleveLibelle: String
+    public let activiteLibelle: String
+    public let jour: String
+    public let heureDebut: String
+    public let heureFin: String
+    /// `prevue` ou `annulee`.
+    public let etat: String
+    public var id: String { jour + ":" + eleveId + ":" + activiteLibelle }
+    public init(eleveId: String, eleveLibelle: String = "", activiteLibelle: String, jour: String, heureDebut: String, heureFin: String, etat: String = "prevue") {
+        self.eleveId = eleveId; self.eleveLibelle = eleveLibelle; self.activiteLibelle = activiteLibelle
+        self.jour = jour; self.heureDebut = heureDebut; self.heureFin = heureFin; self.etat = etat
+    }
+}
+
+public extension ApiClient {
+    func activitesFamille() async throws -> [ActiviteFamille] { try await get("/famille/periscolaire/activites") }
+
+    func calendrierPeriscolaire() async throws -> [SeanceFamille] { try await get("/famille/periscolaire/calendrier") }
+
+    func demanderInscription(_ activiteId: String, eleveId: String, cle: String? = nil) async throws -> InscriptionActivite {
+        try await post("/famille/periscolaire/activites/\(seg(activiteId))/inscription", ["eleve_id": eleveId], cle: cle)
+    }
+
+    func retirerInscriptionFamille(_ inscriptionId: String, cle: String? = nil) async throws -> InscriptionActivite {
+        try await post("/famille/periscolaire/inscriptions/\(seg(inscriptionId))/retrait", [:], cle: cle)
+    }
+}
+
+public enum PeriscolaireFamille {
+    public static func inscrit(_ a: ActiviteFamille) -> Bool {
+        ["inscrit", "attente", "attente_autorisation"].contains(a.inscriptionEtat ?? "")
+    }
+
+    public static func libelleEtat(_ etat: String?) -> String {
+        switch etat {
+        case "inscrit": return "Inscrit"
+        case "attente": return "Liste d'attente"
+        case "attente_autorisation": return "En attente d'autorisation"
+        default: return "Non inscrit"
+        }
+    }
+
+    public static func intentionInscription(activiteId: String, eleveId: String) -> String { "per-inscr:\(activiteId):\(eleveId)" }
+
+    public static func libelleSeance(_ s: SeanceFamille) -> String {
+        "\(s.eleveLibelle) · \(s.activiteLibelle) · \(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5))" + (s.etat == "annulee" ? " · ANNULÉE" : "")
+    }
+}

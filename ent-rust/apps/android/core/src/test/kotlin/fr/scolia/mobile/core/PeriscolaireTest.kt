@@ -108,4 +108,18 @@ class PeriscolaireTest {
         assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(Module.PERISCOLAIRE))
         assertFalse(Capacites.espacePour(me("eleve"), emptyList()).contient(Module.TRANSPORT))
     }
+
+    @Test
+    fun famille_inscription_et_libelles() {
+        val a = ActiviteFamille(
+            eleveId = "e", activite = ActivitePeriscolaire("a", "c", "Étude", "etude", null, 0, 0, listOf(1), "17:00:00", "18:00:00", "2026-09-01", "2027-06-30", "ouverte"),
+            inscriptionId = "i", inscriptionEtat = "attente",
+        )
+        assertTrue(PeriscolaireFamille.inscrit(a))
+        assertFalse(PeriscolaireFamille.inscrit(a.copy(inscriptionEtat = null)))
+        assertEquals("Liste d'attente", PeriscolaireFamille.libelleEtat("attente"))
+        val s = SeanceFamille("e", "Léa", "Étude", "2026-12-07", "17:00:00", "18:00:00", "annulee")
+        assertEquals("Léa · Étude · 17:00–18:00 · ANNULÉE", PeriscolaireFamille.libelleSeance(s))
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.ACTIVITES_ENFANT))
+    }
 }

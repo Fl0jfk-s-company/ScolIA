@@ -214,3 +214,68 @@ private struct Montees: View {
     }
 }
 #endif
+
+/// Activités de l'enfant (socle 43, lot P1) : la famille inscrit ou retire son enfant (la demande vaut autorisation)
+/// et voit les prochaines séances, annulées comprises. Le serveur décide (places, liste d'attente, autorité parentale).
+struct EcranActivitesEnfant: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var erreur: String?
+    @State private var info: String?
+
+    var body: some View {
+        List {
+            if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
+            if let e = erreur { MessageErreur(texte: e) }
+            Chargeur(modele: modele, cle: "activites-enfant-\(version)", charger: {
+                direct((try await modele.client!.activitesFamille(), try await modele.client!.calendrierPeriscolaire()))
+            }) { paire, _ in
+                let (activites, seances) = paire
+                if activites.isEmpty { Text("Aucune activité n'est ouverte pour vos enfants.") }
+                ForEach(activites) { a in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(a.activite.libelle).font(.headline)
+                        Text(a.eleveLibelle.isEmpty ? "Élève" : a.eleveLibelle)
+                        Text(Periscolaire.phraseHoraire(a.activite)).font(.subheadline)
+                        Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat)).font(.footnote).foregroundStyle(.secondary)
+                        Button(PeriscolaireFamille.inscrit(a) ? "Retirer l'inscription" : "Inscrire mon enfant") { agir(a) }
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+                Section("Prochaines séances") {
+                    if seances.isEmpty { Text("Aucune séance prévue dans les 30 prochains jours.") }
+                    ForEach(seances) { s in
+                        Ligne(titre: dateFr(s.jour), detail: PeriscolaireFamille.libelleSeance(s))
+                    }
+                }
+            }
+        }
+        .navigationTitle("Activités de l'enfant")
+    }
+
+    private func agir(_ a: ActiviteFamille) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                if PeriscolaireFamille.inscrit(a), let id = a.inscriptionId {
+                    _ = try await modele.cles.executer("per-retrait:\(id)") { k in
+                        try await modele.client!.retirerInscriptionFamille(id, cle: k)
+                    }
+                    info = "Inscription retirée."
+                } else {
+                    let i = try await modele.cles.executer(PeriscolaireFamille.intentionInscription(activiteId: a.activite.id, eleveId: a.eleveId)) { k in
+                        try await modele.client!.demanderInscription(a.activite.id, eleveId: a.eleveId, cle: k)
+                    }
+                    info = i.etat == "attente" ? "L'activité est complète : liste d'attente." : "Inscription enregistrée."
+                }
+                version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}

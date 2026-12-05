@@ -47,6 +47,11 @@ import fr.scolia.mobile.core.InscriptionActivite
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.LigneTransport
 import fr.scolia.mobile.core.Periscolaire
+import fr.scolia.mobile.core.PeriscolaireFamille
+import fr.scolia.mobile.core.activitesFamille
+import fr.scolia.mobile.core.calendrierPeriscolaire
+import fr.scolia.mobile.core.demanderInscription
+import fr.scolia.mobile.core.retirerInscriptionFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
 import fr.scolia.mobile.core.appelActivite
 import fr.scolia.mobile.core.faireAppelActivite
@@ -221,6 +226,73 @@ private fun Montees(modele: AppModele, ligne: LigneTransport) {
             Text(arret.libelle + if (h.isNotEmpty()) " · $h" else "", style = MaterialTheme.typography.titleMedium)
             l.forEach { m ->
                 Ligne(m.eleveLibelle.ifBlank { "Élève" }, "Descend à ${Periscolaire.trajet(m, ligne).substringAfter("→ ")}")
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+/**
+ * Activités de l'enfant (socle 43, lot P1) : la famille inscrit ou retire son enfant (la demande vaut autorisation) et
+ * voit les prochaines séances, annulées comprises. Le serveur décide (places, liste d'attente, autorité parentale).
+ */
+@Composable
+fun EcranActivitesEnfant(modele: AppModele) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Activités de l'enfant")
+        info?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        MessageErreur(erreur)
+        Chargeur(version, modele::sessionPerdue, { direct(client.activitesFamille() to client.calendrierPeriscolaire()) }) { (activites, seances), _ ->
+            if (activites.isEmpty()) Text("Aucune activité n'est ouverte pour vos enfants.")
+            activites.forEach { a ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(a.activite.libelle, style = MaterialTheme.typography.titleMedium)
+                        Text(a.eleveLibelle.ifBlank { "Élève" })
+                        Text(Periscolaire.phraseHoraire(a.activite))
+                        Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val actif = PeriscolaireFamille.inscrit(a)
+                        Button(
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("activite-${a.activite.id}-${a.eleveId}"),
+                            onClick = {
+                                portee.launch {
+                                    erreur = null
+                                    try {
+                                        if (actif) {
+                                            val id = a.inscriptionId ?: return@launch
+                                            modele.cles.executer("per-retrait:$id") { k -> client.retirerInscriptionFamille(id, k) }
+                                            info = "Inscription retirée."
+                                        } else {
+                                            val i = modele.cles.executer(PeriscolaireFamille.intentionInscription(a.activite.id, a.eleveId)) { k ->
+                                                client.demanderInscription(a.activite.id, a.eleveId, k)
+                                            }
+                                            info = if (i.etat == "attente") "L'activité est complète : liste d'attente." else "Inscription enregistrée."
+                                        }
+                                        version++
+                                    } catch (e: ErreurApi.NonAuthentifie) {
+                                        modele.sessionPerdue()
+                                    } catch (e: ErreurApi.AppliTropAncienne) {
+                                        MiseAJour.exiger(e.message)
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        erreur = e.message
+                                    }
+                                }
+                            },
+                        ) { Text(if (actif) "Retirer l'inscription" else "Inscrire mon enfant") }
+                    }
+                }
+            }
+            Text("Prochaines séances", style = MaterialTheme.typography.titleMedium)
+            if (seances.isEmpty()) Text("Aucune séance prévue dans les 30 prochains jours.")
+            seances.forEach { s ->
+                Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s))
                 HorizontalDivider()
             }
         }

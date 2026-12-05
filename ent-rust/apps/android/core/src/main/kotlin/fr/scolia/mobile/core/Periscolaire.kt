@@ -124,6 +124,67 @@ suspend fun ApiClient.monteesTransport(ligneId: String, jour: String, arretId: S
         ListSerializer(MonteeTransport.serializer()),
     )
 
+// ---------- Famille (lot P1) : `GET /famille/periscolaire/activites` et `/calendrier` ----------
+
+@Serializable
+data class ActiviteFamille(
+    @SerialName("eleve_id") val eleveId: String,
+    @SerialName("eleve_libelle") val eleveLibelle: String = "",
+    val activite: ActivitePeriscolaire,
+    @SerialName("inscription_id") val inscriptionId: String? = null,
+    /** `inscrit`, `attente`, `attente_autorisation` ; absent = pas inscrit. */
+    @SerialName("inscription_etat") val inscriptionEtat: String? = null,
+)
+
+@Serializable
+data class SeanceFamille(
+    @SerialName("eleve_id") val eleveId: String,
+    @SerialName("eleve_libelle") val eleveLibelle: String = "",
+    @SerialName("activite_libelle") val activiteLibelle: String,
+    val jour: String,
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+    /** `prevue` ou `annulee`. */
+    val etat: String,
+)
+
+@Serializable
+data class DemandeInscriptionBody(@SerialName("eleve_id") val eleveId: String)
+
+suspend fun ApiClient.activitesFamille(): List<ActiviteFamille> =
+    get("/famille/periscolaire/activites", ListSerializer(ActiviteFamille.serializer()))
+
+suspend fun ApiClient.calendrierPeriscolaire(): List<SeanceFamille> =
+    get("/famille/periscolaire/calendrier", ListSerializer(SeanceFamille.serializer()))
+
+suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, cle: String? = null): InscriptionActivite =
+    post(
+        "/famille/periscolaire/activites/${ApiClient.seg(activiteId)}/inscription",
+        json.encodeToString(DemandeInscriptionBody.serializer(), DemandeInscriptionBody(eleveId)),
+        InscriptionActivite.serializer(),
+        cle = cle,
+    )
+
+suspend fun ApiClient.retirerInscriptionFamille(inscriptionId: String, cle: String? = null): InscriptionActivite =
+    post("/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/retrait", "{}", InscriptionActivite.serializer(), cle = cle)
+
+object PeriscolaireFamille {
+    fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation")
+
+    fun libelleEtat(etat: String?): String = when (etat) {
+        "inscrit" -> "Inscrit"
+        "attente" -> "Liste d'attente"
+        "attente_autorisation" -> "En attente d'autorisation"
+        else -> "Non inscrit"
+    }
+
+    fun intentionInscription(activiteId: String, eleveId: String): String = "per-inscr:$activiteId:$eleveId"
+
+    fun libelleSeance(s: SeanceFamille): String =
+        "${s.eleveLibelle} · ${s.activiteLibelle} · ${s.heureDebut.take(5)}–${s.heureFin.take(5)}" +
+            if (s.etat == "annulee") " · ANNULÉE" else ""
+}
+
 /** Logique d'écran pure, testée hors Android. Aucune règle métier : le serveur valide l'appel (inscrits, séance). */
 object Periscolaire {
     const val PRESENT = "present"

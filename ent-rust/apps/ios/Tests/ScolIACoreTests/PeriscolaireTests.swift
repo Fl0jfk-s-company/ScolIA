@@ -100,4 +100,14 @@ final class PeriscolaireTests: XCTestCase {
         XCTAssertFalse(Capacites.espace(me: me("parent"), droits: []).contient(.periscolaire))
         XCTAssertFalse(Capacites.espace(me: me("eleve"), droits: []).contient(.transport))
     }
+
+    func testFamilleInscriptionEtLibelles() {
+        let act = ActivitePeriscolaire(id: "a", libelle: "Étude")
+        let a = ActiviteFamille(eleveId: "e", activite: act, inscriptionId: "i", inscriptionEtat: "attente")
+        XCTAssertTrue(PeriscolaireFamille.inscrit(a))
+        XCTAssertFalse(PeriscolaireFamille.inscrit(ActiviteFamille(eleveId: "e", activite: act)))
+        XCTAssertEqual(PeriscolaireFamille.libelleEtat("attente"), "Liste d'attente")
+        let s = SeanceFamille(eleveId: "e", eleveLibelle: "Léa", activiteLibelle: "Étude", jour: "2026-12-07", heureDebut: "17:00:00", heureFin: "18:00:00", etat: "annulee")
+        XCTAssertEqual(PeriscolaireFamille.libelleSeance(s), "Léa · Étude · 17:00–18:00 · ANNULÉE")
+    }
 }
