@@ -1713,3 +1713,15 @@ Ordre recommandé : **P0** (indépendant, immédiatement utile) → P1 → (P2, 
 **Décisions par défaut.** (1) Un poste tient dans une journée : la nuit d'internat se pose en deux postes (soir, matin). (2) Une absence non refusée ni annulée recouvrant le service rend l'agent « absent » (lecture prudente). (3) Heures dues : maximum des engagements courants, ÷ 5 par jour ouvré non fermé [H, à confirmer avec le DPO et la direction]. (4) Le moyen de joindre n'est pas rendu ici : il passe par l'annuaire (coordonnées professionnelles seules). (5) `planning.gerer` est de portée établissement ; la portée `mon_perimetre` (CPE sur ses AED) viendra avec la bascule des portées.
 
 **Reste à faire** : visiteurs et accès temporaires (socle 14), port « de service maintenant » pour le socle 14, rendu des trous au socle 41 (effectif minimal de l'internat) et au socle 15 (remplacement), notifications des changements aux agents, écran Leptos (P11i), mobile (P12), plafond de durée de service quotidien et repos minimal [NV].
+
+## 35. État du lot P16a « renouvellement d'un engagement » (2026-12-05, branche `claude/project-thread-0rj35k`, issue d'`ENT`)
+
+**Niveau : implémenté + testé en local ; non validé par Florian ; pas prêt pilote ; aucun écran.** Aucune migration. Route `POST /personnels/engagements/{id}/renouvellement` (`personnels.gerer`), module `ent-db/src/personnels_renouvellement.rs`.
+
+| Besoin | Réalisation | Test (`tests_personnels_p16.rs`) |
+|---|---|---|
+| **PRS-121** renouveler en un geste | nouvelle fin (strictement après l'ancienne) ; **réutilise** la prolongation existante (nature limitée à un an, journal, événement) ; `apercu` : rien n'est écrit | `renouvellement_apercu_puis_ecriture_sans_rupture` |
+| **R-P9** réouverture | accès fermé depuis 30 jours au plus : rouvert par la commande existante, sans nouvelle invitation ; plus ancien ou suspendu : non touché | `acces_ferme_depuis_moins_de_30_jours_…`, `…_plus_de_30_jours_reste_ferme` |
+| Éléments liés | interventions, missions, responsabilités de groupes et équipes qui prenaient fin à la même date sont **comptés** dans l'aperçu ; **non prolongés** automatiquement (leurs déclencheurs recalculent des droits : ils gardent leurs commandes) | idem |
+
+**Reste à faire** : prolongation en cascade des éléments liés après décision, alertes J-7 et J-1 de fin d'engagement (R-P9), PRS-116 (procès-verbal, événement `personnel.installe`), PRS-117 à 119, 122, 123, 140, 142 (dépendent du socle 7 pour les pièces et trames).
