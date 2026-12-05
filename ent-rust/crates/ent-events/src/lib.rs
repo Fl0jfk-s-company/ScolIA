@@ -558,6 +558,9 @@ pub mod types {
     pub const TRANSPORT_ABONNEMENT_CREE: &str = "transport.abonnement_cree";
     pub const TRANSPORT_ABONNEMENT_CLOS: &str = "transport.abonnement_clos";
     pub const TRANSPORT_IMPORT_APPLIQUE: &str = "transport.import_applique";
+    /// Socle 6, lot P15a : planning de service (agrégat `Agent` ; identifiants seulement).
+    pub const PLANNING_MODIFIE: &str = "planning.modifie";
+    pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première

@@ -269,6 +269,11 @@ pub enum Action {
     TransportGerer,
     /// Voir qui monte à quel arrêt (PSC-203).
     TransportLire,
+    // ── Socle 6, lot P15a : planning de service (`06_PERSONNELS.md` §14.3) ──
+    /// Postes et planning de service des personnels non enseignants, validation des échanges (PRS-133, 134).
+    PlanningGerer,
+    /// Voir qui est de service maintenant (PRS-135).
+    PlanningLire,
     // ── Socle 49, lot RH0 : droits RH et paie (`49_PAIE.md` §22.1). AUCUN rôle historique ne les détient par défaut. ──
     /// Paramétrer la RH : employeur, convention, rubriques, adaptateur de paie, modèles de contrats.
     RhParametrer,
@@ -1409,6 +1414,9 @@ impl Action {
         PeriscolaireLire,
         TransportGerer,
         TransportLire,
+        // Socle 6, lot P15a.
+        PlanningGerer,
+        PlanningLire,
         // Socle 49, lot RH0 (droits RH et paie, sans rôle par défaut).
         RhParametrer,
         RhRecruter,
@@ -1708,6 +1716,8 @@ impl Action {
             Self::PeriscolaireLire => "periscolaire.lire",
             Self::TransportGerer => "transport.gerer",
             Self::TransportLire => "transport.lire",
+            Self::PlanningGerer => "planning.gerer",
+            Self::PlanningLire => "planning.lire",
             Self::RhParametrer => "rh.parametrer",
             Self::RhRecruter => "rh.recruter",
             Self::RhDossierLire => "rh.dossier.lire",
@@ -2168,6 +2178,8 @@ impl Action {
             Self::PeriscolaireLire => "Voir les activités périscolaires, leurs places et leurs listes",
             Self::TransportGerer => "Gérer les lignes, arrêts et abonnements de transport scolaire",
             Self::TransportLire => "Voir qui monte à quel arrêt de transport",
+            Self::PlanningGerer => "Gérer les postes et le planning de service des personnels, valider les échanges",
+            Self::PlanningLire => "Voir qui est de service maintenant",
             Self::RhParametrer => "Paramétrer la RH : employeur, convention, rubriques, adaptateur de paie, modèles de contrats",
             Self::RhRecruter => "Gérer les postes à pourvoir et les candidatures",
             Self::RhDossierLire => "Lire les dossiers RH des salariés (jamais la rémunération)",
@@ -2523,6 +2535,7 @@ impl Action {
             Self::FacturationLire => &[Self::FacturationGerer],
             Self::PeriscolaireLire => &[Self::PeriscolaireGerer],
             Self::TransportLire => &[Self::TransportGerer],
+            Self::PlanningLire => &[Self::PlanningGerer],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
             // Socle 12 : faire l'appel de tout l'établissement inclut faire celui de ses séances.
@@ -2716,7 +2729,7 @@ impl Action {
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
             Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte => &[Portee::Etablissement],
             // Socle 43 : activités et transports, établissement seulement.
-            Self::PeriscolaireGerer | Self::PeriscolaireLire | Self::TransportGerer | Self::TransportLire => &[Portee::Etablissement],
+            Self::PeriscolaireGerer | Self::PeriscolaireLire | Self::TransportGerer | Self::TransportLire | Self::PlanningGerer | Self::PlanningLire => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
             Self::RhParametrer
             | Self::RhRecruter
@@ -3125,6 +3138,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_22_competences(role, &mut d);
     socle_45_cdi(role, &mut d);
     socle_43_periscolaire(role, &mut d);
+    socle_06_planning(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
@@ -3594,6 +3608,17 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
 /// profils sans `gerer` : le secrétariat n'a que la vue guichet et les engagements, l'accueil
 /// que la vue guichet (sans documents). Voter, pilotage, journal et publication : direction
 /// (la comptabilité ne vote pas ses propres tarifs, R-F23).
+/// Socle 6, lot P15a : gestion du planning = Admin, Direction ; lecture = Direction, vie scolaire (CPE), accueil.
+fn socle_06_planning(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((PlanningGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil) {
+        d.push((PlanningLire, Portee::Etablissement));
+    }
+}
+
 /// Socle 43 : gestion des activités = Admin, Direction, CPE ; lecture = + Administratif, Accueil ;
 /// gestion des transports = Admin, Direction, Administratif ; lecture = + CPE, Accueil.
 fn socle_43_periscolaire(role: Role, d: &mut Vec<(Action, Portee)>) {

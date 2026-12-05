@@ -17,6 +17,7 @@ mod periscolaire;
 mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
+mod personnels_planning;
 mod personnels_export;
 mod paiements_mandats;
 mod personnels_repartition;

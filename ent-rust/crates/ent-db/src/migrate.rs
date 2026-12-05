@@ -1155,6 +1155,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     // Audit 2026-12-11 (passe 2), P2-1 : majorité (précision de la date, 29 février). **Fin de tableau**, règle 38 ;
     // `MIGRATION_TAG` **passe à 6436**.
     m!("6436_audit_majorite_precision_29_fevrier"),
+    // Socle 6, lot P15a (6450) : planning de service. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6450**.
+    m!("6450_personnels_p15_planning_service"),
     // Socle 43, lots P0 et T0 (6451) : activités périscolaires et transports. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6451**.
     m!("6451_periscolaire_transports_p0_t0"),
     // Socle 43, lots P1 à P3 et T1 (6452) : appel assiduité, avis de transport. Fin de tableau ; `MIGRATION_TAG` **passe à 6452**.
