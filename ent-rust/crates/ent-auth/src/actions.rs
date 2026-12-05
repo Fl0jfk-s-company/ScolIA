@@ -869,6 +869,10 @@ pub enum Action {
     /// aucun profil historique ne la porte, une règle non validée n'autorise aucune destruction (R-RG1).
     ConservationReglesValider,
     /// ★ Socle 27, lot G2 : valider une version du registre des traitements et publier les mentions d'information.
+    /// Socle 6, lot P15a : gérer les postes et le planning de service.
+    PlanningGerer,
+    /// Socle 6, lot P15a : voir qui est de service.
+    PlanningLire,
     ConformiteValider,
     /// Socle 27, lot G2 : déclarer les sous-traitants propres à l'établissement et objecter à une annonce de la plateforme.
     SoustraitantsGerer,
@@ -1280,6 +1284,8 @@ impl Action {
         ConservationReglesProposer,
         ConservationReglesValider,
         ConformiteValider,
+        PlanningGerer,
+        PlanningLire,
         SoustraitantsGerer,
         // Socle 27, lot G3a : guichet des demandes de droits.
         DroitsRecevoir,
@@ -1969,6 +1975,8 @@ impl Action {
             Self::ConservationReglesProposer => "conservation.regles.proposer",
             Self::ConservationReglesValider => "conservation.regles.valider",
             Self::ConformiteValider => "conformite.valider",
+            Self::PlanningGerer => "planning.gerer",
+            Self::PlanningLire => "planning.lire",
             Self::SoustraitantsGerer => "soustraitants.gerer",
             Self::DroitsRecevoir => "droits.recevoir",
             Self::DroitsTraiter => "droits.traiter",
@@ -2427,6 +2435,8 @@ impl Action {
             Self::ConservationReglesProposer => "Ajuster une règle de conservation dans ses bornes, avec motif",
             Self::ConservationReglesValider => "Valider une règle de conservation (DPO ou rôle désigné par l'établissement)",
             Self::ConformiteValider => "Valider une version du registre des traitements et publier les mentions d'information",
+            Self::PlanningGerer => "Gérer les postes et le planning de service des personnels, valider les échanges",
+            Self::PlanningLire => "Voir qui est de service maintenant",
             Self::SoustraitantsGerer => "Déclarer les sous-traitants de l'établissement et objecter à une annonce de la plateforme",
             Self::DroitsRecevoir => "Enregistrer une demande de droit et vérifier l'identité du demandeur",
             Self::DroitsTraiter => "Qualifier, instruire et clore une demande de droit",
@@ -2498,6 +2508,7 @@ impl Action {
     /// Actions qui accordent aussi celle-ci : `facturation.gerer` permet de lire.
     pub fn accordee_par(self) -> &'static [Action] {
         match self {
+            Self::PlanningLire => &[Self::PlanningGerer],
             Self::FacturationLire => &[Self::FacturationGerer],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
@@ -2938,6 +2949,8 @@ impl Action {
             | Self::ConservationReglesProposer
             | Self::ConservationReglesValider
             | Self::ConformiteValider
+            | Self::PlanningGerer
+            | Self::PlanningLire
             | Self::SoustraitantsGerer
             | Self::DroitsRecevoir
             | Self::DroitsTraiter
@@ -3100,6 +3113,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_45_cdi(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
+    socle_06_planning(role, &mut d);
     socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
@@ -4394,6 +4408,16 @@ fn socle_45_cdi(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`18_FORMULAIRES.md` §23.1).
 /// Les familles et les élèves n'ont aucun rôle ici : leurs décisions passent par les droits du lien et par leur
 /// propre compte (R-FC2). `autorisations.lire` ne donne que des verdicts, jamais une décision ni un motif.
+fn socle_06_planning(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((PlanningGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil) {
+        d.push((PlanningLire, Portee::Etablissement));
+    }
+}
+
 fn socle_18_formulaires(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);

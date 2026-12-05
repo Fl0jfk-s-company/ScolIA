@@ -1692,3 +1692,23 @@ Ordre recommandé : **P0** (indépendant, immédiatement utile) → P1 → (P2, 
 | Sous le rôle applicatif **strict** (non propriétaire, sans contournement) : l'annuaire et le départ planifié (écriture, déclencheur de garde compris) fonctionnent dans leur établissement ; sans contexte rien n'est visible ; depuis un autre établissement ni lecture, ni modification, ni suppression des agents, engagements et départs | `p13_commandes_personnels_et_isolation_stricte` |
 
 **Reste à faire** : conversion des suites P0 à P10 au harnais `labo_selon_mode` (elles passeraient alors dans les deux modes, `ENT_RLS_MODE=strict` compris) ; durées de conservation et purges (décision du DPO, politique à écrire dans le registre) ; les jeux de tests du socle 6 ne sont pas encore tous rejoués en mode strict.
+
+## 34. État du lot P15a « planning de service » (2026-12-05, branche `claude/project-thread-0rj35k`, issue d'`ENT`)
+
+**Niveau : implémenté + testé en local ; non validé par Florian ; pas prêt pilote ; aucun écran.** Migration **6450** (`6450_personnels_p15_planning_service.sql`, numéro haut pris à dessein pour ne pas entrer en collision avec les autres fils : à renuméroter au versement si besoin) ; `MIGRATION_TAG` passe à 6450 ; deux actions ajoutées en fin de catalogue (`planning.gerer` : Admin, Direction ; `planning.lire` : Admin, Direction, CPE, accueil ; `planning.gerer` inclut `planning.lire`).
+
+| Besoin | Réalisation | Test (`ent-db/src/tests_personnels_p15.rs`) |
+|---|---|---|
+| **PRS-133** postes | `POST/GET /planning/postes`, `POST …/{id}/fermeture` : code, nature (7), plage horaire dans la journée, jours ISO, semaine A/B (exige le calendrier de l'établissement), effectif minimal ; jamais supprimés | `postes_validation_semaine_exige_calendrier_et_fermeture` |
+| **PRS-133** cycles | `POST /planning/regles` (+ annulation) : un agent tient un poste, tous ses jours ou un sous-ensemble, entre deux dates ; pas de recouvrement pour un même couple agent-poste | `cycle_ab_jours_fermes_exceptions_et_trous` |
+| **PRS-133** exceptions | `POST /planning/exceptions` : ajout ou retrait daté, motif codé ; au plus une exception active par agent, poste et jour ; n'écrit que si l'état calculé change | idem |
+| Jours fermés, semaines A/B, absences | **lus** au socle 5 (`ent_periode_vacances`, `ent_edt_calendrier_ab`) et au socle 15 (`ent_absp_absence`), jamais recopiés ; un jour fermé n'a aucun service sauf ajout exceptionnel | `cycle_…`, `absence_du_socle_15_et_lecture_maintenant` |
+| **PRS-135** qui est de service | `GET /planning/jour?date=&heure=&maintenant=` : par poste, agents (nom seul), présents (hors absents), trou si présents < effectif minimal | `absence_du_socle_15_…` |
+| **PRS-134** échanges | `POST /planning/echanges` (le demandeur cède un service, en reçoit éventuellement un autre), acceptation ou refus par le receveur, validation ou rejet par la direction, annulation par le demandeur ; la validation écrit les exceptions dans la même transaction | `echange_demande_acceptation_validation_et_compteurs` |
+| **R-P10** compteurs | `GET /planning/compteurs?du=&au=` : heures planifiées contre heures dues (heures hebdomadaires de l'engagement ÷ 5 par jour ouvré non fermé) ; **aucune donnée de paie** | idem |
+| Mon planning | `GET /planning/moi?du=&au=` : ses propres services, sans droit à accorder | `cycle_…` |
+| Droits, RLS, gardes, événements | 4 tables sous RLS (+4) ; gardes SQL (pas de suppression, contenu figé, étapes d'échange ordonnées) ; événements `planning.modifie`, `planning.echange_valide` (identifiants seulement) | `droits_cloisonnement_et_gardes_sql` |
+
+**Décisions par défaut.** (1) Un poste tient dans une journée : la nuit d'internat se pose en deux postes (soir, matin). (2) Une absence non refusée ni annulée recouvrant le service rend l'agent « absent » (lecture prudente). (3) Heures dues : maximum des engagements courants, ÷ 5 par jour ouvré non fermé [H, à confirmer avec le DPO et la direction]. (4) Le moyen de joindre n'est pas rendu ici : il passe par l'annuaire (coordonnées professionnelles seules). (5) `planning.gerer` est de portée établissement ; la portée `mon_perimetre` (CPE sur ses AED) viendra avec la bascule des portées.
+
+**Reste à faire** : PRS-136 (intervenants et visiteurs attendus), port « de service maintenant » pour le socle 14, rendu des trous au socle 41 (effectif minimal de l'internat) et au socle 15 (remplacement), notifications des changements aux agents, écran Leptos (P11i), mobile (P12), plafond de durée de service quotidien et repos minimal [NV].

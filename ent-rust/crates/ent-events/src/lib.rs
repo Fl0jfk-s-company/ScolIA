@@ -551,6 +551,9 @@ pub mod types {
     pub const PERSONNEL_DEPART_PLANIFIE: &str = "personnel.depart_planifie";
     pub const PERSONNEL_DEPART_ANNULE: &str = "personnel.depart_annule";
     pub const PERSONNEL_PARTI: &str = "personnel.parti";
+    /// Socle 6, lot P15a : planning de service (agrégat `Agent` ; identifiants seulement).
+    pub const PLANNING_MODIFIE: &str = "planning.modifie";
+    pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première
