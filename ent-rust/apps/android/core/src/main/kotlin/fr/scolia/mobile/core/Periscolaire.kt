@@ -1,0 +1,206 @@
+package fr.scolia.mobile.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+// ---------- Périscolaire et transports (socle 43, lots P0 et T0) ----------
+// Source : `ent-types/src/periscolaire.rs`. Le serveur décide de tout (places, liste d'attente, droits, cloisonnement) ;
+// l'appli ne fait que le quotidien : l'appel d'une séance d'activité et « qui monte à quel arrêt ». Créer une
+// activité, inscrire, abonner et importer restent sur le web (D-003).
+
+@Serializable
+data class ActivitePeriscolaire(
+    val id: String,
+    val code: String,
+    val libelle: String,
+    val nature: String,
+    val places: Int? = null,
+    val inscrits: Int = 0,
+    @SerialName("en_attente") val enAttente: Int = 0,
+    /** Jours ISO : 1 = lundi … 7 = dimanche. */
+    val jours: List<Int> = emptyList(),
+    /** `HH:MM:SS`. */
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+    val du: String,
+    val au: String,
+    /** `brouillon`, `ouverte`, `close`, `annulee`. */
+    val etat: String,
+)
+
+@Serializable
+data class SeanceActivite(
+    val id: String,
+    @SerialName("activite_id") val activiteId: String,
+    val jour: String,
+    /** `prevue`, `tenue`, `annulee`. */
+    val etat: String,
+    @SerialName("annulation_motif") val annulationMotif: String? = null,
+)
+
+@Serializable
+data class InscriptionActivite(
+    val id: String,
+    @SerialName("eleve_id") val eleveId: String,
+    /** `inscrit`, `attente`, `attente_autorisation`. */
+    val etat: String,
+    @SerialName("eleve_libelle") val eleveLibelle: String = "",
+)
+
+@Serializable
+data class PresenceActivite(
+    @SerialName("eleve_id") val eleveId: String,
+    /** `present`, `absent`, `excuse`. */
+    val statut: String,
+    @SerialName("eleve_libelle") val eleveLibelle: String = "",
+)
+
+@Serializable
+data class AppelActivite(val seance: SeanceActivite, val presences: List<PresenceActivite> = emptyList())
+
+/** Corps de `POST /periscolaire/seances/{id}/appel`. */
+@Serializable
+data class LigneAppelActivite(@SerialName("eleve_id") val eleveId: String, val statut: String)
+
+@Serializable
+data class AppelActiviteBody(val presences: List<LigneAppelActivite>)
+
+@Serializable
+data class ArretTransport(
+    val id: String,
+    val ordre: Int,
+    val libelle: String,
+    @SerialName("heure_matin") val heureMatin: String? = null,
+    @SerialName("heure_soir") val heureSoir: String? = null,
+)
+
+@Serializable
+data class LigneTransport(
+    val id: String,
+    val code: String,
+    val libelle: String,
+    val organisateur: String,
+    val arrets: List<ArretTransport> = emptyList(),
+    val abonnes: Int = 0,
+)
+
+@Serializable
+data class MonteeTransport(
+    @SerialName("eleve_id") val eleveId: String,
+    @SerialName("abonnement_id") val abonnementId: String,
+    @SerialName("arret_montee_id") val arretMonteeId: String,
+    @SerialName("arret_descente_id") val arretDescenteId: String,
+    @SerialName("eleve_libelle") val eleveLibelle: String = "",
+)
+
+suspend fun ApiClient.activitesPeriscolaires(): List<ActivitePeriscolaire> =
+    get("/periscolaire/activites", ListSerializer(ActivitePeriscolaire.serializer()))
+
+suspend fun ApiClient.seancesActivite(activiteId: String): List<SeanceActivite> =
+    get("/periscolaire/activites/${ApiClient.seg(activiteId)}/seances", ListSerializer(SeanceActivite.serializer()))
+
+suspend fun ApiClient.inscriptionsActivite(activiteId: String): List<InscriptionActivite> =
+    get("/periscolaire/activites/${ApiClient.seg(activiteId)}/inscriptions", ListSerializer(InscriptionActivite.serializer()))
+
+suspend fun ApiClient.appelActivite(seanceId: String): AppelActivite =
+    get("/periscolaire/seances/${ApiClient.seg(seanceId)}/appel", AppelActivite.serializer())
+
+/** L'appel est rejouable (correction) : la clé d'idempotence évite seulement le doublon d'un envoi coupé. */
+suspend fun ApiClient.faireAppelActivite(seanceId: String, corps: AppelActiviteBody, cle: String? = null): AppelActivite =
+    post(
+        "/periscolaire/seances/${ApiClient.seg(seanceId)}/appel",
+        json.encodeToString(AppelActiviteBody.serializer(), corps),
+        AppelActivite.serializer(),
+        cle = cle,
+    )
+
+suspend fun ApiClient.lignesTransport(): List<LigneTransport> =
+    get("/transports/lignes", ListSerializer(LigneTransport.serializer()))
+
+suspend fun ApiClient.monteesTransport(ligneId: String, jour: String, arretId: String? = null): List<MonteeTransport> =
+    get(
+        "/transports/lignes/${ApiClient.seg(ligneId)}/montees?jour=${ApiClient.q(jour)}" + (arretId?.let { "&arret_id=${ApiClient.q(it)}" } ?: ""),
+        ListSerializer(MonteeTransport.serializer()),
+    )
+
+/** Logique d'écran pure, testée hors Android. Aucune règle métier : le serveur valide l'appel (inscrits, séance). */
+object Periscolaire {
+    const val PRESENT = "present"
+    const val ABSENT = "absent"
+    const val EXCUSE = "excuse"
+    val STATUTS = listOf(PRESENT, ABSENT, EXCUSE)
+
+    /** Séances qu'on peut appeler : passées ou du jour, non annulées, la plus récente d'abord, 14 au plus. */
+    fun seancesAAppeler(seances: List<SeanceActivite>, aujourdhui: String): List<SeanceActivite> =
+        seances.filter { it.etat != "annulee" && it.jour <= aujourdhui }.sortedByDescending { it.jour }.take(14)
+
+    fun libelleStatut(statut: String): String = when (statut) {
+        PRESENT -> "Présent"
+        ABSENT -> "Absent"
+        EXCUSE -> "Excusé"
+        else -> "?"
+    }
+
+    fun libelleEtatSeance(s: SeanceActivite): String = when (s.etat) {
+        "tenue" -> "Appel fait"
+        "annulee" -> "Annulée"
+        else -> "À appeler"
+    }
+
+    /** Statuts de départ : ceux de l'appel déjà fait, sinon tout le monde présent (le professeur décoche les absents). */
+    fun statutsInitiaux(inscrits: List<InscriptionActivite>, appel: AppelActivite): Map<String, String> {
+        val deja = appel.presences.associate { it.eleveId to it.statut }
+        return inscrits.filter { it.etat == "inscrit" }.associate { it.eleveId to (deja[it.eleveId] ?: PRESENT) }
+    }
+
+    /** Les inscrits, dans l'ordre alphabétique des libellés, les plus utiles à l'appel. */
+    fun inscritsAppeles(inscrits: List<InscriptionActivite>): List<InscriptionActivite> =
+        inscrits.filter { it.etat == "inscrit" }.sortedBy { it.eleveLibelle.lowercase() }
+
+    fun corpsAppel(statuts: Map<String, String>): AppelActiviteBody =
+        AppelActiviteBody(statuts.entries.sortedBy { it.key }.map { LigneAppelActivite(it.key, it.value) })
+
+    /** Même appel, même intention : un envoi rejoué après une coupure reprend la clé d'idempotence. */
+    fun intention(seanceId: String, corps: AppelActiviteBody): String =
+        "appel-activite:$seanceId:" + corps.presences.joinToString(",") { "${it.eleveId}=${it.statut}" }
+
+    fun resume(statuts: Map<String, String>): String {
+        val p = statuts.values.count { it == PRESENT }
+        val a = statuts.values.count { it == ABSENT }
+        val e = statuts.values.count { it == EXCUSE }
+        return "$p présent${if (p > 1) "s" else ""}, $a absent${if (a > 1) "s" else ""}, $e excusé${if (e > 1) "s" else ""}"
+    }
+
+    private val NOMS_JOURS = listOf("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+    fun libelleJours(jours: List<Int>): String =
+        jours.distinct().sorted().mapNotNull { NOMS_JOURS.getOrNull(it - 1) }.joinToString(", ").replaceFirstChar { it.uppercase() }
+
+    fun heureCourte(h: String?): String = h?.take(5).orEmpty()
+
+    fun phraseHoraire(a: ActivitePeriscolaire): String =
+        "${libelleJours(a.jours)}, de ${heureCourte(a.heureDebut)} à ${heureCourte(a.heureFin)}"
+
+    fun phraseEffectif(a: ActivitePeriscolaire): String {
+        val base = a.places?.let { "${a.inscrits} sur $it" } ?: "${a.inscrits} inscrit${if (a.inscrits > 1) "s" else ""}"
+        return if (a.enAttente > 0) "$base (${a.enAttente} en attente)" else base
+    }
+
+    /** Activités sur lesquelles un appel a un sens : inscriptions ouvertes ou closes (pas brouillon ni annulée). */
+    fun activitesAppelables(l: List<ActivitePeriscolaire>): List<ActivitePeriscolaire> =
+        l.filter { it.etat == "ouverte" || it.etat == "close" }.sortedBy { it.libelle.lowercase() }
+
+    /** « Mairie → Collège » depuis les identifiants d'arrêts de la ligne. */
+    fun trajet(m: MonteeTransport, ligne: LigneTransport): String {
+        fun nom(id: String) = ligne.arrets.firstOrNull { it.id == id }?.libelle ?: "?"
+        return "${nom(m.arretMonteeId)} → ${nom(m.arretDescenteId)}"
+    }
+
+    /** Élèves qui montent, regroupés par arrêt de montée dans l'ordre du trajet. */
+    fun parArret(montees: List<MonteeTransport>, ligne: LigneTransport): List<Pair<ArretTransport, List<MonteeTransport>>> =
+        ligne.arrets.sortedBy { it.ordre }.mapNotNull { a ->
+            val l = montees.filter { it.arretMonteeId == a.id }.sortedBy { it.eleveLibelle.lowercase() }
+            if (l.isEmpty()) null else a to l
+        }
+}

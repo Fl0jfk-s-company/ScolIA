@@ -1,0 +1,228 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.Ligne
+import fr.scolia.mobile.app.ui.MessageErreur
+import fr.scolia.mobile.app.ui.MiseAJour
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.AppelActivite
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.InscriptionActivite
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.LigneTransport
+import fr.scolia.mobile.core.Periscolaire
+import fr.scolia.mobile.core.activitesPeriscolaires
+import fr.scolia.mobile.core.appelActivite
+import fr.scolia.mobile.core.faireAppelActivite
+import fr.scolia.mobile.core.inscriptionsActivite
+import fr.scolia.mobile.core.lignesTransport
+import fr.scolia.mobile.core.monteesTransport
+import fr.scolia.mobile.core.seancesActivite
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
+
+/**
+ * Périscolaire (socle 43, lot P0) : l'appel d'une séance d'activité (club, étude, garderie). Créer une activité,
+ * inscrire et facturer restent sur le web (D-003) ; le serveur valide l'appel (inscrits seulement, séance non annulée).
+ */
+@Composable
+fun EcranPeriscolaire(modele: AppModele) {
+    val client = modele.client!!
+    var activiteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var seanceId by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Activités")
+        val aid = activiteId
+        val sid = seanceId
+        if (aid == null) {
+            Chargeur("activites", modele::sessionPerdue, { direct(client.activitesPeriscolaires()) }) { liste, _ ->
+                val l = Periscolaire.activitesAppelables(liste)
+                if (l.isEmpty()) Text("Aucune activité ouverte pour le moment.")
+                l.forEach { a ->
+                    Card(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button) { activiteId = a.id }.testTag("activite-${a.id}")) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(a.libelle, style = MaterialTheme.typography.titleMedium)
+                            Text(Periscolaire.phraseHoraire(a))
+                            Text(Periscolaire.phraseEffectif(a), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        } else if (sid == null) {
+            TextButton(onClick = { activiteId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Toutes les activités") }
+            Chargeur(aid, modele::sessionPerdue, { direct(client.seancesActivite(aid)) }) { seances, _ ->
+                val l = Periscolaire.seancesAAppeler(seances, LocalDate.now().toString())
+                if (l.isEmpty()) Text("Aucune séance à appeler. Les séances se préparent sur le web.")
+                l.forEach { s ->
+                    Ligne(dateFr(s.jour), Periscolaire.libelleEtatSeance(s), modifier = Modifier.clickable(role = Role.Button) { seanceId = s.id }.testTag("seance-${s.id}"))
+                    HorizontalDivider()
+                }
+            }
+        } else {
+            TextButton(onClick = { seanceId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Séances") }
+            Chargeur(sid, modele::sessionPerdue, {
+                val appel = client.appelActivite(sid)
+                direct(appel to client.inscriptionsActivite(appel.seance.activiteId))
+            }) { (appel, inscrits), _ -> FeuilleAppel(modele, sid, appel, inscrits) }
+        }
+    }
+}
+
+@Composable
+private fun FeuilleAppel(modele: AppModele, seanceId: String, appel: AppelActivite, inscrits: List<InscriptionActivite>) {
+    val client = modele.client!!
+    val appeles = remember(inscrits) { Periscolaire.inscritsAppeles(inscrits) }
+    val statuts: SnapshotStateMap<String, String> = remember(appel, inscrits) {
+        mutableStateMapOf<String, String>().also { it.putAll(Periscolaire.statutsInitiaux(inscrits, appel)) }
+    }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var fait by remember { mutableStateOf<String?>(null) }
+    var version by remember { mutableIntStateOf(0) }
+    val portee = rememberCoroutineScope()
+    if (appeles.isEmpty()) {
+        Text("Aucun élève n'est inscrit à cette activité.")
+        return
+    }
+    Text("Séance du ${dateFr(appel.seance.jour)}", style = MaterialTheme.typography.titleMedium)
+    appeles.forEach { e ->
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Text(e.eleveLibelle.ifBlank { "Élève" }, style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Periscolaire.STATUTS.forEach { st ->
+                    FilterChip(
+                        selected = statuts[e.eleveId] == st,
+                        onClick = { statuts[e.eleveId] = st },
+                        label = { Text(Periscolaire.libelleStatut(st)) },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                    )
+                }
+            }
+        }
+        HorizontalDivider()
+    }
+    Text(Periscolaire.resume(statuts.toMap()), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    fait?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("appel-fait")) }
+    MessageErreur(erreur)
+    Button(
+        enabled = !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("appel-enregistrer"),
+        onClick = {
+            envoi = true
+            val corps = Periscolaire.corpsAppel(statuts.toMap())
+            portee.launch {
+                erreur = null
+                fait = null
+                try {
+                    modele.cles.executer(Periscolaire.intention(seanceId, corps)) { k -> client.faireAppelActivite(seanceId, corps, k) }
+                    fait = "Appel enregistré."
+                    version++
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ErreurApi.HorsLigne) {
+                    erreur = "La connexion a échoué : renvoyez l'appel sans le modifier, il ne sera pas enregistré deux fois."
+                } catch (e: Exception) {
+                    erreur = e.message
+                } finally {
+                    envoi = false
+                }
+            }
+        },
+    ) { Text("Enregistrer l'appel") }
+}
+
+/** Transports (socle 43, lot T0) : qui monte à quel arrêt, un jour donné (le conducteur, la vie scolaire). */
+@Composable
+fun EcranTransport(modele: AppModele) {
+    val client = modele.client!!
+    var ligneId by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Qui monte")
+        Chargeur("lignes", modele::sessionPerdue, { direct(client.lignesTransport()) }) { lignes, _ ->
+            if (lignes.isEmpty()) {
+                Text("Aucune ligne de transport n'est créée.")
+                return@Chargeur
+            }
+            val choisie = lignes.firstOrNull { it.id == ligneId } ?: lignes.first()
+            if (lignes.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lignes.forEach { l ->
+                        FilterChip(
+                            selected = l.id == choisie.id,
+                            onClick = { ligneId = l.id },
+                            label = { Text(l.libelle) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+            Montees(modele, choisie)
+        }
+    }
+}
+
+@Composable
+private fun Montees(modele: AppModele, ligne: LigneTransport) {
+    val client = modele.client!!
+    var decalage by rememberSaveable { mutableIntStateOf(0) }
+    val jour = LocalDate.now().plusDays(decalage.toLong())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { decalage-- }, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Veille") }
+        Text(dateFr(jour.toString()), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { decalage++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Lendemain ›") }
+    }
+    Chargeur(ligne.id to jour, modele::sessionPerdue, { direct(client.monteesTransport(ligne.id, jour.toString())) }) { montees, _ ->
+        if (montees.isEmpty()) Text("Personne ne monte ce jour-là.")
+        else Text("${montees.size} élève${if (montees.size > 1) "s" else ""}", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Periscolaire.parArret(montees, ligne).forEach { (arret, l) ->
+            val h = Periscolaire.heureCourte(arret.heureMatin)
+            Text(arret.libelle + if (h.isNotEmpty()) " · $h" else "", style = MaterialTheme.typography.titleMedium)
+            l.forEach { m ->
+                Ligne(m.eleveLibelle.ifBlank { "Élève" }, "Descend à ${Periscolaire.trajet(m, ligne).substringAfter("→ ")}")
+                HorizontalDivider()
+            }
+        }
+    }
+}

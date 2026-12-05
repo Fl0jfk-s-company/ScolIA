@@ -95,6 +95,9 @@ pub struct InscriptionDto {
     /// Inscription promue depuis la liste d'attente par ce retrait (à prévenir).
     #[serde(default)]
     pub promue: Vec<Uuid>,
+    /// « Prénom Nom » de l'élève (listes ; vide dans la réponse d'une écriture).
+    #[serde(default)]
+    pub eleve_libelle: String,
 }
 
 /// `POST /periscolaire/activites/{id}/seances` : génère les séances des jours d'activité entre deux dates.
@@ -137,6 +140,8 @@ pub struct AppelBody {
 pub struct PresenceDto {
     pub eleve_id: Uuid,
     pub statut: String,
+    #[serde(default)]
+    pub eleve_libelle: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,4 +273,6 @@ pub struct MonteeDto {
     pub abonnement_id: Uuid,
     pub arret_montee_id: Uuid,
     pub arret_descente_id: Uuid,
+    #[serde(default)]
+    pub eleve_libelle: String,
 }

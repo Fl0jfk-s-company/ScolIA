@@ -101,6 +101,7 @@ async fn inscription_attente_autorisation_puis_liste_attente_et_promotion() {
     assert_eq!(r.etat, "retire");
     assert_eq!(r.promue, vec![i2.id]);
     let liste = c.ent.inscriptions_for_actor(c.etab, c.direction, "direction", a.id).await.unwrap();
+    assert!(liste.iter().all(|x| x.eleve_libelle == "Prenom Nom"));
     let etat = |id: Uuid| liste.iter().find(|x| x.id == id).unwrap().etat.clone();
     assert_eq!((etat(i2.id).as_str(), etat(i3.id).as_str()), ("inscrit", "attente"));
     // Retrait déjà fait ; motif inconnu.
@@ -143,6 +144,7 @@ async fn seances_appel_et_annulation() {
     // Appel : e1 présent, e2 non cité = absent.
     let r = c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", passee, &AppelBody { presences: vec![LignePresenceBody { eleve_id: e1, statut: "present".into() }] }).await.unwrap();
     assert_eq!(r.seance.etat, "tenue");
+    assert!(r.presences.iter().all(|p| p.eleve_libelle == "Prenom Nom"));
     let st = |e: Uuid| r.presences.iter().find(|p| p.eleve_id == e).unwrap().statut.clone();
     assert_eq!((st(e1).as_str(), st(e2).as_str()), ("present", "absent"));
     // Correction rejouable.
@@ -208,6 +210,7 @@ async fn ligne_abonnements_chevauchement_cloture_et_qui_monte() {
     }
     let v = c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, lundi, Some(m)).await.unwrap();
     assert_eq!(v.len(), 1);
+    assert_eq!(v[0].eleve_libelle, "Prenom Nom");
     assert!(c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, lundi, Some(l.arrets[1].id)).await.unwrap().is_empty());
     let dimanche = lundi + Duration::days(6);
     assert!(c.ent.qui_monte_for_actor(c.etab, c.direction, "direction", l.id, dimanche, None).await.unwrap().is_empty());

@@ -119,6 +119,10 @@ Charge : identifiants, jamais de nom. `activite.inscription` (confirmée, en att
 |---|---|---|
 | P0 | **implémenté, testé en local** | migration 6451, module `ent-db/periscolaire.rs`, routes `/periscolaire/*`, 4 actions `periscolaire.*` / `transport.*`, 6 tests d'intégration (inscription, autorisation, liste d'attente et promotion, séances, appel, annulation, cloisonnement) |
 | T0 | **implémenté, testé en local** | lignes, arrêts, abonnements (chevauchement refusé, clôture sans suppression), import avec aperçu et refus codés, « qui monte » ; routes `/transports/*` |
-| P1 à P3, T1, E1 | à faire | voir §10 |
+| E1 web | **implémenté, testé natif** | `ent-web-api/periscolaire.rs`, module Leptos `modules/periscolaire` (activités : création, état, inscriptions, retrait, autorisation, séances, appel ; transports : lignes, abonnements, « qui monte », import avec aperçu), logique d'écran testée (7 tests), droits `peut_*` et navigation. Écrans non vus dans un navigateur : audit lecteur d'écran à faire. |
+| E1 mobile | **implémenté, cœur testé** | Android : cœur Kotlin `Periscolaire.kt` (7 tests verts) et écrans Compose (modules « Activités » et « Transports ») ; iOS : cœur Swift, tests et écrans SwiftUI (miroirs). Les écrans Compose et SwiftUI ne sont pas compilés dans le conteneur, comme les autres. Aucun test sur appareil. |
+| P1 à P3, T1 | à faire | voir §10 |
+
+Les listes du serveur rendent aussi `eleve_libelle` (« Prénom Nom ») pour l'appel et « qui monte » sur mobile.
 
 Validé : tests du lot, RLS, registre des données et RGPD (traitement `periscolaire_transports`), séparation (72), ent-auth, clippy `-D warnings`. Non validé : CI complète, revue croisée.

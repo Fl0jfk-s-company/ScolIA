@@ -395,7 +395,7 @@ mod tests {
     fn inscriptions_triees_actives_d_abord() {
         let i = |etat: &str, rang: Option<i32>| InscriptionDto {
             id: Uuid::from_u128(1), activite_id: Uuid::nil(), eleve_id: Uuid::from_u128(2), etat: etat.into(), rang_attente: rang,
-            autorisee_le: None, promue: vec![],
+            autorisee_le: None, promue: vec![], eleve_libelle: String::new(),
         };
         let t = trier_inscriptions(vec![i("retire", None), i("attente", Some(2)), i("attente", Some(1)), i("inscrit", None)]);
         let e: Vec<_> = t.iter().map(|x| (x.etat.as_str(), x.rang_attente)).collect();
