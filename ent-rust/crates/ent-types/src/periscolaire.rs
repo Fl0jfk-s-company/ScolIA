@@ -276,3 +276,110 @@ pub struct MonteeDto {
     #[serde(default)]
     pub eleve_libelle: String,
 }
+
+// ---- Lots P1 à P3 et T1 -----------------------------------------------------------------------------------------
+
+/// `GET /famille/periscolaire/activites` : pour chaque enfant sous l'autorité du compte, les activités ouvertes
+/// (ou déjà suivies) et l'état de l'inscription.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActiviteFamilleDto {
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    pub activite: ActiviteDto,
+    pub inscription_id: Option<Uuid>,
+    /// `inscrit`, `attente`, `attente_autorisation` ; absent = pas inscrit.
+    pub inscription_etat: Option<String>,
+}
+
+/// `POST /famille/periscolaire/activites/{id}/inscription` : la demande du responsable vaut autorisation (R-PS3).
+#[derive(Clone, Debug, Deserialize)]
+pub struct DemandeInscriptionBody {
+    pub eleve_id: Uuid,
+}
+
+/// `GET /famille/periscolaire/calendrier` : prochaines séances (30 jours) des activités suivies.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeanceFamilleDto {
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    pub activite_libelle: String,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    /// `prevue` ou `annulee`.
+    pub etat: String,
+}
+
+/// `POST /periscolaire/seances/{id}/appel-assiduite` : l'appel est tenu dans le socle 12 (étude, accompagnement).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OuvertureAppelDto {
+    pub appel_id: Uuid,
+    pub deja_ouvert: bool,
+}
+
+/// `POST /periscolaire/facturation` : met en facturation (socle 24) les lignes à facturer en attente.
+#[derive(Clone, Debug, Deserialize)]
+pub struct FacturerPeriscolaireBody {
+    pub article_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RefusFacturationDto {
+    pub ligne_id: Uuid,
+    /// `payeur_manquant`, `eleve_inconnu` ou `refusee`.
+    pub code: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResultatFacturationDto {
+    pub facturees: i32,
+    pub deja_presentes: i32,
+    pub refusees: Vec<RefusFacturationDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttestationActiviteDto {
+    pub activite_libelle: String,
+    pub nature: String,
+    pub seances_tenues: i32,
+    pub presences: i32,
+    pub absences: i32,
+    pub excuses: i32,
+}
+
+/// `GET /periscolaire/eleves/{id}/attestation?du=&au=` : les données d'un certificat de présence (le document est
+/// produit par le socle 7).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttestationDto {
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub activites: Vec<AttestationActiviteDto>,
+}
+
+/// `POST /transports/lignes/{id}/avis` : prévenir les familles des abonnés. Nature codée, pas de texte libre.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AvisTransportBody {
+    /// `annulee`, `retard`, `greve`, `intemperies`, `deviation`.
+    pub nature: String,
+    /// Jour concerné ; absent = aujourd'hui.
+    #[serde(default)]
+    pub jour: Option<NaiveDate>,
+    /// Obligatoire (et seulement) pour `retard`.
+    #[serde(default)]
+    pub retard_minutes: Option<i16>,
+    /// Limite l'avis aux abonnés qui montent à cet arrêt.
+    #[serde(default)]
+    pub arret_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisTransportDto {
+    pub id: Uuid,
+    pub ligne_id: Uuid,
+    pub jour: NaiveDate,
+    pub nature: String,
+    pub retard_minutes: Option<i16>,
+    pub familles_prevenues: i32,
+}

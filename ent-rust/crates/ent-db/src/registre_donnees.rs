@@ -1915,6 +1915,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_taux_tva", "finances", Portee::Etablissement),
     t("ent_transport_abonnement", "transports", Portee::Etablissement).perso().export(),
     t("ent_transport_arret", "transports", Portee::Etablissement),
+    t("ent_transport_avis", "transports", Portee::Etablissement),
     t("ent_transport_ligne", "transports", Portee::Etablissement),
     t("ent_travail", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_travail_eleve", "evaluations_pedagogie", Portee::Etablissement).perso().export(),

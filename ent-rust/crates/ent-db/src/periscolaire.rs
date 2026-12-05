@@ -67,26 +67,26 @@ async fn publier_tx(conn: &mut PgConnection, etab: Uuid, type_name: &str, aggreg
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct LigneActivite {
-    id: Uuid,
-    code: String,
-    libelle: String,
-    nature: String,
-    site_id: Option<Uuid>,
-    responsable_agent_id: Option<Uuid>,
-    places: Option<i16>,
-    jours: Vec<i16>,
-    heure_debut: chrono::NaiveTime,
-    heure_fin: chrono::NaiveTime,
-    du: NaiveDate,
-    au: NaiveDate,
-    tarif_centimes: Option<i32>,
-    etat: String,
+pub(crate) struct LigneActivite {
+    pub(crate) id: Uuid,
+    pub(crate) code: String,
+    pub(crate) libelle: String,
+    pub(crate) nature: String,
+    pub(crate) site_id: Option<Uuid>,
+    pub(crate) responsable_agent_id: Option<Uuid>,
+    pub(crate) places: Option<i16>,
+    pub(crate) jours: Vec<i16>,
+    pub(crate) heure_debut: chrono::NaiveTime,
+    pub(crate) heure_fin: chrono::NaiveTime,
+    pub(crate) du: NaiveDate,
+    pub(crate) au: NaiveDate,
+    pub(crate) tarif_centimes: Option<i32>,
+    pub(crate) etat: String,
 }
 
-const COLS_ACTIVITE: &str = "id, code, libelle, nature, site_id, responsable_agent_id, places, jours, heure_debut, heure_fin, du, au, tarif_centimes, etat";
+pub(crate) const COLS_ACTIVITE: &str = "id, code, libelle, nature, site_id, responsable_agent_id, places, jours, heure_debut, heure_fin, du, au, tarif_centimes, etat";
 
-async fn activite_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<LigneActivite, EntDbError> {
+pub(crate) async fn activite_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<LigneActivite, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT {COLS_ACTIVITE} FROM ent_per_activite WHERE etablissement_id = $1 AND id = $2 {}",
         if verrou { "FOR UPDATE" } else { "" }
@@ -102,7 +102,7 @@ async fn compte_inscrits(conn: &mut PgConnection, etab: Uuid, activite: Uuid) ->
     .bind(etab).bind(activite).fetch_one(conn).await.map_err(db)
 }
 
-async fn dto_activite_tx(conn: &mut PgConnection, etab: Uuid, a: LigneActivite) -> Result<ActiviteDto, EntDbError> {
+pub(crate) async fn dto_activite_tx(conn: &mut PgConnection, etab: Uuid, a: LigneActivite) -> Result<ActiviteDto, EntDbError> {
     let (inscrits, attente) = compte_inscrits(conn, etab, a.id).await?;
     Ok(ActiviteDto {
         id: a.id, code: a.code, libelle: a.libelle, nature: a.nature, site_id: a.site_id,
@@ -260,6 +260,11 @@ impl PgEnt {
 
     pub async fn inscrire_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid, b: &InscrireBody) -> Result<InscriptionDto, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await?;
+        self.inscrire_interne(etab, actor, activite_id, b).await
+    }
+
+    /// Cœur de l'inscription, sans contrôle de droit : l'appelant (personnel ou responsable légal) a déjà vérifié.
+    pub(crate) async fn inscrire_interne(&self, etab: Uuid, actor: Uuid, activite_id: Uuid, b: &InscrireBody) -> Result<InscriptionDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         verifier_autorisation(b.autorisee_le, b.autorisation_source.as_deref(), jour)?;
@@ -317,6 +322,11 @@ impl PgEnt {
     /// Retire une inscription ; si elle occupait une place, le premier de la liste d'attente monte (R-PS2).
     pub async fn retirer_inscription_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &RetirerBody) -> Result<InscriptionDto, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await?;
+        self.retirer_interne(etab, actor, id, b).await
+    }
+
+    /// Cœur du retrait, sans contrôle de droit (voir `inscrire_interne`).
+    pub(crate) async fn retirer_interne(&self, etab: Uuid, actor: Uuid, id: Uuid, b: &RetirerBody) -> Result<InscriptionDto, EntDbError> {
         if !MOTIFS_RETRAIT.contains(&b.motif.as_str()) {
             return Err(invalide("Motif de retrait inconnu."));
         }
@@ -347,6 +357,10 @@ impl PgEnt {
                 let payload = json!({ "inscription_id": sid, "activite_id": a.id, "etat": "inscrit", "promue": true });
                 journal_tx(&mut tx, etab, Some(seleve), "activite_promue", "Place attribuée depuis la liste d'attente", payload.clone(), actor).await?;
                 publier_tx(&mut tx, etab, types::ACTIVITE_INSCRIPTION, AggregateKind::Eleve, seleve, Some(seleve), payload, actor).await?;
+                crate::periscolaire_suites::prevenir_familles_tx(
+                    &mut tx, etab, &[seleve], sid, "periscolaire.place_attribuee", "Une place s'est libérée",
+                    &format!("Votre enfant est inscrit à l'activité « {} » : une place s'est libérée.", a.libelle),
+                ).await?;
                 promues.push(sid);
             }
         }
@@ -451,6 +465,14 @@ impl PgEnt {
         let payload = json!({ "seance_id": seance_id, "activite_id": activite_id, "motif": b.motif });
         journal_tx(&mut tx, etab, None, "activite_seance_annulee", "Séance annulée", payload.clone(), actor).await?;
         publier_tx(&mut tx, etab, types::ACTIVITE_SEANCE_ANNULEE, AggregateKind::Periscolaire, activite_id, None, payload, actor).await?;
+        let inscrits: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit'")
+            .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
+        let (jour_annule,): (NaiveDate,) = sqlx::query_as("SELECT jour FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(seance_id).fetch_one(&mut *tx).await.map_err(db)?;
+        crate::periscolaire_suites::prevenir_familles_tx(
+            &mut tx, etab, &inscrits.iter().map(|x| x.0).collect::<Vec<_>>(), seance_id, "periscolaire.seance_annulee", "Séance annulée",
+            &format!("La séance de « {} » du {} est annulée.", a.libelle, jour_annule.format("%d/%m/%Y")),
+        ).await?;
         let s = seance_dto_tx(&mut tx, etab, seance_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(s)
@@ -466,6 +488,11 @@ impl PgEnt {
         self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
         if etat == "annulee" {
             return Err(conflit("Cette séance est annulée."));
+        }
+        let (ouvert,): (bool,) = sqlx::query_as("SELECT appel_id IS NOT NULL FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(seance_id).fetch_one(&mut *tx).await.map_err(db)?;
+        if ouvert {
+            return Err(conflit("L'appel de cette séance se fait dans l'assiduité (socle 12)."));
         }
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         if jour_seance > jour {
@@ -655,7 +682,7 @@ impl PgEnt {
 }
 
 /// « Prénom Nom » des élèves d'une liste (le cloisonnement est celui de la transaction).
-async fn libelles_eleves_tx(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
+pub(crate) async fn libelles_eleves_tx(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
