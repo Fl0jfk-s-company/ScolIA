@@ -551,6 +551,16 @@ pub mod types {
     pub const PERSONNEL_DEPART_PLANIFIE: &str = "personnel.depart_planifie";
     pub const PERSONNEL_DEPART_ANNULE: &str = "personnel.depart_annule";
     pub const PERSONNEL_PARTI: &str = "personnel.parti";
+    /// Socle 6, lot P15a : planning de service (agrégat `Agent` ; identifiants seulement).
+    pub const PLANNING_MODIFIE: &str = "planning.modifie";
+    pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
+    /// Socle 43 : activités périscolaires et transports (identifiants seulement, jamais de nom).
+    pub const ACTIVITE_INSCRIPTION: &str = "activite.inscription";
+    pub const ACTIVITE_SEANCE_ANNULEE: &str = "activite.seance_annulee";
+    pub const ACTIVITE_APPEL_CLOTURE: &str = "activite.appel_cloture";
+    pub const TRANSPORT_ABONNEMENT_CREE: &str = "transport.abonnement_cree";
+    pub const TRANSPORT_ABONNEMENT_CLOS: &str = "transport.abonnement_clos";
+    pub const TRANSPORT_IMPORT_APPLIQUE: &str = "transport.import_applique";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première
@@ -824,6 +834,10 @@ pub enum AggregateKind {
     Conseil,
     /// Module apprentissage et échanges CFA du socle 51 (lots PBA8 à PBA10). Charge utile : identifiants seulement (E14).
     Apprentissage,
+    /// Socle 43 : activités périscolaires (activité, inscription, séance). Identifiants seulement.
+    Periscolaire,
+    /// Socle 43 : transports (ligne, abonnement). Identifiants seulement.
+    Transport,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

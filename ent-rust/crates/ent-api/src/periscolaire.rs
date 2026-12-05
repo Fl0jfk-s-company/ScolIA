@@ -1,0 +1,122 @@
+//! Routes du périscolaire et des transports (socle 43, lots P0 et T0). L'autorité est `ent-db`
+//! (`periscolaire.rs`) : droits `periscolaire.*` / `transport.*`, cloisonnement, journal.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::NaiveDate;
+use ent_types::periscolaire::*;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::auth::EntSession;
+use crate::routes::map_db;
+use crate::AppState;
+
+type Res<T> = Result<T, (StatusCode, String)>;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/periscolaire/activites", get(activites).post(creer_activite))
+        .route("/periscolaire/activites/{id}/etat", post(changer_etat))
+        .route("/periscolaire/activites/{id}/inscriptions", get(inscriptions).post(inscrire))
+        .route("/periscolaire/activites/{id}/seances", get(seances).post(generer_seances))
+        .route("/periscolaire/inscriptions/{id}/autorisation", post(autoriser))
+        .route("/periscolaire/inscriptions/{id}/retrait", post(retirer))
+        .route("/periscolaire/seances/{id}/annulation", post(annuler_seance))
+        .route("/periscolaire/seances/{id}/appel", get(lire_appel).post(faire_appel))
+        .route("/periscolaire/a-facturer", get(a_facturer))
+        .route("/transports/lignes", get(lignes).post(creer_ligne))
+        .route("/transports/lignes/{id}/abonnements", post(abonner))
+        .route("/transports/lignes/{id}/montees", get(qui_monte))
+        .route("/transports/abonnements/{id}/cloture", post(clore))
+        .route("/transports/import", post(importer))
+}
+
+async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
+    s.ent.activites_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn creer_activite(State(s): State<AppState>, se: EntSession, Json(b): Json<CreerActiviteBody>) -> Res<(StatusCode, Json<ActiviteDto>)> {
+    s.ent.creer_activite_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn changer_etat(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ChangerEtatActiviteBody>) -> Res<Json<ActiviteDto>> {
+    s.ent.changer_etat_activite_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.etat).await.map(Json).map_err(map_db)
+}
+
+async fn inscriptions(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<InscriptionDto>>> {
+    s.ent.inscriptions_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn inscrire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<InscrireBody>) -> Res<(StatusCode, Json<InscriptionDto>)> {
+    s.ent.inscrire_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn autoriser(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AutoriserBody>) -> Res<Json<InscriptionDto>> {
+    s.ent.autoriser_inscription_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<RetirerBody>) -> Res<Json<InscriptionDto>> {
+    s.ent.retirer_inscription_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn seances(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SeanceDto>>> {
+    s.ent.seances_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn generer_seances(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<GenererSeancesBody>) -> Res<Json<Vec<SeanceDto>>> {
+    s.ent.generer_seances_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn annuler_seance(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AnnulerSeanceBody>) -> Res<Json<SeanceDto>> {
+    s.ent.annuler_seance_activite_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn faire_appel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AppelBody>) -> Res<Json<SeanceAppelDto>> {
+    s.ent.faire_appel_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn lire_appel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceAppelDto>> {
+    s.ent.lire_appel_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn a_facturer(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LigneAFacturerDto>>> {
+    s.ent.lignes_a_facturer_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn lignes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LigneDto>>> {
+    s.ent.lignes_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn creer_ligne(State(s): State<AppState>, se: EntSession, Json(b): Json<CreerLigneBody>) -> Res<(StatusCode, Json<LigneDto>)> {
+    s.ent.creer_ligne_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn abonner(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AbonnerBody>) -> Res<(StatusCode, Json<AbonnementDto>)> {
+    s.ent.abonner_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct ClotureBody {
+    au: NaiveDate,
+}
+
+async fn clore(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ClotureBody>) -> Res<Json<AbonnementDto>> {
+    s.ent.clore_abonnement_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.au).await.map(Json).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct MonteesQuery {
+    jour: NaiveDate,
+    arret_id: Option<Uuid>,
+}
+
+async fn qui_monte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<MonteesQuery>) -> Res<Json<Vec<MonteeDto>>> {
+    s.ent.qui_monte_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.jour, q.arret_id).await.map(Json).map_err(map_db)
+}
+
+async fn importer(State(s): State<AppState>, se: EntSession, Json(b): Json<ImporterBody>) -> Res<Json<ResultatImportDto>> {
+    s.ent.importer_abonnements_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(Json).map_err(map_db)
+}

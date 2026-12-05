@@ -869,6 +869,14 @@ pub enum Action {
     /// aucun profil historique ne la porte, une règle non validée n'autorise aucune destruction (R-RG1).
     ConservationReglesValider,
     /// ★ Socle 27, lot G2 : valider une version du registre des traitements et publier les mentions d'information.
+    /// Socle 43 : créer et gérer les activités, inscriptions, séances et présences (PSC-100 à 104).
+    PeriscolaireGerer,
+    /// Socle 43 : voir les activités, places et listes (PSC-105).
+    PeriscolaireLire,
+    /// Socle 43 : gérer lignes, arrêts et abonnements de transport, importer (PSC-200 à 202).
+    TransportGerer,
+    /// Socle 43 : voir qui monte à quel arrêt (PSC-203).
+    TransportLire,
     ConformiteValider,
     /// Socle 27, lot G2 : déclarer les sous-traitants propres à l'établissement et objecter à une annonce de la plateforme.
     SoustraitantsGerer,
@@ -1280,6 +1288,10 @@ impl Action {
         ConservationReglesProposer,
         ConservationReglesValider,
         ConformiteValider,
+        PeriscolaireGerer,
+        PeriscolaireLire,
+        TransportGerer,
+        TransportLire,
         SoustraitantsGerer,
         // Socle 27, lot G3a : guichet des demandes de droits.
         DroitsRecevoir,
@@ -1969,6 +1981,10 @@ impl Action {
             Self::ConservationReglesProposer => "conservation.regles.proposer",
             Self::ConservationReglesValider => "conservation.regles.valider",
             Self::ConformiteValider => "conformite.valider",
+            Self::PeriscolaireGerer => "periscolaire.gerer",
+            Self::PeriscolaireLire => "periscolaire.lire",
+            Self::TransportGerer => "transport.gerer",
+            Self::TransportLire => "transport.lire",
             Self::SoustraitantsGerer => "soustraitants.gerer",
             Self::DroitsRecevoir => "droits.recevoir",
             Self::DroitsTraiter => "droits.traiter",
@@ -2427,6 +2443,10 @@ impl Action {
             Self::ConservationReglesProposer => "Ajuster une règle de conservation dans ses bornes, avec motif",
             Self::ConservationReglesValider => "Valider une règle de conservation (DPO ou rôle désigné par l'établissement)",
             Self::ConformiteValider => "Valider une version du registre des traitements et publier les mentions d'information",
+            Self::PeriscolaireGerer => "Gérer les activités périscolaires, leurs inscriptions, séances et présences",
+            Self::PeriscolaireLire => "Voir les activités périscolaires, leurs places et leurs listes",
+            Self::TransportGerer => "Gérer les lignes, arrêts et abonnements de transport scolaire",
+            Self::TransportLire => "Voir qui monte à quel arrêt de transport",
             Self::SoustraitantsGerer => "Déclarer les sous-traitants de l'établissement et objecter à une annonce de la plateforme",
             Self::DroitsRecevoir => "Enregistrer une demande de droit et vérifier l'identité du demandeur",
             Self::DroitsTraiter => "Qualifier, instruire et clore une demande de droit",
@@ -2498,6 +2518,8 @@ impl Action {
     /// Actions qui accordent aussi celle-ci : `facturation.gerer` permet de lire.
     pub fn accordee_par(self) -> &'static [Action] {
         match self {
+            Self::PeriscolaireLire => &[Self::PeriscolaireGerer],
+            Self::TransportLire => &[Self::TransportGerer],
             Self::FacturationLire => &[Self::FacturationGerer],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
@@ -2938,6 +2960,10 @@ impl Action {
             | Self::ConservationReglesProposer
             | Self::ConservationReglesValider
             | Self::ConformiteValider
+            | Self::PeriscolaireGerer
+            | Self::PeriscolaireLire
+            | Self::TransportGerer
+            | Self::TransportLire
             | Self::SoustraitantsGerer
             | Self::DroitsRecevoir
             | Self::DroitsTraiter
@@ -3100,6 +3126,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_45_cdi(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
+    socle_43_periscolaire(role, &mut d);
     socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
@@ -4394,6 +4421,24 @@ fn socle_45_cdi(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`18_FORMULAIRES.md` §23.1).
 /// Les familles et les élèves n'ont aucun rôle ici : leurs décisions passent par les droits du lien et par leur
 /// propre compte (R-FC2). `autorisations.lire` ne donne que des verdicts, jamais une décision ni un motif.
+/// Socle 43 : gestion des activités = Admin, Direction, CPE ; lecture = + Administratif, Accueil ;
+/// gestion des transports = Admin, Direction, Administratif ; lecture = + CPE, Accueil.
+fn socle_43_periscolaire(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((PeriscolaireGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif | Role::Accueil) {
+        d.push((PeriscolaireLire, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((TransportGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Accueil) {
+        d.push((TransportLire, Portee::Etablissement));
+    }
+}
+
 fn socle_18_formulaires(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
