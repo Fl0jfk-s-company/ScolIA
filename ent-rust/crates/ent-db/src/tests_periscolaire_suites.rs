@@ -202,3 +202,48 @@ async fn avis_de_transport_previent_les_familles_une_fois() {
     let prof = compte(&c.ent, c.etab, "prof").await;
     assert!(c.ent.avis_transport_for_actor(c.etab, prof, "prof", l.id, &avis("greve", None, None)).await.is_err());
 }
+
+#[tokio::test]
+async fn remise_en_fin_de_garderie_personne_habilitee_sans_interdiction() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("garderie", None, None).await;
+    let e = eleve(&c.ent, c.etab).await;
+    c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    let s = c.seances(a.id, 0, 0).await;
+    let parent = parent_de(&c.ent, c.etab, e).await;
+    let personne: Uuid = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(c.etab).bind(parent).fetch_one(c.ent.pool_verif()).await.unwrap();
+    // Le parent titulaire peut reprendre l'enfant ; un inconnu non.
+    let h = c.ent.personnes_habilitees_remise_for_actor(c.etab, c.direction, "direction", s[0].id, e).await.unwrap();
+    assert_eq!(h.iter().map(|x| x.personne_id).collect::<Vec<_>>(), vec![personne]);
+    let inconnu = RemiseBody { eleve_id: e, personne_id: Uuid::new_v4() };
+    assert!(c.ent.remettre_eleve_for_actor(c.etab, c.direction, "direction", s[0].id, &inconnu).await.is_err());
+    // Une interdiction de remise écarte la personne : plus personne n'est habilité et la remise est refusée.
+    sqlx::query("INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+                 VALUES ($1,$2,$3,$4,ARRAY['remise'],'decision_justice','Ne pas remettre',$5,$6)")
+        .bind(Uuid::new_v4()).bind(c.etab).bind(e).bind(personne).bind(c.jour).bind(c.direction).execute(c.ent.pool_verif()).await.unwrap();
+    assert!(c.ent.personnes_habilitees_remise_for_actor(c.etab, c.direction, "direction", s[0].id, e).await.unwrap().is_empty());
+    let b = RemiseBody { eleve_id: e, personne_id: personne };
+    assert!(c.ent.remettre_eleve_for_actor(c.etab, c.direction, "direction", s[0].id, &b).await.is_err());
+    // Levée : la remise passe, une seule fois, et le fait est figé.
+    sqlx::query("UPDATE ent_eleve_interdiction SET levee_le = now(), levee_par = $2 WHERE etablissement_id = $1").bind(c.etab).bind(c.direction).execute(c.ent.pool_verif()).await.unwrap();
+    let r = c.ent.remettre_eleve_for_actor(c.etab, c.direction, "direction", s[0].id, &b).await.unwrap();
+    assert_eq!(r.personne_id, personne);
+    assert!(c.ent.remettre_eleve_for_actor(c.etab, c.direction, "direction", s[0].id, &b).await.is_err());
+    assert!(sqlx::query("DELETE FROM ent_per_remise WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
+}
+
+#[test]
+fn attestation_pdf_ne_contient_que_des_chiffres() {
+    let a = AttestationDto {
+        eleve_id: Uuid::nil(),
+        eleve_libelle: "Léa Martin".into(),
+        du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+        au: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+        activites: vec![AttestationActiviteDto { activite_libelle: "Étude".into(), nature: "etude".into(), seances_tenues: 10, presences: 8, absences: 1, excuses: 1 }],
+    };
+    let l = crate::periscolaire_suites::lignes_attestation(&a).join("\n");
+    assert!(l.contains("Étude : 10 séance(s) tenue(s), 8 présence(s), 1 absence(s), 1 excusée(s)."));
+    assert!(l.contains("du 01/09/2026 au 01/12/2026"));
+    assert!(crate::periscolaire_suites::pdf_attestation(&a).starts_with(b"%PDF"));
+}

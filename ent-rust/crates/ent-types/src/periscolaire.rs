@@ -383,3 +383,29 @@ pub struct AvisTransportDto {
     pub retard_minutes: Option<i16>,
     pub familles_prevenues: i32,
 }
+
+/// `GET /periscolaire/seances/{id}/remise/{eleve_id}` : qui peut reprendre l'enfant aujourd'hui (socle 4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneHabiliteeDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub relation: String,
+}
+
+/// `POST /periscolaire/seances/{id}/remise` : l'enfant est remis à une personne habilitée.
+#[derive(Clone, Debug, Deserialize)]
+pub struct RemiseBody {
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseDto {
+    pub id: Uuid,
+    pub seance_id: Uuid,
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+    pub relation: String,
+    pub remis_le: chrono::DateTime<chrono::Utc>,
+}

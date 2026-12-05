@@ -10,7 +10,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::dossier_personnes::aujourdhui_tx;
-use crate::periscolaire::{activite_tx, dto_activite_tx, libelles_eleves_tx, COLS_ACTIVITE, LigneActivite};
+use crate::internat_sorties::remise_autorisee_tx;
+use crate::periscolaire::{journal_tx, activite_tx, dto_activite_tx, libelles_eleves_tx, COLS_ACTIVITE, LigneActivite};
 use crate::personnels::{conflit, db, ecriture, introuvable, invalide};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -361,4 +362,113 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
     }
+
+    /// Qui peut reprendre l'enfant à la fin de cette séance ? Titulaires, personnes autorisées à récupérer : toute
+    /// personne visée par une interdiction (socle 4) est écartée, et si une interdiction sans personne identifiée est en
+    /// vigueur personne n'est proposé (on ne peut pas vérifier qui est à la porte).
+    pub async fn personnes_habilitees_remise_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, eleve_id: Uuid) -> Result<Vec<PersonneHabiliteeDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (activite_id, jour_seance) = seance_et_inscrit_tx(&mut tx, etab, seance_id, eleve_id).await?;
+        let a = activite_tx(&mut tx, etab, activite_id, false).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let _ = jour_seance;
+        habilitees_tx(&mut tx, etab, eleve_id, jour).await
+    }
+
+    /// Enregistre la remise de l'enfant (une par séance et par élève, figée). Refus si la personne n'est pas habilitée
+    /// aujourd'hui.
+    pub async fn remettre_eleve_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &RemiseBody) -> Result<RemiseDto, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (activite_id, _) = seance_et_inscrit_tx(&mut tx, etab, seance_id, b.eleve_id).await?;
+        let a = activite_tx(&mut tx, etab, activite_id, false).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let Some(relation) = remise_autorisee_tx(&mut tx, etab, b.eleve_id, b.personne_id, jour).await? else {
+            return Err(conflit("Cette personne n'est pas habilitée à reprendre l'enfant aujourd'hui."));
+        };
+        let id = Uuid::new_v4();
+        let r: (chrono::DateTime<chrono::Utc>,) = sqlx::query_as(
+            "INSERT INTO ent_per_remise (id, etablissement_id, seance_id, eleve_id, personne_id, relation, remis_par)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING remis_le",
+        )
+        .bind(id).bind(etab).bind(seance_id).bind(b.eleve_id).bind(b.personne_id).bind(&relation).bind(actor)
+        .fetch_one(&mut *tx).await.map_err(|e| match e {
+            sqlx::Error::Database(ref d) if d.is_unique_violation() => conflit("L'enfant a déjà été remis pour cette séance."),
+            e => ecriture(e),
+        })?;
+        journal_tx(&mut tx, etab, Some(b.eleve_id), "activite_remise", "Remise de l'enfant en fin d'activité", serde_json::json!({ "seance_id": seance_id, "personne_id": b.personne_id }), actor).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(RemiseDto { id, seance_id, eleve_id: b.eleve_id, personne_id: b.personne_id, relation, remis_le: r.0 })
+    }
 }
+
+/// La séance existe, n'est pas annulée, l'élève y est inscrit : renvoie l'activité et le jour.
+async fn seance_et_inscrit_tx(conn: &mut PgConnection, etab: Uuid, seance_id: Uuid, eleve_id: Uuid) -> Result<(Uuid, NaiveDate), EntDbError> {
+    let (activite_id, etat, jour): (Uuid, String, NaiveDate) =
+        sqlx::query_as("SELECT activite_id, etat, jour FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(seance_id).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
+    if etat == "annulee" {
+        return Err(conflit("Cette séance est annulée."));
+    }
+    let inscrit: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND etat = 'inscrit')",
+    )
+    .bind(etab).bind(activite_id).bind(eleve_id).fetch_one(&mut *conn).await.map_err(db)?;
+    if !inscrit {
+        return Err(introuvable());
+    }
+    Ok((activite_id, jour))
+}
+
+async fn habilitees_tx(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, jour: NaiveDate) -> Result<Vec<PersonneHabiliteeDto>, EntDbError> {
+    let candidats: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT p.id, p.nom, p.prenom FROM ent_personne p WHERE p.etablissement_id = $1 AND p.fusionnee_dans IS NULL AND p.id IN (
+            SELECT l.personne_id FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+               AND l.personne_id IS NOT NULL AND l.suspendu_le IS NULL
+            UNION SELECT c.personne_id FROM ent_eleve_contact_urgence c
+             WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.peut_recuperer AND c.statut = 'valide')
+          ORDER BY p.nom, p.prenom, p.id",
+    )
+    .bind(etab).bind(eleve_id).fetch_all(&mut *conn).await.map_err(db)?;
+    let mut out = Vec::new();
+    for (personne_id, nom, prenom) in candidats {
+        if let Some(relation) = remise_autorisee_tx(conn, etab, eleve_id, personne_id, jour).await? {
+            out.push(PersonneHabiliteeDto { personne_id, nom, prenom, relation });
+        }
+    }
+    Ok(out)
+}
+
+/// Texte de l'attestation : des chiffres (séances tenues, présences, absences), jamais de motif ni de commentaire.
+pub fn lignes_attestation(a: &AttestationDto) -> Vec<String> {
+    let mut l = vec![
+        "Attestation de présence aux activités périscolaires".to_string(),
+        String::new(),
+        format!("Élève : {}", a.eleve_libelle),
+        format!("Période : du {} au {}", a.du.format("%d/%m/%Y"), a.au.format("%d/%m/%Y")),
+        "----".to_string(),
+    ];
+    if a.activites.is_empty() {
+        l.push("Aucune séance tenue sur la période.".to_string());
+    }
+    for x in &a.activites {
+        l.push(format!(
+            "{} : {} séance(s) tenue(s), {} présence(s), {} absence(s), {} excusée(s).",
+            x.activite_libelle, x.seances_tenues, x.presences, x.absences, x.excuses
+        ));
+    }
+    l.push(String::new());
+    l.push("Document établi d'après les appels enregistrés dans l'ENT.".to_string());
+    l
+}
+
+/// PDF de l'attestation de présence (brique `ent-pdf`, D-062).
+pub fn pdf_attestation(a: &AttestationDto) -> Vec<u8> {
+    ent_pdf::rendre_lignes(
+        ent_pdf::Meta { titre: "Attestation de présence aux activités périscolaires".to_string(), auteur: "ScolIA".to_string(), creation: None },
+        "ScolIA — document généré par l'ENT",
+        &lignes_attestation(a),
+    )
+}
+

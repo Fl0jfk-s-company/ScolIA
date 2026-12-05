@@ -1616,6 +1616,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_per_activite", "periscolaire", Portee::Etablissement),
     t("ent_per_inscription", "periscolaire", Portee::Etablissement).perso().export(),
     t("ent_per_presence", "periscolaire", Portee::Etablissement).perso().export(),
+    t("ent_per_remise", "periscolaire", Portee::Etablissement).perso().export(),
     t("ent_per_seance", "periscolaire", Portee::Etablissement),
     t("ent_periode", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_periode_vacances", "evaluations_pedagogie", Portee::Etablissement),
