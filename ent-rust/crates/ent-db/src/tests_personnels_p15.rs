@@ -211,7 +211,8 @@ async fn cycle_ab_jours_fermes_exceptions_et_trous() {
     // Mon planning (portée « moi ») : le prof voit ses propres services.
     let mien = c.ent.mon_planning_for_actor(c.etab, c.u1, lundi_a2, lundi_a2 + Duration::days(4)).await.unwrap();
     assert!(mien.iter().all(|s| s.agent_id == c.a1));
-    assert_eq!(mien.iter().filter(|s| s.poste_code == "grille_a").count(), 5 - 0);
+    // Le mardi est fermé (vacances) : quatre jours servis sur cinq.
+    assert_eq!(mien.iter().filter(|s| s.poste_code == "grille_a").count(), 4);
     let autre = c.ent.mon_planning_for_actor(c.etab, c.u2, lundi_b, lundi_b + Duration::days(4)).await.unwrap();
     assert!(autre.is_empty());
 }
@@ -307,7 +308,8 @@ async fn echange_demande_acceptation_validation_et_compteurs() {
     assert_eq!(c.ent.repondre_echange_for_actor(c.etab, c.u2, e5.id, false).await.unwrap().etat, "refuse");
     // Listes : le prof voit les siens, la direction tous.
     assert!(c.ent.echanges_for_actor(c.etab, c.u1, "prof", None).await.unwrap().len() >= 4);
-    assert!(est_interdit(&c.ent.echanges_for_actor(c.etab, c.accueil, "accueil", None).await.unwrap_err()));
+    // L'accueil n'est pas concerné : il ne voit aucun échange d'autrui.
+    assert!(c.ent.echanges_for_actor(c.etab, c.accueil, "accueil", None).await.unwrap().is_empty());
     // Échange vers soi-même ou dans le passé : invalide.
     let moi = DemanderEchangeBody { receveur_agent_id: c.a1, ..demande.clone() };
     assert!(est_invalide(&c.ent.demander_echange_for_actor(c.etab, c.u1, "prof", &moi).await.unwrap_err()));
@@ -352,4 +354,19 @@ async fn droits_cloisonnement_et_gardes_sql() {
     // Le jour demandé hors fenêtre est refusé.
     let e = c.ent.planning_for_actor(c.etab, c.accueil, "accueil", Some(c.lundi_a + Duration::days(900)), None, false).await.unwrap_err();
     assert!(est_invalide(&e));
+}
+
+#[tokio::test]
+async fn attendus_du_jour_intervenants_et_droits() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    // a2 devient intervenant jusqu'à demain ; a1 reste AED (non attendu).
+    sqlx::query("UPDATE ent_agent_engagement SET nature = 'intervenant', au = $3, referent_agent_id = $4 WHERE etablissement_id = $1 AND agent_id = $2")
+        .bind(c.etab).bind(c.a2).bind(jour + Duration::days(1)).bind(c.a1).execute(c.ent.pool()).await.unwrap();
+    let l = c.ent.attendus_for_actor(c.etab, c.accueil, "accueil", None).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!((l[0].agent_id, l[0].nature.as_str()), (c.a2, "intervenant"));
+    assert!(l[0].referent_nom.is_some(), "le référent est affiché");
+    assert!(c.ent.attendus_for_actor(c.etab, c.accueil, "accueil", Some(jour + Duration::days(2))).await.unwrap().is_empty());
+    assert!(est_interdit(&c.ent.attendus_for_actor(c.etab, c.u1, "prof", None).await.unwrap_err()));
 }

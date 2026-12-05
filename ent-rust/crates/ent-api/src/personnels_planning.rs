@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/planning/exceptions", post(poser_exception))
         .route("/planning/exceptions/{id}/annulation", post(annuler_exception))
         .route("/planning/jour", get(jour))
+        .route("/planning/attendus", get(attendus))
         .route("/planning/moi", get(moi))
         .route("/planning/compteurs", get(compteurs))
         .route("/planning/echanges", get(echanges).post(demander_echange))
@@ -121,4 +122,13 @@ async fn valider_echange(State(s): State<AppState>, se: EntSession, Path(id): Pa
 
 async fn rejeter_echange(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<EchangeDto>> {
     s.ent.decider_echange_for_actor(se.etablissement_id, se.user_id, &se.role, id, false).await.map(Json).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct DateQuery {
+    date: Option<NaiveDate>,
+}
+
+async fn attendus(State(s): State<AppState>, se: EntSession, Query(q): Query<DateQuery>) -> Res<Json<Vec<AttenduDto>>> {
+    s.ent.attendus_for_actor(se.etablissement_id, se.user_id, &se.role, q.date).await.map(Json).map_err(map_db)
 }
