@@ -1,0 +1,364 @@
+//! Socle 43, lots P1 à P3 et T1 : inscription et calendrier côté famille (P1), appel dans l'assiduité (P2), mise en
+//! facturation et attestation de présence (P3), avis de transport (T1). Le cœur (places, liste d'attente,
+//! autorisation) reste celui de `periscolaire.rs` ; ici seulement le contrôle du lien familial, les ponts vers les
+//! socles 8, 12 et 24, et des lectures.
+
+use chrono::{Duration, NaiveDate};
+use ent_auth::Action;
+use ent_types::periscolaire::*;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::dossier_personnes::aujourdhui_tx;
+use crate::periscolaire::{activite_tx, dto_activite_tx, libelles_eleves_tx, COLS_ACTIVITE, LigneActivite};
+use crate::personnels::{conflit, db, ecriture, introuvable, invalide};
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+
+/// Notifie (dans l'ENT) les responsables légaux des élèves donnés ; idempotent par (événement, compte, nature).
+/// Aucun nom d'élève dans le texte : la notification porte l'élève par son identifiant.
+pub(crate) async fn prevenir_familles_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: &[Uuid],
+    source: Uuid,
+    kind: &str,
+    titre: &str,
+    corps: &str,
+) -> Result<i64, EntDbError> {
+    let mut n = 0;
+    for eleve in eleves {
+        let users: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT DISTINCT user_id FROM ent_eleve_lien_actif
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL",
+        )
+        .bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)?;
+        for (user,) in users {
+            let r = sqlx::query(
+                "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, eleve_id, kind, titre, corps, source_event_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
+            )
+            .bind(Uuid::new_v4()).bind(etab).bind(user).bind(eleve).bind(kind).bind(titre).bind(corps).bind(source)
+            .execute(&mut *conn).await.map_err(db)?;
+            n += r.rows_affected() as i64;
+        }
+    }
+    Ok(n)
+}
+
+/// Les enfants sous l'autorité du compte (lien actif avec autorité parentale), triés par libellé.
+async fn enfants_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<(Uuid, String)>, EntDbError> {
+    let ids: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT DISTINCT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale",
+    )
+    .bind(etab).bind(user).fetch_all(&mut *conn).await.map_err(db)?;
+    let ids: Vec<Uuid> = ids.into_iter().map(|x| x.0).collect();
+    let noms = libelles_eleves_tx(conn, etab, &ids).await?;
+    let mut v: Vec<(Uuid, String)> = ids.into_iter().map(|i| (i, noms.get(&i).cloned().unwrap_or_default())).collect();
+    v.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+    Ok(v)
+}
+
+async fn exiger_enfant_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    let ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
+    )
+    .bind(etab).bind(user).bind(eleve).fetch_one(conn).await.map_err(db)?;
+    // 404 uniforme : on ne révèle pas l'existence d'un élève qui n'est pas le sien.
+    if ok { Ok(()) } else { Err(introuvable()) }
+}
+
+impl PgEnt {
+    // ---- P1 : la famille -----------------------------------------------------------------------------------------
+
+    /// Activités ouvertes (ou déjà suivies) pour chaque enfant sous l'autorité du compte.
+    pub async fn activites_famille_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<Vec<ActiviteFamilleDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let enfants = enfants_tx(&mut tx, etab, actor).await?;
+        let acts: Vec<LigneActivite> = sqlx::query_as(&format!(
+            "SELECT {COLS_ACTIVITE} FROM ent_per_activite WHERE etablissement_id = $1 AND etat IN ('ouverte', 'close') ORDER BY libelle"
+        ))
+        .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut dtos = Vec::new();
+        for a in acts {
+            dtos.push(dto_activite_tx(&mut tx, etab, a).await?);
+        }
+        let mut out = Vec::new();
+        for (eleve, libelle) in enfants {
+            let insc: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+                "SELECT id, activite_id, etat FROM ent_per_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'",
+            )
+            .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+            for a in &dtos {
+                let mienne = insc.iter().find(|(_, act, _)| *act == a.id);
+                // Une activité close n'est montrée que si l'enfant la suit.
+                if a.etat == "close" && mienne.is_none() {
+                    continue;
+                }
+                out.push(ActiviteFamilleDto {
+                    eleve_id: eleve,
+                    eleve_libelle: libelle.clone(),
+                    activite: a.clone(),
+                    inscription_id: mienne.map(|m| m.0),
+                    inscription_etat: mienne.map(|m| m.2.clone()),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Le responsable demande l'inscription de son enfant : la demande vaut autorisation (R-PS3), la place est
+    /// attribuée ou la liste d'attente rejointe par le cœur commun.
+    pub async fn demander_inscription_famille_for_actor(&self, etab: Uuid, actor: Uuid, activite_id: Uuid, b: &DemandeInscriptionBody) -> Result<InscriptionDto, EntDbError> {
+        let jour = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            exiger_enfant_tx(&mut tx, etab, actor, b.eleve_id).await?;
+            aujourdhui_tx(&mut tx, etab).await?
+        };
+        let corps = InscrireBody { eleve_id: b.eleve_id, autorisee_le: Some(jour), autorisation_source: Some("famille".to_string()) };
+        self.inscrire_interne(etab, actor, activite_id, &corps).await
+    }
+
+    /// Le responsable retire son enfant (motif « famille »).
+    pub async fn retirer_inscription_famille_for_actor(&self, etab: Uuid, actor: Uuid, inscription_id: Uuid) -> Result<InscriptionDto, EntDbError> {
+        let eleve: Uuid = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let e: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab).bind(inscription_id).fetch_optional(&mut *tx).await.map_err(db)?;
+            let (e,) = e.ok_or_else(introuvable)?;
+            exiger_enfant_tx(&mut tx, etab, actor, e).await?;
+            e
+        };
+        let _ = eleve;
+        self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string() }).await
+    }
+
+    /// Calendrier des 30 prochains jours des activités suivies par les enfants (séances prévues ou annulées).
+    pub async fn calendrier_famille_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<Vec<SeanceFamilleDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let enfants = enfants_tx(&mut tx, etab, actor).await?;
+        let mut out = Vec::new();
+        for (eleve, libelle) in enfants {
+            let l: Vec<(String, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, String)> = sqlx::query_as(
+                "SELECT a.libelle, s.jour, a.heure_debut, a.heure_fin, s.etat
+                   FROM ent_per_inscription i
+                   JOIN ent_per_activite a ON a.etablissement_id = i.etablissement_id AND a.id = i.activite_id
+                   JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id
+                  WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.etat = 'inscrit'
+                    AND s.jour >= $3 AND s.jour <= $4 AND s.etat IN ('prevue', 'annulee')
+                  ORDER BY s.jour, a.heure_debut",
+            )
+            .bind(etab).bind(eleve).bind(jour).bind(jour + Duration::days(30)).fetch_all(&mut *tx).await.map_err(db)?;
+            out.extend(l.into_iter().map(|(activite_libelle, jour, heure_debut, heure_fin, etat)| SeanceFamilleDto {
+                eleve_id: eleve, eleve_libelle: libelle.clone(), activite_libelle, jour, heure_debut, heure_fin, etat,
+            }));
+        }
+        out.sort_by(|a, b| (a.jour, a.heure_debut, &a.eleve_libelle).cmp(&(b.jour, b.heure_debut, &b.eleve_libelle)));
+        Ok(out)
+    }
+
+    // ---- P2 : l'appel de l'assiduité -------------------------------------------------------------------------------
+
+    /// Études et accompagnements s'appellent dans le socle 12 (obligation d'assiduité) : ouvre (ou retrouve) l'appel
+    /// de la séance avec les inscrits. Les autres natures gardent la présence propre du périscolaire.
+    pub async fn ouvrir_appel_assiduite_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid) -> Result<OuvertureAppelDto, EntDbError> {
+        let (activite_id, etat, jour, appel): (Uuid, String, NaiveDate, Option<Uuid>) = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query_as("SELECT activite_id, etat, jour, appel_id FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab).bind(seance_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?
+        };
+        if etat == "annulee" {
+            return Err(conflit("Cette séance est annulée."));
+        }
+        if let Some(a) = appel {
+            return Ok(OuvertureAppelDto { appel_id: a, deja_ouvert: true });
+        }
+        let (a, eleves) = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let a = activite_tx(&mut tx, etab, activite_id, false).await?;
+            let l: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit' ORDER BY eleve_id")
+                .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
+            (a, l.into_iter().map(|x| x.0).collect::<Vec<_>>())
+        };
+        let type_activite = match a.nature.as_str() {
+            "etude" => "etude",
+            "accompagnement" => "accompagnement",
+            _ => return Err(conflit("Seules les études et les accompagnements s'appellent dans l'assiduité.")),
+        };
+        if eleves.is_empty() {
+            return Err(conflit("Aucun élève n'est inscrit à cette activité."));
+        }
+        let v2 = self
+            .ouvrir_appel_activite(
+                etab, actor, role,
+                crate::assiduite_as2::OuvrirActivite {
+                    type_activite: type_activite.to_string(),
+                    jour,
+                    heure_debut: a.heure_debut,
+                    heure_fin: a.heure_fin,
+                    libelle: a.libelle.clone(),
+                    cle: Some(format!("per:{seance_id}")),
+                    eleve_ids: eleves,
+                    mode_pointage: None,
+                },
+            )
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("UPDATE ent_per_seance SET appel_id = $3 WHERE etablissement_id = $1 AND id = $2 AND appel_id IS NULL")
+            .bind(etab).bind(seance_id).bind(v2.id).execute(&mut *tx).await.map_err(ecriture)?;
+        tx.commit().await.map_err(db)?;
+        Ok(OuvertureAppelDto { appel_id: v2.id, deja_ouvert: false })
+    }
+
+    // ---- P3 : facturation et attestation ---------------------------------------------------------------------------
+
+    /// Met en facturation (socle 24) les lignes à facturer en attente, au plus une fois chacune (clé `per:<ligne>`).
+    /// Un refus (payeur manquant…) laisse la ligne en attente et est rapporté ; rien n'est perdu.
+    pub async fn facturer_periscolaire_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: &FacturerPeriscolaireBody) -> Result<ResultatFacturationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let lignes: Vec<(Uuid, Uuid, i32, String, NaiveDate, NaiveDate)> = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query_as(
+                "SELECT f.id, f.eleve_id, f.montant_centimes, a.libelle, a.du, a.au
+                   FROM ent_per_a_facturer f JOIN ent_per_activite a ON a.etablissement_id = f.etablissement_id AND a.id = f.activite_id
+                  WHERE f.etablissement_id = $1 AND f.consomme_le IS NULL AND f.annule_le IS NULL ORDER BY f.cree_le, f.id",
+            )
+            .bind(etab).fetch_all(&mut *tx).await.map_err(db)?
+        };
+        let (mut facturees, mut deja, mut refusees) = (0, 0, Vec::new());
+        for (id, eleve, montant, libelle, du, au) in lignes {
+            // On réserve la ligne d'abord : un retrait concurrent n'annule plus une ligne en cours de facturation.
+            let reservee = {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let r = sqlx::query("UPDATE ent_per_a_facturer SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2 AND consomme_le IS NULL AND annule_le IS NULL")
+                    .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
+                tx.commit().await.map_err(db)?;
+                r.rows_affected() == 1
+            };
+            if !reservee {
+                continue;
+            }
+            let corps = ent_types::finances::ConsommationBody {
+                source: format!("per:{id}"),
+                eleve_id: eleve,
+                article_id: b.article_id,
+                libelle: format!("Activité périscolaire : {libelle}"),
+                quantite: 1,
+                montant_unitaire_centimes: montant as i64,
+                periode_debut: Some(du),
+                periode_fin: Some(au),
+            };
+            match self.facturer_consommation_for_actor(etab, actor, role, &corps).await {
+                Ok(r) => {
+                    if r.lignes_creees > 0 { facturees += 1 } else { deja += 1 }
+                }
+                Err(e) => {
+                    // La ligne repart en attente (aucune facturation n'a eu lieu).
+                    let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                    sqlx::query("UPDATE ent_per_a_facturer SET consomme_le = NULL WHERE etablissement_id = $1 AND id = $2")
+                        .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
+                    tx.commit().await.map_err(db)?;
+                    let code = match e {
+                        EntDbError::Refus(crate::service::RefusMetier::Conflit, _) => "payeur_manquant",
+                        EntDbError::Domain(domain_eleve::DomainError::NotFound) => "eleve_inconnu",
+                        _ => "refusee",
+                    };
+                    refusees.push(RefusFacturationDto { ligne_id: id, code: code.to_string() });
+                }
+            }
+        }
+        Ok(ResultatFacturationDto { facturees, deja_presentes: deja, refusees })
+    }
+
+    /// Les données d'un certificat de présence (PSC-300) : séances tenues et présences par activité, sur une période.
+    pub async fn attestation_presence_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid, du: NaiveDate, au: NaiveDate) -> Result<AttestationDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PeriscolaireLire).await?;
+        if au < du || (au - du).num_days() > 400 {
+            return Err(invalide("Période invalide (au plus 400 jours)."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let noms = libelles_eleves_tx(&mut tx, etab, &[eleve]).await?;
+        let libelle = noms.get(&eleve).cloned().ok_or_else(introuvable)?;
+        let l: Vec<(String, String, i64, i64, i64, i64)> = sqlx::query_as(
+            "SELECT a.libelle, a.nature,
+                    count(DISTINCT s.id) FILTER (WHERE s.etat = 'tenue'),
+                    count(p.id) FILTER (WHERE p.statut = 'present'),
+                    count(p.id) FILTER (WHERE p.statut = 'absent'),
+                    count(p.id) FILTER (WHERE p.statut = 'excuse')
+               FROM ent_per_inscription i
+               JOIN ent_per_activite a ON a.etablissement_id = i.etablissement_id AND a.id = i.activite_id
+               JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id AND s.jour BETWEEN $3 AND $4
+          LEFT JOIN ent_per_presence p ON p.etablissement_id = s.etablissement_id AND p.seance_id = s.id AND p.eleve_id = i.eleve_id
+              WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.etat <> 'retire'
+           GROUP BY a.id, a.libelle, a.nature ORDER BY a.libelle",
+        )
+        .bind(etab).bind(eleve).bind(du).bind(au).fetch_all(&mut *tx).await.map_err(db)?;
+        Ok(AttestationDto {
+            eleve_id: eleve, eleve_libelle: libelle, du, au,
+            activites: l.into_iter().map(|(activite_libelle, nature, t, p, a, e)| AttestationActiviteDto {
+                activite_libelle, nature, seances_tenues: t as i32, presences: p as i32, absences: a as i32, excuses: e as i32,
+            }).collect(),
+        })
+    }
+
+    // ---- T1 : avis de transport ------------------------------------------------------------------------------------
+
+    /// Prévient les familles des abonnés de la ligne (ligne annulée, retard, grève, intempéries, déviation) : une
+    /// notification par compte, un avis par (ligne, jour, nature) — un second envoi identique est refusé (409).
+    pub async fn avis_transport_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, ligne_id: Uuid, b: &AvisTransportBody) -> Result<AvisTransportDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::TransportGerer).await?;
+        const NATURES: [&str; 5] = ["annulee", "retard", "greve", "intemperies", "deviation"];
+        if !NATURES.contains(&b.nature.as_str()) {
+            return Err(invalide("Nature d'avis inconnue."));
+        }
+        if (b.nature == "retard") != b.retard_minutes.is_some() || b.retard_minutes.is_some_and(|m| !(1..=480).contains(&m)) {
+            return Err(invalide("Les minutes de retard (1 à 480) accompagnent un avis de retard, et lui seul."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let aujourdhui = aujourdhui_tx(&mut tx, etab).await?;
+        let jour = b.jour.unwrap_or(aujourdhui);
+        if jour < aujourdhui || jour > aujourdhui + Duration::days(30) {
+            return Err(invalide("Le jour d'un avis va d'aujourd'hui à dans 30 jours."));
+        }
+        let (libelle,): (String,) = sqlx::query_as("SELECT libelle FROM ent_transport_ligne WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(ligne_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        if let Some(arret) = b.arret_id {
+            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_transport_arret WHERE etablissement_id = $1 AND ligne_id = $2 AND id = $3)")
+                .bind(etab).bind(ligne_id).bind(arret).fetch_one(&mut *tx).await.map_err(db)?;
+            if !ok {
+                return Err(introuvable());
+            }
+        }
+        let wd = chrono::Datelike::weekday(&jour).number_from_monday() as i16;
+        let eleves: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT DISTINCT eleve_id FROM ent_transport_abonnement
+              WHERE etablissement_id = $1 AND ligne_id = $2 AND clos_le IS NULL AND du <= $3 AND (au IS NULL OR au >= $3)
+                AND $4 = ANY(jours) AND ($5::uuid IS NULL OR arret_montee_id = $5)",
+        )
+        .bind(etab).bind(ligne_id).bind(jour).bind(wd).bind(b.arret_id).fetch_all(&mut *tx).await.map_err(db)?;
+        let id = Uuid::new_v4();
+        let quand = jour.format("%d/%m/%Y");
+        let (titre, corps) = match b.nature.as_str() {
+            "annulee" => ("Ligne de transport annulée", format!("La ligne « {libelle} » est annulée le {quand}.")),
+            "retard" => ("Retard de transport", format!("La ligne « {libelle} » aura environ {} minutes de retard le {quand}.", b.retard_minutes.unwrap_or(0))),
+            "greve" => ("Grève : transport perturbé", format!("La ligne « {libelle} » est perturbée par une grève le {quand}.")),
+            "intemperies" => ("Intempéries : transport perturbé", format!("La ligne « {libelle} » est perturbée par les intempéries le {quand}.")),
+            _ => ("Déviation de transport", format!("La ligne « {libelle} » est déviée le {quand}.")),
+        };
+        let ids: Vec<Uuid> = eleves.into_iter().map(|x| x.0).collect();
+        let n = prevenir_familles_tx(&mut tx, etab, &ids, id, "transport.avis", titre, &corps).await?;
+        // Un avis envoyé ne se modifie plus : le nombre de familles prévenues est connu avant l'écriture.
+        sqlx::query(
+            "INSERT INTO ent_transport_avis (id, etablissement_id, ligne_id, arret_id, jour, nature, retard_minutes, familles_prevenues, cree_par)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(id).bind(etab).bind(ligne_id).bind(b.arret_id).bind(jour).bind(&b.nature).bind(b.retard_minutes).bind(n as i32).bind(actor)
+        .execute(&mut *tx).await
+        .map_err(|e| {
+            if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) { conflit("Un avis de cette nature a déjà été envoyé pour ce jour.") } else { ecriture(e) }
+        })?;
+        tx.commit().await.map_err(db)?;
+        Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
+    }
+}

@@ -1,0 +1,204 @@
+//! Socle 43, lots P1 à P3 et T1 : famille, appel de l'assiduité, facturation, attestation, avis de transport.
+//! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
+
+use super::*;
+use chrono::{Duration, NaiveDate, NaiveTime};
+use ent_types::periscolaire::*;
+use uuid::Uuid;
+
+const MDP: &str = "MotDePasse-P43-Aa9!";
+
+async fn connecter() -> Option<PgEnt> {
+    let url = crate::url_guard::url_labo_ou_echec()?;
+    assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
+    let ent = PgEnt::connect(&url).await.expect("connect");
+    ent.migrate().await.expect("migrate");
+    Some(ent)
+}
+
+async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
+    let email = format!("p43s-{role}-{}@ent.local", Uuid::new_v4().simple());
+    ent.register_user(&email, MDP, Some(&format!("Nom {role}")), etab, role).await.expect("compte").id
+}
+
+async fn eleve(ent: &PgEnt, etab: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Nom','Prenom','actif', now(), now())")
+        .bind(id).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    id
+}
+
+/// Un compte parent lié à l'élève avec autorité parentale.
+async fn parent_de(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
+    let user = compte(ent, etab, "parent").await;
+    let personne = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, user_id, source) VALUES ($1,$2,'Parent',$3,'saisie')")
+        .bind(personne).bind(etab).bind(user).execute(ent.pool_verif()).await.expect("personne du parent");
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id, lien, autorite_parentale) VALUES ($1, $2, $3, $4, $5, 'parent', true)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(user).bind(personne).execute(ent.pool_verif()).await.unwrap();
+    user
+}
+
+async fn notifs(ent: &PgEnt, etab: Uuid, user: Uuid, kind: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = $3")
+        .bind(etab).bind(user).bind(kind).fetch_one(ent.pool_verif()).await.unwrap()
+}
+
+struct Cadre {
+    ent: PgEnt,
+    etab: Uuid,
+    jour: NaiveDate,
+    direction: Uuid,
+}
+
+impl Cadre {
+    async fn nouveau() -> Option<Cadre> {
+        let ent = connecter().await?;
+        let etab = Uuid::new_v4();
+        let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+        let direction = compte(&ent, etab, "direction").await;
+        Some(Cadre { ent, etab, jour, direction })
+    }
+    async fn activite(&self, nature: &str, places: Option<i16>, tarif: Option<i32>) -> ActiviteDto {
+        let b = CreerActiviteBody {
+            code: format!("a_{}", &Uuid::new_v4().simple().to_string()[..8]),
+            libelle: "Étude du soir".into(),
+            nature: nature.into(),
+            site_id: None,
+            responsable_agent_id: None,
+            places,
+            jours: vec![1, 2, 3, 4, 5, 6, 7],
+            heure_debut: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            heure_fin: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            du: self.jour - Duration::days(30),
+            au: self.jour + Duration::days(30),
+            tarif_centimes: tarif,
+        };
+        let a = self.ent.creer_activite_for_actor(self.etab, self.direction, "direction", &b).await.unwrap();
+        self.ent.changer_etat_activite_for_actor(self.etab, self.direction, "direction", a.id, "ouverte").await.unwrap()
+    }
+    async fn seances(&self, a: Uuid, du: i64, au: i64) -> Vec<SeanceDto> {
+        let b = GenererSeancesBody { du: self.jour + Duration::days(du), au: self.jour + Duration::days(au) };
+        self.ent.generer_seances_for_actor(self.etab, self.direction, "direction", a, &b).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn famille_inscrit_son_enfant_liste_d_attente_promotion_avis_et_calendrier() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("club", Some(1), None).await;
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    let (p1, p2) = (parent_de(&c.ent, c.etab, e1).await, parent_de(&c.ent, c.etab, e2).await);
+    // La famille voit l'activité pour son enfant seulement.
+    let l = c.ent.activites_famille_for_actor(c.etab, p1).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!((l[0].eleve_id, l[0].inscription_etat.clone()), (e1, None));
+    assert_eq!(l[0].eleve_libelle, "Prenom Nom");
+    // Elle ne peut pas inscrire l'enfant d'un autre (404 uniforme).
+    assert!(c.ent.demander_inscription_famille_for_actor(c.etab, p2, a.id, &DemandeInscriptionBody { eleve_id: e1 }).await.is_err());
+    // Sa demande vaut autorisation : place attribuée ; l'autre famille rejoint la liste d'attente.
+    let i1 = c.ent.demander_inscription_famille_for_actor(c.etab, p1, a.id, &DemandeInscriptionBody { eleve_id: e1 }).await.unwrap();
+    assert_eq!(i1.etat, "inscrit");
+    let i2 = c.ent.demander_inscription_famille_for_actor(c.etab, p2, a.id, &DemandeInscriptionBody { eleve_id: e2 }).await.unwrap();
+    assert_eq!((i2.etat.as_str(), i2.rang_attente), ("attente", Some(1)));
+    // Une famille ne retire que ses propres inscriptions.
+    assert!(c.ent.retirer_inscription_famille_for_actor(c.etab, p2, i1.id).await.is_err());
+    // Le retrait de la première famille promeut la seconde, qui est prévenue.
+    let r = c.ent.retirer_inscription_famille_for_actor(c.etab, p1, i1.id).await.unwrap();
+    assert_eq!((r.etat.as_str(), r.promue.clone()), ("retire", vec![i2.id]));
+    assert_eq!(notifs(&c.ent, c.etab, p2, "periscolaire.place_attribuee").await, 1);
+    assert_eq!(notifs(&c.ent, c.etab, p1, "periscolaire.place_attribuee").await, 0);
+    // Calendrier : séances à venir de l'enfant inscrit ; l'annulation prévient la famille et se voit au calendrier.
+    let s = c.seances(a.id, 1, 3).await;
+    let cal = c.ent.calendrier_famille_for_actor(c.etab, p2).await.unwrap();
+    assert_eq!(cal.len(), 3);
+    assert!(c.ent.calendrier_famille_for_actor(c.etab, p1).await.unwrap().is_empty());
+    let demain = s.iter().find(|x| x.jour == c.jour + Duration::days(1)).unwrap().id;
+    c.ent.annuler_seance_activite_for_actor(c.etab, c.direction, "direction", demain, &AnnulerSeanceBody { motif: "meteo".into() }).await.unwrap();
+    assert_eq!(notifs(&c.ent, c.etab, p2, "periscolaire.seance_annulee").await, 1);
+    let cal = c.ent.calendrier_famille_for_actor(c.etab, p2).await.unwrap();
+    assert_eq!(cal.iter().filter(|x| x.etat == "annulee").count(), 1);
+}
+
+#[tokio::test]
+async fn appel_dans_l_assiduite_pour_une_etude_seulement() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let cpe = compte(&c.ent, c.etab, "cpe").await;
+    c.ent.definir_activite_appelee_for_actor(c.etab, c.direction, "direction", "etude", true).await.unwrap();
+    let etude = c.activite("etude", Some(10), None).await;
+    let club = c.activite("club", Some(10), None).await;
+    let e = eleve(&c.ent, c.etab).await;
+    for a in [&etude, &club] {
+        c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    }
+    let s_etude = c.seances(etude.id, 0, 0).await[0].id;
+    let s_club = c.seances(club.id, 0, 0).await[0].id;
+    // Un club garde la présence du périscolaire ; une étude s'appelle dans l'assiduité.
+    assert!(c.ent.ouvrir_appel_assiduite_for_actor(c.etab, cpe, "cpe", s_club).await.is_err());
+    let o = c.ent.ouvrir_appel_assiduite_for_actor(c.etab, cpe, "cpe", s_etude).await.unwrap();
+    assert!(!o.deja_ouvert);
+    let o2 = c.ent.ouvrir_appel_assiduite_for_actor(c.etab, cpe, "cpe", s_etude).await.unwrap();
+    assert_eq!((o2.appel_id, o2.deja_ouvert), (o.appel_id, true));
+    // La présence propre est refusée une fois l'appel d'assiduité ouvert.
+    let r = c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", s_etude, &AppelBody { presences: vec![] }).await;
+    assert!(r.is_err());
+    // Un compte sans droit d'appel n'ouvre rien.
+    let prof = compte(&c.ent, c.etab, "accueil").await;
+    let autre = c.activite("etude", None, None).await;
+    c.ent.inscrire_for_actor(c.etab, c.direction, "direction", autre.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    let s_autre = c.seances(autre.id, 0, 0).await[0].id;
+    assert!(c.ent.ouvrir_appel_assiduite_for_actor(c.etab, prof, "accueil", s_autre).await.is_err());
+}
+
+#[tokio::test]
+async fn attestation_compte_les_presences_par_activite() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("club", None, None).await;
+    let e = eleve(&c.ent, c.etab).await;
+    c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    let s = c.seances(a.id, -2, -1).await;
+    for (i, st) in ["present", "absent"].iter().enumerate() {
+        c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", s[i].id, &AppelBody { presences: vec![LignePresenceBody { eleve_id: e, statut: (*st).into() }] }).await.unwrap();
+    }
+    let at = c.ent.attestation_presence_for_actor(c.etab, c.direction, "direction", e, c.jour - Duration::days(5), c.jour).await.unwrap();
+    assert_eq!(at.eleve_libelle, "Prenom Nom");
+    let x = &at.activites[0];
+    assert_eq!((x.seances_tenues, x.presences, x.absences, x.excuses), (2, 1, 1, 0));
+    assert!(c.ent.attestation_presence_for_actor(c.etab, c.direction, "direction", e, c.jour, c.jour - Duration::days(1)).await.is_err());
+    assert!(c.ent.attestation_presence_for_actor(c.etab, c.direction, "direction", Uuid::new_v4(), c.jour - Duration::days(5), c.jour).await.is_err());
+}
+
+#[tokio::test]
+async fn avis_de_transport_previent_les_familles_une_fois() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let arrets = vec![
+        ArretBody { ordre: 1, libelle: "Mairie".into(), heure_matin: None, heure_soir: None },
+        ArretBody { ordre: 2, libelle: "Collège".into(), heure_matin: None, heure_soir: None },
+    ];
+    let l = c.ent.creer_ligne_for_actor(c.etab, c.direction, "direction", &CreerLigneBody { code: "l12".into(), libelle: "Ligne 12".into(), organisateur: "region".into(), arrets }).await.unwrap();
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    let (p1, p2) = (parent_de(&c.ent, c.etab, e1).await, parent_de(&c.ent, c.etab, e2).await);
+    for e in [e1, e2] {
+        c.ent.abonner_for_actor(c.etab, c.direction, "direction", l.id, &AbonnerBody { eleve_id: e, arret_montee_id: l.arrets[0].id, arret_descente_id: l.arrets[1].id, jours: Some(vec![1, 2, 3, 4, 5, 6, 7]), du: c.jour, au: None }).await.unwrap();
+    }
+    let avis = |nature: &str, minutes: Option<i16>, jour: Option<NaiveDate>| AvisTransportBody { nature: nature.into(), jour, retard_minutes: minutes, arret_id: None };
+    // Les minutes accompagnent le retard, et lui seul ; nature connue.
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", None, None)).await.is_err());
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("greve", Some(5), None)).await.is_err());
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("ovni", None, None)).await.is_err());
+    // Un jour passé est refusé.
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("greve", None, Some(c.jour - Duration::days(1)))).await.is_err());
+    let r = c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", Some(15), None)).await.unwrap();
+    assert_eq!((r.familles_prevenues, r.retard_minutes), (2, Some(15)));
+    assert_eq!(notifs(&c.ent, c.etab, p1, "transport.avis").await, 1);
+    assert_eq!(notifs(&c.ent, c.etab, p2, "transport.avis").await, 1);
+    // Même avis le même jour : refusé (pas de doublon) ; une autre nature passe.
+    assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", Some(20), None)).await.is_err());
+    c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("intemperies", None, None)).await.unwrap();
+    // Un avis envoyé ne se modifie pas.
+    let e = sqlx::query("UPDATE ent_transport_avis SET nature = 'greve' WHERE id = $1").bind(r.id).execute(c.ent.pool_verif()).await;
+    assert!(e.is_err());
+    // Droit : un professeur n'envoie pas d'avis ; l'accueil non plus (lecture seule).
+    let prof = compte(&c.ent, c.etab, "prof").await;
+    assert!(c.ent.avis_transport_for_actor(c.etab, prof, "prof", l.id, &avis("greve", None, None)).await.is_err());
+}

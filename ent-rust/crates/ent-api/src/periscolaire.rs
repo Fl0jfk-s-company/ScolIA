@@ -32,6 +32,14 @@ pub fn routes() -> Router<AppState> {
         .route("/transports/lignes/{id}/montees", get(qui_monte))
         .route("/transports/abonnements/{id}/cloture", post(clore))
         .route("/transports/import", post(importer))
+        .route("/transports/lignes/{id}/avis", post(avis_transport))
+        .route("/periscolaire/seances/{id}/appel-assiduite", post(appel_assiduite))
+        .route("/periscolaire/facturation", post(facturer))
+        .route("/periscolaire/eleves/{id}/attestation", get(attestation))
+        .route("/famille/periscolaire/activites", get(activites_famille))
+        .route("/famille/periscolaire/activites/{id}/inscription", post(demander_inscription))
+        .route("/famille/periscolaire/inscriptions/{id}/retrait", post(retirer_famille))
+        .route("/famille/periscolaire/calendrier", get(calendrier_famille))
 }
 
 async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
@@ -119,4 +127,42 @@ async fn qui_monte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uui
 
 async fn importer(State(s): State<AppState>, se: EntSession, Json(b): Json<ImporterBody>) -> Res<Json<ResultatImportDto>> {
     s.ent.importer_abonnements_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(Json).map_err(map_db)
+}
+
+async fn avis_transport(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AvisTransportBody>) -> Res<(StatusCode, Json<AvisTransportDto>)> {
+    s.ent.avis_transport_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn appel_assiduite(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<OuvertureAppelDto>> {
+    s.ent.ouvrir_appel_assiduite_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn facturer(State(s): State<AppState>, se: EntSession, Json(b): Json<FacturerPeriscolaireBody>) -> Res<Json<ResultatFacturationDto>> {
+    s.ent.facturer_periscolaire_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(Json).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct PeriodeQuery {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+async fn attestation(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<PeriodeQuery>) -> Res<Json<AttestationDto>> {
+    s.ent.attestation_presence_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du, q.au).await.map(Json).map_err(map_db)
+}
+
+async fn activites_famille(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteFamilleDto>>> {
+    s.ent.activites_famille_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+}
+
+async fn demander_inscription(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DemandeInscriptionBody>) -> Res<(StatusCode, Json<InscriptionDto>)> {
+    s.ent.demander_inscription_famille_for_actor(se.etablissement_id, se.user_id, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn retirer_famille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<InscriptionDto>> {
+    s.ent.retirer_inscription_famille_for_actor(se.etablissement_id, se.user_id, id).await.map(Json).map_err(map_db)
+}
+
+async fn calendrier_famille(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SeanceFamilleDto>>> {
+    s.ent.calendrier_famille_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
 }

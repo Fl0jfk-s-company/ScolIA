@@ -652,6 +652,7 @@ mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod periscolaire;
+pub mod periscolaire_suites;
 pub mod personnels_revue;
 pub mod personnels_equipes;
 pub mod personnels_missions;
@@ -1135,6 +1136,8 @@ mod tests_personnels_p7;
 mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_suites;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
