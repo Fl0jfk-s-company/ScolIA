@@ -1,6 +1,7 @@
 //! Activités périscolaires (socle 43, lot P0) : `/web/periscolaire`. Le serveur reste l'autorité (places, liste
 //! d'attente, autorisation d'un responsable, séances et appel) ; l'écran affiche et relie les actions.
 
+pub mod famille;
 pub mod modele;
 pub mod transports;
 

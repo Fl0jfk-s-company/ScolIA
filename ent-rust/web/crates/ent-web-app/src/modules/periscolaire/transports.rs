@@ -105,6 +105,7 @@ fn CarteLigne(l: LigneDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
                     {move || if ouverte.get() { "Masquer" } else { "Qui monte et abonnements" }}
                 </Bouton>
             </div>
+            {gerer.then(|| view! { <AvisLigne ligne=l.id ecriture=ecriture/> })}
             {move || ouverte.get().then(|| view! { <DetailLigne l=l.clone() gerer=gerer ecriture=ecriture/> })}
         </li>
     }
@@ -324,5 +325,57 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
                 </ul>
             })}
         </section>
+    }
+}
+
+const NATURES_AVIS: [(&str, &str); 5] = [
+    ("annulee", "Ligne annulée"),
+    ("retard", "Retard"),
+    ("greve", "Grève"),
+    ("intemperies", "Intempéries"),
+    ("deviation", "Déviation"),
+];
+
+/// Prévenir les familles abonnées (T1) : un avis par ligne, jour et nature ; le serveur refuse un doublon.
+#[component]
+fn AvisLigne(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let nature = RwSignal::new("annulee".to_string());
+    let jour = RwSignal::new(aujourdhui().to_string());
+    let minutes = RwSignal::new("15".to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move |_| {
+        let Some(j) = lire_date(&jour.get_untracked()) else {
+            erreur.set(Some("Jour invalide.".into()));
+            return;
+        };
+        let n = nature.get_untracked();
+        let retard = if n == "retard" {
+            match minutes.get_untracked().trim().parse::<i16>() {
+                Ok(m) if (1..=480).contains(&m) => Some(m),
+                _ => {
+                    erreur.set(Some("Le retard doit être de 1 à 480 minutes.".into()));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            let a = session::client().transports_avis(ligne, &n, Some(&j.to_string()), retard).await?;
+            Ok(format!("Avis envoyé : {} famille{} prévenue{}.", a.familles_prevenues, if a.familles_prevenues > 1 { "s" } else { "" }, if a.familles_prevenues > 1 { "s" } else { "" }))
+        });
+    };
+    view! {
+        <div class="per-section">
+            <h3 class="vs-section-titre">"Prévenir les familles"</h3>
+            <Selection id=format!("tr-avis-nature-{ligne}") libelle="Nature de l'avis" valeur=nature options=options(&NATURES_AVIS)/>
+            <ChampTexte id=format!("tr-avis-jour-{ligne}") libelle="Jour" valeur=jour genre="date"/>
+            {move || (nature.get() == "retard").then(|| view! {
+                <ChampTexte id=format!("tr-avis-min-{ligne}") libelle="Retard (minutes)" valeur=minutes genre="number"/>
+            })}
+            {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Envoyer l'avis"</Bouton>
+        </div>
     }
 }

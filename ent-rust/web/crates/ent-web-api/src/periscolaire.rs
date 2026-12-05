@@ -2,7 +2,7 @@
 //! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
 
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, SeanceFamilleDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
     ResultatImportDto, SeanceAppelDto, SeanceDto,
 };
 use serde_json::{json, Value};
@@ -123,5 +123,42 @@ impl ApiClient {
     /// `POST /transports/import` : `apercu = true` ne retient rien ; chaque ligne est acceptée ou refusée avec un code.
     pub async fn transports_importer(&self, lignes: Vec<Value>, apercu: bool) -> Result<ResultatImportDto, ApiError> {
         self.appel(Methode::Post, "/transports/import", Some(json!({ "lignes": lignes, "apercu": apercu }))).await
+    }
+
+    /// `GET /famille/periscolaire/activites` : pour chaque enfant, activités ouvertes et état de l'inscription.
+    pub async fn famille_activites(&self) -> Result<Vec<ActiviteFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/periscolaire/activites", None).await
+    }
+
+    /// `POST /famille/periscolaire/activites/{id}/inscription` : la demande du responsable vaut autorisation.
+    pub async fn famille_demander_inscription(&self, activite: Uuid, eleve: Uuid) -> Result<InscriptionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/famille/periscolaire/activites/{activite}/inscription"),
+            Some(json!({ "eleve_id": eleve })),
+        )
+        .await
+    }
+
+    /// `POST /famille/periscolaire/inscriptions/{id}/retrait`.
+    pub async fn famille_retirer_inscription(&self, id: Uuid) -> Result<InscriptionDto, ApiError> {
+        self.appel(Methode::Post, &format!("/famille/periscolaire/inscriptions/{id}/retrait"), None).await
+    }
+
+    /// `GET /famille/periscolaire/calendrier` : séances des 30 prochains jours.
+    pub async fn famille_calendrier_periscolaire(&self) -> Result<Vec<SeanceFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/famille/periscolaire/calendrier", None).await
+    }
+
+    /// `POST /transports/lignes/{id}/avis` : prévient les familles abonnées (annulée, retard, grève…).
+    pub async fn transports_avis(
+        &self,
+        ligne: Uuid,
+        nature: &str,
+        jour: Option<&str>,
+        retard_minutes: Option<i16>,
+    ) -> Result<AvisTransportDto, ApiError> {
+        let corps = json!({ "nature": nature, "jour": jour, "retard_minutes": retard_minutes });
+        self.appel(Methode::Post, &format!("/transports/lignes/{ligne}/avis"), Some(corps)).await
     }
 }
