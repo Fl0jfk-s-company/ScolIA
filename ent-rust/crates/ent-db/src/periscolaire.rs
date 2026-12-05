@@ -127,7 +127,7 @@ impl LigneInscription {
     fn dto(&self, promue: Vec<Uuid>) -> InscriptionDto {
         InscriptionDto {
             id: self.id, activite_id: self.activite_id, eleve_id: self.eleve_id, etat: self.etat.clone(),
-            rang_attente: self.rang_attente, autorisee_le: self.autorisee_le, promue,
+            rang_attente: self.rang_attente, autorisee_le: self.autorisee_le, promue, eleve_libelle: String::new(),
         }
     }
 }
@@ -367,7 +367,8 @@ impl PgEnt {
               ORDER BY etat, rang_attente, created_at, id"
         ))
         .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
-        Ok(l.iter().map(|x| x.dto(Vec::new())).collect())
+        let noms = libelles_eleves_tx(&mut tx, etab, &l.iter().map(|x| x.eleve_id).collect::<Vec<_>>()).await?;
+        Ok(l.iter().map(|x| InscriptionDto { eleve_libelle: noms.get(&x.eleve_id).cloned().unwrap_or_default(), ..x.dto(Vec::new()) }).collect())
     }
 
     /// Lignes à facturer en attente (le socle 24 les consomme).
@@ -644,8 +645,25 @@ impl PgEnt {
                 AND $4 = ANY(jours) AND ($5::uuid IS NULL OR arret_montee_id = $5) ORDER BY id",
         )
         .bind(etab).bind(ligne_id).bind(jour).bind(wd).bind(arret_id).fetch_all(&mut *tx).await.map_err(db)?;
-        Ok(l.into_iter().map(|(eleve_id, abonnement_id, arret_montee_id, arret_descente_id)| MonteeDto { eleve_id, abonnement_id, arret_montee_id, arret_descente_id }).collect())
+        let noms = libelles_eleves_tx(&mut tx, etab, &l.iter().map(|x| x.0).collect::<Vec<_>>()).await?;
+        Ok(l.into_iter()
+            .map(|(eleve_id, abonnement_id, arret_montee_id, arret_descente_id)| MonteeDto {
+                eleve_libelle: noms.get(&eleve_id).cloned().unwrap_or_default(), eleve_id, abonnement_id, arret_montee_id, arret_descente_id,
+            })
+            .collect())
     }
+}
+
+/// « Prénom Nom » des élèves d'une liste (le cloisonnement est celui de la transaction).
+async fn libelles_eleves_tx(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let l: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, btrim(coalesce(prenom, '') || ' ' || coalesce(nom, '')) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+    )
+    .bind(etab).bind(ids).fetch_all(conn).await.map_err(db)?;
+    Ok(l.into_iter().collect())
 }
 
 async fn seance_dto_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDto, EntDbError> {
@@ -666,8 +684,12 @@ async fn seances_tx(conn: &mut PgConnection, etab: Uuid, activite: Uuid) -> Resu
 async fn appel_tx(conn: &mut PgConnection, etab: Uuid, seance: Uuid) -> Result<SeanceAppelDto, EntDbError> {
     let s = seance_dto_tx(&mut *conn, etab, seance).await?;
     let p: Vec<(Uuid, String)> = sqlx::query_as("SELECT eleve_id, statut FROM ent_per_presence WHERE etablissement_id = $1 AND seance_id = $2 ORDER BY eleve_id")
-        .bind(etab).bind(seance).fetch_all(conn).await.map_err(db)?;
-    Ok(SeanceAppelDto { seance: s, presences: p.into_iter().map(|(eleve_id, statut)| PresenceDto { eleve_id, statut }).collect() })
+        .bind(etab).bind(seance).fetch_all(&mut *conn).await.map_err(db)?;
+    let noms = libelles_eleves_tx(conn, etab, &p.iter().map(|(e, _)| *e).collect::<Vec<_>>()).await?;
+    Ok(SeanceAppelDto {
+        seance: s,
+        presences: p.into_iter().map(|(eleve_id, statut)| PresenceDto { eleve_libelle: noms.get(&eleve_id).cloned().unwrap_or_default(), eleve_id, statut }).collect(),
+    })
 }
 
 async fn ligne_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneDto, EntDbError> {

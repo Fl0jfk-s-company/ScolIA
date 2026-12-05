@@ -236,3 +236,8 @@ Restant (non bloquant, à traiter ; la compilation Android est faite, celle d'iO
 - une seule instance de transport HTTP à partager (OkHttp / URLSession) ;
 - iOS au-delà de 5 onglets (famille : 7) : onglet « Plus » système, à remplacer éventuellement par un menu maison comme sur Android ;
 - clé du jeton non liée à la biométrie (§4).
+
+
+## Périscolaire et transports (socle 43, E1 mobile)
+
+Deux modules pour le personnel : « Activités » (droit `periscolaire.lire` ou `periscolaire.gerer` : séances à appeler, appel présent / absent / excusé, rejouable) et « Transports » (`transport.lire` ou `transport.gerer` : qui monte à quel arrêt, par jour). API : `GET /periscolaire/activites`, `/activites/{id}/seances`, `/activites/{id}/inscriptions`, `GET`/`POST /periscolaire/seances/{id}/appel`, `GET /transports/lignes`, `/transports/lignes/{id}/montees`. Création, inscription, abonnement et import restent sur le web (D-003). Cœurs Kotlin et Swift testés ; écrans non compilés ici.
