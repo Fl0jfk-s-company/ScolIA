@@ -185,6 +185,26 @@ impl DroitsMoteur {
         self.a("acces.revue")
     }
 
+    /// Gérer les activités périscolaires : inscriptions, séances, appel (`periscolaire.gerer`).
+    pub fn peut_gerer_periscolaire(&self) -> bool {
+        self.a("periscolaire.gerer")
+    }
+
+    /// Consulter les activités périscolaires (la gestion implique la lecture, comme côté serveur).
+    pub fn peut_lire_periscolaire(&self) -> bool {
+        self.a("periscolaire.lire") || self.a("periscolaire.gerer")
+    }
+
+    /// Gérer lignes, arrêts et abonnements de transport scolaire (`transport.gerer`).
+    pub fn peut_gerer_transports(&self) -> bool {
+        self.a("transport.gerer")
+    }
+
+    /// Voir qui monte à quel arrêt (la gestion implique la lecture).
+    pub fn peut_lire_transports(&self) -> bool {
+        self.a("transport.lire") || self.a("transport.gerer")
+    }
+
     /// Préparer et lancer des campagnes (quelle que soit la portée : le serveur borne le ciblage).
     pub fn peut_lancer_campagne(&self) -> bool {
         self.a("campagnes.lancer")

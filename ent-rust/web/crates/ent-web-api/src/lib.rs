@@ -128,6 +128,7 @@ mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
+mod periscolaire;
 mod personnels_revue;
 mod portail;
 mod publications;
