@@ -1,0 +1,143 @@
+//! Activités périscolaires côté famille (socle 43, lot P1) : `/web/activites-enfant`. Pour chaque enfant sous
+//! l'autorité du compte : activités ouvertes, état de l'inscription, demande ou retrait, calendrier des séances
+//! des 30 prochains jours (séances annulées signalées). Le serveur décide ; l'écran affiche ses refus.
+
+use ent_types::periscolaire::{ActiviteFamilleDto, SeanceFamilleDto};
+use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use super::modele::*;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::date_complete;
+
+#[component]
+pub fn PageActivitesEnfant() -> impl IntoView {
+    let activites = LocalResource::new(|| async { session::client().famille_activites().await });
+    let calendrier = LocalResource::new(|| async { session::client().famille_calendrier_periscolaire().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        activites.refetch();
+        calendrier.refetch();
+    }));
+    view! {
+        <Title text="Activités de mon enfant"/>
+        <EnTetePage
+            titre="Activités de mon enfant".to_string()
+            sous_titre="Études, ateliers et accompagnement : inscription, liste d'attente et prochaines séances.".to_string()
+        />
+        <RetourEcriture ecriture=ecriture/>
+        {move || match activites.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des activités…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| activites.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => {
+                view! { <EtatVide titre="Aucune activité" message="Aucune activité n'est ouverte pour vos enfants."/> }.into_any()
+            }
+            Some(Ok(l)) => view! {
+                <section class="per-section" aria-labelledby="fam-activites">
+                    <h2 id="fam-activites" class="vs-section-titre">"Activités"</h2>
+                    <ul class="per-liste">
+                        {l.into_iter().map(|a| view! { <CarteActivite a=a ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+        }}
+        {move || match calendrier.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement du calendrier…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| calendrier.refetch())/> }.into_any(),
+            Some(Ok(s)) => view! { <Calendrier seances=s/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn CarteActivite(a: ActiviteFamilleDto, ecriture: Ecriture) -> impl IntoView {
+    let (activite_id, eleve_id) = (a.activite.id, a.eleve_id);
+    let inscription = a.inscription_id;
+    let etat = a.inscription_etat.clone();
+    let actif = matches!(etat.as_deref(), Some("inscrit" | "attente" | "attente_autorisation"));
+    let ton = match etat.as_deref() {
+        Some("inscrit") => TonEtat::Ok,
+        Some(_) => TonEtat::Info,
+        None => TonEtat::Neutre,
+    };
+    let titre = a.activite.libelle.clone();
+    view! {
+        <li class="per-carte">
+            <div class="per-carte__tete">
+                <strong>{a.activite.libelle.clone()}</strong>
+                <span class="texte-attenue">{a.eleve_libelle.clone()}</span>
+                {etat.as_deref().map(|e| view! { <Badge libelle=libelle_etat_inscription(e).to_string() ton=ton/> })}
+            </div>
+            <p class="texte-attenue">{phrase_horaire(&a.activite)}</p>
+            <div class="per-carte__actions">
+                {if actif {
+                    view! {
+                        <Bouton
+                            variante=Variante::Secondaire
+                            libelle_accessible=format!("Retirer l'inscription : {titre}")
+                            en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| {
+                                let Some(id) = inscription else { return };
+                                ecriture.lancer(async move {
+                                    session::client().famille_retirer_inscription(id).await?;
+                                    Ok("Inscription retirée.".to_string())
+                                });
+                            })
+                        >
+                            "Retirer l'inscription"
+                        </Bouton>
+                    }.into_any()
+                } else {
+                    view! {
+                        <Bouton
+                            variante=Variante::Primaire
+                            libelle_accessible=format!("Inscrire mon enfant : {titre}")
+                            en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    let i = session::client().famille_demander_inscription(activite_id, eleve_id).await?;
+                                    Ok(if i.etat == "attente" {
+                                        "L'activité est complète : votre enfant est sur liste d'attente.".to_string()
+                                    } else {
+                                        "Inscription enregistrée.".to_string()
+                                    })
+                                });
+                            })
+                        >
+                            "Inscrire mon enfant"
+                        </Bouton>
+                    }.into_any()
+                }}
+            </div>
+        </li>
+    }
+}
+
+#[component]
+fn Calendrier(seances: Vec<SeanceFamilleDto>) -> impl IntoView {
+    view! {
+        <section class="per-section" aria-labelledby="fam-calendrier">
+            <h2 id="fam-calendrier" class="vs-section-titre">"Prochaines séances (30 jours)"</h2>
+            {if seances.is_empty() {
+                view! { <EtatVide titre="Aucune séance" message="Aucune séance prévue dans les 30 prochains jours."/> }.into_any()
+            } else {
+                view! {
+                    <ul class="per-liste">
+                        {seances.into_iter().map(|s| {
+                            let annulee = s.etat == "annulee";
+                            view! {
+                                <li class="per-ligne">
+                                    <strong>{date_complete(s.jour)}</strong>
+                                    <span>{format!("{} · {} · {}–{}", s.eleve_libelle, s.activite_libelle, heure(s.heure_debut), heure(s.heure_fin))}</span>
+                                    {annulee.then(|| view! { <Badge libelle="Annulée".to_string() ton=TonEtat::Mal/> })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any()
+            }}
+        </section>
+    }
+}
