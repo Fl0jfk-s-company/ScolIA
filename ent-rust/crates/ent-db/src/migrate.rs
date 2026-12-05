@@ -863,6 +863,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("6433_personnels_p7_depart"),
     // Socle 35 inclusion, IN8b suite (6434) : modèles de documents traduits (INC-237). Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6434**.
     m!("6434_inclusion_in8b_modeles_traduits"),
+    // Socle 6, lot P15a (6450) : planning de service. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6450**.
+    m!("6450_personnels_p15_planning_service"),
     // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
     // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("730_sortie_repercussions"),
