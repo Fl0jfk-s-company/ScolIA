@@ -1,0 +1,127 @@
+//! Périscolaire et transports (socle 43, lots P0 et T0) : routes `/periscolaire/…` et `/transports/…` d'`ent-api`,
+//! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
+
+use ent_types::periscolaire::{
+    AbonnementDto, ActiviteDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
+    ResultatImportDto, SeanceAppelDto, SeanceDto,
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+impl ApiClient {
+    /// `GET /periscolaire/activites`.
+    pub async fn periscolaire_activites(&self) -> Result<Vec<ActiviteDto>, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/activites", None).await
+    }
+
+    /// `POST /periscolaire/activites` (201) ; corps : `CreerActiviteBody`.
+    pub async fn periscolaire_creer_activite(&self, corps: Value) -> Result<ActiviteDto, ApiError> {
+        self.appel(Methode::Post, "/periscolaire/activites", Some(corps)).await
+    }
+
+    /// `POST /periscolaire/activites/{id}/etat` : `ouverte`, `close` ou `annulee`.
+    pub async fn periscolaire_changer_etat(&self, id: Uuid, etat: &str) -> Result<ActiviteDto, ApiError> {
+        self.appel(Methode::Post, &format!("/periscolaire/activites/{id}/etat"), Some(json!({ "etat": etat }))).await
+    }
+
+    /// `GET /periscolaire/activites/{id}/inscriptions`.
+    pub async fn periscolaire_inscriptions(&self, id: Uuid) -> Result<Vec<InscriptionDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/periscolaire/activites/{id}/inscriptions"), None).await
+    }
+
+    /// `POST /periscolaire/activites/{id}/inscriptions` (201) : autorisation facultative (date du jour au plus).
+    pub async fn periscolaire_inscrire(
+        &self,
+        activite: Uuid,
+        eleve: Uuid,
+        autorisation: Option<(String, &str)>,
+    ) -> Result<InscriptionDto, ApiError> {
+        let corps = match autorisation {
+            Some((date, source)) => json!({ "eleve_id": eleve, "autorisee_le": date, "autorisation_source": source }),
+            None => json!({ "eleve_id": eleve }),
+        };
+        self.appel(Methode::Post, &format!("/periscolaire/activites/{activite}/inscriptions"), Some(corps)).await
+    }
+
+    /// `POST /periscolaire/inscriptions/{id}/autorisation`.
+    pub async fn periscolaire_autoriser(&self, id: Uuid, date: &str, source: &str) -> Result<InscriptionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/inscriptions/{id}/autorisation"),
+            Some(json!({ "autorisee_le": date, "autorisation_source": source })),
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/inscriptions/{id}/retrait`.
+    pub async fn periscolaire_retirer(&self, id: Uuid, motif: &str) -> Result<InscriptionDto, ApiError> {
+        self.appel(Methode::Post, &format!("/periscolaire/inscriptions/{id}/retrait"), Some(json!({ "motif": motif }))).await
+    }
+
+    /// `GET /periscolaire/activites/{id}/seances`.
+    pub async fn periscolaire_seances(&self, id: Uuid) -> Result<Vec<SeanceDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/periscolaire/activites/{id}/seances"), None).await
+    }
+
+    /// `POST /periscolaire/activites/{id}/seances` : génère les séances entre deux dates (`AAAA-MM-JJ`).
+    pub async fn periscolaire_generer_seances(&self, id: Uuid, du: &str, au: &str) -> Result<Vec<SeanceDto>, ApiError> {
+        self.appel(Methode::Post, &format!("/periscolaire/activites/{id}/seances"), Some(json!({ "du": du, "au": au }))).await
+    }
+
+    /// `POST /periscolaire/seances/{id}/annulation`.
+    pub async fn periscolaire_annuler_seance(&self, id: Uuid, motif: &str) -> Result<SeanceDto, ApiError> {
+        self.appel(Methode::Post, &format!("/periscolaire/seances/{id}/annulation"), Some(json!({ "motif": motif }))).await
+    }
+
+    /// `GET /periscolaire/seances/{id}/appel`.
+    pub async fn periscolaire_lire_appel(&self, id: Uuid) -> Result<SeanceAppelDto, ApiError> {
+        self.appel(Methode::Get, &format!("/periscolaire/seances/{id}/appel"), None).await
+    }
+
+    /// `POST /periscolaire/seances/{id}/appel` : un statut (`present`, `absent`, `excuse`) par élève.
+    pub async fn periscolaire_faire_appel(&self, id: Uuid, presences: &[(Uuid, &str)]) -> Result<SeanceAppelDto, ApiError> {
+        let l: Vec<Value> = presences.iter().map(|(e, s)| json!({ "eleve_id": e, "statut": s })).collect();
+        self.appel(Methode::Post, &format!("/periscolaire/seances/{id}/appel"), Some(json!({ "presences": l }))).await
+    }
+
+    /// `GET /periscolaire/a-facturer`.
+    pub async fn periscolaire_a_facturer(&self) -> Result<Vec<LigneAFacturerDto>, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/a-facturer", None).await
+    }
+
+    /// `GET /transports/lignes`.
+    pub async fn transports_lignes(&self) -> Result<Vec<LigneDto>, ApiError> {
+        self.appel(Methode::Get, "/transports/lignes", None).await
+    }
+
+    /// `POST /transports/lignes` (201) ; corps : `CreerLigneBody`.
+    pub async fn transports_creer_ligne(&self, corps: Value) -> Result<LigneDto, ApiError> {
+        self.appel(Methode::Post, "/transports/lignes", Some(corps)).await
+    }
+
+    /// `POST /transports/lignes/{id}/abonnements` (201) ; corps : `AbonnerBody`.
+    pub async fn transports_abonner(&self, ligne: Uuid, corps: Value) -> Result<AbonnementDto, ApiError> {
+        self.appel(Methode::Post, &format!("/transports/lignes/{ligne}/abonnements"), Some(corps)).await
+    }
+
+    /// `POST /transports/abonnements/{id}/cloture`.
+    pub async fn transports_clore(&self, id: Uuid, au: &str) -> Result<AbonnementDto, ApiError> {
+        self.appel(Methode::Post, &format!("/transports/abonnements/{id}/cloture"), Some(json!({ "au": au }))).await
+    }
+
+    /// `GET /transports/lignes/{id}/montees?jour=…&arret_id=…` : qui monte ce jour-là.
+    pub async fn transports_montees(&self, ligne: Uuid, jour: &str, arret: Option<Uuid>) -> Result<Vec<MonteeDto>, ApiError> {
+        let mut chemin = format!("/transports/lignes/{ligne}/montees?jour={jour}");
+        if let Some(a) = arret {
+            chemin.push_str(&format!("&arret_id={a}"));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /transports/import` : `apercu = true` ne retient rien ; chaque ligne est acceptée ou refusée avec un code.
+    pub async fn transports_importer(&self, lignes: Vec<Value>, apercu: bool) -> Result<ResultatImportDto, ApiError> {
+        self.appel(Methode::Post, "/transports/import", Some(json!({ "lignes": lignes, "apercu": apercu }))).await
+    }
+}
