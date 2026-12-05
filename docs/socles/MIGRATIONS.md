@@ -1089,3 +1089,5 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+**6451** `periscolaire_transports_p0_t0` (socle 43, lots P0 et T0 : activités périscolaires, inscriptions et liste d'attente, séances et appel, lignes à facturer, lignes de transport, arrêts, abonnements avec exclusion de chevauchement), numéro haut volontairement ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6451**. Tables avec RLS **+8** (`tests_rls.rs`), registre des données +8. À revérifier libre et à renuméroter si besoin juste avant le versement.

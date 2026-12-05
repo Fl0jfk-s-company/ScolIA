@@ -1,0 +1,271 @@
+//! Socle 43 (lots P0 et T0) : activités périscolaires et transports
+//! (`docs/socles/43_PERISCOLAIRE_TRANSPORTS.md`). Routes `ent-api/src/periscolaire.rs`. Aucune logique métier.
+
+use chrono::{NaiveDate, NaiveTime};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CreerActiviteBody {
+    pub code: String,
+    pub libelle: String,
+    /// `club`, `association_sportive`, `etude`, `garderie`, `atelier`, `accompagnement`, `autre`.
+    pub nature: String,
+    #[serde(default)]
+    pub site_id: Option<Uuid>,
+    #[serde(default)]
+    pub responsable_agent_id: Option<Uuid>,
+    /// Absent = places illimitées.
+    #[serde(default)]
+    pub places: Option<i16>,
+    /// Jours ISO (1 = lundi … 7 = dimanche).
+    pub jours: Vec<i16>,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    #[serde(default)]
+    pub tarif_centimes: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActiviteDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub nature: String,
+    pub site_id: Option<Uuid>,
+    pub responsable_agent_id: Option<Uuid>,
+    pub places: Option<i16>,
+    pub inscrits: i64,
+    pub en_attente: i64,
+    /// `None` si les places sont illimitées.
+    pub places_restantes: Option<i64>,
+    pub jours: Vec<i16>,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub tarif_centimes: Option<i32>,
+    /// `brouillon`, `ouverte`, `close`, `annulee`.
+    pub etat: String,
+}
+
+/// `POST /periscolaire/activites/{id}/etat` : `ouverte`, `close` ou `annulee`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ChangerEtatActiviteBody {
+    pub etat: String,
+}
+
+/// `POST /periscolaire/activites/{id}/inscriptions`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct InscrireBody {
+    pub eleve_id: Uuid,
+    /// Date de l'autorisation d'un responsable légal (R-PS3) ; absente = non reçue.
+    #[serde(default)]
+    pub autorisee_le: Option<NaiveDate>,
+    /// `famille`, `secretariat`, `majeur` ou `direction`.
+    #[serde(default)]
+    pub autorisation_source: Option<String>,
+}
+
+/// `POST /periscolaire/inscriptions/{id}/autorisation` : l'autorisation arrive après la demande.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AutoriserBody {
+    pub autorisee_le: NaiveDate,
+    pub autorisation_source: String,
+}
+
+/// `POST /periscolaire/inscriptions/{id}/retrait`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct RetirerBody {
+    /// `famille`, `eleve`, `etablissement`, `fin_activite` ou `autre`.
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InscriptionDto {
+    pub id: Uuid,
+    pub activite_id: Uuid,
+    pub eleve_id: Uuid,
+    /// `inscrit`, `attente`, `attente_autorisation` ou `retire`.
+    pub etat: String,
+    pub rang_attente: Option<i32>,
+    pub autorisee_le: Option<NaiveDate>,
+    /// Inscription promue depuis la liste d'attente par ce retrait (à prévenir).
+    #[serde(default)]
+    pub promue: Vec<Uuid>,
+}
+
+/// `POST /periscolaire/activites/{id}/seances` : génère les séances des jours d'activité entre deux dates.
+#[derive(Clone, Debug, Deserialize)]
+pub struct GenererSeancesBody {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeanceDto {
+    pub id: Uuid,
+    pub activite_id: Uuid,
+    pub jour: NaiveDate,
+    /// `prevue`, `tenue`, `annulee`.
+    pub etat: String,
+    pub annulation_motif: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AnnulerSeanceBody {
+    /// `absence_animateur`, `fermeture`, `meteo`, `effectif`, `autre`.
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LignePresenceBody {
+    pub eleve_id: Uuid,
+    /// `present`, `absent`, `excuse`.
+    pub statut: String,
+}
+
+/// `POST /periscolaire/seances/{id}/appel` : un statut par inscrit ; les inscrits non cités sont `absent`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AppelBody {
+    pub presences: Vec<LignePresenceBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PresenceDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeanceAppelDto {
+    pub seance: SeanceDto,
+    pub presences: Vec<PresenceDto>,
+}
+
+/// Une ligne à facturer lue par le socle 24 (aucun montant calculé ici).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LigneAFacturerDto {
+    pub id: Uuid,
+    pub inscription_id: Uuid,
+    pub activite_id: Uuid,
+    pub eleve_id: Uuid,
+    pub montant_centimes: i32,
+    pub consommee: bool,
+}
+
+// ---- Transports ----------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ArretBody {
+    pub ordre: i16,
+    pub libelle: String,
+    #[serde(default)]
+    pub heure_matin: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_soir: Option<NaiveTime>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CreerLigneBody {
+    pub code: String,
+    pub libelle: String,
+    /// `region`, `departement`, `commune`, `etablissement`, `autre`.
+    pub organisateur: String,
+    pub arrets: Vec<ArretBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArretDto {
+    pub id: Uuid,
+    pub ordre: i16,
+    pub libelle: String,
+    pub heure_matin: Option<NaiveTime>,
+    pub heure_soir: Option<NaiveTime>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LigneDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub organisateur: String,
+    pub ferme_le: Option<NaiveDate>,
+    pub arrets: Vec<ArretDto>,
+    pub abonnes: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AbonnerBody {
+    pub eleve_id: Uuid,
+    pub arret_montee_id: Uuid,
+    pub arret_descente_id: Uuid,
+    #[serde(default)]
+    pub jours: Option<Vec<i16>>,
+    pub du: NaiveDate,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbonnementDto {
+    pub id: Uuid,
+    pub ligne_id: Uuid,
+    pub eleve_id: Uuid,
+    pub arret_montee_id: Uuid,
+    pub arret_descente_id: Uuid,
+    pub jours: Vec<i16>,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub source: String,
+}
+
+/// Une ligne d'import (R-PS10) : l'arrêt se désigne par son rang sur la ligne.
+#[derive(Clone, Debug, Deserialize)]
+pub struct LigneImportBody {
+    pub ligne_code: String,
+    pub eleve_id: Uuid,
+    pub ordre_montee: i16,
+    pub ordre_descente: i16,
+    #[serde(default)]
+    pub jours: Option<Vec<i16>>,
+    pub du: NaiveDate,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
+}
+
+/// `POST /transports/import` : `apercu` = ne rien écrire.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ImporterBody {
+    pub lignes: Vec<LigneImportBody>,
+    #[serde(default)]
+    pub apercu: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResultatImportLigneDto {
+    /// Rang de la ligne dans le fichier, à partir de 1.
+    pub rang: i32,
+    pub acceptee: bool,
+    /// Motif codé du refus : `eleve_inconnu`, `ligne_inconnue`, `arret_inconnu`, `chevauchement`, `dates`.
+    pub refus: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResultatImportDto {
+    pub applique: bool,
+    pub acceptees: i32,
+    pub refusees: i32,
+    pub lignes: Vec<ResultatImportLigneDto>,
+}
+
+/// Qui monte à un arrêt un jour donné (PSC-203). Identifiants seulement : le nom se résout par les droits de lecture.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MonteeDto {
+    pub eleve_id: Uuid,
+    pub abonnement_id: Uuid,
+    pub arret_montee_id: Uuid,
+    pub arret_descente_id: Uuid,
+}

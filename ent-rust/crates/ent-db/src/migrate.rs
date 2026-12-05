@@ -863,6 +863,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("6433_personnels_p7_depart"),
     // Socle 35 inclusion, IN8b suite (6434) : modèles de documents traduits (INC-237). Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6434**.
     m!("6434_inclusion_in8b_modeles_traduits"),
+    // Socle 43, lots P0 et T0 (6451) : activités périscolaires et transports. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6451**.
+    m!("6451_periscolaire_transports_p0_t0"),
     // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
     // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("730_sortie_repercussions"),
@@ -1184,7 +1186,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
 /// appelant (orchestrateur, PRA, support) sache quel schéma tourne réellement.
 /// Le test `migration_tag_suit_la_derniere_migration` échoue si on ajoute un
 /// fichier sans mettre à jour cette constante.
-pub const MIGRATION_TAG: &str = "6436_audit_majorite_precision_29_fevrier";
+pub const MIGRATION_TAG: &str = "6451_periscolaire_transports_p0_t0";
 
 /// Clé advisory dédiée au chantier ENT (évite les courses CREATE TABLE en tests parallèles).
 const ENT_MIGRATE_LOCK: i64 = 0x454E_545F_4D49_4752; // "ENT_MIGR"

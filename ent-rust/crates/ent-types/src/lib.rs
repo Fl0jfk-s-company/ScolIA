@@ -107,6 +107,7 @@ pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod personnels_equipes;
 pub mod personnels_missions;
+pub mod periscolaire;
 pub mod personnels_repartition;
 pub mod personnels_revue;
 pub mod personnels_services;
