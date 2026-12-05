@@ -2884,15 +2884,19 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     if role.can_trancher_justificatif() {
         d.push(etab(AbsencesJustifier));
     }
+    // Socle 36, SO0 (DSOC-08, R-SOC32) : le psychologue ne lit ni le dossier de tous les élèves ni leur journal
+    // (sanctions, santé indirecte) ; son périmètre est celui de ses suivis, ouvert par `suivi.eleve` et `psy.*`.
     if role.can_read_all_eleves() {
-        d.push(etab(DossierLire));
+        if role != Role::Psy {
+            d.push(etab(DossierLire));
+        }
         // RP1-07 : la comptabilité n'a aucun besoin de la vie scolaire ni du suivi
         // (journal, alertes CPE, dispenses, conseils, sorties, internat, chronologie).
         if role != Role::Compta {
             d.push(etab(SuiviEleve));
         }
     }
-    if (role.can_read_all_eleves() || role.can_manage_eleves()) && role != Role::Compta {
+    if (role.can_read_all_eleves() || role.can_manage_eleves()) && !matches!(role, Role::Compta | Role::Psy) {
         d.push(etab(JournalLire));
     }
     if matches!(
@@ -4921,8 +4925,6 @@ mod oracle_a1 {
             "suivi.eleve@etablissement",
         ]),
         ("psy", &[
-            "dossier.lire@etablissement",
-            "journal.lire@etablissement",
             "psy.lire@etablissement",
             "psy.saisir@etablissement",
             "referentiel.lire@etablissement",

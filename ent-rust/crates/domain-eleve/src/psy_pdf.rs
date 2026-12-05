@@ -116,7 +116,7 @@ mod tests {
             eleve_id: Uuid::new_v4(),
             axes_suivi: "anxiété scolaire · orientation 3e".into(),
             contacts_externes: "CMP secret".into(),
-            note_confidentielle: "note clinique".into(),
+            note_confidentielle: String::new(),
             suivi_actif: true,
             signale_famille: true,
             actor_user_id: Uuid::new_v4(),

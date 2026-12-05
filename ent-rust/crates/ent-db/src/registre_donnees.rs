@@ -1493,9 +1493,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_prestataire_adresse", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_prestataire_categorie", "sorties_voyages", Portee::Etablissement),
     t("ent_profil_personnel", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
-    t("ent_psy_dossier", "sante", Portee::Etablissement).perso().sante().export(),
-    t("ent_psy_entretien", "sante", Portee::Etablissement).perso().sante().export(),
-    t("ent_psy_rdv", "sante", Portee::Etablissement).perso().sante().export(),
+    // Socle 36, SO0 (DSOC-09) : le suivi psychologique n'entre dans aucun export de portabilité (R-SOC24).
+    t("ent_psy_dossier", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_psy_dossier_instantane", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_psy_entretien", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_psy_rdv", "sante", Portee::Etablissement).perso().sante(),
     // MB0 (DS5, F5) : la personne reçoit les métadonnées de ses appareils (plateforme, dates, état), jamais le
     // jeton ni son empreinte ; à la restauration, tous les appareils actifs sont révoqués (plus aucun envoi).
     t("ent_push_device", "communication_technique", Portee::Etablissement)

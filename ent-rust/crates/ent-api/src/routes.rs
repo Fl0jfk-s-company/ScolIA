@@ -9377,22 +9377,16 @@ async fn pdf_courrier_orientation_psy(
     pdf_response(bytes, &format!("courrier-orientation-{eleve_id}.pdf"))
 }
 
+/// Socle 36, SO0 (DSOC-02, R-SOC15) : le courrier d'orientation ne part plus par courriel (le contenu psychologique d'un
+/// mineur n'a pas à transiter par un prestataire de messagerie). Route conservée pour les anciens clients : 410.
 async fn envoyer_courrier_orientation_psy(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(eleve_id): Path<Uuid>,
+    _session: EntSession,
+    Path(_eleve_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let n = state
-        .ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
-        .await
-        .map_err(map_db)?;
-    Ok(Json(serde_json::json!({ "mails": n })))
+    Err((
+        StatusCode::GONE,
+        "l'envoi du courrier d'orientation par courriel est supprimé ; une communication explicite dans l'ENT le remplacera".into(),
+    ))
 }
 
 async fn list_fils(

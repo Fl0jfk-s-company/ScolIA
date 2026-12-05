@@ -348,6 +348,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_postbac_justificatif_demande", &["id"], "demande de justificatif d'assiduité (socle 51, PBA5) : procédure contradictoire tracée, immuable une fois conclue ; reste sur la fiche concernée"),
     r("ent_postbac_liste_crous_ligne", &["id"], "ligne d'une liste CROUS (socle 51, PBA5) : figée à la signature de la direction ; reste sur la fiche concernée"),
     d("ent_psy_dossier", &["id"]),
+    r("ent_psy_dossier_instantane", &["id"], "version figée du dossier psychologue en ajout seul (socle 36 SO0) : preuve de ce qui a été écrit, reste sur la fiche où elle a été écrite"),
     d("ent_psy_entretien", &["id"]),
     d("ent_psy_rdv", &["id"]),
     r("ent_push_outbox", &["id"], "file d'envoi : notifications déjà adressées"),
