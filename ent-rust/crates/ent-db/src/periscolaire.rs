@@ -42,7 +42,7 @@ fn code_valide(c: &str) -> bool {
     !c.is_empty() && c.len() <= 40 && c.chars().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '_')
 }
 
-async fn journal_tx(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, action: &str, libelle: &str, payload: Value, actor: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn journal_tx(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, action: &str, libelle: &str, payload: Value, actor: Uuid) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
          VALUES ($1, $2, $3, 'periscolaire', $4, $5, $6, false, $7, now())",
@@ -439,7 +439,7 @@ impl PgEnt {
     }
 
     /// Le responsable désigné de l'activité, ou un droit de gestion.
-    async fn exiger_responsable_ou_gestion(&self, tx: &mut TenantTx<'_>, etab: Uuid, actor: Uuid, role: &str, a: &LigneActivite) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_responsable_ou_gestion(&self, tx: &mut TenantTx<'_>, etab: Uuid, actor: Uuid, role: &str, a: &LigneActivite) -> Result<(), EntDbError> {
         let jour = aujourdhui_tx(tx, etab).await?;
         let propre = agent_du_compte_tx(tx, etab, actor, jour).await?.map(|x| x.agent_id);
         if propre.is_some() && propre == a.responsable_agent_id {

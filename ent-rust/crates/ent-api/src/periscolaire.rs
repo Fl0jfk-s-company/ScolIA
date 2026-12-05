@@ -36,6 +36,9 @@ pub fn routes() -> Router<AppState> {
         .route("/periscolaire/seances/{id}/appel-assiduite", post(appel_assiduite))
         .route("/periscolaire/facturation", post(facturer))
         .route("/periscolaire/eleves/{id}/attestation", get(attestation))
+        .route("/periscolaire/eleves/{id}/attestation.pdf", get(attestation_pdf))
+        .route("/periscolaire/seances/{id}/remise", post(remettre))
+        .route("/periscolaire/seances/{id}/remise/{eleve_id}", get(habilitees))
         .route("/famille/periscolaire/activites", get(activites_famille))
         .route("/famille/periscolaire/activites/{id}/inscription", post(demander_inscription))
         .route("/famille/periscolaire/inscriptions/{id}/retrait", post(retirer_famille))
@@ -165,4 +168,18 @@ async fn retirer_famille(State(s): State<AppState>, se: EntSession, Path(id): Pa
 
 async fn calendrier_famille(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SeanceFamilleDto>>> {
     s.ent.calendrier_famille_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+}
+
+async fn attestation_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<PeriodeQuery>) -> Result<axum::response::Response, (StatusCode, String)> {
+    let a = s.ent.attestation_presence_for_actor(se.etablissement_id, se.user_id, &se.role, id, q.du, q.au).await.map_err(map_db)?;
+    let bytes = ent_db::periscolaire_suites::pdf_attestation(&a);
+    crate::routes::attachment_response(bytes, &format!("attestation-periscolaire-{id}.pdf"), "application/pdf")
+}
+
+async fn habilitees(State(s): State<AppState>, se: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>) -> Res<Json<Vec<PersonneHabiliteeDto>>> {
+    s.ent.personnes_habilitees_remise_for_actor(se.etablissement_id, se.user_id, &se.role, id, eleve).await.map(Json).map_err(map_db)
+}
+
+async fn remettre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<RemiseBody>) -> Res<(StatusCode, Json<RemiseDto>)> {
+    s.ent.remettre_eleve_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
 }
