@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/transports/abonnements/{id}/cloture", post(clore))
         .route("/transports/import", post(importer))
         .route("/transports/lignes/{id}/avis", post(avis_transport))
+        .route("/transports/perturbations", get(perturbations))
         .route("/periscolaire/seances/{id}/appel-assiduite", post(appel_assiduite))
         .route("/periscolaire/facturation", post(facturer))
         .route("/periscolaire/eleves/{id}/attestation", get(attestation))
@@ -187,4 +188,13 @@ async fn remettre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid
 
 async fn poser_suppleant(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserSuppleantBody>) -> Res<Json<SeanceDto>> {
     s.ent.poser_suppleant_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct JourQuery {
+    jour: Option<NaiveDate>,
+}
+
+async fn perturbations(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Vec<PerturbationDto>>> {
+    s.ent.perturbations_transport_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
 }

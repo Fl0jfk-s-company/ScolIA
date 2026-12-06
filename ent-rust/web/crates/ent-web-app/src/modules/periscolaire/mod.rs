@@ -379,7 +379,7 @@ fn Seances(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecritu
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune séance" message="Générez les séances de la période."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="per-liste">
-                        {l.into_iter().map(|s| view! { <LigneSeance s=s motif=motif appel=appel ecriture=ecriture/> }).collect_view()}
+                        {l.into_iter().map(|s| view! { <LigneSeance s=s motif=motif appel=appel ecriture=ecriture gerer=gerer/> }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
@@ -389,12 +389,14 @@ fn Seances(a: ActiviteDto, gerer: bool, version: RwSignal<u32>, ecriture: Ecritu
 }
 
 #[component]
-fn LigneSeance(s: SeanceDto, motif: RwSignal<String>, appel: RwSignal<Option<Uuid>>, ecriture: Ecriture) -> impl IntoView {
+fn LigneSeance(s: SeanceDto, motif: RwSignal<String>, appel: RwSignal<Option<Uuid>>, ecriture: Ecriture, gerer: bool) -> impl IntoView {
     let id = s.id;
     let jour = s.jour.format("%d/%m/%Y").to_string();
     let (j1, j2) = (jour.clone(), jour.clone());
     let passee = s.jour <= aujourdhui();
     let (tenue, prevue, annulee) = (s.etat == "tenue", s.etat == "prevue", s.etat == "annulee");
+    let a_venir = prevue && s.jour >= aujourdhui();
+    let suppleant = s.suppleant_agent_id;
     view! {
         <li class="per-ligne">
             <strong>{jour}</strong>
@@ -425,6 +427,7 @@ fn LigneSeance(s: SeanceDto, motif: RwSignal<String>, appel: RwSignal<Option<Uui
                     "Annuler la séance"
                 </Bouton>
             })}
+            {(gerer && a_venir).then(|| view! { <Suppleant seance=id courant=suppleant ecriture=ecriture/> })}
         </li>
     }
 }
@@ -547,6 +550,58 @@ fn ChoixRemise(seance: Uuid, eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
                     }).collect_view()}
                 </ul>
             }.into_any(),
+        }}
+    }
+}
+
+/// Choix du suppléant d'une séance à venir (socle 15 : annuaire des agents). Le responsable d'origine est conservé ;
+/// le suppléant ne fait que l'appel et la remise de cette séance.
+#[component]
+fn Suppleant(seance: Uuid, courant: Option<Uuid>, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let choix = RwSignal::new(courant.map(|c| c.to_string()).unwrap_or_default());
+    view! {
+        <div class="per-suppleant">
+            <Bouton
+                variante=Variante::Discret
+                taille=Taille::Compacte
+                libelle_accessible="Choisir le suppléant de cette séance"
+                on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))
+            >
+                {if courant.is_some() { "Suppléant posé : modifier" } else { "Poser un suppléant" }}
+            </Bouton>
+            {move || ouvert.get().then(|| view! { <ChoixSuppleant seance=seance choix=choix ecriture=ecriture/> })}
+        </div>
+    }
+}
+
+#[component]
+fn ChoixSuppleant(seance: Uuid, choix: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
+    let agents = LocalResource::new(|| async { session::client().agents_pour_encadrement().await });
+    view! {
+        {move || match agents.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des agents…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| agents.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let mut opts = vec![(String::new(), "Aucun suppléant".to_string())];
+                opts.extend(l.iter().filter(|a| a.etat == "actif").map(|a| (a.agent_id.to_string(), a.nom_affiche.clone())));
+                view! {
+                    <Selection id=format!("per-suppleant-{seance}") libelle="Suppléant" valeur=choix options=opts/>
+                    <Bouton
+                        variante=Variante::Secondaire
+                        en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| {
+                            let agent = Uuid::parse_str(&choix.get_untracked()).ok();
+                            ecriture.lancer(async move {
+                                session::client().periscolaire_poser_suppleant(seance, agent).await?;
+                                Ok(if agent.is_some() { "Suppléant posé." } else { "Suppléance retirée." }.to_string())
+                            });
+                        })
+                    >
+                        "Enregistrer"
+                    </Bouton>
+                }.into_any()
+            }
         }}
     }
 }

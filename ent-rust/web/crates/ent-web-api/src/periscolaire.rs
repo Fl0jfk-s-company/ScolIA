@@ -2,7 +2,7 @@
 //! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
 
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, PersonneHabiliteeDto, RemiseDto, SeanceFamilleDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto, SeanceFamilleDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
     ResultatImportDto, SeanceAppelDto, SeanceDto,
 };
 use serde_json::{json, Value};
@@ -175,5 +175,15 @@ impl ApiClient {
             Some(json!({ "eleve_id": eleve, "personne_id": personne })),
         )
         .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/suppleant` : pose (ou retire, `None`) l'agent remplaçant.
+    pub async fn periscolaire_poser_suppleant(&self, seance: Uuid, agent: Option<Uuid>) -> Result<SeanceDto, ApiError> {
+        self.appel(Methode::Post, &format!("/periscolaire/seances/{seance}/suppleant"), Some(json!({ "agent_id": agent }))).await
+    }
+
+    /// `GET /transports/perturbations` : avis du jour et élèves touchés.
+    pub async fn transports_perturbations(&self) -> Result<Vec<PerturbationDto>, ApiError> {
+        self.appel(Methode::Get, "/transports/perturbations", None).await
     }
 }

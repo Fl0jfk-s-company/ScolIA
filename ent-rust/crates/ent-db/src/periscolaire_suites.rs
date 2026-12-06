@@ -363,6 +363,28 @@ impl PgEnt {
         Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
     }
 
+    /// Les avis de perturbation d'un jour (aujourd'hui par défaut), avec le nombre d'abonnés touchés ce jour-là.
+    pub async fn perturbations_transport_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, jour: Option<NaiveDate>) -> Result<Vec<PerturbationDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::TransportLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = match jour {
+            Some(j) => j,
+            None => aujourdhui_tx(&mut tx, etab).await?,
+        };
+        let wd = chrono::Datelike::weekday(&jour).number_from_monday() as i16;
+        let l: Vec<(Uuid, Uuid, String, String, Option<i16>, i64)> = sqlx::query_as(
+            "SELECT v.id, v.ligne_id, l.libelle, v.nature, v.retard_minutes,
+                    (SELECT count(DISTINCT a.eleve_id) FROM ent_transport_abonnement a
+                      WHERE a.etablissement_id = v.etablissement_id AND a.ligne_id = v.ligne_id AND a.clos_le IS NULL
+                        AND a.du <= v.jour AND (a.au IS NULL OR a.au >= v.jour) AND $3 = ANY(a.jours)
+                        AND (v.arret_id IS NULL OR a.arret_montee_id = v.arret_id))
+               FROM ent_transport_avis v JOIN ent_transport_ligne l ON l.etablissement_id = v.etablissement_id AND l.id = v.ligne_id
+              WHERE v.etablissement_id = $1 AND v.jour = $2 ORDER BY l.libelle, v.nature",
+        )
+        .bind(etab).bind(jour).bind(wd).fetch_all(&mut *tx).await.map_err(db)?;
+        Ok(l.into_iter().map(|(avis_id, ligne_id, ligne_libelle, nature, retard_minutes, eleves_concernes)| PerturbationDto { avis_id, ligne_id, ligne_libelle, jour, nature, retard_minutes, eleves_concernes }).collect())
+    }
+
     /// Pose (ou retire) l'agent remplaçant d'une séance à venir. Le responsable d'origine reste celui de l'activité ; le
     /// suppléant ne peut faire que l'appel et la remise de cette séance. Réservé à la gestion ou au responsable.
     pub async fn poser_suppleant_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &PoserSuppleantBody) -> Result<SeanceDto, EntDbError> {
