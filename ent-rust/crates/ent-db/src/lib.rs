@@ -652,6 +652,7 @@ mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod auto_taches;
+pub mod automatismes;
 pub mod personnels_revue;
 pub mod personnels_equipes;
 pub mod personnels_missions;

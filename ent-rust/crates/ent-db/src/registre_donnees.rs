@@ -567,6 +567,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_tableau_reglage", "assiduite", Portee::Etablissement),
     t("ent_asd_vigilance", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_attribution_cible", "personnels", Portee::Etablissement).perso().export(),
+    t("ent_auto_reglage", "conformite", Portee::Etablissement),
+    t("ent_auto_reglage_param", "conformite", Portee::Etablissement),
     t("ent_bank_rapprochement", "finances", Portee::Etablissement).perso().export(),
     t("ent_batiment", "etablissement", Portee::Etablissement),
     t("ent_bilan_cycle", "evaluations_pedagogie", Portee::Etablissement),

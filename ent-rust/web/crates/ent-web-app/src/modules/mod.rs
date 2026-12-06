@@ -86,6 +86,7 @@ pub mod personnels_depart;
 pub mod personnels_missions;
 pub mod personnels_moi;
 pub mod personnels_repartition;
+pub mod automatismes;
 pub mod personnels_revue;
 pub mod postbac;
 pub mod protections;

@@ -866,6 +866,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 31, lot AU1 (2620) : registre des passages des tâches de fond (table de plateforme). Fin de tableau, numéro
     // sous 6454 : `MIGRATION_TAG` inchangé.
     m!("2620_auto_planif"),
+    // Socle 31, lot AU2 (2621) : réglages des automatismes (+2 tables RLS). Fin de tableau, sous 6454 : tag inchangé.
+    m!("2621_auto_reglages"),
     // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
     // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("730_sortie_repercussions"),

@@ -13,6 +13,7 @@ mod auth;
 pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
+mod automatismes;
 mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
