@@ -24,7 +24,6 @@ async fn etat() -> Option<AppState> {
         .filter(|u| !u.trim().is_empty())?;
     let mut ent = PgEnt::connect(&url).await.ok()?;
     ent.migrate().await.ok()?;
-    ent.install_brain_p0();
     Some(AppState::nouveau(ent))
 }
 

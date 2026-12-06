@@ -1585,7 +1585,6 @@ mod integration_tests {
         }
         let mut ent = PgEnt::connect(&url).await.expect("connect local");
         ent.migrate().await.expect("migrate");
-        ent.install_brain_p0();
         Some(ent)
     }
 
@@ -1659,11 +1658,9 @@ mod integration_tests {
             .expect("old");
         assert!(!in_6a.iter().any(|e| e.id == eleve.id));
 
-        let brain = ent.brain().expect("brain installed");
-        assert!(brain
-            .journal
-            .types()
-            .contains(&"scolarite.classe_changed".to_string()));
+        let evenements: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'scolarite.classe_changed'")
+            .bind(etab).fetch_one(ent.pool_verif()).await.expect("outbox");
+        assert!(evenements >= 1);
 
         let other = Uuid::new_v4();
         assert!(ent.get_eleve(other, eleve.id).await.expect("x").is_none());

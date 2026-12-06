@@ -17,7 +17,6 @@ const ADF: &str = "administratif";
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
     })
     .await;
     Some((ent, cast))
@@ -687,7 +686,6 @@ async fn g3b_pf6_fichier_partage_alerte_une_fois() {
     };
     let magasin = ObjectStore::with_provider(Arc::new(MemoryProvider::new()));
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, move |e| {
-        e.install_brain_p0();
         e.installer_objets(magasin);
     })
     .await;

@@ -14,7 +14,6 @@ pub(super) const ADRESSE_AUTRE: &str = "12 rue Cachée 69000 Lyon";
 pub(super) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
     })
     .await;
     Some((ent, cast))

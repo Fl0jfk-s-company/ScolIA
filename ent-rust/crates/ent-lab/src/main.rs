@@ -96,7 +96,6 @@ async fn run_personas() -> Result<(), String> {
 
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.

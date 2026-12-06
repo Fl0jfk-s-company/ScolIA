@@ -36,7 +36,6 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     }
     let mut ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -691,8 +690,9 @@ async fn appel_cloture_remonte_dans_ent_absence() {
         .await
         .expect("tom présent"));
 
-    let brain = ent.brain().expect("brain");
-    assert!(brain.journal.types().contains(&"appel.closed".to_string()));
+    let clos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'appel.closed'")
+        .bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.expect("outbox");
+    assert!(clos >= 1);
 }
 
 /// Continuité N-1/N/N+1 + montée rapide sans passage juridique.

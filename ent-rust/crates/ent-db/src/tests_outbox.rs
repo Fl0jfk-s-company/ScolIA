@@ -23,7 +23,6 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
     let mut ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -537,7 +536,9 @@ async fn reactions_appel_absence_retard_justificatif() {
         .await
         .unwrap();
     assert_eq!(clos.statut, crate::appel_repo::AppelStatut::Clos);
-    assert!(ent.brain().unwrap().journal.types().contains(&"appel.closed".to_string()));
+    let clos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'appel.closed'")
+        .bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(clos >= 1);
 
     // Avant distribution : le fait est là, la réaction pas encore.
     assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 0);
