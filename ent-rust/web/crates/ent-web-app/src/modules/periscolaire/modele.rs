@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn libelles_de_seance_et_refus() {
-        let s = SeanceDto { id: Uuid::nil(), activite_id: Uuid::nil(), jour: NaiveDate::from_ymd_opt(2026, 9, 2).unwrap(), etat: "annulee".into(), annulation_motif: Some("meteo".into()) };
+        let s = SeanceDto { id: Uuid::nil(), activite_id: Uuid::nil(), jour: NaiveDate::from_ymd_opt(2026, 9, 2).unwrap(), etat: "annulee".into(), annulation_motif: Some("meteo".into()), suppleant_agent_id: None };
         assert_eq!(libelle_etat_seance(&s), "Annulée (Météo)");
         assert_eq!(libelle_refus_import("chevauchement"), "L'élève a déjà un abonnement sur cette ligne à ces dates");
         assert_eq!(libelle_refus_import("zzz"), "Refusée");

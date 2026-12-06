@@ -115,6 +115,9 @@ pub struct SeanceDto {
     /// `prevue`, `tenue`, `annulee`.
     pub etat: String,
     pub annulation_motif: Option<String>,
+    /// Agent remplaçant posé pour cette séance (le responsable d'origine reste celui de l'activité).
+    #[serde(default)]
+    pub suppleant_agent_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -408,4 +411,11 @@ pub struct RemiseDto {
     pub personne_id: Uuid,
     pub relation: String,
     pub remis_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// `POST /periscolaire/seances/{id}/suppleant` : pose (ou retire, `agent_id` absent) l'agent remplaçant.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PoserSuppleantBody {
+    #[serde(default)]
+    pub agent_id: Option<Uuid>,
 }
