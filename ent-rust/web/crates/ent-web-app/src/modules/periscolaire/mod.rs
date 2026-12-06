@@ -464,6 +464,7 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
                     };
                     view! {
                         {lignes.into_iter().map(|(e, nom, st)| view! {
+                            <RemiseEleve seance=seance eleve=e nom=nom.clone() ecriture=ecriture/>
                             <GroupeChoix
                                 nom=format!("per-appel-{e}")
                                 legende=nom
@@ -484,5 +485,68 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
                 }
             }}
         </section>
+    }
+}
+
+/// Remise en fin d'activité : le serveur ne propose que les personnes habilitées aujourd'hui (titulaires, personnes
+/// autorisées à récupérer, aucune interdiction) et refuse toute autre ; l'écran ne contourne rien.
+#[component]
+fn RemiseEleve(seance: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
+    let ouverte = RwSignal::new(false);
+    let titre = nom.clone();
+    view! {
+        <div class="per-remise">
+            <Bouton
+                variante=Variante::Discret
+                taille=Taille::Compacte
+                libelle_accessible=format!("Remise de {titre}")
+                on_click=Callback::new(move |_| ouverte.update(|o| *o = !*o))
+            >
+                {format!("Remise : {nom}")}
+            </Bouton>
+            {move || ouverte.get().then(|| view! { <ChoixRemise seance=seance eleve=eleve ecriture=ecriture/> })}
+        </div>
+    }
+}
+
+#[component]
+fn ChoixRemise(seance: Uuid, eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || async move { session::client().periscolaire_habilitees(seance, eleve).await });
+    view! {
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des personnes habilitées…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! {
+                <p class="texte-attenue" role="status">
+                    "Personne n'est habilité à reprendre l'enfant aujourd'hui (aucune personne autorisée, ou interdiction en vigueur). Prévenez la direction."
+                </p>
+            }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="per-liste">
+                    {l.into_iter().map(|p| {
+                        let (pid, nom) = (p.personne_id, format!("{} {}", p.prenom.clone().unwrap_or_default(), p.nom).trim().to_string());
+                        let n2 = nom.clone();
+                        view! {
+                            <li class="per-ligne">
+                                <span>{format!("{nom} ({})", p.relation)}</span>
+                                <Bouton
+                                    variante=Variante::Secondaire
+                                    taille=Taille::Compacte
+                                    libelle_accessible=format!("Remettre l'enfant à {n2}")
+                                    on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().periscolaire_remettre(seance, eleve, pid).await?;
+                                            Ok("Remise enregistrée.".to_string())
+                                        });
+                                    })
+                                >
+                                    "Remettre"
+                                </Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
     }
 }
