@@ -269,6 +269,12 @@ fn erreur_reprise(msg: &str) -> i32 {
     1
 }
 
+/// Identifiant de l'instance pour le journal des passages (hôte et processus ; aucune donnée personnelle).
+fn instance_id() -> String {
+    let hote = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".to_string());
+    format!("{}:{}", hote.chars().take(60).collect::<String>(), std::process::id())
+}
+
 async fn run_api() {
     let (state, bind) = boot_from_env().await.unwrap_or_else(|e| {
         eprintln!("ent-api boot failed: {e}");
@@ -351,7 +357,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                if let Err(e) = ent.delegations_balayer(domain_eleve::today_utc()).await {
+                // Socle 31 (AU1) : passage tracé, verrou entre instances.
+                if let Err(e) = ent
+                    .tache_de_fond("delegation.balayage", &instance_id(), || async {
+                        ent.delegations_balayer(domain_eleve::today_utc()).await.map(|_| 0)
+                    })
+                    .await
+                {
                     tracing::warn!("balayage des délégations : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
@@ -365,10 +377,17 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.structure_fermetures_levees_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(fermetures = n, "levées programmées exécutées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("levées programmées de fermetures : {e}"),
+                let r = ent
+                    .tache_de_fond("structure.fermetures_levees", &instance_id(), || async {
+                        let n = ent.structure_fermetures_levees_tache().await?;
+                        if n > 0 {
+                            tracing::info!(fermetures = n, "levées programmées exécutées");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("levées programmées de fermetures : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
@@ -427,10 +446,17 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.discipline_effacement_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(sanctions = n, "sanctions effacées (R511-13 IV)"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("effacement des sanctions : {e}"),
+                let r = ent
+                    .tache_de_fond("discipline.effacement_sanctions", &instance_id(), || async {
+                        let n = ent.discipline_effacement_tache().await?;
+                        if n > 0 {
+                            tracing::info!(sanctions = n, "sanctions effacées (R511-13 IV)");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("effacement des sanctions : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }

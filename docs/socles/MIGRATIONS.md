@@ -1089,3 +1089,5 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
+
+**2620** `auto_planif` (socle 31, lot AU1 : `ent_plateforme_tache_passage`, passages des tâches de fond, table de plateforme, sans RLS ni donnée d'établissement) ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38), numéro sous 6454 : `MIGRATION_TAG` inchangé. Registre des données +1 (technique). Le 2620 de la conception prévoyait aussi `ent_auto_planif` et `ent_auto_passage` par établissement : ils n'ont pas d'usage tant que les échéances ne sont pas calculées par établissement (lot suivant), donc non créés.

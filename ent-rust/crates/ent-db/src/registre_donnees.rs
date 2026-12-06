@@ -1632,6 +1632,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_personne_reserve", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_personne_version", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_pil_consultation", "identite_acces", Portee::Etablissement).perso(),
+    t("ent_plateforme_tache_passage", "conformite", Portee::Technique),
     t("ent_politique_securite", "identite_acces", Portee::Etablissement),
     t("ent_postbac_boursier", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_postbac_dispense_assiduite", "dossier_eleve", Portee::Etablissement).perso(),
