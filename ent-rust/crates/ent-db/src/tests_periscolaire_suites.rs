@@ -247,3 +247,37 @@ fn attestation_pdf_ne_contient_que_des_chiffres() {
     assert!(l.contains("du 01/09/2026 au 01/12/2026"));
     assert!(crate::periscolaire_suites::pdf_attestation(&a).starts_with(b"%PDF"));
 }
+
+#[tokio::test]
+async fn facturation_de_bout_en_bout_une_ligne_par_inscription_une_seule_fois() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    // Établissement antérieur à la qualification des articles (valeur transitoire).
+    sqlx::query("INSERT INTO ent_fin_parametres (etablissement_id, exiger_qualification_articles) VALUES ($1, false) ON CONFLICT (etablissement_id) DO UPDATE SET exiger_qualification_articles = false")
+        .bind(c.etab).execute(c.ent.pool_verif()).await.unwrap();
+    let a = c.activite("club", None, Some(1500)).await;
+    let (avec_payeur, sans_payeur) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    for e in [avec_payeur, sans_payeur] {
+        c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    }
+    // Un seul élève a un foyer payeur.
+    let payeur = compte(&c.ent, c.etab, "parent").await;
+    let foyer = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer 43')").bind(foyer).bind(c.etab).execute(c.ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, est_payeur, part_paiement) VALUES ($1,$2,$3,$4,$5,'mere',true,100)")
+        .bind(Uuid::new_v4()).bind(c.etab).bind(avec_payeur).bind(payeur).bind(foyer).execute(c.ent.pool_verif()).await.unwrap();
+    let article = c.ent.enregistrer_article_for_actor(c.etab, c.direction, "direction", None, &ent_types::finances::ArticleBody {
+        code: "PERISCO".into(), libelle: "Périscolaire".into(), categorie: "activite".into(), compte_produit: None, actif: None,
+    }).await.unwrap();
+    let b = FacturerPeriscolaireBody { article_id: article.id };
+    let r = c.ent.facturer_periscolaire_for_actor(c.etab, c.direction, "direction", &b).await.unwrap();
+    assert_eq!((r.facturees, r.refusees.len()), (1, 1), "{r:?}");
+    assert_eq!(r.refusees[0].code, "payeur_manquant");
+    // Rejouer ne refacture rien : la ligne facturée est consommée, la ligne refusée reste en attente.
+    let r2 = c.ent.facturer_periscolaire_for_actor(c.etab, c.direction, "direction", &b).await.unwrap();
+    assert_eq!((r2.facturees, r2.refusees.len()), (0, 1));
+    let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_per_a_facturer WHERE etablissement_id = $1 AND consomme_le IS NULL").bind(c.etab).fetch_one(c.ent.pool_verif()).await.unwrap();
+    assert_eq!(reste, 1);
+    // Un compte sans droit de facturation est refusé.
+    let prof = compte(&c.ent, c.etab, "prof").await;
+    assert!(c.ent.facturer_periscolaire_for_actor(c.etab, prof, "prof", &b).await.is_err());
+}
