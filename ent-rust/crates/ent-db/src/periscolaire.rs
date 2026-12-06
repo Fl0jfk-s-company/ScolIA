@@ -439,11 +439,18 @@ impl PgEnt {
     }
 
     /// Le responsable désigné de l'activité, ou un droit de gestion.
-    pub(crate) async fn exiger_responsable_ou_gestion(&self, tx: &mut TenantTx<'_>, etab: Uuid, actor: Uuid, role: &str, a: &LigneActivite) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_responsable_ou_gestion(&self, tx: &mut TenantTx<'_>, etab: Uuid, actor: Uuid, role: &str, a: &LigneActivite, seance: Option<Uuid>) -> Result<(), EntDbError> {
         let jour = aujourdhui_tx(tx, etab).await?;
         let propre = agent_du_compte_tx(tx, etab, actor, jour).await?.map(|x| x.agent_id);
         if propre.is_some() && propre == a.responsable_agent_id {
             return Ok(());
+        }
+        if let (Some(p), Some(s)) = (propre, seance) {
+            let suppleant: Option<Uuid> = sqlx::query_scalar("SELECT suppleant_agent_id FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab).bind(s).fetch_optional(&mut **tx).await.map_err(db)?.flatten();
+            if suppleant == Some(p) {
+                return Ok(());
+            }
         }
         self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await
     }
@@ -456,7 +463,7 @@ impl PgEnt {
         let (activite_id, etat): (Uuid, String) = sqlx::query_as("SELECT activite_id, etat FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab).bind(seance_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
-        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
         if etat != "prevue" {
             return Err(conflit("Seule une séance prévue s'annule."));
         }
@@ -485,7 +492,7 @@ impl PgEnt {
             sqlx::query_as("SELECT activite_id, etat, jour FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab).bind(seance_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
-        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
         if etat == "annulee" {
             return Err(conflit("Cette séance est annulée."));
         }
@@ -541,9 +548,8 @@ impl PgEnt {
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let propre = agent_du_compte_tx(&mut tx, etab, actor, jour).await?.map(|x| x.agent_id);
-        if !(propre.is_some() && propre == a.responsable_agent_id) {
-            self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await?;
-        }
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
+        let _ = propre;
         appel_tx(&mut tx, etab, seance_id).await
     }
 
@@ -693,19 +699,19 @@ pub(crate) async fn libelles_eleves_tx(conn: &mut PgConnection, etab: Uuid, ids:
     Ok(l.into_iter().collect())
 }
 
-async fn seance_dto_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDto, EntDbError> {
-    let (id, activite_id, jour, etat, motif): (Uuid, Uuid, NaiveDate, String, Option<String>) =
-        sqlx::query_as("SELECT id, activite_id, jour, etat, annulation_motif FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
+pub(crate) async fn seance_dto_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDto, EntDbError> {
+    let (id, activite_id, jour, etat, motif, suppleant): (Uuid, Uuid, NaiveDate, String, Option<String>, Option<Uuid>) =
+        sqlx::query_as("SELECT id, activite_id, jour, etat, annulation_motif, suppleant_agent_id FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).fetch_one(conn).await.map_err(db)?;
-    Ok(SeanceDto { id, activite_id, jour, etat, annulation_motif: motif })
+    Ok(SeanceDto { id, activite_id, jour, etat, annulation_motif: motif, suppleant_agent_id: suppleant })
 }
 
 async fn seances_tx(conn: &mut PgConnection, etab: Uuid, activite: Uuid) -> Result<Vec<SeanceDto>, EntDbError> {
-    let l: Vec<(Uuid, Uuid, NaiveDate, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, activite_id, jour, etat, annulation_motif FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 ORDER BY jour",
+    let l: Vec<(Uuid, Uuid, NaiveDate, String, Option<String>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, activite_id, jour, etat, annulation_motif, suppleant_agent_id FROM ent_per_seance WHERE etablissement_id = $1 AND activite_id = $2 ORDER BY jour",
     )
     .bind(etab).bind(activite).fetch_all(conn).await.map_err(db)?;
-    Ok(l.into_iter().map(|(id, activite_id, jour, etat, annulation_motif)| SeanceDto { id, activite_id, jour, etat, annulation_motif }).collect())
+    Ok(l.into_iter().map(|(id, activite_id, jour, etat, annulation_motif, suppleant_agent_id)| SeanceDto { id, activite_id, jour, etat, annulation_motif, suppleant_agent_id }).collect())
 }
 
 async fn appel_tx(conn: &mut PgConnection, etab: Uuid, seance: Uuid) -> Result<SeanceAppelDto, EntDbError> {

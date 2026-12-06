@@ -281,3 +281,31 @@ async fn facturation_de_bout_en_bout_une_ligne_par_inscription_une_seule_fois() 
     let prof = compte(&c.ent, c.etab, "prof").await;
     assert!(c.ent.facturer_periscolaire_for_actor(c.etab, prof, "prof", &b).await.is_err());
 }
+
+#[tokio::test]
+async fn suppleance_ouvre_l_appel_de_la_seance_seulement() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("club", None, None).await;
+    let e = eleve(&c.ent, c.etab).await;
+    c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+    let s = c.seances(a.id, -1, 1).await; // hier, aujourd'hui, demain
+    let remplacant = compte(&c.ent, c.etab, "prof").await;
+    let agent: Uuid = sqlx::query_scalar("SELECT a.id FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id WHERE a.etablissement_id = $1 AND p.user_id = $2")
+        .bind(c.etab).bind(remplacant).fetch_one(c.ent.pool_verif()).await.expect("agent du remplaçant");
+    let appel = AppelBody { presences: vec![LignePresenceBody { eleve_id: e, statut: "present".into() }] };
+    // Sans suppléance, le remplaçant n'a pas la main.
+    assert!(c.ent.faire_appel_for_actor(c.etab, remplacant, "prof", s[1].id, &appel).await.is_err());
+    // Le remplaçant ne se pose pas lui-même ; la gestion pose le suppléant sur la séance du jour.
+    assert!(c.ent.poser_suppleant_for_actor(c.etab, remplacant, "prof", s[1].id, &PoserSuppleantBody { agent_id: Some(agent) }).await.is_err());
+    let posee = c.ent.poser_suppleant_for_actor(c.etab, c.direction, "direction", s[1].id, &PoserSuppleantBody { agent_id: Some(agent) }).await.unwrap();
+    assert_eq!(posee.suppleant_agent_id, Some(agent));
+    // Séance passée : refus ; agent inconnu : refus.
+    assert!(c.ent.poser_suppleant_for_actor(c.etab, c.direction, "direction", s[0].id, &PoserSuppleantBody { agent_id: Some(agent) }).await.is_err());
+    assert!(c.ent.poser_suppleant_for_actor(c.etab, c.direction, "direction", s[2].id, &PoserSuppleantBody { agent_id: Some(Uuid::new_v4()) }).await.is_err());
+    // Le suppléant fait l'appel de la séance du jour, pas celui d'une autre séance.
+    c.ent.faire_appel_for_actor(c.etab, remplacant, "prof", s[1].id, &appel).await.expect("appel par le suppléant");
+    assert!(c.ent.faire_appel_for_actor(c.etab, remplacant, "prof", s[0].id, &appel).await.is_err());
+    // Retrait de la suppléance.
+    let r = c.ent.poser_suppleant_for_actor(c.etab, c.direction, "direction", s[2].id, &PoserSuppleantBody { agent_id: None }).await.unwrap();
+    assert_eq!(r.suppleant_agent_id, None);
+}

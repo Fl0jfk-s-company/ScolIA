@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::dossier_personnes::aujourdhui_tx;
 use crate::internat_sorties::remise_autorisee_tx;
-use crate::periscolaire::{journal_tx, activite_tx, dto_activite_tx, libelles_eleves_tx, COLS_ACTIVITE, LigneActivite};
+use crate::periscolaire::{journal_tx, seance_dto_tx, activite_tx, dto_activite_tx, libelles_eleves_tx, COLS_ACTIVITE, LigneActivite};
 use crate::personnels::{conflit, db, ecriture, introuvable, invalide};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -363,6 +363,37 @@ impl PgEnt {
         Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
     }
 
+    /// Pose (ou retire) l'agent remplaçant d'une séance à venir. Le responsable d'origine reste celui de l'activité ; le
+    /// suppléant ne peut faire que l'appel et la remise de cette séance. Réservé à la gestion ou au responsable.
+    pub async fn poser_suppleant_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, seance_id: Uuid, b: &PoserSuppleantBody) -> Result<SeanceDto, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (activite_id, etat, jour_seance): (Uuid, String, NaiveDate) =
+            sqlx::query_as("SELECT activite_id, etat, jour FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab).bind(seance_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        let a = activite_tx(&mut tx, etab, activite_id, false).await?;
+        // Le suppléant lui-même ne se remplace pas : on exige le responsable d'origine ou la gestion.
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, None).await?;
+        if etat != "prevue" || jour_seance < aujourdhui_tx(&mut tx, etab).await? {
+            return Err(conflit("Seule une séance à venir peut recevoir un suppléant."));
+        }
+        if let Some(agent) = b.agent_id {
+            if Some(agent) == a.responsable_agent_id {
+                return Err(invalide("Le suppléant est différent du responsable de l'activité."));
+            }
+            let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
+                .bind(etab).bind(agent).fetch_one(&mut *tx).await.map_err(db)?;
+            if !existe {
+                return Err(introuvable());
+            }
+        }
+        sqlx::query("UPDATE ent_per_seance SET suppleant_agent_id = $3, suppleant_pose_par = $4, suppleant_pose_le = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(seance_id).bind(b.agent_id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
+        journal_tx(&mut tx, etab, None, "activite_suppleance", "Suppléance sur une séance d'activité", serde_json::json!({ "seance_id": seance_id, "agent_id": b.agent_id }), actor).await?;
+        let out = seance_dto_tx(&mut tx, etab, seance_id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(out)
+    }
+
     /// Qui peut reprendre l'enfant à la fin de cette séance ? Titulaires, personnes autorisées à récupérer : toute
     /// personne visée par une interdiction (socle 4) est écartée, et si une interdiction sans personne identifiée est en
     /// vigueur personne n'est proposé (on ne peut pas vérifier qui est à la porte).
@@ -370,7 +401,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (activite_id, jour_seance) = seance_et_inscrit_tx(&mut tx, etab, seance_id, eleve_id).await?;
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
-        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let _ = jour_seance;
         habilitees_tx(&mut tx, etab, eleve_id, jour).await
@@ -382,7 +413,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (activite_id, _) = seance_et_inscrit_tx(&mut tx, etab, seance_id, b.eleve_id).await?;
         let a = activite_tx(&mut tx, etab, activite_id, false).await?;
-        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a).await?;
+        self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let Some(relation) = remise_autorisee_tx(&mut tx, etab, b.eleve_id, b.personne_id, jour).await? else {
             return Err(conflit("Cette personne n'est pas habilitée à reprendre l'enfant aujourd'hui."));
