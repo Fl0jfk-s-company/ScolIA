@@ -190,6 +190,8 @@ async fn avis_de_transport_previent_les_familles_une_fois() {
     assert!(c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("greve", None, Some(c.jour - Duration::days(1)))).await.is_err());
     let r = c.ent.avis_transport_for_actor(c.etab, c.direction, "direction", l.id, &avis("retard", Some(15), None)).await.unwrap();
     assert_eq!((r.familles_prevenues, r.retard_minutes), (2, Some(15)));
+    let pert = c.ent.perturbations_transport_for_actor(c.etab, c.direction, "direction", None).await.unwrap();
+    assert_eq!((pert.len(), pert[0].eleves_concernes, pert[0].nature.as_str()), (1, 2, "retard"));
     assert_eq!(notifs(&c.ent, c.etab, p1, "transport.avis").await, 1);
     assert_eq!(notifs(&c.ent, c.etab, p2, "transport.avis").await, 1);
     // Même avis le même jour : refusé (pas de doublon) ; une autre nature passe.

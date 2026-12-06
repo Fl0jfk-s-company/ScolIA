@@ -49,8 +49,25 @@ pub fn PageTransports() -> impl IntoView {
 fn Corps(gerer: bool) -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().transports_lignes().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let perturbations = LocalResource::new(move || {
+        let _ = liste.get();
+        async { session::client().transports_perturbations().await }
+    });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        {move || perturbations.get().and_then(|r| r.ok()).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="per-section" aria-labelledby="tr-perturbations" role="status">
+                <h2 id="tr-perturbations" class="vs-section-titre">"Perturbations du jour"</h2>
+                <ul class="per-liste">
+                    {l.into_iter().map(|p| view! {
+                        <li class="per-refus">
+                            {format!("{} : {} ({} élève{} abonné{})", p.ligne_libelle, libelle_perturbation(&p.nature, p.retard_minutes), p.eleves_concernes,
+                                if p.eleves_concernes > 1 { "s" } else { "" }, if p.eleves_concernes > 1 { "s" } else { "" })}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des lignes…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -377,5 +394,16 @@ fn AvisLigne(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Envoyer l'avis"</Bouton>
         </div>
+    }
+}
+
+fn libelle_perturbation(nature: &str, minutes: Option<i16>) -> String {
+    match nature {
+        "annulee" => "ligne annulée".to_string(),
+        "retard" => format!("retard d'environ {} min", minutes.unwrap_or(0)),
+        "greve" => "grève".to_string(),
+        "intemperies" => "intempéries".to_string(),
+        "deviation" => "déviation".to_string(),
+        _ => "perturbation".to_string(),
     }
 }

@@ -419,3 +419,16 @@ pub struct PoserSuppleantBody {
     #[serde(default)]
     pub agent_id: Option<Uuid>,
 }
+
+/// `GET /transports/perturbations?jour=` : les avis du jour (grève, intempéries, ligne annulée, retard, déviation)
+/// avec le nombre d'élèves abonnés ce jour-là : la vie scolaire sait quels élèves seront touchés.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerturbationDto {
+    pub avis_id: Uuid,
+    pub ligne_id: Uuid,
+    pub ligne_libelle: String,
+    pub jour: NaiveDate,
+    pub nature: String,
+    pub retard_minutes: Option<i16>,
+    pub eleves_concernes: i64,
+}
