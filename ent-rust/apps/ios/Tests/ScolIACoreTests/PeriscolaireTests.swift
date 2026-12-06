@@ -110,4 +110,9 @@ final class PeriscolaireTests: XCTestCase {
         let s = SeanceFamille(eleveId: "e", eleveLibelle: "Léa", activiteLibelle: "Étude", jour: "2026-12-07", heureDebut: "17:00:00", heureFin: "18:00:00", etat: "annulee")
         XCTAssertEqual(PeriscolaireFamille.libelleSeance(s), "Léa · Étude · 17:00–18:00 · ANNULÉE")
     }
+
+    func testPerturbationLibelle() {
+        XCTAssertEqual(PerturbationsTransport.libelle(PerturbationTransport(ligneLibelle: "Ligne 12", nature: "retard", retardMinutes: 15, elevesConcernes: 2)), "Ligne 12 : retard d'environ 15 min (2 élèves)")
+        XCTAssertEqual(PerturbationsTransport.libelle(PerturbationTransport(ligneLibelle: "L", nature: "greve", elevesConcernes: 1)), "L : grève (1 élève)")
+    }
 }

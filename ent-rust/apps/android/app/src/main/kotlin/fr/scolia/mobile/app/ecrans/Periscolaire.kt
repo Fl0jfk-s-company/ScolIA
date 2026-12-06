@@ -49,6 +49,8 @@ import fr.scolia.mobile.core.LigneTransport
 import fr.scolia.mobile.core.Periscolaire
 import fr.scolia.mobile.core.PeriscolaireFamille
 import fr.scolia.mobile.core.PeriscolaireRemise
+import fr.scolia.mobile.core.PerturbationsTransport
+import fr.scolia.mobile.core.perturbationsTransport
 import fr.scolia.mobile.core.RemiseBody
 import fr.scolia.mobile.core.personnesHabilitees
 import fr.scolia.mobile.core.remettreEleve
@@ -190,6 +192,12 @@ fun EcranTransport(modele: AppModele) {
     var ligneId by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Qui monte")
+        Chargeur("perturbations", modele::sessionPerdue, { direct(client.perturbationsTransport()) }) { l, _ ->
+            if (l.isNotEmpty()) {
+                Text("Perturbations du jour", style = MaterialTheme.typography.titleMedium)
+                l.forEach { Text(PerturbationsTransport.libelle(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            }
+        }
         Chargeur("lignes", modele::sessionPerdue, { direct(client.lignesTransport()) }) { lignes, _ ->
             if (lignes.isEmpty()) {
                 Text("Aucune ligne de transport n'est créée.")

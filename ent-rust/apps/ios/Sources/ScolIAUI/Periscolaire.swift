@@ -166,6 +166,13 @@ struct EcranTransport: View {
 
     var body: some View {
         List {
+            Chargeur(modele: modele, cle: "perturbations", charger: { direct(try await modele.client!.perturbationsTransport()) }) { l, _ in
+                if !l.isEmpty {
+                    Section("Perturbations du jour") {
+                        ForEach(l) { Text(PerturbationsTransport.libelle($0)).accessibilityAddTraits(.updatesFrequently) }
+                    }
+                }
+            }
             Chargeur(modele: modele, cle: "lignes", charger: { direct(try await modele.client!.lignesTransport()) }) { lignes, _ in
                 if lignes.isEmpty {
                     Text("Aucune ligne de transport n'est créée.")

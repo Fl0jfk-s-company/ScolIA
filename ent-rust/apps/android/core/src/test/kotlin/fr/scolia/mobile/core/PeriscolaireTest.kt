@@ -130,4 +130,10 @@ class PeriscolaireTest {
         assertEquals("Martin (père)", PeriscolaireRemise.libelle(PersonneHabilitee("q", "Martin", null, "père")))
         assertEquals("per-remise:s:e", PeriscolaireRemise.intention("s", RemiseBody("e", "p")))
     }
+
+    @Test
+    fun perturbation_libelle() {
+        assertEquals("Ligne 12 : retard d'environ 15 min (2 élèves)", PerturbationsTransport.libelle(PerturbationTransport("Ligne 12", "retard", 15, 2)))
+        assertEquals("L : grève (1 élève)", PerturbationsTransport.libelle(PerturbationTransport("L", "greve", null, 1)))
+    }
 }

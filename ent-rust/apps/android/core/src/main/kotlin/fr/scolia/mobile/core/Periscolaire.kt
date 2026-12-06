@@ -199,6 +199,33 @@ suspend fun ApiClient.remettreEleve(seanceId: String, corps: RemiseBody, cle: St
         cle = cle,
     )
 
+// ---------- Perturbations du jour (T1) ----------
+
+@Serializable
+data class PerturbationTransport(
+    @SerialName("ligne_libelle") val ligneLibelle: String,
+    val nature: String,
+    @SerialName("retard_minutes") val retardMinutes: Int? = null,
+    @SerialName("eleves_concernes") val elevesConcernes: Long = 0,
+)
+
+suspend fun ApiClient.perturbationsTransport(): List<PerturbationTransport> =
+    get("/transports/perturbations", ListSerializer(PerturbationTransport.serializer()))
+
+object PerturbationsTransport {
+    fun libelle(p: PerturbationTransport): String {
+        val quoi = when (p.nature) {
+            "annulee" -> "ligne annulée"
+            "retard" -> "retard d'environ ${p.retardMinutes ?: 0} min"
+            "greve" -> "grève"
+            "intemperies" -> "intempéries"
+            "deviation" -> "déviation"
+            else -> "perturbation"
+        }
+        return "${p.ligneLibelle} : $quoi (${p.elevesConcernes} élève${if (p.elevesConcernes > 1) "s" else ""})"
+    }
+}
+
 object PeriscolaireRemise {
     fun libelle(p: PersonneHabilitee): String = "${p.prenom.orEmpty()} ${p.nom}".trim() + " (${p.relation})"
     fun intention(seanceId: String, corps: RemiseBody): String = "per-remise:$seanceId:${corps.eleveId}"

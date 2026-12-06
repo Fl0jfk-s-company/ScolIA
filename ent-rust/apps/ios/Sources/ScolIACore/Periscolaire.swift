@@ -352,3 +352,37 @@ public enum PeriscolaireRemise {
     public static func intention(seanceId: String, eleveId: String) -> String { "per-remise:\(seanceId):\(eleveId)" }
     public static let aucune = "Personne n'est habilité à reprendre l'enfant aujourd'hui. Prévenez la direction."
 }
+
+// MARK: - Perturbations du jour (T1)
+
+public struct PerturbationTransport: Decodable, Equatable, Identifiable, Sendable {
+    public let avisId: String
+    public let ligneLibelle: String
+    public let nature: String
+    public let retardMinutes: Int?
+    public let elevesConcernes: Int
+    public var id: String { avisId }
+    public init(avisId: String = "a", ligneLibelle: String, nature: String, retardMinutes: Int? = nil, elevesConcernes: Int) {
+        self.avisId = avisId; self.ligneLibelle = ligneLibelle; self.nature = nature
+        self.retardMinutes = retardMinutes; self.elevesConcernes = elevesConcernes
+    }
+}
+
+public extension ApiClient {
+    func perturbationsTransport() async throws -> [PerturbationTransport] { try await get("/transports/perturbations") }
+}
+
+public enum PerturbationsTransport {
+    public static func libelle(_ p: PerturbationTransport) -> String {
+        let quoi: String
+        switch p.nature {
+        case "annulee": quoi = "ligne annulée"
+        case "retard": quoi = "retard d'environ \(p.retardMinutes ?? 0) min"
+        case "greve": quoi = "grève"
+        case "intemperies": quoi = "intempéries"
+        case "deviation": quoi = "déviation"
+        default: quoi = "perturbation"
+        }
+        return "\(p.ligneLibelle) : \(quoi) (\(p.elevesConcernes) élève\(p.elevesConcernes > 1 ? "s" : ""))"
+    }
+}
