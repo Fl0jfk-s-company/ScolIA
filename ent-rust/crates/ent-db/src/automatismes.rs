@@ -55,42 +55,211 @@ pub struct AutomatismeDeclare {
 
 const SANS: &[ParamDeclare] = &[];
 
-const fn a(code: &'static str, socle: i16, libelle: &'static str, description: &'static str, externe: bool, mode: Mode, tache: Option<&'static str>) -> AutomatismeDeclare {
-    AutomatismeDeclare { code, socle, libelle, description, externe, mode, tache, params: SANS }
+const fn a(
+    code: &'static str,
+    socle: i16,
+    libelle: &'static str,
+    description: &'static str,
+    externe: bool,
+    mode: Mode,
+    tache: Option<&'static str>,
+) -> AutomatismeDeclare {
+    AutomatismeDeclare {
+        code,
+        socle,
+        libelle,
+        description,
+        externe,
+        mode,
+        tache,
+        params: SANS,
+    }
 }
 
 const P_DELAI_APPEL: &[ParamDeclare] = &[ParamDeclare {
-    code: "delai_minutes", libelle: "Délai après le début du cours (minutes)", type_valeur: "duree_minutes", min: 5, max: 60, defaut: 15,
+    code: "delai_minutes",
+    libelle: "Délai après le début du cours (minutes)",
+    type_valeur: "duree_minutes",
+    min: 5,
+    max: 60,
+    defaut: 15,
 }];
 
 /// Catalogue des automatismes intégrés connus (§8.3 de la conception). Trié par code.
 pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
-    a("afaire.reconstruction", 29, "Rapprochement des à-faire", "Remet à jour la liste des à-faire des personnels.", false, Mode::Obligatoire, Some("afaire.rapprochement")),
-    a("assiduite.arret_mois", 12, "Arrêt du décompte d'assiduité", "Arrête le décompte d'assiduité du mois terminé.", false, Mode::Obligatoire, Some("assiduite.arret_mois")),
-    AutomatismeDeclare { params: P_DELAI_APPEL, ..a("assiduite.relance_appel", 12, "Relance d'un appel non fait", "Rappelle au professeur un appel non validé après le début du cours.", false, Mode::Reglable, Some("assiduite.relance_appel")) },
-    a("assiduite.verification", 12, "Vérification de l'assiduité", "Vérifie les absences non traitées et ouvre les alertes réglementaires.", false, Mode::Obligatoire, Some("assiduite.verification")),
-    a("delegation.balayage", 1, "Expiration des délégations", "Constate l'expiration des délégations échues.", false, Mode::Obligatoire, Some("delegation.balayage")),
-    a("discipline.effacement_sanctions", 13, "Effacement des sanctions échues", "Efface les sanctions arrivées à échéance de conservation.", false, Mode::Obligatoire, Some("discipline.effacement_sanctions")),
-    a("discipline.rappels_retenue", 13, "Rappels de retenue", "Rappelle aux familles et aux élèves une retenue à venir.", true, Mode::Reglable, Some("discipline.rappels_retenue")),
-    a("discipline.vigilance", 13, "Vigilance disciplinaire", "Prépare les alertes de suivi disciplinaire pour la vie scolaire.", false, Mode::Reglable, Some("discipline.vigilance")),
-    a("eleve.doublons", 2, "Détection des doublons d'élèves", "Propose la fusion de fiches élèves qui semblent identiques.", false, Mode::Reglable, Some("eleve.doublons")),
-    a("eleve.tache_quotidienne", 2, "Statuts et majorité des élèves", "Recalcule les statuts, la majorité et les identités effectives.", false, Mode::Obligatoire, Some("eleve.tache_quotidienne")),
-    a("formulaires.relances", 18, "Relances de formulaires", "Relance les destinataires d'un formulaire sans réponse.", true, Mode::Reglable, None),
-    a("inscriptions.envois", 3, "Envois d'inscription", "Expédie les messages liés aux décisions d'inscription.", true, Mode::Obligatoire, Some("inscriptions.envois")),
-    a("internat.rappel_appel", 41, "Rappel d'appel de l'internat", "Rappelle aux surveillants l'appel du soir.", false, Mode::Reglable, Some("internat.rappels")),
-    a("internat.resume_familles", 41, "Résumé hebdomadaire de l'internat", "Envoie un résumé hebdomadaire aux familles des internes.", true, Mode::Desactivable, None),
-    a("notifications.expedition", 8, "Expédition des notifications", "Envoie les notifications et rappels en file.", true, Mode::Obligatoire, Some("notifications.expedition")),
-    a("rgpd.purges", 27, "Purges de conservation", "Supprime les données arrivées au terme de leur durée de conservation.", false, Mode::Obligatoire, None),
-    a("structure.fermetures_levees", 5, "Levée des fermetures programmées", "Lève une fermeture exceptionnelle à l'heure programmée.", false, Mode::Obligatoire, Some("structure.fermetures_levees")),
+    a(
+        "afaire.reconstruction",
+        29,
+        "Rapprochement des à-faire",
+        "Remet à jour la liste des à-faire des personnels.",
+        false,
+        Mode::Obligatoire,
+        Some("afaire.rapprochement"),
+    ),
+    a(
+        "assiduite.arret_mois",
+        12,
+        "Arrêt du décompte d'assiduité",
+        "Arrête le décompte d'assiduité du mois terminé.",
+        false,
+        Mode::Obligatoire,
+        Some("assiduite.arret_mois"),
+    ),
+    AutomatismeDeclare {
+        params: P_DELAI_APPEL,
+        ..a(
+            "assiduite.relance_appel",
+            12,
+            "Relance d'un appel non fait",
+            "Rappelle au professeur un appel non validé après le début du cours.",
+            false,
+            Mode::Reglable,
+            Some("assiduite.verification"),
+        )
+    },
+    a(
+        "assiduite.verification",
+        12,
+        "Vérification de l'assiduité",
+        "Vérifie les absences non traitées et ouvre les alertes réglementaires.",
+        false,
+        Mode::Obligatoire,
+        Some("assiduite.verification"),
+    ),
+    a(
+        "delegation.balayage",
+        1,
+        "Expiration des délégations",
+        "Constate l'expiration des délégations échues.",
+        false,
+        Mode::Obligatoire,
+        Some("delegation.balayage"),
+    ),
+    a(
+        "discipline.effacement_sanctions",
+        13,
+        "Effacement des sanctions échues",
+        "Efface les sanctions arrivées à échéance de conservation.",
+        false,
+        Mode::Obligatoire,
+        Some("discipline.effacement_sanctions"),
+    ),
+    a(
+        "discipline.rappels_retenue",
+        13,
+        "Rappels de retenue",
+        "Rappelle aux familles et aux élèves une retenue à venir.",
+        true,
+        Mode::Reglable,
+        Some("discipline.rappels_retenue"),
+    ),
+    a(
+        "discipline.vigilance",
+        13,
+        "Vigilance disciplinaire",
+        "Prépare les alertes de suivi disciplinaire pour la vie scolaire.",
+        false,
+        Mode::Reglable,
+        Some("discipline.vigilance"),
+    ),
+    a(
+        "eleve.doublons",
+        2,
+        "Détection des doublons d'élèves",
+        "Propose la fusion de fiches élèves qui semblent identiques.",
+        false,
+        Mode::Reglable,
+        Some("eleve.doublons"),
+    ),
+    a(
+        "eleve.tache_quotidienne",
+        2,
+        "Statuts et majorité des élèves",
+        "Recalcule les statuts, la majorité et les identités effectives.",
+        false,
+        Mode::Obligatoire,
+        Some("eleve.tache_quotidienne"),
+    ),
+    a(
+        "formulaires.relances",
+        18,
+        "Relances de formulaires",
+        "Relance les destinataires d'un formulaire sans réponse.",
+        true,
+        Mode::Reglable,
+        None,
+    ),
+    a(
+        "inscriptions.envois",
+        3,
+        "Envois d'inscription",
+        "Expédie les messages liés aux décisions d'inscription.",
+        true,
+        Mode::Obligatoire,
+        Some("inscriptions.envois"),
+    ),
+    a(
+        "internat.rappel_appel",
+        41,
+        "Rappel d'appel de l'internat",
+        "Rappelle aux surveillants l'appel du soir.",
+        false,
+        Mode::Reglable,
+        Some("internat.rappels"),
+    ),
+    a(
+        "internat.resume_familles",
+        41,
+        "Résumé hebdomadaire de l'internat",
+        "Envoie un résumé hebdomadaire aux familles des internes.",
+        true,
+        Mode::Desactivable,
+        None,
+    ),
+    a(
+        "notifications.expedition",
+        8,
+        "Expédition des notifications",
+        "Envoie les notifications et rappels en file.",
+        true,
+        Mode::Obligatoire,
+        Some("notifications.expedition"),
+    ),
+    a(
+        "rgpd.purges",
+        27,
+        "Purges de conservation",
+        "Supprime les données arrivées au terme de leur durée de conservation.",
+        false,
+        Mode::Obligatoire,
+        None,
+    ),
+    a(
+        "structure.fermetures_levees",
+        5,
+        "Levée des fermetures programmées",
+        "Lève une fermeture exceptionnelle à l'heure programmée.",
+        false,
+        Mode::Obligatoire,
+        Some("structure.fermetures_levees"),
+    ),
 ];
 
 pub fn automatisme_declare(code: &str) -> Option<&'static AutomatismeDeclare> {
     AUTOMATISMES.iter().find(|x| x.code == code)
 }
 
-async fn reglages_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(HashMap<String, bool>, HashMap<(String, String), i32>), EntDbError> {
-    let l: Vec<(String, bool)> = sqlx::query_as("SELECT automatisme_code, actif FROM ent_auto_reglage WHERE etablissement_id = $1")
-        .bind(etab).fetch_all(&mut *conn).await.map_err(db)?;
+async fn reglages_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(HashMap<String, bool>, HashMap<(String, String), i32>), EntDbError> {
+    let l: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT automatisme_code, actif FROM ent_auto_reglage WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
     let p: Vec<(String, String, Option<i32>, Option<bool>)> = sqlx::query_as(
         "SELECT r.automatisme_code, p.param_code, p.valeur_entier, p.valeur_booleen
            FROM ent_auto_reglage_param p JOIN ent_auto_reglage r ON r.etablissement_id = p.etablissement_id AND r.id = p.reglage_id
@@ -99,14 +268,22 @@ async fn reglages_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(HashMap<Str
     .bind(etab).fetch_all(&mut *conn).await.map_err(db)?;
     Ok((
         l.into_iter().collect(),
-        p.into_iter().map(|(a, c, e, b)| ((a, c), e.unwrap_or_else(|| i32::from(b.unwrap_or(false))))).collect(),
+        p.into_iter()
+            .map(|(a, c, e, b)| ((a, c), e.unwrap_or_else(|| i32::from(b.unwrap_or(false)))))
+            .collect(),
     ))
 }
 
 impl PgEnt {
     /// La page « Ce que ScolIA fait automatiquement ici ».
-    pub async fn automatismes_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<AutomatismeDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire).await?;
+    pub async fn automatismes_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<AutomatismeDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (actifs, valeurs) = reglages_tx(&mut tx, etab).await?;
         drop(tx);
@@ -134,11 +311,22 @@ impl PgEnt {
                 externe: x.externe,
                 mode: x.mode.code().to_string(),
                 actif: x.mode == Mode::Obligatoire || actifs.get(x.code).copied().unwrap_or(true),
-                params: x.params.iter().map(|p| ParamAutomatismeDto {
-                    code: p.code.to_string(), libelle: p.libelle.to_string(), type_valeur: p.type_valeur.to_string(),
-                    min: p.min, max: p.max, defaut: p.defaut,
-                    valeur: valeurs.get(&(x.code.to_string(), p.code.to_string())).copied().unwrap_or(p.defaut),
-                }).collect(),
+                params: x
+                    .params
+                    .iter()
+                    .map(|p| ParamAutomatismeDto {
+                        code: p.code.to_string(),
+                        libelle: p.libelle.to_string(),
+                        type_valeur: p.type_valeur.to_string(),
+                        min: p.min,
+                        max: p.max,
+                        defaut: p.defaut,
+                        valeur: valeurs
+                            .get(&(x.code.to_string(), p.code.to_string()))
+                            .copied()
+                            .unwrap_or(p.defaut),
+                    })
+                    .collect(),
                 dernier_passage,
                 dernier_resultat,
                 echecs_30j,
@@ -148,14 +336,28 @@ impl PgEnt {
     }
 
     /// Active ou désactive un automatisme réglable et règle ses paramètres dans leurs bornes.
-    pub async fn regler_automatisme_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, code: &str, b: &ReglerAutomatismeBody) -> Result<(), EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler).await?;
+    pub async fn regler_automatisme_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        code: &str,
+        b: &ReglerAutomatismeBody,
+    ) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesRegler)
+            .await?;
         let x = automatisme_declare(code).ok_or_else(introuvable)?;
         if b.actif == Some(false) && x.mode == Mode::Obligatoire {
-            return Err(conflit("Cet automatisme est obligatoire : il ne se désactive pas."));
+            return Err(conflit(
+                "Cet automatisme est obligatoire : il ne se désactive pas.",
+            ));
         }
         for v in &b.params {
-            let p = x.params.iter().find(|p| p.code == v.code).ok_or_else(|| invalide("Paramètre inconnu."))?;
+            let p = x
+                .params
+                .iter()
+                .find(|p| p.code == v.code)
+                .ok_or_else(|| invalide("Paramètre inconnu."))?;
             if v.valeur < p.min || v.valeur > p.max {
                 return Err(invalide("Valeur hors des bornes du paramètre."));
             }
@@ -174,8 +376,16 @@ impl PgEnt {
         .bind(Uuid::new_v4()).bind(etab).bind(code).bind(actif).bind(actor)
         .fetch_one(&mut *tx).await.map_err(ecriture)?;
         for v in &b.params {
-            let p = x.params.iter().find(|p| p.code == v.code).expect("vérifié plus haut");
-            let (ent, boo) = if p.type_valeur == "booleen" { (None, Some(v.valeur != 0)) } else { (Some(v.valeur), None) };
+            let p = x
+                .params
+                .iter()
+                .find(|p| p.code == v.code)
+                .expect("vérifié plus haut");
+            let (ent, boo) = if p.type_valeur == "booleen" {
+                (None, Some(v.valeur != 0))
+            } else {
+                (Some(v.valeur), None)
+            };
             sqlx::query(
                 "INSERT INTO ent_auto_reglage_param (id, etablissement_id, reglage_id, param_code, type, valeur_entier, valeur_booleen)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -201,12 +411,24 @@ impl PgEnt {
     }
 
     /// Valeur d'un paramètre (réglée ou défaut déclaré).
-    pub async fn automatisme_param(&self, etab: Uuid, code: &str, param: &str) -> Result<i32, EntDbError> {
+    pub async fn automatisme_param(
+        &self,
+        etab: Uuid,
+        code: &str,
+        param: &str,
+    ) -> Result<i32, EntDbError> {
         let x = automatisme_declare(code).ok_or_else(introuvable)?;
-        let p = x.params.iter().find(|p| p.code == param).ok_or_else(introuvable)?;
+        let p = x
+            .params
+            .iter()
+            .find(|p| p.code == param)
+            .ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (_, valeurs) = reglages_tx(&mut tx, etab).await?;
-        Ok(valeurs.get(&(code.to_string(), param.to_string())).copied().unwrap_or(p.defaut))
+        Ok(valeurs
+            .get(&(code.to_string(), param.to_string()))
+            .copied()
+            .unwrap_or(p.defaut))
     }
 }
 
@@ -223,13 +445,26 @@ mod tests {
         assert_eq!(codes, tries);
         for x in AUTOMATISMES {
             if let Some(t) = x.tache {
-                assert!(crate::auto_taches::tache_declaree(t).is_some(), "{} : tâche {t} non déclarée", x.code);
+                assert!(
+                    crate::auto_taches::tache_declaree(t).is_some(),
+                    "{} : tâche {t} non déclarée",
+                    x.code
+                );
             }
             for p in x.params {
-                assert!(p.min <= p.defaut && p.defaut <= p.max, "{}.{}", x.code, p.code);
+                assert!(
+                    p.min <= p.defaut && p.defaut <= p.max,
+                    "{}.{}",
+                    x.code,
+                    p.code
+                );
             }
             // Un automatisme obligatoire n'a aucun paramètre réglable : il ne se règle pas.
-            assert!(x.mode != Mode::Obligatoire || x.params.is_empty(), "{}", x.code);
+            assert!(
+                x.mode != Mode::Obligatoire || x.params.is_empty(),
+                "{}",
+                x.code
+            );
         }
     }
 }

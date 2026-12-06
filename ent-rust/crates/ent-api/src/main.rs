@@ -339,12 +339,14 @@ async fn run_api() {
             loop {
                 // Socle 3 (I5) : publie les décisions dont l'heure programmée par la direction est venue
                 // (aucune décision n'est prise ici), puis expédie les messages qu'elles mettent en file.
-                match ent.publier_decisions_echues_tache(chrono::Utc::now()).await {
+                if let Some(r) = ent.tache_de_fond_valeur("inscriptions.decisions_echues", &instance_id(), || ent.publier_decisions_echues_tache(chrono::Utc::now())).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(n, "décisions d'inscription publiées à l'heure programmée"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                 }
-                if let Err(e) = ent.expedier_envois_inscriptions(50).await {
+ }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("inscriptions.envois", &instance_id(), || ent.expedier_envois_inscriptions(50)).await.transpose() {
                     tracing::warn!("expédition des envois d'inscription : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -399,11 +401,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.assiduite_arret_mois_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("assiduite.arret_mois", &instance_id(), || ent.assiduite_arret_mois_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(mois = n, "mois d'assiduité arrêtés"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("arrêt du mois d'assiduité : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -415,11 +419,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.assiduite_relance_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("assiduite.relance_justificatif", &instance_id(), || ent.assiduite_relance_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(etapes = n, "relances d'assiduité"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("relance d'assiduité : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -431,11 +437,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.assiduite_verification_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("assiduite.verification", &instance_id(), || ent.assiduite_verification_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(faits = n, "vérification d'assiduité"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("vérification d'assiduité : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         });
@@ -468,11 +476,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.discipline_rappels_retenue_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("discipline.rappels_retenue", &instance_id(), || ent.discipline_rappels_retenue_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(rappels = n, "rappels de retenue"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("rappels de retenue : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -484,11 +494,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.discipline_vigilance_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("discipline.vigilance", &instance_id(), || ent.discipline_vigilance_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(alertes = n, "alertes de vigilance"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("vigilance : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -499,11 +511,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.internat_rappels_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("internat.rappels", &instance_id(), || ent.internat_rappels_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(rappels = n, "rappels d'appel de nuit"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("rappels d'appel de nuit : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         });
@@ -515,11 +529,13 @@ async fn run_api() {
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
-                match ent.internat_sorties_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("internat.sorties", &instance_id(), || ent.internat_sorties_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(sorties = n, "veille des sorties d'internat"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("veille des sorties d'internat : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         });
@@ -550,18 +566,15 @@ async fn run_api() {
             let ent = state.ent.clone();
             tokio::spawn(async move {
                 loop {
-                    if let Err(e) = ent
-                        .emettre_rappels_rdv(
+                    if let Some(Err(e)) = ent.tache_de_fond_valeur("rdv.rappels", &instance_id(), || ent.emettre_rappels_rdv(
                             chrono::Utc::now(),
                             chrono::Duration::hours(24),
                             None,
-                        )
-                        .await
-                    {
+                        )).await.transpose() {
                         tracing::warn!(error = %e, "rappels de rendez-vous en échec");
                     }
                     // RD-05 : rendez-vous dont le responsable a perdu son lien avec l'enfant.
-                    if let Err(e) = ent.reviser_rdv_liens_rompus(chrono::Utc::now(), None).await {
+                    if let Some(Err(e)) = ent.tache_de_fond_valeur("rdv.liens_rompus", &instance_id(), || ent.reviser_rdv_liens_rompus(chrono::Utc::now(), None)).await.transpose() {
                         tracing::warn!(error = %e, "revue des rendez-vous à lien rompu en échec");
                     }
                     // R-AG13 : rendez-vous individuels dont la famille n'est plus joignable → « à revoir ».
@@ -573,10 +586,7 @@ async fn run_api() {
                         tracing::warn!(error = %e, "liste d'attente des campagnes en échec");
                     }
                     // D-058 : un cours rétabli dans la salle fait tomber la réservation.
-                    if let Err(e) = ent
-                        .agenda_reviser_reservations_edt(chrono::Utc::now(), None)
-                        .await
-                    {
+                    if let Some(Err(e)) = ent.tache_de_fond_valeur("agenda.reservations_edt", &instance_id(), || ent.agenda_reviser_reservations_edt(chrono::Utc::now(), None)).await.transpose() {
                         tracing::warn!(error = %e, "revue des réservations de lieux en échec");
                     }
                     tokio::time::sleep(std::time::Duration::from_secs(300)).await;
@@ -594,17 +604,21 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             loop {
-                match ent.tache_nocturne_eleves().await {
+                if let Some(r) = ent.tache_de_fond_valeur("eleve.tache_quotidienne", &instance_id(), || ent.tache_nocturne_eleves()).await.transpose() {
+ match r {
                     Ok(b) => tracing::info!(?b, "tâche quotidienne des élèves"),
                     Err(e) => tracing::warn!("tâche quotidienne des élèves : {e}"),
                 }
+ }
                 // Lot E6 (ELV-22) : détection des doublons, une fois par jour et par établissement
                 // (le passage du jour est mémorisé en base ; les appels suivants ne font rien).
-                match ent.tache_doublons_eleves().await {
+                if let Some(r) = ent.tache_de_fond_valeur("eleve.doublons", &instance_id(), || ent.tache_doublons_eleves()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(etablissements = n, "détection des doublons d'élèves"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -619,13 +633,15 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(120)).await;
             loop {
-                match ent.passages_quotidiens(None).await {
+                if let Some(r) = ent.tache_de_fond_valeur("voyages.passages_quotidiens", &instance_id(), || ent.passages_quotidiens(None)).await.transpose() {
+ match r {
                     Ok(b) if b.acomptes_alertes + b.exports_purges + b.photos_orphelines + b.exports_orphelins + b.periodes_arretees + b.publications_automatiques + b.fin_de_periode + b.erreurs > 0 => {
                         tracing::info!(?b, "passages quotidiens des voyages et balayage des objets")
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("passages quotidiens des voyages et balayage des objets : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -640,19 +656,23 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(150)).await;
             loop {
-                match ent.eva_v3_publications_automatiques_tous(chrono::Utc::now()).await {
+                if let Some(r) = ent.tache_de_fond_valeur("evaluations.publications_auto", &instance_id(), || ent.eva_v3_publications_automatiques_tous(chrono::Utc::now())).await.transpose() {
+ match r {
                     Ok(b) if b.programmees + b.delai_max + b.rappels > 0 => {
                         tracing::info!(?b, "publications automatiques des évaluations")
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("publications automatiques des évaluations : {e}"),
                 }
+ }
                 // Lot V15 (EVA-247) : mises en ligne programmées des bulletins, même cadence.
-                match ent.eva_v15_publications_programmees_tous(chrono::Utc::now()).await {
+                if let Some(r) = ent.tache_de_fond_valeur("evaluations.mises_en_ligne", &instance_id(), || ent.eva_v15_publications_programmees_tous(chrono::Utc::now())).await.transpose() {
+ match r {
                     Ok(b) if b.executees + b.echouees > 0 => tracing::info!(?b, "mises en ligne programmées des bulletins"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("mises en ligne programmées des bulletins : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             }
         })
@@ -666,11 +686,13 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(90)).await;
             loop {
-                match ent.rapprocher_afaire_tous(chrono::Utc::now()).await {
+                if let Some(r) = ent.tache_de_fond_valeur("afaire.rapprochement", &instance_id(), || ent.rapprocher_afaire_tous(chrono::Utc::now())).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(ecarts = n, "rapprochement de l'index des tâches"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("rapprochement de l'index des tâches : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
         })
@@ -685,18 +707,22 @@ async fn run_api() {
             tokio::time::sleep(std::time::Duration::from_secs(90)).await;
             loop {
                 // Impact des absences à venir : rattrape une nouvelle version d'EDT (CAP-46).
-                match ent.recalculer_impacts_a_venir().await {
+                if let Some(r) = ent.tache_de_fond_valeur("absences.impacts", &instance_id(), || ent.recalculer_impacts_a_venir()).await.transpose() {
+ match r {
                     Ok(b) if b.a_revoir > 0 => tracing::info!(?b, "impacts d'absences à revoir"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                 }
-                match ent.purger_echeances(None).await {
+ }
+                if let Some(r) = ent.tache_de_fond_valeur("absences.purge_pieces", &instance_id(), || ent.purger_echeances(None)).await.transpose() {
+ match r {
                     Ok(b) if b.pieces_purgees > 0 || b.messages_supprimes > 0 => {
                         tracing::info!(?b, "purge des pièces d'absences de personnel")
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("purge des pièces d'absences de personnel : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -709,13 +735,15 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(45)).await;
             loop {
-                match ent.traiter_sollicitations().await {
+                if let Some(r) = ent.tache_de_fond_valeur("absences.sollicitations", &instance_id(), || ent.traiter_sollicitations()).await.transpose() {
+ match r {
                     Ok(b) if b.expirees > 0 || b.accuses_manquants > 0 => {
                         tracing::info!(?b, "sollicitations de remplacement")
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("sollicitations de remplacement : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         })
@@ -728,11 +756,13 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(75)).await;
             loop {
-                match ent.violations_echeances_tache().await {
+                if let Some(r) = ent.tache_de_fond_valeur("violations.echeances", &instance_id(), || ent.violations_echeances_tache()).await.transpose() {
+ match r {
                     Ok(n) if n > 0 => tracing::info!(n, "alertes d'échéance CNIL envoyées"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("alertes d'échéance CNIL : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             }
         })
@@ -745,11 +775,13 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(50)).await;
             loop {
-                match ent.avancer_etats_remplacement().await {
+                if let Some(r) = ent.tache_de_fond_valeur("planning.remplacements", &instance_id(), || ent.avancer_etats_remplacement()).await.transpose() {
+ match r {
                     Ok(b) if b.etapes_changees > 0 => tracing::info!(?b, "état du remplacement"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("état du remplacement : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         })
@@ -762,11 +794,13 @@ async fn run_api() {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(70)).await;
             loop {
-                match ent.preparer_remontees_hebdomadaires().await {
+                if let Some(r) = ent.tache_de_fond_valeur("rcd.remontees", &instance_id(), || ent.preparer_remontees_hebdomadaires()).await.transpose() {
+ match r {
                     Ok(b) if b.preparees > 0 => tracing::info!(?b, "remontées RCD préparées"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("remontées RCD : {e}"),
                 }
+ }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
