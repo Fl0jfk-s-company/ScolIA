@@ -122,4 +122,12 @@ class PeriscolaireTest {
         assertEquals("Léa · Étude · 17:00–18:00 · ANNULÉE", PeriscolaireFamille.libelleSeance(s))
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.ACTIVITES_ENFANT))
     }
+
+    @Test
+    fun remise_libelle_et_intention() {
+        val p = PersonneHabilitee("p", "Martin", "Anne", "mère")
+        assertEquals("Anne Martin (mère)", PeriscolaireRemise.libelle(p))
+        assertEquals("Martin (père)", PeriscolaireRemise.libelle(PersonneHabilitee("q", "Martin", null, "père")))
+        assertEquals("per-remise:s:e", PeriscolaireRemise.intention("s", RemiseBody("e", "p")))
+    }
 }

@@ -2,7 +2,7 @@
 //! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
 
 use ent_types::periscolaire::{
-    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, SeanceFamilleDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
+    AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, PersonneHabiliteeDto, RemiseDto, SeanceFamilleDto, InscriptionDto, LigneAFacturerDto, LigneDto, MonteeDto,
     ResultatImportDto, SeanceAppelDto, SeanceDto,
 };
 use serde_json::{json, Value};
@@ -160,5 +160,20 @@ impl ApiClient {
     ) -> Result<AvisTransportDto, ApiError> {
         let corps = json!({ "nature": nature, "jour": jour, "retard_minutes": retard_minutes });
         self.appel(Methode::Post, &format!("/transports/lignes/{ligne}/avis"), Some(corps)).await
+    }
+
+    /// `GET /periscolaire/seances/{id}/remise/{eleve_id}` : personnes habilitées à reprendre l'enfant aujourd'hui.
+    pub async fn periscolaire_habilitees(&self, seance: Uuid, eleve: Uuid) -> Result<Vec<PersonneHabiliteeDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/periscolaire/seances/{seance}/remise/{eleve}"), None).await
+    }
+
+    /// `POST /periscolaire/seances/{id}/remise` (201) : enregistre la remise de l'enfant.
+    pub async fn periscolaire_remettre(&self, seance: Uuid, eleve: Uuid, personne: Uuid) -> Result<RemiseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/remise"),
+            Some(json!({ "eleve_id": eleve, "personne_id": personne })),
+        )
+        .await
     }
 }

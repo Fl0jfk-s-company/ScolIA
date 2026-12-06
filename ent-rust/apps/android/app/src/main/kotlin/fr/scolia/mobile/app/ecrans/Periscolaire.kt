@@ -48,6 +48,10 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.LigneTransport
 import fr.scolia.mobile.core.Periscolaire
 import fr.scolia.mobile.core.PeriscolaireFamille
+import fr.scolia.mobile.core.PeriscolaireRemise
+import fr.scolia.mobile.core.RemiseBody
+import fr.scolia.mobile.core.personnesHabilitees
+import fr.scolia.mobile.core.remettreEleve
 import fr.scolia.mobile.core.activitesFamille
 import fr.scolia.mobile.core.calendrierPeriscolaire
 import fr.scolia.mobile.core.demanderInscription
@@ -131,6 +135,7 @@ private fun FeuilleAppel(modele: AppModele, seanceId: String, appel: AppelActivi
     appeles.forEach { e ->
         Column(Modifier.padding(vertical = 4.dp)) {
             Text(e.eleveLibelle.ifBlank { "Élève" }, style = MaterialTheme.typography.bodyLarge)
+            RemiseEnfant(modele, seanceId, e.eleveId)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Periscolaire.STATUTS.forEach { st ->
                     FilterChip(
@@ -294,6 +299,48 @@ fun EcranActivitesEnfant(modele: AppModele) {
             seances.forEach { s ->
                 Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s))
                 HorizontalDivider()
+            }
+        }
+    }
+}
+
+/** Remise en fin d'activité : seules les personnes habilitées aujourd'hui sont proposées (le serveur contrôle et refuse le reste). */
+@Composable
+private fun RemiseEnfant(modele: AppModele, seanceId: String, eleveId: String) {
+    val client = modele.client!!
+    var ouverte by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    TextButton(onClick = { ouverte = !ouverte }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (ouverte) "Masquer la remise" else "Remise de l'enfant") }
+    info?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    MessageErreur(erreur)
+    if (ouverte) {
+        Chargeur("remise-$seanceId-$eleveId", modele::sessionPerdue, { direct(client.personnesHabilitees(seanceId, eleveId)) }) { l, _ ->
+            if (l.isEmpty()) Text(PeriscolaireRemise.AUCUNE)
+            l.forEach { p ->
+                Button(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    onClick = {
+                        val corps = RemiseBody(eleveId, p.personneId)
+                        portee.launch {
+                            erreur = null
+                            try {
+                                modele.cles.executer(PeriscolaireRemise.intention(seanceId, corps)) { k -> client.remettreEleve(seanceId, corps, k) }
+                                info = "Remise enregistrée."
+                                ouverte = false
+                            } catch (e: ErreurApi.NonAuthentifie) {
+                                modele.sessionPerdue()
+                            } catch (e: ErreurApi.AppliTropAncienne) {
+                                MiseAJour.exiger(e.message)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                erreur = e.message
+                            }
+                        }
+                    },
+                ) { Text("Remettre à " + PeriscolaireRemise.libelle(p)) }
             }
         }
     }

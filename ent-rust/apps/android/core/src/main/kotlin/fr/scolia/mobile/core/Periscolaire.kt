@@ -168,6 +168,43 @@ suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, c
 suspend fun ApiClient.retirerInscriptionFamille(inscriptionId: String, cle: String? = null): InscriptionActivite =
     post("/famille/periscolaire/inscriptions/${ApiClient.seg(inscriptionId)}/retrait", "{}", InscriptionActivite.serializer(), cle = cle)
 
+// ---------- Remise en fin d'activité (P2) ----------
+
+@Serializable
+data class PersonneHabilitee(
+    @SerialName("personne_id") val personneId: String,
+    val nom: String,
+    val prenom: String? = null,
+    val relation: String,
+)
+
+@Serializable
+data class RemiseBody(@SerialName("eleve_id") val eleveId: String, @SerialName("personne_id") val personneId: String)
+
+@Serializable
+data class RemiseEleve(
+    val id: String,
+    @SerialName("personne_id") val personneId: String,
+    val relation: String,
+)
+
+suspend fun ApiClient.personnesHabilitees(seanceId: String, eleveId: String): List<PersonneHabilitee> =
+    get("/periscolaire/seances/${ApiClient.seg(seanceId)}/remise/${ApiClient.seg(eleveId)}", ListSerializer(PersonneHabilitee.serializer()))
+
+suspend fun ApiClient.remettreEleve(seanceId: String, corps: RemiseBody, cle: String? = null): RemiseEleve =
+    post(
+        "/periscolaire/seances/${ApiClient.seg(seanceId)}/remise",
+        json.encodeToString(RemiseBody.serializer(), corps),
+        RemiseEleve.serializer(),
+        cle = cle,
+    )
+
+object PeriscolaireRemise {
+    fun libelle(p: PersonneHabilitee): String = "${p.prenom.orEmpty()} ${p.nom}".trim() + " (${p.relation})"
+    fun intention(seanceId: String, corps: RemiseBody): String = "per-remise:$seanceId:${corps.eleveId}"
+    const val AUCUNE = "Personne n'est habilité à reprendre l'enfant aujourd'hui. Prévenez la direction."
+}
+
 object PeriscolaireFamille {
     fun inscrit(a: ActiviteFamille): Boolean = a.inscriptionEtat in setOf("inscrit", "attente", "attente_autorisation")
 

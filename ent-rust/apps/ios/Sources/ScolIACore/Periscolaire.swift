@@ -315,3 +315,40 @@ public enum PeriscolaireFamille {
         "\(s.eleveLibelle) · \(s.activiteLibelle) · \(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5))" + (s.etat == "annulee" ? " · ANNULÉE" : "")
     }
 }
+
+// MARK: - Remise en fin d'activité (P2)
+
+public struct PersonneHabilitee: Decodable, Equatable, Identifiable, Sendable {
+    public let personneId: String
+    public let nom: String
+    public let prenom: String?
+    public let relation: String
+    public var id: String { personneId }
+    public init(personneId: String, nom: String, prenom: String? = nil, relation: String) {
+        self.personneId = personneId; self.nom = nom; self.prenom = prenom; self.relation = relation
+    }
+}
+
+public struct RemiseEleve: Decodable, Equatable, Sendable {
+    public let id: String
+    public let personneId: String
+    public let relation: String
+}
+
+public extension ApiClient {
+    func personnesHabilitees(_ seanceId: String, eleveId: String) async throws -> [PersonneHabilitee] {
+        try await get("/periscolaire/seances/\(seg(seanceId))/remise/\(seg(eleveId))")
+    }
+
+    func remettreEleve(_ seanceId: String, eleveId: String, personneId: String, cle: String? = nil) async throws -> RemiseEleve {
+        try await post("/periscolaire/seances/\(seg(seanceId))/remise", ["eleve_id": eleveId, "personne_id": personneId], cle: cle)
+    }
+}
+
+public enum PeriscolaireRemise {
+    public static func libelle(_ p: PersonneHabilitee) -> String {
+        "\(p.prenom ?? "") \(p.nom)".trimmingCharacters(in: .whitespaces) + " (\(p.relation))"
+    }
+    public static func intention(seanceId: String, eleveId: String) -> String { "per-remise:\(seanceId):\(eleveId)" }
+    public static let aucune = "Personne n'est habilité à reprendre l'enfant aujourd'hui. Prévenez la direction."
+}

@@ -113,6 +113,7 @@ private struct Saisie: View {
                             ForEach(Periscolaire.statuts, id: \.self) { Text(Periscolaire.libelleStatut($0)).tag($0) }
                         }
                         .pickerStyle(.segmented)
+                        RemiseEnfant(modele: modele, seanceId: seanceId, eleveId: e.eleveId)
                     }
                 }
             }
@@ -269,6 +270,50 @@ struct EcranActivitesEnfant: View {
                     info = i.etat == "attente" ? "L'activité est complète : liste d'attente." : "Inscription enregistrée."
                 }
                 version += 1
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Remise en fin d'activité : seules les personnes habilitées aujourd'hui sont proposées (le serveur contrôle et refuse le reste).
+private struct RemiseEnfant: View {
+    let modele: AppModele
+    let seanceId: String
+    let eleveId: String
+    @State private var ouverte = false
+    @State private var info: String?
+    @State private var erreur: String?
+
+    var body: some View {
+        DisclosureGroup("Remise de l'enfant", isExpanded: $ouverte) {
+            if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
+            if let e = erreur { MessageErreur(texte: e) }
+            Chargeur(modele: modele, cle: "remise-\(seanceId)-\(eleveId)", charger: {
+                direct(try await modele.client!.personnesHabilitees(seanceId, eleveId: eleveId))
+            }) { l, _ in
+                if l.isEmpty { Text(PeriscolaireRemise.aucune) }
+                ForEach(l) { p in
+                    Button("Remettre à " + PeriscolaireRemise.libelle(p)) { remettre(p) }
+                }
+            }
+        }
+    }
+
+    private func remettre(_ p: PersonneHabilitee) {
+        erreur = nil
+        Task { @MainActor in
+            do {
+                _ = try await modele.cles.executer(PeriscolaireRemise.intention(seanceId: seanceId, eleveId: eleveId)) { k in
+                    try await modele.client!.remettreEleve(seanceId, eleveId: eleveId, personneId: p.personneId, cle: k)
+                }
+                info = "Remise enregistrée."
+                ouverte = false
             } catch ErreurApi.nonAuthentifie {
                 modele.sessionPerdue()
             } catch ErreurApi.appliTropAncienne(let m) {
