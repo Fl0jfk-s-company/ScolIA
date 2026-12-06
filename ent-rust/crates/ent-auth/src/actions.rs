@@ -1042,6 +1042,10 @@ pub enum Action {
     AutomatismesLire,
     /// Activer, désactiver et régler les automatismes réglables de l'établissement (AUT-101, AUT-102).
     AutomatismesRegler,
+    /// Rédiger une règle de l'établissement (AUT-110).
+    AutomatismesCreer,
+    /// Valider (activer) une règle rédigée par une autre personne (AUT-111, quatre yeux).
+    AutomatismesValider,
 }
 
 /// Sur quoi une action s'applique.
@@ -1168,6 +1172,8 @@ impl Action {
         // Socle 31.
         AutomatismesLire,
         AutomatismesRegler,
+        AutomatismesCreer,
+        AutomatismesValider,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
@@ -2020,6 +2026,8 @@ impl Action {
             Self::SanteMouvementsLire => "sante.mouvements.lire",
             Self::AutomatismesLire => "automatismes.lire",
             Self::AutomatismesRegler => "automatismes.regler",
+            Self::AutomatismesCreer => "automatismes.creer",
+            Self::AutomatismesValider => "automatismes.valider",
             Self::EquipesGerer => "equipes.gerer",
             Self::SignatureHabiliter => "signature.habiliter",
             Self::StructureGerer => "structure.gerer",
@@ -2480,6 +2488,8 @@ impl Action {
             Self::SanteMouvementsLire => "Voir qui est à l'infirmerie maintenant, sans motif ni soin",
             Self::AutomatismesLire => "Voir ce que ScolIA fait automatiquement dans l'établissement",
             Self::AutomatismesRegler => "Activer, désactiver et régler les automatismes réglables",
+            Self::AutomatismesCreer => "Rédiger une règle automatique de l'établissement",
+            Self::AutomatismesValider => "Valider une règle automatique rédigée par une autre personne",
             Self::EquipesGerer => "Constituer, modifier et clore les équipes (conseil pédagogique, cellule de veille, équipe éducative) — sans droit sur les élèves",
             Self::SignatureHabiliter => "Habiliter à signer au nom de l'établissement et organiser l'intérim de direction",
             Self::StructureGerer => "Gérer les groupes et leurs classes d'origine (créer, générer, modifier, fermer)",
@@ -2901,6 +2911,8 @@ impl Action {
             | Self::MessagerieLotEnvoyer
             | Self::AutomatismesLire
             | Self::AutomatismesRegler
+            | Self::AutomatismesCreer
+            | Self::AutomatismesValider
             | Self::AccesRevue => &[Portee::Etablissement],
             // Socle 5, S6 : affecter peut être délégué à des classes ou groupes désignés (un adjoint « niveau 6e ») ;
             // composer son groupe : établissement, mes groupes, désignés.
@@ -3956,6 +3968,8 @@ fn socle_31_automatismes(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((Action::AutomatismesLire, Portee::Etablissement));
         d.push((Action::AutomatismesRegler, Portee::Etablissement));
+        d.push((Action::AutomatismesCreer, Portee::Etablissement));
+        d.push((Action::AutomatismesValider, Portee::Etablissement));
     }
 }
 

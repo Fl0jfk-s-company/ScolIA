@@ -868,6 +868,9 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("2620_auto_planif"),
     // Socle 31, lot AU2 (2621) : réglages des automatismes (+2 tables RLS). Fin de tableau, sous 6454 : tag inchangé.
     m!("2621_auto_reglages"),
+    // Socle 31, lot AU3a (2623, 2624) : règles de l'établissement et journal d'exécution (+4 et +3 tables RLS). Fin de tableau, sous 6454.
+    m!("2623_auto_regles"),
+    m!("2624_auto_regles_execution"),
     // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
     // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("730_sortie_repercussions"),
