@@ -261,7 +261,7 @@ impl PgEnt {
                         .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
                     tx.commit().await.map_err(db)?;
                     let code = match e {
-                        EntDbError::Refus(crate::service::RefusMetier::Conflit, _) => "payeur_manquant",
+                        EntDbError::ConflitDossier(_) => "payeur_manquant",
                         EntDbError::Domain(domain_eleve::DomainError::NotFound) => "eleve_inconnu",
                         _ => "refusee",
                     };
