@@ -20359,7 +20359,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                                     .await?;
                                 let dans_la_portee = match &portee {
                                     None => true,
-                                    Some(ids) => eleves.iter().all(|e| ids.contains(e)),
+                                    // Une classe vide n'est pas « toute dans la portée » : on ne distingue pas, pour un
+                                    // personnel à portée limitée, une classe vide d'une classe hors portée (DI-02).
+                                    Some(ids) => !eleves.is_empty() && eleves.iter().all(|e| ids.contains(e)),
                                 };
                                 if !dans_la_portee {
                                     self.copilote_classe_introuvable(question, &c)
