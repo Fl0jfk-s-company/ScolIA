@@ -110,6 +110,7 @@ pub mod paie_rh22;
 pub mod paie_rh6;
 pub mod paie_rh7;
 pub mod paiements_mandats;
+pub mod orientation;
 pub mod palette;
 pub mod periscolaire;
 pub mod personnels;

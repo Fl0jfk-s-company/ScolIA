@@ -438,6 +438,11 @@ pub mod types {
     pub const CONSEILS_TENU: &str = "conseils.tenu";
     /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
     pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const ORIENTATION_DESTINATIONS_MAJ: &str = "orientation.destinations_maj";
+    pub const ORIENTATION_CAMPAGNE_CREEE: &str = "orientation.campagne_creee";
+    pub const ORIENTATION_CAMPAGNE_ACTIVEE: &str = "orientation.campagne_activee";
+    pub const ORIENTATION_ETAPE_AJUSTEE: &str = "orientation.etape_ajustee";
+    pub const ORIENTATION_CAMPAGNE_ARCHIVEE: &str = "orientation.campagne_archivee";
     pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
@@ -847,6 +852,8 @@ pub enum AggregateKind {
     Periscolaire,
     /// Socle 43 : transports (ligne, abonnement). Identifiants seulement.
     Transport,
+    /// Orientation et passage du socle 23 (fiches de dialogue). Charge utile : identifiants et codes seulement.
+    Orientation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
