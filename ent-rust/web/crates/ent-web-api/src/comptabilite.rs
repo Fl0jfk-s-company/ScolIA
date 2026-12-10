@@ -461,4 +461,66 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `GET /comptabilite/etats/grand-livre?exercice=…&compte=…[&du=…][&au=…]`.
+    pub async fn cg_grand_livre(
+        &self,
+        exercice: Uuid,
+        compte: &str,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<GrandLivreDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/grand-livre?exercice={exercice}&compte={compte}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/journaux?exercice=…[&du=…][&au=…]`.
+    pub async fn cg_journaux(
+        &self,
+        exercice: Uuid,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<Vec<JournalRecapDto>, ApiError> {
+        let mut u = format!("/comptabilite/etats/journaux?exercice={exercice}");
+        if let Some(d) = du {
+            u.push_str(&format!("&du={d}"));
+        }
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance?exercice=…[&au=…]`.
+    pub async fn cg_balance_detaillee(
+        &self,
+        exercice: Uuid,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<BalanceDetailleeDto, ApiError> {
+        let mut u = format!("/comptabilite/etats/balance?exercice={exercice}");
+        if let Some(a) = au {
+            u.push_str(&format!("&au={a}"));
+        }
+        self.appel(Methode::Get, &u, None).await
+    }
+
+    /// `GET /comptabilite/etats/balance-agee?exercice=…&au=…`.
+    pub async fn cg_balance_agee(
+        &self,
+        exercice: Uuid,
+        au: chrono::NaiveDate,
+    ) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/etats/balance-agee?exercice={exercice}&au={au}"),
+            None,
+        )
+        .await
+    }
 }

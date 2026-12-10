@@ -984,3 +984,59 @@ async fn dossier_de_revision() {
     let dossier = ent.cg_dossier_revision_a(c.etab, c.sec, SEC, c.exercice).await.unwrap();
     assert!(dossier.comptes.iter().all(|x| x.ecart_cabinet_centimes.is_some()));
 }
+
+
+/// États de contrôle (§21.7, migration inchangée) : grand livre, récapitulatif des journaux, balance à une date, balance âgée ; tout se
+/// lit sur les écritures validées, les tiers sortent par leur numéro, le droit de lecture est exigé.
+#[tokio::test]
+async fn etats_de_controle_sur_ecritures_validees() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
+    // Un brouillard n'apparaît dans aucun état.
+    ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 7), fam.id, 1_00, 0), false, t(9, 13)).await.unwrap();
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
+
+    assert!(matches!(ent.cg_balance_detaillee_a(c.etab, cast.prof.user_id, "prof", c.exercice, None).await, Err(EntDbError::Forbidden)));
+    let tout = (None, None);
+    invalide(ent.cg_grand_livre_a(c.etab, c.sec, SEC, c.exercice, "999999", tout).await);
+    invalide(ent.cg_grand_livre_a(c.etab, c.sec, SEC, c.exercice, "411000", (Some(d(2026, 11, 1)), Some(d(2026, 10, 1)))).await);
+    invalide(ent.cg_grand_livre_a(c.etab, c.sec, SEC, Uuid::new_v4(), "411000", tout).await);
+
+    // Grand livre du compte client : deux lignes validées, tiers par numéro, solde progressif.
+    let gl = ent.cg_grand_livre_a(c.etab, c.sec, SEC, c.exercice, "411000", tout).await.unwrap();
+    assert_eq!(gl.lignes.len(), 2);
+    assert!(gl.lignes.iter().all(|l| l.tiers_numero.as_deref() == Some(fam.numero.as_str()) && l.journal_code == "VT"));
+    assert_eq!((gl.lignes[0].solde_centimes, gl.lignes[1].solde_centimes, gl.solde_centimes), (9_000, 13_550, 13_550));
+    assert_eq!((gl.total_debit_centimes, gl.total_credit_centimes, gl.report_centimes), (13_550, 0, 0));
+    // Période : le report reprend ce qui précède.
+    let gl = ent.cg_grand_livre_a(c.etab, c.sec, SEC, c.exercice, "411000", (Some(d(2026, 10, 6)), None)).await.unwrap();
+    assert_eq!((gl.report_centimes, gl.lignes.len(), gl.solde_centimes), (9_000, 1, 13_550));
+
+    // Journaux : numérotation continue, totaux équilibrés.
+    let jr = ent.cg_journaux_recap_a(c.etab, c.sec, SEC, c.exercice, None, None).await.unwrap();
+    let vt = jr.iter().find(|j| j.journal_code == "VT").unwrap();
+    assert_eq!((vt.nb_ecritures, vt.premier_numero, vt.dernier_numero), (2, Some(1), Some(2)));
+    assert_eq!(vt.debit_centimes, vt.credit_centimes);
+
+    // Balance à une date : au 5 octobre, seule la première facture ; équilibrée.
+    let bal = ent.cg_balance_detaillee_a(c.etab, c.sec, SEC, c.exercice, Some(d(2026, 10, 5))).await.unwrap();
+    assert_eq!(bal.total_debit_centimes, bal.total_credit_centimes);
+    let l = bal.lignes.iter().find(|l| l.compte_numero == "411000").unwrap();
+    assert_eq!((l.debit_centimes, l.solde_debiteur_centimes, l.solde_crediteur_centimes), (9_000, 9_000, 0));
+    let tout_ = ent.cg_balance_detaillee_a(c.etab, c.sec, SEC, c.exercice, None).await.unwrap();
+    assert_eq!(tout_.lignes.iter().find(|l| l.compte_numero == "411000").unwrap().debit_centimes, 13_550);
+
+    // Balance âgée : à 15 jours, tout est à moins de 30 jours ; à 97 jours, tout dépasse 90 jours ; le brouillard n'y est pas.
+    let ag = ent.cg_balance_agee_a(c.etab, c.sec, SEC, c.exercice, d(2026, 10, 20)).await.unwrap();
+    assert_eq!(ag.creances.len(), 1);
+    assert!(ag.dettes.is_empty());
+    assert_eq!(ag.creances[0].tiers_numero, fam.numero);
+    assert_eq!((ag.creances[0].jusqu_a_30_centimes, ag.total_creances_centimes), (13_550, 13_550));
+    let ag = ent.cg_balance_agee_a(c.etab, c.sec, SEC, c.exercice, d(2027, 1, 10)).await.unwrap();
+    assert_eq!((ag.creances[0].plus_de_90_centimes, ag.creances[0].total_centimes), (13_550, 13_550));
+    // Avant toute facture : rien.
+    assert!(ent.cg_balance_agee_a(c.etab, c.sec, SEC, c.exercice, d(2026, 9, 30)).await.unwrap().creances.is_empty());
+}

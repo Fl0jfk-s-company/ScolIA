@@ -156,6 +156,18 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "/comptabilite/faits/finances".into(),
             Some(json!({ "du": "2026-09-01", "au": "2026-09-30" })),
         ),
+        (
+            "GET",
+            format!("/comptabilite/etats/grand-livre?{exercice}&compte=706100"),
+            None,
+        ),
+        ("GET", format!("/comptabilite/etats/journaux?{exercice}"), None),
+        ("GET", format!("/comptabilite/etats/balance?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/etats/balance-agee?{exercice}&au=2026-12-31"),
+            None,
+        ),
         ("GET", format!("/comptabilite/budgets?{exercice}"), None),
         (
             "POST",

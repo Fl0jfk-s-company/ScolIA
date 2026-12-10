@@ -4,6 +4,7 @@
 //! immuabilité sont ceux du serveur. Montants en centimes ; aucun nom de famille ni d'élève (R-CG21).
 
 mod budget;
+mod etats;
 mod lettrage;
 mod modele;
 mod reglementation;
@@ -21,6 +22,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use budget::Budget;
+use etats::Etats;
 use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
@@ -94,6 +96,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <Balance exercice=exercice balance=balance ecriture=ecriture/>
                 <Analytique exercice=exercice axes=axes ecriture=ecriture/>
                 <Budget exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <Etats exercice=exercice/>
                 <Lettrage rev=budget_rev ecriture=ecriture/>
                 <BalanceCabinet exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>

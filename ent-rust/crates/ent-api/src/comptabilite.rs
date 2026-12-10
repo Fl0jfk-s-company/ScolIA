@@ -61,6 +61,10 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/balance", get(balance))
+        .route("/comptabilite/etats/grand-livre", get(grand_livre))
+        .route("/comptabilite/etats/journaux", get(journaux))
+        .route("/comptabilite/etats/balance", get(balance_detaillee))
+        .route("/comptabilite/etats/balance-agee", get(balance_agee))
         .route("/comptabilite/budgets", get(budgets).post(creer_budget))
         .route("/comptabilite/budgets/suivi", get(suivi_budget))
         .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
@@ -755,6 +759,85 @@ async fn viser_revision(
     Ok(Json(
         st.ent
             .cg_viser_revision_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── États de contrôle (lot CG9) ─────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct FiltreGrandLivre {
+    exercice: Uuid,
+    compte: String,
+    du: Option<chrono::NaiveDate>,
+    au: Option<chrono::NaiveDate>,
+}
+
+#[derive(Deserialize)]
+struct FiltrePeriode {
+    exercice: Uuid,
+    du: Option<chrono::NaiveDate>,
+    au: Option<chrono::NaiveDate>,
+}
+
+#[derive(Deserialize)]
+struct FiltreAu {
+    exercice: Uuid,
+    au: chrono::NaiveDate,
+}
+
+/// Grand livre d'un compte sur une période (écritures validées).
+async fn grand_livre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreGrandLivre>,
+) -> Res<Json<GrandLivreDto>> {
+    Ok(Json(
+        st.ent
+            .cg_grand_livre_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.compte, (f.du, f.au))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Récapitulatif des journaux sur une période.
+async fn journaux(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriode>,
+) -> Res<Json<Vec<JournalRecapDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_journaux_recap_a(s.etablissement_id, s.user_id, &s.role, f.exercice, f.du, f.au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Balance à une date, avec soldes par compte.
+async fn balance_detaillee(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriode>,
+) -> Res<Json<BalanceDetailleeDto>> {
+    Ok(Json(
+        st.ent
+            .cg_balance_detaillee_a(s.etablissement_id, s.user_id, &s.role, f.exercice, f.au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Balance âgée des tiers à une date, par numéro de tiers.
+async fn balance_agee(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreAu>,
+) -> Res<Json<BalanceAgeeDto>> {
+    Ok(Json(
+        st.ent
+            .cg_balance_agee_a(s.etablissement_id, s.user_id, &s.role, f.exercice, f.au)
             .await
             .map_err(map_db)?,
     ))
