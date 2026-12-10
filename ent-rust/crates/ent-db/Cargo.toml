@@ -31,6 +31,7 @@ ent-reprise = { path = "../ent-reprise" }
 ent-pdf = { path = "../ent-pdf" }
 # Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
 ent-paie = { path = "../ent-paie" }
+ent-dsn = { path = "../ent-dsn" }
 # Types JSON partagés (S2-7 : les services d'évaluation produisent directement ces DTO).
 ent-types = { path = "../ent-types" }
 serde = { workspace = true }
