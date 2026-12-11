@@ -399,3 +399,168 @@ pub async fn charger_eleves(
     }
     Ok(crees)
 }
+
+/// Palier 6 : foyers, responsables (avec compte famille), liens responsable ↔ élève, comptes élèves rattachés à leur
+/// fiche. Les identifiants du jeu ne sont pas conservés par les services : on retrouve les élèves par leur numéro interne
+/// (badge) et on tient une table de correspondance le temps du chargement.
+///
+/// Rejeu : si le premier compte famille existe déjà, tout le palier est considéré comme chargé (rien n'est recréé).
+/// Retourne `(foyers, comptes famille, liens, comptes élèves)` créés.
+pub async fn charger_familles(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<(usize, usize, usize, usize), ErreurDemo> {
+    use std::collections::BTreeMap;
+    let table = |n: &str| jeu.tables.get(n).ok_or(ErreurDemo::Lecture(n.into()));
+    let (foyers, resp, liens, eleves, comptes) = (
+        table("09_foyers")?,
+        table("10_responsables")?,
+        table("12_liens_responsables")?,
+        table("11_eleves")?,
+        table("14_comptes")?,
+    );
+
+    // Rejeu : premier compte famille déjà inscrit ?
+    let (cm, cp, ct, cs, cw) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("type_sujet"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    if let Some(i) = (0..cm.len()).find(|&i| ct[i] == "responsable") {
+        if ent.login(cm[i], cw[i], etab).await.is_ok() {
+            return Ok((0, 0, 0, 0));
+        }
+    }
+
+    // Élèves du jeu → élèves créés (par numéro interne).
+    let mut eleve_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    for (id, badge) in eleves
+        .colonne("id")
+        .into_iter()
+        .zip(eleves.colonne("numero_interne"))
+    {
+        let trouves = ent
+            .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'élève"))?;
+        let e = trouves
+            .into_iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badge))
+            .ok_or_else(|| {
+                ErreurDemo::Ecriture(format!("élève {badge} absent : charger les élèves d'abord"))
+            })?;
+        eleve_reel.insert(id, e.id);
+    }
+    let foyer_de_eleve: BTreeMap<&str, &str> = eleves
+        .colonne("id")
+        .into_iter()
+        .zip(eleves.colonne("foyer_id"))
+        .collect();
+
+    let mut r = (0, 0, 0, 0);
+    let mut foyer_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    for (id, nom) in foyers.colonne("id").into_iter().zip(foyers.colonne("nom")) {
+        foyer_reel.insert(
+            id,
+            ent.create_foyer(etab, Some(nom))
+                .await
+                .map_err(etape("foyer"))?,
+        );
+        r.0 += 1;
+    }
+
+    // Comptes : personne (responsable ou élève) → (courriel, mot de passe).
+    let compte_de: BTreeMap<&str, usize> = (0..cm.len()).map(|i| (cs[i], i)).collect();
+    let mut user_resp: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let (rid, rpr, rnom) = (
+        resp.colonne("id"),
+        resp.colonne("prenom"),
+        resp.colonne("nom"),
+    );
+    for i in 0..rid.len() {
+        let Some(&c) = compte_de.get(rid[i]) else {
+            continue;
+        };
+        let u = ent
+            .register_user(
+                cm[c],
+                cw[c],
+                Some(&format!("{} {}", rpr[i], rnom[i])),
+                etab,
+                "parent",
+            )
+            .await
+            .map_err(etape("compte famille"))?;
+        user_resp.insert(rid[i], u.id);
+        r.1 += 1;
+    }
+
+    let (l_resp, l_el, l_lien, l_auto, l_legal, l_payeur) = (
+        liens.colonne("responsable_id"),
+        liens.colonne("eleve_id"),
+        liens.colonne("lien"),
+        liens.colonne("autorite_parentale"),
+        liens.colonne("responsable_legal"),
+        liens.colonne("payeur"),
+    );
+    for i in 0..l_resp.len() {
+        let (Some(&user), Some(&eleve)) = (user_resp.get(l_resp[i]), eleve_reel.get(l_el[i]))
+        else {
+            continue;
+        };
+        let foyer = foyer_de_eleve
+            .get(l_el[i])
+            .and_then(|f| foyer_reel.get(f))
+            .copied();
+        let autorite = l_auto[i] == "1";
+        let payeur = l_payeur[i] == "1";
+        ent.link_parent(ent_db::CreateLien {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            user_id: user,
+            foyer_id: foyer,
+            lien: if l_lien[i] == "mere" {
+                "mère".into()
+            } else {
+                "père".into()
+            },
+            peut_voir_notes: l_legal[i] == "1",
+            peut_voir_vs: l_legal[i] == "1",
+            peut_justifier_absence: autorite,
+            peut_autoriser_sorties: autorite,
+            est_payeur: payeur,
+            part_paiement: if payeur { Some(100) } else { None },
+        })
+        .await
+        .map_err(etape("lien famille"))?;
+        r.2 += 1;
+    }
+
+    for (id, &eleve) in &eleve_reel {
+        let Some(&c) = compte_de.get(id) else {
+            continue;
+        };
+        if cp[c] != "eleve" {
+            continue;
+        }
+        let nom = eleves.colonne("id").iter().position(|x| x == id).map(|k| {
+            format!(
+                "{} {}",
+                eleves.colonne("prenom")[k],
+                eleves.colonne("nom")[k]
+            )
+        });
+        let u = ent
+            .register_user(cm[c], cw[c], nom.as_deref(), etab, "eleve")
+            .await
+            .map_err(etape("compte élève"))?;
+        ent.link_eleve_compte(etab, eleve, u.id)
+            .await
+            .map_err(etape("rattachement du compte élève"))?;
+        r.3 += 1;
+    }
+    Ok(r)
+}

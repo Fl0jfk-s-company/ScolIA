@@ -114,6 +114,15 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
+                        Ok((f, c, l, e)) => println!(
+                            "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"
+                        ),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
