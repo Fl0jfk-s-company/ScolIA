@@ -13,3 +13,11 @@
 **Palier 3 :** les trois trimestres du jeu deviennent les périodes de l'année (rendus contigus : le week-end entre deux trimestres est absorbé par le premier), puis l'année est ouverte (courante). **Palier 4 :** les 82 comptes de connexion du personnel (fichier 14) sont créés avec leur rôle (`agent` → `personnel`) ; rejouable. Sur le jeu réel : 17 matières, 39 salles, 26 classes, 3 périodes, année ouverte, 82 comptes ; second passage : rien de nouveau.
 
 Reste (paliers suivants) : fiches agents et engagements du personnel (le compte existe, pas encore la fiche d'agent), élèves, foyers, responsables, liens et leurs comptes (élèves et familles), inscriptions, EDT, notes, assiduité, discipline, santé, messagerie, agenda, facturation par le moteur, règlements.
+
+## À ajouter aux paliers suivants (répétition à blanc du 2026-12-11)
+1. **Inscrire les élèves dans les classes du référentiel** (sinon l'effectif est à zéro), pas seulement le code de classe texte (M1).
+2. **Rattacher comptes famille, responsables, élèves et foyers** par les services `individu` / liens (B7).
+3. **Rôles paramétrables** créés puis attribués : Comptable, santé, paie, RGPD/DPO (B5) ; entité comptable, exercice 2026 et les 6 comptes manquants (215400, 218100, 442100, 613000, 622000, 741100).
+4. **Activer le module santé** par la demande, l'attestation puis le cercle (B6).
+5. **Publier l'EDT** puis générer les séances (M5).
+6. Facturation par le moteur, règlements et rejets, écritures rejouées.
