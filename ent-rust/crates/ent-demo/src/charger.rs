@@ -1,0 +1,209 @@
+//! Palier 2 : écriture en base du socle « établissement » (établissement, administrateur, année, matières, salles,
+//! classes), par les services métier. Idempotent sur l'identifiant de l'établissement : un second passage ne recrée rien.
+//!
+//! Hors de ce palier (paliers suivants) : périodes et ouverture de l'année, personnels, élèves, EDT, notes…
+
+use chrono::NaiveDate;
+use domain_eleve::CreerSalle;
+use ent_db::{Acteur, CreateMatiere, PgEnt};
+use uuid::Uuid;
+
+use crate::{ErreurDemo, Jeu};
+
+/// Compte administrateur de la démo, un par établissement (domaine réservé `.invalid` : ne peut pas exister).
+pub fn email_admin(etab: Uuid) -> String {
+    format!(
+        "admin-{}@demo.scolia.invalid",
+        &etab.simple().to_string()[..8]
+    )
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Rapport {
+    pub etablissement: Option<Uuid>,
+    pub matieres: usize,
+    pub salles: usize,
+    pub classes: usize,
+}
+
+fn champ<'a>(jeu: &'a Jeu, fichier: &str, col: &str) -> Vec<&'a str> {
+    jeu.tables
+        .get(fichier)
+        .map(|t| t.colonne(col))
+        .unwrap_or_default()
+}
+
+fn refus<E: std::fmt::Display>(e: E) -> ErreurDemo {
+    ErreurDemo::Ecriture(e.to_string())
+}
+
+fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
+    move |e| ErreurDemo::Ecriture(format!("{nom} : {e}"))
+}
+
+/// Charge le socle établissement. `mot_de_passe` est celui du jeu (`00_hooks_demo.json`), haché par `ent-auth`.
+pub async fn charger_socle(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    mot_de_passe: &str,
+) -> Result<Rapport, ErreurDemo> {
+    let etab_t = jeu
+        .tables
+        .get("01_etablissement")
+        .ok_or(ErreurDemo::Lecture("01_etablissement".into()))?;
+    let ligne = etab_t
+        .lignes
+        .first()
+        .ok_or(ErreurDemo::Lecture("01_etablissement".into()))?;
+    let etab: Uuid = ligne[0].parse().map_err(refus)?;
+    let nom = ligne[etab_t.colonnes.iter().position(|c| c == "nom").unwrap_or(1)].as_str();
+    ent.declarer_etablissement_plateforme(
+        etab,
+        &format!("demo-{}", &etab.simple().to_string()[..8]),
+        nom,
+    )
+    .await
+    .map_err(etape("établissement"))?;
+
+    let email = email_admin(etab);
+    let admin = match ent
+        .register_user(
+            &email,
+            mot_de_passe,
+            Some("Administrateur démo"),
+            etab,
+            "admin",
+        )
+        .await
+    {
+        Ok(u) => u.id,
+        Err(_) => {
+            ent.login(&email, mot_de_passe, etab)
+                .await
+                .map_err(refus)?
+                .user_id
+        }
+    };
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let mut r = Rapport {
+        etablissement: Some(etab),
+        ..Rapport::default()
+    };
+
+    // Année scolaire : « en préparation » (l'ouverture exige les périodes, palier suivant).
+    let libelle = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
+    let annees = ent.ref_annees(&acteur).await.map_err(refus)?;
+    let annee = match annees.into_iter().find(|a| a.libelle == libelle) {
+        Some(a) => a.id,
+        None => {
+            let debut = champ(jeu, "02_annees_periodes", "debut")
+                .into_iter()
+                .min()
+                .ok_or(ErreurDemo::Lecture("02".into()))?;
+            let fin = champ(jeu, "02_annees_periodes", "fin")
+                .into_iter()
+                .max()
+                .ok_or(ErreurDemo::Lecture("02".into()))?;
+            let d = NaiveDate::parse_from_str(debut, "%Y-%m-%d").map_err(refus)?;
+            let f = NaiveDate::parse_from_str(fin, "%Y-%m-%d").map_err(refus)?;
+            ent.ref_creer_annee(&acteur, &libelle, d, f)
+                .await
+                .map_err(etape("année"))?
+                .id
+        }
+    };
+
+    let existantes: Vec<String> = ent
+        .list_matieres(etab)
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|m| m.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("05_matieres") {
+        let (c, l) = (t.colonne("code"), t.colonne("libelle"));
+        for (code, lib) in c.into_iter().zip(l) {
+            if existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            let cmd = CreateMatiere {
+                etablissement_id: etab,
+                code: code.into(),
+                libelle: lib.into(),
+                source_nomenclature: None,
+            };
+            ent.create_matiere(cmd, Some(admin.to_string()))
+                .await
+                .map_err(etape("matière"))?;
+            r.matieres += 1;
+        }
+    }
+
+    // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    const SITE: &str = "principal";
+    if !ent
+        .ref_sites(&acteur)
+        .await
+        .map_err(etape("sites"))?
+        .iter()
+        .any(|x| x.code == SITE)
+    {
+        ent.ref_creer_site(&acteur, SITE, "Site principal", None, None)
+            .await
+            .map_err(etape("site"))?;
+    }
+    let salles_existantes: Vec<String> = ent
+        .list_salles_for_actor(etab, "admin")
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|s| s.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("04_salles") {
+        for (code, lib) in t.colonne("code").into_iter().zip(t.colonne("libelle")) {
+            if salles_existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            let cmd = CreerSalle {
+                etablissement_id: etab,
+                code: code.into(),
+                libelle: lib.into(),
+                capacite: None,
+                site: Some(SITE.into()),
+                actor_user_id: admin,
+            };
+            ent.creer_salle_for_actor("admin", cmd)
+                .await
+                .map_err(etape("salle"))?;
+            r.salles += 1;
+        }
+    }
+
+    let classes_existantes: Vec<String> = ent
+        .referentiel_classes("admin", etab, Some(annee), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|c| c.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("03_classes") {
+        for (code, niveau) in t.colonne("code").into_iter().zip(t.colonne("niveau")) {
+            if classes_existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            ent.referentiel_creer_classe("admin", etab, Some(annee), code, None, Some(niveau))
+                .await
+                .map_err(etape("classe"))?;
+            r.classes += 1;
+        }
+    }
+    Ok(r)
+}

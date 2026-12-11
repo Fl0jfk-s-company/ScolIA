@@ -41,9 +41,68 @@ fn main() -> ExitCode {
                 }
             }
         }
+        [o, dossier, b, url] if o == "--charger" && b == "--base" => charger(dossier, url),
         _ => {
-            eprintln!("usage : seed_demo --verifier <dossier> | --base <url>");
+            eprintln!("usage : seed_demo --verifier <dossier> | --base <url> | --charger <dossier> --base <url>");
             ExitCode::from(64)
         }
     }
+}
+
+/// Charge le socle en base, après la garde « local ou labo ». Le mot de passe du jeu est lu dans `00_hooks_demo.json`.
+fn charger(dossier: &str, url: &str) -> ExitCode {
+    let (s, e) = (
+        std::env::var("SCOLA_ENV").ok(),
+        std::env::var("ENT_ENV").ok(),
+    );
+    if let Err(err) = ent_demo::exiger_base_locale(url, s.as_deref(), e.as_deref()) {
+        eprintln!("{err}");
+        return ExitCode::from(3);
+    }
+    let rt = match tokio::runtime::Runtime::new() {
+        Ok(r) => r,
+        Err(_) => return ExitCode::from(2),
+    };
+    rt.block_on(async {
+        let jeu = match ent_demo::Jeu::lire(Path::new(dossier)) {
+            Ok(j) => j,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
+        };
+        if !ent_demo::controler(&jeu).is_empty() {
+            eprintln!("jeu incohérent : lancer --verifier");
+            return ExitCode::from(1);
+        }
+        let mdp = std::fs::read_to_string(Path::new(dossier).join("00_hooks_demo.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["mot_de_passe_unique"].as_str().map(str::to_string));
+        let Some(mdp) = mdp else {
+            eprintln!("00_hooks_demo.json : mot de passe du jeu introuvable");
+            return ExitCode::from(2);
+        };
+        let ent = match ent_db::PgEnt::connect(url).await {
+            Ok(e) => e,
+            Err(_) => {
+                eprintln!("connexion impossible");
+                return ExitCode::from(2);
+            }
+        };
+        if ent.migrate().await.is_err() {
+            eprintln!("migrations impossibles");
+            return ExitCode::from(2);
+        }
+        match ent_demo::charger::charger_socle(&ent, &jeu, &mdp).await {
+            Ok(r) => {
+                println!("socle chargé : {r:?}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        }
+    })
 }
