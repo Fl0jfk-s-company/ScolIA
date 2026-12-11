@@ -97,6 +97,15 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
         match ent_demo::charger::charger_socle(&ent, &jeu, &mdp).await {
             Ok(r) => {
                 println!("socle chargé : {r:?}");
+                if let Some(etab) = r.etablissement {
+                    match ent_demo::charger::charger_comptes_personnel(&ent, &jeu, etab).await {
+                        Ok(n) => println!("comptes du personnel créés : {n}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
                 ExitCode::SUCCESS
             }
             Err(e) => {

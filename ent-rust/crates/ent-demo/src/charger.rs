@@ -260,3 +260,59 @@ fn periodes_du_jeu(jeu: &Jeu) -> Result<Vec<PeriodeSaisie>, ErreurDemo> {
         })
         .collect()
 }
+
+/// Palier 4 : comptes de connexion du **personnel** (fichier 14, `type_sujet = personnel`). Les comptes élèves et familles
+/// attendent leurs fiches (élèves, responsables). Le profil du fichier devient le rôle `ent-auth` (`agent` → `personnel`).
+/// Rejouable : un courriel déjà inscrit est laissé tel quel. Retourne le nombre de comptes créés.
+pub async fn charger_comptes_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let perso = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let noms: std::collections::BTreeMap<&str, String> = perso
+        .colonne("id")
+        .into_iter()
+        .zip(
+            perso
+                .colonne("prenom")
+                .into_iter()
+                .zip(perso.colonne("nom")),
+        )
+        .map(|(id, (p, n))| (id, format!("{p} {n}")))
+        .collect();
+    let (mail, profil, type_s, sujet, mdp) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("type_sujet"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let mut crees = 0;
+    for i in 0..mail.len() {
+        if type_s[i] != "personnel" || !mail[i].ends_with("@demo.scolia.invalid") {
+            continue;
+        }
+        let role = if profil[i] == "agent" {
+            "personnel"
+        } else {
+            profil[i]
+        };
+        let nom = noms.get(sujet[i]).map(String::as_str);
+        match ent.register_user(mail[i], mdp[i], nom, etab, role).await {
+            Ok(_) => crees += 1,
+            Err(e)
+                if e.to_string().to_lowercase().contains("e-mail")
+                    && ent.login(mail[i], mdp[i], etab).await.is_ok() => {}
+            Err(e) => return Err(ErreurDemo::Ecriture(format!("compte {} : {e}", mail[i]))),
+        }
+    }
+    Ok(crees)
+}
