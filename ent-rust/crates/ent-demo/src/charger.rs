@@ -21,6 +21,7 @@ pub fn email_admin(etab: Uuid) -> String {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Rapport {
     pub etablissement: Option<Uuid>,
+    pub admin: Option<Uuid>,
     pub matieres: usize,
     pub salles: usize,
     pub classes: usize,
@@ -93,6 +94,7 @@ pub async fn charger_socle(
     };
     let mut r = Rapport {
         etablissement: Some(etab),
+        admin: Some(admin),
         ..Rapport::default()
     };
 
@@ -313,6 +315,87 @@ pub async fn charger_comptes_personnel(
                     && ent.login(mail[i], mdp[i], etab).await.is_ok() => {}
             Err(e) => return Err(ErreurDemo::Ecriture(format!("compte {} : {e}", mail[i]))),
         }
+    }
+    Ok(crees)
+}
+
+/// Palier 5 : les élèves (fichier 11), puis **leur inscription dans la classe du référentiel** à la date d'entrée (sans
+/// elle, l'effectif des classes reste à zéro). Le numéro interne du jeu (`DEMO00001`) devient le numéro de badge : il sert
+/// de clé de rejeu (un élève déjà présent n'est pas recréé). Retourne le nombre d'élèves créés.
+///
+/// Les foyers, responsables, liens et comptes élèves/familles sont des paliers à part (ils passent par les services
+/// `individu`).
+pub async fn charger_eleves(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let col = |n: &str| t.colonne(n);
+    let (prenoms, noms, sexes, naissances) = (
+        col("prenom"),
+        col("nom"),
+        col("sexe"),
+        col("date_naissance"),
+    );
+    let (classes, regimes, entrees, sorties) = (
+        col("classe"),
+        col("regime"),
+        col("date_entree"),
+        col("date_sortie"),
+    );
+    let badges = col("numero_interne");
+    let date = |v: &str| -> Result<Option<NaiveDate>, ErreurDemo> {
+        if v.is_empty() {
+            Ok(None)
+        } else {
+            NaiveDate::parse_from_str(v, "%Y-%m-%d")
+                .map(Some)
+                .map_err(refus)
+        }
+    };
+    let mut crees = 0;
+    for i in 0..prenoms.len() {
+        let deja = ent
+            .search_eleves(etab, badges[i], 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'élève"))?;
+        if deja
+            .iter()
+            .any(|e| e.numero_badge.as_deref() == Some(badges[i]))
+        {
+            continue;
+        }
+        let entree = date(entrees[i])?;
+        let cmd = domain_eleve::CreateEleve {
+            etablissement_id: etab,
+            nom: noms[i].into(),
+            prenom: prenoms[i].into(),
+            ine: None,
+            sexe: Some(sexes[i].into()).filter(|s: &String| !s.is_empty()),
+            date_naissance: date(naissances[i])?,
+            numero_badge: Some(badges[i].into()),
+            redoublant: false,
+            classe: Some(classes[i].into()),
+            regime: Some(regimes[i].into()).filter(|s: &String| !s.is_empty()),
+            mef: None,
+            site: None,
+            date_entree: entree,
+            date_sortie: date(sorties[i])?,
+            motif_sortie: None,
+            actor_user_id: Some(admin.to_string()),
+        };
+        let eleve = ent.create_eleve(cmd).await.map_err(etape("élève"))?;
+        if let Some(d) = entree {
+            ent.sync_affectation_classe(etab, eleve.id, classes[i], d)
+                .await
+                .map_err(etape("inscription en classe"))?;
+        }
+        crees += 1;
     }
     Ok(crees)
 }

@@ -14,6 +14,8 @@
 
 Reste (paliers suivants) : fiches agents et engagements du personnel (le compte existe, pas encore la fiche d'agent), élèves, foyers, responsables, liens et leurs comptes (élèves et familles), inscriptions, EDT, notes, assiduité, discipline, santé, messagerie, agenda, facturation par le moteur, règlements.
 
+**Palier 5 :** les 632 élèves (fichier 11), le numéro interne du jeu servant de numéro de badge et de clé de rejeu, **inscrits dans leur classe du référentiel** à la date d'entrée (l'effectif des classes n'est plus à zéro : points M1 de la répétition). Essayé sur le jeu réel : 632 créés, 1A = 23, 1B = 24… ; second passage : 0.
+
 ## À ajouter aux paliers suivants (répétition à blanc du 2026-12-11)
 1. **Inscrire les élèves dans les classes du référentiel** (sinon l'effectif est à zéro), pas seulement le code de classe texte (M1).
 2. **Rattacher comptes famille, responsables, élèves et foyers** par les services `individu` / liens (B7).
