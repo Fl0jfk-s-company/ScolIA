@@ -5,7 +5,7 @@
 
 use chrono::NaiveDate;
 use domain_eleve::CreerSalle;
-use ent_db::{Acteur, CreateMatiere, PgEnt};
+use ent_db::{Acteur, CreateMatiere, PeriodeSaisie, PgEnt};
 use uuid::Uuid;
 
 use crate::{ErreurDemo, Jeu};
@@ -24,6 +24,8 @@ pub struct Rapport {
     pub matieres: usize,
     pub salles: usize,
     pub classes: usize,
+    pub periodes: usize,
+    pub annee_ouverte: bool,
 }
 
 fn champ<'a>(jeu: &'a Jeu, fichier: &str, col: &str) -> Vec<&'a str> {
@@ -205,5 +207,56 @@ pub async fn charger_socle(
             r.classes += 1;
         }
     }
+
+    // Périodes (trimestres du jeu, rendus contigus : le week-end entre deux trimestres est absorbé par le premier),
+    // puis ouverture de l'année — qui exige au moins une classe et des périodes sans trou.
+    let deja = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    if deja.iter().any(|a| a.id == annee && !a.courante) {
+        if ent
+            .ref_periodes(&acteur, annee, None)
+            .await
+            .map_err(etape("périodes"))?
+            .is_empty()
+        {
+            let mut saisies = periodes_du_jeu(jeu)?;
+            saisies.sort_by_key(|p| p.date_debut);
+            for i in 0..saisies.len().saturating_sub(1) {
+                saisies[i].date_fin = saisies[i + 1].date_debut - chrono::Duration::days(1);
+            }
+            ent.ref_definir_periodes(&acteur, annee, None, &saisies)
+                .await
+                .map_err(etape("périodes"))?;
+            r.periodes = saisies.len();
+        }
+        ent.ref_ouvrir_annee(&acteur, annee)
+            .await
+            .map_err(etape("ouverture de l'année"))?;
+        r.annee_ouverte = true;
+    }
     Ok(r)
+}
+
+fn periodes_du_jeu(jeu: &Jeu) -> Result<Vec<PeriodeSaisie>, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("02_annees_periodes")
+        .ok_or(ErreurDemo::Lecture("02_annees_periodes".into()))?;
+    let date = |v: &str| NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(refus);
+    let (c, l, d, f) = (
+        t.colonne("code"),
+        t.colonne("libelle"),
+        t.colonne("debut"),
+        t.colonne("fin"),
+    );
+    (0..c.len())
+        .map(|i| {
+            Ok(PeriodeSaisie {
+                code: c[i].into(),
+                libelle: l[i].into(),
+                kind: "trimestre".into(),
+                date_debut: date(d[i])?,
+                date_fin: date(f[i])?,
+            })
+        })
+        .collect()
 }
