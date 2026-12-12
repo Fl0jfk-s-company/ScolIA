@@ -8,12 +8,11 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 /// Motifs de retard proposés (codes connus du serveur).
-pub const MOTIFS_RETARD: [(&str, &str); 6] = [
+pub const MOTIFS_RETARD: [(&str, &str); 5] = [
     ("transport", "Transport"),
-    ("medical", "Rendez-vous médical"),
-    ("famille", "Raison familiale"),
-    ("reveil", "Réveil"),
-    ("sans_motif", "Sans motif donné"),
+    ("rendez_vous", "Rendez-vous"),
+    ("panne", "Panne ou incident"),
+    ("personnel", "Raison personnelle"),
     ("autre", "Autre"),
 ];
 

@@ -38,16 +38,15 @@ data class BilletEntreeBody(
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide. */
 object Retards {
     /** Codes de motifs connus du serveur, dans l'ordre d'affichage. */
-    val MOTIFS = listOf("transport", "medical", "famille", "reveil", "sans_motif", "autre")
+    val MOTIFS = listOf("transport", "rendez_vous", "panne", "personnel", "autre")
 
     const val MESSAGE_COUPURE = "La connexion a échoué : le billet n'est peut-être pas enregistré. Ouvrez la liste des retards du jour avant de recommencer (un billet ne se rejoue pas tout seul)."
 
     fun libelleMotif(code: String) = when (code) {
         "transport" -> "Transport"
-        "medical" -> "Rendez-vous médical"
-        "famille" -> "Raison familiale"
-        "reveil" -> "Réveil"
-        "sans_motif" -> "Sans motif donné"
+        "rendez_vous" -> "Rendez-vous"
+        "panne" -> "Panne ou incident"
+        "personnel" -> "Raison personnelle"
         "autre" -> "Autre"
         else -> code
     }

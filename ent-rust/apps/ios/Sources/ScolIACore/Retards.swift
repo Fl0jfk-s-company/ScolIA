@@ -43,17 +43,16 @@ public struct BilletEntreeBody: Codable, Equatable, Sendable {
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur valide.
 public enum Retards {
     /// Codes de motifs connus du serveur, dans l'ordre d'affichage.
-    public static let motifs = ["transport", "medical", "famille", "reveil", "sans_motif", "autre"]
+    public static let motifs = ["transport", "rendez_vous", "panne", "personnel", "autre"]
 
     public static let messageCoupure = "La connexion a échoué : le billet n'est peut-être pas enregistré. Ouvrez la liste des retards du jour avant de recommencer (un billet ne se rejoue pas tout seul)."
 
     public static func libelleMotif(_ code: String) -> String {
         switch code {
         case "transport": return "Transport"
-        case "medical": return "Rendez-vous médical"
-        case "famille": return "Raison familiale"
-        case "reveil": return "Réveil"
-        case "sans_motif": return "Sans motif donné"
+        case "rendez_vous": return "Rendez-vous"
+        case "panne": return "Panne ou incident"
+        case "personnel": return "Raison personnelle"
         case "autre": return "Autre"
         default: return code
         }
