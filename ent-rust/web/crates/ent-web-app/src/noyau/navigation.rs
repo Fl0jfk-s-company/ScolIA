@@ -489,7 +489,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_gerer_sst() {
-        v.push(entree("Santé et sécurité", SANTE_SECURITE_RH, NomIcone::Personne));
+        v.push(entree(
+            "Santé et sécurité",
+            SANTE_SECURITE_RH,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && moteur.peut_gerer_services() {
         v.push(entree(
