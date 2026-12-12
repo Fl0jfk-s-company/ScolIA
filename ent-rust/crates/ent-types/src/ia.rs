@@ -201,3 +201,21 @@ pub struct ConsommationIaDto {
     pub cout_estime_mois_centimes: u64,
     pub plafond_mensuel_centimes: i64,
 }
+
+/// `POST /ia/retours` : mon retour sur une de mes demandes. Motifs : `inexact`, `incomplet`, `ton`, `inutilisable`, `sensible`, `autre`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetourIaBody {
+    pub journal_id: uuid::Uuid,
+    pub utile: bool,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+/// `GET /ia/retours/synthese` : comptes par tâche, jamais d'identité ni de contenu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntheseRetoursIaDto {
+    pub tache_code: String,
+    pub utiles: i64,
+    pub pas_utiles: i64,
+    pub sensibles: i64,
+}

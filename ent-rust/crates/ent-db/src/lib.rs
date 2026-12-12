@@ -433,6 +433,7 @@ pub mod ia_conversations;
 pub mod ia_exclusion;
 pub mod ia_journal;
 pub mod ia_repo;
+pub mod ia_retours;
 pub mod pilotage_pi1;
 pub mod pilotage_pi3;
 pub mod postbac_pba1;

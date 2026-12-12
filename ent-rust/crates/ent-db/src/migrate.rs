@@ -1035,6 +1035,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2601_ia_journal"),
     // Socle 30, lots CH5a (2606 : conversations ; 2607 : préférences et formation) et CH11 (2604 : compteurs de consommation, reconstructibles depuis le journal). Fin de tableau, règle 38.
     m!("2604_ia_consommation"),
+    // Socle 30, lot CH10 : retours des utilisateurs (liste fermée, sans texte libre). Fin de tableau, règle 38.
+    m!("2608_ia_retour"),
     m!("2606_ia_conversations"),
     m!("2607_ia_preferences"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.

@@ -38,6 +38,8 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/taches-ouvertes", put(ouvrir_tache))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
+        .route("/ia/retours", post(retour_poser))
+        .route("/ia/retours/synthese", get(retours_synthese))
         .route("/ia/consommation", get(consommation))
         .route(
             "/ia/consommation/reconstruire",
@@ -625,4 +627,48 @@ async fn consommation_reconstruire(
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "lignes": n })))
+}
+
+/// Mon retour (utile / pas utile, motif de liste fermée) sur une de mes demandes. Jamais de texte libre (R-CH22).
+async fn retour_poser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RetourIaBody>,
+) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent
+        .ia_retour_poser(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            b.journal_id,
+            b.utile,
+            b.motif.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Synthèse des retours par tâche (`ia.journal.lire`).
+async fn retours_synthese(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<SyntheseRetoursIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_retours_synthese(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|r| SyntheseRetoursIaDto {
+                tache_code: r.tache_code,
+                utiles: r.utiles,
+                pas_utiles: r.pas_utiles,
+                sensibles: r.sensibles,
+            })
+            .collect(),
+    ))
 }
