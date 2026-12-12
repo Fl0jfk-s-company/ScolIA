@@ -164,6 +164,7 @@ mod competences_c7;
 mod competences_c3;
 mod bourses_b0;
 mod paie_rh6;
+mod paie_rh7;
 pub mod tenant;
 mod ui;
 
