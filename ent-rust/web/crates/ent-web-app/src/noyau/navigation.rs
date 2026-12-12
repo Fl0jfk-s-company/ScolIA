@@ -56,6 +56,9 @@ pub const INCLUSION: &str = "/web/inclusion";
 pub const EXAMENS: &str = "/web/examens";
 pub const EXAMENS_CALENDRIER: &str = "/web/examens/calendrier";
 pub const EXAMENS_REGLAGES: &str = "/web/examens/reglages";
+/// Convocations aux examens (élève, responsables) et surveillances du personnel : `/web/examens/mes-…`.
+pub const EXAMENS_MES_CONVOCATIONS: &str = "/web/examens/mes-convocations";
+pub const EXAMENS_MES_SURVEILLANCES: &str = "/web/examens/mes-surveillances";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 /// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
@@ -636,6 +639,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("examens.session_gerer") || moteur.a("examens.parametrer") {
         v.push(entree("Examens", EXAMENS, NomIcone::Ecole));
     }
+    if droits.personnel {
+        v.push(entree(
+            "Mes surveillances d'examen",
+            EXAMENS_MES_SURVEILLANCES,
+            NomIcone::Horloge,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Convocations aux examens",
+            EXAMENS_MES_CONVOCATIONS,
+            NomIcone::Ecole,
+        ));
+    }
     if moteur.a("personnels.absences.parametrer") {
         v.push(entree(
             "Réglages des absences",
@@ -850,6 +867,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 MESSAGES
             ]
@@ -883,6 +901,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES,
                 INSCRIPTIONS
             ]
@@ -911,7 +930,8 @@ mod tests {
                 MES_VARIABLES_PAIE,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
-                MES_REMPLACEMENTS
+                MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -934,6 +954,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
@@ -977,6 +998,7 @@ mod tests {
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
+                EXAMENS_MES_SURVEILLANCES,
                 MESSAGES
             ]
         );
@@ -1002,6 +1024,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -1326,6 +1349,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,

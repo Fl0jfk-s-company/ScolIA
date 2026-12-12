@@ -220,3 +220,89 @@ fn ex2_les_envois_du_web_sont_acceptes_par_le_serveur() {
     let v: s2::Version = vers_serveur(&web::VersionDto { version: 9 });
     assert_eq!(v.version, 9);
 }
+
+#[test]
+fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
+    use crate::{examens_ex3 as s3, examens_ex4 as s4, examens_ex6 as s6};
+    let id = Uuid::from_u128(1);
+    let t = Utc.with_ymd_and_hms(2027, 6, 17, 7, 0, 0).unwrap();
+    let _: web::SalleEpreuveDto = parite(&s3::SalleVue {
+        id,
+        salle_id: Uuid::from_u128(2),
+        libelle: "B12".into(),
+        capacite_utile: 15,
+        a_part: false,
+        responsable_user_id: None,
+        fin_prevue: t,
+        places: 12,
+    });
+    let _: web::PlaceExamenDto = parite(&s3::PlaceVue {
+        candidat_id: id,
+        eleve_id: id,
+        nom: "Granger".into(),
+        prenom: "Hermione".into(),
+        salle_epreuve_id: id,
+        salle: "B12".into(),
+        numero_table: 4,
+        verrouillee: true,
+    });
+    let p: web::PlanDto = parite(&s3::PlanVue {
+        places: vec![s3::PlaceProposee { candidat_id: id, salle_epreuve_id: id, numero_table: 2 }],
+        sans_place: vec![id],
+        voisins_restants: vec![(id, Uuid::from_u128(3))],
+    });
+    assert_eq!((p.places.len(), p.voisins_restants.len()), (1, 1));
+    let c: web::ControleDto = parite(&s3::Controle {
+        pret: false,
+        problemes: vec![s3::Probleme { code: "capacite_depassee".into(), candidat_id: None, salle_epreuve_id: Some(id) }],
+    });
+    assert_eq!(c.problemes[0].salle_epreuve_id, Some(id));
+    let _: web::SurveillanceDto = parite(&s4::SurveillanceVue { id, salle_epreuve_id: id, user_id: id, role: "lecteur".into() });
+    let _: web::MaSurveillanceDto = parite(&s4::MaSurveillance {
+        id,
+        epreuve_id: id,
+        libelle_epreuve: "Maths".into(),
+        salle: "B12".into(),
+        role: "surveillant".into(),
+        debut: t,
+        fin: t,
+    });
+    let _: web::PropositionDto = parite(&s4::Proposition {
+        affectations: vec![s4::Affectation { salle_epreuve_id: id, user_id: id, role: "surveillant".into() }],
+        manques: vec![id],
+    });
+    let cv: web::ConvocationDto = parite(&s6::Convocation {
+        candidat_id: id,
+        eleve_id: id,
+        epreuve_id: id,
+        libelle: "Maths".into(),
+        debut: t,
+        duree_minutes: 120,
+        salle: "B12".into(),
+        numero_table: 4,
+        materiel: None,
+        modifiee: true,
+        mesures: vec!["tiers_temps".into()],
+    });
+    assert!(cv.modifiee);
+}
+
+#[test]
+fn ex3_ex4_les_envois_du_web_sont_acceptes_par_le_serveur() {
+    use crate::{examens_ex3 as s3, examens_ex4 as s4};
+    let t = Utc.with_ymd_and_hms(2027, 6, 17, 7, 0, 0).unwrap();
+    let id = Uuid::from_u128(1);
+    let n: s3::NouvelleSalle = vers_serveur(&web::NouvelleSalleDto { salle_id: id, capacite_utile: Some(12), a_part: true, responsable_user_id: None });
+    assert!(n.a_part);
+    let m: s3::ModifSalle = vers_serveur(&web::ModifSalleDto { capacite_utile: 10, responsable_user_id: Some(id), fin_prevue: Some(t) });
+    assert_eq!(m.capacite_utile, 10);
+    let d: s3::DeplacerPlace = vers_serveur(&web::DeplacerPlaceDto { salle_epreuve_id: id, numero_table: 3 });
+    assert_eq!(d.numero_table, 3);
+    let n: s4::NouvelleSurveillance = vers_serveur(&web::NouvelleSurveillanceDto { user_id: id, role: "lecteur".into() });
+    assert_eq!(n.role, "lecteur");
+    let _: s4::NouvelleIndisponibilite = vers_serveur(&web::NouvelleIndisponibiliteDto { user_id: None, du: t, au: t });
+    let d: s4::DemandeProposition = vers_serveur(&web::DemandePropositionDto { pool: vec![id], par_salle: 2 });
+    assert_eq!(d.par_salle, 2);
+    // Rôles et problèmes : listes fermées du web alignées sur celles du serveur.
+    assert_eq!(codes(&web::ROLES_SURVEILLANCE), codes_serveur(&s4::ROLES));
+}

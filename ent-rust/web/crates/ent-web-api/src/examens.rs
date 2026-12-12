@@ -3,11 +3,14 @@
 //! erreur réseau, l'écran recharge la liste avant de proposer de réessayer.
 
 use ent_types::examens::{
-    AjoutesDto, CandidatExamenDto, CertificationDto, CiblePublicDto, CreeDto, DateExamenDto,
-    DuplicationSessionDto, EpreuveExamenDto, MajReglesDto, MesureRefDto, ModifEpreuveDto, MotifDto,
-    NombreCandidatsDto, NouvelleCertificationDto, NouvelleDateDto, NouvelleEpreuveDto,
-    NouvelleMesureRefDto, NouvelleSessionDto, PublicExamenDto, RecalculDto, ReglesDto,
-    SessionDetailDto, SessionExamenDto, VersionDto,
+    AjoutesDto, CandidatExamenDto, CertificationDto, CiblePublicDto, ControleDto, ConvocationDto,
+    CreeDto, DateExamenDto, DemandePropositionDto, DeplacerPlaceDto, DuplicationSessionDto,
+    EpreuveExamenDto, MaSurveillanceDto, MajReglesDto, MesureRefDto, ModifEpreuveDto,
+    ModifSalleDto, MotifDto, NombreCandidatsDto, NouvelleCertificationDto, NouvelleDateDto,
+    NouvelleEpreuveDto, NouvelleIndisponibiliteDto, NouvelleMesureRefDto, NouvelleSalleDto,
+    NouvelleSessionDto, NouvelleSurveillanceDto, PlaceExamenDto, PlanDto, PropositionDto,
+    PublicExamenDto, RecalculDto, ReglesDto, SalleEpreuveDto, SessionDetailDto, SessionExamenDto,
+    SurveillanceDto, VersionDto,
 };
 use uuid::Uuid;
 
@@ -320,5 +323,208 @@ impl ApiClient {
             })?,
         )
         .await
+    }
+}
+
+// ── EX3 : salles, placement, contrôle ──────────────────────────────────────────────────────────
+impl ApiClient {
+    /// `GET /examens/epreuves/{id}/salles`.
+    pub async fn examens_salles(&self, epreuve: Uuid) -> Result<Vec<SalleEpreuveDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/salles"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/salles` (201).
+    pub async fn examens_salle_ajouter(
+        &self,
+        epreuve: Uuid,
+        n: &NouvelleSalleDto,
+    ) -> Result<CreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/salles"),
+            corps(n)?,
+        )
+        .await
+    }
+
+    /// `POST /examens/salles/{id}` (204) : capacité, responsable, heure de fin.
+    pub async fn examens_salle_modifier(
+        &self,
+        id: Uuid,
+        m: &ModifSalleDto,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/examens/salles/{id}"), corps(m)?)
+            .await
+    }
+
+    /// `POST /examens/salles/{id}/retrait` (204).
+    pub async fn examens_salle_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/salles/{id}/retrait"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /examens/epreuves/{id}/placement/proposition` : lecture seule, rien n'est écrit.
+    pub async fn examens_placement_proposer(&self, epreuve: Uuid) -> Result<PlanDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/placement/proposition"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/placement/application` : remplace les places non verrouillées.
+    pub async fn examens_placement_appliquer(&self, epreuve: Uuid) -> Result<PlanDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/placement/application"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /examens/epreuves/{id}/places`.
+    pub async fn examens_places(&self, epreuve: Uuid) -> Result<Vec<PlaceExamenDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/places"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /examens/epreuves/{id}/controle` : « tout est prêt » = aucun problème.
+    pub async fn examens_controle(&self, epreuve: Uuid) -> Result<ControleDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/controle"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/candidats/{id}/place` (204) : déplacement à la main, la place est verrouillée.
+    pub async fn examens_place_deplacer(
+        &self,
+        candidat: Uuid,
+        d: &DeplacerPlaceDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/candidats/{candidat}/place"),
+            corps(d)?,
+        )
+        .await
+    }
+
+    /// `POST /examens/candidats/{id}/place/liberation` (204).
+    pub async fn examens_place_liberer(&self, candidat: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/candidats/{candidat}/place/liberation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+}
+
+// ── EX4 : surveillances ────────────────────────────────────────────────────────────────────────
+impl ApiClient {
+    /// `GET /examens/epreuves/{id}/surveillances`.
+    pub async fn examens_surveillances(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<SurveillanceDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/surveillances"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/salles/{id}/surveillances` (201).
+    pub async fn examens_surveillance_ajouter(
+        &self,
+        salle: Uuid,
+        n: &NouvelleSurveillanceDto,
+    ) -> Result<CreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/salles/{salle}/surveillances"),
+            corps(n)?,
+        )
+        .await
+    }
+
+    /// `POST /examens/surveillances/{id}/retrait` (204).
+    pub async fn examens_surveillance_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/surveillances/{id}/retrait"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/surveillances/proposition` : lecture seule (corps = demande).
+    pub async fn examens_surveillances_proposer(
+        &self,
+        epreuve: Uuid,
+        d: &DemandePropositionDto,
+    ) -> Result<PropositionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/surveillances/proposition"),
+            corps(d)?,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/surveillances/application`.
+    pub async fn examens_surveillances_appliquer(
+        &self,
+        epreuve: Uuid,
+        d: &DemandePropositionDto,
+    ) -> Result<PropositionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/surveillances/application"),
+            corps(d)?,
+        )
+        .await
+    }
+
+    /// `GET /examens/mes-surveillances`.
+    pub async fn examens_mes_surveillances(&self) -> Result<Vec<MaSurveillanceDto>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-surveillances", None)
+            .await
+    }
+
+    /// `POST /examens/indisponibilites` (201).
+    pub async fn examens_indisponibilite(
+        &self,
+        n: &NouvelleIndisponibiliteDto,
+    ) -> Result<CreeDto, ApiError> {
+        self.appel(Methode::Post, "/examens/indisponibilites", corps(n)?)
+            .await
+    }
+}
+
+// ── EX6 (lecture) : mes convocations ───────────────────────────────────────────────────────────
+impl ApiClient {
+    /// `GET /examens/mes-convocations` : l'élève et ses titulaires.
+    pub async fn examens_mes_convocations(&self) -> Result<Vec<ConvocationDto>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-convocations", None)
+            .await
     }
 }

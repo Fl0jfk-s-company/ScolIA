@@ -10,10 +10,15 @@
 pub mod calendrier;
 pub mod commun;
 pub mod modele;
+pub mod organisation;
+pub mod organisation_modele;
+pub mod perso;
 pub mod reglages;
 pub mod session;
 
 pub use calendrier::PageCalendrierExamens;
+pub use organisation::PageEpreuveExamen;
+pub use perso::{PageMesConvocationsExamens, PageMesSurveillances};
 pub use reglages::PageReglagesExamens;
 pub use session::PageSessionExamen;
 

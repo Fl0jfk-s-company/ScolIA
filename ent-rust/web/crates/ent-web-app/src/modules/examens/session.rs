@@ -9,8 +9,8 @@ use ent_types::examens::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -244,6 +244,7 @@ fn CarteEpreuve(
             {materiel.map(|m| view! { <p class="texte-attenue">{format!("Matériel : {m}")}</p> })}
             {(prevue && session_active).then(|| view! {
                 <div class="exa-actions">
+                    <LienBouton href=format!("/web/examens/epreuves/{id}") variante=Variante::Secondaire>"Salles et surveillances"</LienBouton>
                     <Bouton variante=Variante::Secondaire libelle_accessible=format!("Public et candidats : {}", e.libelle)
                         on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
                         {move || if ouvert.get() { "Masquer le public" } else { "Public et candidats" }}
