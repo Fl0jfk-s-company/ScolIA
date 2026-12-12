@@ -961,6 +961,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2980_paie_rh11_referentiels"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
     m!("3022_postbac_pba2_unites"),
+    // Socle 51, lot PBA4 (3024 : convention avec l'université, inscription parallèle ; 3025 : trinômes, colloscope, colles, notes, heures, crédits ; **fin de tableau**, règle 38).
+    m!("3024_postbac_pba4_cpge_inscription"),
+    m!("3025_postbac_pba4_cpge_colles"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
