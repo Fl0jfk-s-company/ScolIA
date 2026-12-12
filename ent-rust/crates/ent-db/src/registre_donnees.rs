@@ -304,6 +304,10 @@ const N_PRENOT: Neutralisation = Neutralisation::Verification {
     ou: "date_execution >= current_date",
     pourquoi: "pré-notifications SEPA à échéance future : `envoyee_le` est posée à la génération, sans file d'envoi ; vérifier ce que les familles ont réellement reçu avant toute nouvelle génération",
 };
+const N_LOT: Neutralisation = Neutralisation::Verification {
+    ou: "statut IN ('prepare', 'attente_seconde_validation', 'valide', 'remis')",
+    pourquoi: "lots de prélèvements non exécutés : après une restauration, un lot « valide » ou « remis » peut avoir été remis à la banque avant la sauvegarde ; vérifier le portail bancaire, puis annuler le lot ou constater son exécution, jamais le remettre une seconde fois (double prélèvement, E9)",
+};
 const N_SEPA: Neutralisation = Neutralisation::Verification {
     ou: "statut IN ('prevu', 'exporte')",
     pourquoi: "prélèvements non exécutés : ne jamais exporter vers la banque sans revue humaine après une restauration (double prélèvement)",
@@ -1337,6 +1341,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_passkey_challenge", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
     t("ent_passkey_credential", "identite_acces", Portee::CompteMultiEtablissement).perso().export().avec_etab(),
     t("ent_password_reset", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE),
+    t("ent_pay_creancier", "finances", Portee::Etablissement),
+    t("ent_pay_lot", "finances", Portee::Etablissement).neutralise(N_LOT),
+    t("ent_pay_lot_ecarte", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_lot_ligne", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_prenotification", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_prenotification_echeance", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_remise", "finances", Portee::Etablissement),
     t("ent_periode", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_periode_vacances", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_periodisation", "evaluations_pedagogie", Portee::Etablissement),

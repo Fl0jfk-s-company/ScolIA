@@ -28,6 +28,8 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ("ent_fac_sepa_mandat", &["iban", "bic", "titulaire"]),
     // Socle 25, lot P2 : versions (avenants) d'un mandat, toujours scellées.
     ("ent_fin_mandat_version", &["iban", "bic", "titulaire"]),
+    // Socle 25, lot P3a : créancier SEPA versionné (compte de l'établissement), toujours scellé.
+    ("ent_pay_creancier", &["iban", "bic"]),
     ("ent_foyer_iban_histo", &["iban", "bic", "titulaire"]),
     ("ent_mandat_sepa_demande", &["iban", "bic", "titulaire"]),
     (

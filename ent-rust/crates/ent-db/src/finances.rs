@@ -2724,7 +2724,7 @@ pub(crate) fn annee_de(p: &Params, date: NaiveDate) -> String {
 // Lectures communes
 // ---------------------------------------------------------------------------
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(crate) struct FactureRow {
     pub id: Uuid,
     pub numero: String,

@@ -101,7 +101,7 @@ pub(crate) async fn solder_si_paye(
 }
 
 /// Encaissement imputé sur une facture (+ trace d'imputation pour le lettrage).
-async fn encaisser_tx(
+pub(crate) async fn encaisser_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     facture: Uuid,
@@ -690,7 +690,7 @@ impl PgEnt {
         };
         let rows: Vec<PrelevementRow> = sqlx::query_as(&format!(
             "{SELECT_PRELEVEMENT} WHERE p.etablissement_id = $1 AND p.statut = 'prevu' AND p.date_execution = $2
-               AND p.prenotification_id IS NOT NULL AND m.statut = 'actif'
+               AND p.prenotification_id IS NOT NULL AND m.statut = 'actif' AND p.lot_id IS NULL
                AND p.echeance_id IS NOT NULL ORDER BY p.created_at FOR UPDATE OF p"
         ))
         .bind(etab)
@@ -808,7 +808,7 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Uuid, i64, String)> = sqlx::query_as(
             "SELECT id, foyer_id, facture_id, montant_centimes, end_to_end_id FROM ent_fac_sepa_prelevement
-              WHERE etablissement_id = $1 AND statut = 'exporte' AND date_execution = $2
+              WHERE etablissement_id = $1 AND statut = 'exporte' AND date_execution = $2 AND lot_id IS NULL
               ORDER BY foyer_id, created_at FOR UPDATE",
         )
         .bind(etab)
