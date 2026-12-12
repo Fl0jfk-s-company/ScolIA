@@ -980,6 +980,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2600_ia_reglages"),
     // Socle 30, lot CH4b : marque « hors IA » d'un élève (2605). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2605_ia_exclusion"),
+    // Socle 30, lot CH2 : journal de l'IA en ajout seul, sans contenu, et marque d'origine du journal métier (2601). Fin de tableau, règle 38.
+    m!("2601_ia_journal"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

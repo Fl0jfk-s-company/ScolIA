@@ -567,9 +567,10 @@ async fn rls_politiques_presentes_et_forcees() {
     // + 3 du socle 48, lot CG1 (suite) (migration 2965 : axes, sections, répartition analytique des lignes).
     // + 2 du socle 48, lot CG2 (migration 2966 : budgets en versions, lignes budgétaires).
     // + 5 du socle 30, lot CH1 (migration 2600 : réglage, fournisseurs autorisés, tâches ouvertes, ouverture, langues de l'IA).
+    // + 3 du socle 30, lot CH2 (migration 2601 : journal de l'IA et ses lignes filles).
     assert_eq!(
         n,
-        3 + 22
+        3 + 3 + 22
             + 17
             + 6
             + 2

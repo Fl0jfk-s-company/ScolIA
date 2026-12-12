@@ -1,0 +1,132 @@
+//! Socle 30 (assistant IA) : contrat JSON des routes `/ia/*` d'`ent-api`.
+//!
+//! Aucun contenu d'échange n'est conservé : la réponse d'une tâche n'existe que dans la réponse HTTP (R-CH10, R-CH14).
+
+use serde::{Deserialize, Serialize};
+
+/// Une tâche de l'assistant telle que la voit le profil de la personne.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TacheEtatDto {
+    pub code: String,
+    pub avec_modele: bool,
+    pub ouverte: bool,
+}
+
+/// `GET /ia/etat` : de quoi dessiner le panneau (tout le personnel).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatIaDto {
+    pub actif: bool,
+    /// La clé du fournisseur est-elle posée dans l'environnement d'exploitation ? (la clé ne sort jamais)
+    pub modele_branche: bool,
+    /// Mention permanente « vous échangez avec un assistant automatique » (art. 50 du règlement européen).
+    pub mention: String,
+    pub conservation_jours: u8,
+    pub taches: Vec<TacheEtatDto>,
+}
+
+/// `GET /ia/reglages` : réglages de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesIaDto {
+    pub actif: bool,
+    pub conservation_jours: u8,
+    pub mention_retirable: bool,
+    pub formation_obligatoire: bool,
+    pub plafond_mensuel_centimes: u32,
+    pub quota_personnel_jour: u16,
+    pub quota_famille_jour: u16,
+    pub quota_eleve_jour: u16,
+}
+
+/// `PUT /ia/reglages` : seuls les champs renseignés changent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifReglagesIaBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actif: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conservation_jours: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_retirable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formation_obligatoire: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plafond_mensuel_centimes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_personnel_jour: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_famille_jour: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_eleve_jour: Option<u16>,
+}
+
+/// `PUT /ia/taches-ouvertes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OuvrirTacheIaBody {
+    pub tache: String,
+    pub profil: String,
+    pub ouverte: bool,
+    /// `N1`, `N2` ou `N3` : le niveau ne fait que monter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub niveau_minimal: Option<String>,
+}
+
+/// `GET` et `PUT /ia/fournisseur`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FournisseurIaDto {
+    pub code: String,
+    pub cle_presente: bool,
+    pub modele_en_vigueur: Option<String>,
+}
+
+/// `PUT /ia/fournisseur`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerFournisseurIaBody {
+    pub actif: bool,
+}
+
+/// `POST /ia/taches/{tache}` : le texte confié à l'assistant (jamais l'historique : le serveur n'en reçoit pas).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandeTacheIaBody {
+    #[serde(default)]
+    pub texte: String,
+}
+
+/// Réponse d'une tâche.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReponseTacheIaDto {
+    pub tache: String,
+    /// `avec_modele` ou `sans_modele`.
+    pub mode: String,
+    pub texte: String,
+    pub mention: String,
+}
+
+/// Longueur maximale du texte confié à l'assistant.
+pub const TEXTE_IA_MAX: usize = 4000;
+
+/// `GET /ia/journal` : une ligne du journal de l'IA (jamais de contenu).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneJournalIaDto {
+    pub id: uuid::Uuid,
+    pub acteur_user_id: uuid::Uuid,
+    pub profil: String,
+    pub tache_code: String,
+    pub mode: String,
+    pub decision: String,
+    pub fournisseur_code: Option<String>,
+    pub jetons_entree: Option<i32>,
+    pub jetons_sortie: Option<i32>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Filtres de `GET /ia/journal` : `limite` (200 au plus) et `avant` pour la page suivante.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreJournalIaQuery {
+    #[serde(default)]
+    pub limite: Option<i64>,
+    #[serde(default)]
+    pub avant: Option<chrono::DateTime<chrono::Utc>>,
+}

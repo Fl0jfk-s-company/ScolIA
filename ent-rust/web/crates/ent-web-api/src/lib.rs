@@ -61,6 +61,7 @@ mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
 mod finances;
+mod ia;
 mod finances_comptes;
 mod frm;
 mod inclusion;
@@ -187,6 +188,7 @@ pub use ent_types::referentiel::{
     EnseignementDto as EnseignementApi, RapportAmorcageDto as RapportAmorcageApi,
     ServiceDto as ServiceApi,
 };
+pub use ent_types::ia as ia_types;
 pub use ent_types::rgpd_droits as rgpd_droits_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;
 pub use ent_types::rgpd_violations as rgpd_violations_types;

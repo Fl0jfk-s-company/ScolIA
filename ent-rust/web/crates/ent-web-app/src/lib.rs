@@ -219,6 +219,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rgpd/violations") view=modules::rgpd_violations::PageRegistreViolations/>
                     <Route path=path!("rgpd/violations/saisir") view=modules::rgpd_violations::PageSaisirViolation/>
                     <Route path=path!("rgpd/violations/:id") view=modules::rgpd_violations::PageViolation/>
+                    // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
+                    <Route path=path!("assistant") view=modules::ia::PageAssistant/>
+                    <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
                     // Socle 13, lot D1 : discipline (déclarer, file de traitement, fiche d'un incident).
                     <Route path=path!("discipline") view=modules::discipline::PageFileDiscipline/>
                     <Route path=path!("discipline/declarer") view=modules::discipline::PageDeclarerIncident/>

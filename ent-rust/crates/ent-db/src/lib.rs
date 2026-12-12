@@ -424,6 +424,7 @@ pub mod edt_versions;
 mod email_change_repo;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_exclusion;
+pub mod ia_journal;
 pub mod ia_repo;
 mod info_comp_repo;
 mod internat_securite;

@@ -121,6 +121,7 @@ mod evaluations_v15;
 mod agenda;
 mod communication_s28;
 mod accords_s18;
+mod ia;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;

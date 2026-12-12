@@ -274,6 +274,150 @@ impl PgEnt {
         Ok(apres)
     }
 
+    /// Fournisseur de la classe « standard » (décision de Florian : Mistral, sans choix de l'établissement). `ia.parametrer`.
+    /// `actif = true` pose la ligne en vigueur (modèle donné par l'exploitation), `false` la clôt. Journalisé, sans clé ni contenu.
+    pub async fn ia_fournisseur_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actif: bool,
+        modele: &str,
+    ) -> Result<bool, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        if !ent_ia::fournisseur_autorise("mistral") {
+            return Err(refus("fournisseur non autorisé"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("UPDATE ent_ia_fournisseur_autorise SET actif_au = now() + interval '1 millisecond' WHERE etablissement_id = $1 AND classe = 'standard' AND actif_au IS NULL")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if actif {
+            sqlx::query(
+                "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du) \
+                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(modele)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        let (action, libelle) = if actif {
+            ("ia.fournisseur_actif", "Fournisseur de modèle de l'assistant activé")
+        } else {
+            ("ia.fournisseur_coupe", "Fournisseur de modèle de l'assistant coupé")
+        };
+        journaliser(&mut tx, etab, action, libelle, acteur, serde_json::json!({})).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(actif)
+    }
+
+    /// Un fournisseur est-il en vigueur pour la classe « standard » ? (lecture pour l'écran des réglages).
+    pub async fn ia_fournisseur_en_vigueur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Option<String>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let m: Option<String> = sqlx::query_scalar(
+            "SELECT modele_code FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
+             AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(m)
+    }
+
+    /// Tâches ouvertes à ce profil et ce qu'elles font (lecture pour le panneau et l'écran des réglages).
+    pub async fn ia_taches_etat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: Profil,
+    ) -> Result<Vec<(&'static str, bool, bool)>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
+            .await?
+        {
+            self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ent_ia::TACHES
+            .iter()
+            .filter(|t| t.profils.contains(&profil))
+            .map(|t| {
+                let ligne = ouvertures
+                    .iter()
+                    .find(|o| o.tache_code == t.code && o.profil == profil);
+                let ouverte = ligne.map_or(!t.avec_modele && profil == Profil::Personnel, |o| o.ouverte);
+                (t.code, t.avec_modele, ouverte)
+            })
+            .collect())
+    }
+
+    /// Trace d'une demande : une ligne du journal de l'IA (2601) **et** la trace métier, dans la même transaction. Jamais le texte de la
+    /// question ni de la réponse (R-CH14).
+    pub async fn ia_tracer_demande(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        tache_code: &str,
+        avec_modele: bool,
+        succes: bool,
+    ) -> Result<(), EntDbError> {
+        let tache = ent_ia::tache(tache_code).ok_or_else(|| refus("tâche inconnue"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let libelle = format!(
+            "Demande à l'assistant : {tache_code} ({}, {})",
+            if avec_modele { "avec modèle" } else { "sans modèle" },
+            if succes { "réponse" } else { "sans réponse" }
+        );
+        journaliser(&mut tx, etab, "ia.demande", &libelle, acteur, serde_json::json!({})).await?;
+        crate::ia_journal::ecrire_journal(
+            &mut tx,
+            etab,
+            &crate::ia_journal::EntreeJournalIa {
+                acteur,
+                profil: Profil::Personnel,
+                tache_code: tache.code,
+                avec_modele,
+                decision: if succes {
+                    crate::ia_journal::DecisionJournal::Repondu
+                } else {
+                    crate::ia_journal::DecisionJournal::Indisponible
+                },
+                fournisseur_code: avec_modele.then_some("mistral"),
+                jetons_entree: None,
+                jetons_sortie: None,
+                duree_ms: None,
+                capacites: tache
+                    .capacites
+                    .iter()
+                    .map(|c| crate::ia_journal::CapaciteJournal { capacite_id: c, nb_lignes: 0, refusee: false })
+                    .collect(),
+                donnees: vec![("C0", 0)],
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Coupe-circuit (AST-221) : coupe l'assistant tout de suite, sans rien effacer. Redemander est sans effet.
     pub async fn ia_desactiver(
         &self,

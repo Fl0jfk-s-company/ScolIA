@@ -1022,6 +1022,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
     t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
+    t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement),
+    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
