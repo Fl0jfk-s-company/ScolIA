@@ -1029,6 +1029,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_groupe_classe", "structure_scolaire", Portee::Etablissement),
     t("ent_groupe_responsable", "structure_scolaire", Portee::Etablissement).perso().export(),
     t("ent_habilitation_signature", "personnels", Portee::Etablissement).perso().export(),
+    // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
+    // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
+    t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    t("ent_ia_langue", "conformite", Portee::Etablissement),
+    t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_tache_ouverte", "conformite", Portee::Etablissement),
     // MB1 (2227) : registre d'idempotence des écritures (réponses rejouées 24 h) ; jamais exporté (réponses d'API,
     // pas des données de la personne), vidé à la restauration (une écriture non rejouée est réémise par l'appareil).
     t("ent_idempotence_cle", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),

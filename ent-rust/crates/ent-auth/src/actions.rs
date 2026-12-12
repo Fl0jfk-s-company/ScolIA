@@ -353,6 +353,15 @@ pub enum Action {
     VisioAnimer,
     /// Socle 33, lot VI1c : paramétrer la visio de l'établissement (enregistrement, seuils).
     VisioParametrer,
+    /// Socle 30, lot CH1 : utiliser l'assistant (tâches de base, pour soi). Nécessaire mais jamais suffisant : l'assistant ne lit
+    /// que ce que les droits de la personne lui ouvrent déjà, et seulement si l'établissement a activé l'IA.
+    IaUtiliser,
+    /// Socle 30, lot CH1 : paramétrer l'IA de l'établissement (activer, quotas, tâches ouvertes, coupe-circuit).
+    IaParametrer,
+    /// Socle 30, lot CH1 : lire le journal de l'IA de l'établissement (jamais le contenu des échanges).
+    IaJournalLire,
+    /// Socle 30, lot CH1 : laisser l'assistant lire, pour soi, des vues sensibles (santé, psychologue) que l'on a déjà le droit de lire.
+    IaDonneesSensibles,
     /// Socle 23, lot B3 : tenir la séance d'un conseil (ouvrir, émarger, arrêter les examens, clôturer) ; le service limite au président effectif et au secrétaire.
     ConseilsTenir,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
@@ -933,7 +942,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 382] = [
+    pub const TOUTES: [Action; 386] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1289,6 +1298,10 @@ impl Action {
         Action::VisioEntrer,
         Action::VisioAnimer,
         Action::VisioParametrer,
+        Action::IaUtiliser,
+        Action::IaParametrer,
+        Action::IaJournalLire,
+        Action::IaDonneesSensibles,
         Action::ConseilsTenir,
         Action::FacturationGuichet,
         Action::FacturationEmettre,
@@ -1515,6 +1528,10 @@ impl Action {
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
+            Self::IaUtiliser => "ia.utiliser",
+            Self::IaParametrer => "ia.parametrer",
+            Self::IaJournalLire => "ia.journal.lire",
+            Self::IaDonneesSensibles => "ia.donnees_sensibles",
             Self::ConseilsTenir => "conseils.tenir",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
@@ -1903,6 +1920,10 @@ impl Action {
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
+            Self::IaUtiliser => "Utiliser l'assistant IA (dans la limite de ses propres droits)",
+            Self::IaParametrer => "Paramétrer l'IA de l'établissement : activation, quotas, tâches ouvertes, coupe-circuit",
+            Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
+            Self::IaDonneesSensibles => "Laisser l'assistant lire pour soi des données sensibles que l'on a déjà le droit de lire",
             Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
@@ -2374,6 +2395,8 @@ impl Action {
             | Self::ApprentissageContrats => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
+            // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
+            Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
             Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
@@ -2678,6 +2701,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_41_internat(role, &mut d);
     socle_14_accueil(role, &mut d);
     socle_33_visio(role, &mut d);
+    socle_30_ia(role, &mut d);
     socle_23_conseils_b1(role, &mut d);
     socle_n1_demandes(role, &mut d);
     socle_20_cahier(role, &mut d);
@@ -3576,6 +3600,22 @@ fn socle_33_visio(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((VisioParametrer, Portee::Etablissement));
+    }
+}
+
+/// Socle 30 (assistant IA), lot CH1. Utiliser l'assistant : tout le personnel (l'établissement doit en plus avoir activé l'IA ; familles et
+/// élèves : hors catalogue, ouverture par réglage, lots CH12 et CH13) ; paramétrer : administration ; journal : administration et direction.
+/// Les vues sensibles ne sont ouvertes à personne par défaut.
+fn socle_30_ia(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if !matches!(role, Role::Parent | Role::Eleve) {
+        d.push((IaUtiliser, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin) {
+        d.push((IaParametrer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((IaJournalLire, Portee::Etablissement));
     }
 }
 
@@ -5373,5 +5413,32 @@ mod f1_droits_fins {
         assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
         assert!(Action::BudgetPreparer.accordee_par().is_empty());
         assert!(Action::BudgetVoter.accordee_par().is_empty());
+    }
+
+    /// Socle 30, lot CH1 : les quatre droits d'usage de l'IA existent, n'admettent que l'établissement ; aucune inclusion par un droit voisin ;
+    /// ni les familles ni les élèves ne les détiennent ; les vues sensibles ne sont dans aucun modèle par défaut.
+    #[test]
+    fn ch1_droits_ia_usage_seulement() {
+        let ia = [Action::IaUtiliser, Action::IaParametrer, Action::IaJournalLire, Action::IaDonneesSensibles];
+        for a in ia {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(a.code().starts_with("ia."));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
+            for r in [Role::Parent, Role::Eleve] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+            if a == Action::IaDonneesSensibles {
+                for r in [Role::Admin, Role::Direction, Role::Infirmerie, Role::Psy, Role::Prof, Role::Personnel] {
+                    assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a));
+                }
+            }
+        }
+        assert!(modele_par_defaut(Role::Prof).iter().any(|(x, _)| *x == Action::IaUtiliser));
+        assert!(!modele_par_defaut(Role::Prof).iter().any(|(x, _)| *x == Action::IaParametrer));
+        assert!(modele_par_defaut(Role::Admin).iter().any(|(x, _)| *x == Action::IaParametrer));
+        assert!(modele_par_defaut(Role::Direction).iter().any(|(x, _)| *x == Action::IaJournalLire));
+        assert!(!modele_par_defaut(Role::Prof).iter().any(|(x, _)| *x == Action::IaJournalLire));
     }
 }
