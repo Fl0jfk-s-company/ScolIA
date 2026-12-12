@@ -189,7 +189,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
-                    <Route path=path!("bourses/versements") view=modules::bourses::PageVersementsBourses/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>

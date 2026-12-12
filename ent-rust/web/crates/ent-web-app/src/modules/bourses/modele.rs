@@ -189,22 +189,6 @@ pub fn libelle_statut_personnel(statut: &str) -> &'static str {
     }
 }
 
-/// Filtre de trimestre de la page des versements.
-pub const TRIMESTRES_FILTRE: [(&str, &str); 4] = [
-    ("", "Tous"),
-    ("1", "1er trimestre"),
-    ("2", "2e trimestre"),
-    ("3", "3e trimestre"),
-];
-
-pub fn ton_echeance(statut: &str) -> TonEtat {
-    match statut {
-        "versee" => TonEtat::Ok,
-        "prevue" => TonEtat::Info,
-        _ => TonEtat::Neutre,
-    }
-}
-
 pub const NOMS_TRIMESTRES: [&str; 3] = ["1er trimestre", "2e trimestre", "3e trimestre"];
 
 #[cfg(test)]
@@ -240,14 +224,6 @@ mod tests {
         assert_eq!(pourcentage_engage(200_000, 100_000), 100);
         assert_eq!(ton_statut_fonds("commission"), TonEtat::Info);
         assert_eq!(libelle_statut_fonds("refusee"), "Refusée");
-    }
-
-    #[test]
-    fn le_ton_d_une_echeance_suit_son_etat() {
-        assert_eq!(ton_echeance("versee"), TonEtat::Ok);
-        assert_eq!(ton_echeance("prevue"), TonEtat::Info);
-        assert_eq!(ton_echeance("annulee"), TonEtat::Neutre);
-        assert_eq!(options(&TRIMESTRES_FILTRE).len(), 4);
     }
 
     #[test]
