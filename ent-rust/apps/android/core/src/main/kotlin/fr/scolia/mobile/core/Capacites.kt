@@ -33,6 +33,8 @@ enum class Module(val titre: String) {
     ELEVES("Élèves"),
     /** Structure (socle 5) : mes classes, mes groupes et le calendrier de l'établissement, en lecture. Personnel qui enseigne. */
     MES_CLASSES("Mes classes"),
+    /** Cahier de textes du professeur (socle 20, C11) : contenu de la séance et travail donné, en fin de cours. */
+    FIN_SEANCE("Fin de séance"),
     PROFIL("Mon compte"),
 }
 
@@ -115,6 +117,8 @@ object Capacites {
                 if (a("eleves.annuaire")) m += Module.ELEVES
                 // Structure (socle 5) : « mes cours et mes groupes » en lecture ; aucune gestion de structure sur mobile (D-003).
                 if (enseigne) m += Module.MES_CLASSES
+                // Fin de séance (socle 20, C11) : le professeur renseigne ce qui a été fait et le travail donné ; le serveur juge la séance.
+                if (enseigne && a("cahier.ecrire")) m += Module.FIN_SEANCE
             }
         }
         m += Module.PROFIL
