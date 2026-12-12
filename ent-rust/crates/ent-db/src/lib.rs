@@ -135,6 +135,11 @@ pub mod inclusion_in8d;
 pub mod inclusion_in9;
 pub mod competences_c1;
 pub mod competences_c2;
+pub mod competences_c7;
+pub mod bourses_b0;
+pub mod bourses_b1;
+pub mod bourses_b2;
+pub mod brouillons;
 pub mod competences_c3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
@@ -179,9 +184,21 @@ mod tests_competences_c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_brouillons;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c3;
+#[cfg(test)]
+mod tests_competences_suivi_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r1;
 #[cfg(all(test, feature = "labo"))]
@@ -1033,6 +1050,8 @@ mod tests_inclusion_in8a;
 mod tests_inclusion_in12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in8d;
+#[cfg(test)]
+mod tests_inclusion_w2_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]

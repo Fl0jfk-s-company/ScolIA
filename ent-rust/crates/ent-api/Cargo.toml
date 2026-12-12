@@ -66,6 +66,7 @@ labo = ["ent-db/labo"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
+ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }

@@ -22,6 +22,7 @@ pub fn PageFinancesFamille() -> impl IntoView {
     view! {
         <Title text="Factures"/>
         <EnTetePage titre="Factures et paiements" sous_titre="Les comptes dont vous êtes payeur dans l'établissement".to_string()/>
+        <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
         {move || match espace.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),

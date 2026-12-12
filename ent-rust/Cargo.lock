@@ -527,6 +527,7 @@ dependencies = [
  "ent-types",
  "ent-visio",
  "http-body-util",
+ "ring",
  "serde",
  "serde_json",
  "sqlx",
@@ -621,6 +622,13 @@ dependencies = [
  "chrono",
  "serde",
  "uuid",
+]
+
+[[package]]
+name = "ent-dsn"
+version = "0.1.0"
+dependencies = [
+ "ent-paie",
 ]
 
 [[package]]
@@ -732,6 +740,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "ent-rh-echeances"
+version = "0.1.0"
+dependencies = [
+ "ent-dsn",
 ]
 
 [[package]]

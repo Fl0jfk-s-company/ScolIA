@@ -237,6 +237,12 @@ const N_ESPACE_RESERVATION: Neutralisation = Neutralisation::Maj {
     set: "liberee_le = now(), liberee_motif = 'restauration'",
     ou: "confirmee_le IS NULL AND liberee_le IS NULL",
 };
+/// Brouillons d'action (socle 30, CH3a) : à la restauration, un brouillon `propose` passe `expire` et un brouillon `confirme` (exécution
+/// interrompue) passe `echec` : ce sont les seules sorties que la garde de la table autorise depuis ces deux états.
+const N_BROUILLON_OUVERT: Neutralisation = Neutralisation::Maj {
+    set: "etat = CASE etat WHEN 'propose' THEN 'expire' ELSE 'echec' END",
+    ou: "etat IN ('propose', 'confirme')",
+};
 const N_PUSH_DEVICE: Neutralisation = Neutralisation::Maj {
     set: "revoked_at = now(), revoque_motif = 'restauration'",
     ou: "revoked_at IS NULL",
@@ -330,7 +336,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_nom_communique", "conformite", Portee::Etablissement).perso(),
     t("acc_purge", "conformite", Portee::Technique),
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
+    t("brs_campagne", "finances", Portee::Etablissement),
+    t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
+    t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
+        .hors_export_par_eleve("états successifs d'un dossier de bourse, sans eleve_id : l'extrait d'un élève lit le dossier et son historique par le dossier, jamais cette table seule"),
+    t("brs_piece", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
+    t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_niveau", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (élément, niveau), figée avec la version publiée"),
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee_journal", "evaluations_pedagogie", Portee::Etablissement),
@@ -509,6 +521,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bilan_cycle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bilan_cycle_composante", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par ent_bilan_cycle"),
     t("ent_bourse_type", "finances", Portee::Etablissement),
+    // Socle 30 (assistant IA), lot CH3a (2602) : brouillons d'action (assistant, palette, règles, contrôles). Les brouillons ouverts sont
+    // expirés à la restauration (E9) : une base restaurée ne doit jamais laisser confirmer une action préparée avant la panne.
+    t("ent_brouillon_action", "conformite", Portee::Etablissement).perso().neutralise(N_BROUILLON_OUVERT),
+    t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
@@ -801,6 +819,17 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_doc_version", "documents", Portee::Etablissement).perso().export().fichiers(Fichiers::Objet),
     t("ent_doc_version_donnee", "documents", Portee::Etablissement).perso().export(),
     t("ent_document_grant", "dossier_eleve", Portee::Etablissement).perso(),
+    // Socle 9, lot X1b : moteur d'échanges (paramétrage, réception, lots, enregistrements, rejets) ; aucune valeur personnelle
+    // (clés de la source, compteurs, codes). Le fichier brut vit dans le socle 7.
+    t("ent_ech_canal", "echanges", Portee::Etablissement),
+    t("ent_ech_connecteur_etab", "echanges", Portee::Etablissement),
+    t("ent_ech_enregistrement", "echanges", Portee::Etablissement),
+    t("ent_ech_lot", "echanges", Portee::Etablissement),
+    t("ent_ech_lot_etape", "echanges", Portee::Etablissement),
+    t("ent_ech_profil", "echanges", Portee::Etablissement),
+    t("ent_ech_profil_degre", "echanges", Portee::Etablissement),
+    t("ent_ech_reception", "echanges", Portee::Etablissement).fichiers(Fichiers::Reference),
+    t("ent_ech_rejet", "echanges", Portee::Etablissement),
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_calendrier_ab", "emploi_du_temps_structure", Portee::Etablissement),

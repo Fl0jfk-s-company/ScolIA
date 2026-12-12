@@ -2,7 +2,7 @@ import Foundation
 
 /// Écrans de l'appli quotidienne (D-003), dans l'ordre d'affichage par défaut.
 public enum Module: String, CaseIterable, Identifiable, Sendable {
-    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, signaler, materiel, aesh, mesAmenagements, profil
+    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, profil
     public var id: String { rawValue }
     public var titre: String {
         switch self {
@@ -20,6 +20,10 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .materiel: return "Matériel"
         case .aesh: return "Mes élèves"
         case .mesAmenagements: return "Mes aménagements"
+        case .elevesAmenages: return "Élèves à aménagement"
+        case .mesConvocations: return "Convocations"
+        case .eleves: return "Élèves"
+        case .mesClasses: return "Mes classes"
         case .profil: return "Mon compte"
         }
     }
@@ -40,6 +44,10 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .materiel: return "wrench.and.screwdriver"
         case .aesh: return "person.2"
         case .mesAmenagements: return "checkmark.shield"
+        case .elevesAmenages: return "person.badge.shield.checkmark"
+        case .mesConvocations: return "calendar.badge.clock"
+        case .eleves: return "magnifyingglass"
+        case .mesClasses: return "list.bullet.rectangle"
         case .profil: return "person.crop.circle"
         }
     }
@@ -87,8 +95,8 @@ public enum Capacites {
         var m: [Module] = [.accueil]
         var enseigne = false
         switch profil {
-        case .eleve: m += [.edt, .agenda, .notes, .messagerie, .formulaires, .mesAmenagements]
-        case .famille: m += [.absences, .notes, .agenda, .messagerie, .edt, .formulaires, .mesAmenagements]
+        case .eleve: m += [.edt, .agenda, .notes, .messagerie, .formulaires, .mesAmenagements, .mesConvocations]
+        case .famille: m += [.absences, .notes, .agenda, .messagerie, .edt, .formulaires, .mesAmenagements, .mesConvocations]
         case .personnel:
             func a(_ action: String, _ portee: (String) -> Bool = { _ in true }) -> Bool {
                 droits.contains { $0.action == action && portee($0.portee) }
@@ -115,6 +123,13 @@ public enum Capacites {
             // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
             // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
             if !m.contains(.appel) && !m.contains(.vieScolaire) && !a("notes.saisir") { m.append(.aesh) }
+            // Inclusion (IN10b) : liste « élèves à aménagement » du personnel qui lit les aménagements ; le serveur juge
+            // élève par élève (portée) et l'ouverture d'un élève vaut accusé de lecture.
+            if a(InclusionIn10b.actionListeProfesseur) { m.append(.elevesAmenages) }
+            // Fiche élève allégée (socle 2, E10) : l'annuaire des élèves (`eleves.annuaire`, portée jugée par le serveur).
+            if a("eleves.annuaire") { m.append(.eleves) }
+            // Structure (socle 5) : « mes cours et mes groupes » en lecture ; aucune gestion de structure sur mobile (D-003).
+            if enseigne { m.append(.mesClasses) }
         }
         let ordre: [Module] = [.accueil, .appel, .vieScolaire, .absences, .messagerie, .notes, .edt, .agenda, .saisieNotes, .signaler, .materiel]
         let tries = m.sorted { (ordre.firstIndex(of: $0) ?? 99) < (ordre.firstIndex(of: $1) ?? 99) }
