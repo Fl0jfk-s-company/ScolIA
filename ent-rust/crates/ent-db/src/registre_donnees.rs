@@ -516,6 +516,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_absence_seance", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_activite_appelee", "assiduite", Portee::Etablissement),
     t("ent_asd_alerte", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_alerte_suivi", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_appel_substitution", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_avis_demi_journee", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_compteur", "assiduite", Portee::Etablissement).exc(Exception::SansHorodatage, "compteur par établissement et année scolaire (numéro du billet), pas d'horodatage"),

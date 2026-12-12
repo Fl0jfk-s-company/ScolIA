@@ -1039,6 +1039,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3022_postbac_pba2_unites"),
     // Socle 12, lot AS9a (2291 : dossier annuel d'assiduité, chronologie, trace de transmission d'un signalement ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2291_assiduite_as9_dossier"),
+    // Socle 12, lot AS9b (2292 : alertes de suivi ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2292_assiduite_as9b_alertes_suivi"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

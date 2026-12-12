@@ -11,6 +11,7 @@ public enum RegistreModules {
             .personnesAutorisees,
             declarationNotifications,
             declarationRencontres,
+            DossierAssiduiteModule.declaration,
             RetardsModule.declaration,
             Apprentissage.declaration,
         ]

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use ent_types::assiduite::RectificationDto;
 use ent_types::discipline::{DecompteEleveDto, DecompteMoisDto, SignalementDto};
-use ent_web_api::ApiError;
+use ent_web_api::{adresse_export_signalement, ApiError};
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Squelette,
     Statistique, Taille, TonEtat, Variante,
@@ -41,10 +41,9 @@ use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 
 /// Ce que l'écran liste comme « manquant » : le serveur n'a pas encore ces fonctions (lot AS9).
-pub const MANQUE_AS9: [&str; 3] = [
+pub const MANQUE_AS9: [&str; 2] = [
     "La validation par la direction avec ré-authentification (passkey) : aujourd'hui, un clic de confirmation.",
-    "L'export du signalement (PDF, CSV) selon le profil de l'académie.",
-    "Les profils académiques (niveaux et seuils de persistance, âge au-delà duquel le niveau pénal est désactivé).",
+    "Les niveaux et seuils de persistance propres à chaque académie et l'export au format exact d'un outil académique (aujourd'hui : un PDF et un CSV génériques).",
 ];
 
 #[component]
@@ -350,6 +349,13 @@ fn ListeSignalements(
                                 }}
                                 <p><a href=href aria-label=accessible_dossier>"Ouvrir le dossier d'assiduité"</a></p>
                             </details>
+                            {(valide || statut == "emis").then(|| view! {
+                                <p>
+                                    <a class="ui-bouton ui-bouton-secondaire" href=adresse_export_signalement(id, "pdf") download="signalement.pdf">"Exporter en PDF"</a>
+                                    " "
+                                    <a class="ui-bouton ui-bouton-secondaire" href=adresse_export_signalement(id, "csv") download="signalement.csv">"Exporter en CSV"</a>
+                                </p>
+                            })}
                             {(statut == "emis").then(|| view! {
                                 <TransmissionSignalementBloc signalement=id peut_noter=moteur.get_untracked().peut_gerer_discipline()/>
                             })}
@@ -570,10 +576,8 @@ mod tests {
 
     #[test]
     fn le_manque_est_dit() {
-        assert_eq!(MANQUE_AS9.len(), 3);
+        assert_eq!(MANQUE_AS9.len(), 2);
         assert!(MANQUE_AS9.iter().any(|m| m.contains("passkey")));
-        assert!(MANQUE_AS9
-            .iter()
-            .any(|m| m.contains("export") || m.contains("PDF")));
+        assert!(MANQUE_AS9.iter().any(|m| m.contains("export")));
     }
 }
