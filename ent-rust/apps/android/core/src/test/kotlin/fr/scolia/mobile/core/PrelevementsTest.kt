@@ -1,0 +1,87 @@
+package fr.scolia.mobile.core
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Prélèvements SEPA de la famille (socle 25, P2 et P3a) : décodage du JSON serveur, règles d'écran, corps de signature. */
+class PrelevementsTest {
+    private fun client(s: FauxServeur) = ApiClient(FauxServeur.BASE, s, jeton = { "jeton" }, nouvelleCle = { "cle-neuve" })
+    private fun me(role: String, eleveId: String? = null) = Me("u", "x@y.fr", "e", role, eleveId, 1, "complete", "passkey", "mobile", false)
+
+    private val mandats = """[
+      {"id":"m1","foyer_id":"f1","rum":"FR12ZZZ-27-1","statut":"en_attente_signature","origine":"electronique","version":1,"iban_masque":"FR76 •••• 0189","titulaire":"E. Dupont","avenant_en_attente":false,"ne_sert_plus":false,"a_resigner":false,"preuve_disponible":false,"champ_futur":1},
+      {"id":"m2","rum":"FR12ZZZ-26-4","statut":"actif","origine":"papier","version":2,"iban_masque":"FR14 •••• 2606","titulaire":"E. Dupont","avenant_en_attente":true},
+      {"id":"m3","rum":"X","statut":"revoke","origine":"historique","iban_masque":"FR14 •••• 0000","titulaire":"Z"}]"""
+
+    private val annonces = """[{"id":"p1","foyer_id":"f1","foyer":"Famille Dupont","rum":"FR12ZZZ-26-4","nature":"specifique","delai_jours":14,
+      "echeances":[{"echeance_id":"x","facture_numero":"F-2027-014","libelle":"Scolarité","montant_centimes":40000,"date_prevue":"2027-04-05"},
+                   {"echeance_id":"y","facture_numero":"F-2027-014","libelle":"Cantine","montant_centimes":12345,"date_prevue":"2027-04-05"}],
+      "remise_prouvee_le":"2027-02-10T10:00:00Z","annulee_le":null,"statut":"remise_prouvee"},
+      {"id":"p2","foyer":"Famille Dupont","rum":"R","nature":"annuelle","echeances":[],"annulee_le":"2027-02-11T10:00:00Z","statut":"annulee"}]"""
+
+    @Test
+    fun module_pour_la_famille_seulement() {
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.PRELEVEMENTS))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(Module.PRELEVEMENTS))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("facturation.gerer", "etablissement"))).contient(Module.PRELEVEMENTS))
+        assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
+    }
+
+    @Test
+    fun decode_mandats_et_regles() = runTest {
+        val s = FauxServeur(mapOf("GET /paiements/mandats" to ReponseHttp(200, mandats)))
+        val l = client(s).mesMandats()
+        assertEquals(3, l.size)
+        assertEquals("FR76 •••• 0189", l[0].ibanMasque)
+        assertTrue(Prelevements.asigner(l[0]))
+        assertTrue(Prelevements.asigner(l[1]), "un avenant attend la signature")
+        assertFalse(Prelevements.asigner(l[2]))
+        assertEquals(2, Prelevements.aSigner(l))
+        assertEquals(listOf("m1", "m2"), Prelevements.vivants(l).map { it.id })
+        assertEquals("À signer", Prelevements.libelleStatut(l[0].statut))
+        assertEquals("Inconnu", Prelevements.libelleStatut("?"))
+        assertEquals("mandat papier", Prelevements.libelleOrigine("papier"))
+    }
+
+    @Test
+    fun decode_annonces_et_montants() = runTest {
+        val s = FauxServeur(mapOf("GET /paiements/prenotifications" to ReponseHttp(200, annonces)))
+        val l = client(s).mesPrenotifications()
+        assertEquals(listOf("p1"), Prelevements.actives(l).map { it.id })
+        assertEquals(52_345L, Prelevements.total(l[0]))
+        assertEquals("523,45 €", Prelevements.euros(52_345))
+        assertEquals("1 234,56 €", Prelevements.euros(123_456))
+        assertEquals("-0,05 €", Prelevements.euros(-5))
+        assertEquals("F-2027-014 — Scolarité : 400,00 € le 05/04/2027", Prelevements.ligne(l[0].echeances[0]))
+        assertEquals("Annonce spécifique", Prelevements.libelleNature(l[0].nature))
+        assertEquals("Annonce annuelle", Prelevements.libelleNature(l[1].nature))
+    }
+
+    @Test
+    fun signature_defi_puis_assertion() = runTest {
+        val defi = """{"defi_id":"d1","options":{"publicKey":{"challenge":"Y2hhbGxlbmdl","rpId":"scolia.fr"}},"texte":"J'autorise l'établissement…","texte_sha256":"ab","intention":"mandat"}"""
+        val s = FauxServeur(
+            mapOf(
+                "POST /paiements/mandats/m1/signature/demarrage" to ReponseHttp(200, defi),
+                "POST /paiements/mandats/m1/signature" to ReponseHttp(200, """{"id":"m1","rum":"R","statut":"actif","origine":"electronique","version":1,"iban_masque":"FR76 •••• 0189","titulaire":"E"}"""),
+            ),
+        )
+        val c = client(s)
+        val d = c.defiMandat("m1")
+        assertEquals("J'autorise l'établissement…", d.texte)
+        val credential = PasskeyPont.assertionPourServeur("""{"id":"aWQx","rawId":"aWQx","type":"public-key","response":{"authenticatorData":"YXV0aA","clientDataJSON":"Y2xpZW50","signature":"c2ln"}}""")
+        val m = c.signerMandat("m1", SignerMandatBody(d.defiId, credential), cle = "k1")
+        assertEquals("actif", m.statut)
+        val envoye = s.recues.last()
+        assertEquals("k1", envoye.entetes.entries.firstOrNull { it.key.equals("Idempotency-Key", true) }?.value)
+        val corps = kotlinx.serialization.json.Json.parseToJsonElement(envoye.corps!!).jsonObject
+        assertEquals("d1", corps["defi_id"]!!.jsonPrimitive.content)
+        assertTrue(corps["credential"]!!.jsonObject.containsKey("response"))
+        assertEquals("mandat-signature:m1:d1", Prelevements.intentionSigner("m1", "d1"))
+    }
+}

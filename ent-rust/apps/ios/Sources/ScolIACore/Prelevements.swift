@@ -1,0 +1,188 @@
+import Foundation
+
+// Prélèvements SEPA de la famille (socle 25, P2 mandats, P3a pré-notifications), miroir de `Prelevements.kt`. Sources :
+// `ent-types/src/paiements_mandats.rs` et `paiements_prelevements.rs`. Le serveur décide tout (payeur seul, signature,
+// droits). L'IBAN complet n'est jamais reçu : seul le masque l'est. Création d'un mandat, avenant, lots et créancier
+// restent sur le web (D-003).
+
+public struct Mandat: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let rum: String
+    /// `en_attente_signature`, `en_attente_controle`, `actif`, `suspendu`, `revoke`, `caduc`, `remplace`.
+    public let statut: String
+    /// `historique`, `electronique` ou `papier`.
+    public let origine: String
+    public let version: Int
+    public let ibanMasque: String
+    public let titulaire: String
+    public let avenantEnAttente: Bool
+    public let neSertPlus: Bool
+    public let aResigner: Bool
+    public let motif: String?
+    public init(id: String, rum: String = "", statut: String = "", origine: String = "", version: Int = 1, ibanMasque: String = "",
+                titulaire: String = "", avenantEnAttente: Bool = false, neSertPlus: Bool = false, aResigner: Bool = false, motif: String? = nil) {
+        self.id = id; self.rum = rum; self.statut = statut; self.origine = origine; self.version = version; self.ibanMasque = ibanMasque
+        self.titulaire = titulaire; self.avenantEnAttente = avenantEnAttente; self.neSertPlus = neSertPlus; self.aResigner = aResigner; self.motif = motif
+    }
+    enum CodingKeys: String, CodingKey { case id, rum, statut, origine, version, ibanMasque, titulaire, avenantEnAttente, neSertPlus, aResigner, motif }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        rum = try c.decodeIfPresent(String.self, forKey: .rum) ?? ""
+        statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
+        origine = try c.decodeIfPresent(String.self, forKey: .origine) ?? ""
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        ibanMasque = try c.decodeIfPresent(String.self, forKey: .ibanMasque) ?? ""
+        titulaire = try c.decodeIfPresent(String.self, forKey: .titulaire) ?? ""
+        avenantEnAttente = try c.decodeIfPresent(Bool.self, forKey: .avenantEnAttente) ?? false
+        neSertPlus = try c.decodeIfPresent(Bool.self, forKey: .neSertPlus) ?? false
+        aResigner = try c.decodeIfPresent(Bool.self, forKey: .aResigner) ?? false
+        motif = try c.decodeIfPresent(String.self, forKey: .motif)
+    }
+}
+
+/// Défi de signature : options WebAuthn (JSON opaque, décodé tel quel) et texte exact lu avant de signer.
+public struct DefiMandat: Decodable, Equatable, Sendable {
+    public let defiId: String
+    public let options: JSONValue
+    public let texte: String
+    public let texteSha256: String
+    enum CodingKeys: String, CodingKey { case defiId = "defi_id", options, texte, texteSha256 = "texte_sha256" }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        defiId = try c.decode(String.self, forKey: .defiId)
+        options = try c.decode(JSONValue.self, forKey: .options)
+        texte = try c.decodeIfPresent(String.self, forKey: .texte) ?? ""
+        texteSha256 = try c.decodeIfPresent(String.self, forKey: .texteSha256) ?? ""
+    }
+}
+
+public struct EcheanceAnnoncee: Decodable, Equatable, Identifiable, Sendable {
+    public var id: String { "\(factureNumero)|\(libelle)|\(datePrevue)|\(montantCentimes)" }
+    public let factureNumero: String
+    public let libelle: String
+    public let montantCentimes: Int64
+    public let datePrevue: String
+    public init(factureNumero: String = "", libelle: String = "", montantCentimes: Int64 = 0, datePrevue: String = "") {
+        self.factureNumero = factureNumero; self.libelle = libelle; self.montantCentimes = montantCentimes; self.datePrevue = datePrevue
+    }
+    enum CodingKeys: String, CodingKey { case factureNumero, libelle, montantCentimes, datePrevue }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        factureNumero = try c.decodeIfPresent(String.self, forKey: .factureNumero) ?? ""
+        libelle = try c.decodeIfPresent(String.self, forKey: .libelle) ?? ""
+        montantCentimes = try c.decodeIfPresent(Int64.self, forKey: .montantCentimes) ?? 0
+        datePrevue = try c.decodeIfPresent(String.self, forKey: .datePrevue) ?? ""
+    }
+}
+
+public struct Prenotification: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let foyer: String
+    public let rum: String
+    /// `annuelle` ou `specifique`.
+    public let nature: String
+    public let echeances: [EcheanceAnnoncee]
+    public let remiseProuveeLe: String?
+    public let annuleeLe: String?
+    /// `a_remettre`, `remise_prouvee`, `annulee`.
+    public let statut: String
+    public init(id: String, foyer: String = "", rum: String = "", nature: String = "", echeances: [EcheanceAnnoncee] = [],
+                remiseProuveeLe: String? = nil, annuleeLe: String? = nil, statut: String = "") {
+        self.id = id; self.foyer = foyer; self.rum = rum; self.nature = nature; self.echeances = echeances
+        self.remiseProuveeLe = remiseProuveeLe; self.annuleeLe = annuleeLe; self.statut = statut
+    }
+    enum CodingKeys: String, CodingKey { case id, foyer, rum, nature, echeances, remiseProuveeLe, annuleeLe, statut }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        foyer = try c.decodeIfPresent(String.self, forKey: .foyer) ?? ""
+        rum = try c.decodeIfPresent(String.self, forKey: .rum) ?? ""
+        nature = try c.decodeIfPresent(String.self, forKey: .nature) ?? ""
+        echeances = try c.decodeIfPresent([EcheanceAnnoncee].self, forKey: .echeances) ?? []
+        remiseProuveeLe = try c.decodeIfPresent(String.self, forKey: .remiseProuveeLe)
+        annuleeLe = try c.decodeIfPresent(String.self, forKey: .annuleeLe)
+        statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
+    }
+}
+
+/// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
+public enum Prelevements {
+    public static let messageCoupure = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
+
+    public static func libelleStatut(_ s: String) -> String {
+        switch s {
+        case "en_attente_signature": return "À signer"
+        case "en_attente_controle": return "Papier en cours de contrôle"
+        case "actif": return "Actif"
+        case "suspendu": return "Suspendu"
+        case "revoke": return "Révoqué"
+        case "caduc": return "Caduc"
+        case "remplace": return "Remplacé"
+        default: return "Inconnu"
+        }
+    }
+
+    public static func libelleOrigine(_ o: String) -> String {
+        switch o {
+        case "electronique": return "signé en ligne"
+        case "papier": return "mandat papier"
+        default: return "mandat historique, preuve non conservée"
+        }
+    }
+
+    /// Un mandat à signer (nouveau ou avenant) : la seule action possible sur mobile (la signature se fait par passkey).
+    public static func asigner(_ m: Mandat) -> Bool { m.statut == "en_attente_signature" || m.avenantEnAttente }
+
+    /// Mandats vivants : ni révoqués, ni caducs, ni remplacés.
+    public static func vivants(_ l: [Mandat]) -> [Mandat] { l.filter { !["revoke", "caduc", "remplace"].contains($0.statut) } }
+
+    /// Pastille : mandats qui attendent une signature.
+    public static func aSigner(_ l: [Mandat]) -> Int { l.filter(asigner).count }
+
+    /// `12 345,60 €` (espaces fines, comme le web et Android).
+    public static func euros(_ centimes: Int64) -> String {
+        let abs = centimes.magnitude
+        var entier = String(abs / 100)
+        var groupes: [String] = []
+        while entier.count > 3 {
+            groupes.insert(String(entier.suffix(3)), at: 0)
+            entier = String(entier.dropLast(3))
+        }
+        groupes.insert(entier, at: 0)
+        let cts = String(format: "%02d", Int(abs % 100))
+        return (centimes < 0 ? "-" : "") + groupes.joined(separator: "\u{202F}") + "," + cts + "\u{00A0}€"
+    }
+
+    public static func libelleNature(_ n: String) -> String { n == "annuelle" ? "Annonce annuelle" : "Annonce spécifique" }
+
+    /// Annonces encore utiles : non annulées.
+    public static func actives(_ l: [Prenotification]) -> [Prenotification] { l.filter { $0.annuleeLe == nil && $0.statut != "annulee" } }
+
+    public static func total(_ p: Prenotification) -> Int64 { p.echeances.reduce(0) { $0 + $1.montantCentimes } }
+
+    /// Ligne lisible d'une échéance annoncée : « F-2027-014 — Scolarité : 400,00 € le 05/04/2027 ».
+    public static func ligne(_ e: EcheanceAnnoncee) -> String {
+        let p = e.datePrevue.split(separator: "-")
+        let jour = p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : e.datePrevue
+        return "\(e.factureNumero) — \(e.libelle) : \(euros(e.montantCentimes)) le \(jour)"
+    }
+
+    public static func intentionSigner(_ id: String, _ defiId: String) -> String { "mandat-signature:\(id):\(defiId)" }
+}
+
+public extension ApiClient {
+    func mesMandats() async throws -> [Mandat] { try await get("/paiements/mandats") }
+
+    func mesPrenotifications() async throws -> [Prenotification] { try await get("/paiements/prenotifications") }
+
+    func defiMandat(_ id: String) async throws -> DefiMandat {
+        try decoder(try await envoyer("POST", "/paiements/mandats/\(seg(id))/signature/demarrage", corps: Data("{}".utf8)), brut: true)
+    }
+
+    /// `cle` : même clé pour la même signature tant que l'issue est incertaine (voir `ClesIntention`).
+    func signerMandat(_ id: String, defiId: String, credential: [String: Any], cle: String? = nil) async throws -> Mandat {
+        let corps = try JSONSerialization.data(withJSONObject: ["defi_id": defiId, "credential": credential])
+        return try decoder(try await envoyer("POST", "/paiements/mandats/\(seg(id))/signature", corps: corps, cle: cle))
+    }
+}

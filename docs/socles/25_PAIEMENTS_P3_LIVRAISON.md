@@ -23,6 +23,12 @@
 - `/web/prelevements` (comptabilité) : créancier (proposer, valider, refuser), pré-notifications (préparer, attester un courrier, annuler), lots (préparer, détail avec foyers écartés expliqués, valider, produire et enregistrer le fichier, attester le dépôt, constater l'exécution, annuler).
 - `/web/mes-prelevements` (famille) : les annonces reçues, avec jours et montants. **Aucun IBAN complet affiché.**
 
+### Mobile (P-M1, Android et iOS, famille)
+- Module **Prélèvements** (profil famille ; le serveur juge le payeur) : mes mandats avec **IBAN masqué**, **lecture du texte exact puis signature par passkey** (défi `POST …/signature/demarrage`, assertion `POST …/signature`, clé d'idempotence rejouée si l'issue est incertaine, confirmation avant envoi), et les **annonces de prélèvement** (jours et montants).
+- Créer un mandat, changer de compte (avenant), révoquer, créancier, lots : web (D-003). Aucune lecture ni écriture en cache hors ligne.
+- Fichiers : `core/Prelevements.kt` + `PrelevementsTest.kt`, `app/ecrans/Prelevements.kt` ; `ScolIACore/Prelevements.swift` + `PrelevementsTests.swift`, `ScolIAUI/Prelevements.swift`. Points d'accroche : `Module.PRELEVEMENTS`, `ServiceConnexion.signerDefi`.
+- **Vérifié** : cœur Kotlin (`PrelevementsTest` 4/4, suite `:core:test` verte). **Non compilés dans ce conteneur** (comme tout l'existant, `docs/MOBILE.md`) : Compose, cœur Swift et SwiftUI ; la CI mobile les compile.
+
 ## Droits
 Droits existants : `facturation.gerer` et `facturation.lire` (personnel), `facturation.parametrer` (proposer un créancier), `facturation.exporter` (validation, fichier, remise, annulation, N3). La bascule vers `paiements.*` se fait **une seule fois** au lot P1d.
 
@@ -30,7 +36,7 @@ Droits existants : `facturation.gerer` et `facturation.lire` (personnel), `factu
 - **Série de facturation** : les factures n'ont pas de colonne « série » ; seule la série `principale` produit des lots.
 - **Pré-notification annuelle à l'émission** de la facture : non branchée (elle se prépare à la demande).
 - **EBICS** : non activé (Q-P2). **ICS** : format seulement, pas de clé de contrôle.
-- **Mobile P-M1** : non livré (comme en P2) ; périmètre serveur et web.
+- **Mobile** : lecture, signature et annonces seulement ; pas de création de mandat ni d'écran comptable (web).
 - `plan_apurement` et `dossier_suspendu` : codes réservés, branchés au lot P6.
 
 ## Tests

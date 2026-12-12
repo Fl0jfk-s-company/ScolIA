@@ -1,0 +1,131 @@
+package fr.scolia.mobile.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonObject
+
+// ---------- Prélèvements SEPA de la famille (socle 25, P2 mandats, P3a pré-notifications) ----------
+// Sources : `ent-types/src/paiements_mandats.rs` et `paiements_prelevements.rs`, routes `ent-api/src/paiements_mandats.rs`
+// et `paiements_prelevements.rs`. Le serveur décide tout (payeur seul, signature, droits). L'IBAN complet n'est jamais
+// reçu : seul le masque l'est. Création d'un mandat, avenant, lots et créancier restent sur le web (D-003).
+
+@Serializable
+data class Mandat(
+    val id: String,
+    val rum: String = "",
+    /** `en_attente_signature`, `en_attente_controle`, `actif`, `suspendu`, `revoke`, `caduc`, `remplace`. */
+    val statut: String = "",
+    /** `historique`, `electronique` ou `papier`. */
+    val origine: String = "",
+    val version: Int = 1,
+    @SerialName("iban_masque") val ibanMasque: String = "",
+    val titulaire: String = "",
+    @SerialName("avenant_en_attente") val avenantEnAttente: Boolean = false,
+    @SerialName("ne_sert_plus") val neSertPlus: Boolean = false,
+    @SerialName("a_resigner") val aResigner: Boolean = false,
+    val motif: String? = null,
+    @SerialName("caduc_avis_le") val caducAvisLe: String? = null,
+)
+
+@Serializable
+data class DefiMandat(
+    @SerialName("defi_id") val defiId: String,
+    val options: JsonObject,
+    /** Texte exact de l'autorisation, lu avant de signer. */
+    val texte: String = "",
+    @SerialName("texte_sha256") val texteSha256: String = "",
+)
+
+@Serializable
+data class SignerMandatBody(@SerialName("defi_id") val defiId: String, val credential: JsonObject)
+
+@Serializable
+data class EcheanceAnnoncee(
+    @SerialName("facture_numero") val factureNumero: String = "",
+    val libelle: String = "",
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+    @SerialName("date_prevue") val datePrevue: String = "",
+)
+
+@Serializable
+data class Prenotification(
+    val id: String,
+    val foyer: String = "",
+    val rum: String = "",
+    /** `annuelle` ou `specifique`. */
+    val nature: String = "",
+    val echeances: List<EcheanceAnnoncee> = emptyList(),
+    @SerialName("remise_prouvee_le") val remiseProuveeLe: String? = null,
+    @SerialName("annulee_le") val annuleeLe: String? = null,
+    /** `a_remettre`, `remise_prouvee`, `annulee`. */
+    val statut: String = "",
+)
+
+/** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
+object Prelevements {
+    const val MESSAGE_COUPURE = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
+
+    fun libelleStatut(statut: String) = when (statut) {
+        "en_attente_signature" -> "À signer"
+        "en_attente_controle" -> "Papier en cours de contrôle"
+        "actif" -> "Actif"
+        "suspendu" -> "Suspendu"
+        "revoke" -> "Révoqué"
+        "caduc" -> "Caduc"
+        "remplace" -> "Remplacé"
+        else -> "Inconnu"
+    }
+
+    fun libelleOrigine(origine: String) = when (origine) {
+        "electronique" -> "signé en ligne"
+        "papier" -> "mandat papier"
+        else -> "mandat historique, preuve non conservée"
+    }
+
+    /** Un mandat à signer (nouveau ou avenant) : la seule action possible sur mobile (la signature se fait par passkey). */
+    fun asigner(m: Mandat) = m.statut == "en_attente_signature" || m.avenantEnAttente
+
+    /** Mandats vivants : ni révoqués, ni caducs, ni remplacés. */
+    fun vivants(l: List<Mandat>) = l.filter { it.statut !in setOf("revoke", "caduc", "remplace") }
+
+    /** Pastille : mandats qui attendent une signature. */
+    fun aSigner(l: List<Mandat>) = l.count { asigner(it) }
+
+    /** `12 345,60 €` (espaces fines, comme le web). */
+    fun euros(centimes: Long): String {
+        val abs = Math.abs(centimes)
+        val entier = (abs / 100).toString().reversed().chunked(3).joinToString(" ").reversed()
+        return (if (centimes < 0) "-" else "") + "$entier,%02d €".format(abs % 100)
+    }
+
+    fun libelleNature(nature: String) = if (nature == "annuelle") "Annonce annuelle" else "Annonce spécifique"
+
+    /** Annonces encore utiles : non annulées. */
+    fun actives(l: List<Prenotification>) = l.filter { it.annuleeLe == null && it.statut != "annulee" }
+
+    /** Total annoncé d'une annonce. */
+    fun total(p: Prenotification) = p.echeances.sumOf { it.montantCentimes }
+
+    /** Ligne lisible d'une échéance annoncée : « F-2027-014 — Scolarité : 400,00 € le 05/04/2027 ». */
+    fun ligne(e: EcheanceAnnoncee, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val jour = runCatching { java.time.LocalDate.parse(e.datePrevue).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) }.getOrDefault(e.datePrevue)
+        return "${e.factureNumero} — ${e.libelle} : ${euros(e.montantCentimes)} le $jour"
+    }
+
+    fun intentionSigner(id: String, defiId: String) = "mandat-signature:$id:$defiId"
+}
+
+// ---------- Appels ----------
+
+suspend fun ApiClient.mesMandats(): List<Mandat> = get("/paiements/mandats", ListSerializer(Mandat.serializer()))
+
+suspend fun ApiClient.mesPrenotifications(): List<Prenotification> =
+    get("/paiements/prenotifications", ListSerializer(Prenotification.serializer()))
+
+suspend fun ApiClient.defiMandat(id: String): DefiMandat =
+    post("/paiements/mandats/${ApiClient.seg(id)}/signature/demarrage", "{}", DefiMandat.serializer())
+
+/** `cle` : même clé pour la même signature tant que l'issue est incertaine (voir `ClesIntention`). */
+suspend fun ApiClient.signerMandat(id: String, corps: SignerMandatBody, cle: String? = null): Mandat =
+    post("/paiements/mandats/${ApiClient.seg(id)}/signature", json.encodeToString(SignerMandatBody.serializer(), corps), Mandat.serializer(), cle = cle)
