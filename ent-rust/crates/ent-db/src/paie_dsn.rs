@@ -46,7 +46,8 @@ fn etat_code(e: EtatDsn) -> &'static str {
 
 fn date_dsn(d: NaiveDate) -> Result<Date, EntDbError> {
     use chrono::Datelike;
-    Date::new(d.year(), d.month() as u8, d.day() as u8).ok_or_else(|| refus("date hors de la plage admise"))
+    Date::new(d.year(), d.month() as u8, d.day() as u8)
+        .ok_or_else(|| refus("date hors de la plage admise"))
 }
 
 fn date_chrono(d: Date) -> NaiveDate {
@@ -59,13 +60,25 @@ fn texte_ok(s: &str, min: usize, max: usize) -> bool {
 }
 
 fn code_anomalie_ok(c: &str) -> bool {
-    (3..=60).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    (3..=60).contains(&c.len())
+        && c.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
 impl PgEnt {
-    async fn dsn_lire_ou_deposer(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.fin_exiger(etab, actor, role, Action::PaieDsnGenerer).await.is_err() {
-            self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer).await?;
+    async fn dsn_lire_ou_deposer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::PaieDsnGenerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer)
+                .await?;
         }
         Ok(())
     }
@@ -79,7 +92,8 @@ impl PgEnt {
         s: &EnregistrerDsnBody,
         maintenant: DateTime<Utc>,
     ) -> Result<DsnDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieDsnGenerer).await?;
+        self.fin_exiger(etab, actor, role, Action::PaieDsnGenerer)
+            .await?;
         if !(2024..=2100).contains(&s.annee) || !(1..=12).contains(&s.mois) {
             return Err(refus("mois de déclaration hors plage"));
         }
@@ -95,12 +109,22 @@ impl PgEnt {
         if !["production", "test_editeur"].contains(&s.environnement.as_str()) {
             return Err(refus("environnement inconnu"));
         }
-        if s.empreinte.len() != 64 || !s.empreinte.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        if s.empreinte.len() != 64
+            || !s
+                .empreinte
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
             return Err(refus("empreinte du fichier invalide"));
         }
         let remplace = s.type_declaration == "annule_remplace";
-        if remplace != s.annule_remplace_id.is_some() || remplace != (s.rang > 0) || !(0..=99).contains(&s.rang) {
-            return Err(refus("annule et remplace : rang et déclaration remplacée vont ensemble"));
+        if remplace != s.annule_remplace_id.is_some()
+            || remplace != (s.rang > 0)
+            || !(0..=99).contains(&s.rang)
+        {
+            return Err(refus(
+                "annule et remplace : rang et déclaration remplacée vont ensemble",
+            ));
         }
         if s.type_declaration == "neant" && s.nature != "mensuelle" {
             return Err(refus("seule une DSN mensuelle peut être néant"));
@@ -113,9 +137,17 @@ impl PgEnt {
                 return Err(refus("anomalie mal formée"));
             }
         }
-        let bloquants = s.anomalies.iter().filter(|a| a.gravite == "bloquante").count() as i32;
+        let bloquants = s
+            .anomalies
+            .iter()
+            .filter(|a| a.gravite == "bloquante")
+            .count() as i32;
         let non_bloquants = s.anomalies.len() as i32 - bloquants;
-        let etat = if bloquants == 0 { "controlee" } else { "generee" };
+        let etat = if bloquants == 0 {
+            "controlee"
+        } else {
+            "generee"
+        };
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if let Some(cible) = s.annule_remplace_id {
@@ -130,7 +162,12 @@ impl PgEnt {
             let Some((a, m, n, e, r)) = c else {
                 return Err(refus("la déclaration à remplacer n'existe pas"));
             };
-            if a != s.annee || m != s.mois || n != s.nature || e != s.environnement || s.rang != r + 1 {
+            if a != s.annee
+                || m != s.mois
+                || n != s.nature
+                || e != s.environnement
+                || s.rang != r + 1
+            {
                 return Err(refus("l'annule et remplace doit viser le même mois, la même nature et le rang précédent"));
             }
         }
@@ -196,7 +233,12 @@ impl PgEnt {
     }
 
     /// Déclarations de l'établissement, les plus récentes d'abord (`paie.dsn.generer` ou `paie.dsn.deposer`).
-    pub async fn dsn_lister_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<DsnDto>, EntDbError> {
+    pub async fn dsn_lister_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<DsnDto>, EntDbError> {
         self.dsn_lire_ou_deposer(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
@@ -211,20 +253,35 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, annee, mois, nature, type_declaration, norme, rang, etat, environnement, b, nb, deposee_le)| DsnDto {
-                id,
-                annee,
-                mois,
-                nature,
-                type_declaration,
-                norme,
-                rang,
-                etat,
-                environnement,
-                controle_bloquants: b,
-                controle_non_bloquants: nb,
-                deposee_le,
-            })
+            .map(
+                |(
+                    id,
+                    annee,
+                    mois,
+                    nature,
+                    type_declaration,
+                    norme,
+                    rang,
+                    etat,
+                    environnement,
+                    b,
+                    nb,
+                    deposee_le,
+                )| DsnDto {
+                    id,
+                    annee,
+                    mois,
+                    nature,
+                    type_declaration,
+                    norme,
+                    rang,
+                    etat,
+                    environnement,
+                    controle_bloquants: b,
+                    controle_non_bloquants: nb,
+                    deposee_le,
+                },
+            )
             .collect())
     }
 
@@ -237,10 +294,13 @@ impl PgEnt {
         id: Uuid,
         s: &DeposerDsnBody,
     ) -> Result<DsnDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer).await?;
+        self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer)
+            .await?;
         for m in &s.motivations {
             if !code_anomalie_ok(&m.code) || !texte_ok(&m.motif, 3, 300) {
-                return Err(refus("motivation : code d'anomalie et motif de 3 à 300 caractères"));
+                return Err(refus(
+                    "motivation : code d'anomalie et motif de 3 à 300 caractères",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -254,11 +314,26 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((annee, mois, nature, type_declaration, norme, etat, rang, environnement, _emp, bloquants, non_bloquants)) = d else {
+        let Some((
+            annee,
+            mois,
+            nature,
+            type_declaration,
+            norme,
+            etat,
+            rang,
+            environnement,
+            _emp,
+            bloquants,
+            non_bloquants,
+        )) = d
+        else {
             return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
         };
         if etat != "controlee" || bloquants != 0 {
-            return Err(conflit("seule une DSN contrôlée, sans anomalie bloquante, se dépose"));
+            return Err(conflit(
+                "seule une DSN contrôlée, sans anomalie bloquante, se dépose",
+            ));
         }
         let non: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, code FROM ent_dsn_anomalie WHERE etablissement_id = $1 AND declaration_id = $2 AND gravite = 'non_bloquante'",
@@ -270,7 +345,9 @@ impl PgEnt {
         .map_err(db)?;
         for (aid, code) in &non {
             let Some(m) = s.motivations.iter().find(|m| &m.code == code) else {
-                return Err(refus("chaque anomalie non bloquante doit être motivée avant le dépôt"));
+                return Err(refus(
+                    "chaque anomalie non bloquante doit être motivée avant le dépôt",
+                ));
             };
             sqlx::query("UPDATE ent_dsn_anomalie SET motif = $3, motive_par_user_id = $4 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -319,10 +396,14 @@ impl PgEnt {
         s: &RetourDsnBody,
         maintenant: DateTime<Utc>,
     ) -> Result<RetourDsnDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer).await?;
+        self.fin_exiger(etab, actor, role, Action::PaieDsnDeposer)
+            .await?;
         let recu = date_dsn(s.recu_le)?;
         let contenu = match s.nature.as_str() {
-            "accuse" => ContenuRetour::Accuse { recu_le: recu, identifiant_depot: String::new() },
+            "accuse" => ContenuRetour::Accuse {
+                recu_le: recu,
+                identifiant_depot: String::new(),
+            },
             "bilan" => {
                 let mut v = Vec::new();
                 for a in &s.anomalies {
@@ -355,7 +436,9 @@ impl PgEnt {
                 }
                 ContenuRetour::CrmNominatif { taux: v }
             }
-            "crm_cotisations" => ContenuRetour::CrmCotisations { cotisations: Vec::new() },
+            "crm_cotisations" => ContenuRetour::CrmCotisations {
+                cotisations: Vec::new(),
+            },
             _ => return Err(refus("nature de retour inconnue")),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -373,13 +456,24 @@ impl PgEnt {
         let (Some(etat_av), Some(deposee_le)) = (etat_de(&etat), deposee_le) else {
             return Err(conflit("cette DSN n'a pas été déposée"));
         };
-        let retour = Retour { empreinte_declaration: s.empreinte_declaration.clone(), recu_le: recu, contenu };
-        let app = appliquer(etat_av, &empreinte, date_dsn(deposee_le)?, &retour).map_err(|e| match e {
-            ErreurRetour::AutreDeclaration => refus("ce retour ne répond pas à cette déclaration"),
-            ErreurRetour::EtatIncompatible { .. } => conflit("ce retour n'est pas attendu dans l'état actuel de la DSN"),
-            ErreurRetour::TauxHorsBornes => refus("taux de prélèvement hors de 0 à 100 %"),
-            ErreurRetour::DateAvantDepot => refus("retour daté avant le dépôt"),
-        })?;
+        let retour = Retour {
+            empreinte_declaration: s.empreinte_declaration.clone(),
+            recu_le: recu,
+            contenu,
+        };
+        let app =
+            appliquer(etat_av, &empreinte, date_dsn(deposee_le)?, &retour).map_err(
+                |e| match e {
+                    ErreurRetour::AutreDeclaration => {
+                        refus("ce retour ne répond pas à cette déclaration")
+                    }
+                    ErreurRetour::EtatIncompatible { .. } => {
+                        conflit("ce retour n'est pas attendu dans l'état actuel de la DSN")
+                    }
+                    ErreurRetour::TauxHorsBornes => refus("taux de prélèvement hors de 0 à 100 %"),
+                    ErreurRetour::DateAvantDepot => refus("retour daté avant le dépôt"),
+                },
+            )?;
         let retour_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_dsn_retour (id, etablissement_id, declaration_id, nature, recu_le, nb_anomalies, objet_id, \
@@ -398,16 +492,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if app.etat != etat_av {
-            sqlx::query("UPDATE ent_dsn_declaration SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .bind(etat_code(app.etat))
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_dsn_declaration SET etat = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(etat_code(app.etat))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         for t in &app.taux_a_enregistrer {
-            let salarie: Uuid = t.salarie.parse().map_err(|_| refus("identifiant de salarié invalide"))?;
+            let salarie: Uuid = t
+                .salarie
+                .parse()
+                .map_err(|_| refus("identifiant de salarié invalide"))?;
             sqlx::query(
                 "INSERT INTO ent_paie_taux_pas (id, etablissement_id, salarie_id, taux_centiemes, date_effet, retour_id) \
                  VALUES ($1,$2,$3,$4,$5,$6)",
@@ -434,7 +533,11 @@ impl PgEnt {
             taches: app
                 .taches
                 .into_iter()
-                .map(|t| TacheDsnDto { libelle: t.libelle, echeance: date_chrono(t.echeance), salarie_id: t.salarie.and_then(|s| s.parse().ok()) })
+                .map(|t| TacheDsnDto {
+                    libelle: t.libelle,
+                    echeance: date_chrono(t.echeance),
+                    salarie_id: t.salarie.and_then(|s| s.parse().ok()),
+                })
                 .collect(),
             taux_enregistres: app.taux_a_enregistrer.len() as i32,
         })
