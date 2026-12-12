@@ -26,6 +26,52 @@ pub fn reformulation_recevable(texte: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Longueur maximale d'un message de conversation (le serveur recontrôle).
+pub const MESSAGE_IA_MAX: usize = 4000;
+
+/// Tons de réponse proposés (liste fermée, identique à la base).
+pub const TONS: [&str; 3] = ["neutre", "court", "detaille"];
+
+pub fn libelle_ton(code: &str) -> String {
+    match code {
+        "neutre" => "Neutre".to_string(),
+        "court" => "Court".to_string(),
+        "detaille" => "Détaillé".to_string(),
+        autre => autre.to_string(),
+    }
+}
+
+/// Auteur lisible d'un message de conversation.
+pub fn auteur_lisible(code: &str) -> &'static str {
+    if code == "assistant" {
+        "Assistant (généré automatiquement)"
+    } else {
+        "Vous"
+    }
+}
+
+/// Titre d'une conversation, avec un titre par défaut quand il est vide.
+pub fn titre_affiche(titre: &str) -> String {
+    let t = titre.trim();
+    if t.is_empty() {
+        "Conversation sans titre".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+/// Message recevable avant envoi : non vide, borné.
+pub fn message_recevable(texte: &str) -> Result<(), &'static str> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return Err("Saisissez votre message.");
+    }
+    if t.chars().count() > MESSAGE_IA_MAX {
+        return Err("Le message est trop long : 4 000 caractères au plus.");
+    }
+    Ok(())
+}
+
 /// Montant en euros, virgule décimale (« 50,00 € »).
 pub fn euros(centimes: u32) -> String {
     format!("{},{:02} €", centimes / 100, centimes % 100)
@@ -41,6 +87,18 @@ mod tests {
         assert!(reformulation_recevable("Bonjour").is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX)).is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn conversation_libelles_et_messages() {
+        assert_eq!(titre_affiche("  "), "Conversation sans titre");
+        assert_eq!(titre_affiche("Mon sujet"), "Mon sujet");
+        assert_eq!(auteur_lisible("personne"), "Vous");
+        assert!(auteur_lisible("assistant").contains("automatiquement"));
+        assert!(message_recevable("").is_err());
+        assert!(message_recevable("Bonjour").is_ok());
+        assert!(message_recevable(&"a".repeat(MESSAGE_IA_MAX + 1)).is_err());
+        assert_eq!(libelle_ton("detaille"), "Détaillé");
     }
 
     #[test]
