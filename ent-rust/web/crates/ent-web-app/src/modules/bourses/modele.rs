@@ -25,10 +25,25 @@ pub fn libelle_mode(mode: &str) -> &'static str {
 
 /// Montant saisi en euros (« 450 », « 450,5 », « 450.50 ») vers des centimes entiers, jamais de flottant. 0,01 € à 5 000 €.
 pub fn centimes_depuis(saisie: &str) -> Result<i64, String> {
-    centimes_borne(saisie, 500_000).map_err(|e| match e {
-        ErreurMontant::Format => "Montant en euros, par exemple 450 ou 450,50.".to_string(),
-        ErreurMontant::Hors => "Le montant annuel est compris entre 0,01 € et 5 000 €.".to_string(),
-    })
+    let t = saisie.trim().replace(',', ".").replace(' ', "");
+    let (entier, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
+    let valide = !entier.is_empty()
+        && entier.chars().all(|c| c.is_ascii_digit())
+        && frac.len() <= 2
+        && frac.chars().all(|c| c.is_ascii_digit());
+    if !valide {
+        return Err("Montant en euros, par exemple 450 ou 450,50.".to_string());
+    }
+    let centimes = entier
+        .parse::<i64>()
+        .map_err(|_| "Montant trop grand.".to_string())?
+        * 100
+        + format!("{frac:0<2}").parse::<i64>().unwrap_or(0);
+    if (1..=500_000).contains(&centimes) {
+        Ok(centimes)
+    } else {
+        Err("Le montant annuel est compris entre 0,01 € et 5 000 €.".to_string())
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,6 +86,60 @@ pub const MOTIFS_CODES: [(&str, &str); 8] = [
     ("changement_de_situation", "Changement de situation"),
     ("erreur_de_saisie", "Erreur de saisie"),
 ];
+
+/// Financeurs, dépenses visées, primes et motifs (mêmes codes que le serveur).
+pub const FINANCEURS: [(&str, &str); 5] = [
+    ("region", "Région"),
+    ("departement", "Département"),
+    ("commune", "Commune"),
+    ("etablissement", "Établissement"),
+    ("autre", "Autre financeur"),
+];
+pub const CIBLES_AIDE: [(&str, &str); 6] = [
+    ("restauration", "Restauration"),
+    ("internat", "Internat"),
+    ("scolarite", "Scolarité"),
+    ("voyage", "Voyage scolaire"),
+    ("equipement", "Équipement"),
+    ("autre", "Autre dépense"),
+];
+pub const PRIMES: [(&str, &str); 4] = [
+    ("internat", "Prime d'internat"),
+    ("equipement", "Prime d'équipement"),
+    ("reprise_etudes", "Prime de reprise d'études"),
+    ("merite", "Bourse au mérite"),
+];
+pub const MOTIFS_ANNULATION: [(&str, &str); 5] = [
+    ("changement_de_situation", "Changement de situation"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+    ("depart_de_l_etablissement", "Départ de l'établissement"),
+    ("doublon", "Doublon"),
+    ("autre", "Autre motif"),
+];
+pub const MOTIFS_RECOURS: [(&str, &str); 4] = [
+    ("erreur_de_l_administration", "Erreur de l'administration"),
+    ("pieces_nouvelles", "Pièces nouvelles"),
+    ("changement_de_situation", "Changement de situation"),
+    ("autre", "Autre motif"),
+];
+
+/// Liste de choix `(code, libellé)` pour un composant de sélection.
+pub fn options(table: &[(&str, &str)]) -> Vec<(String, String)> {
+    table
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect()
+}
+
+/// Durée en heures lue en jours et heures (« 2 j 5 h »).
+pub fn duree_lisible(heures: i64) -> String {
+    let h = heures.max(0);
+    if h < 24 {
+        format!("{h} h")
+    } else {
+        format!("{} j {} h", h / 24, h % 24)
+    }
+}
 
 /// Cibles d'une aide du fonds (mêmes codes que le serveur).
 pub const CIBLES_FONDS: [(&str, &str); 5] = [
@@ -152,6 +221,14 @@ mod tests {
         ] {
             assert!(centimes_depuis(mauvais).is_err(), "{mauvais}");
         }
+    }
+
+    #[test]
+    fn les_durees_se_lisent_en_jours_et_heures() {
+        assert_eq!(duree_lisible(5), "5 h");
+        assert_eq!(duree_lisible(53), "2 j 5 h");
+        assert_eq!(duree_lisible(-3), "0 h");
+        assert_eq!(options(&PRIMES).len(), 4);
     }
 
     #[test]

@@ -967,6 +967,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2612_bourses_b2_pieces"),
     // Socle 26, lot B5 (2520 : fonds social et fonds des cantines, demandes, historique en ajout seul ; **fin de tableau**, règle 38). Plage 2520–2539 du socle 26. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2520_bourses_b5_fonds_social"),
+    // Socle 26, lots B6, B7 et B7b (2521 : aides locales et quotient familial ; 2522 : primes et recours ; **fin de tableau**, règle 38). Plage 2520–2539. Numéros sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2521_bourses_b6_aides_locales_quotient"),
+    m!("2522_bourses_b7_primes_recours"),
     // Socle 9 (interopérabilité), plage 3900–3999 : lot X1b (moteur d'échanges : paramétrage, réception et lots,
     // enregistrements). **Fin de tableau**, règle 38. Numéros sous 6434 : `MIGRATION_TAG` inchangé.
     m!("3900_echanges_parametres"),

@@ -140,6 +140,7 @@ pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod bourses_b2;
 pub mod bourses_b5;
+pub mod bourses_b6;
 pub mod brouillons;
 pub mod competences_c3;
 #[cfg(all(test, feature = "labo"))]
@@ -194,6 +195,8 @@ mod tests_bourses_b1;
 mod tests_bourses_b2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_brouillons;
 #[cfg(all(test, feature = "labo"))]

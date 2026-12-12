@@ -12,7 +12,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    centimes_depuis, euros, libelle_mode, libelle_statut_personnel, ton_statut, MOTIFS_CODES,
+    centimes_borne, centimes_depuis, euros, libelle_mode, libelle_statut_personnel, ton_statut,
+    MOTIFS_CODES,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -49,6 +50,7 @@ fn Contenu() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
+        <p><a href=super::ADRESSE_AIDES>"Aides locales, quotient familial et pilotage →"</a></p>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {
@@ -282,6 +284,8 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
                 })}
             </div>
             {ouvert.then(|| view! { <Accord id=id version=version ecriture=ecriture/> })}
+            {(dossier.statut == "accordee").then(|| view! { <Primes dossier=id ecriture=ecriture/> })}
+            {(dossier.statut == "refusee").then(|| view! { <Recours dossier=id ecriture=ecriture/> })}
             {(ouvert || annulable).then(|| view! { <Motiver id=id version=version annulable=dossier.statut == "accordee" ecriture=ecriture/> })}
         </article>
     }
@@ -380,6 +384,136 @@ fn Motiver(id: Uuid, version: i32, annulable: bool, ecriture: Ecriture) -> impl 
                         <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(false))>"Refuser"</Bouton>
                     })}
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(true))>"Annuler le dossier"</Bouton>
+                </div>
+            </div>
+        </details>
+    }
+}
+
+#[component]
+fn Primes(dossier: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().bourses_primes(dossier).await });
+    let nature = RwSignal::new("internat".to_string());
+    let montant = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match centimes_borne(&montant.get_untracked(), 200_000) {
+            Err(_) => erreur.set(Some(
+                "Montant en euros, au plus 2 000 € (cumul avec la bourse sous 4 000 €)."
+                    .to_string(),
+            )),
+            Ok(c) => {
+                erreur.set(None);
+                let n = nature.get_untracked();
+                ecriture.lancer(async move {
+                    session::client()
+                        .bourses_attribuer_prime(dossier, &n, c)
+                        .await?;
+                    Ok("Prime accordée.".to_string())
+                });
+            }
+        }
+    };
+    view! {
+        <details>
+            <summary>"Primes"</summary>
+            {move || match liste.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>{l.into_iter().map(|p| {
+                        let (pid, active) = (p.id, p.statut == "accordee");
+                        view! {
+                            <li>
+                                {p.nature_libelle.clone()}" : "<strong>{euros(p.montant_centimes)}</strong>
+                                {p.motif_libelle.clone().map(|m| format!(" — annulée ({m})"))}
+                                {active.then(|| view! {
+                                    " "<Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_annuler_prime(pid, "erreur_de_saisie").await?;
+                                            Ok("Prime annulée (erreur de saisie).".to_string())
+                                        });
+                                    })>"Annuler (erreur de saisie)"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id=format!("brs-pn-{dossier}") libelle="Prime" valeur=nature options=super::modele::options(&super::modele::PRIMES)/>
+                <ChampTexte id=format!("brs-pm-{dossier}") libelle="Montant (€)" valeur=montant inputmode="decimal" requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Accorder la prime"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn Recours(dossier: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().bourses_recours(dossier).await });
+    let nature = RwSignal::new("contestation".to_string());
+    let motif = RwSignal::new("pieces_nouvelles".to_string());
+    let natures = vec![
+        (
+            "contestation".to_string(),
+            "Contestation du refus".to_string(),
+        ),
+        (
+            "changement_de_situation".to_string(),
+            "Changement de situation".to_string(),
+        ),
+    ];
+    view! {
+        <details>
+            <summary>"Recours"</summary>
+            {move || match liste.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>{l.into_iter().map(|r| {
+                        let (rid, version, ouvert) = (r.id, r.version, r.statut == "depose");
+                        view! {
+                            <li>
+                                {format!("{} — {}", r.motif_libelle, match r.statut.as_str() {
+                                    "depose" => "en cours",
+                                    "accepte" => "accepté, nouveau dossier ouvert",
+                                    _ => "rejeté",
+                                })}
+                                {ouvert.then(|| view! {
+                                    " "<Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_decider_recours(rid, version, true).await?;
+                                            Ok("Recours accepté : un nouveau dossier est ouvert.".to_string())
+                                        });
+                                    })>"Accepter"</Bouton>
+                                    " "<Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_decider_recours(rid, version, false).await?;
+                                            Ok("Recours rejeté.".to_string())
+                                        });
+                                    })>"Rejeter"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            <div class="fgc-formulaire">
+                <Selection id=format!("brs-rn-{dossier}") libelle="Nature" valeur=nature options=natures/>
+                <Selection id=format!("brs-rm-{dossier}") libelle="Motif" valeur=motif options=super::modele::options(&super::modele::MOTIFS_RECOURS)/>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        let (n, m) = (nature.get_untracked(), motif.get_untracked());
+                        ecriture.lancer(async move {
+                            session::client().bourses_deposer_recours(dossier, &n, &m).await?;
+                            Ok("Recours déposé.".to_string())
+                        });
+                    })>"Déposer un recours"</Bouton>
                 </div>
             </div>
         </details>

@@ -170,6 +170,298 @@ impl ApiClient {
     }
 }
 
+/// Un dispositif d'aide locale.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DispositifAide {
+    pub id: Uuid,
+    pub annee_scolaire: String,
+    pub libelle: String,
+    pub financeur_libelle: String,
+    pub cible_libelle: String,
+    pub plafond_eleve_centimes: i64,
+    pub budget_centimes: Option<i64>,
+    pub attribue_centimes: i64,
+    pub reste_centimes: Option<i64>,
+    pub publie: bool,
+}
+
+/// Une aide locale attribuée à un élève (lecture du personnel).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AttributionAide {
+    pub id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub motif_libelle: Option<String>,
+}
+
+/// Une version du quotient familial.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct QuotientBourse {
+    pub version: i32,
+    pub quotient_euros: i32,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// Une prime attachée à un dossier de bourse accordé.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PrimeBourse {
+    pub id: Uuid,
+    pub nature_libelle: String,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub motif_libelle: Option<String>,
+}
+
+/// Un recours après refus.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RecoursBourse {
+    pub id: Uuid,
+    pub statut: String,
+    pub nature: String,
+    pub motif_libelle: String,
+    pub dossier_remplacant_id: Option<Uuid>,
+    pub version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EchelonPilotage {
+    pub echelon: i16,
+    pub dossiers: i64,
+    pub montant_centimes: i64,
+}
+
+/// Pilotage d'une campagne (sans identité).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PilotageBourses {
+    pub demandes: i64,
+    pub instruction: i64,
+    pub accordees: i64,
+    pub refusees: i64,
+    pub annulees: i64,
+    pub taux_instruction_pct: i64,
+    pub delai_moyen_heures: Option<i64>,
+    pub montant_accorde_centimes: i64,
+    pub par_echelon: Vec<EchelonPilotage>,
+    pub primes_centimes: i64,
+    pub recours_ouverts: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PrimeFamille {
+    pub eleve_prenom: String,
+    pub nature_libelle: String,
+    pub montant_centimes: i64,
+    pub annee_scolaire: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AideFamille {
+    pub eleve_prenom: String,
+    pub dispositif_libelle: String,
+    pub financeur_libelle: String,
+    pub cible_libelle: String,
+    pub montant_centimes: i64,
+    pub annee_scolaire: String,
+}
+
+/// Primes et aides locales publiées, telles que la famille les lit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AidesFamille {
+    pub primes: Vec<PrimeFamille>,
+    pub aides_locales: Vec<AideFamille>,
+}
+
+impl ApiClient {
+    /// `GET /moi/aides`.
+    pub async fn bourses_mes_aides(&self) -> Result<AidesFamille, ApiError> {
+        self.appel(Methode::Get, "/moi/aides", None).await
+    }
+
+    /// `GET /bourses/aides/dispositifs` (`bourses.gerer`).
+    pub async fn bourses_dispositifs(&self) -> Result<Vec<DispositifAide>, ApiError> {
+        self.appel(Methode::Get, "/bourses/aides/dispositifs", None)
+            .await
+    }
+
+    /// `POST /bourses/aides/dispositifs`.
+    pub async fn bourses_creer_dispositif(
+        &self,
+        annee_scolaire: &str,
+        libelle: &str,
+        financeur: &str,
+        cible: &str,
+        plafond_eleve_centimes: i64,
+        budget_centimes: Option<i64>,
+    ) -> Result<DispositifAide, ApiError> {
+        let corps = serde_json::json!({
+            "annee_scolaire": annee_scolaire, "libelle": libelle, "financeur": financeur, "cible": cible,
+            "plafond_eleve_centimes": plafond_eleve_centimes, "budget_centimes": budget_centimes,
+        });
+        self.appel(Methode::Post, "/bourses/aides/dispositifs", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/aides/dispositifs/{id}/publication` : le règlement devient lisible par les familles.
+    pub async fn bourses_publier_dispositif(&self, id: Uuid) -> Result<DispositifAide, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/aides/dispositifs/{id}/publication"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /bourses/aides/dispositifs/{id}/attributions`.
+    pub async fn bourses_attributions(
+        &self,
+        dispositif: Uuid,
+    ) -> Result<Vec<AttributionAide>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/aides/dispositifs/{dispositif}/attributions"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/aides/attributions`.
+    pub async fn bourses_attribuer_aide(
+        &self,
+        dispositif: Uuid,
+        eleve: Uuid,
+        montant_centimes: i64,
+    ) -> Result<AttributionAide, ApiError> {
+        let corps = serde_json::json!({ "dispositif_id": dispositif, "eleve_id": eleve, "montant_centimes": montant_centimes });
+        self.appel(Methode::Post, "/bourses/aides/attributions", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/aides/attributions/{id}/annulation` : motif codé.
+    pub async fn bourses_annuler_aide(
+        &self,
+        id: Uuid,
+        motif_code: &str,
+    ) -> Result<AttributionAide, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/aides/attributions/{id}/annulation"),
+            Some(serde_json::json!({ "motif_code": motif_code })),
+        )
+        .await
+    }
+
+    /// `POST /bourses/quotient` : nouvelle version du quotient familial.
+    pub async fn bourses_poser_quotient(
+        &self,
+        eleve: Uuid,
+        annee: &str,
+        quotient_euros: i32,
+    ) -> Result<QuotientBourse, ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "annee_scolaire": annee, "quotient_euros": quotient_euros });
+        self.appel(Methode::Post, "/bourses/quotient", Some(corps))
+            .await
+    }
+
+    /// `GET /eleves/{id}/bourses/quotient?annee=`.
+    pub async fn bourses_quotients(
+        &self,
+        eleve: Uuid,
+        annee: &str,
+    ) -> Result<Vec<QuotientBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/bourses/quotient?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /bourses/dossiers/{id}/primes`.
+    pub async fn bourses_primes(&self, dossier: Uuid) -> Result<Vec<PrimeBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/dossiers/{dossier}/primes"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/primes`.
+    pub async fn bourses_attribuer_prime(
+        &self,
+        dossier: Uuid,
+        nature: &str,
+        montant_centimes: i64,
+    ) -> Result<PrimeBourse, ApiError> {
+        let corps = serde_json::json!({ "dossier_id": dossier, "nature": nature, "montant_centimes": montant_centimes });
+        self.appel(Methode::Post, "/bourses/primes", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/primes/{id}/annulation`.
+    pub async fn bourses_annuler_prime(
+        &self,
+        id: Uuid,
+        motif_code: &str,
+    ) -> Result<PrimeBourse, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/primes/{id}/annulation"),
+            Some(serde_json::json!({ "motif_code": motif_code })),
+        )
+        .await
+    }
+
+    /// `GET /bourses/dossiers/{id}/recours`.
+    pub async fn bourses_recours(&self, dossier: Uuid) -> Result<Vec<RecoursBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/dossiers/{dossier}/recours"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/recours` : sur un dossier refusé.
+    pub async fn bourses_deposer_recours(
+        &self,
+        dossier: Uuid,
+        nature: &str,
+        motif_code: &str,
+    ) -> Result<RecoursBourse, ApiError> {
+        let corps = serde_json::json!({ "dossier_id": dossier, "nature": nature, "motif_code": motif_code });
+        self.appel(Methode::Post, "/bourses/recours", Some(corps))
+            .await
+    }
+
+    /// `POST /bourses/recours/{id}/decision` : accepté, il ouvre un dossier de remplacement.
+    pub async fn bourses_decider_recours(
+        &self,
+        id: Uuid,
+        version: i32,
+        accepte: bool,
+    ) -> Result<RecoursBourse, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/recours/{id}/decision"),
+            Some(serde_json::json!({ "version": version, "accepte": accepte })),
+        )
+        .await
+    }
+
+    /// `GET /bourses/campagnes/{id}/pilotage`.
+    pub async fn bourses_pilotage(&self, campagne: Uuid) -> Result<PilotageBourses, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/campagnes/{campagne}/pilotage"),
+            None,
+        )
+        .await
+    }
+}
+
 /// Un fonds (social ou cantines) avec son plafond annuel et ce qui en reste.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct FondsBourse {
