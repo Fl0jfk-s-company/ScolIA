@@ -19,3 +19,10 @@ Fichier : `crates/ent-api/src/messagerie_m3.rs` (aucune règle, tout est dans `e
 Test : `tests_messagerie_m3_http` (401, parent refusé, création et paramétrage de bout en bout, filtre invalide, cloisonnement indistinct d'un identifiant inexistant).
 
 Non fait : écrans Leptos des boîtes (M14), routes de M2 (aperçu des destinataires) et de M4 (modèles, brouillons, programmation), messages entrants SMS / courriel (`deposer_message_entrant` : appel interne, sans route), routes mobiles (contrat `routes.txt`).
+
+## Suite : routes de M2 et M4 (`crates/ent-api/src/messagerie_m2_m4.rs`)
+`GET/PUT /messagerie/matrice` (sept réglages ; valeurs inconnues refusées en 422), `GET /messagerie/eleves/{eleve_id}/destinataires` (aperçu), `POST /messagerie/fils/{fil_id}/{separer,repondre-programme,fusionner,scinder}`, `POST /messagerie/lots/apercu` puis `/messagerie/lots/{lot_id}/confirmer`, `GET/POST /messagerie/modeles` (portée `personnel`, `boite`, `etablissement`), `POST /messagerie/messages/{message_id}/{corriger,retirer}`, `GET/POST /messagerie/brouillons`, `DELETE /messagerie/brouillons/{id}`, `POST …/{id}/envoyer`. Aucune règle dans les routes.
+
+**Défaut trouvé par le test inter-établissements et corrigé** : `saisir_message_telephonique_for_actor` acceptait un `appelant_personne_id` quelconque (201) ; la fiche doit exister dans l'établissement de la session, sinon 404 (`msg_m3.rs`). L'élève d'un autre établissement était déjà refusé comme un élève inexistant.
+
+Test : `tests_messagerie_m2_m4_http`. Non fait : `peut_ecrire_for_actor` (pas de route : la matrice sert aux services internes), `appliquer_majorite_eleve` (tâche de fond), écrans Leptos (M14).

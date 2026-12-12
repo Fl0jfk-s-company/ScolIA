@@ -63,6 +63,7 @@ mod evaluations_v8;
 mod finances;
 mod ia;
 mod finances_comptes;
+pub mod finances_grilles;
 mod frm;
 mod inclusion;
 mod individu;
@@ -80,6 +81,7 @@ mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+pub mod restauration;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
@@ -150,7 +152,11 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
-pub use bourses::DossierBourseFamille;
+pub use bourses::{
+    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
+    DossierBourseFamille, EchelonPilotage, PilotageBourses, PrimeBourse, PrimeFamille,
+    QuotientBourse, RecoursBourse,
+};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{

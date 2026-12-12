@@ -178,6 +178,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
+                    <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
+                    <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
+                    <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
@@ -186,6 +189,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("payeurs") view=modules::finances_comptes::PagePayeurs/>
                     <Route path=path!("mes-factures") view=modules::finances::PageFinancesFamille/>
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
+                    <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
+                    <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
@@ -203,6 +208,7 @@ pub fn App() -> impl IntoView {
                     // Socle 18 (FO2, FO3) : moteur de formulaires.
                     <Route path=path!("frm") view=modules::frm::PageFrm/>
                     <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
+                    <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
                     <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
                     <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
                     // Socle 27, lot G3a : guichet des demandes de droits et page « Mes données ».

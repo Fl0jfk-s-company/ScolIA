@@ -10,45 +10,68 @@
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
 mod absence_repo;
+mod individu;
 mod assiduite;
 mod assiduite_as1;
 mod assiduite_as2;
 mod assiduite_as3;
 mod assiduite_as4;
 mod assiduite_as5;
-mod individu;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
-pub mod accompagnement;
-pub mod accords;
-pub mod accords_fo3;
-mod accords_service;
-mod accords_verifier;
-/// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
-pub mod afaire;
-pub mod afaire_files;
-mod afaire_service;
-mod afaire_sources;
-pub mod agenda;
-pub mod agenda_lieux;
-mod annonce_repo;
-mod appel_repo;
+pub mod espaces;
+mod espaces_contenu;
+mod espaces_partages;
+mod espaces_quota;
+mod espaces_service;
+pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
 mod assiduite_tableau;
-mod auth_repo;
-mod bank_repo;
-pub mod bourses_b0;
-pub mod bourses_b1;
-mod cahier_texte_repo;
-pub mod campagnes;
-mod carnet_repo;
-mod champs_chiffres;
-pub mod competences_c1;
-pub mod competences_c2;
-pub mod competences_c3;
-mod continuum_repo;
-mod controle_demarrage;
-mod copilote;
+pub mod sante_acc;
+pub mod accompagnement;
+mod discipline_vs;
+mod discipline_d0;
+pub mod discipline_d1;
+pub mod discipline_d2;
+pub mod discipline_d3;
+pub mod discipline_d4;
+pub mod discipline_d7;
+pub mod discipline_d5;
+pub mod discipline_d6;
+pub mod discipline_d8;
+pub mod discipline_d9;
+pub mod discipline_d10;
+pub mod discipline_d13;
+mod vie_scolaire;
+pub mod portail;
+pub mod portail_modes;
+/// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
+pub mod afaire;
+pub mod afaire_files;
+pub mod recherche_globale;
+mod afaire_service;
+mod afaire_sources;
+/// Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
+pub mod evaluations;
+/// Socle 21, lot V1 : tables `eva_*`, règles de calcul, résultats historisés, états de période, reprise M2.
+pub mod evaluations_v1;
+pub mod evaluations_v3;
+pub mod evaluations_v3_eval;
+pub mod evaluations_v3_import;
+pub mod evaluations_v3f;
+pub mod evaluations_v4;
+pub mod evaluations_v14;
+pub mod evaluations_v4b;
+pub mod evaluations_v5;
+pub mod evaluations_v6;
+pub mod evaluations_v7;
+pub mod evaluations_v8;
+pub mod evaluations_v10;
+pub mod evaluations_v11;
+pub mod evaluations_v16;
+mod evaluations_bulletin;
+pub mod evaluations_v15;
+mod enseignements;
 pub mod cours;
 /// Socle N1 (demandes et flux de travail), lot N1-0 : cœur et garde-fous.
 pub mod demandes;
@@ -59,145 +82,66 @@ pub mod demandes_echanges;
 pub mod demandes_files;
 /// Lot N1-3 : HSE en heures, validées par la direction (D-061) ; port vers le socle 15, export de secours.
 pub mod demandes_hse;
-/// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.
-pub mod demandes_prise;
-/// Socle N1, lot N1-5 : reprise des données du Next.js (R9), guichet en lecture seule.
-pub mod demandes_reprise;
 /// Lot N1-3 : reprographie, file d'impression par site, « prête » par geste authentifié.
 pub mod demandes_repro;
+/// Socle N1, lot N1-5 : reprise des données du Next.js (R9), guichet en lecture seule.
+pub mod demandes_reprise;
+/// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.
+pub mod demandes_prise;
 pub mod demandes_routage;
-mod discipline_d0;
-pub mod discipline_d1;
-pub mod discipline_d10;
-pub mod discipline_d13;
-pub mod discipline_d2;
-pub mod discipline_d3;
-pub mod discipline_d4;
-pub mod discipline_d5;
-pub mod discipline_d6;
-pub mod discipline_d7;
-pub mod discipline_d8;
-pub mod discipline_d9;
-mod discipline_vs;
-mod document_repo;
 /// Socle 7 (documents, pièces et signatures), lots D2 et D3 : types, natures et ports de la brique.
 pub mod documents;
+/// Socle 7 : service de la brique (émission, réémission, annulation, lecture, registre, paramétrage).
+pub mod documents_natures;
 /// Socle 7, lot D4 : coffre (responsable, élève, agent), accusés, export, bascule à la majorité, retrait sur suspension.
 pub mod documents_coffre;
 pub mod documents_courrier;
-/// Socle 7 : service de la brique (émission, réémission, annulation, lecture, registre, paramétrage).
-pub mod documents_natures;
-/// Socle 7 : rendu PDF des attestations sur `ent-pdf`.
-pub mod documents_pdf;
+/// Archive ZIP « stored » écrite à la main (export du coffre).
+pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
 pub mod documents_pieces;
 pub mod documents_pieces_taches;
+/// Socle 7 : rendu PDF des attestations sur `ent-pdf`.
+pub mod documents_pdf;
 pub mod documents_repo;
 /// Socle 7, lot D6 : brique de signature (modes, preuve chaînée, parapheur, horodatage RFC 3161).
 pub mod documents_signature;
 pub mod documents_signature_repo;
 pub mod documents_signature_signer;
-/// Archive ZIP « stored » écrite à la main (export du coffre).
-pub mod documents_zip;
-mod edt_repo;
-mod eleve_compte_repo;
-mod eleve_repo;
-mod enseignements;
-pub mod espaces;
-mod espaces_contenu;
-mod espaces_partages;
-mod espaces_quota;
-mod espaces_service;
-pub mod espaces_taches;
-/// Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
-pub mod evaluations;
-mod evaluations_bulletin;
+#[cfg(all(test, feature = "labo"))]
+mod tests_mobile_mb0;
 mod evaluations_conseil;
-/// Socle 21, lot V1 : tables `eva_*`, règles de calcul, résultats historisés, états de période, reprise M2.
-pub mod evaluations_v1;
-pub mod evaluations_v10;
-pub mod evaluations_v11;
-pub mod evaluations_v14;
-pub mod evaluations_v15;
-pub mod evaluations_v16;
-pub mod evaluations_v3;
-pub mod evaluations_v3_eval;
-pub mod evaluations_v3_import;
-pub mod evaluations_v3f;
-pub mod evaluations_v4;
-pub mod evaluations_v4b;
-pub mod evaluations_v5;
-pub mod evaluations_v6;
-pub mod evaluations_v7;
-pub mod evaluations_v8;
-mod event_store;
-mod fac_repo;
-pub mod formulaires;
-mod foyer_repo;
-pub mod frm_moteur;
-pub mod frm_reponse;
-mod frm_service;
-#[cfg(test)]
-mod garde_messagerie_lecture;
-pub mod idempotence;
-pub mod inclusion_in1;
-pub mod inclusion_in11a;
-pub mod inclusion_in11b;
-pub mod inclusion_in2;
-pub mod inclusion_in2b;
-pub mod inclusion_in3b;
-pub mod inclusion_in4a;
-pub mod inclusion_in5a;
-pub mod inclusion_in5b;
-pub mod inclusion_in6;
-pub mod inclusion_in7a;
-pub mod inclusion_in7b;
-pub mod inclusion_in8a;
-pub mod inclusion_in8d;
-pub mod inclusion_in9;
-mod infirmerie_repo;
-mod journal_limite;
-mod mail_repo;
-mod matiere_repo;
-mod migrate;
 pub mod module_sante;
-mod motif_repo;
-mod msg_m2;
-pub mod msg_matrice;
-mod msg_repo;
-mod msg_xmin_gele;
-pub mod notifications;
-pub mod ntf;
-pub mod portail;
-pub mod portail_modes;
-mod psy_repo;
-mod push_repo;
-pub mod recherche_globale;
-pub mod rencontres;
-pub mod sante_acc;
 pub mod sante_s1;
 pub mod sante_s2;
 pub mod sante_s2b;
 pub mod sante_s2c;
 pub mod sante_s3;
 pub mod sante_s7;
-mod sms_repo;
-#[cfg(all(test, feature = "labo"))]
-mod tests_bourses_b0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_bourses_b1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_competences_c0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_competences_c1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_competences_c2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_competences_c3;
-#[cfg(test)]
-mod tests_competences_suivi_parite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d0;
+pub mod inclusion_in1;
+pub mod inclusion_in2;
+pub mod inclusion_in2b;
+pub mod inclusion_in3b;
+pub mod inclusion_in4a;
+pub mod inclusion_in11a;
+pub mod inclusion_in5a;
+pub mod inclusion_in5b;
+pub mod inclusion_in6;
+pub mod inclusion_in7a;
+pub mod inclusion_in7b;
+pub mod inclusion_in11b;
+pub mod inclusion_in8a;
+pub mod inclusion_in8d;
+pub mod inclusion_in9;
+pub mod competences_c1;
+pub mod competences_c2;
+pub mod competences_c7;
+pub mod bourses_b0;
+pub mod bourses_b1;
+pub mod bourses_b2;
+pub mod bourses_b6;
+pub mod brouillons;
+pub mod competences_c3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
@@ -205,29 +149,17 @@ mod tests_evaluations_v0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
 #[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v10;
-#[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v11;
-#[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v14;
-#[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v15;
-#[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v16;
-#[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1_revue;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v3c;
 #[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v3f;
-#[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v4;
 #[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v4b;
-#[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v14;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v6;
 #[cfg(all(test, feature = "labo"))]
@@ -235,47 +167,124 @@ mod tests_evaluations_v7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v8;
 #[cfg(all(test, feature = "labo"))]
-mod tests_mobile_mb0;
+mod tests_evaluations_v10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v3f;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v4b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evaluations_v15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_brouillons;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3;
+#[cfg(test)]
+mod tests_competences_suivi_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
-mod vie_scolaire;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d0;
+pub mod campagnes;
+pub mod formulaires;
+pub mod accords;
+mod accords_service;
+pub mod accords_fo3;
+pub mod frm_moteur;
+mod frm_service;
+pub mod frm_reponse;
+mod accords_verifier;
+pub mod notifications;
+pub mod ntf;
+pub mod agenda;
+pub mod agenda_lieux;
+pub mod rencontres;
+mod champs_chiffres;
+mod annonce_repo;
+mod appel_repo;
+mod auth_repo;
+mod carnet_repo;
+mod cahier_texte_repo;
+mod continuum_repo;
+mod copilote;
+mod edt_repo;
+mod document_repo;
+mod eleve_compte_repo;
+mod eleve_repo;
+mod event_store;
+mod foyer_repo;
+mod infirmerie_repo;
+mod psy_repo;
+mod matiere_repo;
+mod migrate;
+mod controle_demarrage;
+mod motif_repo;
+mod fac_repo;
+mod mail_repo;
+mod sms_repo;
+mod push_repo;
+pub mod idempotence;
+mod bank_repo;
+mod msg_repo;
+mod journal_limite;
+mod msg_xmin_gele;
+#[cfg(test)]
+mod garde_messagerie_lecture;
+pub mod msg_matrice;
+mod msg_m2;
 pub use msg_m2::{ApercuDestinataires, ConversationApercu, DestinataireApercu};
 mod msg_m3;
 pub use msg_m3::{
-    cible_de_boite, urgence_deterministe, BoiteAccueil, BoiteVue, CanalEntrant, HoraireSaisie,
-    HoraireVue, LigneFile, MembreVue, MessagerieResolue, NoteInterne, OuvertureBoite, ParamBoite,
-    SaisieBoite, SaisieTelephone, TelephoneSaisi, Traitement, BANDEAU_URGENCE, CATALOGUE_BOITES,
-    ETIQUETTES_MAX, TITRE_NEUTRE_C3,
+    cible_de_boite, urgence_deterministe, BoiteAccueil, BoiteVue, CanalEntrant, HoraireSaisie, HoraireVue, LigneFile,
+    MembreVue, MessagerieResolue, NoteInterne, OuvertureBoite, ParamBoite, SaisieBoite, SaisieTelephone,
+    TelephoneSaisi, Traitement, BANDEAU_URGENCE, CATALOGUE_BOITES, ETIQUETTES_MAX, TITRE_NEUTRE_C3,
 };
 mod msg_m4;
 pub use msg_m4::{
-    ApercuLot, BrouillonSaisie, BrouillonVu, ModeleVu, PorteeModele, BROUILLONS_MAX,
-    CORRECTION_MINUTES, LOT_MAX_FILS, PROGRAMMATION_JOURS, RETRAIT_MINUTES,
+    ApercuLot, BrouillonSaisie, BrouillonVu, ModeleVu, PorteeModele, BROUILLONS_MAX, CORRECTION_MINUTES,
+    LOT_MAX_FILS, PROGRAMMATION_JOURS, RETRAIT_MINUTES,
 };
-mod msg_m12;
 mod msg_m5;
+mod msg_m12;
 pub use msg_m12::{FilActif, FluxMessagerie, ReglagesFlux, FLUX_ATTENTE_MAX_SECONDES};
 pub use msg_repo::PositionFlux;
 mod msg_m6;
+pub use msg_m6::{
+    disponibilite_a, libelle_ouverture, Disponibilite, DisponibiliteVue, LectureMessage, LectureParticipant,
+    PlageOuverture, PriseEnCharge, VueLecture, NON_LU_APRES_JOURS,
+};
 pub use msg_m5::{
-    cle_servie_est_a_moi, png_nettoye, retention_pieces_msg_depuis_env, BilanAnalysePieces,
-    BilanPurgeMsg, CarteDocument, CarteOuverte, IssueAnalyse, RapportRepriseM5,
-    CARTES_MAX_PAR_MESSAGE, ESPACE_SERVI, RETENTION_MSG_INFECTEES_JOURS,
+    cle_servie_est_a_moi, png_nettoye, retention_pieces_msg_depuis_env, BilanAnalysePieces, BilanPurgeMsg, CarteDocument, CarteOuverte,
+    IssueAnalyse, RapportRepriseM5, CARTES_MAX_PAR_MESSAGE, ESPACE_SERVI, RETENTION_MSG_INFECTEES_JOURS,
     RETENTION_MSG_REJETEES_JOURS,
 };
-pub use msg_m6::{
-    disponibilite_a, libelle_ouverture, Disponibilite, DisponibiliteVue, LectureMessage,
-    LectureParticipant, PlageOuverture, PriseEnCharge, VueLecture, NON_LU_APRES_JOURS,
-};
-mod accueil_ac0;
+mod note_repo;
 pub mod cahier;
-mod cahier_amenagements;
 pub mod cahier_c10;
 pub mod cahier_c2;
 mod cahier_c2_travaux;
@@ -284,38 +293,55 @@ pub mod cahier_c4;
 pub mod cahier_c5;
 mod cahier_c5_prof;
 pub mod cahier_c6;
+mod cahier_amenagements;
 pub mod cahier_c7;
 pub mod cahier_c8;
 pub mod cahier_c8_acces;
 pub mod cahier_c9;
-pub mod cahier_reactions;
 mod charge_calcul;
 mod evaluations_calendrier;
-mod internat_cas;
-mod internat_hebergement;
-mod internat_nuit;
-mod internat_reactions;
-mod internat_rentree;
-mod internat_repo;
-mod note_repo;
-mod option_repo;
+pub mod cahier_reactions;
 pub mod outbox;
+pub mod reactions;
+mod option_repo;
 mod periode_repo;
 mod pg_err;
-pub mod reactions;
-mod repas_repo;
-mod restauration_r0;
-mod restauration_r1;
-mod restauration_r5;
-mod restauration_r5_menus;
-mod sortie_repo;
-mod tenant_tx;
+#[cfg(test)]
+mod tests_l6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3a_correctifs;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_communication;
+#[cfg(all(test, feature = "labo"))]
+mod tests_formulaires_fo0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_formulaires_fo2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
 #[cfg(all(test, feature = "labo"))]
@@ -324,26 +350,12 @@ mod tests_agenda_ag0;
 mod tests_agenda_ag1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag3;
-#[cfg(test)]
-mod tests_champs_chiffres;
-#[cfg(all(test, feature = "labo"))]
-mod tests_communication;
-#[cfg(all(test, feature = "labo"))]
-mod tests_formulaires_fo0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_formulaires_fo2;
-#[cfg(test)]
-mod tests_l6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_messagerie_corr;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_messagerie_m12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m2;
 #[cfg(all(test, feature = "labo"))]
@@ -355,6 +367,12 @@ mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_corr;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_revue;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_p3;
@@ -362,362 +380,357 @@ mod tests_messagerie_p3;
 mod tests_messagerie_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_p5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_messagerie_revue;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3a;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3a_correctifs;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3b;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3b2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3b3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3b4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g9;
+#[cfg(test)]
+mod tests_champs_chiffres;
+mod repas_repo;
+mod restauration_r0;
+mod restauration_r1;
+mod restauration_r5;
+mod restauration_r5_menus;
+mod tenant_tx;
+mod sortie_repo;
+mod internat_cas;
+mod internat_hebergement;
+mod internat_nuit;
+mod internat_reactions;
+mod internat_rentree;
+mod internat_repo;
+mod accueil_ac0;
 mod visio_rdv;
 mod visio_vi1;
 pub use visio_rdv::EntreeVisio;
-pub mod acces;
-mod accueil_ac1;
-mod accueil_ac2;
-mod accueil_ac3;
-mod competence_repo;
+mod conseils_b1;
+mod conseils_b2;
+mod paie_rh1;
+mod paie_rh1b;
+/// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
+pub mod postbac_pba5;
+/// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
+pub mod ia_exclusion;
+pub mod ia_journal;
+pub mod ia_repo;
+pub mod pilotage_pi1;
+pub mod pilotage_pi3;
+pub mod postbac_pba1;
+/// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
+pub mod postbac_pba6;
+pub mod postbac_pba7;
+mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
 mod comptabilite_budget;
 mod comptabilite_faits;
 mod comptabilite_fec;
 mod comptabilite_plan;
-mod conseil_classe_repo;
-mod conseils_b1;
-mod conseils_b2;
+mod paie_rh3;
+mod paie_rh11;
 mod conseils_b3;
-pub mod delegation;
-mod dispense_vs_repo;
-mod doc_signer_repo;
-pub mod edt_admin;
-pub mod edt_demain;
-pub mod edt_lots;
-mod edt_masse;
-mod edt_materialisation;
-pub mod edt_modif;
-pub mod edt_modif_ops;
-pub mod edt_notifications;
-pub mod edt_ports;
-pub mod edt_publication;
-mod edt_publication_notifications;
-mod edt_reactions;
-pub mod edt_remplacement;
-pub mod edt_versions;
-mod email_change_repo;
-/// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
-pub mod ia_exclusion;
-pub mod ia_journal;
-pub mod ia_repo;
-mod info_comp_repo;
+mod accueil_ac1;
+mod accueil_ac2;
+mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
+mod dispense_vs_repo;
 mod journal_repo;
+mod doc_signer_repo;
+mod conseil_classe_repo;
+mod info_comp_repo;
+mod vacances_repo;
 mod menu_cantine_repo;
-mod paie_rh1;
-mod paie_rh11;
-mod paie_rh1b;
-mod paie_rh2;
-mod paie_rh3;
-mod passkey_repo;
-mod perimetre;
-pub mod personnels;
-pub mod personnels_acces;
-pub mod personnels_delegations;
-pub mod personnels_depart;
-pub mod personnels_equipes;
-pub mod personnels_export;
-mod personnels_fiche;
-pub mod personnels_missions;
-pub mod personnels_repartition;
-pub mod personnels_revue;
-pub mod personnels_services;
-pub mod pilotage_pi1;
-pub mod pilotage_pi3;
-pub mod postbac_pba1;
-/// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
-pub mod postbac_pba5;
-/// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
-pub mod postbac_pba6;
-pub mod postbac_pba7;
 mod quotient_repo;
-mod recuperation_repo;
-mod ref_commun;
-mod referentiel_annee;
-mod referentiel_classe_id;
-mod referentiel_groupes;
 mod referentiel_repo;
-mod referentiel_seances;
+mod ref_commun;
 mod referentiel_structure;
-mod retard_repo;
-pub mod structure_calendrier;
 pub mod structure_composition;
 pub mod structure_cours;
 pub mod structure_enseignements;
+pub mod structure_groupes;
+pub mod structure_calendrier;
 pub mod structure_etab;
 pub mod structure_feries;
 pub mod structure_grilles;
-pub mod structure_groupes;
 pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
-mod vacances_repo;
+mod referentiel_annee;
+mod referentiel_seances;
+pub mod edt_admin;
+pub mod edt_remplacement;
+pub mod edt_modif;
+pub mod edt_modif_ops;
+pub mod edt_lots;
+pub mod edt_notifications;
+pub mod edt_demain;
+mod edt_masse;
+mod edt_materialisation;
+pub mod edt_publication;
+mod edt_publication_notifications;
+pub mod edt_ports;
+pub mod edt_versions;
+pub mod delegation;
+mod edt_reactions;
+mod referentiel_classe_id;
+mod referentiel_groupes;
+mod retard_repo;
+mod competence_repo;
+mod passkey_repo;
+mod email_change_repo;
+mod recuperation_repo;
+mod perimetre;
+pub mod acces;
+pub mod personnels;
+pub mod personnels_acces;
+mod personnels_fiche;
+pub mod personnels_delegations;
+pub mod personnels_depart;
+pub mod personnels_revue;
+pub mod personnels_equipes;
+pub mod personnels_missions;
+pub mod personnels_export;
+pub mod personnels_repartition;
+pub mod personnels_services;
 pub use acces::{AccesEtat, EtatAcces};
+pub use personnels_acces::{CtxSession, ErreurAcceptation, InvitationEmise};
 pub use personnels::{
     agent_du_compte_tx, annuaire_tx, nom_pour_lecteur, AgentActif, FiltreAnnuaire, NiveauAnnuaire,
     ResultatCreationAgent,
 };
-pub use personnels_acces::{CtxSession, ErreurAcceptation, InvitationEmise};
-pub mod documents_pieces_dossier;
-pub mod dossier_personnes;
-mod droits_ctx;
 mod droits_repo;
+mod droits_ctx;
 mod eleve_champs;
-pub mod eleve_confidentialite;
-pub mod eleve_coordonnee;
-pub mod eleve_doublons;
-pub mod eleve_fusion;
-pub(crate) mod eleve_identite_scellee;
-pub mod eleve_indicateurs;
-pub mod eleve_photo;
-pub mod eleve_ports;
 pub mod identifiants;
 pub mod identite;
-pub mod imports;
-pub mod inscriptions;
-pub mod inscriptions_accords;
-pub mod inscriptions_attente;
-pub mod inscriptions_decisions;
-pub mod inscriptions_etats;
-pub mod inscriptions_modele;
-pub mod inscriptions_pieces;
-pub mod inscriptions_reactions;
 pub mod param_eleve;
+pub mod propositions;
+pub mod eleve_doublons;
+pub mod eleve_fusion;
+pub mod eleve_confidentialite;
+pub mod eleve_indicateurs;
+pub mod eleve_photo;
 pub mod passages_quotidiens;
 pub mod photo_nettoyage;
-pub mod propositions;
+pub mod eleve_coordonnee;
+pub(crate) mod eleve_identite_scellee;
 pub mod scolarite;
+pub mod dossier_personnes;
+pub mod eleve_ports;
+pub mod inscriptions;
+pub mod inscriptions_etats;
+pub mod inscriptions_modele;
+pub mod inscriptions_attente;
+pub mod inscriptions_decisions;
+pub mod inscriptions_pieces;
+pub mod documents_pieces_dossier;
+pub mod inscriptions_accords;
+pub mod inscriptions_reactions;
+pub mod imports;
 // Finances reliées (socle 2, lot S2-9).
-mod absence_rh_repo;
-pub mod absences_personnels;
-pub mod absences_personnels_ports;
-pub mod absences_rh;
-pub mod acces_controle;
-pub mod acces_traces;
-pub mod conformite_aipd;
-pub mod conservation;
-pub mod conservation_regles;
-pub mod droits_demandes;
-pub mod droits_extrait;
-pub mod droits_extrait_masquage;
-pub mod droits_remise;
-mod edt_contrainte_repo;
-mod etablissement_repo;
-pub mod extrait_personne;
 pub mod facturation_comptes;
-mod facturation_consequences;
 pub mod facturation_grilles;
-mod facturation_mandats;
+mod facturation_consequences;
 pub mod facturation_payeurs;
 pub mod facturation_service;
-mod filiere_repo;
+mod facturation_mandats;
 pub mod finances;
 pub mod finances_calcul;
 pub mod finances_reactions;
 pub mod finances_regime;
 pub mod finances_sepa;
-pub mod gouvernance_rgpd;
-mod iban_histo_repo;
-mod inscription_repo;
-mod objets;
-mod oidc_repo;
 pub mod paiement_en_ligne;
-mod param_etab_repo;
+mod securite_repo;
+mod etablissement_repo;
+mod oidc_repo;
 mod pra;
-pub mod rate_limit;
-pub mod registre_donnees;
+pub mod conservation;
+pub mod conservation_regles;
+pub mod droits_demandes;
+pub mod conformite_aipd;
+pub mod droits_extrait;
+pub mod droits_extrait_masquage;
+pub mod droits_remise;
+pub mod acces_controle;
+pub mod acces_traces;
+pub mod violations;
+pub mod violations_information;
+pub mod violations_plateforme;
+pub mod gouvernance_rgpd;
 pub mod registre_rgpd;
+pub mod reprise_rgpd;
+pub mod extrait_personne;
+pub mod registre_donnees;
 pub mod reprise;
-pub mod reprise_bytea;
 pub mod reprise_file;
 pub mod reprise_rapprochement;
-pub mod reprise_rgpd;
 pub mod reprise_zone;
+mod objets;
+pub mod reprise_bytea;
+mod tva_repo;
+mod param_etab_repo;
 mod salle_repo;
-mod securite_repo;
+mod filiere_repo;
+mod inscription_repo;
+mod iban_histo_repo;
+mod tarif_conso_repo;
+mod absence_rh_repo;
+pub mod absences_personnels;
+pub mod absences_personnels_ports;
+pub mod absences_rh;
+mod stage_repo;
+mod stages_st1;
+mod edt_contrainte_repo;
 #[cfg(feature = "labo")]
 mod seed;
 mod service;
 mod signal_repo;
-mod stage_repo;
-mod stages_st1;
-mod tarif_conso_repo;
-mod tva_repo;
 pub mod url_guard;
-pub mod violations;
-pub mod violations_information;
-pub mod violations_plateforme;
+pub mod rate_limit;
 pub use rate_limit::{Decision, Quota, RateLimiter};
 
-pub use appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat};
+pub use ent_events::EventBusError;
+pub use ent_object::presign;
+pub use ent_object::ObjectStoreError;
 pub use assiduite::{
     bornes_mois, deriver_demi_journees, heure_paris, seance_couverte, Contribution, DemiJournee,
     Periode, RegleAssiduite,
-};
-pub use assiduite_as1::{
-    types_asd, ActiviteAppelee, MotifAsd, NatureMotif, ProfilAcademique, ProfilNiveau, RegleAsd,
-    SaisieMotif, SaisieRegle, VersionMotif, MOTIF_TECHNIQUE_APPEL, TYPES_ACTIVITE_APPELEE,
-};
-pub use assiduite_as14::{synthese_accueil, SituationAccueil, SITUATION_ACCUEIL_LUE};
-pub use assiduite_as2::{
-    etat_propose, libelle_court, meilleure_situation, situation_couvre, types_appel,
-    AnnoncerRetard, AppelV2, CorrectionLigne, HistoLigne, IncoherenceV2, LigneAppelV2,
-    OuvrirActivite, PoserLocalisation, RecapAppel, SaisieLigne, SituationAsd, ValidationAppel,
-    LIEUX_LOCALISATION,
-};
-pub use assiduite_as3::{
-    libelle_famille_texte, types_as3, ApercuMasse, BilanMasse, DecisionDemande, DemandeAsd,
-    DemandeAutorisation, DepotJustificatif, DetailEpisode, EpisodeAsd, EpisodeVueFamille,
-    EpisodeVueProfesseur, EtatEpisode, FiltreEpisodes, JustificatifAsd, LienJustificatif,
-    ProposerQualification, PropositionAsd, QualifierEpisode, RequalifierEpisode, SeanceEpisode,
-    SelectionMasse, LIBELLES_FAMILLE, MOTIFS_REQUALIFICATION, QUALIFICATIONS,
-};
-pub use assiduite_as4::{
-    deriver_jour, expliquer, ArretMois, Definition, DemiJourneeCalc, DemiJourneeCalculee,
-    EleveMoisArrete, Ouverture, ParamsJour, Raison, Rectification, ResumeRecalcul,
-    CAUSES_RECTIFICATION,
-};
-pub use assiduite_as5::{
-    delais_rythme, periode_de, AvisDemiJourneeAsd, BilanRelance, CommunicationFamille,
-    ConsommateurFamilles, ContactAsd, CourrierAsd, EpisodeSansReponse, ParamFamille,
-    PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER, CANAUX_CONTACT,
-    CONSOMMATEUR_FAMILLES, ETAPES, ISSUES_CONTACT, NATURES_COURRIER, RYTHMES,
-};
-pub use assiduite_as6::{
-    niveau_de, types_as6, AlerteAsd, BilanVerification, ConsommateurVerification, EntreeFile,
-    FileDuMatin, PrevenirMaintenant, ResultatALaPlace, ResultatPrevenir, VigilanceAsd,
-    CLOTURES_ALERTE, CONSOMMATEUR_VERIFICATION, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
-};
-pub use assiduite_tableau::{
-    heure_bascule_defaut, heure_bascule_valide, preference_valide, ConfigTableau, ExcluDuJour,
-    ExclusDuJour, PreferencePanneau, HEURE_BASCULE_DEFAUT, PANNEAUX_TABLEAU,
-};
-pub use auth_repo::{
-    client_effectif, AssuranceSession, AuthUser, ClientSession, LoginIdentity, OptionsSession,
-    PorteeSession, SessionAppareil, SessionInfo, StaffMember,
 };
 pub use discipline_d0::{
     decision_possible_le, plus_jours_ouvrables, texte_information_prealable, EffacementInscrit,
     MENTION_DROIT_DE_SE_TAIRE,
 };
 pub use discipline_vs::SignalementAssiduite;
-pub use domain_eleve::horloge::jour_paris;
-pub use domain_eleve::{Annonce, AudienceAnnonce, CreerAnnonce, StatutAnnonce};
-pub use domain_eleve::{EdtException, EdtExceptionKind};
-pub use edt_repo::{jour_semaine_iso, EdtCreneau};
-pub use ent_events::EventBusError;
-pub use ent_object::presign;
-pub use ent_object::ObjectStoreError;
 pub use vie_scolaire::{
     types_vs, AbsentDuJour, DeclarationAbsence, DeclarationDuJour, DeclarerAbsence, DecompteEleve,
     DecompteMois, DemiJourneeEleve, IncoherenceAppel, RelanceAppel, RetardDuJour, Seance,
     SeanceSansAppel, TableauJour, VerificationAppels,
 };
-pub mod materiel_m1;
-pub mod materiel_m3;
-pub mod materiel_m4;
-pub mod materiel_m5;
+pub use assiduite_as1::{
+    types_asd, ActiviteAppelee, MotifAsd, NatureMotif, ProfilAcademique, ProfilNiveau, RegleAsd, SaisieMotif,
+    SaisieRegle, VersionMotif, MOTIF_TECHNIQUE_APPEL, TYPES_ACTIVITE_APPELEE,
+};
+pub use assiduite_as2::{
+    etat_propose, libelle_court, meilleure_situation, situation_couvre, types_appel, AnnoncerRetard, AppelV2,
+    CorrectionLigne, HistoLigne, IncoherenceV2, LigneAppelV2, OuvrirActivite, PoserLocalisation, RecapAppel,
+    SaisieLigne, SituationAsd, ValidationAppel, LIEUX_LOCALISATION,
+};
+pub use assiduite_as3::{
+    libelle_famille_texte, types_as3, ApercuMasse, BilanMasse, DecisionDemande, DemandeAsd, DemandeAutorisation,
+    DepotJustificatif, DetailEpisode, EpisodeAsd, EpisodeVueFamille, EpisodeVueProfesseur, EtatEpisode,
+    FiltreEpisodes, JustificatifAsd, LienJustificatif, ProposerQualification, PropositionAsd, QualifierEpisode,
+    RequalifierEpisode, SeanceEpisode, SelectionMasse, LIBELLES_FAMILLE, MOTIFS_REQUALIFICATION, QUALIFICATIONS,
+};
+pub use assiduite_as4::{
+    deriver_jour, expliquer, ArretMois, DemiJourneeCalc, DemiJourneeCalculee, Definition, EleveMoisArrete, Ouverture,
+    ParamsJour, Raison, Rectification, ResumeRecalcul, CAUSES_RECTIFICATION,
+};
+pub use assiduite_as5::{
+    delais_rythme, periode_de, AvisDemiJourneeAsd, BilanRelance, CommunicationFamille, ConsommateurFamilles, ContactAsd,
+    CourrierAsd, EpisodeSansReponse, ParamFamille, PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER,
+    CANAUX_CONTACT, CONSOMMATEUR_FAMILLES, ETAPES, ISSUES_CONTACT, NATURES_COURRIER, RYTHMES,
+};
+pub use assiduite_as14::{synthese_accueil, SituationAccueil, SITUATION_ACCUEIL_LUE};
+pub use assiduite_as6::{
+    niveau_de, types_as6, AlerteAsd, BilanVerification, ConsommateurVerification, EntreeFile, FileDuMatin,
+    PrevenirMaintenant, ResultatALaPlace, ResultatPrevenir, VigilanceAsd, CLOTURES_ALERTE, CONSOMMATEUR_VERIFICATION,
+    RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
+};
+pub use assiduite_tableau::{
+    heure_bascule_defaut, heure_bascule_valide, preference_valide, ConfigTableau, ExcluDuJour, ExclusDuJour,
+    PreferencePanneau, HEURE_BASCULE_DEFAUT, PANNEAUX_TABLEAU,
+};
+pub use appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat};
+pub use auth_repo::{
+    client_effectif, AssuranceSession, AuthUser, ClientSession, LoginIdentity, OptionsSession, PorteeSession,
+    SessionAppareil, SessionInfo, StaffMember,
+};
+pub use edt_repo::{jour_semaine_iso, EdtCreneau};
+pub use domain_eleve::horloge::jour_paris;
+pub use domain_eleve::{EdtException, EdtExceptionKind};
+pub use domain_eleve::{Annonce, AudienceAnnonce, CreerAnnonce, StatutAnnonce};
 pub mod messagerie_m0b;
 pub mod voyages;
 pub mod voyages_argent;
 pub mod voyages_argent_flux;
-pub mod voyages_argent_repo;
 pub mod voyages_argent_v3;
+pub mod voyages_contournement;
+pub mod voyages_argent_repo;
 pub mod voyages_budget;
 pub mod voyages_budget_repo;
-pub mod voyages_contournement;
-pub mod voyages_courrier_ports;
-pub mod voyages_courrier_repo;
-pub mod voyages_exigences;
-pub mod voyages_exigences_repo;
-pub mod voyages_journal_repo;
-pub mod voyages_missions_repo;
 pub mod voyages_pdf;
 pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
+pub mod voyages_courrier_ports;
+pub mod voyages_exigences;
+pub mod voyages_exigences_repo;
+pub mod voyages_missions_repo;
+pub mod voyages_courrier_repo;
+pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
+pub mod materiel_m1;
+pub mod materiel_m3;
+pub mod materiel_m4;
+pub mod materiel_m5;
 pub mod voyages_repercussions;
-pub mod voyages_repo;
 pub mod voyages_reprise;
 pub mod voyages_reprise_repo;
 pub mod voyages_restauration;
 pub mod voyages_restauration_repo;
-pub use annonce_repo::PgAnnonceRepo;
-pub use competence_repo::{EvaluationLue, PgCompetenceRepo};
-pub use copilote::{
-    analyser, format_eur, Intention, ReponseCopilote, CAPACITES, COPILOTE_JOURS_DEFAUT,
-};
-pub use domain_eleve::{
-    CompetenceItem, CreerCompetenceItem, EvaluationCompetence, EvaluerCompetence, NiveauMaitrise,
+pub mod voyages_repo;
+pub use messagerie_m0b::{
+    ApercuAnnonce, FilOuvert, LienAVerifier, MessageEnvoye, OptionsEnvoiMessage, PageFils,
+    ParamsListeFils, ReglagePlageCalme, ReglagePlageCalmeSaisie,
 };
 pub use domain_eleve::{
     DeclarerRetard, GroupeChamps, GroupesAutorises, MasqueChamps, NiveauIdentite, ProfilChamps,
     Retard,
 };
-pub use eleve_compte_repo::EleveCompte;
-pub use foyer_repo::{CreateLien, EleveLien, LienDossierFoyer, UpdateLien};
-pub use messagerie_m0b::{
-    ApercuAnnonce, FilOuvert, LienAVerifier, MessageEnvoye, OptionsEnvoiMessage, PageFils,
-    ParamsListeFils, ReglagePlageCalme, ReglagePlageCalmeSaisie,
+pub use domain_eleve::{
+    CompetenceItem, CreerCompetenceItem, EvaluerCompetence, EvaluationCompetence, NiveauMaitrise,
 };
+pub use annonce_repo::PgAnnonceRepo;
+pub use retard_repo::PgRetardRepo;
+pub use competence_repo::{EvaluationLue, PgCompetenceRepo};
+pub use passkey_repo::{ChallengeRow, PasskeyRow, PgPasskeyRepo};
 pub use oidc_repo::{
     OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, OidcStateRow,
     PgOidcRepo,
 };
-pub use passkey_repo::{ChallengeRow, PasskeyRow, PgPasskeyRepo};
-pub use retard_repo::PgRetardRepo;
+pub use eleve_compte_repo::EleveCompte;
+pub use copilote::{
+    analyser, format_eur, Intention, ReponseCopilote, CAPACITES, COPILOTE_JOURS_DEFAUT,
+};
+pub use foyer_repo::{CreateLien, EleveLien, LienDossierFoyer, UpdateLien};
 // S2-7 : commandes utiles aux tests contre le backend (frontend).
+pub use domain_eleve::{CreateEleve, CreerNotePeriode};
+pub use mail_repo::MailOutboxRow;
+pub use iban_histo_repo::IbanHisto;
+/// D2 : contrôle des fichiers déposés (réexport d'`ent-object`).
+pub use ent_object::upload;
 pub use champs_chiffres::{
     rechiffrer_champs_sensibles, ChampsSensibles, RapportRechiffrement, CHAMPS_CHIFFRES,
 };
-pub use controle_demarrage::DroitAnnulation;
-pub use delegation::{
-    droits_du_catalogue, Delegation, DelegationSaisie, DroitDelegue, DELEGATION_DUREE_MAX_JOURS,
-};
-pub use domain_eleve::SignalAbsence;
-pub use domain_eleve::{CreateEleve, CreerNotePeriode};
-pub use dossier_personnes::{
-    classer_telephone, masque_courriel, masque_telephone, normaliser_telephone, valider_joignable,
-    ActionFiche, AdresseParquee, AjoutResponsable, AlertesProtection, AncienneIdentite,
-    ChoixDivergence, ConflitInteretVu, Consentement, ContactSaisie, ContactUrgence, Coordonnee,
-    CoordonneeSaisie, CoordonneesPersonne, DivergenceCompte, EntreeChronologie, FicheEleve,
-    FusionPersonne, HistoriqueCoordonnee, IdentiteSaisie, InterdictionSaisie, InterdictionVue,
-    LectureDossierAdmin, LienEnAttente, LienEnAttenteEleve, LienResultat, LienSaisie,
-    NatureConflit as NatureConflitInteret, NatureIdentite, NatureRemplacement, Personne,
-    PersonneSaisie, PersonneTrouvee, PieceIdentite, PreferencesPersonne, PropositionSeparation,
-    ProtectionADeclarer, RaisonCoordonnee, ReserveDeclaree, Responsable, ResumeSections,
-    SeparationNom, VerificationEnvoyee, VersionIdentite, CONSENTEMENTS,
-};
+pub use sms_repo::SmsOutboxRow;
+pub use push_repo::PushDevice;
+pub use service::EnfantFamille;
+pub use service::CompteEleveProvisionne;
+pub use service::ReglagePool;
+pub use matiere_repo::{CreateMatiere, Matiere};
+pub use securite_repo::PolitiqueSecurite;
 pub use droits_ctx::DroitsActeur;
 pub use droits_repo::{Droit, RoleEtab, RoleSaisie};
+pub use eleve_champs::{EleveVue, FiltreListeEleves, ListeEleves, LISTE_PLAFOND};
+pub use ref_commun::Acteur;
+pub use referentiel_annee::{AnneeDetail, RapportLot, RapportOuverture, RapportReconduction};
+pub use referentiel_classe_id::{ComparaisonClasse, TABLES_CLASSE};
+pub use referentiel_groupes::{GroupeAdmin, ResponsableGroupe};
+pub use referentiel_seances::{
+    planifier_seances, CreneauSource, ExceptionSource, RapportSeances, Seance as SeanceRef, SeancePlan,
+};
+pub use referentiel_structure::{
+    code_niveau_de_texte, grille_standard, verifier_couverture, CreneauGrille, CreneauGrilleSaisie,
+    JourCalendrier, Mef, MefImport, Niveau, Periode as PeriodeRef, PeriodeSaisie, RapportImportMef, Site,
+    NIVEAUX_NATIONAUX,
+};
 pub use edt_admin::{
     detecter_conflits, tous_les_conflits, CibleEdt, ConflitEdt, CreneauAdmin, CreneauConflit,
     CreneauSaisie, Indisponibilite, JourFerme, NatureConflit, ResultatCreneau, SeanceSemaine,
@@ -728,80 +741,82 @@ pub use edt_remplacement::{
     CmdDeplacement, CmdRemplacement, RapportMasse, ResultatException, SeanceTouchee,
     DROITS_REMPLACEMENT,
 };
-pub use eleve_champs::{EleveVue, FiltreListeEleves, ListeEleves, LISTE_PLAFOND};
-/// D2 : contrôle des fichiers déposés (réexport d'`ent-object`).
-pub use ent_object::upload;
-pub use ent_oidc::{OidcError, OidcTransport};
+pub use delegation::{
+    droits_du_catalogue, Delegation, DelegationSaisie, DroitDelegue, DELEGATION_DUREE_MAX_JOURS,
+};
+pub use individu::{
+    DeclarationRecue, LienIndividu, MonIndividu, MonLienIndividu, PropositionIndividu, MOTIFS_ECARTEE, MOTIFS_LEVEE,
+    MOTIFS_LIEN,
+};
+pub use dossier_personnes::{
+    AjoutResponsable, LienEnAttente, LienResultat,
+    ActionFiche, ContactSaisie, ContactUrgence, EntreeChronologie, FicheEleve, FusionPersonne,
+    LienSaisie, Personne, PersonneSaisie, PersonneTrouvee, Responsable, ResumeSections,
+    AdresseParquee, AlertesProtection, LienEnAttenteEleve, PieceIdentite, ProtectionADeclarer, ReserveDeclaree,
+    ConflitInteretVu, InterdictionSaisie, InterdictionVue, LectureDossierAdmin, NatureConflit as NatureConflitInteret,
+    AncienneIdentite, ChoixDivergence, Consentement, CoordonneeSaisie, Coordonnee, CoordonneesPersonne,
+    DivergenceCompte, HistoriqueCoordonnee, IdentiteSaisie, NatureIdentite, NatureRemplacement,
+    PreferencesPersonne, PropositionSeparation, RaisonCoordonnee, SeparationNom, VerificationEnvoyee,
+    VersionIdentite, CONSENTEMENTS, classer_telephone, masque_courriel, masque_telephone,
+    normaliser_telephone, valider_joignable,
+};
+pub use etablissement_repo::{normaliser_domaine, EtablissementInfo};
+pub use referentiel_repo::{
+    niveau_de_code, role_peut_gerer_referentiel, role_peut_lire_referentiel, AnneeScolaire,
+    ROLE_AUTORISE_MOTEUR_GESTION, ROLE_AUTORISE_MOTEUR_LECTURE,
+    Affectation, Classe, ClasseResume, CreerService, Groupe, RapportAmorcage,
+    ServiceEnseignement,
+};
+pub use controle_demarrage::DroitAnnulation;
+pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
+pub use restauration_r5::{PlatSaisi, PlatVue};
+pub use restauration_r5_menus::{LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue};
+pub use restauration_r1::{FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
+pub use migrate::{apply_socle_migrations, MigrateError, MIGRATION_TAG};
 /// Corps de modification des paramètres financiers (réexporté pour le labo : F0, FD-11).
 pub use ent_types::finances::ParametresFinancesBody;
-pub use etablissement_repo::{normaliser_domaine, EtablissementInfo};
-pub use iban_histo_repo::IbanHisto;
-pub use individu::{
-    DeclarationRecue, LienIndividu, MonIndividu, MonLienIndividu, PropositionIndividu,
-    MOTIFS_ECARTEE, MOTIFS_LEVEE, MOTIFS_LIEN,
-};
-pub use mail_repo::MailOutboxRow;
-pub use matiere_repo::{CreateMatiere, Matiere};
-pub use migrate::{apply_socle_migrations, MigrateError, MIGRATION_TAG};
-pub use motif_repo::AbsenceMotif;
-pub use note_repo::{Note, SaisirNote};
-pub use option_repo::PgOptionRepo;
+pub use tenant_tx::{RlsMode, TenantTx};
 pub use pra::{
     EcartInventaire, Inventaire, InventaireTable, RapportIntegrite, INVENTAIRE_VERSION,
     TABLES_VOLATILES,
 };
-pub use push_repo::PushDevice;
-pub use ref_commun::Acteur;
-pub use referentiel_annee::{AnneeDetail, RapportLot, RapportOuverture, RapportReconduction};
-pub use referentiel_classe_id::{ComparaisonClasse, TABLES_CLASSE};
-pub use referentiel_groupes::{GroupeAdmin, ResponsableGroupe};
-pub use referentiel_repo::{
-    niveau_de_code, role_peut_gerer_referentiel, role_peut_lire_referentiel, Affectation,
-    AnneeScolaire, Classe, ClasseResume, CreerService, Groupe, RapportAmorcage,
-    ServiceEnseignement, ROLE_AUTORISE_MOTEUR_GESTION, ROLE_AUTORISE_MOTEUR_LECTURE,
-};
-pub use referentiel_seances::{
-    planifier_seances, CreneauSource, ExceptionSource, RapportSeances, Seance as SeanceRef,
-    SeancePlan,
-};
-pub use referentiel_structure::{
-    code_niveau_de_texte, grille_standard, verifier_couverture, CreneauGrille, CreneauGrilleSaisie,
-    JourCalendrier, Mef, MefImport, Niveau, Periode as PeriodeRef, PeriodeSaisie, RapportImportMef,
-    Site, NIVEAUX_NATIONAUX,
-};
-pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
-pub use restauration_r1::{FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
-pub use restauration_r5::{PlatSaisi, PlatVue};
-pub use restauration_r5_menus::{
-    LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue,
-};
-pub use securite_repo::PolitiqueSecurite;
+pub use motif_repo::AbsenceMotif;
+pub use note_repo::{Note, SaisirNote};
+pub use option_repo::PgOptionRepo;
 #[cfg(feature = "labo")]
 pub use seed::{LaboCast, LaboEleve, LaboPersona, LABO_PASSWORD};
 pub use service::nom_fichier_document;
-pub use service::CompteEleveProvisionne;
-pub use service::EnfantFamille;
-pub use service::ReglagePool;
 pub use service::{
-    BankRapprochementSummary, CauseRefusEcriture, EntDbError, LienFichier, LoginOutcome,
-    OidcProviderParams, PersonnelProvisionne, PgEnt, ProvisionnerPersonnel, RefusMetier,
-    ReinitialisationMdp, SondeMetrique,
+    BankRapprochementSummary, CauseRefusEcriture, EntDbError, LienFichier, LoginOutcome, OidcProviderParams, PgEnt,
+    PersonnelProvisionne, ProvisionnerPersonnel, ReinitialisationMdp, RefusMetier, SondeMetrique,
 };
-pub use sms_repo::SmsOutboxRow;
-pub use tenant_tx::{RlsMode, TenantTx};
+pub use ent_oidc::{OidcError, OidcTransport};
+pub use domain_eleve::SignalAbsence;
 pub use url_guard::{assert_local_postgres_url, UrlGuardError};
 
 #[cfg(all(test, feature = "labo"))]
 mod scenarios;
 
 #[cfg(all(test, feature = "labo"))]
-mod tests_absences_personnels;
+mod tests_referentiel;
 #[cfg(all(test, feature = "labo"))]
-mod tests_absences_personnels_parametres;
+mod tests_referentiel_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_absences_personnels;
 #[cfg(all(test, feature = "labo"))]
 mod tests_absences_personnels_pieces;
 #[cfg(all(test, feature = "labo"))]
-mod tests_edt_s2;
+mod tests_absences_personnels_parametres;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_voyages;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_socles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_individu_avis;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_t0;
 #[cfg(all(test, feature = "labo"))]
@@ -812,39 +827,27 @@ mod tests_edt_t3;
 mod tests_edt_t4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_t5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_individu;
-#[cfg(all(test, feature = "labo"))]
-mod tests_individu_avis;
-#[cfg(all(test, feature = "labo"))]
-mod tests_individu_socles;
-#[cfg(all(test, feature = "labo"))]
-mod tests_individu_voyages;
-#[cfg(all(test, feature = "labo"))]
-mod tests_referentiel;
-#[cfg(all(test, feature = "labo"))]
-mod tests_referentiel_s2;
 
+#[cfg(all(test, feature = "labo"))]
+mod tests_socle1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d036;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rls;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rls_lots;
 #[cfg(test)]
 mod garde_rls_stricte;
 #[cfg(all(test, feature = "labo"))]
 mod garde_search_path;
 #[cfg(all(test, feature = "labo"))]
-mod tests_d036;
+mod tests_search_path_t1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rls_stricte;
 #[cfg(all(test, feature = "labo"))]
 mod tests_objets;
 #[cfg(all(test, feature = "labo"))]
 mod tests_reprise_bytea;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rls;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rls_lots;
-#[cfg(all(test, feature = "labo"))]
-mod tests_rls_stricte;
-#[cfg(all(test, feature = "labo"))]
-mod tests_search_path_t1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_socle1;
 // Socle 28, R2 : base de test migrée seulement (pas de jeu de labo).
 #[cfg(test)]
 mod tests_reprise_r2;
@@ -852,32 +855,109 @@ mod tests_reprise_r2;
 #[cfg(test)]
 mod tests_reprise_r3;
 
-#[cfg(test)]
-mod garde_espaces;
-#[cfg(test)]
-mod garde_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
-mod tests_accueil_ac0;
+mod tests_roles;
 #[cfg(all(test, feature = "labo"))]
-mod tests_accueil_ac1;
+mod tests_sso_securite;
 #[cfg(all(test, feature = "labo"))]
-mod tests_accueil_ac2;
+mod tests_correctif_s01;
 #[cfg(all(test, feature = "labo"))]
-mod tests_accueil_ac3;
+mod tests_outbox;
+#[cfg(all(test, feature = "labo"))]
+mod tests_revue_finale;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st1a;
+#[cfg(all(test, feature = "labo"))]
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_discipline_d13;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n0a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n0b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d022;
+#[cfg(all(test, feature = "labo"))]
+mod tests_d022_bis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_recette_personas;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_personnes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a0bis;
 #[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_p13;
+#[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a2;
 #[cfg(all(test, feature = "labo"))]
-mod tests_afaire_p2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_afaire_p3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_afaire_p4;
+mod tests_vie_scolaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as0;
 #[cfg(all(test, feature = "labo"))]
@@ -891,102 +971,39 @@ mod tests_assiduite_as4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as5;
 #[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et1;
+#[cfg(test)]
+mod garde_espaces;
+#[cfg(test)]
+mod garde_paie_rh0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i3_i4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_revue;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_passe3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_passe4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_i5_suites7;
+#[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
-#[cfg(all(test, feature = "labo"))]
-mod tests_comptabilite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_conseils_b1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_conseils_b2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_conseils_b3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_correctif_s01;
-#[cfg(all(test, feature = "labo"))]
-mod tests_d022;
-#[cfg(all(test, feature = "labo"))]
-mod tests_d022_bis;
-#[cfg(all(test, feature = "labo"))]
-mod tests_demandes;
-#[cfg(all(test, feature = "labo"))]
-mod tests_demandes_n1_1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_demandes_n1_2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_demandes_n1_3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_demandes_n1_5;
-#[cfg(all(test, feature = "labo"))]
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d10;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d13;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d7;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d8;
-#[cfg(all(test, feature = "labo"))]
-mod tests_discipline_d9;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d10;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_documents_d6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_dossier_personnes;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_doublons;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_e9;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_fusion;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_identifiants;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_identite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_indicateurs;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_jour_etablissement;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_propositions;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_protection;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_recherche;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_revue_securite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_scolarite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_socle;
-#[cfg(all(test, feature = "labo"))]
-mod tests_espaces_et0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_espaces_et1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
@@ -994,21 +1011,25 @@ mod tests_finances_f2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances_f3;
 #[cfg(all(test, feature = "labo"))]
-mod tests_horloge_fuseau;
+mod tests_sante;
 #[cfg(all(test, feature = "labo"))]
-mod tests_ia_ch1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_ia_exclusion;
+mod tests_sante_s0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in0;
 #[cfg(all(test, feature = "labo"))]
+mod tests_sante_s1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s7;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_inclusion_in11a;
-#[cfg(all(test, feature = "labo"))]
-mod tests_inclusion_in11b;
-#[cfg(all(test, feature = "labo"))]
-mod tests_inclusion_in12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in2;
 #[cfg(all(test, feature = "labo"))]
@@ -1030,31 +1051,49 @@ mod tests_inclusion_in7b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in8a;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inclusion_in8d;
+mod tests_inclusion_in12;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inclusion_in9;
+mod tests_inclusion_in8d;
 #[cfg(test)]
 mod tests_inclusion_w2_parite;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions;
+mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i2;
+mod tests_inclusion_in9;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i3_i4;
+mod tests_inclusion_in11a;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5;
+mod tests_eleve_socle;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_passe3;
+mod tests_eleve_identite;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_passe4;
+mod tests_eleve_identifiants;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_revue;
+mod tests_eleve_jour_etablissement;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_suites;
+mod tests_eleve_scolarite;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_suites6;
+mod tests_demandes;
 #[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_i5_suites7;
+mod tests_demandes_n1_1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_n1_2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_n1_3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_n1_5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_d10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
@@ -1063,6 +1102,56 @@ mod tests_internat_i2;
 mod tests_internat_i3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_exclusion;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4_correctifs;
 #[cfg(all(test, feature = "labo"))]
@@ -1074,137 +1163,41 @@ mod tests_internat_i4_suites2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4_suites3;
 #[cfg(all(test, feature = "labo"))]
-mod tests_internat_i5;
+mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]
-mod tests_internat_i8;
+mod tests_semis_relatif;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_propositions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_recherche;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_doublons;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_fusion;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_protection;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_indicateurs;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_revue_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_e9;
 #[cfg(test)]
-mod tests_materiel_m1;
-#[cfg(test)]
-mod tests_materiel_m3;
-#[cfg(test)]
-mod tests_materiel_m4;
-#[cfg(test)]
-mod tests_materiel_m5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_notifications_n0a;
-#[cfg(all(test, feature = "labo"))]
-mod tests_notifications_n0b;
-#[cfg(all(test, feature = "labo"))]
-mod tests_notifications_n1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_notifications_n2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_notifications_n3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_outbox;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh11;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh1b;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_paie_rh3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p10;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p13;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p7;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p8;
-#[cfg(all(test, feature = "labo"))]
-mod tests_personnels_p9;
-#[cfg(all(test, feature = "labo"))]
-mod tests_pilotage_pi1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_pilotage_pi3;
+mod tests_voyages_v0a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p7;
 #[cfg(all(test, feature = "labo"))]
-mod tests_postbac_pba1;
+mod tests_afaire_p2;
 #[cfg(all(test, feature = "labo"))]
-mod tests_postbac_pba5;
+mod tests_afaire_p3;
 #[cfg(all(test, feature = "labo"))]
-mod tests_postbac_pba6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_postbac_pba7;
-#[cfg(all(test, feature = "labo"))]
-mod tests_recette_personas;
+mod tests_afaire_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_recherche_p5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_revue_finale;
-#[cfg(all(test, feature = "labo"))]
-mod tests_roles;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s2b;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s2c;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sante_s7;
-#[cfg(all(test, feature = "labo"))]
-mod tests_semis_relatif;
-#[cfg(all(test, feature = "labo"))]
-mod tests_sso_securite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_stages_st0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_stages_st1a;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s1;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s5;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s6;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s7;
-#[cfg(all(test, feature = "labo"))]
-mod tests_vie_scolaire;
-#[cfg(all(test, feature = "labo"))]
-mod tests_visio_vi1;
-#[cfg(test)]
-mod tests_voyages_v0a;
 #[cfg(test)]
 mod tests_voyages_v0b;
-#[cfg(test)]
-mod tests_voyages_v0c;
 #[cfg(test)]
 mod tests_voyages_v0d;
 #[cfg(test)]
@@ -1214,7 +1207,17 @@ mod tests_voyages_v2a;
 #[cfg(test)]
 mod tests_voyages_v3;
 #[cfg(test)]
+mod tests_materiel_m1;
+#[cfg(test)]
+mod tests_materiel_m3;
+#[cfg(test)]
+mod tests_materiel_m4;
+#[cfg(test)]
+mod tests_materiel_m5;
+#[cfg(test)]
 mod tests_voyages_v7;
+#[cfg(test)]
+mod tests_voyages_v0c;
 
 /// URL de la base des tests d'intégration (`ENT_DATABASE_URL`).
 ///
@@ -1226,8 +1229,7 @@ pub fn url_base_de_test() -> Option<String> {
         .ok()
         .filter(|u| !u.trim().is_empty());
     if url.is_none() {
-        let exige = std::env::var("ENT_EXIGER_BASE")
-            .is_ok_and(|v| matches!(v.trim(), "1" | "true"))
+        let exige = std::env::var("ENT_EXIGER_BASE").is_ok_and(|v| matches!(v.trim(), "1" | "true"))
             || std::env::var("CI").is_ok_and(|v| !v.trim().is_empty() && v.trim() != "false");
         assert!(
             !exige,
@@ -1242,7 +1244,7 @@ mod integration_tests {
     use super::*;
     use chrono::NaiveDate;
     use domain_eleve::{
-        today_utc, ChangeClasse, CreateEleve, DeclareAbsence, EleveStatus, SortirEleve,
+        ChangeClasse, CreateEleve, DeclareAbsence, SortirEleve, today_utc, EleveStatus,
     };
     use uuid::Uuid;
 
@@ -1402,9 +1404,7 @@ mod integration_tests {
         assert!(jeudi_5b.iter().any(|e| e.id == eleve.id));
 
         let periodes = ent.list_periodes(etab, eleve.id).await.expect("hist");
-        assert!(periodes
-            .iter()
-            .any(|p| p.valeur == "6A" && p.date_fin.is_some()));
+        assert!(periodes.iter().any(|p| p.valeur == "6A" && p.date_fin.is_some()));
         assert!(periodes
             .iter()
             .any(|p| p.valeur == "5B" && p.date_fin.is_none()));
@@ -1465,11 +1465,7 @@ mod integration_tests {
             .await
             .expect("effectif");
         assert!(!in_3c.iter().any(|e| e.id == eleve.id));
-        let loaded = ent
-            .get_eleve(etab, eleve.id)
-            .await
-            .expect("get")
-            .expect("row");
+        let loaded = ent.get_eleve(etab, eleve.id).await.expect("get").expect("row");
         assert_eq!(loaded.status, EleveStatus::Sorti);
         assert_eq!(loaded.date_sortie, Some(sortie));
         // Historique encore lisible

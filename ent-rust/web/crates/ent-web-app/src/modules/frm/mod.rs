@@ -11,9 +11,11 @@
 //! service jusqu'au retrait de l'ancien module (lot FO13).
 
 mod construction;
+mod desaccords;
 pub mod modele;
 mod reponse;
 
+pub use desaccords::PageDesaccords;
 pub use reponse::{PageFrmARepondre, PageFrmRepondre};
 
 use ent_types::frm::{FrmFormulaireDto, FrmModeleDto, ReglagesFrmBody};

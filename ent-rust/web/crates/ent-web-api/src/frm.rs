@@ -256,4 +256,37 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `GET /accords/eleves/{id}/desaccords`.
+    pub async fn frm_desaccords(&self, eleve: Uuid) -> Result<Vec<DesaccordFrm>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accords/eleves/{eleve}/desaccords"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /accords/desaccords`.
+    pub async fn frm_declarer_desaccord(
+        &self,
+        b: &DeclarerDesaccordBody,
+    ) -> Result<DesaccordFrm, ApiError> {
+        self.appel(Methode::Post, "/accords/desaccords", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /accords/desaccords/{id}/lever`.
+    pub async fn frm_lever_desaccord(
+        &self,
+        id: Uuid,
+        b: &LeverDesaccordBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accords/desaccords/{id}/lever"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }
