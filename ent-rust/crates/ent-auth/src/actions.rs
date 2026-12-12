@@ -313,6 +313,10 @@ pub enum Action {
     PaiePayer,
     /// Lire la masse salariale et les coûts agrégés (jamais nominatifs).
     PaieLireAgrege,
+    /// Lancer le calcul de la paie du mois et simuler un bulletin (RH12b, RHP-284, RHP-285).
+    PaieCalculer,
+    /// Valider la paie calculée (confirmation renforcée, jamais ses propres variables ; RHP-288).
+    PaieValider,
     /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
     RhEtatsExporter,
     // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
@@ -942,7 +946,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 386] = [
+    pub const TOUTES: [Action; 388] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1277,6 +1281,8 @@ impl Action {
         Action::PaieIbanValider,
         Action::PaiePayer,
         Action::PaieLireAgrege,
+        Action::PaieCalculer,
+        Action::PaieValider,
         Action::RhEtatsExporter,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         Action::ComptabiliteLire,
@@ -1510,6 +1516,8 @@ impl Action {
             Self::PaieIbanValider => "paie.iban.valider",
             Self::PaiePayer => "paie.payer",
             Self::PaieLireAgrege => "paie.lire_agrege",
+            Self::PaieCalculer => "paie.calculer",
+            Self::PaieValider => "paie.valider",
             Self::RhEtatsExporter => "rh.etats.exporter",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
@@ -1902,6 +1910,8 @@ impl Action {
             Self::PaieIbanValider => "Valider l'IBAN d'un salarié (confirmation renforcée)",
             Self::PaiePayer => "Préparer le fichier des nets à payer via la comptabilité",
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
+            Self::PaieCalculer => "Lancer le calcul de la paie du mois et simuler un bulletin",
+            Self::PaieValider => "Valider la paie calculée (confirmation renforcée)",
             Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
             Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
             Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
@@ -2380,6 +2390,8 @@ impl Action {
             | Self::PaieIbanValider
             | Self::PaiePayer
             | Self::PaieLireAgrege
+            | Self::PaieCalculer
+            | Self::PaieValider
             | Self::RhEtatsExporter
             | Self::ComptabiliteLire
             | Self::ComptabiliteSaisir
@@ -5290,7 +5302,7 @@ mod f1_droits_fins {
         }
     }
 
-    /// Socle 49, lot RH0 : les 27 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les 29 droits RH et paie (`49_PAIE.md` §22.1, dont paie.calculer et paie.valider du lot RH12b) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -5300,7 +5312,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 27, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 29, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());
@@ -5346,7 +5358,7 @@ mod f1_droits_fins {
         for a in [
             Action::PaieArreter, Action::PaieExporter, Action::PaieIbanValider, Action::PaieBulletinsLire,
             Action::PaieVariablesDecider, Action::PaiePayer, Action::RhContratSigner, Action::RhDisciplinaire,
-            Action::PaieLireAgrege, Action::RhRegistreLire,
+            Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieCalculer, Action::PaieValider,
         ] {
             assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
         }

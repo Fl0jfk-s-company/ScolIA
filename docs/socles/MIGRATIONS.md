@@ -871,6 +871,8 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2980** `paie_rh11_referentiels` (paramètres de plateforme datés, sourcés et à double validation ; paramètres de l'employeur ; garde `ent_trg_paie_parametre_garde` avec `search_path` posé : valeur validée immuable, fermeture ou remplacement seulement). Ajoutée **à la fin** de `migrate.rs` (règle 38). +1 table RLS (`ent_paie_param_employeur`) ; registre des données +2.
 
+## Mise à jour du 2026-12-10 (paie, lot RH12b, `claude/project-thread-1vbhod`)
+**2996** `paie_rh12b_calculs` (profils de cotisation datés `ent_paie_profil`, calculs mensuels `ent_paie_calcul` à machine d'états gardée par déclencheur, bulletins `ent_paie_bulletin`, `_ligne`, `_variable`, `_reference` en ajout seul, cumuls `ent_paie_cumul`). Ajoutée **à la fin** de `migrate.rs` après 2980 (règle 38). Plage 2980–2999 : 2980, 2981 et 2996 consommées. Compteurs (règle 28) : **+7 tables avec RLS** (`tests_rls.rs` +7) ; registre des données +7 (domaine `paie_rh`) ; **+2 actions** (`paie.calculer`, `paie.valider` ; `Action::TOUTES` 379 → 381). `MIGRATION_TAG` inchangé.
 ### Socle 26, lot B0 (2026-12-06)
 **2610** `bourses_b0_campagnes_dossiers` (campagnes par année scolaire, dossiers de bourse avec statuts `demande` / `instruction` / `accordee` / `refusee` / `annulee`, un seul dossier actif par élève et par campagne, historique en ajout seul ; gardes : jamais de suppression, élève et campagne figés, refusé et annulé définitifs, accordé seulement annulable, version +1). Plage 2600–2619 du socle 26. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `brs_dossier` est classée `Reste` au registre de fusion des élèves.
 
