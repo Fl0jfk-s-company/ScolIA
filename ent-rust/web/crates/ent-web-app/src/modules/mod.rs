@@ -44,6 +44,7 @@ pub mod evaluations_pilotage;
 pub mod evaluations_secretariat;
 pub mod examens_centre;
 pub mod examens_certifs;
+pub mod examens;
 pub mod finances;
 pub mod finances_comptes;
 pub mod finances_grilles;

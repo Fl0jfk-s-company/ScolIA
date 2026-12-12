@@ -64,6 +64,7 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
