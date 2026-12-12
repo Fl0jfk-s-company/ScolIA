@@ -98,7 +98,7 @@ Hors de ce lot (déclaré) : lecture automatique de facture et écran à deux co
 
 ## Pièces entrantes et lecture sans OCR (CG20, CG21 réduit, 2026-12-12)
 
-**Livré** (migration 2978, `ent-db` `comptabilite_pieces.rs` et `comptabilite_lecture.rs`, `ent-pdf` `texte_natif.rs`, routes `/comptabilite/pieces/*`, écran `/web/comptabilite/pieces`) :
+**Livré** (migration 3100, `ent-db` `comptabilite_pieces.rs` et `comptabilite_lecture.rs`, `ent-pdf` `texte_natif.rs`, routes `/comptabilite/pieces/*`, écran `/web/comptabilite/pieces`) :
 
 - **Dépôt** (canal web ; le canal « mobile » est accepté par le serveur pour l'appli) : type déduit des octets (PDF, PNG, JPEG, WebP seulement), antivirus **avant** toute écriture et en échec fermé (analyse indisponible = dépôt refusé, aucune trace), fichier infecté = pièce en **quarantaine** (empreinte et motif, jamais l'objet, jamais lu, jamais indexé), même fichier = refusé avec le numéro de la première pièce (CCG-95), **original immuable** (SHA-256, triggers), **copie d'affichage désarmée** (PDF sans action de lancement, JPEG sans métadonnées) seule servie, par lien pré-signé court.
 - **Texte natif** des PDF par page (lecteur maison tolérant, flux compressés, polices `ToUnicode`) ; recherche plein texte (casse et accents ignorés).

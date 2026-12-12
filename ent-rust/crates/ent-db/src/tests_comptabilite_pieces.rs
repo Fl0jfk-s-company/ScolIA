@@ -1,4 +1,4 @@
-//! Socle 48 (comptabilité), lots CG20 (pièces entrantes) et CG21 réduit (lecture par règles, validation humaine), migration 2978
+//! Socle 48 (comptabilité), lots CG20 (pièces entrantes) et CG21 réduit (lecture par règles, validation humaine), migration 3100
 //! (feature `labo`, base locale ; sans `ENT_DATABASE_URL`, scénarios ignorés).
 //!
 //! | Règle | Test |

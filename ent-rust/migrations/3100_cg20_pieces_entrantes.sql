@@ -1,4 +1,4 @@
--- 2978 — Socle 48 (comptabilité), lots CG20 et CG21 (réduit, sans OCR) : pièces entrantes (cloud factures) et lecture par règles.
+-- 3100 — Socle 48 (comptabilité), lots CG20 et CG21 (réduit, sans OCR) : pièces entrantes (cloud factures) et lecture par règles.
 -- Une pièce déposée (web ou photo mobile) devient un ORIGINAL IMMUABLE (empreinte SHA-256, objet du magasin, jamais de BYTEA : D-036),
 -- reconnu par son contenu, passé à l'antivirus (échec fermé), désarmé pour l'aperçu (PDF, JPEG), mis en QUARANTAINE si refusé
 -- (jamais lu, jamais indexé), refusé en doublon par empreinte (CCG-95). Le texte natif des PDF est extrait par page. La lecture

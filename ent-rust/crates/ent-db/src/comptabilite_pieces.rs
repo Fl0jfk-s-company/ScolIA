@@ -1,5 +1,5 @@
 //! Socle 48 (comptabilité), lots **CG20** (pièces entrantes) et **CG21** réduit sans OCR (lecture par règles, validation humaine) —
-//! migration 2978.
+//! migration 3100.
 //!
 //! **Dépôt** (`factures_fournisseurs.deposer`) : le type se déduit des octets (PDF, PNG, JPEG, WebP seulement), l'antivirus passe
 //! **avant** toute écriture et échoue fermé ; un fichier refusé devient une pièce en **quarantaine** (empreinte et motif, jamais
