@@ -179,6 +179,37 @@ pub struct PilotageVue {
     pub recours_ouverts: i64,
 }
 
+impl PilotageVue {
+    /// Export CSV du pilotage (séparateur `;`, nombres entiers et euros avec virgule, aucune identité). Pur : testable sans base.
+    pub fn en_csv(&self) -> String {
+        fn euros(c: i64) -> String {
+            format!("{},{:02}", c / 100, c % 100)
+        }
+        let mut o = String::from("\u{feff}indicateur;valeur\r\n");
+        let mut l = |k: &str, v: String| {
+            o.push_str(k);
+            o.push(';');
+            o.push_str(&v);
+            o.push_str("\r\n");
+        };
+        l("demandes", self.demandes.to_string());
+        l("en_instruction", self.instruction.to_string());
+        l("accordees", self.accordees.to_string());
+        l("refusees", self.refusees.to_string());
+        l("annulees", self.annulees.to_string());
+        l("taux_instruction_pct", self.taux_instruction_pct.to_string());
+        l("delai_moyen_heures", self.delai_moyen_heures.map(|h| h.to_string()).unwrap_or_default());
+        l("montant_accorde_euros", euros(self.montant_accorde_centimes));
+        l("primes_euros", euros(self.primes_centimes));
+        l("recours_ouverts", self.recours_ouverts.to_string());
+        o.push_str("\r\nechelon;dossiers;montant_euros\r\n");
+        for e in &self.par_echelon {
+            o.push_str(&format!("{};{};{}\r\n", e.echelon, e.dossiers, euros(e.montant_centimes)));
+        }
+        o
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PrimeFamilleVue {
     pub eleve_prenom: String,
@@ -259,7 +290,7 @@ pub struct DecisionRecours {
 }
 
 /// Lien famille : responsable avec autorité parentale ou payeur actif, ou l'élève majeur (même règle qu'au lot B1).
-const LIEN_FAMILLE: &str = "(EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+pub(crate) const LIEN_FAMILLE: &str = "(EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                               WHERE l.etablissement_id = x.etablissement_id AND l.eleve_id = x.eleve_id AND l.user_id = $2
                                 AND (l.est_payeur OR l.autorite_parentale))
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
@@ -688,6 +719,11 @@ impl PgEnt {
     }
 
     // ── Pilotage (B9) ──
+
+    /// Export CSV du pilotage d'une campagne (même droit que la lecture ; aucune identité).
+    pub async fn bourses_pilotage_csv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<String, EntDbError> {
+        Ok(self.bourses_pilotage_for_actor(etab, acteur, role, campagne).await?.en_csv())
+    }
 
     pub async fn bourses_pilotage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid) -> Result<PilotageVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;

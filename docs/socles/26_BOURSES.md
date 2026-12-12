@@ -57,6 +57,9 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | B5 | fonds social : commission, décision anonymisée, plafond annuel | à faire |
 | B6 | aides locales (région, département, commune, établissement) avec plafond par élève et budget, règlement publié aux familles ; quotient familial en ajout seul | **fait** (migration 2521) ; routes `/bourses/aides…`, `/bourses/quotient`, écran `/web/bourses/aides` |
 | B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis), cumul avec la bourse sous 4 000 € | **fait** (migration 2522). Reste : reprise des bourses de l'ancien modèle |
+| B5 | fonds social et fonds des cantines : plafond annuel tenu par la base, demandes à référence opaque, commission pseudonymisée (la vue ne porte jamais l'élève), décisions codées, historique en ajout seul ; routes `/bourses/fonds…`, écran web `/web/bourses/fonds` | **fait** (migration 2520). Reste : membres externes de la commission avec droit propre, avis du conseil d'administration (pièce), mobile |
+| B6 | aides locales (région, département), quotient familial | à faire |
+| B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis) ; reprise des bourses de l'ancien modèle | à faire |
 | B1b | avis de décision aux responsables et à l'élève majeur (sans montant ni motif) ; pièces justificatives (lot B2 de code, migration 2612) ; écrans web du personnel `/web/bourses` | **fait** (branche, à verser) |
 | B7b | recours et nouvelle demande après refus ou changement de situation (Q4) | **fait** (migration 2522) : un recours accepté ouvre un dossier de remplacement |
 | B8 | écrans web (Leptos) et mobile | à faire |

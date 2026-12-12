@@ -120,3 +120,28 @@ async fn primes_recours_et_pilotage_suivent_le_dossier() {
     assert!(!serde_json::to_string(&pil).unwrap().contains("nom"));
     assert!(matches!(ent.bourses_pilotage_for_actor(etab, cast.parent_lea.user_id, "parent", camp.id).await, Err(EntDbError::Forbidden)));
 }
+
+#[test]
+fn l_export_csv_du_pilotage_est_exact_et_sans_identite() {
+    let v = PilotageVue {
+        campagne_id: Uuid::nil(),
+        demandes: 3,
+        instruction: 2,
+        accordees: 5,
+        refusees: 1,
+        annulees: 0,
+        taux_instruction_pct: 75,
+        delai_moyen_heures: None,
+        montant_accorde_centimes: 123_405,
+        par_echelon: vec![EchelonPilotage { echelon: 2, dossiers: 4, montant_centimes: 99_999 }],
+        primes_centimes: 5,
+        recours_ouverts: 1,
+    };
+    let c = v.en_csv();
+    assert!(c.starts_with('\u{feff}'));
+    assert!(c.contains("montant_accorde_euros;1234,05\r\n"));
+    assert!(c.contains("primes_euros;0,05\r\n"));
+    assert!(c.contains("delai_moyen_heures;\r\n"));
+    assert!(c.contains("2;4;999,99\r\n"));
+    assert!(!c.contains(&Uuid::nil().to_string()));
+}

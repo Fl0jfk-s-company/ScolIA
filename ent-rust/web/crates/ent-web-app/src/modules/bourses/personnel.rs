@@ -50,6 +50,7 @@ fn Contenu() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <p><a href=super::ADRESSE_AIDES>"Aides locales, quotient familial et pilotage →"</a></p>
+        <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {
