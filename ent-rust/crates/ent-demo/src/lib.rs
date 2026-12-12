@@ -8,10 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub mod charger;
+
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ErreurDemo {
+    #[error("écriture refusée : {0}")]
+    Ecriture(String),
     #[error("base refusée : {0}")]
     BaseRefusee(&'static str),
     #[error("lecture de {0} impossible")]
