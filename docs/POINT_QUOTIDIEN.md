@@ -6,6 +6,28 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-12 (samedi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
+
+**Sur ENT.** ENT = **f727a1c4** (CI : « CI complète par grappe, PR allégées, avis de sécurité non bloquant »). **Pas de verdict sur cette tête** : son run « ENT Rust » est en attente depuis 14 h 59 UTC. **Dernier run « ENT Rust » vert : 70e37d3e** (ce matin 3 h 50 UTC, correctif « routes_src : 142 sources » après un ENT qui ne compilait plus). Depuis : trois runs annulés par les versements suivants, un rouge (7c0969ad, PR du socle 26 B2, 4 h 45 UTC) et un en file depuis 8 h 48 UTC (26af642f). Le workflow a changé aujourd'hui : la CI complète ne tourne plus que par grappe sur les PR, les PR sont allégées et l'avis de sécurité n'est plus bloquant (PR f727a1c4), pour casser l'embouteillage des runners.
+
+Versées depuis hier soir (une vingtaine, par famille) : **annonces et formulaires** WF2 désaccords d'accord ; **boîtes de service (16)** M2 et M4 ; **compétences** C7a échelles CECRL ; **bourses (26)** B2 écrans du personnel ; **documents (7)** D12b coffre ; **paie (49)** RH6a ; **assistant IA (30)** CH3a ; **mobile** autorisations et consentements de la famille ; **CI** compteurs de routes et de tables à RLS calculés, swap 12 Go (476), correctif routes_src (142 sources).
+
+**Prêt mais pas encore sur ENT** : 100 PR ouvertes vers ENT, soixante-six hors brouillon (la plupart de nouveaux lots poussés ces dernières heures par une dizaine de fils).
+
+**En cours** : neuf fils de code actifs (examens, bourses, paie ×3, orientation, IA, post-bac, paiements P4).
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26.
+
+**Décisions attendues de Florian** : aucune. L'autorisation permanente de versement tient ; avec ENT sans vert depuis ce matin, retour à un versement à la fois.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-08 Scaleway, F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : ENT a cessé de compiler pendant la nuit (tableau routes_src de 141 déclaré, 142 sources), réparé en avant ; pas de verdict sur les têtes suivantes parce que les runs sont annulés ou en file. Un run d'ENT est resté en file plus de six heures (26af642f). Les PR ouvertes passent de 42 à 66 hors brouillon en une journée : la file de CI est de nouveau saturée par le nombre de PR.
+
+---
+
 ## 2026-12-11 (vendredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
