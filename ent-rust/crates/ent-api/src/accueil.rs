@@ -24,6 +24,11 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/visites", get(registre).post(arrivee))
         .route("/accueil/visites/presents", get(presents))
         .route("/accueil/visites/csv", get(registre_csv))
+        .route(
+            "/accueil/eleves/{id}/personnes-autorisees",
+            get(personnes_autorisees),
+        )
+        .route("/accueil/remises", get(remises).post(remettre))
         .route("/accueil/visites/{id}/depart", post(depart))
 }
 
@@ -144,4 +149,50 @@ async fn registre_csv(
         csv,
     )
         .into_response())
+}
+
+async fn personnes_autorisees(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let p = s
+        .ent
+        .personnes_autorisees_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(p))
+}
+
+async fn remettre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RemiseSaisieDto>,
+) -> Res<(StatusCode, Json<RemiseDto>)> {
+    let r = s
+        .ent
+        .remettre_eleve_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+async fn remises(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<axum::response::Response> {
+    let r = s
+        .ent
+        .lister_remises_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            p.du,
+            p.au,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(r))
 }

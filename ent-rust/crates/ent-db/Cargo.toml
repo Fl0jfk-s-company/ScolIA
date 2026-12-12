@@ -19,6 +19,7 @@ ent-brain = { path = "../ent-brain" }
 ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
 ent-discipline = { path = "../ent-discipline" }
+ent-visio = { path = "../ent-visio" }
 ent-mail = { path = "../ent-mail" }
 ent-sms = { path = "../ent-sms" }
 ent-push = { path = "../ent-push" }
@@ -28,6 +29,8 @@ ent-oidc = { path = "../ent-oidc" }
 # Reprise Next.js → ScolIA (socle 28, R2) : décodeur et simulation purs (aucune dépendance base ni réseau).
 ent-reprise = { path = "../ent-reprise" }
 ent-pdf = { path = "../ent-pdf" }
+# Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
+ent-paie = { path = "../ent-paie" }
 # Types JSON partagés (S2-7 : les services d'évaluation produisent directement ces DTO).
 ent-types = { path = "../ent-types" }
 serde = { workspace = true }

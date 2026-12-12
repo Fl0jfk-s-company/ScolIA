@@ -89,6 +89,9 @@ final class ContratMb2Tests: XCTestCase {
             _ = try await $0.declarerIncident(Signalement.corps(intitule: "Clé USB perdue", description: "", sansDonneePersonnelle: false))
         },
         "rgpd_violations_mes_declarations": { _ = try await $0.mesDeclarations() },
+        "materiel_bien_scan": { _ = try await $0.bienParEtiquette("INF-014") },
+        "materiel_signaler": { _ = try await $0.signalerMateriel(Materiel.corpsBien(bienId: "b1", nature: "panne", urgence: "haute", description: "Écran noir")) },
+        "materiel_mes_demandes": { _ = try await $0.mesDemandesMateriel() },
     ]
 
     static func gabaritVersRegex(_ route: String) -> NSRegularExpression {

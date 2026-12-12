@@ -1,0 +1,12 @@
+[package]
+name = "ent-echanges"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Socle 9 — moteur d'échanges (X1) : catalogue des connecteurs et garde-fous d'identité du fichier, logique pure"
+
+[dependencies]
+chrono = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }

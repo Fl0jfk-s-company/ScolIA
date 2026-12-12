@@ -60,3 +60,9 @@ POST /eva/evaluations/{id}/publication
 # et suit l'avancement de ses déclarations (référence et avancement seulement, R-RG32). Le registre reste sur le web.
 POST /rgpd/violations/declarations
 GET /rgpd/violations/declarations
+
+# Matériel (socle 44, lot M6) : scan d'une étiquette (`MAT:<étiquette>`) et signalement de panne ; tout le personnel
+# signale et suit ses demandes. Prêts, inventaire, réservations et file de suivi restent sur le web.
+GET /materiel/biens/scan
+POST /materiel/interventions
+GET /materiel/interventions

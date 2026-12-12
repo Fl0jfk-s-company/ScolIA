@@ -1,0 +1,278 @@
+//! Types JSON du socle 23, lot B1 « conseils de classe : modèle et planification ».
+//!
+//! Aucune règle ici : le serveur décide (droits, machine d'états, refus et avertissements). Aucune donnée d'élève
+//! hors l'élève d'un invité « pour un cas » ; aucune mention ni appréciation n'entre dans ces types.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MentionTypeSaisieDto {
+    pub code: String,
+    pub libelle: String,
+    /// `distinction` ou `mise_en_garde` (jamais « avertissement » ni « blâme » : sanctions, R. 511-13).
+    pub nature: String,
+    #[serde(default = "vrai")]
+    pub imprimee: bool,
+    #[serde(default)]
+    pub ordre: i16,
+    #[serde(default)]
+    pub regle_moyenne_min: Option<f64>,
+    #[serde(default)]
+    pub regle_aucune_sous: Option<f64>,
+    #[serde(default)]
+    pub regle_absences_nj_max: Option<i16>,
+}
+
+fn vrai() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MentionTypeDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub nature: String,
+    pub imprimee: bool,
+    pub ordre: i16,
+    pub regle_moyenne_min: Option<f64>,
+    pub regle_aucune_sous: Option<f64>,
+    pub regle_absences_nj_max: Option<i16>,
+    pub archivee: bool,
+}
+
+/// Un conseil à planifier. `debut` et `fin` sont des instants UTC ; l'heure locale de l'établissement sert aux
+/// avertissements d'horaire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConseilSaisieDto {
+    pub classe_id: Uuid,
+    pub periode_id: Uuid,
+    #[serde(default)]
+    pub serie_id: Option<Uuid>,
+    pub debut: DateTime<Utc>,
+    #[serde(default)]
+    pub fin: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    pub president_user_id: Uuid,
+    #[serde(default)]
+    pub secretaire_user_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClasseDeSerieDto {
+    pub classe_id: Uuid,
+    pub debut: DateTime<Utc>,
+    #[serde(default)]
+    pub fin: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+}
+
+/// Une série (période, niveau) et les conseils de ses classes (BUL-105).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SerieSaisieDto {
+    pub periode_id: Uuid,
+    #[serde(default)]
+    pub niveau_id: Option<Uuid>,
+    pub libelle: String,
+    pub president_user_id: Uuid,
+    pub classes: Vec<ClasseDeSerieDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConseilReportDto {
+    pub debut: DateTime<Utc>,
+    #[serde(default)]
+    pub fin: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MotifDto {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelegationSaisieDto {
+    /// Un conseil OU une série, jamais les deux.
+    #[serde(default)]
+    pub conseil_id: Option<Uuid>,
+    #[serde(default)]
+    pub serie_id: Option<Uuid>,
+    pub delegue_user_id: Uuid,
+    pub du: DateTime<Utc>,
+    pub au: DateTime<Utc>,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParticipantSaisieDto {
+    pub user_id: Uuid,
+    /// `president`, `pp`, `professeur`, `cpe`, `psyen`, `delegue_parents`, `delegue_eleves`, `invite_cas`, `secretaire`.
+    pub role: String,
+    /// Obligatoire pour `invite_cas` (l'invité n'accède qu'au point de cet élève, R-B6), interdit sinon.
+    #[serde(default)]
+    pub eleve_cas_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParticipantDto {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub role: String,
+    pub eleve_cas_id: Option<Uuid>,
+    pub presence: String,
+}
+
+/// Avertissements de planification (code stable, jamais bloquants).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvertissementDto {
+    /// `horaire_parents_delegues`, `peu_de_conseils`, `participant_en_conflit`.
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConseilDto {
+    pub id: Uuid,
+    pub serie_id: Option<Uuid>,
+    pub classe_id: Uuid,
+    pub periode_id: Uuid,
+    pub debut: DateTime<Utc>,
+    pub fin: Option<DateTime<Utc>>,
+    pub salle_id: Option<Uuid>,
+    pub president_user_id: Uuid,
+    pub secretaire_user_id: Option<Uuid>,
+    pub etat: String,
+    pub version: i32,
+    #[serde(default)]
+    pub avertissements: Vec<AvertissementDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SerieDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub periode_id: Uuid,
+    pub niveau_id: Option<Uuid>,
+    pub conseils: Vec<ConseilDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TransitionDto {
+    pub de: Option<String>,
+    pub vers: String,
+    pub par_user_id: Option<Uuid>,
+    pub le: DateTime<Utc>,
+    pub motif: Option<String>,
+}
+
+// ───────────────────────── Lot B2 : préparation du conseil ─────────────────────────
+
+/// Dépôt d'un avis ou d'une note au président pour un élève (BUL-124, BUL-125). Le redéposer remplace le précédent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisSaisieDto {
+    pub eleve_id: Uuid,
+    /// `avis` (lisible des acteurs du conseil) ou `note_president` (lisible de son auteur et du président seulement).
+    pub nature: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AvisDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub auteur_user_id: Uuid,
+    pub nature: String,
+    pub texte: String,
+    pub modifie_le: DateTime<Utc>,
+}
+
+/// Marquage d'un élève « à discuter » (BUL-122) : un motif parmi une liste fermée.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarquageSaisieDto {
+    pub eleve_id: Uuid,
+    pub motif_code: String,
+}
+
+/// Un élève à discuter : les motifs distincts et le nombre de personnes qui l'ont marqué. Jamais d'auteur ni de texte.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveADiscuterDto {
+    pub eleve_id: Uuid,
+    pub motifs: Vec<String>,
+    pub nb_marqueurs: i64,
+}
+
+/// État de préparation d'un conseil (BUL-126) : des nombres, aucun contenu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EtatPreparationDto {
+    pub conseil_id: Uuid,
+    pub etat: String,
+    pub effectif: i64,
+    pub eleves_avec_avis: i64,
+    pub eleves_marques: i64,
+    pub notes_au_president: i64,
+    pub professeurs_convoques: i64,
+    pub professeurs_sans_avis: i64,
+}
+
+// ───────────────────────── Lot B3 : la séance ─────────────────────────
+
+/// Émargement d'un participant (BUL-135) : `present`, `distance`, `excuse` ou `absent`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EmargementDto {
+    pub user_id: Uuid,
+    pub presence: String,
+}
+
+/// Arrêt de l'examen d'un élève (BUL-139 à BUL-145) : tout est proposition du conseil, jamais décision.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArretExamenDto {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub appreciation_conseil: Option<String>,
+    /// `tres_favorable`, `favorable` ou `doit_faire_ses_preuves` (R-B12).
+    #[serde(default)]
+    pub avis_examen: Option<String>,
+    /// `passage`, `redoublement` (avec son motif pédagogique), `orientation` ou `aucune`.
+    #[serde(default)]
+    pub proposition_nature: Option<String>,
+    #[serde(default)]
+    pub proposition_motif: Option<String>,
+    /// Mentions retenues (0 à n), parmi les types actifs de l'établissement.
+    #[serde(default)]
+    pub mention_type_ids: Vec<Uuid>,
+    /// Motif d'une modification d'un examen déjà arrêté (obligatoire alors).
+    #[serde(default)]
+    pub motif_modification: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExamenDto {
+    pub eleve_id: Uuid,
+    pub etat: String,
+    pub appreciation_conseil: Option<String>,
+    pub avis_examen: Option<String>,
+    pub proposition_nature: Option<String>,
+    pub proposition_motif: Option<String>,
+    pub mention_type_ids: Vec<Uuid>,
+    pub delegues_sortis: bool,
+    pub version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeleguesSortisDto {
+    pub eleve_id: Uuid,
+    pub sortis: bool,
+}
+
+/// Arrêt en lot des élèves « sans remarque » (BUL-147) : aucune appréciation, mention ni proposition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArretEnLotDto {
+    pub eleve_ids: Vec<Uuid>,
+}
