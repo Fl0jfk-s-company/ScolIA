@@ -34,7 +34,9 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
         .route("/bourses/dossiers/{id}/echeances", get(echeances).post(generer_echeances))
+        .route("/bourses/echeances", get(liste_echeances))
         .route("/bourses/echeances/{id}/versement", post(verser_echeance))
+        .route("/moi/bourses/echeances", get(mes_echeances))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -134,4 +136,19 @@ async fn generer_echeances(State(st): State<AppState>, s: EntSession, Path(id): 
 
 async fn verser_echeance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b4::VerserEcheance>) -> Res<Json<ent_db::bourses_b4::EcheanceVue>> {
     json(st.ent.bourses_echeance_verser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreEcheances {
+    statut: Option<String>,
+    trimestre: Option<i16>,
+}
+
+async fn liste_echeances(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEcheances>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
+    json(st.ent.bourses_echeances_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.statut, f.trimestre).await)
+}
+
+/// La famille (ou l'élève majeur) lit les versements de ses dossiers : jamais la référence du versement.
+async fn mes_echeances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceFamilleVue>>> {
+    json(st.ent.bourses_mes_echeances_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }

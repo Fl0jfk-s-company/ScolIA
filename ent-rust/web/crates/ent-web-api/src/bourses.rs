@@ -222,3 +222,23 @@ impl ApiClient {
         .await
     }
 }
+
+/// Une échéance de versement telle que la famille la lit (jamais la référence du versement).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceBourseFamille {
+    pub id: Uuid,
+    pub dossier_id: Uuid,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub statut_libelle: String,
+    pub versee_le: Option<NaiveDate>,
+}
+
+impl ApiClient {
+    /// `GET /moi/bourses/echeances` : les versements des dossiers de vos enfants (ou les vôtres, si majeur).
+    pub async fn bourses_mes_echeances(&self) -> Result<Vec<EcheanceBourseFamille>, ApiError> {
+        self.appel(Methode::Get, "/moi/bourses/echeances", None)
+            .await
+    }
+}

@@ -62,3 +62,36 @@ async fn un_accord_en_deduction_n_a_pas_d_echeance_et_la_base_garde_les_versemen
     let e = sqlx::query("DELETE FROM brs_echeance WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await;
     assert!(e.is_err() || e.unwrap().rows_affected() == 0);
 }
+
+#[tokio::test]
+async fn la_famille_lit_les_versements_de_ses_enfants_sans_la_reference_et_la_compta_filtre() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, compta) = (cast.etablissement_id, cast.compta.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let n = (Uuid::new_v4().as_u128() % 200) as i32 + 2000;
+    let cmd = CreerCampagne { annee_scolaire: format!("{n}-{}", n + 1), libelle: "Lecture famille".into(), ouverture: jour, cloture_prevue: jour + Duration::days(30) };
+    let camp = ent.bourses_campagne_creer_for_actor(etab, compta, "compta", cmd).await.unwrap();
+    let d = ent.bourses_dossier_ouvrir_for_actor(etab, compta, "compta", OuvrirDossier { campagne_id: camp.id, eleve_id: cast.eleve_lea_id, reference_externe: None }).await.unwrap();
+    let d = ent
+        .bourses_dossier_accorder_for_actor(etab, compta, "compta", d.id, AccorderDossier { version: d.version, echelon: 4, montant_annuel_centimes: 150_000, mode_versement: "famille".into() })
+        .await
+        .unwrap();
+    let e = ent.bourses_echeances_generer_for_actor(etab, compta, "compta", d.id).await.unwrap();
+    ent.bourses_echeance_verser_for_actor(etab, compta, "compta", e[0].id, VerserEcheance { versee_le: jour, reference: "VIR-SECRET-42".into() }).await.unwrap();
+    // Le responsable de Léa lit ses trois versements ; la référence n'est jamais dans la réponse.
+    let mine: Vec<_> = ent.bourses_mes_echeances_for_actor(etab, cast.parent_lea.user_id, "parent").await.unwrap().into_iter().filter(|x| x.dossier_id == d.id).collect();
+    assert_eq!(mine.len(), 3);
+    assert_eq!(mine.iter().map(|x| x.statut.as_str()).collect::<Vec<_>>(), vec!["versee", "prevue", "prevue"]);
+    assert!(!serde_json::to_string(&mine).unwrap().contains("VIR-SECRET-42"));
+    // Le responsable d'un autre élève ne voit rien de ce dossier ; un professeur n'a pas accès.
+    let tom = ent.bourses_mes_echeances_for_actor(etab, cast.parent_tom.user_id, "parent").await.unwrap();
+    assert!(tom.iter().all(|x| x.dossier_id != d.id));
+    assert!(matches!(ent.bourses_mes_echeances_for_actor(etab, compta, "compta").await, Err(EntDbError::Forbidden)));
+    // Comptabilité : filtre par état et trimestre ; valeurs inconnues refusées ; un parent n'a pas la liste.
+    let a_verser = ent.bourses_echeances_liste_for_actor(etab, compta, "compta", Some("prevue".into()), Some(2)).await.unwrap();
+    assert!(a_verser.iter().any(|x| x.dossier_id == d.id && x.trimestre == 2));
+    assert!(a_verser.iter().all(|x| x.statut == "prevue" && x.trimestre == 2));
+    assert!(matches!(ent.bourses_echeances_liste_for_actor(etab, compta, "compta", Some("payee".into()), None).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    assert!(matches!(ent.bourses_echeances_liste_for_actor(etab, compta, "compta", None, Some(4)).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    assert!(ent.bourses_echeances_liste_for_actor(etab, cast.parent_lea.user_id, "parent", None, None).await.is_err());
+}

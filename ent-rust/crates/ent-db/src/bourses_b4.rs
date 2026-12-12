@@ -33,6 +33,30 @@ pub struct EcheanceVue {
     pub reference_versement: Option<String>,
 }
 
+/// Ce que la famille lit d'une échéance : jamais la référence du versement ni l'agent qui l'a posé.
+#[derive(Debug, Clone, Serialize)]
+pub struct EcheanceFamilleVue {
+    pub id: Uuid,
+    pub dossier_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_prenom: String,
+    pub eleve_nom: String,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub statut_libelle: String,
+    pub versee_le: Option<NaiveDate>,
+}
+
+pub fn statut_echeance_libelle(statut: &str) -> &'static str {
+    match statut {
+        "prevue" => "À venir",
+        "versee" => "Versée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct VerserEcheance {
     pub versee_le: NaiveDate,
@@ -158,6 +182,78 @@ impl PgEnt {
         Ok(vue(&row))
     }
 
+    /// Liste des échéances de l'établissement pour la comptabilité, filtrable par état et par trimestre (500 au plus).
+    pub async fn bourses_echeances_liste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, statut: Option<String>, trimestre: Option<i16>) -> Result<Vec<EcheanceVue>, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        if statut.as_deref().is_some_and(|s| !matches!(s, "prevue" | "versee" | "annulee")) {
+            return Err(refus(RefusMetier::Invalide, "état d'échéance inconnu"));
+        }
+        if trimestre.is_some_and(|t| !(1..=3).contains(&t)) {
+            return Err(refus(RefusMetier::Invalide, "trimestre : 1 à 3"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(&format!(
+            "{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND ($2::text IS NULL OR statut = $2) AND ($3::smallint IS NULL OR trimestre = $3)
+             ORDER BY cree_le DESC, dossier_id, trimestre LIMIT 500"
+        ))
+        .bind(etab)
+        .bind(&statut)
+        .bind(trimestre)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.iter().map(vue).collect())
+    }
+
+    /// Échéances des enfants dont la personne connectée est responsable (autorité parentale ou payeur), ou les siennes si élève
+    /// majeure. Jamais la référence du versement.
+    pub async fn bourses_mes_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EcheanceFamilleVue>, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT x.id, x.dossier_id, x.eleve_id, e.prenom, e.nom, x.trimestre, x.montant_centimes, x.statut, x.versee_le
+               FROM brs_echeance x
+               JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+              WHERE x.etablissement_id = $1
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+                              WHERE l.etablissement_id = x.etablissement_id AND l.eleve_id = x.eleve_id AND l.user_id = $2
+                                AND (l.est_payeur OR l.autorite_parentale))
+                     OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
+                                  JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
+                                 WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id AND ec.user_id = $2
+                                   AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))
+              ORDER BY e.nom, e.prenom, x.dossier_id, x.trimestre
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let statut: String = r.get("statut");
+                EcheanceFamilleVue {
+                    id: r.get("id"),
+                    dossier_id: r.get("dossier_id"),
+                    eleve_id: r.get("eleve_id"),
+                    eleve_prenom: r.get("prenom"),
+                    eleve_nom: r.get("nom"),
+                    trimestre: r.get("trimestre"),
+                    montant_centimes: r.get("montant_centimes"),
+                    statut_libelle: statut_echeance_libelle(&statut).to_string(),
+                    statut,
+                    versee_le: r.get("versee_le"),
+                }
+            })
+            .collect())
+    }
+
     /// Échéances d'un dossier, par trimestre.
     pub async fn bourses_echeances_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<EcheanceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
@@ -195,5 +291,12 @@ mod tests {
         }
         assert_eq!(repartir_trimestres(120_000), [40_000, 40_000, 40_000]);
         assert_eq!(repartir_trimestres(2), [1, 1, 0]);
+    }
+
+    #[test]
+    fn la_famille_lit_un_libelle_propre_a_chaque_etat() {
+        assert_eq!(statut_echeance_libelle("prevue"), "À venir");
+        assert_eq!(statut_echeance_libelle("versee"), "Versée");
+        assert_eq!(statut_echeance_libelle("x"), "Inconnu");
     }
 }
