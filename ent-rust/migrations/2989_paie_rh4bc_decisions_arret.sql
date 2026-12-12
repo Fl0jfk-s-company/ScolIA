@@ -2,9 +2,7 @@
 -- (`docs/socles/49_PAIE.md` §11 ; RHP-165 à 168, 171 à 180 ; R-RH16, R-RH22). Aucune colonne JSON ni tableau (D-036).
 -- Additive et rejouable. RLS posée ici. Les décisions (`ent_rh_decision`) et les variables viennent de 2988.
 
-SELECT public.ent_rh_journal_autoriser(ARRAY[
-    'decision_prise', 'variable_posee', 'contestation_ouverte', 'contestation_repondue', 'anomalie_motivee',
-    'periode_arretee', 'periode_rouverte']);
+SELECT public.ent_rh_journal_autoriser('decision_prise,variable_posee,contestation_ouverte,contestation_repondue,anomalie_motivee,periode_arretee,periode_rouverte');
 
 -- Une décision ne finance qu'une variable vivante (R-RH16 : jamais deux fois la même prime).
 CREATE UNIQUE INDEX IF NOT EXISTS ent_rh_variable_decision_uq

@@ -7,28 +7,26 @@
 -- ───────────────────────── 1. Gestes du journal RH : union, indépendante de l'ordre des migrations ─────────────────────────
 -- Plusieurs lots du socle 49 étendent la liste des gestes. Plutôt que de recopier la liste d'un lot concurrent, on lit celle
 -- de la contrainte en place et on y ajoute les gestes demandés (idempotent ; aucune ligne de journal n'est jamais supprimée).
-CREATE OR REPLACE FUNCTION public.ent_rh_journal_autoriser(p_gestes TEXT[]) RETURNS void AS $$
+CREATE OR REPLACE FUNCTION public.ent_rh_journal_autoriser(p_gestes TEXT) RETURNS void AS $$
 DECLARE
     def TEXT;
-    actuels TEXT[];
-    tous TEXT[];
+    liste TEXT;
 BEGIN
     SELECT pg_get_constraintdef(c.oid) INTO def
       FROM pg_constraint c
      WHERE c.conrelid = 'public.ent_rh_journal'::regclass AND c.conname = 'ent_rh_journal_action_check';
-    SELECT COALESCE(array_agg(m[1]), ARRAY[]::TEXT[]) INTO actuels
-      FROM regexp_matches(COALESCE(def, ''), '''([a-z0-9_]+)''', 'g') AS m;
-    SELECT array_agg(DISTINCT g ORDER BY g) INTO tous FROM unnest(actuels || p_gestes) AS g;
+    -- Gestes déjà permis (entre apostrophes dans la définition) ∪ gestes demandés (séparés par des virgules).
+    SELECT string_agg(quote_literal(g), ', ' ORDER BY g) INTO liste FROM (
+        SELECT (regexp_matches(COALESCE(def, ''), '''([a-z0-9_]+)''', 'g'))[1] AS g
+        UNION
+        SELECT btrim(x) FROM regexp_split_to_table(p_gestes, ',') AS x WHERE btrim(x) <> ''
+    ) u;
     ALTER TABLE public.ent_rh_journal DROP CONSTRAINT IF EXISTS ent_rh_journal_action_check;
-    EXECUTE format('ALTER TABLE public.ent_rh_journal ADD CONSTRAINT ent_rh_journal_action_check CHECK (action IN (%s))',
-        (SELECT string_agg(quote_literal(g), ', ') FROM unnest(tous) AS g));
+    EXECUTE 'ALTER TABLE public.ent_rh_journal ADD CONSTRAINT ent_rh_journal_action_check CHECK (action IN (' || liste || '))';
 END
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
-SELECT public.ent_rh_journal_autoriser(ARRAY[
-    'regle_acquisition_definie', 'acquisition_mensuelle', 'conge_decompte', 'conge_recredite',
-    'heure_demandee', 'heure_validee', 'heure_refusee', 'heure_annulee', 'heure_attestee',
-    'regularisation_proposee', 'regularisation_appliquee', 'regularisation_refusee']);
+SELECT public.ent_rh_journal_autoriser('regle_acquisition_definie,acquisition_mensuelle,conge_decompte,conge_recredite,heure_demandee,heure_validee,heure_refusee,heure_annulee,heure_attestee,regularisation_proposee,regularisation_appliquee,regularisation_refusee');
 
 -- ───────────────────────── 2. Règle d'acquisition paramétrée (RHP-150) ─────────────────────────
 CREATE TABLE IF NOT EXISTS public.ent_rh_regle_acquisition (

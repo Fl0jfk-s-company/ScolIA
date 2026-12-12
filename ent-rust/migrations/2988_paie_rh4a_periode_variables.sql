@@ -4,8 +4,7 @@
 -- Une variable s'ANNULE, elle ne se supprime jamais ; un fait tardif (période déjà arrêtée) devient une variable de
 -- RÉGULARISATION de la période ouverte suivante.
 
-SELECT public.ent_rh_journal_autoriser(ARRAY[
-    'periode_ouverte', 'variables_importees', 'variable_validee', 'variable_annulee']);
+SELECT public.ent_rh_journal_autoriser('periode_ouverte,variables_importees,variable_validee,variable_annulee');
 
 -- ───────────────────────── 1. Période de paie : un mois par employeur ─────────────────────────
 CREATE TABLE IF NOT EXISTS public.ent_rh_periode (
