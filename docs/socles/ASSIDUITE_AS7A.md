@@ -12,8 +12,13 @@
 - **API** (`assiduite_verification.rs`) : `GET/POST /assiduite/retards`, `POST /assiduite/retards/lot`, `GET /assiduite/retards/repetes`, `POST /assiduite/retards/{id}/annulation`, `GET /assiduite/eleves/{eleve_id}/retards`.
 - **Web** : `/web/assiduite/retards` (billet, retard collectif, retards du jour avec annulation, retards répétés).
 
+## Famille et mobile
+- **Notification famille** : un billet compté publie l'événement de retard (`RETARD_DECLARE`) ; le moteur de notifications émet l'avis `vie_scolaire.retard_constate` (information, regroupable au résumé, canaux et préférences du socle 8). Un retard collectif de transport ne prévient personne.
+- **Mobile (Android et iOS)** : module « Retards » (identifiant `RETARDS`, ordre 125), visible du personnel ayant `localisation.poser` : recherche de l'élève, heure d'arrivée, motif, minutes facultatives, confirmation avant envoi, liste des retards du jour. Premier module déclaré par le gabarit « déclaration + registre » (`RetardsModule`, une ligne dans `RegistreModules` et `RegistreEcrans`). L'empreinte de caractérisation ne change pas (le droit n'est pas parmi ses 12 atomes).
+
 ## Limites (à ne pas masquer)
 1. Seuls les appels avec horaires (`heure_debut`/`heure_fin`) sont corrigés ; sinon les minutes sont saisies.
-2. Aucune notification aux familles ni impression du billet (reste à faire).
-3. Pas d'entrée de menu propre : l'écran est atteint par l'adresse et un lien depuis la page Assiduité reste à ajouter.
-4. Pas encore d'écran mobile.
+2. Pas d'impression du billet ; le billet n'est pas rejouable après une coupure réseau (message explicite à l'écran).
+3. Pas d'entrée de menu web propre : écran atteint par l'adresse.
+4. Retards collectifs, annulation et retards répétés : web seulement (D-003).
+5. Interfaces Compose et SwiftUI non compilées dans le conteneur (cœur Kotlin testé ; Swift non compilé ici) : à confirmer par la CI mobile.

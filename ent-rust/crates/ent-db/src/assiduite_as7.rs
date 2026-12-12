@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::db;
@@ -281,6 +282,20 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(db)?;
+        if avec_billet {
+            // Information à la famille par le moteur de notifications (nature `vie_scolaire.retard_constate`, regroupable
+            // au résumé). Un retard collectif de transport ne prévient personne : il n'est pas imputable à l'élève.
+            tx.publier(ent_events::MetierEventDraft {
+                etablissement_id: etab,
+                type_name: ent_events::types::RETARD_DECLARE.to_string(),
+                aggregate: ent_events::AggregateKind::Eleve,
+                aggregate_id: id,
+                eleve_id: Some(eleve),
+                payload: serde_json::json!({ "jour": jour.to_string(), "source": "billet_entree", "minutes": minutes }),
+                actor_user_id: Some(auteur.to_string()),
+            })
+            .await?;
+        }
         let row = sqlx::query(&format!("{SELECT_RETARD} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(id).fetch_one(&mut **tx).await.map_err(db)?;
         Ok(vue(&row))
     }

@@ -26,6 +26,15 @@ fn invalide<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
     matches!(r, Err(EntDbError::SaisieInvalide(_)))
 }
 
+async fn evenements_retard(ent: &PgEnt, etab: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND type = $2")
+        .bind(etab)
+        .bind(ent_events::types::RETARD_DECLARE)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+}
+
 fn billet(eleve: Uuid, h: u32, m: u32, minutes: Option<i32>) -> BilletEntree {
     BilletEntree { eleve_id: eleve, arrivee: t(h, m), motif_code: "transport".into(), minutes }
 }
@@ -46,6 +55,8 @@ async fn as7_billets_numerotes_et_validation() {
     assert!(a.compte && b.compte);
     let (la, lb) = (a.billet.clone().unwrap(), b.billet.clone().unwrap());
     assert!(la.ends_with("0001") && lb.ends_with("0002"), "{la} {lb}");
+    // Chaque billet compté prévient la famille par le moteur de notifications (un événement de retard par billet).
+    assert_eq!(evenements_retard(&ent, etab).await, 2);
     let jour = ent.retards_du_jour_for_actor(etab, cpe, "cpe", None).await.unwrap();
     assert_eq!(jour.len(), 2);
     let fiche = ent.retards_eleve_for_actor(etab, cpe, "cpe", cast.eleve_lea_id).await.unwrap();
@@ -67,6 +78,8 @@ async fn as7_lot_hors_compteur_et_annulation() {
         .await
         .unwrap();
     assert_eq!(lot.retards.len(), 2);
+    // Un retard collectif de transport ne prévient pas les familles.
+    assert_eq!(evenements_retard(&ent, etab).await, 0);
     assert!(lot.retards.iter().all(|r| !r.compte && r.billet.is_none()));
     // Le lot ne consomme pas de numéro de billet.
     let a = ent.retard_billet_enregistrer_for_actor(etab, cpe, "cpe", billet(cast.eleve_lea_id, 9, 0, Some(5))).await.unwrap();

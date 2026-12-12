@@ -288,6 +288,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "messagerie" to Icons.Filled.Email,
     "signaler" to Icons.Filled.Lock,
     "materiel" to Icons.Filled.Build,
+    "retards" to Icons.Filled.DateRange,
     "formulaires" to Icons.Filled.Edit,
     "aesh" to Icons.Filled.Person,
     "mes_amenagements" to Icons.Filled.CheckCircle,
