@@ -1,0 +1,12 @@
+[package]
+name = "ent-demo"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Jeu de données de démonstration : lecture, garde-fous et contrôles hors ligne (fondation du chargeur seed_demo)"
+
+[dependencies]
+csv = "1"
+serde_json = { workspace = true }
+thiserror = { workspace = true }

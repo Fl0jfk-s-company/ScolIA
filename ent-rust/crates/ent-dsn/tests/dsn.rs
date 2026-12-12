@@ -469,6 +469,7 @@ fn signalement(e: Evenement) -> Signalement {
     Signalement {
         cadre,
         individu: individu("2900476001001", "DUPONT", "C1"),
+        contrat: "C1".into(),
         evenement: e,
         connaissance: d(2026, 11, 10),
     }
@@ -740,4 +741,41 @@ mod retours {
         assert_eq!(e[2].code, "200");
         assert!(ecarts_cotisations(&dec, &dec).is_empty());
     }
+}
+
+#[test]
+fn signalement_contrat_inconnu_et_rubrique_obligatoire() {
+    let mut s = signalement(arret());
+    s.contrat = "ZZ".into();
+    assert!(generer_signalement(&s, d(2026, 11, 12))
+        .anomalies
+        .iter()
+        .any(|a| a.code == "INDIVIDU_SANS_CONTRAT"));
+    let f = generer_signalement(&signalement(arret()), d(2026, 11, 12));
+    let t: String = f
+        .texte
+        .lines()
+        .filter(|l| !l.starts_with("S21.G00.60.010"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert!(controler_texte(&t, Norme::P26V01)
+        .iter()
+        .any(|a| a.code == "RUBRIQUE_OBLIGATOIRE_ABSENTE" && a.rubrique == "S21.G00.60.010"));
+}
+
+#[test]
+fn motif_avec_saut_de_ligne_neutralise() {
+    let a = Evenement::Arret {
+        motif: "01\n".into(),
+        dernier_jour_travaille: d(2026, 11, 9),
+        fin_previsionnelle: None,
+        subrogation: false,
+    };
+    let f = generer_signalement(&signalement(a), d(2026, 11, 12));
+    assert!(f.texte.lines().count() == f.nombre_rubriques);
+}
+
+#[test]
+fn nir_avec_signe_refuse() {
+    assert!(!nir_valide("2900476001001+5"));
 }
