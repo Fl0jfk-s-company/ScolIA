@@ -158,8 +158,8 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
-    DossierBourseFamille, EchelonPilotage, PilotageBourses, PrimeBourse, PrimeFamille,
-    QuotientBourse, RecoursBourse,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
+    PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};

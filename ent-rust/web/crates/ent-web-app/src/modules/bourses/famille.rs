@@ -1,11 +1,11 @@
 //! `/web/mes-bourses` : bourses des enfants du responsable connecté (ou de l'élève majeur). Lecture seule.
 
-use ent_web_api::{ApiError, DossierBourseFamille};
+use ent_web_api::{ApiError, DossierBourseFamille, EcheanceBourseFamille};
 use ent_web_ui::{AccesRefuse, Badge, EnTetePage, EtatVide, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele::{euros, libelle_mode, ton_statut, NOMS_TRIMESTRES};
+use super::modele::{euros, libelle_mode, ton_echeance, ton_statut, NOMS_TRIMESTRES};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -14,6 +14,9 @@ pub const ADRESSE_MES_BOURSES: &str = "/web/mes-bourses";
 #[component]
 pub fn PageBoursesFamille() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().bourses_mes_dossiers().await });
+    // Les versements sont un complément : s'ils ne se chargent pas, les dossiers restent lisibles.
+    let versements =
+        LocalResource::new(|| async { session::client().bourses_mes_echeances().await });
     let recharger = Callback::new(move |_| liste.refetch());
     view! {
         <Title text="Bourses"/>
@@ -25,14 +28,23 @@ pub fn PageBoursesFamille() -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! {
                 <EtatVide titre="Aucune demande" message="Aucune demande de bourse n'est enregistrée pour vos enfants. Le secrétariat saisit les dossiers déposés."/>
             }.into_any(),
-            Some(Ok(l)) => l.into_iter().map(|d| view! { <Dossier dossier=d/> }).collect_view().into_any(),
+            Some(Ok(l)) => {
+                let versements = versements.get().and_then(|r| r.ok()).unwrap_or_default();
+                l.into_iter()
+                    .map(|d| {
+                        let v: Vec<EcheanceBourseFamille> = versements.iter().filter(|e| e.dossier_id == d.id).cloned().collect();
+                        view! { <Dossier dossier=d versements=v/> }
+                    })
+                    .collect_view()
+                    .into_any()
+            }
         }}
         <AidesFamille/>
     }
 }
 
 #[component]
-fn Dossier(dossier: DossierBourseFamille) -> impl IntoView {
+fn Dossier(dossier: DossierBourseFamille, versements: Vec<EcheanceBourseFamille>) -> impl IntoView {
     let titre = format!(
         "{} {} — {}",
         dossier.eleve_prenom, dossier.eleve_nom, dossier.annee_scolaire
@@ -49,6 +61,16 @@ fn Dossier(dossier: DossierBourseFamille) -> impl IntoView {
             {dossier.trimestres_centimes.map(|t| view! {
                 <ul>
                     {t.iter().zip(NOMS_TRIMESTRES).map(|(c, n)| view! { <li>{n}" : "{euros(*c)}</li> }).collect_view()}
+                </ul>
+            })}
+            {(!versements.is_empty()).then(|| view! {
+                <h3>"Versements"</h3>
+                <ul>
+                    {versements.iter().map(|e| {
+                        let nom = NOMS_TRIMESTRES.get((e.trimestre.max(1) - 1) as usize).copied().unwrap_or("Trimestre");
+                        let quand = e.versee_le.map(|d| format!(" le {}", d.format("%d/%m/%Y")));
+                        view! { <li>{nom}" : "{euros(e.montant_centimes)}" "<Badge libelle=e.statut_libelle.clone() ton=ton_echeance(&e.statut)/>{quand}</li> }
+                    }).collect_view()}
                 </ul>
             })}
             {dossier.motif_libelle.clone().map(|m| view! { <p>"Motif : "{m}</p> })}
