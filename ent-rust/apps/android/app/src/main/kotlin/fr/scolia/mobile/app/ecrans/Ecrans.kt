@@ -91,6 +91,7 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
+    EcranDeclare(Module.AUTORISATIONS) { m, _, _ -> EcranAutorisations(m) },
     EcranDeclare(Module.AESH) { m, _, _ -> EcranMesAccompagnes(m) },
     EcranDeclare(Module.MES_AMENAGEMENTS) { m, c, _ -> EcranMesAmenagements(m, c) },
     EcranDeclare(Module.ELEVES_AMENAGES) { m, _, _ -> EcranElevesAmenages(m) },

@@ -28,6 +28,7 @@ public enum ModulesHistoriques {
         DeclarationModule(.edt, priorite: 6) { _ in true },
         DeclarationModule(.messagerie, priorite: 4) { _ in true },
         DeclarationModule(.formulaires) { famille($0) },
+        DeclarationModule(.autorisations) { $0.profil == .famille },
         // Registre des violations (socle 27) : tout personnel déclare en trente secondes ; le registre reste sur le web.
         DeclarationModule(.signaler, priorite: 9) { c in personnel(c) { $0.a("violations.declarer") } },
         // Matériel (socle 44, M6) : tout le personnel signale une panne ; prêts, inventaire et suivi restent sur le web.

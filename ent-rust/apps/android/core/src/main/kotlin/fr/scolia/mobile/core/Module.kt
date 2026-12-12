@@ -21,6 +21,8 @@ data class Module(val name: String, val titre: String, val ordre: Int, val icone
         val MESSAGERIE = Module("MESSAGERIE", "Messages", 90, "messagerie")
         /** Formulaires publiés à remplir (socle 18) : la famille pour son enfant, l'élève pour lui-même. */
         val FORMULAIRES = Module("FORMULAIRES", "Formulaires", 100, "formulaires")
+        /** Autorisations et consentements (socle 18, accords) : la famille décide, usage par usage, et peut retirer. Famille seulement. */
+        val AUTORISATIONS = Module("AUTORISATIONS", "Autorisations", 105, "valide")
         val SIGNALER = Module("SIGNALER", "Signaler un incident", 110, "signaler")
         /** Matériel (socle 44, M6) : scanner une étiquette, signaler une panne, suivre ses demandes. */
         val MATERIEL = Module("MATERIEL", "Matériel", 120, "materiel")

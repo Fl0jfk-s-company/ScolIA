@@ -25,6 +25,7 @@ public struct Module: Hashable, Identifiable, Sendable {
     public static let edt = Module(id: "edt", titre: "Emploi du temps", ordre: 80, symbole: "calendar")
     public static let messagerie = Module(id: "messagerie", titre: "Messages", ordre: 90, symbole: "envelope")
     public static let formulaires = Module(id: "formulaires", titre: "Formulaires", ordre: 100, symbole: "doc.text")
+    public static let autorisations = Module(id: "autorisations", titre: "Autorisations", ordre: 105, symbole: "checkmark.seal")
     public static let signaler = Module(id: "signaler", titre: "Signaler un incident", ordre: 110, symbole: "lock.shield")
     public static let materiel = Module(id: "materiel", titre: "Matériel", ordre: 120, symbole: "wrench.and.screwdriver")
     public static let aesh = Module(id: "aesh", titre: "Mes élèves", ordre: 130, symbole: "person.2")

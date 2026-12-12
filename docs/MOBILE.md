@@ -145,7 +145,7 @@ Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un
 | Icône | nom neutre (`liste`, `calendrier`, `personne`…) résolu dans `Racine.kt` ; un nom neuf = une ligne | `symbole` SF Symbols dans la déclaration |
 | Routes et clés ignorées | `contrat/mobile/routes.d/<module>.txt`, `cles_ignorees.d/<module>.txt` | idem (mêmes fichiers) |
 
-Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l'espace des 19 modules d'origine sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
+Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
 
 ## 9. API manquantes ou à adapter pour le mobile
 

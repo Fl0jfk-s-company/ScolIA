@@ -32,6 +32,7 @@ object ModulesHistoriques {
         declarer(Module.EDT, 6) { true },
         declarer(Module.MESSAGERIE, 4) { true },
         declarer(Module.FORMULAIRES) { famille(it) },
+        declarer(Module.AUTORISATIONS) { it.profil == FAMILLE },
         // Registre des violations (socle 27) : tout personnel déclare en trente secondes ; le registre reste sur le web.
         declarer(Module.SIGNALER, 9) { c -> personnel(c) { it.a("violations.declarer") } },
         // Matériel (socle 44, M6) : tout le personnel signale une panne ; prêts, inventaire et suivi restent sur le web.
