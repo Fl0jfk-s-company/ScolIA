@@ -14,7 +14,7 @@ Bourses nationales de collège (**3 échelons**) et de lycée (**6 échelons**) 
 |---|---|---|
 | `ent_bourse_type`, `ent_eleve_bourse` (017) | bourse d'un élève : type, échelon, procuration, statut `demandee/acceptee/refusee/cloturee` | **Reste la source de la déduction en facture** (F2, `finances.rs`) jusqu'au lot B3, qui y branche les dossiers du socle 26. Pas de double écriture avant. |
 | `ent_fin_bourse_bareme` (200) | montant annuel par (type, échelon, année) | Source du montant proposé à l'accord (B2). |
-| `ent_echeance_bourse` (033) | échéance de versement | Lot B4 (versement). |
+| `ent_echeance_bourse` (033) | échéance de versement | Source des échéances remplacée par `brs_echeance` (B4). La reprise des anciennes lignes n'est pas nécessaire : dès qu'un dossier existe, l'ancienne source se tait (B3). |
 | Action `bourses.gerer` | direction, administrateur, comptabilité | **Droit unique de ce socle pour le personnel** ; réutilisé tel quel. |
 
 ## 3 bis. Règles réglementaires vérifiées [V]
@@ -53,7 +53,7 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | B1 | lecture par la famille et l'élève majeur (`GET /moi/bourses`, écran web `/web/mes-bourses`) ; **motif codé** (Q5) | **fait** (migration 2611). Reste : notification de décision, pièces justificatives (socle 7), mobile (après la PR 364 des factures) |
 | B2 | barème par échelon par campagne (reprise de `ent_fin_bourse_bareme`), montant proposé à l'accord, **échelon borné par le cycle (collège 1 à 3, lycée 1 à 6)**, plafonds de ressources de l'année [H] | à faire |
 | B3 | branchement sur la facturation : déduction de l'accord (`mode = deduction`) **par trimestre**, fin de la double source `ent_eleve_bourse` | à faire |
-| B4 | versement à la famille **en trois échéances trimestrielles** (`ent_echeance_bourse`), reliquat après déduction, rapprochement avec le socle 25 | à faire |
+| B4 | versement à la famille **en trois échéances trimestrielles** (`brs_echeance`, mode `famille`), page comptable des versements (date et référence de virement), lecture famille ; rapprochement avec le socle 25 | **fait** (migration 2523 ; `GET /bourses/echeances`, `POST /bourses/echeances/{id}/versement`, `GET /moi/bourses/echeances`). Reste : rapprochement bancaire (socle 25) et reliquat d'une déduction supérieure à la facture |
 | B5 | fonds social : commission, décision anonymisée, plafond annuel | à faire |
 | B6 | aides locales (région, département, commune, établissement) avec plafond par élève et budget, règlement publié aux familles ; quotient familial en ajout seul | **fait** (migration 2521) ; routes `/bourses/aides…`, `/bourses/quotient`, écran `/web/bourses/aides` |
 | B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis), cumul avec la bourse sous 4 000 € | **fait** (migration 2522). Reste : reprise des bourses de l'ancien modèle |
@@ -63,7 +63,7 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | B1b | avis de décision aux responsables et à l'élève majeur (sans montant ni motif) ; pièces justificatives (lot B2 de code, migration 2612) ; écrans web du personnel `/web/bourses` | **fait** (branche, à verser) |
 | B7b | recours et nouvelle demande après refus ou changement de situation (Q4) | **fait** (migration 2522) : un recours accepté ouvre un dossier de remplacement |
 | B8 | écrans web (Leptos) et mobile | à faire |
-| B9 | tableau de bord : taux de dossiers décidés, délai moyen, montants par échelon, primes, recours ouverts | **fait** (`GET /bourses/campagnes/{id}/pilotage`, sans identité). Reste : export |
+| B9 | tableau de bord : taux de dossiers décidés, délai moyen, montants par échelon, primes, recours ouverts | **fait** (`GET /bourses/campagnes/{id}/pilotage`, sans identité ; export CSV `GET /bourses/campagnes/{id}/pilotage.csv`). Reste : relances sur dossiers incomplets |
 
 ## 7. Questions ouvertes
 

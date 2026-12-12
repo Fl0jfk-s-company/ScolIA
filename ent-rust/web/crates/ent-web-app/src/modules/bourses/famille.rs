@@ -29,6 +29,7 @@ pub fn PageBoursesFamille() -> impl IntoView {
         }}
         <AidesFamille/>
         <FondsFamille/>
+        <EcheancesFamille/>
     }
 }
 
@@ -106,6 +107,31 @@ fn FondsFamille() -> impl IntoView {
                             let motif = d.motif_libelle.map(|m| format!(" ({m})")).unwrap_or_default();
                             view! {
                                 <li>{format!("{} — {}, {} {} · réf. {} · {}{}{}", d.eleve_prenom, d.nature_libelle, d.cible_libelle, d.annee_scolaire, d.reference, etat, somme, motif)}</li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Échéances de versement de la bourse à la famille (lecture seule) : trimestre, montant, état.
+#[component]
+fn EcheancesFamille() -> impl IntoView {
+    let echeances =
+        LocalResource::new(|| async { session::client().bourses_mes_echeances().await });
+    view! {
+        {move || match echeances.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="pile carte" aria-labelledby="brs-echeances-famille">
+                    <h2 id="brs-echeances-famille" class="vs-section-titre">"Versements de la bourse"</h2>
+                    <ul>
+                        {l.into_iter().map(|e| {
+                            let date = e.versee_le.map(|d| format!(" le {d}")).unwrap_or_default();
+                            view! {
+                                <li>{format!("{} — {} trimestre {} : ", e.eleve_prenom, e.annee_scolaire, e.trimestre)}<strong>{euros(e.montant_centimes)}</strong>{format!(" · {}{}", e.statut_libelle, date)}</li>
                             }
                         }).collect_view()}
                     </ul>

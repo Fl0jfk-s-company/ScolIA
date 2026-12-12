@@ -653,3 +653,76 @@ impl ApiClient {
         .await
     }
 }
+
+/// Échéance de versement d'une bourse à la famille, telle que la comptabilité la lit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceBourse {
+    pub id: Uuid,
+    pub dossier_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub annee_scolaire: String,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub statut_libelle: String,
+    pub versee_le: Option<String>,
+    pub reference_versement: Option<String>,
+}
+
+/// Échéance telle que la famille la lit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceFamille {
+    pub eleve_prenom: String,
+    pub annee_scolaire: String,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub statut_libelle: String,
+    pub versee_le: Option<String>,
+}
+
+impl ApiClient {
+    /// `GET /bourses/echeances?statut=&trimestre=` (`bourses.gerer`).
+    pub async fn bourses_echeances(
+        &self,
+        statut: &str,
+        trimestre: Option<i16>,
+    ) -> Result<Vec<EcheanceBourse>, ApiError> {
+        let mut params = Vec::new();
+        if !statut.is_empty() {
+            params.push(format!("statut={statut}"));
+        }
+        if let Some(t) = trimestre {
+            params.push(format!("trimestre={t}"));
+        }
+        let chemin = if params.is_empty() {
+            "/bourses/echeances".to_string()
+        } else {
+            format!("/bourses/echeances?{}", params.join("&"))
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /bourses/echeances/{id}/versement` : date (AAAA-MM-JJ) et référence de virement.
+    pub async fn bourses_verser_echeance(
+        &self,
+        id: Uuid,
+        versee_le: &str,
+        reference: &str,
+    ) -> Result<EcheanceBourse, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/echeances/{id}/versement"),
+            Some(serde_json::json!({ "versee_le": versee_le, "reference_versement": reference })),
+        )
+        .await
+    }
+
+    /// `GET /moi/bourses/echeances`.
+    pub async fn bourses_mes_echeances(&self) -> Result<Vec<EcheanceFamille>, ApiError> {
+        self.appel(Methode::Get, "/moi/bourses/echeances", None)
+            .await
+    }
+}

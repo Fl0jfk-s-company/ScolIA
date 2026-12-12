@@ -69,6 +69,7 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 pub const TABLES_ELEVE: &[TableEleve] = &[
     r("brs_aide_attribution", &["id"], "aide locale attribuée à un élève (socle 26, B6) : élève immuable (garde de la base), annulation motivée, jamais de suppression ; reste sur la fiche concernée, lisible via la fusion"),
     r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
+    r("brs_echeance", &["id"], "échéance de versement d'une bourse à la famille (socle 26, B4) : élève immuable (garde de la base), versée ou annulée définitivement, jamais supprimée ; reste sur la fiche du dossier, lisible via la fusion"),
     r("brs_fonds_demande", &["id"], "demande au fonds social (socle 26, B5) : élève immuable (garde de la base), ajout seul d'historique, décision définitive ; reste sur la fiche où elle a été déposée, lisible via la fusion"),
     r("brs_piece", &["id"], "pièce justificative d'un dossier de bourse (socle 26, B2) : élève immuable (garde de la base), ajout seul avec retrait daté ; reste sur la fiche du dossier, lisible via la fusion"),
     r("brs_prime", &["id"], "prime attachée à une bourse (socle 26, B7) : élève immuable (garde de la base), annulation motivée ; reste sur la fiche du dossier, lisible via la fusion"),

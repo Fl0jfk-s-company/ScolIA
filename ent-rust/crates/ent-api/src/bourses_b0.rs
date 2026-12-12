@@ -48,6 +48,9 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/recours/{id}/decision", post(decider_recours))
         .route("/bourses/campagnes/{id}/pilotage", get(pilotage))
         .route("/bourses/campagnes/{id}/pilotage.csv", get(pilotage_csv))
+        .route("/bourses/echeances", get(echeances))
+        .route("/bourses/echeances/{id}/versement", post(verser_echeance))
+        .route("/moi/bourses/echeances", get(mes_echeances))
         .route("/moi/aides", get(mes_aides))
         .route("/moi/aides/fonds", get(mes_demandes_fonds))
         .route("/bourses/fonds", get(fonds).post(creer_fonds))
@@ -227,6 +230,25 @@ async fn pilotage_csv(State(st): State<AppState>, s: EntSession, Path(id): Path<
         ],
         c,
     ))
+}
+
+#[derive(Deserialize)]
+struct FiltreEcheances {
+    statut: Option<String>,
+    trimestre: Option<i16>,
+}
+
+/// Lot B4 : échéances de versement à la famille (lecture de la comptabilité, identité comprise).
+async fn echeances(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEcheances>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
+    json(st.ent.bourses_echeances_for_actor(s.etablissement_id, s.user_id, &s.role, f.statut.as_deref(), f.trimestre).await)
+}
+
+async fn verser_echeance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b4::VerserEcheance>) -> Res<Json<ent_db::bourses_b4::EcheanceVue>> {
+    json(st.ent.bourses_echeance_verser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn mes_echeances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceFamilleVue>>> {
+    json(st.ent.bourses_mes_echeances_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 /// Demandes au fonds social et au fonds des cantines des enfants de la personne connectée.
