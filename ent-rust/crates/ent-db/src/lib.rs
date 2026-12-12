@@ -139,6 +139,7 @@ pub mod competences_c7;
 pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod bourses_b2;
+pub mod bourses_b6;
 pub mod brouillons;
 pub mod competences_c3;
 #[cfg(all(test, feature = "labo"))]
@@ -191,6 +192,8 @@ mod tests_bourses_b0;
 mod tests_bourses_b1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_brouillons;
 #[cfg(all(test, feature = "labo"))]
@@ -403,6 +406,7 @@ mod paie_rh1b;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
+pub mod ia_repo;
 pub mod pilotage_pi1;
 pub mod pilotage_pi3;
 pub mod postbac_pba1;
@@ -1113,6 +1117,8 @@ mod tests_conseils_b2;
 mod tests_conseils_b3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac1;
 #[cfg(all(test, feature = "labo"))]
