@@ -116,6 +116,7 @@ struct EcranModule: View {
         case .formulaires: EcranFormulaires(modele: modele)
         case .autorisations: EcranAutorisations(modele: modele)
         case .finSeance: EcranFinSeance(modele: modele)
+        case .personnesAutorisees: EcranPersonnesAutorisees(modele: modele)
         case .aesh: EcranMesAccompagnes(modele: modele)
         case .mesAmenagements: EcranMesAmenagements(modele: modele, me: me, espace: espace)
         case .elevesAmenages: EcranElevesAmenages(modele: modele)

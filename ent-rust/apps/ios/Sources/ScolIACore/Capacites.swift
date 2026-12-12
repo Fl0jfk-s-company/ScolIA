@@ -2,7 +2,7 @@ import Foundation
 
 /// Écrans de l'appli quotidienne (D-003), dans l'ordre d'affichage par défaut.
 public enum Module: String, CaseIterable, Identifiable, Sendable {
-    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, finSeance, profil
+    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, finSeance, personnesAutorisees, profil
     public var id: String { rawValue }
     public var titre: String {
         switch self {
@@ -26,6 +26,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .eleves: return "Élèves"
         case .mesClasses: return "Mes classes"
         case .finSeance: return "Fin de séance"
+        case .personnesAutorisees: return "Personnes autorisées"
         case .profil: return "Mon compte"
         }
     }
@@ -52,6 +53,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .eleves: return "magnifyingglass"
         case .mesClasses: return "list.bullet.rectangle"
         case .finSeance: return "square.and.pencil"
+        case .personnesAutorisees: return "person.badge.key"
         case .profil: return "person.crop.circle"
         }
     }
@@ -100,7 +102,7 @@ public enum Capacites {
         var enseigne = false
         switch profil {
         case .eleve: m += [.edt, .agenda, .notes, .messagerie, .formulaires, .mesAmenagements, .mesConvocations]
-        case .famille: m += [.absences, .notes, .agenda, .messagerie, .edt, .formulaires, .autorisations, .mesAmenagements, .mesConvocations]
+        case .famille: m += [.absences, .notes, .agenda, .messagerie, .edt, .formulaires, .autorisations, .personnesAutorisees, .mesAmenagements, .mesConvocations]
         case .personnel:
             func a(_ action: String, _ portee: (String) -> Bool = { _ in true }) -> Bool {
                 droits.contains { $0.action == action && portee($0.portee) }

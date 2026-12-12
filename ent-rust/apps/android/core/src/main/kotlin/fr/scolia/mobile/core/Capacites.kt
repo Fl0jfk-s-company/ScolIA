@@ -35,6 +35,8 @@ enum class Module(val titre: String) {
     MES_CLASSES("Mes classes"),
     /** Cahier de textes du professeur (socle 20, C11) : contenu de la séance et travail donné, en fin de cours. */
     FIN_SEANCE("Fin de séance"),
+    /** Personnes autorisées et contacts d'urgence de l'enfant (socle 4), en lecture, pour la famille. */
+    PERSONNES_AUTORISEES("Personnes autorisées"),
     PROFIL("Mon compte"),
 }
 
@@ -83,7 +85,7 @@ object Capacites {
         var enseigne = false
         when (profil) {
             Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.FORMULAIRES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
-            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.AUTORISATIONS, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
+            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.AUTORISATIONS, Module.PERSONNES_AUTORISEES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
             Profil.PERSONNEL -> {
                 fun a(action: String, portee: (String) -> Boolean = { true }) =
                     droits.any { it.action == action && portee(it.portee) }
