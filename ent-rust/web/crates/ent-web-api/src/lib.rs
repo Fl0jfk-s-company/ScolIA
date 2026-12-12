@@ -76,6 +76,7 @@ mod personnels_invitation;
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;
 mod paie_rh6;
+mod absences_boursiers;
 mod alertes_suivi;
 mod dossier_annuel;
 mod personnels_depart;
@@ -108,6 +109,7 @@ mod voyages_series;
 
 pub use absences_personnels::ActionDecision;
 pub use absences_personnels_hrcd::SuiteRemontee;
+pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use alertes_suivi::{
     adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
 };

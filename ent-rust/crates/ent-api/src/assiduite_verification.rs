@@ -44,6 +44,9 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/dossier-annuel/evenements/{id}/annulation", post(dossier_evenement_annuler))
         .route("/moi/eleves/{eleve_id}/dossier-assiduite", get(dossier_famille))
         .route("/vs/signalements/{id}/transmission", get(transmission_lire).post(transmission_noter))
+        .route("/assiduite/eleves/{eleve_id}/jours-injustifies", get(jours_injustifies))
+        .route("/assiduite/export/bourses", get(export_bourses))
+        .route("/assiduite/export/bourses.csv", get(export_bourses_csv))
         .route("/assiduite/alertes-suivi", get(alertes_suivi))
         .route("/assiduite/alertes-suivi/recalcul", post(alertes_suivi_recalcul))
         .route("/assiduite/alertes-suivi/{id}/traitement", post(alerte_suivi_traiter))
@@ -322,5 +325,34 @@ async fn signalement_export_pdf(State(st): State<AppState>, s: EntSession, Path(
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         e.pdf(),
+    ))
+}
+
+// ── Lot AS11a : décompte en jours pour la retenue de bourse ──────────────────────────────────────────
+#[derive(Deserialize)]
+struct PeriodeQ {
+    annee: Option<String>,
+    jusqu_au: Option<NaiveDate>,
+    #[serde(default)]
+    depassement: bool,
+}
+
+async fn jours_injustifies(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Query(q): Query<PeriodeQ>) -> Res<Json<ent_db::assiduite_as11::JoursInjustifies>> {
+    st.ent.jours_injustifies_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, q.annee, q.jusqu_au).await.map(Json).map_err(map_db)
+}
+
+async fn export_bourses(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeQ>) -> Res<Json<Vec<ent_db::assiduite_as11::JoursInjustifies>>> {
+    st.ent.export_bourses_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee, q.jusqu_au, q.depassement).await.map(Json).map_err(map_db)
+}
+
+async fn export_bourses_csv(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeQ>) -> Res<impl IntoResponse> {
+    let l = st.ent.export_bourses_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee, q.jusqu_au, q.depassement).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"absences-boursiers.csv\"".to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        ent_db::assiduite_as11::csv(&l),
     ))
 }
