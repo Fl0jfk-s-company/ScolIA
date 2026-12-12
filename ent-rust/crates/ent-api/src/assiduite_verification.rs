@@ -32,6 +32,11 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/vigilances", get(vigilances))
         .route("/assiduite/eleves/{eleve_id}/vigilance", post(poser_vigilance))
         .route("/assiduite/eleves/{eleve_id}/vigilance/lever", post(lever_vigilance))
+        .route("/assiduite/retards", get(retards_du_jour).post(billet_entree))
+        .route("/assiduite/retards/lot", post(retards_en_lot))
+        .route("/assiduite/retards/repetes", get(retards_repetes))
+        .route("/assiduite/retards/{id}/annulation", post(annuler_retard))
+        .route("/assiduite/eleves/{eleve_id}/retards", get(retards_eleve))
 }
 
 #[derive(Deserialize)]
@@ -188,4 +193,37 @@ async fn lever_vigilance(
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+// ── Lot AS7a : retards, billets d'entrée, retards en lot ────────────────────────────────────────────
+// `localisation.poser` pour enregistrer (AED, accueil), `appel.verifier` pour lire et annuler.
+
+async fn billet_entree(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::assiduite_as7::BilletEntree>) -> Res<(StatusCode, Json<ent_db::assiduite_as7::RetardVue>)> {
+    st.ent.retard_billet_enregistrer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn retards_en_lot(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::assiduite_as7::RetardsEnLot>) -> Res<(StatusCode, Json<ent_db::assiduite_as7::LotVue>)> {
+    st.ent.retards_lot_enregistrer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn retards_du_jour(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreJour>) -> Res<Json<Vec<ent_db::assiduite_as7::RetardVue>>> {
+    st.ent.retards_du_jour_for_actor(s.etablissement_id, s.user_id, &s.role, f.jour).await.map(Json).map_err(map_db)
+}
+
+async fn retards_eleve(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<Vec<ent_db::assiduite_as7::RetardVue>>> {
+    st.ent.retards_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct FiltreRepetes {
+    seuil: Option<i64>,
+    jours: Option<i64>,
+}
+
+async fn retards_repetes(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreRepetes>) -> Res<Json<Vec<ent_db::assiduite_as7::EleveRetardsRepetes>>> {
+    st.ent.retards_repetes_for_actor(s.etablissement_id, s.user_id, &s.role, f.seuil, f.jours).await.map(Json).map_err(map_db)
+}
+
+async fn annuler_retard(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as7::AnnulerRetard>) -> Res<Json<ent_db::assiduite_as7::RetardVue>> {
+    st.ent.retard_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(Json).map_err(map_db)
 }

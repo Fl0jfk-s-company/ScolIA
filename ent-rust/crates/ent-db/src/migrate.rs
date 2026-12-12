@@ -982,6 +982,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2600_ia_reglages"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2613_bourses_b4_echeances"),
+    // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2290_assiduite_as7_retards"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

@@ -79,6 +79,7 @@ mod personnels_repartition;
 mod personnels_revue;
 mod portail;
 mod referentiel;
+mod retards;
 mod referentiel_admin;
 pub mod restauration;
 mod rgpd_droits;
@@ -138,6 +139,7 @@ pub use sante_consignes::{
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,
