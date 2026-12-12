@@ -39,6 +39,8 @@ enum class Module(val titre: String) {
     PERSONNES_AUTORISEES("Personnes autorisées"),
     /** Coffre de documents (socle 7) : bulletins, attestations, documents reçus de l'établissement, en lecture. Famille seulement. */
     DOCUMENTS("Documents"),
+    /** Écrire à la famille d'un élève (socle 16) : le logiciel calcule les destinataires (matrice), un fil par foyer. Personnel. */
+    ECRIRE_FAMILLE("Écrire à une famille"),
     PROFIL("Mon compte"),
 }
 
@@ -123,6 +125,8 @@ object Capacites {
                 if (enseigne) m += Module.MES_CLASSES
                 // Fin de séance (socle 20, C11) : le professeur renseigne ce qui a été fait et le travail donné ; le serveur juge la séance.
                 if (enseigne && a("cahier.ecrire")) m += Module.FIN_SEANCE
+                // Écrire à la famille (socle 16, M0b et M2) : choisir l'élève dans l'annuaire ; le serveur calcule les destinataires.
+                if (a("messagerie.eleve") && a("eleves.annuaire")) m += Module.ECRIRE_FAMILLE
             }
         }
         m += Module.PROFIL

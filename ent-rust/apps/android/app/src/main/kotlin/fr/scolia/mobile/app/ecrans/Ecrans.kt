@@ -91,6 +91,7 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
         Module.FIN_SEANCE -> EcranFinSeance(modele)
         Module.PERSONNES_AUTORISEES -> EcranPersonnesAutorisees(modele)
         Module.DOCUMENTS -> EcranDocuments(modele)
+        Module.ECRIRE_FAMILLE -> EcranEcrireFamille(modele)
         Module.PROFIL -> EcranProfil(modele, c)
     }
 }

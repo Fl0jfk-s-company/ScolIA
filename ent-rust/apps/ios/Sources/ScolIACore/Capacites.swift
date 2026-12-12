@@ -2,7 +2,7 @@ import Foundation
 
 /// Écrans de l'appli quotidienne (D-003), dans l'ordre d'affichage par défaut.
 public enum Module: String, CaseIterable, Identifiable, Sendable {
-    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, finSeance, personnesAutorisees, documents, profil
+    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, finSeance, personnesAutorisees, documents, ecrireFamille, profil
     public var id: String { rawValue }
     public var titre: String {
         switch self {
@@ -28,6 +28,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .finSeance: return "Fin de séance"
         case .personnesAutorisees: return "Personnes autorisées"
         case .documents: return "Documents"
+        case .ecrireFamille: return "Écrire à une famille"
         case .profil: return "Mon compte"
         }
     }
@@ -56,6 +57,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .finSeance: return "square.and.pencil"
         case .personnesAutorisees: return "person.badge.key"
         case .documents: return "doc.richtext"
+        case .ecrireFamille: return "square.and.pencil.circle"
         case .profil: return "person.crop.circle"
         }
     }
@@ -140,6 +142,8 @@ public enum Capacites {
             if enseigne { m.append(.mesClasses) }
             // Fin de séance (socle 20, C11) : le professeur renseigne ce qui a été fait et le travail donné ; le serveur juge la séance.
             if enseigne && a("cahier.ecrire") { m.append(.finSeance) }
+            // Écrire à la famille (socle 16, M0b et M2) : choisir l'élève dans l'annuaire ; le serveur calcule les destinataires.
+            if a("messagerie.eleve") && a("eleves.annuaire") { m.append(.ecrireFamille) }
         }
         let ordre: [Module] = [.accueil, .appel, .vieScolaire, .absences, .messagerie, .notes, .edt, .agenda, .saisieNotes, .signaler, .materiel]
         let tries = m.sorted { (ordre.firstIndex(of: $0) ?? 99) < (ordre.firstIndex(of: $1) ?? 99) }
