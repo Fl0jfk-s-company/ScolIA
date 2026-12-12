@@ -564,3 +564,147 @@ pub async fn charger_familles(
     }
     Ok(r)
 }
+
+/// Comptes du plan livré qui manquent au jeu (répétition à blanc du 2026-12-11, B5d).
+const COMPTES_MANQUANTS: [(&str, &str); 6] = [
+    ("215400", "Matériel et outillage"),
+    ("218100", "Installations générales, agencements"),
+    ("442100", "Prélèvement à la source"),
+    ("613000", "Locations"),
+    ("622000", "Rémunérations d'intermédiaires et honoraires"),
+    ("741100", "Subventions d'exploitation"),
+];
+
+/// Palier 7 : comptabilité. Aucun profil n'a les droits comptables par défaut (D-017) : on crée le rôle « Comptable (démo) »
+/// avec les droits de lecture, saisie, validation, paramétrage, export et budget, attribué aux comptes de la compta, de la
+/// direction et de l'administration ; puis l'entité comptable, le premier exercice et les 6 comptes absents du plan livré.
+/// Rejouable. Retourne le nombre d'éléments créés et les comptes que le plan livré ne permet pas d'ajouter (aucun compte
+/// parent : le jeu de données ou le plan doit être aligné, voir la livraison).
+pub async fn charger_compta(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, Vec<&'static str>), ErreurDemo> {
+    use ent_auth::{Action, Portee};
+    use ent_db::{Droit, RoleSaisie};
+    let mut n = 0;
+    const NOM: &str = "Comptable (démo)";
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
+    let role = match roles.iter().find(|r| r.nom == NOM) {
+        Some(r) => r.id,
+        None => {
+            let droits = [
+                Action::ComptabiliteLire,
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteValider,
+                Action::ComptabiliteParametrer,
+                Action::ComptabiliteExporter,
+                Action::BudgetLire,
+                Action::BudgetPreparer,
+                Action::BudgetVoter,
+            ]
+            .into_iter()
+            .map(|action| Droit {
+                action,
+                portee: Portee::Etablissement,
+                cibles: vec![],
+            })
+            .collect();
+            let saisie = RoleSaisie {
+                nom: NOM.into(),
+                description: Some("Rôle de démonstration".into()),
+                modele: None,
+                droits,
+            };
+            n += 1;
+            ent.creer_role_for_actor(etab, admin, "admin", saisie)
+                .await
+                .map_err(etape("rôle comptable"))?
+                .id
+        }
+    };
+    // Attribution : comptes de profil compta, direction et admin du jeu.
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cm, cp, cw) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let mut users = vec![admin];
+    for i in 0..cm.len() {
+        if matches!(cp[i], "compta" | "direction" | "admin") {
+            users.push(
+                ent.login(cm[i], cw[i], etab)
+                    .await
+                    .map_err(etape("connexion du compte"))?
+                    .user_id,
+            );
+        }
+    }
+    for u in users {
+        // Déjà attribué : refus de chevauchement, sans conséquence au rejeu.
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role, u, None)
+            .await;
+    }
+
+    let entite = ent.cg_entite_a(etab, admin, "admin").await;
+    if entite.is_err() {
+        let b = ent_types::comptabilite::CreerEntiteBody {
+            raison_sociale: "OGEC Sainte-Aurore (fictif)".into(),
+            siren: None,
+            regime: None,
+            seuil_double_validation_centimes: None,
+        };
+        ent.cg_creer_entite_a(etab, admin, "admin", &b, chrono::Utc::now())
+            .await
+            .map_err(etape("entité comptable"))?;
+        n += 1;
+    }
+    if ent
+        .cg_exercices_a(etab, admin, "admin")
+        .await
+        .map_err(etape("exercices"))?
+        .is_empty()
+    {
+        let b = ent_types::comptabilite::OuvrirExerciceBody {
+            du: NaiveDate::from_ymd_opt(2026, 9, 1).ok_or(ErreurDemo::Manifeste)?,
+            au: NaiveDate::from_ymd_opt(2027, 8, 31).ok_or(ErreurDemo::Manifeste)?,
+        };
+        ent.cg_ouvrir_exercice_a(etab, admin, "admin", &b, chrono::Utc::now())
+            .await
+            .map_err(etape("exercice"))?;
+        n += 1;
+    }
+    let plan = ent
+        .cg_plan_a(etab, admin, "admin")
+        .await
+        .map_err(etape("plan comptable"))?;
+    let mut sans_parent = Vec::new();
+    for (numero, libelle) in COMPTES_MANQUANTS {
+        if plan.iter().any(|c| c.numero == numero) {
+            continue;
+        }
+        let b = ent_types::comptabilite::AjouterCompteBody {
+            numero: numero.into(),
+            libelle: libelle.into(),
+        };
+        match ent
+            .cg_ajouter_compte_a(etab, admin, "admin", &b, chrono::Utc::now())
+            .await
+        {
+            Ok(_) => n += 1,
+            // Le plan livré n'a aucun compte parent (un sous-compte prolonge un compte existant) : à signaler, pas à forcer.
+            Err(e) if e.to_string().contains("aucun compte parent") => sans_parent.push(numero),
+            Err(e) => return Err(etape("compte comptable")(e)),
+        }
+    }
+    Ok((n, sans_parent))
+}
