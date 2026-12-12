@@ -313,7 +313,14 @@ fun icone(m: Module): ImageVector = ICONES[m.icone] ?: Icons.Filled.List
 @Composable
 fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
     val espace = connecte.espace
-    var courant by rememberSaveable { mutableStateOf(espace.modules.first()) }
+    // Module n'est plus une enum : on sauvegarde son identifiant et on le retrouve dans l'espace courant.
+    val saverModule = remember(espace) {
+        androidx.compose.runtime.saveable.Saver<Module, String>(
+            save = { it.name },
+            restore = { nom -> espace.modules.firstOrNull { it.name == nom } ?: espace.modules.first() },
+        )
+    }
+    var courant by rememberSaveable(stateSaver = saverModule) { mutableStateOf(espace.modules.first()) }
     var menu by remember { mutableStateOf(false) }
     BackHandler(enabled = courant != espace.modules.first()) { courant = espace.modules.first() }
     Scaffold(
