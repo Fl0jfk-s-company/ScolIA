@@ -21,3 +21,9 @@ Empilé sur la PR 516 (EX9 à EX11), elle-même sur 365, 356 et 277. Aucune migr
 
 ## Suite (EX-W2 à EX-W6)
 Convocations et placement (EX3), surveillances (EX4), aménagements (EX5), jour J et sujets (EX6, EX7), copies (EX8), puis fraude, oraux, CCF, résultats et cérémonie.
+
+## Lot 2 (même PR) : organisation des épreuves, convocations, surveillances
+- `/web/examens/epreuves/:id` : salles (capacité d'examen, responsable, retrait), placement (proposition sans écriture, application, déplacement à la main qui verrouille, libération), surveillances (affectation, retrait, répartition équitable prévisualisée puis appliquée), contrôle du plan (« prêt » seulement sans aucun problème listé).
+- `/web/examens/mes-convocations` (élève et responsables : jour, heure, salle, table, matériel, aménagements, mention « modifiée ») et `/web/examens/mes-surveillances` (personnel : salle, créneau, rôle, jamais les candidats). Entrées de menu ajoutées au profil (listes de test mises à jour).
+- Les noms de personnes viennent de l'annuaire du personnel ; sans droit sur l'annuaire, l'écran le dit et les sélecteurs restent vides.
+- Hors lot : indisponibilités (client prêt, écran à venir), voisins séparés (client non écrit), aménagements EX5.

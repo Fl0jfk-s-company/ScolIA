@@ -316,3 +316,181 @@ pub struct RecalculDto {
     pub ajoutes: i64,
     pub retires: i64,
 }
+
+// ── EX3 : salles, placement, contrôle ──────────────────────────────────────────────────────────
+
+/// Problèmes du contrôle du plan (liste fermée du serveur, `Probleme.code`).
+pub const PROBLEMES_CONTROLE: [(&str, &str); 6] = [
+    ("candidat_sans_place", "Un candidat n'a pas de place"),
+    ("salle_sans_responsable", "Une salle n'a pas de responsable"),
+    ("capacite_depassee", "Une salle dépasse sa capacité d'examen"),
+    ("voisins_adjacents", "Deux élèves à séparer sont côte à côte"),
+    ("aucune_salle", "Aucune salle n'est prévue pour l'épreuve"),
+    ("salle_sans_surveillant", "Une salle n'a pas de surveillant"),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleSalleDto {
+    pub salle_id: Uuid,
+    /// Absente : la moitié de la capacité ordinaire de la salle.
+    #[serde(default)]
+    pub capacite_utile: Option<i16>,
+    #[serde(default)]
+    pub a_part: bool,
+    #[serde(default)]
+    pub responsable_user_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModifSalleDto {
+    pub capacite_utile: i16,
+    #[serde(default)]
+    pub responsable_user_id: Option<Uuid>,
+    /// Absente : fin de l'épreuve (durée de base).
+    #[serde(default)]
+    pub fin_prevue: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SalleEpreuveDto {
+    pub id: Uuid,
+    pub salle_id: Uuid,
+    pub libelle: String,
+    pub capacite_utile: i16,
+    pub a_part: bool,
+    #[serde(default)]
+    pub responsable_user_id: Option<Uuid>,
+    pub fin_prevue: DateTime<Utc>,
+    pub places: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceExamenDto {
+    pub candidat_id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub salle_epreuve_id: Uuid,
+    pub salle: String,
+    pub numero_table: i16,
+    pub verrouillee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceProposeeDto {
+    pub candidat_id: Uuid,
+    pub salle_epreuve_id: Uuid,
+    pub numero_table: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanDto {
+    pub places: Vec<PlaceProposeeDto>,
+    pub sans_place: Vec<Uuid>,
+    pub voisins_restants: Vec<(Uuid, Uuid)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeplacerPlaceDto {
+    pub salle_epreuve_id: Uuid,
+    pub numero_table: i16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemeDto {
+    pub code: String,
+    #[serde(default)]
+    pub candidat_id: Option<Uuid>,
+    #[serde(default)]
+    pub salle_epreuve_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleDto {
+    pub pret: bool,
+    pub problemes: Vec<ProblemeDto>,
+}
+
+// ── EX4 : surveillances ────────────────────────────────────────────────────────────────────────
+
+pub const ROLES_SURVEILLANCE: [(&str, &str); 4] = [
+    ("surveillant", "Surveillant"),
+    ("secretaire", "Secrétaire d'examen"),
+    ("lecteur", "Lecteur"),
+    ("appariteur", "Appariteur"),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleSurveillanceDto {
+    pub user_id: Uuid,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleIndisponibiliteDto {
+    /// Absent : la personne qui déclare.
+    #[serde(default)]
+    pub user_id: Option<Uuid>,
+    pub du: DateTime<Utc>,
+    pub au: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandePropositionDto {
+    /// Personnes parmi lesquelles choisir (au plus 200).
+    pub pool: Vec<Uuid>,
+    /// Surveillants voulus par salle (1 à 10).
+    pub par_salle: i16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurveillanceDto {
+    pub id: Uuid,
+    pub salle_epreuve_id: Uuid,
+    pub user_id: Uuid,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaSurveillanceDto {
+    pub id: Uuid,
+    pub epreuve_id: Uuid,
+    pub libelle_epreuve: String,
+    pub salle: String,
+    pub role: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AffectationDto {
+    pub salle_epreuve_id: Uuid,
+    pub user_id: Uuid,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionDto {
+    pub affectations: Vec<AffectationDto>,
+    /// Salles pour lesquelles le pool ne suffit pas.
+    pub manques: Vec<Uuid>,
+}
+
+// ── EX6 (lecture) : mes convocations ───────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConvocationDto {
+    pub candidat_id: Uuid,
+    pub eleve_id: Uuid,
+    pub epreuve_id: Uuid,
+    pub libelle: String,
+    pub debut: DateTime<Utc>,
+    pub duree_minutes: i16,
+    pub salle: String,
+    pub numero_table: i16,
+    #[serde(default)]
+    pub materiel: Option<String>,
+    /// L'épreuve a été modifiée depuis sa première publication.
+    pub modifiee: bool,
+    pub mesures: Vec<String>,
+}

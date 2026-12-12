@@ -141,6 +141,17 @@ pub fn debut_texte(e: &EpreuveExamenDto) -> String {
     format!("{} à {}", date_courte(l.date()), l.format("%Hh%M"))
 }
 
+/// « 17/06/2027 à 10h00 » (heure de Paris) pour un instant UTC.
+pub fn debut_texte_utc(utc: chrono::DateTime<chrono::Utc>) -> String {
+    let l = a_paris(utc);
+    format!("{} à {}", date_courte(l.date()), l.format("%Hh%M"))
+}
+
+/// « 10h00 » (heure de Paris) pour un instant UTC.
+pub fn heure_texte_utc(utc: chrono::DateTime<chrono::Utc>) -> String {
+    a_paris(utc).format("%Hh%M").to_string()
+}
+
 /// Ce qui empêche de planifier une session, dit à la direction (le serveur revérifie). Vide : prête.
 pub fn points_a_regler(s: &SessionExamenDto, epreuves: &[EpreuveExamenDto]) -> Vec<String> {
     let mut v = Vec::new();
