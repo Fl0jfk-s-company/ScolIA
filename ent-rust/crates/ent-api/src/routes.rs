@@ -1010,6 +1010,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_coffre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
     let r = r.merge(crate::mobile_domaines::routes());
+    // Socle 49 (paie), lot RH16 : mes bulletins (`paie_rh16.rs`).
+    let r = r.merge(crate::paie_rh16::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))

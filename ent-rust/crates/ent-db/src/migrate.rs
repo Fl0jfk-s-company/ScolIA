@@ -970,6 +970,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 49 (paie), lot RH12b (2996 : profils de cotisation, calculs, bulletins rejouables, cumuls ; **fin de tableau**, règle 38).
     // Ses fonctions portent leur `search_path` ; sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2996_paie_rh12b_calculs"),
+    // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
+    m!("3060_paie_rh16_lecture"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2610_bourses_b0_campagnes_dossiers"),
     // Socle 26, lot B1 (2611 : motif codé des refus et annulations ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
