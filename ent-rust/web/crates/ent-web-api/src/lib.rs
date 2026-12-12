@@ -72,6 +72,7 @@ mod materiel;
 mod personnels_annuaire;
 mod personnels_invitation;
 pub use personnels_invitation::SaisieAcceptation;
+mod paie_rh6;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;

@@ -48,6 +48,7 @@ import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.Profil
 import kotlinx.coroutines.launch
 
 // ---------- Messagerie ----------
@@ -175,6 +176,7 @@ fun EcranProfil(modele: AppModele, c: EtatConnexion.Connecte) {
             MessageErreur(modele.erreur)
         }
         SectionMesAutresComptes(modele, c.me.email) // transverse individu (MesAutresComptes.kt)
+        if (c.espace.profil == Profil.PERSONNEL) SectionMonEspaceRh(modele) // socle 49, RH-S1 (MonEspaceRh.kt)
         Titre("Appareils connectés")
         Chargeur("sessions", modele::sessionPerdue, { Lecture(client.sessions(), false, System.currentTimeMillis()) }) { sessions, recharger ->
             sessions.forEach { s ->
