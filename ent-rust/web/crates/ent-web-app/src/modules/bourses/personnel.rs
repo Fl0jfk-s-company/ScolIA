@@ -1,0 +1,386 @@
+//! `/web/bourses` : gestion des bourses par le personnel (droit `bourses.gerer`, jugé par le serveur) : campagnes, dossiers,
+//! instruction, accord (échelon, montant annuel, mode de versement), refus et annulation motivés.
+
+use chrono::NaiveDate;
+use ent_web_api::{ApiError, CampagneBourse, DossierBourse, FiltreListeEleves};
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use super::modele::{
+    centimes_depuis, euros, libelle_mode, libelle_statut_personnel, ton_statut, MOTIFS_CODES,
+};
+use crate::noyau::coquille::use_droits;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+pub const ADRESSE_BOURSES: &str = "/web/bourses";
+
+#[component]
+pub fn PageBoursesPersonnel() -> impl IntoView {
+    let droits = use_droits();
+    let ctx = session::use_session();
+    view! {
+        <Title text="Bourses"/>
+        <EnTetePage
+            surtitre="Vie de l'établissement".to_string()
+            titre="Bourses".to_string()
+            sous_titre="Campagnes, dossiers, instruction et décisions. Chaque geste est gardé à l'historique.".to_string()
+        />
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
+            Some(Ok(_)) => view! { <Contenu/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Contenu() -> impl IntoView {
+    let campagnes = LocalResource::new(|| async { session::client().bourses_campagnes().await });
+    let choisie = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| campagnes.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match campagnes.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => view! {
+                <Alerte niveau=Niveau::Info titre="Vous n'avez pas le droit de gérer les bourses."/>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| campagnes.refetch())/> }.into_any(),
+            Some(Ok(l)) => view! { <Campagnes liste=l choisie=choisie ecriture=ecriture/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Campagnes(
+    liste: Vec<CampagneBourse>,
+    choisie: RwSignal<String>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    if choisie.get_untracked().is_empty() {
+        if let Some(c) = liste.first() {
+            choisie.set(c.id.to_string());
+        }
+    }
+    let options: Vec<(String, String)> = liste
+        .iter()
+        .map(|c| {
+            (
+                c.id.to_string(),
+                format!(
+                    "{} — {}{}",
+                    c.annee_scolaire,
+                    c.libelle,
+                    if c.close { " (close)" } else { "" }
+                ),
+            )
+        })
+        .collect();
+    let active = liste
+        .iter()
+        .find(|c| c.id.to_string() == choisie.get_untracked())
+        .cloned();
+    view! {
+        <section class="fgc-section" aria-labelledby="brs-campagnes">
+            <h2 id="brs-campagnes" class="vs-section-titre">"Campagnes"</h2>
+            {if options.is_empty() {
+                view! { <EtatVide titre="Aucune campagne" message="Créez la campagne de l'année pour ouvrir des dossiers."/> }.into_any()
+            } else {
+                view! { <Selection id="brs-campagne" libelle="Campagne" valeur=choisie options=options/> }.into_any()
+            }}
+            <NouvelleCampagne ecriture=ecriture/>
+        </section>
+        {move || {
+            let courante = liste.iter().find(|c| c.id.to_string() == choisie.get()).cloned().or_else(|| active.clone());
+            courante.map(|c| view! { <Dossiers campagne=c ecriture=ecriture/> })
+        }}
+    }
+}
+
+#[component]
+fn NouvelleCampagne(ecriture: Ecriture) -> impl IntoView {
+    let annee = RwSignal::new(String::new());
+    let libelle = RwSignal::new(String::new());
+    let ouverture = RwSignal::new(String::new());
+    let cloture = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let (o, c) = (
+            ouverture.get_untracked().parse::<NaiveDate>(),
+            cloture.get_untracked().parse::<NaiveDate>(),
+        );
+        let (Ok(o), Ok(c)) = (o, c) else {
+            erreur.set(Some("Dates au format AAAA-MM-JJ.".to_string()));
+            return;
+        };
+        erreur.set(None);
+        let (a, l) = (annee.get_untracked(), libelle.get_untracked());
+        ecriture.lancer(async move {
+            let v = session::client()
+                .bourses_creer_campagne(a.trim(), l.trim(), o, c)
+                .await?;
+            Ok(format!("Campagne {} créée.", v.annee_scolaire))
+        });
+    };
+    view! {
+        <details>
+            <summary>"Nouvelle campagne"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id="brs-annee" libelle="Année scolaire" valeur=annee aide="Au format 2026-2027." requis=true/>
+                <ChampTexte id="brs-libelle" libelle="Libellé" valeur=libelle requis=true/>
+                <ChampTexte id="brs-ouverture" libelle="Ouverture" valeur=ouverture aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id="brs-cloture" libelle="Clôture prévue" valeur=cloture aide="AAAA-MM-JJ" requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Créer la campagne"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn Dossiers(campagne: CampagneBourse, ecriture: Ecriture) -> impl IntoView {
+    let statut = RwSignal::new(String::new());
+    let id = campagne.id;
+    let liste = LocalResource::new(move || {
+        let s = statut.get();
+        async move { session::client().bourses_dossiers(id, &s).await }
+    });
+    let ecriture_liste = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let filtres: Vec<(String, String)> = [
+        ("", "Tous"),
+        ("demande", "Demandes"),
+        ("instruction", "En instruction"),
+        ("accordee", "Accordées"),
+        ("refusee", "Refusées"),
+        ("annulee", "Annulées"),
+    ]
+    .iter()
+    .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+    .collect();
+    let close = campagne.close;
+    view! {
+        <RetourEcriture ecriture=ecriture_liste/>
+        <section class="fgc-section" aria-labelledby="brs-dossiers">
+            <h2 id="brs-dossiers" class="vs-section-titre">{format!("Dossiers {}", campagne.annee_scolaire)}</h2>
+            {if close {
+                view! { <Alerte niveau=Niveau::Info titre="Campagne close : plus de nouveau dossier, les dossiers en cours se décident."/> }.into_any()
+            } else {
+                view! {
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().bourses_clore_campagne(id).await?;
+                                Ok("Campagne close.".to_string())
+                            });
+                        })>"Clore la campagne"</Bouton>
+                    </div>
+                    <OuvrirDossier campagne=id ecriture=ecriture_liste/>
+                }.into_any()
+            }}
+            <Selection id="brs-filtre" libelle="Afficher" valeur=statut options=filtres/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier" message="Aucun dossier ne correspond."/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|d| view! { <Dossier dossier=d ecriture=ecriture_liste/> }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn OuvrirDossier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let recherche = RwSignal::new(String::new());
+    let eleve = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let candidats = LocalResource::new(move || {
+        let q = recherche.get();
+        async move {
+            if q.trim().chars().count() < 2 {
+                return Ok(Vec::new());
+            }
+            let f = FiltreListeEleves {
+                q,
+                limite: 10,
+                ..Default::default()
+            };
+            session::client().eleves_liste(&f).await.map(|r| r.eleves)
+        }
+    });
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(e) = eleve.get_untracked().parse::<Uuid>() else {
+            return;
+        };
+        let r = reference.get_untracked();
+        ecriture.lancer(async move {
+            let r = r.trim().to_string();
+            session::client()
+                .bourses_ouvrir_dossier(campagne, e, (!r.is_empty()).then_some(r.as_str()))
+                .await?;
+            Ok("Dossier ouvert.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Ouvrir un dossier"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id="brs-eleve-q" libelle="Rechercher l'élève" valeur=recherche aide="Au moins deux lettres du nom ou du prénom."/>
+                {move || match candidats.get() {
+                    Some(Ok(l)) if !l.is_empty() => {
+                        let options = l.into_iter().map(|e| (e.id.to_string(), format!("{} {} {}", e.prenom, e.nom, e.classe.unwrap_or_default()))).collect();
+                        view! { <Selection id="brs-eleve" libelle="Élève" valeur=eleve options=options requis=true/> }.into_any()
+                    }
+                    _ => ().into_any(),
+                }}
+                <ChampTexte id="brs-reference" libelle="Numéro de dossier de l'administration" valeur=reference aide="Facultatif."/>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Ouvrir le dossier"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
+    let ton = ton_statut(&dossier.statut);
+    let (id, version) = (dossier.id, dossier.version);
+    let ouvert = matches!(dossier.statut.as_str(), "demande" | "instruction");
+    let annulable = ouvert || dossier.statut == "accordee";
+    let instruire = dossier.statut == "demande";
+    view! {
+        <article class="pile carte">
+            <h3>
+                {dossier.reference_externe.clone().unwrap_or_else(|| format!("Dossier {}", &dossier.id.to_string()[..8]))}
+                " "<Badge libelle=libelle_statut_personnel(&dossier.statut) ton=ton/>
+            </h3>
+            {dossier.echelon.map(|e| view! { <p>"Échelon "<strong>{e}</strong></p> })}
+            {dossier.montant_annuel_centimes.map(|m| view! { <p>"Montant annuel : "<strong>{euros(m)}</strong></p> })}
+            {dossier.mode_versement.as_deref().map(|m| view! { <p>{libelle_mode(m)}</p> })}
+            {dossier.motif.clone().map(|m| view! { <p>"Motif : "{m}</p> })}
+            <div class="fgc-actions">
+                {instruire.then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().bourses_instruire(id, version).await?;
+                            Ok("Dossier en instruction.".to_string())
+                        });
+                    })>"Passer en instruction"</Bouton>
+                })}
+            </div>
+            {ouvert.then(|| view! { <Accord id=id version=version ecriture=ecriture/> })}
+            {(ouvert || annulable).then(|| view! { <Motiver id=id version=version annulable=dossier.statut == "accordee" ecriture=ecriture/> })}
+        </article>
+    }
+}
+
+#[component]
+fn Accord(id: Uuid, version: i32, ecriture: Ecriture) -> impl IntoView {
+    let echelon = RwSignal::new("1".to_string());
+    let montant = RwSignal::new(String::new());
+    let mode = RwSignal::new("famille".to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(e) = echelon.get_untracked().parse::<i16>() else {
+            return;
+        };
+        match centimes_depuis(&montant.get_untracked()) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(c) => {
+                erreur.set(None);
+                let m = mode.get_untracked();
+                ecriture.lancer(async move {
+                    session::client()
+                        .bourses_accorder(id, version, e, c, &m)
+                        .await?;
+                    Ok("Bourse accordée.".to_string())
+                });
+            }
+        }
+    };
+    let echelons: Vec<(String, String)> = (1..=6)
+        .map(|n| (n.to_string(), format!("Échelon {n}")))
+        .collect();
+    let modes = vec![
+        ("famille".to_string(), "Versée à la famille".to_string()),
+        ("deduction".to_string(), "Déduite de la facture".to_string()),
+    ];
+    view! {
+        <details>
+            <summary>"Accorder"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id=format!("brs-ech-{id}") libelle="Échelon (collège 1 à 3, lycée 1 à 6)" valeur=echelon options=echelons/>
+                <ChampTexte id=format!("brs-mt-{id}") libelle="Montant annuel (€)" valeur=montant inputmode="decimal" requis=true aide="Réparti en trois versements trimestriels."/>
+                <Selection id=format!("brs-mode-{id}") libelle="Versement" valeur=mode options=modes/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Accorder la bourse"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn Motiver(id: Uuid, version: i32, annulable: bool, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let code = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let lancer = move |annuler: bool| {
+        let m = motif.get_untracked();
+        if m.trim().is_empty() {
+            erreur.set(Some(
+                "Le motif est obligatoire (une ligne, 300 caractères au plus).".to_string(),
+            ));
+            return;
+        }
+        erreur.set(None);
+        let c = code.get_untracked();
+        ecriture.lancer(async move {
+            let code = (!c.is_empty()).then_some(c.as_str());
+            session::client()
+                .bourses_motiver(id, annuler, version, m.trim(), code)
+                .await?;
+            Ok(if annuler {
+                "Dossier annulé."
+            } else {
+                "Dossier refusé."
+            }
+            .to_string())
+        });
+    };
+    let codes: Vec<(String, String)> = MOTIFS_CODES
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
+    view! {
+        <details>
+            <summary>{if annulable { "Annuler" } else { "Refuser ou annuler" }}</summary>
+            <div class="fgc-formulaire">
+                <ChampTexte id=format!("brs-motif-{id}") libelle="Motif (réservé au personnel)" valeur=motif requis=true
+                    aide="Ni revenus ni éléments de santé : la famille ne lit que le motif codé."/>
+                <Selection id=format!("brs-code-{id}") libelle="Motif lu par la famille" valeur=code options=codes/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    {(!annulable).then(|| view! {
+                        <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(false))>"Refuser"</Bouton>
+                    })}
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(true))>"Annuler le dossier"</Bouton>
+                </div>
+            </div>
+        </details>
+    }
+}

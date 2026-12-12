@@ -1249,6 +1249,51 @@ async fn sepa_rejets_reglements_relances_export() {
         Err(EntDbError::ConflitDossier(_))
     ));
 
+    // CG0 (KD-01) : le fichier est conservé et re-téléchargeable à l'identique.
+    let relu = ent
+        .export_comptable_contenu_for_actor(etab, u, r, exp.id)
+        .await
+        .unwrap();
+    assert_eq!(relu.empreinte, exp.empreinte);
+    assert_eq!(relu.contenu.as_deref(), Some(contenu.as_str()));
+    // CG0 (KD-05) : tiers lisibles, plus de « F » + UUID.
+    assert!(contenu.contains("|C000001|"), "tiers lisible");
+    // CG0 (R-CG14) : annulation tracée (motif obligatoire), puis ré-export avec numérotation continue.
+    assert!(matches!(
+        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "x").await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    let annule = ent
+        .annuler_export_comptable_for_actor(etab, u, r, exp.id, "fichier perdu chez le cabinet")
+        .await
+        .unwrap();
+    assert!(annule.annule_le.is_some());
+    assert!(matches!(
+        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "fichier perdu chez le cabinet")
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let second = ent
+        .exporter_comptabilite_for_actor(
+            etab,
+            u,
+            r,
+            &ExportComptableBody {
+                debut: hier - Duration::days(5),
+                fin: hier,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.nb_ecritures, exp.nb_ecritures, "mêmes pièces ré-exportées");
+    let premier_num = |c: &str| -> u32 {
+        c.lines().nth(1).unwrap().split('|').nth(2).unwrap().parse().unwrap()
+    };
+    assert!(
+        premier_num(second.contenu.as_deref().unwrap()) > premier_num(&contenu),
+        "la numérotation continue d'un export à l'autre"
+    );
+
     // Espace famille : le payeur A voit ses pièces émises, IBAN masqué, paiement en ligne désactivé.
     let fam = ent
         .espace_finances_famille(etab, c.parent_lea.user_id)
@@ -1522,4 +1567,97 @@ async fn rls_tables_finances() {
         .execute(&mut *tx)
         .await;
     assert!(r.is_err(), "écriture hors établissement refusée par la RLS");
+}
+
+/// Socle 48, lot CG1c : les faits émis des socles 24 et 25 deviennent des écritures en brouillard, une fois, équilibrées, sur un
+/// tiers « famille » sans nom (`C000…`) ; rejouer ne change rien.
+#[tokio::test]
+async fn faits_finances_comptabilises_une_fois() {
+    use crate::tests_paie_rh1::{donner, SEC};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let eleve = eleve(&ent, etab, "Alice", d(2018, 3, 1), "demi_pension").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (u, rl) = compta(&c);
+    let pieces = brouillons(&ent, etab, fa, "facture").await;
+    let em = ent
+        .emettre_for_actor(etab, u, rl, &EmissionBody { factures: pieces })
+        .await
+        .unwrap();
+    assert_eq!(em.emises.len(), 1, "{:?}", em.refus);
+    let total = em.emises[0].total_centimes;
+
+    // Sans entité comptable : refus net, aucune écriture.
+    let sec = c.administratif.user_id;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
+    let aujourd_hui = domain_eleve::horloge::jour_paris();
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: aujourd_hui - Duration::days(2), au: aujourd_hui + Duration::days(2) };
+    assert!(ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.is_err());
+
+    // Entité et exercice couvrant le jour du test.
+    ent.cg_creer_entite_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::CreerEntiteBody {
+            raison_sociale: "OGEC de test".into(),
+            siren: None,
+            regime: None,
+            seuil_double_validation_centimes: None,
+        },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let annee = aujourd_hui.format("%Y").to_string().parse::<i32>().unwrap();
+    let ex = ent
+        .cg_ouvrir_exercice_a(
+            etab,
+            sec,
+            SEC,
+            &ent_types::comptabilite::OuvrirExerciceBody { du: d(annee, 1, 1), au: d(annee, 12, 31) },
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+
+    let r1 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    // La base de labo est partagée : d'autres tests peuvent avoir émis des pièces le même jour ; on contrôle la nôtre.
+    assert!(r1.factures >= 1 && r1.refuses.is_empty(), "{r1:?}");
+    let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, Some("brouillard"), None).await.unwrap();
+    let nos: Vec<_> = ecritures
+        .iter()
+        .filter(|e| e.origine_type.as_deref() == Some("facture_famille") && e.total_centimes == total)
+        .collect();
+    assert!(!nos.is_empty());
+    let e = nos[0];
+    let debit: i64 = e.lignes.iter().map(|l| l.debit_centimes).sum();
+    let credit: i64 = e.lignes.iter().map(|l| l.credit_centimes).sum();
+    assert_eq!((debit, credit), (total, total));
+    let tiers = e.lignes.iter().find_map(|l| l.tiers_numero.clone()).expect("tiers famille");
+    assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
+
+    // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
+    ent.enregistrer_reglement_for_actor(
+        etab,
+        u,
+        rl,
+        &ReglementBody { foyer_id: fa, montant_centimes: total, moyen: "cheque".into(), reference: None, recu_le: None },
+    )
+    .await
+    .unwrap();
+    let r2 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    assert!(r2.encaissements >= 1 && r2.refuses.is_empty(), "{r2:?}");
+    let avant = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len();
+    let r3 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    assert!(r3.refuses.is_empty(), "{r3:?}");
+    // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
+    assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
+    assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
+    // Droit : la lecture seule ne comptabilise pas.
+    assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }

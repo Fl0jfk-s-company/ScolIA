@@ -24,6 +24,7 @@ use super::modele::{
     libelle_statut_identifiant, libelle_systeme, phrase_pastille, raison_masquage, ton_gravite,
     ton_statut, ton_statut_identifiant, Destination, Onglet,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -148,6 +149,7 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
     };
     let statut = fiche.with_value(|f| f.status.clone());
     let photo_ok = RwSignal::new(true);
+    let droits_moteur = use_droits_moteur();
 
     view! {
         <Title text=titre/>
@@ -193,6 +195,11 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
                 <LienBouton href=format!("{}/{id}/dossier", navigation::ELEVES) variante=Variante::Secondaire>
                     "Dossier complet"
                 </LienBouton>
+                {move || droits_moteur.get().peut_lire_referentiel().then(|| view! {
+                    <LienBouton href=format!("{}/{id}/enseignements", navigation::ELEVES) variante=Variante::Secondaire>
+                        "Enseignements suivis"
+                    </LienBouton>
+                })}
                 <LienBouton href=navigation::ELEVES variante=Variante::Secondaire>"Liste des élèves"</LienBouton>
             </div>
         </header>

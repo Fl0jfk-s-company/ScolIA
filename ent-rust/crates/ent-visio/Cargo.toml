@@ -1,0 +1,18 @@
+[package]
+name = "ent-visio"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Brique visio (socle 33, D-026) : vocabulaire, cadres par contexte, règles d'entrée et de sécurité, port média. Pur : aucune base, aucun réseau."
+
+# Brique pure (lot VI0/VI1a) : le dépôt (tables `ent_visio_*`, migration 2660, RLS) et les routes viendront aux
+# lots suivants. Aucune dépendance réseau ni base ; le serveur média est derrière le trait `ServeurMedia` (§11.3).
+[dependencies]
+serde = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"

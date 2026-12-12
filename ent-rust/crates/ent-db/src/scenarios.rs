@@ -2944,6 +2944,23 @@ async fn copilote_repond_et_respecte_les_roles() {
     assert!(!rep.refusee);
     let total = rep.donnees["effectif"].as_i64().expect("effectif entier");
     assert!(total >= 10, "effectif total: {total}");
+    // Socle 47, PI0 : le jour est celui de l'établissement (RD-01) ; la question est tracée sans le texte ni les noms (RD-05).
+    let jour_etab = ent.aujourdhui_etablissement(etab).await.unwrap();
+    assert_eq!(rep.donnees["au"].as_str(), Some(jour_etab.to_string().as_str()));
+    let (nb, nommes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(nb_eleves_nommes), 0)::bigint FROM ent_pil_consultation WHERE etablissement_id = $1 AND user_id = $2 AND intention = 'effectif'",
+    )
+    .bind(etab)
+    .bind(cast.administratif.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(nb >= 1 && nommes == 0);
+    assert!(sqlx::query("UPDATE ent_pil_consultation SET intention = 'x' WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query("DELETE FROM ent_pil_consultation WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
+    // Un rôle inconnu n'a aucun droit (RD-04) : refus, jamais un repli sur « parent ».
+    let inconnu = ent.copilote_repondre(etab, cast.administratif.user_id, "inconnu", "Combien d'élèves au total ?").await.unwrap();
+    assert!(inconnu.refusee, "rôle inconnu refusé");
 
     // 2) Effectif 4B — Harry, Hermione, Ginny.
     let rep4b = ent

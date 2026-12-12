@@ -1,0 +1,198 @@
+//! Routes du socle 14, lot AC0 « registre des visiteurs » : arrivée, départ, visiteurs présents, relecture du registre.
+//!
+//! L'établissement et l'acteur viennent de la session, jamais du corps. Aucune règle ici : `ent-db` vérifie les droits
+//! (`accueil.visiteurs`, `accueil.registre`). L'heure de chaque commande est celle du serveur. **Aucune route sans session.**
+
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{NaiveDate, Utc};
+use ent_types::accueil::*;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::auth::EntSession;
+use crate::routes::map_db;
+use crate::AppState;
+
+type Res<T> = Result<T, (StatusCode, String)>;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/accueil/visites", get(registre).post(arrivee))
+        .route("/accueil/visites/presents", get(presents))
+        .route("/accueil/visites/csv", get(registre_csv))
+        .route(
+            "/accueil/eleves/{id}/personnes-autorisees",
+            get(personnes_autorisees),
+        )
+        .route("/accueil/remises", get(remises).post(remettre))
+        .route("/accueil/visites/{id}/depart", post(depart))
+}
+
+#[derive(Debug, Deserialize)]
+struct Periode {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+/// Noms d'adultes : jamais gardés dans un cache de navigateur ou de mandataire.
+fn sans_cache<T: serde::Serialize>(j: T) -> axum::response::Response {
+    let mut r = axum::response::IntoResponse::into_response(Json(j));
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+async fn arrivee(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<VisiteSaisieDto>,
+) -> Res<(StatusCode, Json<VisiteDto>)> {
+    let v = s
+        .ent
+        .enregistrer_visite_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn depart(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    body: Option<Json<VisiteDepartDto>>,
+) -> Res<Json<VisiteDto>> {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    Ok(Json(
+        s.ent
+            .enregistrer_depart_visite_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                id,
+                &b,
+                Utc::now(),
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn presents(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let p = s
+        .ent
+        .visiteurs_presents_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(p))
+}
+
+async fn registre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<axum::response::Response> {
+    let (min, max) = (
+        NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN),
+        NaiveDate::from_ymd_opt(2100, 12, 31).unwrap_or(NaiveDate::MAX),
+    );
+    if p.du < min || p.au > max {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "date hors des bornes raisonnables (2000 à 2100)".into(),
+        ));
+    }
+    let v = s
+        .ent
+        .lister_visites_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            p.du,
+            p.au,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
+}
+
+async fn registre_csv(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<axum::response::Response> {
+    let csv = s
+        .ent
+        .registre_visites_csv_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            p.du,
+            p.au,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"registre-visiteurs.csv\"",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    )
+        .into_response())
+}
+
+async fn personnes_autorisees(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let p = s
+        .ent
+        .personnes_autorisees_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(p))
+}
+
+async fn remettre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RemiseSaisieDto>,
+) -> Res<(StatusCode, Json<RemiseDto>)> {
+    let r = s
+        .ent
+        .remettre_eleve_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+async fn remises(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<axum::response::Response> {
+    let r = s
+        .ent
+        .lister_remises_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            p.du,
+            p.au,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(r))
+}

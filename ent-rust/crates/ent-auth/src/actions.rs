@@ -246,6 +246,115 @@ pub enum Action {
     /// Socle 41, palier I5 : sécurité de nuit (présents de nuit en un geste, liste imprimée, exercices d'évacuation et de
     /// confinement, rappels ; INT-196 à INT-199).
     InternatSecurite,
+    /// Socle 14, lot AC0 : enregistrer l'arrivée et le départ des visiteurs, voir qui est dans l'établissement.
+    AccueilVisiteurs,
+    /// Socle 14, lot AC0 : relire le registre des visiteurs (noms d'adultes ; lecture journalisée).
+    AccueilRegistre,
+    /// Socle 23, lot B1 : planifier les conseils de classe (séries, dates, salles, secrétaire, participants, report, annulation).
+    ConseilsPlanifier,
+    /// Socle 23, lot B1 : déléguer la présidence d'un conseil ou d'une série (chef d'établissement).
+    ConseilsDeleguer,
+    /// Socle 23, lot B1 : paramétrer les mentions des conseils (jamais d'avertissement ni de blâme).
+    ConseilsParametrer,
+    /// Socle 23, lot B2 : préparer un conseil (avis des professeurs, notes au président, élèves à discuter, état de préparation).
+    ConseilsPreparer,
+    /// Socle 14, lot AC2 : voir qui peut prendre un élève et le remettre à une personne vérifiée (ou refuser).
+    AccueilRemise,
+    // ── Socle 49, lot RH0 : droits RH et paie (`49_PAIE.md` §22.1). AUCUN rôle historique ne les détient par défaut. ──
+    /// Paramétrer la RH : employeur, convention, rubriques, adaptateur de paie, modèles de contrats.
+    RhParametrer,
+    /// Gérer les postes à pourvoir et les candidatures.
+    RhRecruter,
+    /// Lire les dossiers RH des salariés (jamais la rémunération).
+    RhDossierLire,
+    /// Tenir les dossiers RH : pièces, échéances, attestations.
+    RhDossierGerer,
+    /// Préparer les contrats, avenants et courriers (sans les signer).
+    RhContratPreparer,
+    /// Signer les contrats et les ruptures, sur délégation du président.
+    RhContratSigner,
+    /// Instruire et notifier les sanctions du droit du travail.
+    RhDisciplinaire,
+    /// Gérer la durée du travail et les compteurs de congés.
+    RhTempsGerer,
+    /// Valider les heures constatées.
+    RhTempsValider,
+    /// Lire le tableau des échéances RH.
+    RhEcheancesLire,
+    /// Santé et sécurité au travail : visites, avis d'aptitude, accidents, DUERP.
+    RhSstGerer,
+    /// Conduire les entretiens professionnels.
+    RhEntretiensGerer,
+    /// Gérer le plan de formation des salariés.
+    RhFormationGerer,
+    /// Lire le registre unique du personnel.
+    RhRegistreLire,
+    /// Rapports RH agrégés (effectifs, seuils, catégories).
+    RhRapports,
+    /// Gérer la rémunération de référence des salariés.
+    PaieRemunerationsGerer,
+    /// Lire la rémunération de référence (comparaison), avec journalisation.
+    PaieLireRemunerations,
+    /// Collecter et saisir les variables de paie (primes, heures).
+    PaieVariablesGerer,
+    /// Décider des primes et des variables contestées.
+    PaieVariablesDecider,
+    /// Arrêter la période de paie (confirmation renforcée).
+    PaieArreter,
+    /// Exporter les variables vers le logiciel de paie (usage unique).
+    PaieExporter,
+    /// Importer les retours du logiciel de paie (bulletins, journal, compteurs).
+    PaieRetourImporter,
+    /// Lire le bulletin individuel d'un salarié, sur motif journalisé.
+    PaieBulletinsLire,
+    /// Valider l'IBAN d'un salarié (confirmation renforcée).
+    PaieIbanValider,
+    /// Préparer le fichier des nets à payer via la comptabilité.
+    PaiePayer,
+    /// Lire la masse salariale et les coûts agrégés (jamais nominatifs).
+    PaieLireAgrege,
+    /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
+    RhEtatsExporter,
+    // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
+    /// Lire les écritures, journaux, balances et le plan comptable.
+    ComptabiliteLire,
+    /// Saisir une opération diverse et recalculer un brouillard.
+    ComptabiliteSaisir,
+    /// Valider, contrepasser les écritures et clore une période comptable.
+    ComptabiliteValider,
+    /// Paramétrer l'entité comptable : exercices, sous-comptes, journaux, tiers.
+    ComptabiliteParametrer,
+    /// Produire le fichier des écritures comptables (FEC) d'un exercice (KD-07).
+    ComptabiliteExporter,
+    /// Budget (socle 48, CG2) : lire les budgets, le suivi voté / réalisé / disponible.
+    BudgetLire,
+    /// Budget : créer une version, saisir les lignes, la proposer. AUCUN rôle par défaut.
+    BudgetPreparer,
+    /// Budget : enregistrer le vote (fige la version). AUCUN rôle par défaut.
+    BudgetVoter,
+    // ── Socle 51, lot PBA6 : alternance (`51_POST_BAC_APPRENTISSAGE.md` §22.1). AUCUN rôle par défaut. ──
+    /// Apprentissage : tenir les calendriers d'alternance (création, exceptions individuelles, publication).
+    ApprentissageCalendrier,
+    // ── Socle 51, lot PBA5 : bourses et assiduité étudiante (`51_POST_BAC_APPRENTISSAGE.md` §11, §22.1). AUCUN rôle par défaut. ──
+    /// Post-bac : déclarer les boursiers, demander des justificatifs d'assiduité, préparer la liste CROUS.
+    PostbacCrous,
+    /// Post-bac : enregistrer une dispense d'assiduité, signer et transmettre la liste CROUS (direction).
+    PostbacCrousSigner,
+    /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
+    ApprentissageContrats,
+    /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
+    /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
+    /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
+    PilotageLire,
+    /// Socle 47, lot PI1 : paramétrer le pilotage (masquer un indicateur, relever le seuil k, périodes).
+    PilotageParametrer,
+    VisioEntrer,
+    /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
+    VisioAnimer,
+    /// Socle 33, lot VI1c : paramétrer la visio de l'établissement (enregistrement, seuils).
+    VisioParametrer,
+    /// Socle 23, lot B3 : tenir la séance d'un conseil (ouvrir, émarger, arrêter les examens, clôturer) ; le service limite au président effectif et au secrétaire.
+    ConseilsTenir,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -626,6 +735,8 @@ pub enum Action {
     DocumentsSignaturesGerer,
     /// Socle 7, lot D6 : constater une signature au guichet (agent identifié, identité vue, confirmation).
     DocumentsSignaturesConstater,
+    /// Socle 7, lot D10 : tenir le registre du courrier (arrivée, départ, affectation, suite, recommandés).
+    DocumentsCourrierGerer,
     // ── Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`18_FORMULAIRES.md` §23.1) ──
     /// Lire les **verdicts** d'accord (peut / ne peut pas / en attente) des élèves de sa portée, sans motif
     /// ni décideur (R-FC39). Portées : établissement, mes classes, périmètre, désignés.
@@ -832,7 +943,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 333] = [
+    pub const TOUTES: [Action; 386] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1110,6 +1221,7 @@ impl Action {
         Action::DocumentsPiecesControler,
         Action::DocumentsSignaturesGerer,
         Action::DocumentsSignaturesConstater,
+        Action::DocumentsCourrierGerer,
         // Socle 16, lots M3 et M4 (en fin de catalogue).
         Action::MessagerieBoitesGerer,
         Action::MessagerieBoiteTraiter,
@@ -1138,6 +1250,62 @@ impl Action {
         Action::InternatLiaisonJour,
         Action::InternatEvenementDeclarer,
         Action::InternatSecurite,
+        Action::AccueilVisiteurs,
+        Action::AccueilRegistre,
+        Action::ConseilsPlanifier,
+        Action::ConseilsDeleguer,
+        Action::ConseilsParametrer,
+        Action::ConseilsPreparer,
+        Action::AccueilRemise,
+        // Socle 49, lot RH0 (droits RH et paie, sans rôle par défaut).
+        Action::RhParametrer,
+        Action::RhRecruter,
+        Action::RhDossierLire,
+        Action::RhDossierGerer,
+        Action::RhContratPreparer,
+        Action::RhContratSigner,
+        Action::RhDisciplinaire,
+        Action::RhTempsGerer,
+        Action::RhTempsValider,
+        Action::RhEcheancesLire,
+        Action::RhSstGerer,
+        Action::RhEntretiensGerer,
+        Action::RhFormationGerer,
+        Action::RhRegistreLire,
+        Action::RhRapports,
+        Action::PaieRemunerationsGerer,
+        Action::PaieLireRemunerations,
+        Action::PaieVariablesGerer,
+        Action::PaieVariablesDecider,
+        Action::PaieArreter,
+        Action::PaieExporter,
+        Action::PaieRetourImporter,
+        Action::PaieBulletinsLire,
+        Action::PaieIbanValider,
+        Action::PaiePayer,
+        Action::PaieLireAgrege,
+        Action::RhEtatsExporter,
+        // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
+        Action::ComptabiliteLire,
+        Action::ComptabiliteSaisir,
+        Action::ComptabiliteValider,
+        Action::ComptabiliteParametrer,
+        Action::ComptabiliteExporter,
+        Action::BudgetLire,
+        Action::BudgetPreparer,
+        Action::BudgetVoter,
+        // Socle 51, lot PBA6 (sans rôle par défaut).
+        Action::ApprentissageCalendrier,
+        Action::PilotageLire,
+        Action::PilotageParametrer,
+        // Socle 51, lot PBA5 (sans rôle par défaut).
+        Action::PostbacCrous,
+        Action::PostbacCrousSigner,
+        Action::ApprentissageContrats,
+        Action::VisioEntrer,
+        Action::VisioAnimer,
+        Action::VisioParametrer,
+        Action::ConseilsTenir,
         Action::FacturationGuichet,
         Action::FacturationEmettre,
         Action::FacturationAvoirs,
@@ -1316,6 +1484,58 @@ impl Action {
             Self::InternatLiaisonJour => "internat.liaison.jour",
             Self::InternatEvenementDeclarer => "internat.evenement.declarer",
             Self::InternatSecurite => "internat.securite",
+            Self::AccueilVisiteurs => "accueil.visiteurs",
+            Self::AccueilRegistre => "accueil.registre",
+            Self::ConseilsPlanifier => "conseils.planifier",
+            Self::ConseilsDeleguer => "conseils.deleguer",
+            Self::ConseilsParametrer => "conseils.parametrer",
+            Self::ConseilsPreparer => "conseils.preparer",
+            Self::AccueilRemise => "accueil.remise",
+            Self::RhParametrer => "rh.parametrer",
+            Self::RhRecruter => "rh.recruter",
+            Self::RhDossierLire => "rh.dossier.lire",
+            Self::RhDossierGerer => "rh.dossier.gerer",
+            Self::RhContratPreparer => "rh.contrat.preparer",
+            Self::RhContratSigner => "rh.contrat.signer",
+            Self::RhDisciplinaire => "rh.disciplinaire",
+            Self::RhTempsGerer => "rh.temps.gerer",
+            Self::RhTempsValider => "rh.temps.valider",
+            Self::RhEcheancesLire => "rh.echeances.lire",
+            Self::RhSstGerer => "rh.sst.gerer",
+            Self::RhEntretiensGerer => "rh.entretiens.gerer",
+            Self::RhFormationGerer => "rh.formation.gerer",
+            Self::RhRegistreLire => "rh.registre.lire",
+            Self::RhRapports => "rh.rapports",
+            Self::PaieRemunerationsGerer => "paie.remunerations.gerer",
+            Self::PaieLireRemunerations => "paie.lire_remunerations",
+            Self::PaieVariablesGerer => "paie.variables.gerer",
+            Self::PaieVariablesDecider => "paie.variables.decider",
+            Self::PaieArreter => "paie.arreter",
+            Self::PaieExporter => "paie.exporter",
+            Self::PaieRetourImporter => "paie.retour.importer",
+            Self::PaieBulletinsLire => "paie.bulletins.lire",
+            Self::PaieIbanValider => "paie.iban.valider",
+            Self::PaiePayer => "paie.payer",
+            Self::PaieLireAgrege => "paie.lire_agrege",
+            Self::RhEtatsExporter => "rh.etats.exporter",
+            Self::ComptabiliteLire => "comptabilite.lire",
+            Self::ComptabiliteSaisir => "comptabilite.saisir",
+            Self::ComptabiliteValider => "comptabilite.valider",
+            Self::ComptabiliteParametrer => "comptabilite.parametrer",
+            Self::ComptabiliteExporter => "comptabilite.exporter",
+            Self::BudgetLire => "budget.lire",
+            Self::BudgetPreparer => "budget.preparer",
+            Self::BudgetVoter => "budget.voter",
+            Self::ApprentissageCalendrier => "apprentissage.calendrier",
+            Self::PilotageLire => "pilotage.lire",
+            Self::PilotageParametrer => "pilotage.parametrer",
+            Self::PostbacCrous => "postbac.crous",
+            Self::PostbacCrousSigner => "postbac.crous.signer",
+            Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::VisioEntrer => "visio.entrer",
+            Self::VisioAnimer => "visio.animer",
+            Self::VisioParametrer => "visio.parametrer",
+            Self::ConseilsTenir => "conseils.tenir",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
             Self::ElevesGerer => "eleves.gerer",
@@ -1480,6 +1700,7 @@ impl Action {
             Self::DocumentsPiecesControler => "documents.pieces.controler",
             Self::DocumentsSignaturesGerer => "documents.signatures.gerer",
             Self::DocumentsSignaturesConstater => "documents.signatures.constater",
+            Self::DocumentsCourrierGerer => "documents.courrier.gerer",
             Self::AutorisationsLire => "autorisations.lire",
             Self::AutorisationsGerer => "autorisations.gerer",
             Self::AutorisationsParametrer => "autorisations.parametrer",
@@ -1655,6 +1876,58 @@ impl Action {
             Self::InternatLiaisonJour => "Lire, le matin, les faits de liaison marqués pour le jour",
             Self::InternatEvenementDeclarer => "Déclarer un événement de nuit ou ouvrir une préoccupation",
             Self::InternatSecurite => "Produire les présents de nuit, tracer les exercices d'évacuation de l'internat",
+            Self::AccueilVisiteurs => "Enregistrer l'arrivée et le départ des visiteurs, voir qui est dans l'établissement",
+            Self::AccueilRegistre => "Relire le registre des visiteurs",
+            Self::ConseilsPlanifier => "Planifier les conseils de classe (séries, dates, salles, participants)",
+            Self::ConseilsDeleguer => "Déléguer la présidence d'un conseil de classe",
+            Self::ConseilsParametrer => "Paramétrer les mentions des conseils de classe",
+            Self::ConseilsPreparer => "Préparer un conseil de classe (avis, notes au président, élèves à discuter)",
+            Self::AccueilRemise => "Remettre un élève à une personne autorisée, ou refuser la remise",
+            Self::RhParametrer => "Paramétrer la RH : employeur, convention, rubriques, adaptateur de paie, modèles de contrats",
+            Self::RhRecruter => "Gérer les postes à pourvoir et les candidatures",
+            Self::RhDossierLire => "Lire les dossiers RH des salariés (jamais la rémunération)",
+            Self::RhDossierGerer => "Tenir les dossiers RH : pièces, échéances, attestations",
+            Self::RhContratPreparer => "Préparer les contrats, avenants et courriers (sans les signer)",
+            Self::RhContratSigner => "Signer les contrats et les ruptures, sur délégation du président",
+            Self::RhDisciplinaire => "Instruire et notifier les sanctions du droit du travail",
+            Self::RhTempsGerer => "Gérer la durée du travail et les compteurs de congés",
+            Self::RhTempsValider => "Valider les heures constatées",
+            Self::RhEcheancesLire => "Lire le tableau des échéances RH",
+            Self::RhSstGerer => "Santé et sécurité au travail : visites, avis d'aptitude, accidents, DUERP",
+            Self::RhEntretiensGerer => "Conduire les entretiens professionnels",
+            Self::RhFormationGerer => "Gérer le plan de formation des salariés",
+            Self::RhRegistreLire => "Lire le registre unique du personnel",
+            Self::RhRapports => "Rapports RH agrégés (effectifs, seuils, catégories)",
+            Self::PaieRemunerationsGerer => "Gérer la rémunération de référence des salariés",
+            Self::PaieLireRemunerations => "Lire la rémunération de référence (comparaison), avec journalisation",
+            Self::PaieVariablesGerer => "Collecter et saisir les variables de paie (primes, heures)",
+            Self::PaieVariablesDecider => "Décider des primes et des variables contestées",
+            Self::PaieArreter => "Arrêter la période de paie (confirmation renforcée)",
+            Self::PaieExporter => "Exporter les variables vers le logiciel de paie (usage unique)",
+            Self::PaieRetourImporter => "Importer les retours du logiciel de paie (bulletins, journal, compteurs)",
+            Self::PaieBulletinsLire => "Lire le bulletin individuel d'un salarié, sur motif journalisé",
+            Self::PaieIbanValider => "Valider l'IBAN d'un salarié (confirmation renforcée)",
+            Self::PaiePayer => "Préparer le fichier des nets à payer via la comptabilité",
+            Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
+            Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
+            Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
+            Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
+            Self::ComptabiliteValider => "Valider, contrepasser les écritures et clore une période comptable",
+            Self::ComptabiliteParametrer => "Paramétrer l'entité comptable : exercices, sous-comptes, journaux, tiers",
+            Self::ComptabiliteExporter => "Produire le fichier des écritures comptables (FEC) d'un exercice",
+            Self::BudgetLire => "Lire les budgets et le suivi voté, réalisé, disponible",
+            Self::BudgetPreparer => "Préparer un budget : versions, lignes, proposition à l'instance",
+            Self::BudgetVoter => "Enregistrer le vote d'un budget (la version votée est figée)",
+            Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
+            Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
+            Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
+            Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
+            Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
+            Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
+            Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
+            Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
             Self::ElevesGerer => "Gérer les élèves, foyers, liens et comptes",
@@ -1820,6 +2093,7 @@ impl Action {
             Self::DocumentsPiecesDemander => "Demander, relancer ou annuler une pièce justificative ; voir ce qui manque à un dossier",
             Self::DocumentsPiecesControler => "Contrôler les pièces déposées : accepter, refuser avec motif, déclarer sans objet",
             Self::DocumentsSignaturesGerer => "Lancer, suivre, relancer ou annuler un circuit de signature ; valider un papier signé",
+            Self::DocumentsCourrierGerer => "Tenir le registre du courrier (arrivée, départ, affectation, suite, recommandés)",
             Self::DocumentsSignaturesConstater => "Constater une signature au guichet (agent identifié, identité vue, confirmation)",
             Self::AutorisationsLire => "Lire les verdicts d'accord (peut / ne peut pas / en attente) des élèves de sa portée",
             Self::AutorisationsGerer => "Lire les décisions, preuves et désaccords ; corriger ou annuler une saisie",
@@ -1921,6 +2195,18 @@ impl Action {
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
             Self::PersonnelsServicesLire => &[Self::ServicesGerer],
+            // Socle 49 (§22.1) : gérer un dossier RH inclut le lire ; gérer la rémunération de référence inclut la comparer.
+            Self::RhDossierLire => &[Self::RhDossierGerer],
+            Self::PaieLireRemunerations => &[Self::PaieRemunerationsGerer],
+            // Socle 48 (§23.1) : saisir, valider ou paramétrer suppose de lire ; la validation ne s'obtient par aucun autre droit.
+            Self::ComptabiliteLire => &[
+                Self::ComptabiliteSaisir,
+                Self::ComptabiliteValider,
+                Self::ComptabiliteParametrer,
+                Self::ComptabiliteExporter,
+            ],
+            // Socle 48, CG2 : préparer ou voter un budget suppose de le lire ; le vote ne s'obtient par aucun autre droit.
+            Self::BudgetLire => &[Self::BudgetPreparer, Self::BudgetVoter],
             // Socle 5, S6 (§13.2) : `referentiel.gerer` reste un raccourci qui les couvre toutes ; composer son
             // groupe et créer une activité sont aussi couverts par les droits de gestion correspondants.
             Self::StructureGerer | Self::AffectationsGerer => &[Self::ReferentielGerer],
@@ -2072,6 +2358,52 @@ impl Action {
             | Self::InternatSecurite => {
                 &[Portee::Etablissement, Portee::Designes]
             }
+            // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise => &[Portee::Etablissement],
+            // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
+            Self::RhParametrer
+            | Self::RhRecruter
+            | Self::RhDossierLire
+            | Self::RhDossierGerer
+            | Self::RhContratPreparer
+            | Self::RhContratSigner
+            | Self::RhDisciplinaire
+            | Self::RhTempsGerer
+            | Self::RhTempsValider
+            | Self::RhEcheancesLire
+            | Self::RhSstGerer
+            | Self::RhEntretiensGerer
+            | Self::RhFormationGerer
+            | Self::RhRegistreLire
+            | Self::RhRapports
+            | Self::PaieRemunerationsGerer
+            | Self::PaieLireRemunerations
+            | Self::PaieVariablesGerer
+            | Self::PaieVariablesDecider
+            | Self::PaieArreter
+            | Self::PaieExporter
+            | Self::PaieRetourImporter
+            | Self::PaieBulletinsLire
+            | Self::PaieIbanValider
+            | Self::PaiePayer
+            | Self::PaieLireAgrege
+            | Self::RhEtatsExporter
+            | Self::ComptabiliteLire
+            | Self::ComptabiliteSaisir
+            | Self::ComptabiliteValider
+            | Self::ComptabiliteParametrer
+            | Self::ComptabiliteExporter
+            | Self::BudgetLire
+            | Self::BudgetPreparer
+            | Self::BudgetVoter
+            | Self::ApprentissageCalendrier
+            | Self::PostbacCrous
+            | Self::PostbacCrousSigner
+            | Self::ApprentissageContrats => &[Portee::Etablissement],
+            Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
+            Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
+            // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
+            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
             // les écritures et la gouvernance sont d'établissement entier.
             Self::ElevesAnnuaire
@@ -2214,6 +2546,7 @@ impl Action {
             | Self::DocumentsPiecesControler
             | Self::DocumentsSignaturesGerer
             | Self::DocumentsSignaturesConstater
+            | Self::DocumentsCourrierGerer
             | Self::AutorisationsGerer
             | Self::AutorisationsParametrer
             | Self::FormulairesValider => &[Portee::Etablissement],
@@ -2371,6 +2704,9 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_29_afaire(role, &mut d);
     socle_42_voyages(role, &mut d);
     socle_41_internat(role, &mut d);
+    socle_14_accueil(role, &mut d);
+    socle_33_visio(role, &mut d);
+    socle_23_conseils_b1(role, &mut d);
     socle_n1_demandes(role, &mut d);
     socle_20_cahier(role, &mut d);
     socle_06_personnels(role, &mut d);
@@ -3260,6 +3596,55 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
 }
 
+/// Socle 33 (visio), lot VI1c. Entrer : tout le personnel (le contexte de la salle décide, R-VI1 ; familles et élèves : hors catalogue) ; tenir une salle : les
+/// personnels qui enseignent ou encadrent ; paramétrer : administration et direction.
+fn socle_33_visio(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    d.push((VisioEntrer, Portee::Etablissement));
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Infirmerie | Role::Psy) {
+        d.push((VisioAnimer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((VisioParametrer, Portee::Etablissement));
+    }
+}
+
+/// Socle 14 (accueil, sorties et sûreté), lot AC0. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
+/// Le registre des visiteurs est tenu par l'accueil, le secrétariat, la vie scolaire et la direction ; sa relecture
+/// (noms d'adultes) est réservée à l'administration et à la direction.
+fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Accueil) {
+        d.push((AccueilVisiteurs, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil) {
+        d.push((AccueilRemise, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((AccueilRegistre, Portee::Etablissement));
+    }
+}
+
+/// Socle 23 (bulletins et conseils), lot B1. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
+/// La direction planifie, délègue et paramètre ; le secrétariat planifie seulement (`23_BULLETINS.md` §15.1).
+fn socle_23_conseils_b1(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((ConseilsPlanifier, Portee::Etablissement));
+        d.push((ConseilsDeleguer, Portee::Etablissement));
+        d.push((ConseilsParametrer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Administratif) {
+        d.push((ConseilsPlanifier, Portee::Etablissement));
+    }
+    // Lot B2 : la préparation (avis, notes au président, élèves à discuter) revient aux professeurs, au CPE et à la direction ;
+    // le service la limite aux acteurs du conseil. Le secrétariat ne lit jamais les notes au président (§15.2).
+    if matches!(role, Role::Admin | Role::Direction | Role::Prof | Role::Cpe) {
+        d.push((ConseilsPreparer, Portee::Etablissement));
+        d.push((ConseilsTenir, Portee::Etablissement));
+    }
+}
+
 /// Socle 42 (sorties et voyages), lot V0a. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
 /// Socle 41, lot I2 (`41_INTERNAT.md` §21.1) : la nuit. Le surveillant d'internat, le responsable
 /// d'internat et la direction d'une formation sont des rôles paramétrables (D-017) bâtis sur ces
@@ -3445,6 +3830,10 @@ fn socle_07_documents(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Administratif | Role::Cpe | Role::Direction | Role::Accueil) {
         d.push(etab(DocumentsSignaturesConstater));
+    }
+    // Lot D10 : registre du courrier (secrétariat, accueil, vie scolaire pour les recommandés, direction).
+    if matches!(role, Role::Administratif | Role::Cpe | Role::Direction | Role::Accueil) {
+        d.push(etab(DocumentsCourrierGerer));
     }
 }
 
@@ -4762,7 +5151,7 @@ mod oracle_a1 {
             assert!(modele_par_defaut(r).iter().all(|(x, _)| !x.code().starts_with("documents.emettre")), "{r:?}");
         }
         for x in [DocumentsEmettre, DocumentsAnnuler, DocumentsRegistreLire, DocumentsModelesParametrer,
-                  DocumentsRestreintsLire, DocumentsFinancierLire, DocumentsPersonnelsLire] {
+                  DocumentsRestreintsLire, DocumentsFinancierLire, DocumentsPersonnelsLire, DocumentsCourrierGerer] {
             assert!(x.code().starts_with("documents."));
             assert_eq!(Action::parse(x.code()), Some(x));
             assert_eq!(x.portees_admises(), &[Portee::Etablissement]);
@@ -4910,5 +5299,130 @@ mod f1_droits_fins {
         for a in Action::TOUTES.iter().filter(|a| a.code().starts_with("facturation.")) {
             assert_eq!(a.portees_admises(), &[Portee::Etablissement], "{}", a.code());
         }
+    }
+
+    /// Socle 49, lot RH0 : les 27 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
+    /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
+    /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
+    #[test]
+    fn rh0_droits_rh_et_paie_vides_par_defaut() {
+        let rh: Vec<Action> = Action::TOUTES
+            .iter()
+            .copied()
+            .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
+            .collect();
+        assert_eq!(rh.len(), 27, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        let mut vus = std::collections::HashSet::new();
+        for a in &rh {
+            assert!(vus.insert(a.code()), "doublon {}", a.code());
+            assert_eq!(Action::parse(a.code()), Some(*a), "{} ne se relit pas", a.code());
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement], "{}", a.code());
+            assert!(!a.libelle().is_empty());
+        }
+        for r in [
+            Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+            Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+        ] {
+            let d: Vec<&str> = modele_par_defaut(r)
+                .into_iter()
+                .map(|(a, _)| a.code())
+                .filter(|c| c.starts_with("rh.") || c.starts_with("paie."))
+                .collect();
+            assert!(d.is_empty(), "{r:?} ne doit détenir aucun droit RH ni paie par défaut : {d:?}");
+        }
+    }
+
+    /// Socle 51, lot PBA5 : les deux droits post-bac existent, se relisent, n'admettent que l'établissement et aucun
+    /// profil historique ne les détient par défaut (rôle paramétré, D-017).
+    #[test]
+    fn pba5_droits_postbac_vides_par_defaut() {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+    }
+
+    /// Socle 49 : inclusions explicites et rien d'autre (la décision d'une prime, l'arrêté, l'IBAN et la lecture
+    /// d'un bulletin ne s'obtiennent jamais par un droit de gestion voisin).
+    #[test]
+    fn rh0_inclusions_explicites_seulement() {
+        assert_eq!(Action::RhDossierLire.accordee_par(), &[Action::RhDossierGerer]);
+        assert_eq!(Action::PaieLireRemunerations.accordee_par(), &[Action::PaieRemunerationsGerer]);
+        for a in [
+            Action::PaieArreter, Action::PaieExporter, Action::PaieIbanValider, Action::PaieBulletinsLire,
+            Action::PaieVariablesDecider, Action::PaiePayer, Action::RhContratSigner, Action::RhDisciplinaire,
+            Action::PaieLireAgrege, Action::RhRegistreLire,
+        ] {
+            assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
+        }
+    }
+
+    /// Socle 48, lot CG1 : les quatre droits comptables existent, se relisent, n'admettent que l'établissement, aucun profil
+    /// historique ne les détient par défaut ; la lecture est incluse dans les trois autres, la validation dans aucune.
+    #[test]
+    fn cg1_droits_comptables_vides_par_defaut() {
+        let cg = [
+            Action::ComptabiliteLire,
+            Action::ComptabiliteSaisir,
+            Action::ComptabiliteValider,
+            Action::ComptabiliteParametrer,
+            Action::ComptabiliteExporter,
+        ];
+        for a in cg {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(a.code().starts_with("comptabilite."));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+        assert_eq!(
+            Action::ComptabiliteLire.accordee_par(),
+            &[
+                Action::ComptabiliteSaisir,
+                Action::ComptabiliteValider,
+                Action::ComptabiliteParametrer,
+                Action::ComptabiliteExporter
+            ]
+        );
+        for a in [
+            Action::ComptabiliteSaisir,
+            Action::ComptabiliteValider,
+            Action::ComptabiliteParametrer,
+            Action::ComptabiliteExporter,
+        ] {
+            assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
+        }
+    }
+    /// Socle 48, lot CG2 : les trois droits budgétaires existent, n'admettent que l'établissement, aucun rôle ne les détient par
+    /// défaut ; la lecture est incluse dans préparer et voter, le vote ne s'obtient par aucun autre droit.
+    #[test]
+    fn cg2_droits_budgetaires_vides_par_defaut() {
+        let bg = [Action::BudgetLire, Action::BudgetPreparer, Action::BudgetVoter];
+        for a in bg {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(a.code().starts_with("budget."));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| *x == a), "{r:?} ne détient pas {} par défaut", a.code());
+            }
+        }
+        assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
+        assert!(Action::BudgetPreparer.accordee_par().is_empty());
+        assert!(Action::BudgetVoter.accordee_par().is_empty());
     }
 }

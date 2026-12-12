@@ -105,6 +105,11 @@ impl DroitsMoteur {
         self.a("missions.gerer")
     }
 
+    /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
+    pub fn peut_gerer_courrier(&self) -> bool {
+        self.a("documents.courrier.gerer")
+    }
+
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
     pub fn peut_gerer_personnels(&self) -> bool {
         self.a("personnels.gerer")

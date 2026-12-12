@@ -1,0 +1,10 @@
+[package]
+name = "ent-dsn"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DSN mensuelle (socle 49, lot RH17a) : génération du fichier de la norme NEODeS et brique de contrôle locale, fonctions pures"
+
+[dependencies]
+ent-paie = { path = "../ent-paie" }

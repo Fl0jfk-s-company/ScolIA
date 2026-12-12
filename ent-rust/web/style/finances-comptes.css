@@ -1,0 +1,19 @@
+/* comptes payeurs (socle 24, F1/F2) : classes préfixées fgc-. */
+.fgc-section { margin-block: var(--espace-6, 1.5rem); }
+.fgc-titre { margin-block: var(--espace-4, 1rem) var(--espace-2, .5rem); font-size: 1.05rem; }
+.fgc-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.fgc-ligne { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .75rem 1rem; }
+.fgc-groupe { border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+.fgc-groupes { display: grid; gap: .75rem; }
+.fgc-formulaire { display: grid; gap: .75rem; max-width: 40rem; }
+.fgc-filtres { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; }
+.fgc-emplacement { border: 1px solid var(--bordure, #d0d5dd); border-radius: .5rem; padding: .5rem .75rem; display: grid; gap: .5rem; }
+.fgc-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.fgc-erreur { color: var(--erreur, #b42318); margin: 0; }
+.fgc-solde { font-size: 1.1rem; margin-block: .5rem; }
+.fgc-tableau { border-collapse: collapse; width: 100%; max-width: 48rem; font-variant-numeric: tabular-nums; }
+.fgc-tableau th, .fgc-tableau td { text-align: left; padding: .4rem .75rem; border-bottom: 1px solid var(--bordure, #d0d5dd); }
+@media (max-width: 640px) {
+    .fgc-actions { flex-direction: column; align-items: stretch; }
+}
+.fgc-ligne--colonne { flex-direction: column; align-items: stretch; }

@@ -221,6 +221,9 @@ pub(crate) struct Params {
     pub crediteur_ics: Option<String>,
     pub compte_clients: String,
     pub compte_banque: String,
+    /// CG0 (KD-04) : chèques à encaisser (5112) et caisse (53), avant la remise en banque.
+    pub compte_cheques: String,
+    pub compte_caisse: String,
     pub journal_ventes: String,
     pub journal_banque: String,
 }
@@ -242,6 +245,8 @@ impl Default for Params {
             crediteur_ics: None,
             compte_clients: "411000".into(),
             compte_banque: "512000".into(),
+            compte_cheques: "511200".into(),
+            compte_caisse: "530000".into(),
             journal_ventes: "VT".into(),
             journal_banque: "BQ".into(),
         }
@@ -270,6 +275,8 @@ struct ParamsRow {
     crediteur_ics: Option<String>,
     compte_clients: String,
     compte_banque: String,
+    compte_cheques: String,
+    compte_caisse: String,
     journal_ventes: String,
     journal_banque: String,
 }
@@ -280,7 +287,8 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
     let r: Option<ParamsRow> = sqlx::query_as(
         "SELECT id, mois_debut, nb_mois, jour_echeance, jours_prenotification, frais_rejet_centimes,
                 rejets_avant_manuel, seuil_absence_jours, crediteur_nom, crediteur_iban, crediteur_bic,
-                crediteur_ics, compte_clients, compte_banque, journal_ventes, journal_banque
+                crediteur_ics, compte_clients, compte_banque, compte_cheques, compte_caisse,
+                journal_ventes, journal_banque
            FROM ent_fin_parametres WHERE etablissement_id = $1",
     )
     .bind(etab)
@@ -308,6 +316,8 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
             crediteur_ics: r.crediteur_ics,
             compte_clients: r.compte_clients,
             compte_banque: r.compte_banque,
+            compte_cheques: r.compte_cheques,
+            compte_caisse: r.compte_caisse,
             journal_ventes: r.journal_ventes,
             journal_banque: r.journal_banque,
         },

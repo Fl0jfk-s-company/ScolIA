@@ -34,9 +34,13 @@ pub mod types {
     pub const PARAMETRES_MODIFIES: &str = "competences.parametres_modifies";
 }
 
-const CODE_MAX: usize = 40;
-const LIBELLE_REFERENTIEL_MAX: usize = 160;
-const LIBELLE_ELEMENT_MAX: usize = 300;
+pub(crate) const MODES: [&str; 3] = ["notes", "positionnements", "les_deux"];
+pub(crate) const ECHELLES: [&str; 2] = ["maitrise", "atteinte"];
+pub(crate) const METHODES: [&str; 2] = ["plus_recent", "meilleur"];
+pub(crate) const NATURES: [&str; 3] = ["bloc", "competence", "item"];
+pub(crate) const CODE_MAX: usize = 40;
+pub(crate) const LIBELLE_REFERENTIEL_MAX: usize = 160;
+pub(crate) const LIBELLE_ELEMENT_MAX: usize = 300;
 const NIVEAUX_MAX: usize = 20;
 const ELEMENTS_MAX: i64 = 2000;
 
@@ -191,7 +195,7 @@ pub struct ReglerParametre {
 }
 
 impl PgEnt {
-    async fn c1_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn c1_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -335,7 +339,7 @@ impl PgEnt {
 
     pub async fn competences_element_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, version_id: Uuid, cmd: AjouterElement) -> Result<ElementVue, EntDbError> {
         self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
-        if !["bloc", "competence", "item"].contains(&cmd.nature.as_str()) {
+        if !NATURES.contains(&cmd.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "nature d'élément inconnue"));
         }
         let code = cmd.code.trim().to_string();
@@ -627,6 +631,17 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                // L'échelle propre d'un élément (CECRL, LSL, acquis : lot C7a) suit l'élément dans la nouvelle version.
+                sqlx::query(
+                    "INSERT INTO cmp_element_echelle (etablissement_id, element_id, echelle_code, defini_par)
+                     SELECT etablissement_id, $3, echelle_code, defini_par FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = $2",
+                )
+                .bind(etab)
+                .bind(ancien)
+                .bind(neuf)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
                 passage.insert(ancien, neuf);
             }
             restantes = suite;
@@ -686,9 +701,9 @@ impl PgEnt {
 
     pub async fn competences_parametre_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: ReglerParametre) -> Result<ParametreVue, EntDbError> {
         self.c1_exiger(etab, acteur, role, Action::CompetencesParametrer).await?;
-        if !["notes", "positionnements", "les_deux"].contains(&cmd.mode.as_str())
-            || !["maitrise", "atteinte"].contains(&cmd.echelle_code.as_str())
-            || !["plus_recent", "meilleur"].contains(&cmd.methode_synthese.as_str())
+        if !MODES.contains(&cmd.mode.as_str())
+            || !ECHELLES.contains(&cmd.echelle_code.as_str())
+            || !METHODES.contains(&cmd.methode_synthese.as_str())
         {
             return Err(refus(RefusMetier::Invalide, "mode, échelle ou méthode inconnus"));
         }
@@ -877,7 +892,7 @@ async fn c1_version_ligne(conn: &mut PgConnection, etab: Uuid, version_id: Uuid)
         .ok_or_else(introuvable)
 }
 
-async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
     let (_, etat) = c1_version_ligne(conn, etab, version_id).await?;
     if etat == "brouillon" {
         Ok(())
@@ -886,7 +901,7 @@ async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uu
     }
 }
 
-async fn c1_version_de_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid) -> Result<Uuid, EntDbError> {
+pub(crate) async fn c1_version_de_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid) -> Result<Uuid, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as("SELECT version_id FROM cmp_element WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(element_id)

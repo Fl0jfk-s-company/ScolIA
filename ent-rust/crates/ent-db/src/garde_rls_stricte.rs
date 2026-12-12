@@ -62,6 +62,10 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("controle_demarrage", "droit_execution(pool,", "même contrôle : délègue au catalogue (signature SQL en paramètre), aucune table"),
     ("violations_plateforme", "self.pool().begin()", "rgp_violation_plateforme : table de plateforme sans établissement ni RLS (socle 27, G5) ; appel système réservé à la console plateforme"),
     ("violations_plateforme", ".execute(self.pool())", "rgp_violation_plateforme : clôture par l'éditeur, table de plateforme sans RLS (socle 27, G5) ; appel système"),
+    ("paie_rh11", "self.pool().begin()", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
+    ("paie_rh11", ".execute(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
+    ("paie_rh11", ".fetch_optional(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
+    ("paie_rh11", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("structure_calendrier", "self.pool().begin()", "ref_calendrier_officiel : référentiel global sans établissement (fonction de plateforme)"),
 ];
 
