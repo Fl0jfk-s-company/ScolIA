@@ -27,7 +27,7 @@ pub const ESSAI_ALERTE_JOURS: i64 = 10;
 pub const MOTIFS_RUPTURE: [&str; 7] = ["accord", "force_majeure", "faute_grave", "inaptitude", "deces", "exclusion_cfa", "demission_mediateur"];
 
 const ETATS_INITIAUX: [&str; 5] = ["projet", "signe", "transmis_opco", "depose", "en_cours"];
-const ETATS_OUVERTS: [&str; 6] = ["projet", "signe", "transmis_opco", "depose", "refuse_depot", "en_cours"];
+pub(crate) const ETATS_OUVERTS: [&str; 6] = ["projet", "signe", "transmis_opco", "depose", "refuse_depot", "en_cours"];
 
 #[derive(Debug, Clone)]
 pub struct NouveauContrat {

@@ -6,6 +6,7 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+mod apprentissage_suivi;
 mod auth;
 pub mod client_ip;
 pub mod flux_limite;

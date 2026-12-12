@@ -10,6 +10,7 @@ pub mod afaire;
 pub mod agenda;
 pub mod amenagements;
 pub mod appel;
+pub mod apprentissage_suivi;
 pub mod assiduite_vs;
 pub mod bourses;
 pub mod cahier;

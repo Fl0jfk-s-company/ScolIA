@@ -287,6 +287,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     // M5 : une vigilance ACTIVE (non levée, non échue) suit l'élève conservé ; les vigilances terminées restent sur la fiche concernée.
     dc("ent_internat_vigilance", &["id"], "t.au IS NULL OR t.au >= (now() AT TIME ZONE ent_internat_fuseau(t.etablissement_id))::date"),
     r("ent_internat_voeu_cohabitation", &["id"], "vœu de cohabitation d'une année (retrait daté) : saisi pour cette fiche, il y reste ; le responsable le ressaisit pour la fiche gardée"),
+    r("ent_jeune_aptitude", &["id"], "avis d'aptitude d'un mineur (socle 51, PBA10) : fait daté sans contenu médical, immuable (déclencheur de 3032), il reste sur la fiche concernée"),
     r("ent_journal_modif", &["id"], "journal d'audit en ajout seul : l'historique reste sur la fiche où il a été écrit"),
     d("ent_lien_attente", &["id"]),
     r("ent_mail_outbox", &["id"], "file d'envoi : messages déjà adressés"),

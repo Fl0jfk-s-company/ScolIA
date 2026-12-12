@@ -481,11 +481,16 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_appel_ligne", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_ligne_histo", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_relance", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_alerte", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_contrat", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_apprentissage_contrat_fait", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_entretien", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_apprentissage_lien", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_lien_acces", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_livret_ligne", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_apprentissage_maitre", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_referent", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_visite", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_asd_absence", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_asd_absence_declaration", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_absence_etat", "assiduite", Portee::Etablissement).perso().sante(),
@@ -691,6 +696,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
     // `ent_note_archive` (son libellé) et par l'évaluation reprise (`eva_evaluation`).
+    t("ent_derogation_travaux", "dossier_eleve", Portee::Etablissement),
+    t("ent_derogation_travaux_code", "dossier_eleve", Portee::Etablissement),
     t("ent_devoir_archive", "evaluations_pedagogie", Portee::Etablissement).perso(),
     // Socle 13, lot D1 (2262, 2263) : brique discipline. Le journal et les compteurs ne portent aucun texte ; les faits,
     // observations, rôles et textes famille sont des données personnelles d'élèves (C2). Leur export de portabilité
@@ -1217,6 +1224,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_vigilance", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_voeu_cohabitation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_zone", "vie_pratique", Portee::Etablissement),
+    t("ent_jeune_aptitude", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_jour_calendrier", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_journal_modif", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_lien_attente", "inscriptions", Portee::Etablissement).perso().export(),

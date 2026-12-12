@@ -409,6 +409,8 @@ pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba6;
 pub mod postbac_pba7;
+pub mod postbac_pba9;
+pub mod postbac_pba10;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
@@ -1130,6 +1132,8 @@ mod tests_postbac_pba1;
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba9_pba10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]
