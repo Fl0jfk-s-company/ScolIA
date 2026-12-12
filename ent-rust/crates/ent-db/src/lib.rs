@@ -69,6 +69,23 @@ pub mod evaluations_v8;
 pub mod evaluations_v10;
 pub mod evaluations_v11;
 pub mod evaluations_v16;
+pub mod examens_ex1;
+pub mod examens_ex2;
+pub mod examens_ex3;
+pub mod examens_ex4;
+pub mod examens_ex5;
+pub mod examens_ex6;
+pub mod examens_ex7;
+pub mod orientation_or1;
+pub mod orientation_or2;
+pub mod orientation_or3;
+pub mod orientation_or4;
+pub mod orientation_or5;
+pub mod orientation_or7;
+pub mod orientation_or8;
+pub mod orientation_or9;
+pub mod orientation_or10;
+pub mod examens_placement;
 mod evaluations_bulletin;
 pub mod evaluations_v15;
 mod enseignements;
@@ -1042,6 +1059,40 @@ mod tests_inclusion_in5a;
 mod tests_inclusion_in5b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]

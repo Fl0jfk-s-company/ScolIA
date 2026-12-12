@@ -912,6 +912,16 @@ pub enum Action {
     /// Socle 22, lot C0 (CD4) : créer et modifier les référentiels de compétences de l'établissement (items du socle
     /// commun, libellés). Un libellé modifié change la lecture de tout l'historique : réservé à la direction.
     CompetencesReferentielsGerer,
+    /// Socle 38, lot EX1 : sessions d'examens, calendrier national daté, mesures d'aménagement d'examen (EXA-101, 102, 120…).
+    /// Direction et secrétariat des examens (administratif).
+    ExamensSessionGerer,
+    /// Socle 38, lot EX1 : règles de l'établissement et certifications (EXA-104, 106). Direction.
+    ExamensParametrer,
+    /// Socle 37, lot OR1 : plan d'orientation, calendrier Affelnet et Parcoursup daté, catalogue des formations (ORI-100 à 109).
+    /// Direction et secrétariat.
+    OrientationGerer,
+    /// Socle 37, lot OR1 : paramètres de l'année, référentiels de la fiche Avenir et des avis du chef. Direction.
+    OrientationParametrer,
     /// Socle 22, lot C1 (CMP-100) : consulter le référentiel national et les référentiels de l'établissement (versions,
     /// éléments), ainsi que les paramètres de l'année. Aucune donnée d'élève.
     CompetencesLire,
@@ -942,7 +952,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 386] = [
+    pub const TOUTES: [Action; 390] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1017,6 +1027,12 @@ impl Action {
         Action::CahierViser,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
         Action::CompetencesReferentielsGerer,
+        // Socle 38, lot EX1.
+        Action::ExamensSessionGerer,
+        Action::ExamensParametrer,
+        // Socle 37, lot OR1.
+        Action::OrientationGerer,
+        Action::OrientationParametrer,
         Action::CompetencesLire,
         Action::CompetencesParametrer,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
@@ -1376,6 +1392,10 @@ impl Action {
             Self::NotesSaisir => "notes.saisir",
             Self::CompetencesEvaluer => "competences.evaluer",
             Self::CompetencesReferentielsGerer => "competences.referentiels_gerer",
+            Self::ExamensSessionGerer => "examens.session_gerer",
+            Self::ExamensParametrer => "examens.parametrer",
+            Self::OrientationGerer => "orientation.gerer",
+            Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
             Self::AbsencesLire => "absences.lire",
@@ -1768,6 +1788,10 @@ impl Action {
             Self::NotesSaisir => "Saisir des notes",
             Self::CompetencesEvaluer => "Évaluer les compétences",
             Self::CompetencesReferentielsGerer => "Gérer les référentiels de compétences de l'établissement",
+            Self::ExamensSessionGerer => "Organiser les examens : sessions, calendrier national, mesures d'aménagement",
+            Self::ExamensParametrer => "Paramétrer les examens de l'établissement (règles, certifications)",
+            Self::OrientationGerer => "Organiser l'orientation : calendrier, types d'activité, catalogue des formations",
+            Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
             Self::AbsencesLire => "Lire les absences et la vie scolaire",
@@ -2316,6 +2340,10 @@ impl Action {
             | Self::CahierExporter
             | Self::CahierCloturer
             | Self::CompetencesReferentielsGerer
+            | Self::ExamensSessionGerer
+            | Self::ExamensParametrer
+            | Self::OrientationGerer
+            | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
             | Self::SanteModuleLire
@@ -2709,6 +2737,8 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
+    socle_38_examens(role, &mut d);
+    socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
     socle_34_sante_s2a(role, &mut d);
@@ -3873,6 +3903,27 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
         d.push((Action::CompetencesLire, Portee::Etablissement));
+    }
+}
+
+/// Socle 38, lot EX1 : examens (`38_EXAMENS.md` §17.1). La direction organise et paramètre ; le secrétariat
+/// (administratif) organise. L'administrateur technique n'a aucun besoin des examens.
+fn socle_38_examens(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push((Action::ExamensSessionGerer, Portee::Etablissement));
+    }
+    if role == Role::Direction {
+        d.push((Action::ExamensParametrer, Portee::Etablissement));
+    }
+}
+
+/// Socle 37, lot OR1 : orientation (`37_ORIENTATION.md` §17.1). La direction organise et paramètre ; le secrétariat organise.
+fn socle_37_orientation(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push((Action::OrientationGerer, Portee::Etablissement));
+    }
+    if role == Role::Direction {
+        d.push((Action::OrientationParametrer, Portee::Etablissement));
     }
 }
 
