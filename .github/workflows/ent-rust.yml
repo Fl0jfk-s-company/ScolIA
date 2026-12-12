@@ -158,13 +158,17 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-      - name: Fichier d'échange de 8 Go (pointe mémoire de l'archive « avec labo »)
+      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
         # (même pointe mémoire qu'en novembre, ent-db a encore grossi). On ajoute de l'échange plutôt que
         # de passer à -j1 (deux fois plus lent) ; l'échange existant du runner est conservé.
         working-directory: /
         run: |
-          sudo fallocate -l 8G /mnt/ent-swapfile
+          # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
@@ -177,7 +181,7 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 40 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
           sleep 1
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
@@ -634,10 +638,14 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
-      - name: Fichier d'échange de 8 Go (pointe mémoire du build release, comme les archives)
+      - name: Fichier d'échange de 12 Go (pointe mémoire du build release, comme les archives)
         working-directory: /
         run: |
-          sudo fallocate -l 8G /mnt/ent-swapfile
+          # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
@@ -648,7 +656,7 @@ jobs:
         # puis l'étape de build réessaie une fois à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 40 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
           sleep 1
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Build Leptos du serveur (release)
@@ -698,10 +706,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.150
-      - name: Fichier d'échange de 8 Go (pointe mémoire de l'archive, comme backend-archive)
+      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive, comme backend-archive)
         working-directory: /
         run: |
-          sudo fallocate -l 8G /mnt/ent-swapfile
+          # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
@@ -714,7 +726,7 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 40 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
           sleep 1
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Archive des binaires de test (serveur + session, feature labo)

@@ -67,6 +67,8 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
 pub const TABLES_ELEVE: &[TableEleve] = &[
+    r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
+    r("brs_piece", &["id"], "pièce justificative d'un dossier de bourse (socle 26, B2) : élève immuable (garde de la base), ajout seul avec retrait daté ; reste sur la fiche du dossier, lisible via la fusion"),
     r("cmp_positionnement", &["id"], "positionnement de compétence (socle 22 C2) : élève immuable (déclencheur de 2444), historique en ajout seul ; reste sur la fiche où il a été saisi, lisible via la fusion ; la synthèse par élève conservé est une suite du lot C3"),
     r("cmp_synthese", &["id"], "synthèse de période (socle 22 C3a) : élève immuable (déclencheur de 2446), historique en ajout seul ; reste sur la fiche où elle a été validée, lisible via la fusion"),
     r("cns_avis_professeur", &["id"], "avis et notes au président d'un conseil de classe (socle 23, B2) : l'élève et l'auteur ne changent pas (déclencheur), écriture fermée à l'ouverture de la séance ; reste sur la fiche concernée"),
@@ -393,6 +395,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_afaire", "Démarches à faire"),
         ("ent_note", "Évaluations"),
         ("eva_", "Évaluations"),
+        ("brs_", "Finances et restauration"),
         ("cmp_", "Évaluations"),
         ("cns_", "Évaluations"),
         ("ent_competence", "Évaluations"),

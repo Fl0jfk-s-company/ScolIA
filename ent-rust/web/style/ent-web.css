@@ -9,11 +9,14 @@
 @import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
+@import "personnels-moi.css";
 @import "personnels-missions.css";
 @import "personnels-annuaire.css";
 @import "personnels-depart.css";
 @import "personnels-repartition.css";
 @import "inclusion.css";
+@import "competences.css";
+@import "competences-suivi.css";
 @import "personnels-revue.css";
 @import "grille-notes.css";
 @import "rgpd-droits.css";

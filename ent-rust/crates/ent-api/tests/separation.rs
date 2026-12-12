@@ -1376,6 +1376,11 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
+    // Socle 11, lot MB3a : associations de domaine des applis (publiques par nature : lues par Android et iOS sans
+    // session). Contenu = configuration de la plateforme, aucune donnée d'établissement ; 404 si rien de configuré.
+    ("GET", "/.well-known/assetlinks.json"),
+    ("GET", "/.well-known/apple-app-site-association"),
+    ("GET", "/apple-app-site-association"),
     ("POST", "/labo/bootstrap"), // fermé hors labo par ENT_ENV / ENT_ALLOW_LABO
     ("POST", "/auth/register"),  // fermé hors labo
     ("POST", "/auth/login"),

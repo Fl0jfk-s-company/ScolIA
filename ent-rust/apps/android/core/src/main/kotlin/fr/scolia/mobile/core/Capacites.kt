@@ -23,6 +23,14 @@ enum class Module(val titre: String) {
     AESH("Mes élèves"),
     /** Inclusion (IN10a) : aménagements de l'élève, ou de l'enfant pour une famille. */
     MES_AMENAGEMENTS("Mes aménagements"),
+    /** Inclusion (IN10b) : liste du personnel qui lit les aménagements (`amenagements.lire`), avec accusé de lecture. */
+    ELEVES_AMENAGES("Élèves à aménagement"),
+    /** Inclusion (IN10b) : convocations aux réunions de suivi, pour la famille et l'élève. */
+    MES_CONVOCATIONS("Convocations"),
+    /** Fiche élève allégée (socle 2, E10) : recherche, désignation, classe, pastilles autorisées. Personnel seulement. */
+    ELEVES("Élèves"),
+    /** Structure (socle 5) : mes classes, mes groupes et le calendrier de l'établissement, en lecture. Personnel qui enseigne. */
+    MES_CLASSES("Mes classes"),
     PROFIL("Mon compte"),
 }
 
@@ -70,8 +78,8 @@ object Capacites {
         val m = linkedSetOf(Module.ACCUEIL)
         var enseigne = false
         when (profil) {
-            Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.FORMULAIRES, Module.MES_AMENAGEMENTS)
-            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.MES_AMENAGEMENTS)
+            Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.FORMULAIRES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
+            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
             Profil.PERSONNEL -> {
                 fun a(action: String, portee: (String) -> Boolean = { true }) =
                     droits.any { it.action == action && portee(it.portee) }
@@ -98,6 +106,13 @@ object Capacites {
                 // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
                 // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
                 if (Module.APPEL !in m && Module.VIE_SCOLAIRE !in m && !a("notes.saisir")) m += Module.AESH
+                // Inclusion (IN10b) : liste « élèves à aménagement » du personnel qui lit les aménagements ; le serveur juge
+                // élève par élève (portée) et l'ouverture d'un élève vaut accusé de lecture.
+                if (a(InclusionIn10b.ACTION_LISTE_PROFESSEUR)) m += Module.ELEVES_AMENAGES
+                // Fiche élève allégée (socle 2, E10) : l'annuaire des élèves (`eleves.annuaire`, portée jugée par le serveur).
+                if (a("eleves.annuaire")) m += Module.ELEVES
+                // Structure (socle 5) : « mes cours et mes groupes » en lecture ; aucune gestion de structure sur mobile (D-003).
+                if (enseigne) m += Module.MES_CLASSES
             }
         }
         m += Module.PROFIL

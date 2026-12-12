@@ -25,6 +25,7 @@ mod appel;
 mod assiduite;
 mod assiduite_tableau;
 mod auth;
+mod bourses;
 mod cahier;
 mod cahier_c10;
 mod cahier_c2;
@@ -38,6 +39,8 @@ mod cahier_c9;
 mod communication;
 mod communication_s28;
 mod communication_suivi;
+mod competences;
+mod competences_suivi;
 mod comptabilite;
 mod demandes;
 mod discipline_d1;
@@ -59,14 +62,18 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod finances;
 mod finances_comptes;
+mod frm;
 mod inclusion;
 mod individu;
 mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod personnels_annuaire;
+mod personnels_invitation;
+pub use personnels_invitation::SaisieAcceptation;
 mod personnels_depart;
 mod personnels_missions;
+mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod portail;
@@ -142,6 +149,7 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use bourses::{CampagneBourse, DossierBourse, DossierBourseFamille};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{
