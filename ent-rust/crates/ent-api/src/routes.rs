@@ -1012,6 +1012,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::mobile_domaines::routes());
     // Socle 49 (paie), lot RH16 : mes bulletins (`paie_rh16.rs`).
     let r = r.merge(crate::paie_rh16::routes());
+    // Socle 49 (paie), lot RH12b : lancer, consulter, valider (avec dépôt des bulletins), annuler un calcul (`paie_rh12.rs`).
+    let r = r.merge(crate::paie_rh12::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))

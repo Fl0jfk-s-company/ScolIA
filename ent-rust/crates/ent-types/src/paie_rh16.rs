@@ -53,6 +53,16 @@ pub struct DepotBulletinsDto {
     pub deja_deposes: i32,
 }
 
+/// Réponse de `POST /paie/calculs/{id}/validation` : le calcul validé, et le dépôt des bulletins au coffre des salariés.
+/// La validation est acquise même si le dépôt échoue : `depot_erreur` le dit, et `POST /paie/calculs/{id}/deposer-bulletins`
+/// rejoue le dépôt sans rien dupliquer.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ValidationCalculDto {
+    pub calcul: crate::paie_rh::CalculPaieDto,
+    pub depot: Option<DepotBulletinsDto>,
+    pub depot_erreur: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

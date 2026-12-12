@@ -38,6 +38,7 @@ pub mod idempotence;
 mod mobile_labo;
 pub mod mobile_domaines;
 mod moteur_documents;
+mod paie_rh12;
 mod paie_rh16;
 mod ical;
 mod finances;
