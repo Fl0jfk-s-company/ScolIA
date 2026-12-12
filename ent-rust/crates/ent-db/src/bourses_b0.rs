@@ -151,7 +151,7 @@ pub fn transition(statut: &str, geste: &str) -> Option<&'static str> {
 }
 
 impl PgEnt {
-    async fn b0_droit(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn b0_droit(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::BoursesGerer).await? {
             Ok(())
         } else {
@@ -371,7 +371,10 @@ impl PgEnt {
         .map_err(db)?;
         b0_historique(&mut tx, etab, id, version + 1, geste, acteur).await?;
         if decide {
-            b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
+            let evt = b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
+            if matches!(geste, "accord" | "refus") {
+                crate::bourses_b1::notifier_decision(&mut tx, etab, id, eleve, evt, geste == "accord").await?;
+            }
         }
         let vue = b0_dossier(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -516,8 +519,8 @@ async fn b0_historique(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i
 }
 
 /// Enveloppe neutre : identifiants seulement, jamais un statut ni une somme.
-async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
-    conn.publier(MetierEventDraft {
+async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<Uuid, EntDbError> {
+    let evt = conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
         aggregate: AggregateKind::Bourse,
@@ -527,7 +530,7 @@ async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: 
         actor_user_id: Some(acteur.to_string()),
     })
     .await?;
-    Ok(())
+    Ok(evt.id)
 }
 
 #[cfg(test)]

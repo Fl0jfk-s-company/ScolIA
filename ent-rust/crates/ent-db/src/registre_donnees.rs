@@ -237,6 +237,12 @@ const N_ESPACE_RESERVATION: Neutralisation = Neutralisation::Maj {
     set: "liberee_le = now(), liberee_motif = 'restauration'",
     ou: "confirmee_le IS NULL AND liberee_le IS NULL",
 };
+/// Brouillons d'action (socle 30, CH3a) : à la restauration, un brouillon `propose` passe `expire` et un brouillon `confirme` (exécution
+/// interrompue) passe `echec` : ce sont les seules sorties que la garde de la table autorise depuis ces deux états.
+const N_BROUILLON_OUVERT: Neutralisation = Neutralisation::Maj {
+    set: "etat = CASE etat WHEN 'propose' THEN 'expire' ELSE 'echec' END",
+    ou: "etat IN ('propose', 'confirme')",
+};
 const N_PUSH_DEVICE: Neutralisation = Neutralisation::Maj {
     set: "revoked_at = now(), revoque_motif = 'restauration'",
     ou: "revoked_at IS NULL",
@@ -330,10 +336,16 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_nom_communique", "conformite", Portee::Etablissement).perso(),
     t("acc_purge", "conformite", Portee::Technique),
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
+    t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
+    t("brs_aide_dispositif", "finances", Portee::Etablissement),
     t("brs_campagne", "finances", Portee::Etablissement),
     t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
     t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("états successifs d'un dossier de bourse, sans eleve_id : l'extrait d'un élève lit le dossier et son historique par le dossier, jamais cette table seule"),
+    t("brs_piece", "finances", Portee::Etablissement).perso().export(),
+    t("brs_prime", "finances", Portee::Etablissement).perso().export(),
+    t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
+    t("brs_recours", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_niveau", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (élément, niveau), figée avec la version publiée"),
@@ -516,6 +528,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bilan_cycle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bilan_cycle_composante", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par ent_bilan_cycle"),
     t("ent_bourse_type", "finances", Portee::Etablissement),
+    // Socle 30 (assistant IA), lot CH3a (2602) : brouillons d'action (assistant, palette, règles, contrôles). Les brouillons ouverts sont
+    // expirés à la restauration (E9) : une base restaurée ne doit jamais laisser confirmer une action préparée avant la panne.
+    t("ent_brouillon_action", "conformite", Portee::Etablissement).perso().neutralise(N_BROUILLON_OUVERT),
+    t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
@@ -1013,6 +1031,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_groupe_classe", "structure_scolaire", Portee::Etablissement),
     t("ent_groupe_responsable", "structure_scolaire", Portee::Etablissement).perso().export(),
     t("ent_habilitation_signature", "personnels", Portee::Etablissement).perso().export(),
+    // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
+    // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
+    t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    t("ent_ia_langue", "conformite", Portee::Etablissement),
+    t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_tache_ouverte", "conformite", Portee::Etablissement),
     // MB1 (2227) : registre d'idempotence des écritures (réponses rejouées 24 h) ; jamais exporté (réponses d'API,
     // pas des données de la personne), vidé à la restauration (une écriture non rejouée est réémise par l'appareil).
     t("ent_idempotence_cle", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
