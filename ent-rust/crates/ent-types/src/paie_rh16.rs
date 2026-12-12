@@ -44,6 +44,15 @@ pub struct MonBulletinDto {
     pub lignes: Vec<MaLigneBulletinDto>,
 }
 
+/// Résultat du dépôt des bulletins d'un calcul validé dans le coffre « Mes documents » des salariés (RH16b).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DepotBulletinsDto {
+    /// Bulletins déposés par cet appel.
+    pub deposes: i32,
+    /// Bulletins déjà déposés avant (l'appel est rejouable sans doublon).
+    pub deja_deposes: i32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

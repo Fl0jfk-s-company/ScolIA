@@ -448,6 +448,7 @@ mod paie_rh21;
 mod paie_rh11;
 mod paie_rh12;
 mod paie_rh16;
+mod paie_rh16_depot;
 mod paie_rh16_pdf;
 mod conseils_b3;
 mod conseils_b4;

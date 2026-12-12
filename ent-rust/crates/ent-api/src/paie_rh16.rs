@@ -6,10 +6,11 @@
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use ent_types::paie_rh16::{MonBulletinDto, MonBulletinResumeDto};
+use ent_db::Acteur;
+use ent_types::paie_rh16::{DepotBulletinsDto, MonBulletinDto, MonBulletinResumeDto};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -23,6 +24,10 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/moi/bulletins", get(mes_bulletins))
         .route("/rh/moi/bulletins/{id}", get(mon_bulletin))
         .route("/rh/moi/bulletins/{id}/pdf", get(mon_bulletin_pdf))
+        .route(
+            "/paie/calculs/{id}/deposer-bulletins",
+            post(deposer_bulletins),
+        )
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -102,4 +107,24 @@ async fn mon_bulletin_pdf(
         )?,
     );
     Ok(r)
+}
+
+/// `POST /paie/calculs/{id}/deposer-bulletins` : dépose au coffre de chaque salarié son bulletin d'un calcul validé (RH16b).
+/// Droit `paie.valider` contrôlé par `ent-db`. Rejouable : un bulletin déjà déposé n'est pas redéposé.
+async fn deposer_bulletins(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DepotBulletinsDto>> {
+    let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+    let acteur = Acteur {
+        etablissement_id: s.etablissement_id,
+        user_id: s.user_id,
+        role: &s.role,
+    };
+    st.ent
+        .rh_deposer_bulletins_a(&acteur, id, &moteur.moteur())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

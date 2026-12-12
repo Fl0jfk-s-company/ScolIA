@@ -88,46 +88,7 @@ impl PgEnt {
     ) -> Result<MonBulletinDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let salarie = mon_salarie(&mut tx, etab, actor).await?;
-        let r: Option<LigneDetail> = sqlx::query_as(
-            "SELECT b.id, b.numero, c.annee, c.mois, b.brut_centimes, b.net_a_payer_centimes, \
-                    b.total_cotisations_sal_centimes, b.net_social_centimes, b.net_imposable_centimes, \
-                    b.pas_centimes, b.pas_taux_pm, b.net_avant_pas_centimes \
-               FROM ent_paie_bulletin b \
-               JOIN ent_paie_calcul c ON c.etablissement_id = b.etablissement_id AND c.id = b.calcul_id \
-              WHERE b.etablissement_id = $1 AND b.salarie_id = $2 AND b.id = $3 AND c.etat = 'valide'",
-        )
-        .bind(etab)
-        .bind(salarie)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let Some((
-            id_b,
-            numero,
-            annee,
-            mois,
-            brut,
-            net,
-            cotis,
-            social,
-            imposable,
-            pas,
-            pas_taux,
-            avant_pas,
-        )) = r
-        else {
-            return Err(introuvable());
-        };
-        let lignes: Vec<(String, String, i64, Option<i64>, i64)> = sqlx::query_as(
-            "SELECT rubrique, nature, base_centimes, taux_sal_pm, montant_sal_centimes FROM ent_paie_bulletin_ligne \
-              WHERE etablissement_id = $1 AND bulletin_id = $2 ORDER BY ordre, rubrique",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let b = lire_bulletin(&mut tx, etab, Some(salarie), id).await?;
         sqlx::query(
             "INSERT INTO ent_paie_bulletin_lecture (id, etablissement_id, bulletin_id, lu_par_user_id, lu_le) VALUES ($1, $2, $3, $4, $5)",
         )
@@ -140,30 +101,80 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(MonBulletinDto {
-            resume: resume((id_b, numero, annee, mois, brut, net)),
-            total_cotisations_sal_centimes: cotis,
-            net_social_centimes: social,
-            net_imposable_centimes: imposable,
-            pas_centimes: pas,
-            pas_taux_pm: pas_taux,
-            net_avant_pas_centimes: avant_pas,
-            lignes: lignes
-                .into_iter()
-                .map(
-                    |(rubrique, nature, base_centimes, taux_sal_pm, montant_sal_centimes)| {
-                        MaLigneBulletinDto {
-                            rubrique,
-                            nature,
-                            base_centimes,
-                            taux_sal_pm,
-                            montant_sal_centimes,
-                        }
-                    },
-                )
-                .collect(),
-        })
+        Ok(b)
     }
+}
+
+/// Le bulletin d'un calcul **validé** (`salarie` : restreint à ce salarié ; `None` : dépôt par la paie, droit contrôlé par l'appelant).
+pub(crate) async fn lire_bulletin(
+    tx: &mut TenantTx<'static>,
+    etab: Uuid,
+    salarie: Option<Uuid>,
+    id: Uuid,
+) -> Result<MonBulletinDto, EntDbError> {
+    let r: Option<LigneDetail> = sqlx::query_as(
+            "SELECT b.id, b.numero, c.annee, c.mois, b.brut_centimes, b.net_a_payer_centimes, \
+                    b.total_cotisations_sal_centimes, b.net_social_centimes, b.net_imposable_centimes, \
+                    b.pas_centimes, b.pas_taux_pm, b.net_avant_pas_centimes \
+               FROM ent_paie_bulletin b \
+               JOIN ent_paie_calcul c ON c.etablissement_id = b.etablissement_id AND c.id = b.calcul_id \
+              WHERE b.etablissement_id = $1 AND ($2::uuid IS NULL OR b.salarie_id = $2) AND b.id = $3 AND c.etat = 'valide'",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db)?;
+    let Some((
+        id_b,
+        numero,
+        annee,
+        mois,
+        brut,
+        net,
+        cotis,
+        social,
+        imposable,
+        pas,
+        pas_taux,
+        avant_pas,
+    )) = r
+    else {
+        return Err(introuvable());
+    };
+    let lignes: Vec<(String, String, i64, Option<i64>, i64)> = sqlx::query_as(
+            "SELECT rubrique, nature, base_centimes, taux_sal_pm, montant_sal_centimes FROM ent_paie_bulletin_ligne \
+              WHERE etablissement_id = $1 AND bulletin_id = $2 ORDER BY ordre, rubrique",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+    Ok(MonBulletinDto {
+        resume: resume((id_b, numero, annee, mois, brut, net)),
+        total_cotisations_sal_centimes: cotis,
+        net_social_centimes: social,
+        net_imposable_centimes: imposable,
+        pas_centimes: pas,
+        pas_taux_pm: pas_taux,
+        net_avant_pas_centimes: avant_pas,
+        lignes: lignes
+            .into_iter()
+            .map(
+                |(rubrique, nature, base_centimes, taux_sal_pm, montant_sal_centimes)| {
+                    MaLigneBulletinDto {
+                        rubrique,
+                        nature,
+                        base_centimes,
+                        taux_sal_pm,
+                        montant_sal_centimes,
+                    }
+                },
+            )
+            .collect(),
+    })
 }
 
 fn resume(

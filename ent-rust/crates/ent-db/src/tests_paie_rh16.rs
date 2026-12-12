@@ -337,3 +337,80 @@ async fn pdf_du_bulletin_meme_droit_et_meme_journal() {
         .await
         .is_err());
 }
+
+struct CachetT;
+
+impl crate::documents::CachetEtablissement for CachetT {
+    fn sceller(
+        &self,
+        _: Uuid,
+        pdf: &[u8],
+    ) -> Result<crate::documents::Scelle, crate::documents::ErreurCachet> {
+        Ok(crate::documents::Scelle {
+            octets: pdf.to_vec(),
+            cle_ref: "cle-test".into(),
+        })
+    }
+}
+
+/// RH16b : le dépôt émet un document par bulletin du calcul validé, dans le coffre « Mes documents » du salarié, une seule fois.
+#[tokio::test]
+async fn depot_des_bulletins_au_coffre_rejouable() {
+    use crate::documents_pdf::RenduPdfDocuments;
+    use crate::documents_repo::Moteur;
+    use crate::Acteur;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    donner(&ent, b.c.etab, b.c.valid, &["paie.valider", "documents.emettre"]).await;
+    let id = bulletin(&ent, &b, annee_neuve(), 12, true, b.moi, b.contrat_moi, 152_000).await;
+    let calcul: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
+        .bind(id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let rendu = RenduPdfDocuments;
+    let cachet = CachetT;
+    let moteur = Moteur {
+        rendu: &rendu,
+        cachet: &cachet,
+        url_verification: "https://test.scolia.fr/verifier",
+    };
+    let valid = Acteur {
+        etablissement_id: b.c.etab,
+        user_id: b.c.valid,
+        role: COMPTA,
+    };
+    // Sans le droit : refus.
+    let sans = Acteur {
+        etablissement_id: b.c.etab,
+        user_id: cast.cpe.user_id,
+        role: "cpe",
+    };
+    assert!(ent.rh_deposer_bulletins_a(&sans, calcul, &moteur).await.is_err());
+    // Un calcul non validé ne se dépose pas.
+    let brouillon = bulletin(&ent, &b, annee_neuve(), 11, false, b.moi, b.contrat_moi, 1).await;
+    let calcul_b: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
+        .bind(brouillon)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.rh_deposer_bulletins_a(&valid, calcul_b, &moteur).await.is_err());
+
+    let r = ent.rh_deposer_bulletins_a(&valid, calcul, &moteur).await.unwrap();
+    assert_eq!((r.deposes, r.deja_deposes), (1, 0));
+    let r = ent.rh_deposer_bulletins_a(&valid, calcul, &moteur).await.unwrap();
+    assert_eq!((r.deposes, r.deja_deposes), (0, 1));
+    // Un seul document, une seule mise à disposition au coffre de l'agent du salarié.
+    let (docs, mads): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM ent_doc_document WHERE source_brique = 'paie' AND source_id = $1 AND nature_code = 'paie.bulletin' AND sensibilite = 'C3'), \
+                (SELECT COUNT(*) FROM ent_doc_mise_a_disposition m JOIN ent_doc_document d ON d.id = m.document_id AND d.etablissement_id = m.etablissement_id \
+                  WHERE d.source_id = $1 AND m.agent_id IS NOT NULL AND m.canal = 'coffre')",
+    )
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((docs, mads), (1, 1));
+}

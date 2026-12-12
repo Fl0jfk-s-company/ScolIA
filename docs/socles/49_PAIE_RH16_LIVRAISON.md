@@ -4,7 +4,12 @@
 - **RH16** : `GET /rh/moi/bulletins` (liste), `GET /rh/moi/bulletins/{id}` (détail, journalisé en ajout seul dans `ent_paie_bulletin_lecture`, migration 3060). Seuls les bulletins d'un calcul `valide` du salarié de la session sortent. Android (`PaieBulletins.kt`, `MesBulletins.kt`) et iOS (`PaieBulletins.swift`, `MesBulletins.swift`).
 - **RH16b** : `GET /rh/moi/bulletins/{id}/pdf` — bulletin en PDF produit à la demande (moteur `ent-pdf`, déterministe), même droit et même journal que le détail, `no-store`, pièce jointe.
 
+- **Moteur d'émission dans l'API** (`ent-api/src/moteur_documents.rs`) : rendu `RenduPdfDocuments` (attestations et bulletins) et cachet derrière l'interface `CachetEtablissement`. En environnement non productif (`ENT_ENV` ∈ lab, labo, dev, local, test) : `CachetDeveloppement`, qui **ne scelle rien** (référence `dev-non-scelle`). Ailleurs : fail-closed, `CachetIndisponible`, l'émission est refusée tant que le vrai cachet (clé d'établissement, hébergement) n'est pas branché : il se substitue dans ce seul fichier.
+- **Dépôt au coffre** : nature `paie.bulletin` (socle 7 : domaine RH, C3, sans vérification publique, conservation `paie_bulletin`), `POST /paie/calculs/{id}/deposer-bulletins` (droit `paie.valider` + `documents.emettre`, calcul validé exigé). Un document par bulletin, exemplaire d'agent dans « Mes documents » ; rejouable (fait d'origine `paie/bulletin/{id}`), réponse `{deposes, deja_deposes}`.
+
 ## Non livré, et pourquoi
-- **Dépôt au coffre de documents** : l'émission du socle 7 (`emettre_document_for_actor`, coffre agent « Mes documents » déjà lu par `documents_coffre`) exige un cachet d'établissement et un moteur de rendu composés par l'API. Aucun cachet n'existe en production (seulement `CachetIndisponible` et les cachets de test) et aucune route n'émet de document. Dès qu'ils existent : déclarer la nature `paie.bulletin` (domaine RH, sensibilité C3, exemplaire d'agent au coffre) et reprendre `rendre_bulletin_pdf`.
-- Le PDF n'est pas scellé et reste un bulletin simplifié : les mentions légales de l'employeur (SIRET, convention, congés, cumuls) ne sont pas encore portées par le calcul.
-- Mobile : ouverture du PDF depuis l'appli (téléchargement avec jeton Bearer) à brancher dans une suite.
+- Le vrai cachet de production (scellement par clé d'établissement) : à brancher avec l'hébergement.
+- Pas de route générique « émettre un document » pour les autres natures (attestations) : le moteur est prêt, les routes viendront avec les écrans du socle 7.
+- Pas de dépôt automatique à la validation du calcul : le dépôt est une action explicite (à relier à la validation dans un second temps).
+- Le PDF est un bulletin simplifié : les mentions légales de l'employeur (SIRET, convention, congés, cumuls) ne sont pas encore portées par le calcul.
+- Mobile : ouverture du PDF depuis l'appli (téléchargement avec jeton Bearer) à brancher dans une suite ; le coffre mobile (509) montre déjà « Mes documents » de l'agent.
