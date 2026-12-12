@@ -8,11 +8,11 @@
 
 use super::*;
 use crate::edt_admin::{
-    CreneauConflit, Indisponibilite, NatureConflit, detecter_conflits, tous_les_conflits,
+    detecter_conflits, tous_les_conflits, CreneauConflit, Indisponibilite, NatureConflit,
 };
 use crate::outbox::ConfigDistribution;
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
-use domain_eleve::{DomainError, EdtSemaineAb, today_utc};
+use domain_eleve::{today_utc, DomainError, EdtSemaineAb};
 use ent_auth::{Action, Portee, Role};
 use uuid::Uuid;
 
@@ -117,30 +117,26 @@ fn conflits_professeur_salle_classe() {
         3
     );
     // Bornes qui se touchent, autre jour : aucun conflit.
-    assert!(
-        natures(&c(
-            "4B",
-            p1,
-            Some("B12"),
-            1,
-            (9, 0),
-            (10, 0),
-            EdtSemaineAb::Toutes
-        ))
-        .is_empty()
-    );
-    assert!(
-        natures(&c(
-            "4B",
-            p1,
-            Some("B12"),
-            2,
-            (8, 0),
-            (9, 0),
-            EdtSemaineAb::Toutes
-        ))
-        .is_empty()
-    );
+    assert!(natures(&c(
+        "4B",
+        p1,
+        Some("B12"),
+        1,
+        (9, 0),
+        (10, 0),
+        EdtSemaineAb::Toutes
+    ))
+    .is_empty());
+    assert!(natures(&c(
+        "4B",
+        p1,
+        Some("B12"),
+        2,
+        (8, 0),
+        (9, 0),
+        EdtSemaineAb::Toutes
+    ))
+    .is_empty());
 }
 
 #[test]
@@ -348,7 +344,12 @@ struct Ctx {
 
 async fn ctx() -> Option<Ctx> {
     let (ent, cast) = labo().await?;
-    let mut verrou = ent.pool().acquire().await.expect("connexion du verrou").detach();
+    let mut verrou = ent
+        .pool()
+        .acquire()
+        .await
+        .expect("connexion du verrou")
+        .detach();
     sqlx::query("SELECT pg_advisory_lock(7770063)")
         .execute(&mut verrou)
         .await
@@ -364,7 +365,12 @@ async fn ctx() -> Option<Ctx> {
         .execute(ent.pool())
         .await
         .expect("retrait des créneaux du labo");
-    Some(Ctx { ent, cast, lundi, _verrou: verrou })
+    Some(Ctx {
+        ent,
+        cast,
+        lundi,
+        _verrou: verrou,
+    })
 }
 
 impl Ctx {
@@ -791,14 +797,13 @@ async fn semaine_ab_vacances_cibles_et_acces() {
         .await
         .unwrap();
     assert_eq!(par_salle.seances.len(), 2);
-    assert!(
-        x.ent
-            .edt_semaine(&v, CibleEdt::Salle("S2".into()), x.lundi)
-            .await
-            .unwrap()
-            .seances
-            .is_empty()
-    );
+    assert!(x
+        .ent
+        .edt_semaine(&v, CibleEdt::Salle("S2".into()), x.lundi)
+        .await
+        .unwrap()
+        .seances
+        .is_empty());
     let par_eleve = x
         .ent
         .edt_semaine(&v, CibleEdt::Eleve(x.cast.eleve_lea_id), x.lundi)
@@ -834,16 +839,15 @@ async fn semaine_ab_vacances_cibles_et_acces() {
     // l'élève/parent ne voient ni classe ni salle ; élève d'un autre établissement = introuvable.
     let harry = &x.cast.eleves[0];
     let compte = acteur(harry.compte.as_ref().unwrap().user_id, Role::Eleve, &x.cast);
-    assert!(
-        x.ent
-            .edt_semaine(
-                &compte,
-                CibleEdt::Eleve(harry.id),
-                x.lundi + Duration::days(7)
-            )
-            .await
-            .is_ok()
-    );
+    assert!(x
+        .ent
+        .edt_semaine(
+            &compte,
+            CibleEdt::Eleve(harry.id),
+            x.lundi + Duration::days(7)
+        )
+        .await
+        .is_ok());
     let autre_eleve = x.cast.eleves[2].id;
     assert!(matches!(
         x.ent
@@ -853,12 +857,11 @@ async fn semaine_ab_vacances_cibles_et_acces() {
         EntDbError::Forbidden
     ));
     let parent = acteur(harry.parent.user_id, Role::Parent, &x.cast);
-    assert!(
-        x.ent
-            .edt_semaine(&parent, CibleEdt::Eleve(harry.id), x.lundi)
-            .await
-            .is_ok()
-    );
+    assert!(x
+        .ent
+        .edt_semaine(&parent, CibleEdt::Eleve(harry.id), x.lundi)
+        .await
+        .is_ok());
     assert!(matches!(
         x.ent
             .edt_semaine(&parent, CibleEdt::Eleve(x.cast.eleve_tom_id), x.lundi)
@@ -979,7 +982,14 @@ async fn absence_remplacement_delegation_et_notifications() {
     // Socle 15 (R-AP46) : une absence saisie par un tiers n'est « signalée » que tant que l'agent ne
     // l'a pas confirmée ; la direction la confirme ici par un rappel tracé avant de la valider.
     x.ent
-        .confirmer_absence_for_actor(x.e(), d.user_id, d.role, abs_decl.id, &Default::default(), true)
+        .confirmer_absence_for_actor(
+            x.e(),
+            d.user_id,
+            d.role,
+            abs_decl.id,
+            &Default::default(),
+            true,
+        )
         .await
         .unwrap();
     x.ent
@@ -1004,12 +1014,10 @@ async fn absence_remplacement_delegation_et_notifications() {
     let touchees = x.ent.edt_absence_seances(&d, abs_decl.id).await.unwrap();
     assert_eq!(touchees.seances.len(), 2);
     assert_eq!(touchees.a_traiter, 2);
-    assert!(
-        touchees
-            .seances
-            .iter()
-            .all(|s| s.statut == "prevue" && s.role_absent == "titulaire")
-    );
+    assert!(touchees
+        .seances
+        .iter()
+        .all(|s| s.statut == "prevue" && s.role_absent == "titulaire"));
 
     // Remplaçants : compétent + libre seulement ; ni l'absent, ni l'occupé, ni l'indisponible.
     let cands = x
@@ -1051,7 +1059,10 @@ async fn absence_remplacement_delegation_et_notifications() {
         .await
         .unwrap_err();
     assert!(
-        matches!(e, EntDbError::Refus(crate::service::RefusMetier::Conflit, _)),
+        matches!(
+            e,
+            EntDbError::Refus(crate::service::RefusMetier::Conflit, _)
+        ),
         "{e:?}"
     );
     let e = x
@@ -1060,7 +1071,10 @@ async fn absence_remplacement_delegation_et_notifications() {
         .await
         .unwrap_err();
     assert!(
-        matches!(e, EntDbError::Refus(crate::service::RefusMetier::Conflit, _)),
+        matches!(
+            e,
+            EntDbError::Refus(crate::service::RefusMetier::Conflit, _)
+        ),
         "{e:?}"
     );
     let e = x
@@ -1088,7 +1102,10 @@ async fn absence_remplacement_delegation_et_notifications() {
         .await
         .unwrap_err();
     assert!(
-        matches!(e, EntDbError::Refus(crate::service::RefusMetier::Conflit, _)),
+        matches!(
+            e,
+            EntDbError::Refus(crate::service::RefusMetier::Conflit, _)
+        ),
         "{e:?}"
     );
     // Absence non validée : acceptée (§8.1 du socle 15, on organise sans attendre la validation).
@@ -1260,18 +1277,16 @@ async fn absence_remplacement_delegation_et_notifications() {
         .bind(x.e()).fetch_one(x.ent.pool()).await.unwrap();
     assert_eq!(actives, 0);
     // Lever l'annulation rétablit le cours et prévient.
-    assert!(
-        x.ent
-            .edt_lever_exception(&d, lundi_cr, x.jour(1))
-            .await
-            .unwrap()
-    );
-    assert!(
-        !x.ent
-            .edt_lever_exception(&d, lundi_cr, x.jour(1))
-            .await
-            .unwrap()
-    );
+    assert!(x
+        .ent
+        .edt_lever_exception(&d, lundi_cr, x.jour(1))
+        .await
+        .unwrap());
+    assert!(!x
+        .ent
+        .edt_lever_exception(&d, lundi_cr, x.jour(1))
+        .await
+        .unwrap());
     distribuer(&x.ent, x.e()).await;
     assert_eq!(x.notifs(harry.parent.user_id, "edt_retabli").await.len(), 1);
     // L'annulation a été notifiée une fois ; l'état courant (levée) n'est plus une annulation :
@@ -1300,14 +1315,16 @@ async fn notification_d_etat_perime_et_isolation_entre_etablissements() {
     x.ent.edt_lever_exception(&d, cr, x.jour(1)).await.unwrap();
     distribuer(&x.ent, x.e()).await;
     let harry = &x.cast.eleves[0];
-    assert!(
-        x.notifs(harry.parent.user_id, "edt_annulation")
-            .await
-            .is_empty()
-    );
+    assert!(x
+        .notifs(harry.parent.user_id, "edt_annulation")
+        .await
+        .is_empty());
     // Socle 10 (T4, §14.2) : le rétablissement ne part qu'à ceux qui avaient été prévenus. Rien n'avait été annoncé
     // (la levée précède la distribution) : ni annulation, ni message de rétablissement.
-    assert!(x.notifs(harry.parent.user_id, "edt_retabli").await.is_empty());
+    assert!(x
+        .notifs(harry.parent.user_id, "edt_retabli")
+        .await
+        .is_empty());
     // Annulation maintenue : une notification, toujours une seule après rejeu du consommateur.
     x.ent
         .edt_annuler_seance(&d, cr, x.jour(1), None)
@@ -1571,11 +1588,10 @@ async fn annulation_en_masse_apercu_vacances_ab_cle_et_droits() {
         .iter()
         .find(|e| e.prenom == "Neville")
         .unwrap();
-    assert!(
-        x.notifs(neville.parent.user_id, "edt_annulation_masse")
-            .await
-            .is_empty()
-    );
+    assert!(x
+        .notifs(neville.parent.user_id, "edt_annulation_masse")
+        .await
+        .is_empty());
     // Vue famille des changements : annulation du lot avec motif public, sans motif interne.
     let parent = acteur(harry.parent.user_id, Role::Parent, &x.cast);
     let ch = x
@@ -1714,10 +1730,9 @@ async fn deplacement_changement_de_salle_et_conflits() {
     let harry = &x.cast.eleves[0];
     let n = x.notifs(harry.parent.user_id, "edt_deplacement").await;
     assert_eq!(n.len(), 1, "{n:?}");
-    assert!(
-        n[0].corps
-            .contains(&x.jour(3).format("%d/%m/%Y").to_string())
-    );
+    assert!(n[0]
+        .corps
+        .contains(&x.jour(3).format("%d/%m/%Y").to_string()));
     let ch = x
         .ent
         .edt_changements(
@@ -1769,11 +1784,10 @@ async fn deplacement_changement_de_salle_et_conflits() {
         .edt_semaine(&d, CibleEdt::Salle("S2".into()), x.lundi)
         .await
         .unwrap();
-    assert!(
-        sem.seances
-            .iter()
-            .any(|s| s.creneau_id == cr && s.jour == x.jour(1))
-    );
+    assert!(sem
+        .seances
+        .iter()
+        .any(|s| s.creneau_id == cr && s.jour == x.jour(1)));
     distribuer(&x.ent, x.e()).await;
     assert_eq!(x.notifs(harry.parent.user_id, "edt_salle").await.len(), 1);
 }
@@ -1988,27 +2002,25 @@ async fn delegations_datees_expiration_revocation_et_anti_escalade() {
     );
     assert!(a_edt(&x.ent, x.e(), delegue).await);
     let ma = acteur(delegue, Role::Prof, &x.cast);
-    assert!(
-        x.ent
-            .edt_creneau_creer(
-                &ma,
-                &x.saisie("4B", delegue, 2, (17, 0), (18, 0), None, "toutes"),
-                true
-            )
-            .await
-            .is_ok()
-    );
+    assert!(x
+        .ent
+        .edt_creneau_creer(
+            &ma,
+            &x.saisie("4B", delegue, 2, (17, 0), (18, 0), None, "toutes"),
+            true
+        )
+        .await
+        .is_ok());
     assert_eq!(x.ent.delegations_mes(&ma).await.unwrap().len(), 2); // facturation + edt
-    assert!(
-        x.ent
-            .delegations_lister(&d, true)
-            .await
-            .unwrap()
-            .iter()
-            .any(|y| y.id == dl.id)
-    );
+    assert!(x
+        .ent
+        .delegations_lister(&d, true)
+        .await
+        .unwrap()
+        .iter()
+        .any(|y| y.id == dl.id));
     assert_eq!(x.nb_events("delegation.accordee").await, 2); // facturation + edt
-    // Pas de chaîne : le délégué ne peut pas déléguer (delegations.gerer non délégable).
+                                                             // Pas de chaîne : le délégué ne peut pas déléguer (delegations.gerer non délégable).
     assert!(matches!(
         x.ent
             .delegation_accorder(&ma, &saisie(edt(), aujourdhui + Duration::days(1)))
@@ -2066,14 +2078,13 @@ async fn delegations_datees_expiration_revocation_et_anti_escalade() {
     ));
     let vue = x.ent.delegations_lister(&d, false).await.unwrap();
     assert_eq!(vue.iter().find(|y| y.id == dl2.id).unwrap().etat, "expiree");
-    assert!(
-        !x.ent
-            .delegations_lister(&d, true)
-            .await
-            .unwrap()
-            .iter()
-            .any(|y| y.id == dl2.id)
-    );
+    assert!(!x
+        .ent
+        .delegations_lister(&d, true)
+        .await
+        .unwrap()
+        .iter()
+        .any(|y| y.id == dl2.id));
     let n1 = x.ent.delegations_balayer(aujourdhui).await.unwrap();
     assert!(n1 >= 1);
     assert_eq!(
@@ -2090,22 +2101,20 @@ async fn delegations_datees_expiration_revocation_et_anti_escalade() {
     assert!(!a_edt(&x.ent, x.e(), delegue).await);
     // Isolation : la délégation d'un établissement n'agit pas dans un autre.
     let c2 = x.ent.seed_labo_cast().await.unwrap();
-    assert!(
-        !x.ent
-            .droits_effectifs(c2.etablissement_id, delegue, Role::Prof.as_str())
-            .await
-            .unwrap()
-            .iter()
-            .any(|y| y.action == Action::EdtGerer)
-    );
+    assert!(!x
+        .ent
+        .droits_effectifs(c2.etablissement_id, delegue, Role::Prof.as_str())
+        .await
+        .unwrap()
+        .iter()
+        .any(|y| y.action == Action::EdtGerer));
     let d2 = acteur(c2.direction.user_id, Role::Direction, &c2);
-    assert!(
-        x.ent
-            .delegations_lister(&d2, false)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(x
+        .ent
+        .delegations_lister(&d2, false)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(matches!(
         x.ent.delegation_revoquer(&d2, dl3.id).await.unwrap_err(),
         EntDbError::Domain(DomainError::NotFound)

@@ -14,7 +14,14 @@ use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
-pub const NATURES: [&str; 6] = ["avis_imposition", "justificatif_domicile", "attestation_allocations", "rib", "decision_precedente", "autre"];
+pub const NATURES: [&str; 6] = [
+    "avis_imposition",
+    "justificatif_domicile",
+    "attestation_allocations",
+    "rib",
+    "decision_precedente",
+    "autre",
+];
 
 pub fn nature_libelle(nature: &str) -> &'static str {
     match nature {
@@ -45,7 +52,8 @@ pub struct JoindrePiece {
     pub nature: String,
 }
 
-const SELECT_PIECE: &str = "SELECT id, dossier_id, document_id, nature, depose_par, cree_le, retire_le FROM brs_piece";
+const SELECT_PIECE: &str =
+    "SELECT id, dossier_id, document_id, nature, depose_par, cree_le, retire_le FROM brs_piece";
 
 fn vue(r: &sqlx::postgres::PgRow) -> PieceVue {
     let nature: String = r.get("nature");
@@ -63,7 +71,14 @@ fn vue(r: &sqlx::postgres::PgRow) -> PieceVue {
 
 impl PgEnt {
     /// Joint un document de l'élève au dossier.
-    pub async fn bourses_piece_joindre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, cmd: JoindrePiece) -> Result<PieceVue, EntDbError> {
+    pub async fn bourses_piece_joindre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+        cmd: JoindrePiece,
+    ) -> Result<PieceVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !NATURES.contains(&cmd.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "nature de pièce inconnue"));
@@ -78,14 +93,19 @@ impl PgEnt {
             .ok_or_else(introuvable)?;
         let (eleve, statut): (Uuid, String) = (d.get("eleve_id"), d.get("statut"));
         if matches!(statut.as_str(), "refusee" | "annulee") {
-            return Err(refus(RefusMetier::Conflit, "le dossier est clos : plus de pièce à joindre"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le dossier est clos : plus de pièce à joindre",
+            ));
         }
-        let doc: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.document_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let doc: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT eleve_id FROM ent_eleve_document WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cmd.document_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         // Un document d'un autre élève ou d'un autre établissement n'est pas révélé : même réponse qu'un document absent.
         if doc.map(|x| x.0) != Some(eleve) {
             return Err(introuvable());
@@ -106,15 +126,31 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(RefusMetier::Conflit, "ce document est déjà joint à ce dossier"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce document est déjà joint à ce dossier",
+            ));
         }
-        let row = sqlx::query(&format!("{SELECT_PIECE} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let row = sqlx::query(&format!(
+            "{SELECT_PIECE} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(vue(&row))
     }
 
     /// Retire une pièce (geste daté, idempotent refusé : une pièce retirée ne change plus).
-    pub async fn bourses_piece_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, piece: Uuid) -> Result<PieceVue, EntDbError> {
+    pub async fn bourses_piece_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        piece: Uuid,
+    ) -> Result<PieceVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT retire_le, dossier_id FROM brs_piece WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -128,14 +164,19 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "cette pièce est déjà retirée"));
         }
         let dossier: Uuid = cur.get("dossier_id");
-        let statut: String = sqlx::query_scalar("SELECT statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(dossier)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let statut: String = sqlx::query_scalar(
+            "SELECT statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dossier)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if matches!(statut.as_str(), "refusee" | "annulee") {
-            return Err(refus(RefusMetier::Conflit, "le dossier est clos : ses pièces ne changent plus"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le dossier est clos : ses pièces ne changent plus",
+            ));
         }
         sqlx::query("UPDATE brs_piece SET retire_par = $3, retire_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -144,21 +185,35 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let row = sqlx::query(&format!("{SELECT_PIECE} WHERE etablissement_id = $1 AND id = $2")).bind(etab).bind(piece).fetch_one(&mut *tx).await.map_err(db)?;
+        let row = sqlx::query(&format!(
+            "{SELECT_PIECE} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(piece)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(vue(&row))
     }
 
     /// Pièces d'un dossier, retirées comprises (traçabilité), plus anciennes d'abord.
-    pub async fn bourses_pieces_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid) -> Result<Vec<PieceVue>, EntDbError> {
+    pub async fn bourses_pieces_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<Vec<PieceVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(dossier)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(dossier)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }

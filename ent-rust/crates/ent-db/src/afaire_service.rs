@@ -876,7 +876,10 @@ impl PgEnt {
             .await?;
         let Some(l) = lignes.into_iter().next() else {
             // Prise par un collègue de ma file : « déjà prise » (jamais pour un non-membre).
-            if self.prise_par_collegue(etab, user, role, tache, maintenant).await? {
+            if self
+                .prise_par_collegue(etab, user, role, tache, maintenant)
+                .await?
+            {
                 return Err(EntDbError::ConflitDossier(MESSAGE_DEJA_PRISE));
             }
             // Soit inexistante, soit close pour quelqu'un qui l'avait : « déjà traitée » si elle fut la sienne.
@@ -893,7 +896,10 @@ impl PgEnt {
         match liste.taches.into_iter().find(|t| t.id == tache) {
             Some(t) => Ok(t),
             // Absente de mon à-faire alors qu'elle est dans l'index pour moi : un collègue de ma file l'a prise.
-            None if self.prise_par_collegue(etab, user, role, tache, maintenant).await? => {
+            None if self
+                .prise_par_collegue(etab, user, role, tache, maintenant)
+                .await? =>
+            {
                 Err(EntDbError::ConflitDossier(MESSAGE_DEJA_PRISE))
             }
             None => Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)),

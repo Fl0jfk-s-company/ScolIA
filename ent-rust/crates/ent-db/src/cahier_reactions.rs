@@ -118,7 +118,9 @@ async fn traiter_cahier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Resu
     let etab = evt.etablissement_id();
     let e = evt.event();
     match e.type_name.as_str() {
-        types::CAHIER_TRAVAIL_DONNE | types::CAHIER_TRAVAIL_A_RENDRE | types::CAHIER_TRAVAIL_MODIFIE => {
+        types::CAHIER_TRAVAIL_DONNE
+        | types::CAHIER_TRAVAIL_A_RENDRE
+        | types::CAHIER_TRAVAIL_MODIFIE => {
             if e.type_name == types::CAHIER_TRAVAIL_MODIFIE
                 && e.payload.get("deja_vu").and_then(|v| v.as_bool()) != Some(true)
             {
@@ -175,9 +177,10 @@ async fn traiter_cahier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Resu
             Ok(())
         }
         types::CAHIER_TRAVAIL_RENDU => {
-            let (Some(travail_id), Some(remise_id)) =
-                (payload_uuid(evt, "travail_id"), payload_uuid(evt, "remise_id"))
-            else {
+            let (Some(travail_id), Some(remise_id)) = (
+                payload_uuid(evt, "travail_id"),
+                payload_uuid(evt, "remise_id"),
+            ) else {
                 return Ok(());
             };
             let r: Option<(Uuid, String, String, String, bool, Uuid)> = sqlx::query_as(
@@ -210,7 +213,8 @@ async fn traiter_cahier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Resu
             inserer(tx, evt, &[auteur], Some(eleve), &m).await
         }
         types::CAHIER_COPIE_RENDUE => {
-            let (Some(travail_id), Some(eleve)) = (payload_uuid(evt, "travail_id"), e.eleve_id) else {
+            let (Some(travail_id), Some(eleve)) = (payload_uuid(evt, "travail_id"), e.eleve_id)
+            else {
                 return Ok(());
             };
             let t: Option<(String, String, bool)> = sqlx::query_as(
@@ -243,7 +247,11 @@ async fn traiter_cahier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Resu
         }
         types::CAHIER_TRAVAIL_SUPPRIME => {
             // Seul le retrait par la direction avertit l'auteur ; sa propre suppression, non.
-            if e.payload.get("retire_par_direction").and_then(|v| v.as_bool()) != Some(true) {
+            if e.payload
+                .get("retire_par_direction")
+                .and_then(|v| v.as_bool())
+                != Some(true)
+            {
                 return Ok(());
             }
             let Some(travail_id) = payload_uuid(evt, "travail_id") else {

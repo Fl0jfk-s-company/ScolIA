@@ -120,8 +120,14 @@ pub struct MotiverDossier {
 
 /// L'année scolaire s'écrit `AAAA-AAAA` avec deux années consécutives.
 pub fn annee_scolaire_valide(a: &str) -> bool {
-    let Some((d, f)) = a.split_once('-') else { return false };
-    if d.len() != 4 || f.len() != 4 || !d.chars().all(|c| c.is_ascii_digit()) || !f.chars().all(|c| c.is_ascii_digit()) {
+    let Some((d, f)) = a.split_once('-') else {
+        return false;
+    };
+    if d.len() != 4
+        || f.len() != 4
+        || !d.chars().all(|c| c.is_ascii_digit())
+        || !f.chars().all(|c| c.is_ascii_digit())
+    {
         return false;
     }
     match (d.parse::<i32>(), f.parse::<i32>()) {
@@ -135,7 +141,10 @@ fn motif_valide(m: &str) -> Result<String, EntDbError> {
     if texte_ligne(m, 1, MOTIF_MAX) {
         Ok(m.to_string())
     } else {
-        Err(refus(RefusMetier::Invalide, "motif obligatoire (300 caractères au plus, sur une ligne)"))
+        Err(refus(
+            RefusMetier::Invalide,
+            "motif obligatoire (300 caractères au plus, sur une ligne)",
+        ))
     }
 }
 
@@ -151,19 +160,39 @@ pub fn transition(statut: &str, geste: &str) -> Option<&'static str> {
 }
 
 impl PgEnt {
-    pub(crate) async fn b0_droit(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::BoursesGerer).await? {
+    pub(crate) async fn b0_droit(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::BoursesGerer)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    pub async fn bourses_campagne_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerCampagne) -> Result<CampagneVue, EntDbError> {
+    pub async fn bourses_campagne_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: CreerCampagne,
+    ) -> Result<CampagneVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let libelle = cmd.libelle.trim().to_string();
-        if !annee_scolaire_valide(&cmd.annee_scolaire) || !texte_ligne(&libelle, 1, LIBELLE_MAX) || cmd.cloture_prevue < cmd.ouverture {
-            return Err(refus(RefusMetier::Invalide, "année (AAAA-AAAA), libellé ou dates de campagne invalides"));
+        if !annee_scolaire_valide(&cmd.annee_scolaire)
+            || !texte_ligne(&libelle, 1, LIBELLE_MAX)
+            || cmd.cloture_prevue < cmd.ouverture
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "année (AAAA-AAAA), libellé ou dates de campagne invalides",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
@@ -182,21 +211,31 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(RefusMetier::Conflit, "une campagne existe déjà pour cette année"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "une campagne existe déjà pour cette année",
+            ));
         }
         let vue = b0_campagne(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
 
-    pub async fn bourses_campagnes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CampagneVue>, EntDbError> {
+    pub async fn bourses_campagnes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CampagneVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows = sqlx::query("SELECT id FROM brs_campagne WHERE etablissement_id = $1 ORDER BY annee_scolaire DESC")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT id FROM brs_campagne WHERE etablissement_id = $1 ORDER BY annee_scolaire DESC",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
             out.push(b0_campagne(&mut tx, etab, r.get("id")).await?);
@@ -206,7 +245,13 @@ impl PgEnt {
     }
 
     /// Clôt la campagne : plus aucun dossier ne s'y ouvre. Idempotent.
-    pub async fn bourses_campagne_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<CampagneVue, EntDbError> {
+    pub async fn bourses_campagne_clore_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<CampagneVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query("UPDATE brs_campagne SET close_le = COALESCE(close_le, now()) WHERE etablissement_id = $1 AND id = $2")
@@ -223,30 +268,44 @@ impl PgEnt {
         Ok(vue)
     }
 
-    pub async fn bourses_dossier_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: OuvrirDossier) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: OuvrirDossier,
+    ) -> Result<DossierVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        let reference = match cmd.reference_externe.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        let reference = match cmd
+            .reference_externe
+            .as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+        {
             None => None,
             Some(t) if texte_ligne(t, 1, REFERENCE_MAX) => Some(t.to_string()),
             Some(_) => return Err(refus(RefusMetier::Invalide, "référence invalide")),
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let camp = sqlx::query("SELECT close_le FROM brs_campagne WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.campagne_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let camp = sqlx::query(
+            "SELECT close_le FROM brs_campagne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cmd.campagne_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if camp.get::<Option<DateTime<Utc>>, _>("close_le").is_some() {
             return Err(refus(RefusMetier::Conflit, "la campagne est close"));
         }
-        let eleve: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let eleve: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(cmd.eleve_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if eleve.is_none() {
             return Err(introuvable());
         }
@@ -260,7 +319,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja.is_some() {
-            return Err(refus(RefusMetier::Conflit, "cet élève a déjà un dossier actif dans cette campagne"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cet élève a déjà un dossier actif dans cette campagne",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -277,18 +339,50 @@ impl PgEnt {
         .await
         .map_err(db)?;
         b0_historique(&mut tx, etab, id, 1, "demande", acteur).await?;
-        b0_evenement(&mut tx, etab, types::DOSSIER_OUVERT, id, cmd.eleve_id, acteur).await?;
+        b0_evenement(
+            &mut tx,
+            etab,
+            types::DOSSIER_OUVERT,
+            id,
+            cmd.eleve_id,
+            acteur,
+        )
+        .await?;
         let vue = b0_dossier(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(vue)
     }
 
-    pub async fn bourses_dossier_instruire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: InstruireDossier) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_instruire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cmd: InstruireDossier,
+    ) -> Result<DossierVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        self.b0_geste(etab, acteur, id, cmd.version, "instruction", None, None, None).await
+        self.b0_geste(
+            etab,
+            acteur,
+            id,
+            cmd.version,
+            "instruction",
+            None,
+            None,
+            None,
+        )
+        .await
     }
 
-    pub async fn bourses_dossier_accorder_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: AccorderDossier) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_accorder_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cmd: AccorderDossier,
+    ) -> Result<DossierVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         if !(1..=6).contains(&cmd.echelon) {
             return Err(refus(RefusMetier::Invalide, "échelon entre 1 et 6"));
@@ -297,23 +391,70 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "montant annuel hors bornes"));
         }
         if !matches!(cmd.mode_versement.as_str(), "deduction" | "famille") {
-            return Err(refus(RefusMetier::Invalide, "mode de versement : deduction ou famille"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "mode de versement : deduction ou famille",
+            ));
         }
-        self.b0_geste(etab, acteur, id, cmd.version, "accord", None, None, Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement))).await
+        self.b0_geste(
+            etab,
+            acteur,
+            id,
+            cmd.version,
+            "accord",
+            None,
+            None,
+            Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement)),
+        )
+        .await
     }
 
-    pub async fn bourses_dossier_refuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDossier) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_refuser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cmd: MotiverDossier,
+    ) -> Result<DossierVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let motif = motif_valide(&cmd.motif)?;
         let code = crate::bourses_b1::motif_code_valide(cmd.motif_code.as_deref())?;
-        self.b0_geste(etab, acteur, id, cmd.version, "refus", Some(motif), code, None).await
+        self.b0_geste(
+            etab,
+            acteur,
+            id,
+            cmd.version,
+            "refus",
+            Some(motif),
+            code,
+            None,
+        )
+        .await
     }
 
-    pub async fn bourses_dossier_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDossier) -> Result<DossierVue, EntDbError> {
+    pub async fn bourses_dossier_annuler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cmd: MotiverDossier,
+    ) -> Result<DossierVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let motif = motif_valide(&cmd.motif)?;
         let code = crate::bourses_b1::motif_code_valide(cmd.motif_code.as_deref())?;
-        self.b0_geste(etab, acteur, id, cmd.version, "annulation", Some(motif), code, None).await
+        self.b0_geste(
+            etab,
+            acteur,
+            id,
+            cmd.version,
+            "annulation",
+            Some(motif),
+            code,
+            None,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -339,10 +480,16 @@ impl PgEnt {
         let statut: String = cur.get("statut");
         let eleve: Uuid = cur.get("eleve_id");
         if cur.get::<i32, _>("version") != version {
-            return Err(refus(RefusMetier::Conflit, "le dossier a changé depuis votre lecture"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le dossier a changé depuis votre lecture",
+            ));
         }
         let Some(suivant) = transition(&statut, geste) else {
-            return Err(refus(RefusMetier::Conflit, "ce geste n'est pas permis dans l'état actuel du dossier"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce geste n'est pas permis dans l'état actuel du dossier",
+            ));
         };
         let (echelon, montant, mode) = match &accord {
             Some((e, m, mode)) => (Some(*e), Some(*m), Some(mode.clone())),
@@ -373,7 +520,15 @@ impl PgEnt {
         if decide {
             let evt = b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
             if matches!(geste, "accord" | "refus") {
-                crate::bourses_b1::notifier_decision(&mut tx, etab, id, eleve, evt, geste == "accord").await?;
+                crate::bourses_b1::notifier_decision(
+                    &mut tx,
+                    etab,
+                    id,
+                    eleve,
+                    evt,
+                    geste == "accord",
+                )
+                .await?;
             }
         }
         let vue = b0_dossier(&mut tx, etab, id).await?;
@@ -381,9 +536,21 @@ impl PgEnt {
         Ok(vue)
     }
 
-    pub async fn bourses_dossiers_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, campagne_id: Uuid, statut: Option<String>) -> Result<Vec<DossierVue>, EntDbError> {
+    pub async fn bourses_dossiers_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne_id: Uuid,
+        statut: Option<String>,
+    ) -> Result<Vec<DossierVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
-        if statut.as_deref().is_some_and(|s| !matches!(s, "demande" | "instruction" | "accordee" | "refusee" | "annulee")) {
+        if statut.as_deref().is_some_and(|s| {
+            !matches!(
+                s,
+                "demande" | "instruction" | "accordee" | "refusee" | "annulee"
+            )
+        }) {
             return Err(refus(RefusMetier::Invalide, "statut inconnu"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -406,7 +573,13 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn bourses_dossiers_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid) -> Result<Vec<DossierVue>, EntDbError> {
+    pub async fn bourses_dossiers_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<DossierVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query("SELECT id FROM brs_dossier WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id")
@@ -423,7 +596,13 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn bourses_dossier_historique_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<HistoriqueDossierVue>, EntDbError> {
+    pub async fn bourses_dossier_historique_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<HistoriqueDossierVue>, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         b0_dossier(&mut tx, etab, id).await?;
@@ -455,7 +634,11 @@ impl PgEnt {
     }
 }
 
-async fn b0_campagne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CampagneVue, EntDbError> {
+async fn b0_campagne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<CampagneVue, EntDbError> {
     let r = sqlx::query("SELECT id, annee_scolaire, libelle, ouverture, cloture_prevue, close_le FROM brs_campagne WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -473,7 +656,11 @@ async fn b0_campagne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Ca
     })
 }
 
-async fn b0_dossier(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DossierVue, EntDbError> {
+async fn b0_dossier(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<DossierVue, EntDbError> {
     let r = sqlx::query(
         "SELECT id, campagne_id, eleve_id, statut, echelon, montant_annuel_centimes, mode_versement, motif, motif_code, reference_externe, version
            FROM brs_dossier WHERE etablissement_id = $1 AND id = $2",
@@ -499,7 +686,14 @@ async fn b0_dossier(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Dos
     })
 }
 
-async fn b0_historique(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i32, geste: &str, acteur: Uuid) -> Result<(), EntDbError> {
+async fn b0_historique(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    version: i32,
+    geste: &str,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO brs_dossier_historique (id, etablissement_id, dossier_id, version, geste, statut, echelon, montant_annuel_centimes,
                 mode_versement, motif, motif_code, auteur_user_id)
@@ -519,17 +713,25 @@ async fn b0_historique(conn: &mut PgConnection, etab: Uuid, id: Uuid, version: i
 }
 
 /// Enveloppe neutre : identifiants seulement, jamais un statut ni une somme.
-async fn b0_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<Uuid, EntDbError> {
-    let evt = conn.publier(MetierEventDraft {
-        etablissement_id: etab,
-        type_name: type_name.to_string(),
-        aggregate: AggregateKind::Bourse,
-        aggregate_id: id,
-        eleve_id: Some(eleve),
-        payload: serde_json::json!({ "id": id }),
-        actor_user_id: Some(acteur.to_string()),
-    })
-    .await?;
+async fn b0_evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    id: Uuid,
+    eleve: Uuid,
+    acteur: Uuid,
+) -> Result<Uuid, EntDbError> {
+    let evt = conn
+        .publier(MetierEventDraft {
+            etablissement_id: etab,
+            type_name: type_name.to_string(),
+            aggregate: AggregateKind::Bourse,
+            aggregate_id: id,
+            eleve_id: Some(eleve),
+            payload: serde_json::json!({ "id": id }),
+            actor_user_id: Some(acteur.to_string()),
+        })
+        .await?;
     Ok(evt.id)
 }
 

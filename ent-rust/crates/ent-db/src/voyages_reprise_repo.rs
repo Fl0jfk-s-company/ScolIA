@@ -29,8 +29,8 @@ use crate::voyages::reference;
 use crate::voyages_budget::montant_en_centimes;
 use crate::voyages_repo::{annee_de, journaliser, publier, refus, tx, Fait};
 use crate::voyages_reprise::{
-    basculable, controles, etat_cible, ine_normalise, rapprocher, regime, Controle, FaitsBascule, Rapprochement,
-    STATUTS_SOURCE,
+    basculable, controles, etat_cible, ine_normalise, rapprocher, regime, Controle, FaitsBascule,
+    Rapprochement, STATUTS_SOURCE,
 };
 
 const SEJOURS_MAX: usize = 500;
@@ -182,7 +182,12 @@ struct SejourLigne {
     source_id: String,
 }
 
-async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<SejourLigne, EntDbError> {
+async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<SejourLigne, EntDbError> {
     let sql = format!(
         "SELECT id, proprietaire, regime, statut_source, etat_cible, etat_retour_cible, titre, debut, fin, nature, forme,
                 besoin_car, porteur_personne_id, budget_total_centimes, part_annoncee_centimes, pieces_attendues,
@@ -190,7 +195,13 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) ->
            FROM ent_sortie_reprise_sejour WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
     );
-    sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)
 }
 
 /// Jour de l'établissement d'un instant (Europe/Paris, comme le reste du socle).
@@ -203,10 +214,20 @@ async fn jour_de(conn: &mut PgConnection, instant: DateTime<Utc>) -> Result<Naiv
 }
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
-async fn ecart(conn: &mut PgConnection, etab: Uuid, sejour: Uuid, code: &str, detail: &str) -> Result<bool, EntDbError> {
+async fn ecart(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sejour: Uuid,
+    code: &str,
+    detail: &str,
+) -> Result<bool, EntDbError> {
     let n = sqlx::query(
         "INSERT INTO ent_sortie_reprise_ecart (id, etablissement_id, sejour_id, code, detail)
          VALUES ($1,$2,$3,$4,$5) ON CONFLICT (sejour_id, code, detail) DO NOTHING",
@@ -224,14 +245,19 @@ async fn ecart(conn: &mut PgConnection, etab: Uuid, sejour: Uuid, code: &str, de
 }
 
 fn net(s: &Option<String>, max: usize) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(|x| x.chars().take(max).collect())
+    s.as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .map(|x| x.chars().take(max).collect())
 }
 
 /// Montant d'un export : `Ok(None)` si absent, `Err(brut)` si douteux (jamais deviné).
 fn montant(s: &Option<String>) -> Result<Option<i64>, String> {
     match s.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
         None => Ok(None),
-        Some(t) => montant_en_centimes(t).map(Some).map_err(|_| t.chars().take(40).collect()),
+        Some(t) => montant_en_centimes(t)
+            .map(Some)
+            .map_err(|_| t.chars().take(40).collect()),
     }
 }
 
@@ -267,12 +293,14 @@ async fn rapprocher_participants(
         }
         let connu: bool = match p.eleve_id {
             None => false,
-            Some(e) => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-                .bind(a.etablissement_id)
-                .bind(e)
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(db)?,
+            Some(e) => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(a.etablissement_id)
+            .bind(e)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?,
         };
         let ine = p.ine.as_deref().and_then(ine_normalise);
         let (eleve_par_ine, nb): (Option<Uuid>, usize) = match &ine {
@@ -356,7 +384,12 @@ async fn rapprocher_participants(
     Ok(())
 }
 
-async fn journal_reprise(conn: &mut PgConnection, a: &Acteur<'_>, action: &str, libelle: &str) -> Result<(), EntDbError> {
+async fn journal_reprise(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    action: &str,
+    libelle: &str,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, actor_user_id)
          VALUES ($1,$2,NULL,'voyages_reprise',$3,$4,$5)",
@@ -393,27 +426,49 @@ impl PgEnt {
         let mut rapport = RapportReprise::default();
         for s in sejours {
             let source = s.source_id.trim().to_string();
-            if source.is_empty() || source.chars().count() > 100 || s.participants.len() > PARTICIPANTS_MAX || s.fin <= s.debut {
+            if source.is_empty()
+                || source.chars().count() > 100
+                || s.participants.len() > PARTICIPANTS_MAX
+                || s.fin <= s.debut
+            {
                 return Err(invalide());
             }
             if !STATUTS_SOURCE.contains(&s.statut_source.as_str()) {
-                rapport.statuts_inconnus.push(s.statut_source.chars().take(40).collect());
+                rapport
+                    .statuts_inconnus
+                    .push(s.statut_source.chars().take(40).collect());
                 continue;
             }
             if !matches!(s.type_source.as_str(), "SIMPLE" | "COMPLEX") {
                 return Err(invalide());
             }
             let titre = net(&Some(s.titre.clone()), 200).ok_or_else(invalide)?;
-            let (d_jour, f_jour) = (jour_de(&mut t, s.debut).await?, jour_de(&mut t, s.fin).await?);
-            let (cible, retour, avert) = etat_cible(&s.statut_source, s.statut_precedent.as_deref(), f_jour, jour)
-                .ok_or_else(invalide)?;
+            let (d_jour, f_jour) = (
+                jour_de(&mut t, s.debut).await?,
+                jour_de(&mut t, s.fin).await?,
+            );
+            let (cible, retour, avert) = etat_cible(
+                &s.statut_source,
+                s.statut_precedent.as_deref(),
+                f_jour,
+                jour,
+            )
+            .ok_or_else(invalide)?;
             let reg = regime(d_jour, f_jour, params.gel, params.fin_vol, jour);
-            let forme = if s.type_source == "COMPLEX" && s.nuitees { "voyage" } else { "sans_nuitee" };
+            let forme = if s.type_source == "COMPLEX" && s.nuitees {
+                "voyage"
+            } else {
+                "sans_nuitee"
+            };
             let nature = match s.nature.as_deref() {
                 Some("obligatoire") => "obligatoire",
                 _ => "facultative",
             };
-            let (budget, part, recalculee) = (montant(&s.budget_total), montant(&s.part_annoncee), montant(&s.part_recalculee));
+            let (budget, part, recalculee) = (
+                montant(&s.budget_total),
+                montant(&s.part_annoncee),
+                montant(&s.part_recalculee),
+            );
             let existant: Option<(Uuid, String)> = sqlx::query_as(
                 "SELECT id, proprietaire FROM ent_sortie_reprise_sejour WHERE etablissement_id = $1 AND source_id = $2 FOR UPDATE",
             )
@@ -443,7 +498,19 @@ impl PgEnt {
                     if st0 != s.statut_source {
                         diff.push("statut");
                     }
-                    if !diff.is_empty() && ecart(&mut t, a.etablissement_id, id, "ecart_apres_bascule", &format!("modifié dans Next.js après la bascule : {}", diff.join(", "))).await? {
+                    if !diff.is_empty()
+                        && ecart(
+                            &mut t,
+                            a.etablissement_id,
+                            id,
+                            "ecart_apres_bascule",
+                            &format!(
+                                "modifié dans Next.js après la bascule : {}",
+                                diff.join(", ")
+                            ),
+                        )
+                        .await?
+                    {
                         rapport.ecarts += 1;
                     }
                     rapport.intacts_scolia += 1;
@@ -525,7 +592,11 @@ impl PgEnt {
             if let Some(w) = avert {
                 nouveaux.push(("statut_herite", w.to_string()));
             }
-            for (nom, m) in [("budget_total", &budget), ("part_annoncee", &part), ("part_recalculee", &recalculee)] {
+            for (nom, m) in [
+                ("budget_total", &budget),
+                ("part_annoncee", &part),
+                ("part_recalculee", &recalculee),
+            ] {
                 if let Err(brut) = m {
                     nouveaux.push(("montant_douteux", format!("{nom} : « {brut} » non reconnu")));
                 }
@@ -534,12 +605,24 @@ impl PgEnt {
                 if x != y {
                     nouveaux.push((
                         "part_annoncee_differente",
-                        format!("annoncée {},{:02} € ; règle ScolIA {},{:02} €", x / 100, x % 100, y / 100, y % 100),
+                        format!(
+                            "annoncée {},{:02} € ; règle ScolIA {},{:02} €",
+                            x / 100,
+                            x % 100,
+                            y / 100,
+                            y % 100
+                        ),
                     ));
                 }
             }
             if s.aides_nominatives > 0 {
-                nouveaux.push(("aide_nominative_retiree", format!("{} aide(s) nominative(s) non reprise(s) : à la comptabilité", s.aides_nominatives)));
+                nouveaux.push((
+                    "aide_nominative_retiree",
+                    format!(
+                        "{} aide(s) nominative(s) non reprise(s) : à la comptabilité",
+                        s.aides_nominatives
+                    ),
+                ));
             }
             if s.porteur_personne_id.is_none() {
                 nouveaux.push(("porteur_a_designer", "aucun porteur rapproché".to_string()));
@@ -551,7 +634,16 @@ impl PgEnt {
             }
             rapprocher_participants(&mut t, a, id, &s.participants, &mut rapport).await?;
         }
-        journal_reprise(&mut t, a, "reprise_importee", &format!("Reprise de {} séjour(s) de Next.js", rapport.crees + rapport.mis_a_jour)).await?;
+        journal_reprise(
+            &mut t,
+            a,
+            "reprise_importee",
+            &format!(
+                "Reprise de {} séjour(s) de Next.js",
+                rapport.crees + rapport.mis_a_jour
+            ),
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(rapport)
     }
@@ -569,14 +661,19 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let s = charger(&mut t, a.etablissement_id, sejour, true).await?;
         if s.proprietaire == "scolia" {
-            return Err(refus(RefusMetier::Conflit, "Ce séjour est déjà à ScolIA : le rapprochement est clos."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce séjour est déjà à ScolIA : le rapprochement est clos.",
+            ));
         }
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(a.etablissement_id)
-            .bind(eleve_id)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(a.etablissement_id)
+        .bind(eleve_id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -612,13 +709,24 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journal_reprise(&mut t, a, "reprise_participant_rapproche", "Participant rapproché à la main").await?;
+        journal_reprise(
+            &mut t,
+            a,
+            "reprise_participant_rapproche",
+            "Participant rapproché à la main",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Désigne le porteur (une personne de l'établissement) d'un séjour repris.
-    pub async fn voyages_reprise_porteur_definir(&self, a: &Acteur<'_>, sejour: Uuid, personne: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyages_reprise_porteur_definir(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+        personne: Uuid,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let s = charger(&mut t, a.etablissement_id, sejour, true).await?;
@@ -659,7 +767,11 @@ impl PgEnt {
     }
 
     /// Décision humaine tracée sur un écart (« traité ») : il ne se supprime pas.
-    pub async fn voyages_reprise_ecart_traiter(&self, a: &Acteur<'_>, ecart_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyages_reprise_ecart_traiter(
+        &self,
+        a: &Acteur<'_>,
+        ecart_id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let n = sqlx::query(
@@ -683,7 +795,12 @@ impl PgEnt {
 
     /// Pièces d'un séjour : nombre attendu et nombre déjà copié (avec contrôle d'empreinte) vers le dépôt du
     /// socle 7. La copie elle-même est faite par l'outil de reprise ; ici, le compte et son contrôle.
-    pub async fn voyages_reprise_pieces_definir(&self, a: &Acteur<'_>, sejour: Uuid, copiees: i32) -> Result<(), EntDbError> {
+    pub async fn voyages_reprise_pieces_definir(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+        copiees: i32,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let s = charger(&mut t, a.etablissement_id, sejour, true).await?;
@@ -703,7 +820,12 @@ impl PgEnt {
 
     /// Dérogation écrite (motivée) pour basculer malgré des contrôles dérogeables rouges (écarts, pièces).
     /// Elle ne lève jamais « en vol », « déjà basculé », un participant non rapproché ni l'absence de porteur.
-    pub async fn voyages_reprise_deroger(&self, a: &Acteur<'_>, sejour: Uuid, motif: &str) -> Result<(), EntDbError> {
+    pub async fn voyages_reprise_deroger(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let motif = motif.trim();
         if motif.is_empty() || motif.chars().count() > 1000 {
@@ -725,13 +847,22 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journal_reprise(&mut t, a, "reprise_derogation", "Dérogation de bascule accordée").await?;
+        journal_reprise(
+            &mut t,
+            a,
+            "reprise_derogation",
+            "Dérogation de bascule accordée",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// VOY-263 : tableau de bascule, une ligne par séjour repris.
-    pub async fn voyages_reprise_tableau(&self, a: &Acteur<'_>) -> Result<Vec<LigneBascule>, EntDbError> {
+    pub async fn voyages_reprise_tableau(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<LigneBascule>, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
@@ -750,7 +881,11 @@ impl PgEnt {
     }
 
     /// Écarts d'un séjour repris.
-    pub async fn voyages_reprise_ecarts(&self, a: &Acteur<'_>, sejour: Uuid) -> Result<Vec<EcartVue>, EntDbError> {
+    pub async fn voyages_reprise_ecarts(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+    ) -> Result<Vec<EcartVue>, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let v = sqlx::query_as(
@@ -767,7 +902,11 @@ impl PgEnt {
     }
 
     /// Participants d'un séjour repris encore à rapprocher (identité de l'export, pour la file humaine).
-    pub async fn voyages_reprise_a_rapprocher(&self, a: &Acteur<'_>, sejour: Uuid) -> Result<Vec<ParticipantReprise>, EntDbError> {
+    pub async fn voyages_reprise_a_rapprocher(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+    ) -> Result<Vec<ParticipantReprise>, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let v = sqlx::query_as(
@@ -786,16 +925,27 @@ impl PgEnt {
 
     /// Bascule d'un séjour : crée la sortie ScolIA et rend la propriété à ScolIA. Tableau tout vert, ou
     /// dérogation motivée sur les contrôles dérogeables. Rien n'est écrit dans Next.js.
-    pub async fn voyages_reprise_basculer(&self, a: &Acteur<'_>, sejour: Uuid, confirme: bool) -> Result<Uuid, EntDbError> {
+    pub async fn voyages_reprise_basculer(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+        confirme: bool,
+    ) -> Result<Uuid, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         if !confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez la bascule après avoir lu le tableau."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez la bascule après avoir lu le tableau.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let s = charger(&mut t, a.etablissement_id, sejour, true).await?;
         let l = ligne(&mut t, a.etablissement_id, sejour).await?;
         if !l.basculable {
-            return Err(refus(RefusMetier::Conflit, "Le séjour n'est pas basculable : voir le tableau de bascule."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le séjour n'est pas basculable : voir le tableau de bascule.",
+            ));
         }
         let porteur = s.porteur_personne_id.ok_or_else(invalide)?;
         let annee = annee_de(&mut t, a, s.debut).await?;
@@ -826,7 +976,11 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        let etat_participant = if s.etat_cible == "close" { "rentre" } else { "inscrit" };
+        let etat_participant = if s.etat_cible == "close" {
+            "rentre"
+        } else {
+            "inscrit"
+        };
         sqlx::query(
             "INSERT INTO ent_sortie_participant (id, etablissement_id, sortie_id, eleve_id, etat, cree_par_user_id)
              SELECT gen_random_uuid(), etablissement_id, $3, eleve_id, $4, $5
@@ -857,11 +1011,28 @@ impl PgEnt {
             &mut t,
             a,
             sortie,
-            Fait { etat_apres: Some(&s.etat_cible), motif: Some("repris de Next.js"), ..Fait::simple("sortie_reprise") },
+            Fait {
+                etat_apres: Some(&s.etat_cible),
+                motif: Some("repris de Next.js"),
+                ..Fait::simple("sortie_reprise")
+            },
         )
         .await?;
-        let ev = publier(&mut t, a, "voyages.reprise_basculee", sortie, json!({ "etat": s.etat_cible })).await?;
-        journal_reprise(&mut t, a, "reprise_basculee", "Séjour basculé de Next.js vers ScolIA").await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.reprise_basculee",
+            sortie,
+            json!({ "etat": s.etat_cible }),
+        )
+        .await?;
+        journal_reprise(
+            &mut t,
+            a,
+            "reprise_basculee",
+            "Séjour basculé de Next.js vers ScolIA",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(sortie)
@@ -870,7 +1041,11 @@ impl PgEnt {
     /// Retour arrière d'un séjour **sans écriture métier** dans ScolIA : Next.js redevient propriétaire et la
     /// sortie créée est annulée (jamais supprimée : son journal est en ajout seul). Refusé si la sortie a déjà reçu des écritures (la ressaisie se fait alors
     /// séjour par séjour, §32.4).
-    pub async fn voyages_reprise_retour_arriere(&self, a: &Acteur<'_>, sejour: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyages_reprise_retour_arriere(
+        &self,
+        a: &Acteur<'_>,
+        sejour: Uuid,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesReprise).await?;
         let mut t = tx(self, a).await?;
         let s = charger(&mut t, a.etablissement_id, sejour, true).await?;
@@ -925,9 +1100,25 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        crate::voyages_argent_v3::internat_resynchroniser(&mut t, a, sortie, chrono::Utc::now()).await?;
-        journaliser(&mut t, a, sortie, Fait { etat_apres: Some("annulee"), ..Fait::simple("retour_arriere_reprise") }).await?;
-        journal_reprise(&mut t, a, "reprise_retour_arriere", "Retour arrière : Next.js redevient propriétaire").await?;
+        crate::voyages_argent_v3::internat_resynchroniser(&mut t, a, sortie, chrono::Utc::now())
+            .await?;
+        journaliser(
+            &mut t,
+            a,
+            sortie,
+            Fait {
+                etat_apres: Some("annulee"),
+                ..Fait::simple("retour_arriere_reprise")
+            },
+        )
+        .await?;
+        journal_reprise(
+            &mut t,
+            a,
+            "reprise_retour_arriere",
+            "Retour arrière : Next.js redevient propriétaire",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1008,7 +1199,11 @@ async fn ligne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<LigneBas
 
 impl PgEnt {
     /// Séjours repris dont ScolIA est propriétaire : lecture seule de leur état d'origine (aide à la recette).
-    pub async fn voyages_reprise_proprietaire(&self, etab: Uuid, source_id: &str) -> Result<Option<String>, EntDbError> {
+    pub async fn voyages_reprise_proprietaire(
+        &self,
+        etab: Uuid,
+        source_id: &str,
+    ) -> Result<Option<String>, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = sqlx::query_scalar(
             "SELECT proprietaire FROM ent_sortie_reprise_sejour WHERE etablissement_id = $1 AND source_id = $2",

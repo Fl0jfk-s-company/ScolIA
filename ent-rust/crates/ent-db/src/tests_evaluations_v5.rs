@@ -2764,7 +2764,9 @@ async fn contre_revue_m2_publier_et_retirer_comparent_la_version_vue() {
 /// Le geste de rattrapage de 478 tel qu'il est écrit dans la migration (et non recopié), restreint à une ligne.
 fn geste_478_sur(id: Uuid) -> String {
     let sql = include_str!("../../../migrations/478_eva_v5_contre_revue_publication.sql");
-    let debut = sql.find("UPDATE eva_moyenne_externe\n   SET publiee_le = NULL").expect("geste de 478");
+    let debut = sql
+        .find("UPDATE eva_moyenne_externe\n   SET publiee_le = NULL")
+        .expect("geste de 478");
     let fin = debut + sql[debut..].find(';').expect("fin du geste");
     format!("{} AND id = '{id}'", &sql[debut..fin])
 }
@@ -2781,13 +2783,22 @@ async fn contre_revue_m3_une_moyenne_corrigee_sous_477_est_depubliee() {
     let a = w.eleves_a[0];
     let fr = enseignement(&ent, &w, a, w.francais, true).await;
     let saisi = ent
-        .eva_v5_saisir_moyenne_externe_for_actor(w.etab, w.direction, DIR, fr.id, &moy(w.t1, "moyenne", Some(9_000), None, None))
+        .eva_v5_saisir_moyenne_externe_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            fr.id,
+            &moy(w.t1, "moyenne", Some(9_000), None, None),
+        )
         .await
         .unwrap();
     let mid = saisi.moyennes[0].id;
     let mut tx = ent.pool_verif().begin().await.unwrap();
     for t in ["eva_moyenne_externe", "eva_moyenne_externe_historique"] {
-        sqlx::query(&format!("ALTER TABLE {t} DISABLE TRIGGER USER")).execute(&mut *tx).await.unwrap();
+        sqlx::query(&format!("ALTER TABLE {t} DISABLE TRIGGER USER"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
     // État hérité de 477 : publiée il y a deux heures, corrigée il y a une heure (journal), publication gardée.
     sqlx::query("UPDATE eva_moyenne_externe SET publiee_le = now() - interval '2 hours', publiee_par = $2 WHERE id = $1")
@@ -2800,12 +2811,23 @@ async fn contre_revue_m3_une_moyenne_corrigee_sous_477_est_depubliee() {
     )
     .bind(w.etab).bind(mid).bind(fr.id).bind(w.direction).execute(&mut *tx).await.unwrap();
     for t in ["eva_moyenne_externe", "eva_moyenne_externe_historique"] {
-        sqlx::query(&format!("ALTER TABLE {t} ENABLE TRIGGER USER")).execute(&mut *tx).await.unwrap();
+        sqlx::query(&format!("ALTER TABLE {t} ENABLE TRIGGER USER"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
-    let n = sqlx::query(&geste_478_sur(mid)).execute(&mut *tx).await.unwrap().rows_affected();
+    let n = sqlx::query(&geste_478_sur(mid))
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
     assert_eq!(n, 1, "la moyenne corrigée après publication est dépubliée");
-    let publiee: bool = sqlx::query_scalar("SELECT publiee_le IS NOT NULL FROM eva_moyenne_externe WHERE id = $1")
-        .bind(mid).fetch_one(&mut *tx).await.unwrap();
+    let publiee: bool =
+        sqlx::query_scalar("SELECT publiee_le IS NOT NULL FROM eva_moyenne_externe WHERE id = $1")
+            .bind(mid)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     assert!(!publiee);
     let retrait: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM eva_moyenne_externe_historique WHERE moyenne_id = $1 AND evenement = 'retrait'
@@ -2814,7 +2836,14 @@ async fn contre_revue_m3_une_moyenne_corrigee_sous_477_est_depubliee() {
     .bind(mid).fetch_one(&mut *tx).await.unwrap();
     assert_eq!(retrait, 1, "le retrait est tracé au journal");
     // Rejeu : plus rien à dépublier.
-    assert_eq!(sqlx::query(&geste_478_sur(mid)).execute(&mut *tx).await.unwrap().rows_affected(), 0);
+    assert_eq!(
+        sqlx::query(&geste_478_sur(mid))
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected(),
+        0
+    );
     tx.rollback().await.unwrap();
 }
 
@@ -2872,9 +2901,9 @@ async fn contre_revue_m3_les_lignes_publiees_hors_regle_sont_depubliees_avec_tra
         .await
         .unwrap();
     sqlx::query(&geste_478_sur(mid))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let (publiee, par, motif): (bool, Option<Uuid>, Option<String>) = sqlx::query_as(
         "SELECT m.publiee_le IS NOT NULL,
                 (SELECT h.par FROM eva_moyenne_externe_historique h WHERE h.moyenne_id = m.id AND h.evenement = 'retrait'),
@@ -3322,13 +3351,26 @@ async fn passe3_l_export_de_portabilite_ne_rend_que_le_publie() {
     let w = monde_v1(&ent, &cast).await;
     let a = w.eleves_a[0];
     // eva_resultat : une évaluation non publiée et une publiée.
-    let ev_np = eval(&ent, &w, w.cours_maths, d(2031, 10, 10), "DS non publié", false).await;
+    let ev_np = eval(
+        &ent,
+        &w,
+        w.cours_maths,
+        d(2031, 10, 10),
+        "DS non publié",
+        false,
+    )
+    .await;
     let ev_p = eval(&ent, &w, w.cours_maths, d(2031, 10, 12), "DS publié", true).await;
     ecrire(&ent, &w, ev_np, a, 7_000).await;
     ecrire(&ent, &w, ev_p, a, 12_000).await;
     let par_eleve = "x.eleve_id = $1";
     assert_eq!(
-        compter_sql(&ent, "SELECT count(*) FROM eva_resultat WHERE eleve_id = $1", a).await,
+        compter_sql(
+            &ent,
+            "SELECT count(*) FROM eva_resultat WHERE eleve_id = $1",
+            a
+        )
+        .await,
         2
     );
     assert_eq!(
@@ -3352,7 +3394,10 @@ async fn passe3_l_export_de_portabilite_ne_rend_que_le_publie() {
             .iter()
             .find(|t| t.nom == nom)
             .unwrap();
-        assert!(!c.export_portabilite, "{nom} : journal interne, jamais exporté");
+        assert!(
+            !c.export_portabilite,
+            "{nom} : journal interne, jamais exporté"
+        );
     }
     // eva_resultat_externe : déclaré, compté, publié, retiré.
     let x = ent
@@ -3365,7 +3410,11 @@ async fn passe3_l_export_de_portabilite_ne_rend_que_le_publie() {
         )
         .await
         .unwrap();
-    assert_eq!(exportables(&ent, "eva_resultat_externe", par_eleve, a).await, 0, "non compté, non publié");
+    assert_eq!(
+        exportables(&ent, "eva_resultat_externe", par_eleve, a).await,
+        0,
+        "non compté, non publié"
+    );
     ent.eva_v5_compter_externe_for_actor(
         w.etab,
         w.direction,
@@ -3379,11 +3428,19 @@ async fn passe3_l_export_de_portabilite_ne_rend_que_le_publie() {
     )
     .await
     .unwrap();
-    assert_eq!(exportables(&ent, "eva_resultat_externe", par_eleve, a).await, 0, "compté mais non publié");
+    assert_eq!(
+        exportables(&ent, "eva_resultat_externe", par_eleve, a).await,
+        0,
+        "compté mais non publié"
+    );
     ent.eva_v5_publier_externe_for_actor(w.etab, w.direction, DIR, jour(), x.id)
         .await
         .unwrap();
-    assert_eq!(exportables(&ent, "eva_resultat_externe", par_eleve, a).await, 1, "publié");
+    assert_eq!(
+        exportables(&ent, "eva_resultat_externe", par_eleve, a).await,
+        1,
+        "publié"
+    );
     ent.eva_v5_retirer_externe_for_actor(
         w.etab,
         w.direction,
@@ -3396,7 +3453,11 @@ async fn passe3_l_export_de_portabilite_ne_rend_que_le_publie() {
     )
     .await
     .unwrap();
-    assert_eq!(exportables(&ent, "eva_resultat_externe", par_eleve, a).await, 0, "retiré : la famille ne le lit plus, l'export non plus");
+    assert_eq!(
+        exportables(&ent, "eva_resultat_externe", par_eleve, a).await,
+        0,
+        "retiré : la famille ne le lit plus, l'export non plus"
+    );
     // eva_moyenne_externe : non publiée, publiée, corrigée (redevient non publiée).
     let fr = enseignement(&ent, &w, a, w.francais, true).await;
     let saisi = ent
@@ -3483,9 +3544,16 @@ async fn passe3_le_retrait_par_un_second_compte_laisse_saisi_par_et_nomme_l_aute
         .unwrap();
     let mid = saisi.moyennes[0].id;
     pub_moy(&ent, w.etab, w.direction, DIR, mid).await.unwrap();
-    ret_moy(&ent, w.etab, second, DIR, mid, "Retrait par la seconde direction")
-        .await
-        .unwrap();
+    ret_moy(
+        &ent,
+        w.etab,
+        second,
+        DIR,
+        mid,
+        "Retrait par la seconde direction",
+    )
+    .await
+    .unwrap();
     let (saisi_par, retrait_par, publiee): (Uuid, Option<Uuid>, bool) = sqlx::query_as(
         "SELECT saisi_par, dernier_retrait_par, publiee_le IS NOT NULL FROM eva_moyenne_externe
           WHERE etablissement_id = $1 AND id = $2",
@@ -3495,7 +3563,10 @@ async fn passe3_le_retrait_par_un_second_compte_laisse_saisi_par_et_nomme_l_aute
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(saisi_par, w.direction, "saisi_par reste l'auteur de la valeur");
+    assert_eq!(
+        saisi_par, w.direction,
+        "saisi_par reste l'auteur de la valeur"
+    );
     assert_eq!(retrait_par, Some(second));
     assert!(!publiee);
     let (par,): (Uuid,) = sqlx::query_as(
@@ -3586,7 +3657,11 @@ async fn passe3_fusions_en_chaine_une_evaluation_ne_compte_qu_une_fois() {
         .iter()
         .find(|m| m.matiere_id == w.maths)
         .expect("matière maths");
-    assert_eq!(maths.evaluations.len(), 1, "relevé : une seule ligne {maths:?}");
+    assert_eq!(
+        maths.evaluations.len(),
+        1,
+        "relevé : une seule ligne {maths:?}"
+    );
     assert_eq!(maths.evaluations[0].valeur, Some(8.0));
     // La fiche conservée a elle-même un résultat : il l'emporte, sur le moteur comme sur le relevé.
     ecrire(&ent, &w, ev, c, 10_000).await;
@@ -3630,7 +3705,10 @@ async fn passe3_le_jeton_de_version_detecte_une_correction_a_b_a_l_appreciation_
         .unwrap();
     let mid = saisi.moyennes[0].id;
     assert_eq!(saisi.moyennes[0].version, 1, "la saisie naît en version 1");
-    let corriger = |valeur: i64, motif: &'static str, appreciation: Option<&'static str>, doc: Option<Uuid>| {
+    let corriger = |valeur: i64,
+                    motif: &'static str,
+                    appreciation: Option<&'static str>,
+                    doc: Option<Uuid>| {
         let ent = &ent;
         let (etab, dir, t1, fid) = (w.etab, w.direction, w.t1, fr.id);
         async move {
@@ -3656,7 +3734,10 @@ async fn passe3_le_jeton_de_version_detecte_une_correction_a_b_a_l_appreciation_
             &PublierMoyenneExterneBody { vue: vue_lue },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "A→B→A : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::ConflitDossier(_))),
+        "A→B→A : {r:?}"
+    );
     // Appréciation seule : la valeur et le statut ne changent pas, la version si.
     let vue_lue = vue_moy(&ent, w.etab, mid).await;
     corriger(15_000, "Appréciation recopiée", Some("Bon trimestre"), None).await;
@@ -3669,7 +3750,10 @@ async fn passe3_le_jeton_de_version_detecte_une_correction_a_b_a_l_appreciation_
             &PublierMoyenneExterneBody { vue: vue_lue },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "appréciation : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::ConflitDossier(_))),
+        "appréciation : {r:?}"
+    );
     // Pièce seule.
     let vue_lue = vue_moy(&ent, w.etab, mid).await;
     let doc = piece(&ent, &w, a).await;
@@ -3683,13 +3767,20 @@ async fn passe3_le_jeton_de_version_detecte_une_correction_a_b_a_l_appreciation_
             &PublierMoyenneExterneBody { vue: vue_lue },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "pièce : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::ConflitDossier(_))),
+        "pièce : {r:?}"
+    );
     // Rien n'a été publié par ces refus ; sur la version lue à l'instant, la publication passe et fait avancer le compteur.
     assert_eq!(moyenne(&ent, &w, a, w.francais, w.t1, true).await, None);
     let avant = vue_moy(&ent, w.etab, mid).await;
     let p = pub_moy(&ent, w.etab, w.direction, DIR, mid).await.unwrap();
     assert!(p.moyennes[0].publiee);
-    assert_eq!(p.moyennes[0].version, avant.version + 1, "publier est une écriture");
+    assert_eq!(
+        p.moyennes[0].version,
+        avant.version + 1,
+        "publier est une écriture"
+    );
     // Un retrait sur la version d'avant la publication est refusé ; sur la version lue, il passe.
     let r = ent
         .eva_v5_retirer_publication_moyenne_externe_for_actor(
@@ -3704,9 +3795,16 @@ async fn passe3_le_jeton_de_version_detecte_une_correction_a_b_a_l_appreciation_
         )
         .await;
     assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
-    ret_moy(&ent, w.etab, w.direction, DIR, mid, "Retrait sur la version lue")
-        .await
-        .unwrap();
+    ret_moy(
+        &ent,
+        w.etab,
+        w.direction,
+        DIR,
+        mid,
+        "Retrait sur la version lue",
+    )
+    .await
+    .unwrap();
     // Le client ne fixe jamais la version : une écriture SQL qui touche aussi le contenu ne la pose pas à sa guise.
     let avant_sql = vue_moy(&ent, w.etab, mid).await;
     sqlx::query(
@@ -3750,13 +3848,27 @@ async fn passe3_l_export_lsu_lsl_ne_compte_que_le_publie() {
     let lsu_avant = exporter("lsu").await;
     let lsl_avant = exporter("lsl").await;
     assert!(
-        lsu_avant.avertissement.contains("notes non publiées ne sont pas comptées"),
+        lsu_avant
+            .avertissement
+            .contains("notes non publiées ne sont pas comptées"),
         "{}",
         lsu_avant.avertissement
     );
-    assert!(lsu_avant.contenu.contains("12.00/20") || lsu_avant.contenu.contains("12/20"), "{}", lsu_avant.contenu);
+    assert!(
+        lsu_avant.contenu.contains("12.00/20") || lsu_avant.contenu.contains("12/20"),
+        "{}",
+        lsu_avant.contenu
+    );
     // Une note non publiée (4/20) dans la même matière : l'export ne change pas.
-    let ev_np = eval(&ent, &w, w.cours_maths, d(2031, 10, 12), "DS non publié", false).await;
+    let ev_np = eval(
+        &ent,
+        &w,
+        w.cours_maths,
+        d(2031, 10, 12),
+        "DS non publié",
+        false,
+    )
+    .await;
     ecrire(&ent, &w, ev_np, a, 4_000).await;
     let lsu_apres = exporter("lsu").await;
     let lsl_apres = exporter("lsl").await;
@@ -3769,8 +3881,14 @@ async fn passe3_l_export_lsu_lsl_ne_compte_que_le_publie() {
         "une note non publiée ne change pas l'export LSL"
     );
     // Contrôle : le moteur du personnel, lui, compte la note non publiée (la moyenne diffère).
-    assert_eq!(moyenne(&ent, &w, a, w.maths, w.t1, false).await, Some(8_000));
-    assert_eq!(moyenne(&ent, &w, a, w.maths, w.t1, true).await, Some(12_000));
+    assert_eq!(
+        moyenne(&ent, &w, a, w.maths, w.t1, false).await,
+        Some(8_000)
+    );
+    assert_eq!(
+        moyenne(&ent, &w, a, w.maths, w.t1, true).await,
+        Some(12_000)
+    );
 }
 
 /// Passe 3, F-1 : la fenêtre du professeur se compose d'INTERVALLES DISJOINTS : titulaire en septembre, absent jusqu'au
@@ -3872,7 +3990,15 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
     let a = w.eleves_a[0];
     let second = cast.directions[1].user_id;
     assert!(second != w.prof && second != w.direction);
-    let ev_np = eval(&ent, &w, w.cours_maths, d(2031, 10, 10), "DS non publié", false).await;
+    let ev_np = eval(
+        &ent,
+        &w,
+        w.cours_maths,
+        d(2031, 10, 10),
+        "DS non publié",
+        false,
+    )
+    .await;
     let ev_p = eval(&ent, &w, w.cours_maths, d(2031, 10, 12), "DS publié", true).await;
     ecrire(&ent, &w, ev_np, a, 7_000).await;
     ecrire(&ent, &w, ev_p, a, 12_000).await;
@@ -3899,12 +4025,14 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
     )
     .await;
     // Demande de correction de la famille (sur la note publiée), refusée par un compte interne.
-    let resultat_p: Uuid = sqlx::query_scalar("SELECT id FROM eva_resultat WHERE eleve_id = $1 AND evaluation_id = $2")
-        .bind(a)
-        .bind(ev_p)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let resultat_p: Uuid = sqlx::query_scalar(
+        "SELECT id FROM eva_resultat WHERE eleve_id = $1 AND evaluation_id = $2",
+    )
+    .bind(a)
+    .bind(ev_p)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     exec(
         &ent,
         "INSERT INTO eva_correction_demande (id, etablissement_id, resultat_id, demandeur, motif, etat, decide_par, decide_le)
@@ -4048,7 +4176,15 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
     let convoc = |id: Uuid, ev: Uuid, etat: &'static str, lieu: &'static str| {
         (id, ev, etat, lieu, None::<&str>)
     };
-    let ev_p2 = eval(&ent, &w, w.cours_maths, d(2031, 10, 14), "DS publié bis", true).await;
+    let ev_p2 = eval(
+        &ent,
+        &w,
+        w.cours_maths,
+        d(2031, 10, 14),
+        "DS publié bis",
+        true,
+    )
+    .await;
     let (rat_ok, rat_annule, rat_np) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     for (id, ev, etat, lieu, motif) in [
         convoc(rat_ok, ev_p, "convoque", "SALLE-CONVOCATION-MAINTENUE"),
@@ -4082,7 +4218,13 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
     .await;
     // Résultat externe publié et compté ; moyenne externe publiée (marqueurs : leurs identifiants).
     let ext = ent
-        .eva_v5_declarer_externe_for_actor(w.etab, w.direction, DIR, jour(), &externe(a, w.maths, 13_370, d(2031, 10, 15)))
+        .eva_v5_declarer_externe_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            jour(),
+            &externe(a, w.maths, 13_370, d(2031, 10, 15)),
+        )
         .await
         .unwrap();
     ent.eva_v5_compter_externe_for_actor(
@@ -4091,28 +4233,49 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
         DIR,
         jour(),
         ext.id,
-        &CompterExterneBody { cours_id: w.cours_maths, motif: "Relevé vérifié".into() },
+        &CompterExterneBody {
+            cours_id: w.cours_maths,
+            motif: "Relevé vérifié".into(),
+        },
     )
     .await
     .unwrap();
-    ent.eva_v5_publier_externe_for_actor(w.etab, w.direction, DIR, jour(), ext.id).await.unwrap();
+    ent.eva_v5_publier_externe_for_actor(w.etab, w.direction, DIR, jour(), ext.id)
+        .await
+        .unwrap();
     let fr = enseignement(&ent, &w, a, w.francais, true).await;
     let saisi = ent
-        .eva_v5_saisir_moyenne_externe_for_actor(w.etab, w.direction, DIR, fr.id, &moy(w.t1, "moyenne", Some(15_250), None, None))
+        .eva_v5_saisir_moyenne_externe_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            fr.id,
+            &moy(w.t1, "moyenne", Some(15_250), None, None),
+        )
         .await
         .unwrap();
     let moyenne_ext = saisi.moyennes[0].id;
-    pub_moy(&ent, w.etab, w.direction, DIR, moyenne_ext).await.unwrap();
+    pub_moy(&ent, w.etab, w.direction, DIR, moyenne_ext)
+        .await
+        .unwrap();
     // Une seconde moyenne externe, sur un enseignement qui ne compte pas : n'apparaît pas (publiée plus bas, M-C).
     let en_cours = enseignement(&ent, &w, a, w.maths, false).await;
     let saisi_np = ent
-        .eva_v5_saisir_moyenne_externe_for_actor(w.etab, w.direction, DIR, en_cours.id, &moy(w.t1, "moyenne", Some(8_125), None, None))
+        .eva_v5_saisir_moyenne_externe_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            en_cours.id,
+            &moy(w.t1, "moyenne", Some(8_125), None, None),
+        )
         .await
         .unwrap();
     let moyenne_np = saisi_np.moyennes[0].id;
     // Contre-revue du pilote (passe 6, M-C) : chaque critère du Moyen 2 est isolé. Publiée, mais sur un enseignement qui ne
     // compte pas dans la moyenne générale : absente du bulletin, donc de l'extrait.
-    pub_moy(&ent, w.etab, w.direction, DIR, moyenne_np).await.unwrap();
+    pub_moy(&ent, w.etab, w.direction, DIR, moyenne_np)
+        .await
+        .unwrap();
     // Le critère `statut = 'moyenne'` est une défense en profondeur : le service refuse de publier une ligne « dispense » ou
     // « en attente » (« n'est pas une moyenne »), aucune n'est donc publiée ici.
 
@@ -4128,20 +4291,44 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
         "période ouverte : l'appréciation validée ne doit pas sortir :\n{avant}"
     );
     for cible in ["notes_arretees", "appreciations_closes"] {
-        ent.eva_v1_changer_etat_periode_for_actor(w.etab, w.direction, DIR, w.t1, w.classe_a, cible, None, Some(d(2031, 12, 5)))
-            .await
-            .unwrap();
+        ent.eva_v1_changer_etat_periode_for_actor(
+            w.etab,
+            w.direction,
+            DIR,
+            w.t1,
+            w.classe_a,
+            cible,
+            None,
+            Some(d(2031, 12, 5)),
+        )
+        .await
+        .unwrap();
     }
     let (extrait, tables_vues) = extrait_eleve(&ent, a).await;
     // Contrôle positif : ce que la famille a reçu sort bien.
     for (attendu, quoi) in [
         (ev_p.to_string(), "la note publiée"),
-        ("APPRECIATION-VALIDEE-REMISE".to_string(), "l'appréciation validée"),
-        ("MOTIF-DE-LA-FAMILLE".to_string(), "la demande de la famille"),
-        ("MESSAGE-REVISION-FAMILLE".to_string(), "la demande de revue de la famille"),
+        (
+            "APPRECIATION-VALIDEE-REMISE".to_string(),
+            "l'appréciation validée",
+        ),
+        (
+            "MOTIF-DE-LA-FAMILLE".to_string(),
+            "la demande de la famille",
+        ),
+        (
+            "MESSAGE-REVISION-FAMILLE".to_string(),
+            "la demande de revue de la famille",
+        ),
         (item.to_string(), "la note par item"),
-        (statut_id.to_string(), "le statut de moyenne, période close (M3)"),
-        ("SALLE-CONVOCATION-MAINTENUE".to_string(), "la convocation maintenue d'une évaluation publiée (M5)"),
+        (
+            statut_id.to_string(),
+            "le statut de moyenne, période close (M3)",
+        ),
+        (
+            "SALLE-CONVOCATION-MAINTENUE".to_string(),
+            "la convocation maintenue d'une évaluation publiée (M5)",
+        ),
         (ext.id.to_string(), "le résultat externe publié"),
         (moyenne_ext.to_string(), "la moyenne externe publiée"),
         (
@@ -4149,20 +4336,47 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
             "la note de reprise d'un devoir historique publié",
         ),
     ] {
-        assert!(extrait.contains(&attendu), "{quoi} doit sortir ({tables_vues:?})");
+        assert!(
+            extrait.contains(&attendu),
+            "{quoi} doit sortir ({tables_vues:?})"
+        );
     }
     // Rien de non publié, rien d'interne.
     for (interdit, quoi) in [
         (ev_np.to_string(), "la note non publiée"),
         ("MARQUEUR-NOTE-PRIVEE".to_string(), "la note privée"),
-        ("MARQUEUR-BROUILLON-INTERNE".to_string(), "le brouillon d'appréciation"),
-        ("MARQUEUR-VS-VALIDEE".to_string(), "une appréciation d'un type jamais montré à la famille"),
-        (second.to_string(), "l'auteur interne de l'appréciation, de la décision ou de la convocation"),
-        ("MARQUEUR-MOTIF-STATUT".to_string(), "le motif interne du statut de moyenne"),
-        ("MARQUEUR-MOTIF-ANNULATION".to_string(), "le motif d'annulation d'une convocation"),
-        ("SALLE-CONVOCATION-ANNULEE".to_string(), "une convocation annulée (M5)"),
-        ("SALLE-EVALUATION-NON-PUBLIEE".to_string(), "la convocation d'une évaluation non publiée (M5)"),
-        (moyenne_np.to_string(), "une moyenne externe publiée d'un enseignement qui ne compte pas (M-C)"),
+        (
+            "MARQUEUR-BROUILLON-INTERNE".to_string(),
+            "le brouillon d'appréciation",
+        ),
+        (
+            "MARQUEUR-VS-VALIDEE".to_string(),
+            "une appréciation d'un type jamais montré à la famille",
+        ),
+        (
+            second.to_string(),
+            "l'auteur interne de l'appréciation, de la décision ou de la convocation",
+        ),
+        (
+            "MARQUEUR-MOTIF-STATUT".to_string(),
+            "le motif interne du statut de moyenne",
+        ),
+        (
+            "MARQUEUR-MOTIF-ANNULATION".to_string(),
+            "le motif d'annulation d'une convocation",
+        ),
+        (
+            "SALLE-CONVOCATION-ANNULEE".to_string(),
+            "une convocation annulée (M5)",
+        ),
+        (
+            "SALLE-EVALUATION-NON-PUBLIEE".to_string(),
+            "la convocation d'une évaluation non publiée (M5)",
+        ),
+        (
+            moyenne_np.to_string(),
+            "une moyenne externe publiée d'un enseignement qui ne compte pas (M-C)",
+        ),
         (w.prof.to_string(), "l'auteur de la saisie des notes"),
         (
             item_np.to_string(),
@@ -4190,7 +4404,10 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
             "une copie de note écartée au dédoublonnage",
         ),
     ] {
-        assert!(!extrait.contains(&interdit), "{quoi} ne doit pas sortir :\n{extrait}");
+        assert!(
+            !extrait.contains(&interdit),
+            "{quoi} ne doit pas sortir :\n{extrait}"
+        );
     }
     // Passe 6 (Faible 6) : la direction (auteur des décisions externes) n'apparaît dans l'extrait qu'à titre de `demandeur`
     // (la demande de la famille a été faite par elle dans ce scénario), jamais comme auteur d'une saisie ou d'une décision.
@@ -4213,7 +4430,10 @@ async fn passe4_l_export_de_l_eleve_ne_contient_ni_note_non_publiee_ni_champ_int
         .map(|c| c.nom)
         .collect();
     for nom in &attendues {
-        assert!(tables_vues.contains(nom), "{nom} : exportée mais aucune ligne marquée dans l'extrait ({tables_vues:?})");
+        assert!(
+            tables_vues.contains(nom),
+            "{nom} : exportée mais aucune ligne marquée dans l'extrait ({tables_vues:?})"
+        );
     }
 }
 
@@ -4255,7 +4475,11 @@ async fn extrait_eleve(ent: &PgEnt, a: Uuid) -> (String, Vec<&'static str>) {
         .await
         .unwrap();
         for col in c.colonnes_hors_export {
-            assert!(colonnes.iter().any(|x| x == col), "{}.{col} : la colonne retirée de l'export existe", c.nom);
+            assert!(
+                colonnes.iter().any(|x| x == col),
+                "{}.{col} : la colonne retirée de l'export existe",
+                c.nom
+            );
         }
         let filtre = if colonnes.iter().any(|x| x == "eleve_id") {
             "x.eleve_id = $1"
@@ -4267,10 +4491,17 @@ async fn extrait_eleve(ent: &PgEnt, a: Uuid) -> (String, Vec<&'static str>) {
             "x.rattrapage_id IN (SELECT id FROM eva_rattrapage WHERE eleve_id = $1)"
         } else {
             // M2 : une table exportée qui ne se rattache pas à l'élève n'est pas filtrable : échec franc (jamais « continue »).
-            panic!("{} : table exportée non filtrable par élève (colonnes : {colonnes:?})", c.nom);
+            panic!(
+                "{} : table exportée non filtrable par élève (colonnes : {colonnes:?})",
+                c.nom
+            );
         };
         let cond = c.export_si.unwrap_or("true");
-        let retirees: Vec<String> = c.colonnes_hors_export.iter().map(|s| s.to_string()).collect();
+        let retirees: Vec<String> = c
+            .colonnes_hors_export
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let lignes: Vec<String> = sqlx::query_scalar(&format!(
             "SELECT (to_jsonb(x) - $2::text[])::text FROM {} x WHERE ({filtre}) AND ({cond})",
             c.nom

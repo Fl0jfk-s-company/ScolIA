@@ -26,7 +26,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -35,13 +38,29 @@ fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
 }
 
 async fn cycle(State(st): State<AppState>, s: EntSession) -> Res<Json<TableauCycle>> {
-    json(st.ent.inclusion_tableau_cycle_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .inclusion_tableau_cycle_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 async fn statistiques(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CelluleStat>>> {
-    json(st.ent.inclusion_statistiques_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .inclusion_statistiques_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn conformite(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreConformite>) -> Res<Json<ConformiteEleve>> {
-    json(st.ent.inclusion_conformite_for_actor(s.etablissement_id, s.user_id, &s.role, f).await)
+async fn conformite(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreConformite>,
+) -> Res<Json<ConformiteEleve>> {
+    json(
+        st.ent
+            .inclusion_conformite_for_actor(s.etablissement_id, s.user_id, &s.role, f)
+            .await,
+    )
 }

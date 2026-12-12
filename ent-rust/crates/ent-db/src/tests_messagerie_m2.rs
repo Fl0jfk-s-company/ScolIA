@@ -4,8 +4,8 @@
 //! La décision pure de la matrice est testée sans base dans `msg_matrice::tests`.
 
 use super::tests_messagerie_m1::{
-    compter, corps_du_fil, ecrit, labo, lier, lit, nouveau_foyer,
-    nouvel_utilisateur, ouvrir, ouvrir_un, participants, role,
+    compter, corps_du_fil, ecrit, labo, lier, lit, nouveau_foyer, nouvel_utilisateur, ouvrir,
+    ouvrir_un, participants, role,
 };
 use super::*;
 use crate::msg_matrice::{
@@ -112,7 +112,10 @@ async fn m2_reglages_bornes_reserves_a_la_direction_et_historises() {
     .fetch_one(ent.pool())
     .await
     .unwrap();
-    assert_eq!(n, 2, "deux valeurs remplacées : la ligne de départ, puis la valeur fermée");
+    assert_eq!(
+        n, 2,
+        "deux valeurs remplacées : la ligne de départ, puis la valeur fermée"
+    );
     assert!(!vers_profs, "la valeur fermée remplacée est bien conservée");
     let r = sqlx::query("DELETE FROM ent_msg_reglage_version WHERE etablissement_id = $1")
         .bind(etab)
@@ -186,7 +189,10 @@ async fn m2_pieces_des_familles_fermees_par_reglage() {
         .unwrap();
     let mut p = piece(dir);
     p.message_id = reponse.id;
-    assert!(ent.attacher_piece_for_actor(role(Role::Direction), p).await.is_ok());
+    assert!(ent
+        .attacher_piece_for_actor(role(Role::Direction), p)
+        .await
+        .is_ok());
 }
 
 #[tokio::test]

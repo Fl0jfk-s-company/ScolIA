@@ -1,9 +1,9 @@
+use crate::champs_chiffres::ChampsSensibles;
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
     DomainError, FicheSante, Pai, PaiPiece, PassageInfirmerie, PassageInfirmerieMotif,
 };
-use crate::champs_chiffres::ChampsSensibles;
-use crate::tenant_tx::TenantTx;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -51,17 +51,31 @@ impl PgInfirmerieRepo {
         Ok(FicheScellee {
             allergies: c.sceller(T_FICHE, "allergies", id, &f.allergies)?,
             traitements: c.sceller(T_FICHE, "traitements", id, &f.traitements)?,
-            contre_indications: c.sceller(T_FICHE, "contre_indications", id, &f.contre_indications)?,
+            contre_indications: c.sceller(
+                T_FICHE,
+                "contre_indications",
+                id,
+                &f.contre_indications,
+            )?,
             medecin_nom: c.sceller_opt(T_FICHE, "medecin_nom", id, f.medecin_nom.as_deref())?,
             urgence_tel: c.sceller_opt(T_FICHE, "urgence_tel", id, f.urgence_tel.as_deref())?,
-            note_confidentielle: c.sceller(T_FICHE, "note_confidentielle", id, &f.note_confidentielle)?,
+            note_confidentielle: c.sceller(
+                T_FICHE,
+                "note_confidentielle",
+                id,
+                &f.note_confidentielle,
+            )?,
         })
     }
 
     pub async fn insert(&self, p: &PassageInfirmerie) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         // D3 : la note de soins est chiffrée (AAD = table + colonne + id de la ligne).
-        let note_scellee = self.champs.sceller(T_PASSAGE, "note_soins", p.id, &p.note_soins)?;
+        let note_scellee = self
+            .champs
+            .sceller(T_PASSAGE, "note_soins", p.id, &p.note_soins)?;
         sqlx::query(
             r#"
             INSERT INTO ent_infirmerie_passage (
@@ -92,7 +106,9 @@ impl PgInfirmerieRepo {
         eleve_id: Uuid,
         limit: i64,
     ) -> Result<Vec<PassageInfirmerie>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, PassageRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, motif, note_soins,
@@ -110,8 +126,7 @@ impl PgInfirmerieRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        rows
-            .into_iter()
+        rows.into_iter()
             .filter_map(|r| r.into_passage(&self.champs).transpose())
             .collect::<Result<Vec<_>, _>>()
     }
@@ -122,7 +137,9 @@ impl PgInfirmerieRepo {
         jour: NaiveDate,
         limit: i64,
     ) -> Result<Vec<PassageInfirmerie>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, PassageRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, motif, note_soins,
@@ -140,8 +157,7 @@ impl PgInfirmerieRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        rows
-            .into_iter()
+        rows.into_iter()
             .filter_map(|r| r.into_passage(&self.champs).transpose())
             .collect::<Result<Vec<_>, _>>()
     }
@@ -149,7 +165,9 @@ impl PgInfirmerieRepo {
     pub async fn upsert_fiche(&self, f: &FicheSante) -> Result<FicheSante, DomainError> {
         // Lecture préalable, scellement, écriture et éventuelle reprise : une seule
         // transaction `TenantTx` (RLS).
-        let mut tx = TenantTx::begin(&self.pool, f.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, f.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         // L'id de la ligne est conservé en cas de mise à jour : le chiffrement (AAD)
         // doit utiliser l'id réellement stocké.
         let existant: Option<(Uuid,)> = sqlx::query_as(
@@ -236,7 +254,9 @@ impl PgInfirmerieRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Option<FicheSante>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, FicheRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, allergies, traitements, contre_indications,
@@ -266,14 +286,13 @@ impl PgInfirmerieRepo {
         p: &Pai,
         extras: Option<&crate::sante_acc::ExtrasPai>,
     ) -> Result<Pai, DomainError> {
-        let existant: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_pai WHERE etablissement_id = $1 AND eleve_id = $2",
-        )
-        .bind(p.etablissement_id)
-        .bind(p.eleve_id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(map_sqlx)?;
+        let existant: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_pai WHERE etablissement_id = $1 AND eleve_id = $2")
+                .bind(p.etablissement_id)
+                .bind(p.eleve_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(map_sqlx)?;
         let id_ligne = existant.map(|(i,)| i).unwrap_or(p.id);
         let defaut;
         let ex = match extras {
@@ -358,12 +377,19 @@ impl PgInfirmerieRepo {
             .execute(&mut *conn)
             .await
             .map_err(map_sqlx)?;
-            return Ok(Pai { id: row.id, ..p.clone() });
+            return Ok(Pai {
+                id: row.id,
+                ..p.clone()
+            });
         }
         row.into_pai(&self.champs)
     }
 
-    fn sceller_pai(&self, id: Uuid, p: &Pai) -> Result<(String, String, String, String), DomainError> {
+    fn sceller_pai(
+        &self,
+        id: Uuid,
+        p: &Pai,
+    ) -> Result<(String, String, String, String), DomainError> {
         let c = &self.champs;
         Ok((
             c.sceller(T_PAI, "motif", id, &p.motif)?,
@@ -378,7 +404,9 @@ impl PgInfirmerieRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Option<Pai>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let pai = self.get_pai_tx(&mut tx, etablissement_id, eleve_id).await?;
         tx.commit().await.map_err(map_sqlx)?;
         Ok(pai)
@@ -414,7 +442,9 @@ impl PgInfirmerieRepo {
         let (Some(cle), Some(sha)) = (piece.storage_key.as_deref(), piece.sha256.as_deref()) else {
             return Err(DomainError::PaiPieceInvalide);
         };
-        let mut tx = TenantTx::begin(&self.pool, piece.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, piece.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_pai_piece (
@@ -446,7 +476,9 @@ impl PgInfirmerieRepo {
         etablissement_id: Uuid,
         pai_id: Uuid,
     ) -> Result<Vec<PaiPiece>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, PaiPieceRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, pai_id, nom, mime_type,
@@ -471,7 +503,9 @@ impl PgInfirmerieRepo {
         etablissement_id: Uuid,
         piece_id: Uuid,
     ) -> Result<Option<PaiPiece>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, PaiPieceRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, pai_id, nom, mime_type,
@@ -552,7 +586,12 @@ impl PaiRow {
             eleve_id: self.eleve_id,
             motif: c.ouvrir(T_PAI, "motif", self.id, &self.motif)?,
             mesures_accueil: c.ouvrir(T_PAI, "mesures_accueil", self.id, &self.mesures_accueil)?,
-            protocole_urgence: c.ouvrir(T_PAI, "protocole_urgence", self.id, &self.protocole_urgence)?,
+            protocole_urgence: c.ouvrir(
+                T_PAI,
+                "protocole_urgence",
+                self.id,
+                &self.protocole_urgence,
+            )?,
             note_interne: c.ouvrir(T_PAI, "note_interne", self.id, &self.note_interne)?,
             date_debut: self.date_debut,
             date_fin: self.date_fin,
@@ -589,11 +628,21 @@ impl FicheRow {
             eleve_id: self.eleve_id,
             allergies: c.ouvrir(T_FICHE, "allergies", self.id, &self.allergies)?,
             traitements: c.ouvrir(T_FICHE, "traitements", self.id, &self.traitements)?,
-            contre_indications: c.ouvrir(T_FICHE, "contre_indications", self.id, &self.contre_indications)?,
+            contre_indications: c.ouvrir(
+                T_FICHE,
+                "contre_indications",
+                self.id,
+                &self.contre_indications,
+            )?,
             pai_actif: self.pai_actif,
             medecin_nom: c.ouvrir_opt(T_FICHE, "medecin_nom", self.id, self.medecin_nom)?,
             urgence_tel: c.ouvrir_opt(T_FICHE, "urgence_tel", self.id, self.urgence_tel)?,
-            note_confidentielle: c.ouvrir(T_FICHE, "note_confidentielle", self.id, &self.note_confidentielle)?,
+            note_confidentielle: c.ouvrir(
+                T_FICHE,
+                "note_confidentielle",
+                self.id,
+                &self.note_confidentielle,
+            )?,
             updated_by_user_id: self.updated_by_user_id,
             updated_at: self.updated_at,
         })

@@ -21,9 +21,20 @@ use ent_auth::Action;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-pub const NATURES_LIGNE: [&str; 5] = ["defaut_assiduite", "abandon", "reorientation", "alternance", "absence_examen"];
+pub const NATURES_LIGNE: [&str; 5] = [
+    "defaut_assiduite",
+    "abandon",
+    "reorientation",
+    "alternance",
+    "absence_examen",
+];
 pub const SOURCES_BOURSE: [&str; 3] = ["etudiant", "crous", "secretariat"];
-pub const MOTIFS_DISPENSE: [&str; 4] = ["stage_etranger", "situation_particuliere", "amenagement_decide", "autre"];
+pub const MOTIFS_DISPENSE: [&str; 4] = [
+    "stage_etranger",
+    "situation_particuliere",
+    "amenagement_decide",
+    "autre",
+];
 /// Délai de réponse par défaut (S-5101 : 8 jours) et bornes admises.
 pub const DELAI_JUSTIFICATIF_DEFAUT: i64 = 8;
 
@@ -57,12 +68,20 @@ fn introuvable() -> EntDbError {
 }
 
 async fn jour(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)").bind(etab).fetch_one(conn).await.map_err(db)?;
+    let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)?;
     Ok(j)
 }
 
 /// Un défaut d'assiduité ne se signale pas pour une absence de moins d'un mois (R-PBA19).
-async fn assez_ancien(conn: &mut PgConnection, date_fait: NaiveDate, jour: NaiveDate) -> Result<bool, EntDbError> {
+async fn assez_ancien(
+    conn: &mut PgConnection,
+    date_fait: NaiveDate,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
     let (ok,): (bool,) = sqlx::query_as("SELECT $1::date <= ($2::date - INTERVAL '1 month')::date")
         .bind(date_fait)
         .bind(jour)
@@ -105,13 +124,19 @@ async fn controler_ligne(
     .await
     .map_err(db)?;
     if d.is_some() {
-        return Err(conflit("une dispense d'assiduité couvre la date du fait (R-PBA21)"));
+        return Err(conflit(
+            "une dispense d'assiduité couvre la date du fait (R-PBA21)",
+        ));
     }
     if l.nature == "defaut_assiduite" {
         if !assez_ancien(conn, l.date_fait, jour).await? {
-            return Err(conflit("aucun signalement pour une absence de moins d'un mois (R-PBA19)"));
+            return Err(conflit(
+                "aucun signalement pour une absence de moins d'un mois (R-PBA19)",
+            ));
         }
-        let demande = l.demande_id.ok_or_else(|| refus("un défaut d'assiduité exige la demande de justificatif"))?;
+        let demande = l
+            .demande_id
+            .ok_or_else(|| refus("un défaut d'assiduité exige la demande de justificatif"))?;
         let r: Option<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT eleve_id, issue FROM ent_postbac_justificatif_demande WHERE etablissement_id = $1 AND id = $2",
         )
@@ -122,20 +147,39 @@ async fn controler_ligne(
         .map_err(db)?;
         let (eleve_demande, issue) = r.ok_or_else(introuvable)?;
         if eleve_demande != l.eleve_id {
-            return Err(refus("la demande de justificatif concerne un autre étudiant"));
+            return Err(refus(
+                "la demande de justificatif concerne un autre étudiant",
+            ));
         }
-        if !matches!(issue.as_deref(), Some("non_justifie") | Some("sans_reponse")) {
-            return Err(conflit("la procédure contradictoire n'est pas conclue en défaveur de l'étudiant"));
+        if !matches!(
+            issue.as_deref(),
+            Some("non_justifie") | Some("sans_reponse")
+        ) {
+            return Err(conflit(
+                "la procédure contradictoire n'est pas conclue en défaveur de l'étudiant",
+            ));
         }
     } else if l.demande_id.is_some() {
-        return Err(refus("seule la nature « défaut d'assiduité » cite une demande de justificatif"));
+        return Err(refus(
+            "seule la nature « défaut d'assiduité » cite une demande de justificatif",
+        ));
     }
     Ok(())
 }
 
 impl PgEnt {
-    async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
-        let a = if signer { Action::PostbacCrousSigner } else { Action::PostbacCrous };
+    async fn crous_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        signer: bool,
+    ) -> Result<(), EntDbError> {
+        let a = if signer {
+            Action::PostbacCrousSigner
+        } else {
+            Action::PostbacCrous
+        };
         if self.a_action_etablissement(etab, acteur, role, a).await? {
             Ok(())
         } else {
@@ -298,7 +342,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouverte.is_some() {
-            return Err(conflit("une demande de justificatif est déjà en cours pour cet étudiant"));
+            return Err(conflit(
+                "une demande de justificatif est déjà en cours pour cet étudiant",
+            ));
         }
         let j = jour(&mut tx, etab).await?;
         let (id, echeance): (Uuid, NaiveDate) = sqlx::query_as(
@@ -315,7 +361,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DemandeJustificatif { id, eleve_id: eleve, echeance, issue: None })
+        Ok(DemandeJustificatif {
+            id,
+            eleve_id: eleve,
+            echeance,
+            issue: None,
+        })
     }
 
     /// PBA-154 (côté gestionnaire) : enregistre la réponse reçue de l'étudiant (pièce facultative). Ne conclut pas.
@@ -377,10 +428,18 @@ impl PgEnt {
         }
         let j = jour(&mut tx, etab).await?;
         match issue {
-            "sans_reponse" if repondu => return Err(conflit("l'étudiant a répondu : conclure « justifié » ou « non justifié »")),
-            "sans_reponse" if j <= echeance => return Err(conflit("le délai de réponse n'est pas échu")),
+            "sans_reponse" if repondu => {
+                return Err(conflit(
+                    "l'étudiant a répondu : conclure « justifié » ou « non justifié »",
+                ))
+            }
+            "sans_reponse" if j <= echeance => {
+                return Err(conflit("le délai de réponse n'est pas échu"))
+            }
             "non_justifie" if !repondu && j <= echeance => {
-                return Err(conflit("ni réponse ni échéance atteinte : l'étudiant peut encore répondre"))
+                return Err(conflit(
+                    "ni réponse ni échéance atteinte : l'étudiant peut encore répondre",
+                ))
             }
             _ => {}
         }
@@ -400,7 +459,13 @@ impl PgEnt {
     }
 
     /// PBA-156 : ouvre la liste CROUS en préparation de l'année (une seule non signée par année).
-    pub async fn postbac_liste_preparer(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Uuid) -> Result<Uuid, EntDbError> {
+    pub async fn postbac_liste_preparer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Uuid,
+    ) -> Result<Uuid, EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ex: Option<(Uuid,)> = sqlx::query_as(
@@ -459,7 +524,13 @@ impl PgEnt {
         if signee {
             return Err(conflit("liste signée : figée"));
         }
-        let ligne = LigneCrous { id: Uuid::new_v4(), eleve_id: eleve, nature: nature.into(), date_fait, demande_id };
+        let ligne = LigneCrous {
+            id: Uuid::new_v4(),
+            eleve_id: eleve,
+            nature: nature.into(),
+            date_fait,
+            demande_id,
+        };
         let j = jour(&mut tx, etab).await?;
         controler_ligne(&mut tx, etab, annee, &ligne, j).await?;
         sqlx::query(
@@ -484,19 +555,29 @@ impl PgEnt {
     }
 
     /// Retire une ligne de la liste en préparation.
-    pub async fn postbac_liste_retirer(&self, etab: Uuid, acteur: Uuid, role: &str, ligne: Uuid) -> Result<(), EntDbError> {
+    pub async fn postbac_liste_retirer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ligne: Uuid,
+    ) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(ligne)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(d) if d.message().contains("figées") => conflit("liste signée : figée"),
-                _ => db(e),
-            })?
-            .rows_affected();
+        let n = sqlx::query(
+            "DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(ligne)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.message().contains("figées") => {
+                conflit("liste signée : figée")
+            }
+            _ => db(e),
+        })?
+        .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
@@ -506,7 +587,13 @@ impl PgEnt {
 
     /// PBA-157 : la direction signe la liste (R-PBA20). Chaque ligne est revérifiée (une dispense accordée depuis, un
     /// boursier retiré) ; une liste vide ne se signe pas. La liste est ensuite figée.
-    pub async fn postbac_liste_signer(&self, etab: Uuid, acteur: Uuid, role: &str, liste: Uuid) -> Result<(), EntDbError> {
+    pub async fn postbac_liste_signer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        liste: Uuid,
+    ) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, true).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Uuid, bool)> = sqlx::query_as(
@@ -607,7 +694,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drop(conn);
-        self.tracer_consultation(etab, acteur, role, None, "liste_crous", "Consultation d'une liste CROUS", false).await?;
+        self.tracer_consultation(
+            etab,
+            acteur,
+            role,
+            None,
+            "liste_crous",
+            "Consultation d'une liste CROUS",
+            false,
+        )
+        .await?;
         Ok((l, lignes))
     }
 }

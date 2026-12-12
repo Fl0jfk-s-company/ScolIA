@@ -28,7 +28,11 @@ pub const AVIS_DECLARES: &[&str] = &[
 ];
 
 /// Natures de tâche déclarées au socle 29 (« Ma file », rapprochement quand le 29 arrive).
-pub const TACHES_DECLAREES: &[&str] = &["demandes.a_traiter", "demandes.complement", "demandes.en_retard"];
+pub const TACHES_DECLAREES: &[&str] = &[
+    "demandes.a_traiter",
+    "demandes.complement",
+    "demandes.en_retard",
+];
 
 /// Ce que le noyau applique à une nature et que sa déclaration de champs ne porte pas.
 #[derive(Debug, Clone, Copy)]
@@ -59,8 +63,11 @@ pub struct RaccourciDecl {
 
 const PERS: &[PublicNature] = &[PublicNature::Personnel];
 const FAMILLE: &[PublicNature] = &[PublicNature::Responsable, PublicNature::EleveMajeur];
-const FAMILLE_ELEVE: &[PublicNature] =
-    &[PublicNature::Responsable, PublicNature::EleveMajeur, PublicNature::EleveMineur];
+const FAMILLE_ELEVE: &[PublicNature] = &[
+    PublicNature::Responsable,
+    PublicNature::EleveMajeur,
+    PublicNature::EleveMineur,
+];
 
 /// Les natures intégrées de la bascule qui s'ajoutent aux quatre natures du cœur (`demandes::NATURES`, dont
 /// l'ordre est figé : des tests du lot N1-0 les indexent).
@@ -69,13 +76,29 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "numerique.assistance",
         version: 1,
         libelle: "Assistance numérique",
-        mots_cles: &["mot de passe", "ordinateur", "imprimante", "logiciel", "ENT", "informatique", "poste"],
+        mots_cles: &[
+            "mot de passe",
+            "ordinateur",
+            "imprimante",
+            "logiciel",
+            "ENT",
+            "informatique",
+            "poste",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C1,
         champs: &[
             champ(
                 "zone",
-                ChampType::Liste(&["compte", "mot_de_passe", "poste", "imprimante", "logiciel", "ent", "autre"]),
+                ChampType::Liste(&[
+                    "compte",
+                    "mot_de_passe",
+                    "poste",
+                    "imprimante",
+                    "logiciel",
+                    "ent",
+                    "autre",
+                ]),
                 true,
             ),
             champ("precision_poste", ChampType::Texte { max: 120 }, false),
@@ -91,12 +114,23 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "numerique.acces_compte",
         version: 1,
         libelle: "Je n'arrive pas à me connecter",
-        mots_cles: &["connexion", "identifiant", "mot de passe oublié", "compte bloqué", "se connecter"],
+        mots_cles: &[
+            "connexion",
+            "identifiant",
+            "mot de passe oublié",
+            "compte bloqué",
+            "se connecter",
+        ],
         publics: FAMILLE_ELEVE,
         confidentialite: Confidentialite::C1,
         champs: &[champ(
             "probleme",
-            ChampType::Liste(&["mot_de_passe_oublie", "compte_bloque", "pas_de_compte", "autre"]),
+            ChampType::Liste(&[
+                "mot_de_passe_oublie",
+                "compte_bloque",
+                "pas_de_compte",
+                "autre",
+            ]),
             true,
         )],
         texte_max: Some(1000),
@@ -110,7 +144,13 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "entretien.demande",
         version: 1,
         libelle: "Demande d'entretien ou de ménage",
-        mots_cles: &["ménage", "nettoyage", "poubelles", "salle à préparer", "entretien"],
+        mots_cles: &[
+            "ménage",
+            "nettoyage",
+            "poubelles",
+            "salle à préparer",
+            "entretien",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C0,
         champs: &[
@@ -133,13 +173,24 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "comptabilite.demande_interne",
         version: 1,
         libelle: "Demande à la comptabilité",
-        mots_cles: &["facture", "bon de commande", "avance", "remboursement", "frais"],
+        mots_cles: &[
+            "facture",
+            "bon de commande",
+            "avance",
+            "remboursement",
+            "frais",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C1,
         champs: &[
             champ(
                 "type_demande",
-                ChampType::Liste(&["facture", "bon_de_commande", "avance", "remboursement_frais"]),
+                ChampType::Liste(&[
+                    "facture",
+                    "bon_de_commande",
+                    "avance",
+                    "remboursement_frais",
+                ]),
                 true,
             ),
             champ("montant", ChampType::Decimal, false),
@@ -159,7 +210,14 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         publics: PERS,
         confidentialite: Confidentialite::C0,
         champs: &[
-            champ("quantite", ChampType::Entier { min: 1, max: 10_000 }, true),
+            champ(
+                "quantite",
+                ChampType::Entier {
+                    min: 1,
+                    max: 10_000,
+                },
+                true,
+            ),
             champ("reference", ChampType::Texte { max: 120 }, false),
         ],
         texte_max: Some(1000),
@@ -173,7 +231,12 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "direction.question",
         version: 1,
         libelle: "Question ou demande à la direction",
-        mots_cles: &["direction", "chef d'établissement", "question", "rendez-vous"],
+        mots_cles: &[
+            "direction",
+            "chef d'établissement",
+            "question",
+            "rendez-vous",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C1,
         champs: &[],
@@ -193,7 +256,12 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         confidentialite: Confidentialite::C1,
         champs: &[champ(
             "type_demande",
-            ChampType::Liste(&["surveillance", "salle_etude", "appel_a_faire_passer", "autre"]),
+            ChampType::Liste(&[
+                "surveillance",
+                "salle_etude",
+                "appel_a_faire_passer",
+                "autre",
+            ]),
             true,
         )],
         texte_max: Some(2000),
@@ -211,7 +279,11 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         publics: FAMILLE,
         confidentialite: Confidentialite::C1,
         champs: &[
-            champ("document", ChampType::Liste(&["bulletin", "releve_notes", "diplome_etablissement"]), true),
+            champ(
+                "document",
+                ChampType::Liste(&["bulletin", "releve_notes", "diplome_etablissement"]),
+                true,
+            ),
             champ("periode", ChampType::Texte { max: 120 }, false),
         ],
         texte_max: Some(1000),
@@ -230,7 +302,12 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         confidentialite: Confidentialite::C0,
         champs: &[champ(
             "objet_perdu",
-            ChampType::Liste(&["carte_eleve", "carnet_correspondance", "casier", "carte_cantine"]),
+            ChampType::Liste(&[
+                "carte_eleve",
+                "carnet_correspondance",
+                "casier",
+                "carte_cantine",
+            ]),
             true,
         )],
         texte_max: Some(500),
@@ -259,7 +336,12 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "comptabilite.demande_famille",
         version: 1,
         libelle: "Demande à la comptabilité",
-        mots_cles: &["facture", "attestation de paiement", "frais de scolarité", "paiement"],
+        mots_cles: &[
+            "facture",
+            "attestation de paiement",
+            "frais de scolarité",
+            "paiement",
+        ],
         publics: FAMILLE,
         confidentialite: Confidentialite::C1,
         champs: &[champ(
@@ -278,7 +360,14 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "rh.hse",
         version: 1,
         libelle: "Demande d'heures supplémentaires effectives (HSE)",
-        mots_cles: &["HSE", "heures supplémentaires", "soutien", "atelier", "heures faites", "accompagnement"],
+        mots_cles: &[
+            "HSE",
+            "heures supplémentaires",
+            "soutien",
+            "atelier",
+            "heures faites",
+            "accompagnement",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C1,
         champs: &[
@@ -296,7 +385,11 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
                 true,
             ),
             // Quarts d'heure : D-061, les HSE se comptent en heures, jamais en euros.
-            champ("volume_quarts", ChampType::Entier { min: 1, max: 1600 }, true),
+            champ(
+                "volume_quarts",
+                ChampType::Entier { min: 1, max: 1600 },
+                true,
+            ),
             champ("periode_du", ChampType::Date, true),
             champ("periode_au", ChampType::Date, true),
             champ("lieu", ChampType::Texte { max: 120 }, false),
@@ -312,7 +405,14 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         code: "reprographie.tirage",
         version: 1,
         libelle: "Demande de copies (reprographie)",
-        mots_cles: &["photocopies", "copies", "reprographie", "imprimer", "tirage", "polycopiés"],
+        mots_cles: &[
+            "photocopies",
+            "copies",
+            "reprographie",
+            "imprimer",
+            "tirage",
+            "polycopiés",
+        ],
         publics: PERS,
         confidentialite: Confidentialite::C1,
         champs: &[
@@ -339,7 +439,12 @@ pub const RACCOURCIS: &[RaccourciDecl] = &[
     RaccourciDecl {
         code: "absences.declarer",
         libelle: "Déclarer une absence ou demander une autorisation d'absence",
-        mots_cles: &["absence", "congé", "autorisation d'absence", "arrêt maladie"],
+        mots_cles: &[
+            "absence",
+            "congé",
+            "autorisation d'absence",
+            "arrêt maladie",
+        ],
         socle: "15",
         lien: "/absences-personnels/declarer",
         publics: PERS,
@@ -387,7 +492,13 @@ pub const RACCOURCIS: &[RaccourciDecl] = &[
     RaccourciDecl {
         code: "administratif.coordonnees",
         libelle: "Changer mes coordonnées ou ma situation",
-        mots_cles: &["adresse", "téléphone", "coordonnées", "déménagement", "situation"],
+        mots_cles: &[
+            "adresse",
+            "téléphone",
+            "coordonnées",
+            "déménagement",
+            "situation",
+        ],
         socle: "4",
         lien: "/administratif/coordonnees",
         publics: FAMILLE,
@@ -448,18 +559,38 @@ pub const METAS: &[NatureMeta] = &[
     meta!("secretariat.demande_interne", "n1", None, false),
     meta!("maintenance.intervention", "44", Some("gravite"), false),
     meta!("rh.demande_agent", "49", Some("type_demande"), false),
-    meta!("scolarite.attestation", "n1", Some("type_attestation"), true),
+    meta!(
+        "scolarite.attestation",
+        "n1",
+        Some("type_attestation"),
+        true
+    ),
     meta!("numerique.assistance", "n1", Some("zone"), false),
     meta!("numerique.acces_compte", "n1", Some("probleme"), false),
     meta!("entretien.demande", "44", Some("type_entretien"), false),
-    meta!("comptabilite.demande_interne", "48", Some("type_demande"), false),
+    meta!(
+        "comptabilite.demande_interne",
+        "48",
+        Some("type_demande"),
+        false
+    ),
     meta!("achat.fournitures", "48", None, false),
     meta!("direction.question", "n1", None, false),
-    meta!("vie_scolaire.demande_interne", "n1", Some("type_demande"), false),
+    meta!(
+        "vie_scolaire.demande_interne",
+        "n1",
+        Some("type_demande"),
+        false
+    ),
     meta!("scolarite.duplicata", "23", Some("document"), true),
     meta!("scolarite.carte_eleve", "n1", Some("objet_perdu"), false),
     meta!("secretariat.demande_famille", "n1", None, false),
-    meta!("comptabilite.demande_famille", "24", Some("type_demande"), true),
+    meta!(
+        "comptabilite.demande_famille",
+        "24",
+        Some("type_demande"),
+        true
+    ),
     meta!("rh.hse", "n1", Some("motif"), false),
     // Le socle 44 reprendra la déclaration (même code, mêmes tables, R-DM45).
     meta!("reprographie.tirage", "n1", Some("format"), false),
@@ -500,10 +631,18 @@ pub struct MembreDefaut {
 }
 
 const fn fonction(code: &'static str, responsable: bool, rang: i16) -> MembreDefaut {
-    MembreDefaut { source: SourceDefaut::Fonction(code), responsable, rang }
+    MembreDefaut {
+        source: SourceDefaut::Fonction(code),
+        responsable,
+        rang,
+    }
 }
 const fn mission(code: &'static str, responsable: bool, rang: i16) -> MembreDefaut {
-    MembreDefaut { source: SourceDefaut::Mission(code), responsable, rang }
+    MembreDefaut {
+        source: SourceDefaut::Mission(code),
+        responsable,
+        rang,
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -703,7 +842,8 @@ pub fn verifier_catalogue() -> Result<(), String> {
         if !codes.insert(n.code) {
             return Err(format!("code « {} » en double", n.code));
         }
-        let m = meta(n.code).ok_or_else(|| format!("{} : aucune méta (propriétaire, avis, tâches)", n.code))?;
+        let m = meta(n.code)
+            .ok_or_else(|| format!("{} : aucune méta (propriétaire, avis, tâches)", n.code))?;
         if m.proprietaire.is_empty() {
             return Err(format!("{} : propriétaire absent", n.code));
         }
@@ -712,33 +852,54 @@ pub fn verifier_catalogue() -> Result<(), String> {
             return Err(format!("{} : natures d'avis absentes ou inconnues", n.code));
         }
         if m.taches.is_empty() || m.taches.iter().any(|t| !TACHES_DECLAREES.contains(t)) {
-            return Err(format!("{} : natures de tâche absentes ou inconnues", n.code));
+            return Err(format!(
+                "{} : natures de tâche absentes ou inconnues",
+                n.code
+            ));
         }
         // La catégorie de routage est un champ liste de la nature.
         if let Some(cc) = m.categorie_champ {
             match n.champs.iter().find(|c| c.code == cc) {
-                Some(ChampDecl { type_: ChampType::Liste(_), .. }) => {}
-                _ => return Err(format!("{} : catégorie de routage « {cc} » n'est pas un champ liste", n.code)),
+                Some(ChampDecl {
+                    type_: ChampType::Liste(_),
+                    ..
+                }) => {}
+                _ => {
+                    return Err(format!(
+                        "{} : catégorie de routage « {cc} » n'est pas un champ liste",
+                        n.code
+                    ))
+                }
             }
         }
         // Routage par défaut résolu vers une file ET une file de repli.
-        let f = file_decl(n.file_defaut).ok_or_else(|| format!("{} : file « {} » inconnue", n.code, n.file_defaut))?;
+        let f = file_decl(n.file_defaut)
+            .ok_or_else(|| format!("{} : file « {} » inconnue", n.code, n.file_defaut))?;
         if f.repli.is_none() && f.type_ != "repli" {
             return Err(format!("{} : file « {} » sans repli", n.code, f.code));
         }
         // Une nature C3 ne se route jamais vers une file non confidentielle ; C2+ non plus.
         let confidentielle = matches!(n.confidentialite, Confidentialite::C2 | Confidentialite::C3);
         if confidentielle && !matches!(f.type_, "confidentielle" | "direction") {
-            return Err(format!("{} : nature C2+ routée vers une file non confidentielle", n.code));
+            return Err(format!(
+                "{} : nature C2+ routée vers une file non confidentielle",
+                n.code
+            ));
         }
     }
     // Les raccourcis : lien profond interne, aucun champ, codes distincts des natures (R-DM1).
     for r in RACCOURCIS {
         if !codes.insert(r.code) {
-            return Err(format!("raccourci « {} » en double avec une nature", r.code));
+            return Err(format!(
+                "raccourci « {} » en double avec une nature",
+                r.code
+            ));
         }
         if !r.lien.starts_with('/') || r.lien.starts_with("//") || r.lien.contains("://") {
-            return Err(format!("raccourci « {} » : lien profond non interne", r.code));
+            return Err(format!(
+                "raccourci « {} » : lien profond non interne",
+                r.code
+            ));
         }
         if r.libelle.trim().is_empty() || r.mots_cles.is_empty() || r.publics.is_empty() {
             return Err(format!("raccourci « {} » incomplet", r.code));
@@ -749,7 +910,10 @@ pub fn verifier_catalogue() -> Result<(), String> {
     for f in FILES_DEFAUT {
         if let Some(r) = f.repli {
             if !vues.contains(&r) {
-                return Err(format!("file « {} » : repli « {r} » absent ou créé après", f.code));
+                return Err(format!(
+                    "file « {} » : repli « {r} » absent ou créé après",
+                    f.code
+                ));
             }
             let cible = file_decl(r).ok_or("repli inconnu")?;
             if matches!(f.type_, "confidentielle" | "direction") && cible.type_ != "repli" {

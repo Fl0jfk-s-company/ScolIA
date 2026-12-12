@@ -72,8 +72,7 @@ impl Rep {
         matches!(
             self.statut,
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
-        )
-            || (self.statut == StatusCode::CONFLICT && self.texte.contains("\"motif_requis\""))
+        ) || (self.statut == StatusCode::CONFLICT && self.texte.contains("\"motif_requis\""))
     }
 }
 
@@ -96,7 +95,9 @@ fn uuid(v: &Value) -> Uuid {
 
 fn jour_semaine_courant() -> u32 {
     use chrono::Datelike;
-    domain_eleve::horloge::jour_paris().weekday().number_from_monday()
+    domain_eleve::horloge::jour_paris()
+        .weekday()
+        .number_from_monday()
 }
 
 fn aujourdhui() -> String {

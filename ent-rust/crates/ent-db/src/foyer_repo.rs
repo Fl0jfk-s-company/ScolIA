@@ -1,7 +1,7 @@
+use crate::tenant_tx::TenantTx;
 use domain_eleve::{assert_parts_paiement, DomainError, LienDossier};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 /// Droit du lien famille relu avant un envoi de l'ancien chemin (socle 8 N0b, E2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,7 +110,9 @@ impl PgFoyerRepo {
         libelle: Option<&str>,
     ) -> Result<Uuid, DomainError> {
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_foyer (id, etablissement_id, libelle, created_at)
@@ -141,7 +143,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(foyer_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row)
@@ -168,7 +174,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(foyer_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows
@@ -204,7 +214,9 @@ impl PgFoyerRepo {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .map(|s| format!("%{s}%"));
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows: Vec<(Uuid, Option<String>, i64)> = if let Some(p) = pattern {
             sqlx::query_as(
                 r#"
@@ -279,7 +291,9 @@ impl PgFoyerRepo {
         } else {
             lien
         };
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
 
         sqlx::query(
             r#"
@@ -350,7 +364,9 @@ impl PgFoyerRepo {
             .collect();
         assert_parts_paiement(&parts)?;
 
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         for (lien_id, cmd) in &cmds {
             let current = by_id.get(lien_id).ok_or(DomainError::NotFound)?;
             let lien = cmd.lien.trim();
@@ -407,7 +423,9 @@ impl PgFoyerRepo {
             .map(|(_, _, p, part)| (p, part))
             .collect();
         assert_parts_paiement(&parts)?;
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             DELETE FROM ent_eleve_lien
@@ -442,7 +460,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(lien_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(LienRow::into_lien))
@@ -464,7 +486,9 @@ impl PgFoyerRepo {
         parts.push((cmd.est_payeur, cmd.part_paiement));
         assert_parts_paiement(&parts)?;
 
-        let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_lien (
@@ -521,7 +545,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)
     }
@@ -544,7 +572,11 @@ impl PgFoyerRepo {
         .bind(etablissement_id)
         .bind(user_id)
         .bind(eleve_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(LienRow::into_lien))
@@ -578,7 +610,11 @@ impl PgFoyerRepo {
         ))
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(LienRow::into_lien).collect())
@@ -611,7 +647,11 @@ impl PgFoyerRepo {
         .bind(etablissement_id)
         .bind(user_id)
         .bind(eleve_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(|r| (LienRow::into_lien(r.lien), r.autorite_parentale)))
@@ -638,7 +678,11 @@ impl PgFoyerRepo {
         .bind(etablissement_id)
         .bind(user_id)
         .bind(eleve_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(LienRow::into_lien))
@@ -700,7 +744,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(foyer_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(|(e,)| e).collect())
@@ -719,7 +767,8 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Vec<String>, DomainError> {
-        self.emails_parents_eleve_avec_droit(etablissement_id, eleve_id, None).await
+        self.emails_parents_eleve_avec_droit(etablissement_id, eleve_id, None)
+            .await
     }
 
     /// Comme `emails_parents_eleve`, en relisant le droit du lien de chaque responsable qui a un
@@ -750,11 +799,15 @@ impl PgFoyerRepo {
             "#
         );
         let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
+            .bind(etablissement_id)
+            .bind(eleve_id)
+            .fetch_all(
+                &mut *TenantTx::begin(&self.pool, etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?,
+            )
+            .await
+            .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(|(e,)| e).collect())
     }
 
@@ -767,7 +820,8 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Vec<String>, DomainError> {
-        self.telephones_parents_eleve_avec_droit(etablissement_id, eleve_id, None).await
+        self.telephones_parents_eleve_avec_droit(etablissement_id, eleve_id, None)
+            .await
     }
 
     /// Comme `telephones_parents_eleve`, avec relecture du droit du lien (voir
@@ -797,11 +851,15 @@ impl PgFoyerRepo {
             "#
         );
         let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
+            .bind(etablissement_id)
+            .bind(eleve_id)
+            .fetch_all(
+                &mut *TenantTx::begin(&self.pool, etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?,
+            )
+            .await
+            .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(|(e,)| e).collect())
     }
 
@@ -822,7 +880,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(LienRow::into_lien).collect())
@@ -848,7 +910,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows
@@ -899,7 +965,11 @@ impl PgFoyerRepo {
         )
         .bind(etablissement_id)
         .bind(user_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(LienRow::into_lien).collect())

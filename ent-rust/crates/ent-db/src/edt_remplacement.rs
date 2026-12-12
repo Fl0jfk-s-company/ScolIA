@@ -22,9 +22,9 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::edt_admin::{CreneauConflit, PlanEdt, conflits_entre};
+use crate::edt_admin::{conflits_entre, CreneauConflit, PlanEdt};
 use crate::edt_modif::{pont_journaliser, pont_lever};
-use crate::ref_commun::{Acteur, conflit, db, introuvable, invalide, publier_agg};
+use crate::ref_commun::{conflit, db, introuvable, invalide, publier_agg, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -475,7 +475,8 @@ impl PgEnt {
         absence_rh_id: Option<Uuid>,
     ) -> Result<Uuid, EntDbError> {
         // Une décision qui en remplace une autre garde l'état précédent (AR-14, R-AP8).
-        if let Some((precedent, ..)) = Self::exception_existante(tx, etab, creneau_id, jour).await? {
+        if let Some((precedent, ..)) = Self::exception_existante(tx, etab, creneau_id, jour).await?
+        {
             Self::archiver_exception(tx, etab, precedent, "remplacee", par).await?;
         }
         let (id,): (Uuid,) = sqlx::query_as(
@@ -849,7 +850,9 @@ impl PgEnt {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6))")
             .bind(format!("{etab}:{}", cmd.creneau_id))
             .execute(&mut *tx)
@@ -973,8 +976,19 @@ impl PgEnt {
         )
         .await?;
         let mid = pont_journaliser(
-            &mut tx, etab, a.user_id, cmd.creneau_id, cmd.jour, "remplacement", Some(exc_id), None, salle,
-            Some(cmd.remplacant_user_id), cmd.absence_rh_id, None, None,
+            &mut tx,
+            etab,
+            a.user_id,
+            cmd.creneau_id,
+            cmd.jour,
+            "remplacement",
+            Some(exc_id),
+            None,
+            salle,
+            Some(cmd.remplacant_user_id),
+            cmd.absence_rh_id,
+            None,
+            None,
         )
         .await?;
         Self::sync_seance(
@@ -1067,7 +1081,9 @@ impl PgEnt {
                 "Ce cours a été déplacé ce jour-là : on ne l'annule pas à son horaire d'origine.",
             ));
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6))")
             .bind(format!("{etab}:{creneau_id}"))
             .execute(&mut *tx)
@@ -1105,8 +1121,19 @@ impl PgEnt {
         )
         .await?;
         let mid = pont_journaliser(
-            &mut tx, etab, a.user_id, creneau_id, jour, "annulation", Some(exc_id), None, None, None,
-            absence_rh_id, None, None,
+            &mut tx,
+            etab,
+            a.user_id,
+            creneau_id,
+            jour,
+            "annulation",
+            Some(exc_id),
+            None,
+            None,
+            None,
+            absence_rh_id,
+            None,
+            None,
         )
         .await?;
         Self::sync_seance(&mut tx, etab, creneau_id, jour, "annulee", None, None).await?;
@@ -1183,7 +1210,9 @@ impl PgEnt {
         if occupee {
             return Err(conflit());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6))")
             .bind(format!("{etab}:{creneau_id}"))
             .execute(&mut *tx)
@@ -1222,8 +1251,19 @@ impl PgEnt {
         )
         .await?;
         let mid = pont_journaliser(
-            &mut tx, etab, a.user_id, creneau_id, jour, "changement_salle", Some(exc_id), None, Some(salle),
-            rempl, None, None, None,
+            &mut tx,
+            etab,
+            a.user_id,
+            creneau_id,
+            jour,
+            "changement_salle",
+            Some(exc_id),
+            None,
+            Some(salle),
+            rempl,
+            None,
+            None,
+            None,
         )
         .await?;
         Self::sync_seance(
@@ -1269,7 +1309,9 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let etab = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let Some((exc_id, nature, levees)) =
             Self::lever_exception_tx(&mut tx, etab, creneau_id, jour, a.user_id).await?
         else {
@@ -1306,8 +1348,7 @@ impl PgEnt {
             .execute(&mut **tx)
             .await
             .map_err(db)?;
-        let Some((exc_id, _, _, _)) =
-            Self::exception_existante(tx, etab, creneau_id, jour).await?
+        let Some((exc_id, _, _, _)) = Self::exception_existante(tx, etab, creneau_id, jour).await?
         else {
             return Ok(None);
         };
@@ -1357,8 +1398,13 @@ impl PgEnt {
             .map_err(db)?;
             if !ids.is_empty() {
                 // D1 : la séance d'arrivée peut déjà porter un cahier : retirée, jamais supprimée.
-                crate::referentiel_seances::retirer_ou_supprimer_seances(tx, etab, &ids, "déplacement levé")
-                    .await?;
+                crate::referentiel_seances::retirer_ou_supprimer_seances(
+                    tx,
+                    etab,
+                    &ids,
+                    "déplacement levé",
+                )
+                .await?;
             }
         }
         // Exception : archivée (qui l'avait posée, quand, par qui levée) puis retirée de la table
@@ -1565,7 +1611,9 @@ impl PgEnt {
             return Err(conflit());
         }
 
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6))")
             .bind(format!("{etab}:{}", cmd.creneau_id))
             .execute(&mut *tx)
@@ -1680,8 +1728,19 @@ impl PgEnt {
             }
         }
         let mid = pont_journaliser(
-            &mut tx, etab, a.user_id, cmd.creneau_id, cmd.jour, "deplacement", Some(exc_id), Some(depl_id), salle,
-            None, None, None, Some(cmd.nouveau_jour),
+            &mut tx,
+            etab,
+            a.user_id,
+            cmd.creneau_id,
+            cmd.jour,
+            "deplacement",
+            Some(exc_id),
+            Some(depl_id),
+            salle,
+            None,
+            None,
+            None,
+            Some(cmd.nouveau_jour),
         )
         .await?;
         let ev = publier_agg(
@@ -1725,13 +1784,24 @@ mod tests_tri_candidats {
     use super::*;
 
     fn c(nom: &str, competent: bool, charge: usize) -> Candidat {
-        Candidat { user_id: Uuid::new_v4(), nom: Some(nom.into()), competent, seances_ce_jour: charge }
+        Candidat {
+            user_id: Uuid::new_v4(),
+            nom: Some(nom.into()),
+            competent,
+            seances_ce_jour: charge,
+        }
     }
 
     /// AR-26 : l'ordre des candidats — compétents d'abord, puis les moins chargés, puis le nom.
     #[test]
     fn ar26_ordre_des_candidats() {
-        let mut v = vec![c("Zoé", false, 0), c("Yann", true, 3), c("Adèle", true, 1), c("Bruno", true, 1), c("Alice", false, 0)];
+        let mut v = vec![
+            c("Zoé", false, 0),
+            c("Yann", true, 3),
+            c("Adèle", true, 1),
+            c("Bruno", true, 1),
+            c("Alice", false, 0),
+        ];
         trier_candidats(&mut v);
         let noms: Vec<&str> = v.iter().map(|x| x.nom.as_deref().unwrap()).collect();
         assert_eq!(noms, vec!["Adèle", "Bruno", "Yann", "Alice", "Zoé"]);

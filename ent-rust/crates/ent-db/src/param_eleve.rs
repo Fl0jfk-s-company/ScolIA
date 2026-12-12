@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use domain_eleve::{
-    champ_catalogue, valider_regle_auto, valider_reglage, verifier_modification_directe,
+    champ_catalogue, valider_reglage, valider_regle_auto, verifier_modification_directe,
     ErreurProposition, ModificationLocale, ProfilEtablissement, ReglageChamp, SaisieFamille,
     SourceFoi, SourceProposition, CATALOGUE_CHAMPS_ELEVE,
 };
@@ -110,7 +110,8 @@ pub(crate) async fn exiger_saisie_famille_tx(
     etab: Uuid,
     champ: &str,
 ) -> Result<(), EntDbError> {
-    let def = champ_catalogue(champ).ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
+    let def =
+        champ_catalogue(champ).ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
     let r = match reglage_champ_ligne_tx(conn, etab, champ).await? {
         Some(r) => r,
         None => ReglageChamp::defaut_pour(def),
@@ -154,7 +155,9 @@ pub(crate) async fn reglage_champ_tx(
     .await?;
     match l {
         Some(l) => Ok(lire_ligne(l)?.1),
-        None => Ok(champ_catalogue(champ).map_or_else(ReglageChamp::defaut, ReglageChamp::defaut_pour)),
+        None => {
+            Ok(champ_catalogue(champ).map_or_else(ReglageChamp::defaut, ReglageChamp::defaut_pour))
+        }
     }
 }
 
@@ -178,7 +181,12 @@ pub(crate) async fn regle_auto_active_tx(
 }
 
 impl PgEnt {
-    async fn exiger_parametrer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_parametrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, acteur, role, Action::ElevesParametrer)
             .await?
@@ -244,7 +252,10 @@ impl PgEnt {
                 code: d.code,
                 libelle: d.libelle,
                 regle: reglages.contains_key(d.code),
-                reglage: reglages.get(d.code).cloned().unwrap_or_else(|| ReglageChamp::defaut_pour(d)),
+                reglage: reglages
+                    .get(d.code)
+                    .cloned()
+                    .unwrap_or_else(|| ReglageChamp::defaut_pour(d)),
                 regles_auto: regles
                     .iter()
                     .filter(|(c, _)| c == d.code)
@@ -342,10 +353,12 @@ impl PgEnt {
             .ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Sérialise les réglages concurrents d'un même établissement.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('param_eleve:' || $1::text, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('param_eleve:' || $1::text, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await?;
         let mut r = reglage_champ_tx(&mut tx, etab, def.code).await?;
         if let Some(v) = m.visible {
             r.visible = v;
@@ -469,7 +482,11 @@ impl PgEnt {
             &mut tx,
             etab,
             acteur,
-            if actif { "regle_auto_active" } else { "regle_auto_retiree" },
+            if actif {
+                "regle_auto_active"
+            } else {
+                "regle_auto_retiree"
+            },
             &[def.code],
             None,
         )
@@ -495,10 +512,12 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('param_eleve:' || $1::text, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('param_eleve:' || $1::text, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await?;
         let mut codes: Vec<&str> = Vec::new();
         for def in CATALOGUE_CHAMPS_ELEVE {
             let r = domain_eleve::reglage_profil(profil, def.code)
@@ -534,8 +553,15 @@ impl PgEnt {
         .bind(acteur)
         .execute(&mut *tx)
         .await?;
-        Self::tracer_parametrage(&mut tx, etab, acteur, "profil_applique", &codes, Some(profil.code()))
-            .await?;
+        Self::tracer_parametrage(
+            &mut tx,
+            etab,
+            acteur,
+            "profil_applique",
+            &codes,
+            Some(profil.code()),
+        )
+        .await?;
         let p = Self::lire_parametrage(&mut tx, etab).await?;
         tx.commit().await?;
         Ok(p)

@@ -1,7 +1,7 @@
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::{
-    assert_password_max_len, assert_password_policy, generate_session_token, hash_password, hash_token, normalize_email,
-    verify_password, AuthError, Role,
+    assert_password_max_len, assert_password_policy, generate_session_token, hash_password,
+    hash_token, normalize_email, verify_password, AuthError, Role,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -414,7 +414,11 @@ impl PgAuthRepo {
             return Err(AuthError::TooManyAttempts);
         }
         if let Some(k) = &ip_key {
-            if self.login_attempt(k, login_max_failed_ip()).await?.verrouille {
+            if self
+                .login_attempt(k, login_max_failed_ip())
+                .await?
+                .verrouille
+            {
                 return Err(AuthError::TooManyAttempts);
             }
         }
@@ -527,21 +531,25 @@ impl PgAuthRepo {
         let now = Utc::now();
         let (expires_at, inactivite_max_secs): (DateTime<Utc>, Option<i32>) =
             match (opts.portee, opts.client) {
-                (PorteeSession::Enrolement, _) => (
-                    now + Duration::minutes(session_enrolement_minutes()),
-                    None,
-                ),
+                (PorteeSession::Enrolement, _) => {
+                    (now + Duration::minutes(session_enrolement_minutes()), None)
+                }
                 (_, ClientSession::Web) => (
                     now + Duration::hours(session_web_max_heures()),
                     Some((session_web_inactivite_minutes() * 60).min(i32::MAX as i64) as i32),
                 ),
                 (_, ClientSession::Mobile) => (now + Duration::days(session_mobile_jours()), None),
             };
-        let appareil = opts
-            .appareil
+        let appareil = opts.appareil.as_deref().map(|a| {
+            a.chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect::<String>()
+        });
+        let ip = opts
+            .ip
             .as_deref()
-            .map(|a| a.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
-        let ip = opts.ip.as_deref().map(|a| a.chars().take(64).collect::<String>());
+            .map(|a| a.chars().take(64).collect::<String>());
 
         sqlx::query(
             r#"
@@ -643,7 +651,16 @@ impl PgAuthRepo {
         Ok(rows
             .into_iter()
             .map(
-                |(session_id, etablissement_id, client, assurance, appareil, created_at, last_seen_at, expires_at)| {
+                |(
+                    session_id,
+                    etablissement_id,
+                    client,
+                    assurance,
+                    appareil,
+                    created_at,
+                    last_seen_at,
+                    expires_at,
+                )| {
                     SessionAppareil {
                         session_id,
                         etablissement_id,
@@ -824,13 +841,13 @@ impl PgAuthRepo {
 
     /// E-mail d'un utilisateur (audit, libellés).
     pub async fn resolve_user_email(&self, user_id: Uuid) -> Result<String, AuthError> {
-        let row: Option<(String,)> =
-            sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
-                .bind(user_id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|_| AuthError::InvalidCredentials)?;
-        row.map(|(email,)| email).ok_or(AuthError::InvalidCredentials)
+        let row: Option<(String,)> = sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        row.map(|(email,)| email)
+            .ok_or(AuthError::InvalidCredentials)
     }
 
     /// E-mail + nom affiché d'un utilisateur (enrôlement passkey : le nom
@@ -961,9 +978,7 @@ impl PgAuthRepo {
         // Activité : écriture amortie (au plus une fois par minute). Mobile :
         // prolongation glissante, plafonnée depuis la connexion.
         if now - last_seen_at > Duration::seconds(60) {
-            if client == ClientSession::Mobile
-                && portee == PorteeSession::Complete
-            {
+            if client == ClientSession::Mobile && portee == PorteeSession::Complete {
                 let plafond = created_at + Duration::days(session_mobile_max_jours());
                 let nouvelle = (now + Duration::days(session_mobile_jours())).min(plafond);
                 if nouvelle > expires_at {
@@ -1069,11 +1084,7 @@ impl PgAuthRepo {
         Ok(row.map(|(id,)| id))
     }
 
-    pub async fn set_telephone(
-        &self,
-        user_id: Uuid,
-        telephone: &str,
-    ) -> Result<(), AuthError> {
+    pub async fn set_telephone(&self, user_id: Uuid, telephone: &str) -> Result<(), AuthError> {
         let tel = telephone.trim();
         let tel = if tel.is_empty() { None } else { Some(tel) };
         sqlx::query(
@@ -1172,7 +1183,10 @@ impl PgAuthRepo {
         // Revue finale socle 1 : même compteur de ré-authentification que les autres
         // routes sensibles (`reauth:<user_id>`, 5 échecs / 15 min) ; avant, une session
         // volée pouvait deviner le mot de passe actuel sans limite.
-        if !self.verify_current_password(user_id, current_password).await? {
+        if !self
+            .verify_current_password(user_id, current_password)
+            .await?
+        {
             return Err(AuthError::InvalidCredentials);
         }
 
@@ -1230,12 +1244,11 @@ impl PgAuthRepo {
     /// Retrouve l'utilisateur par e-mail normalisé (insensible à la casse).
     pub async fn find_user_id_by_email(&self, email: &str) -> Result<Option<Uuid>, AuthError> {
         let email = normalize_email(email)?;
-        let row: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_user WHERE email = $1")
-                .bind(&email)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|_| AuthError::InvalidCredentials)?;
+        let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_user WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
         Ok(row.map(|(id,)| id))
     }
 
@@ -1407,13 +1420,12 @@ impl PgAuthRepo {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<(Uuid, String)>, AuthError> {
-        let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT etablissement_id, role FROM ent_membership WHERE user_id = $1",
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| AuthError::InvalidCredentials)?;
+        let rows: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT etablissement_id, role FROM ent_membership WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|_| AuthError::InvalidCredentials)?;
         Ok(rows)
     }
 

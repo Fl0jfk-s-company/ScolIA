@@ -161,7 +161,10 @@ async fn rp1_c09_eleve_mineur_ne_declare_pas_son_absence() {
             .unwrap();
     // E2 : l'identité ne s'écrit en direct que via la projection (`ent.identite_projection`).
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)").execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_eleve SET date_naissance = DATE '2000-01-01' WHERE id = $1")
         .bind(majeur.id)
         .execute(&mut *tx)
@@ -173,7 +176,10 @@ async fn rp1_c09_eleve_mineur_ne_declare_pas_son_absence() {
         .await;
     // Restaure la date avant toute assertion.
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)").execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_eleve SET date_naissance = $2 WHERE id = $1")
         .bind(majeur.id)
         .bind(ancienne)

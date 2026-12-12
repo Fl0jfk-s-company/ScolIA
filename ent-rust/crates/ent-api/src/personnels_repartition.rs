@@ -50,7 +50,12 @@ async fn reconduire(
 ) -> Res<(StatusCode, Json<ReconductionDto>)> {
     state
         .ent
-        .reconduire_repartition_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .reconduire_repartition_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -63,7 +68,13 @@ async fn comparer(
 ) -> Res<Json<ComparaisonRepartitionDto>> {
     state
         .ent
-        .comparaison_repartition_for_actor(session.etablissement_id, session.user_id, &session.role, a.source, a.cible)
+        .comparaison_repartition_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            a.source,
+            a.cible,
+        )
         .await
         .map(Json)
         .map_err(map_db)

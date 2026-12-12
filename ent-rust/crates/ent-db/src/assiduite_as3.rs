@@ -51,7 +51,12 @@ pub mod types_as3 {
 }
 
 /// Issues d'une qualification.
-pub const QUALIFICATIONS: [&str; 4] = ["reputee_legitime", "excuse_valable", "non_valable", "sans_motif"];
+pub const QUALIFICATIONS: [&str; 4] = [
+    "reputee_legitime",
+    "excuse_valable",
+    "non_valable",
+    "sans_motif",
+];
 /// Libellés famille (liste fermée, D-023) : jamais de texte libre, jamais la note interne.
 pub const LIBELLES_FAMILLE: [&str; 6] = [
     "absence_justifiee",
@@ -62,11 +67,20 @@ pub const LIBELLES_FAMILLE: [&str; 6] = [
     "motif_non_communique",
 ];
 /// Motifs d'une requalification (obligatoires, codés).
-pub const MOTIFS_REQUALIFICATION: [&str; 5] =
-    ["erreur_de_saisie", "nouvelle_piece", "decision_direction", "changement_de_nature", "autre"];
+pub const MOTIFS_REQUALIFICATION: [&str; 5] = [
+    "erreur_de_saisie",
+    "nouvelle_piece",
+    "decision_direction",
+    "changement_de_nature",
+    "autre",
+];
 /// Décisions de refus d'une demande d'autorisation.
-const REFUS_DEMANDE: [&str; 4] =
-    ["refusee_motif_non_recevable", "refusee_absences_repetees", "refusee_delai", "refusee_autre"];
+const REFUS_DEMANDE: [&str; 4] = [
+    "refusee_motif_non_recevable",
+    "refusee_absences_repetees",
+    "refusee_delai",
+    "refusee_autre",
+];
 /// Plafonds.
 pub const MAX_JUSTIFICATIFS_EPISODE: i64 = 10;
 pub const MAX_MASSE: usize = 200;
@@ -99,7 +113,9 @@ fn libelle_defaut(qualification: &str) -> &'static str {
 /// Un libellé famille est cohérent avec la qualification (pas de « justifiée » pour un motif non valable).
 fn libelle_coherent(qualification: &str, libelle: &str) -> bool {
     match qualification {
-        "reputee_legitime" | "excuse_valable" => matches!(libelle, "absence_justifiee" | "absence_excusee"),
+        "reputee_legitime" | "excuse_valable" => {
+            matches!(libelle, "absence_justifiee" | "absence_excusee")
+        }
         "non_valable" => libelle.starts_with("motif_non_retenu"),
         "sans_motif" => libelle == "motif_non_communique",
         _ => false,
@@ -115,7 +131,10 @@ fn conflit(m: &'static str) -> EntDbError {
 }
 
 fn court(texte: Option<String>, max: usize) -> Result<Option<String>, EntDbError> {
-    match texte.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+    match texte
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    {
         Some(t) if t.chars().count() > max => Err(invalide("texte trop long")),
         autre => Ok(autre),
     }
@@ -372,7 +391,8 @@ struct EpisodeLigne {
     version: i32,
 }
 
-const EPISODE_COLONNES: &str = "id, eleve_id, jour_debut, jour_fin, etat, qualification, nature_code, motif_id, \
+const EPISODE_COLONNES: &str =
+    "id, eleve_id, jour_debut, jour_fin, etat, qualification, nature_code, motif_id, \
      prevenue, source, libelle_famille_code, absence_legacy_id, version";
 
 async fn jour_etab(c: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
@@ -470,9 +490,19 @@ impl PgEnt {
         publies: &mut Vec<MetierEvent>,
     ) -> Result<(), EntDbError> {
         let etab = appel.etablissement_id;
-        let acteur = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let acteur = actor_user_id
+            .as_deref()
+            .and_then(|s| Uuid::parse_str(s).ok());
         // La séance telle que l'ancien circuit vient de l'enregistrer (horaires figés).
-        let seance: Option<(Uuid, Option<Uuid>, String, NaiveTime, NaiveTime, bool, String)> = sqlx::query_as(
+        let seance: Option<(
+            Uuid,
+            Option<Uuid>,
+            String,
+            NaiveTime,
+            NaiveTime,
+            bool,
+            String,
+        )> = sqlx::query_as(
             "SELECT id, seance_ref, seance_source, heure_debut, heure_fin, prevenue, source
                FROM ent_absence_seance
               WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3 AND kind = 'seance'
@@ -485,7 +515,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((seance_id, seance_ref, seance_source, debut, fin, prevenue_ancien, source)) = seance else {
+        let Some((seance_id, seance_ref, seance_source, debut, fin, prevenue_ancien, source)) =
+            seance
+        else {
             // Appel historique sans horaire : l'ancien circuit ne la compte pas à la séance non plus.
             return Ok(());
         };
@@ -528,7 +560,9 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            let (Some(b_debut), Some(b_fin)) = bornes else { continue };
+            let (Some(b_debut), Some(b_fin)) = bornes else {
+                continue;
+            };
             // Intervalle libre entre l'épisode et la nouvelle séance (vide si elles se touchent ou se recouvrent).
             let trou = if debut >= b_fin {
                 Some((b_fin, debut))
@@ -539,7 +573,8 @@ impl PgEnt {
             };
             let separe = match trou {
                 Some((t_debut, t_fin)) if t_fin > t_debut => {
-                    presence_dans_intervalle(tx, etab, eleve_id, jour, appel.id, t_debut, t_fin).await?
+                    presence_dans_intervalle(tx, etab, eleve_id, jour, appel.id, t_debut, t_fin)
+                        .await?
                 }
                 _ => false,
             };
@@ -608,14 +643,26 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                let (etat,): (String,) =
-                    sqlx::query_as("SELECT etat FROM ent_asd_absence WHERE etablissement_id = $1 AND id = $2")
-                        .bind(etab)
-                        .bind(id)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
-                historiser(tx, etab, id, &etat, "en_attente", "appel", acteur, None, None).await?;
+                let (etat,): (String,) = sqlx::query_as(
+                    "SELECT etat FROM ent_asd_absence WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                historiser(
+                    tx,
+                    etab,
+                    id,
+                    &etat,
+                    "en_attente",
+                    "appel",
+                    acteur,
+                    None,
+                    None,
+                )
+                .await?;
                 id
             }
         };
@@ -752,8 +799,23 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if let Some((qualification,)) = r {
-                let origine = if cause == "neutralisation" { "neutralisation" } else { "correction" };
-                historiser(tx, etab, id, "retire", &qualification, origine, acteur, Some(cause), None).await?;
+                let origine = if cause == "neutralisation" {
+                    "neutralisation"
+                } else {
+                    "correction"
+                };
+                historiser(
+                    tx,
+                    etab,
+                    id,
+                    "retire",
+                    &qualification,
+                    origine,
+                    acteur,
+                    Some(cause),
+                    None,
+                )
+                .await?;
             }
         }
         Ok(())
@@ -786,7 +848,11 @@ impl PgEnt {
         if en_attente > 0 || qualifies == 0 {
             return Ok(());
         }
-        let statut = if valides == qualifies { "justifiee" } else { "refusee" };
+        let statut = if valides == qualifies {
+            "justifiee"
+        } else {
+            "refusee"
+        };
         sqlx::query("SELECT set_config('ent.asd_projection', 'episode', true)")
             .execute(&mut *tx)
             .await
@@ -816,7 +882,17 @@ impl PgEnt {
             } else {
                 ent_events::types::ELEVE_ABSENCE_REFUSED
             };
-            publier_asd(tx, etab, type_name, legacy_id, eleve_id, json!({ "statut": statut }), acteur, publies).await?;
+            publier_asd(
+                tx,
+                etab,
+                type_name,
+                legacy_id,
+                eleve_id,
+                json!({ "statut": statut }),
+                acteur,
+                publies,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -857,7 +933,9 @@ impl PgEnt {
         acteur: Option<Uuid>,
         publies: &mut Vec<MetierEvent>,
     ) -> Result<(), EntDbError> {
-        let nature_effective = nature_code.map(str::to_string).or_else(|| ep.nature_code.clone());
+        let nature_effective = nature_code
+            .map(str::to_string)
+            .or_else(|| ep.nature_code.clone());
         if qualification == "reputee_legitime" {
             let legitime: Option<(bool,)> =
                 sqlx::query_as("SELECT legitime_l131_8 FROM ref_asd_nature_motif WHERE code = $1")
@@ -891,10 +969,27 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(conflit("l'épisode a été modifié entre-temps : relire avant de qualifier"));
+            return Err(conflit(
+                "l'épisode a été modifié entre-temps : relire avant de qualifier",
+            ));
         }
-        historiser(tx, etab, ep.id, "qualifie", qualification, origine, acteur, motif_code, note).await?;
-        let type_name = if origine == "requalification" { types_as3::ABSENCE_REQUALIFIEE } else { types_as3::ABSENCE_QUALIFIEE };
+        historiser(
+            tx,
+            etab,
+            ep.id,
+            "qualifie",
+            qualification,
+            origine,
+            acteur,
+            motif_code,
+            note,
+        )
+        .await?;
+        let type_name = if origine == "requalification" {
+            types_as3::ABSENCE_REQUALIFIEE
+        } else {
+            types_as3::ABSENCE_QUALIFIEE
+        };
         let sens_change = origine == "requalification"
             && (matches!(ep.qualification.as_str(), "non_valable" | "sans_motif")
                 != matches!(qualification, "non_valable" | "sans_motif"));
@@ -918,12 +1013,17 @@ impl PgEnt {
             // AS5 : quand la brique de notifications sert `absence_decision`, la requalification est notifiée
             // une seule fois par elle ; l'ancien circuit garde son statut mais n'émet plus d'événement de plus.
             let silence = origine == "requalification" && {
-                let r = crate::ntf::service::reglage_nature(tx, etab, crate::ntf::catalogue::ABSENCE_DECISION.code)
-                    .await
-                    .map_err(db)?;
+                let r = crate::ntf::service::reglage_nature(
+                    tx,
+                    etab,
+                    crate::ntf::catalogue::ABSENCE_DECISION.code,
+                )
+                .await
+                .map_err(db)?;
                 r.via_brique && !r.desactivee
             };
-            self.projeter_vers_ancien_tx(tx, etab, legacy, acteur, publies, silence).await?;
+            self.projeter_vers_ancien_tx(tx, etab, legacy, acteur, publies, silence)
+                .await?;
         }
         Ok(())
     }
@@ -976,24 +1076,42 @@ fn valider_qualification(q: &str) -> Result<(), EntDbError> {
 fn valider_libelle(qualification: &str, l: &Option<String>) -> Result<(), EntDbError> {
     match l {
         None => Ok(()),
-        Some(l) if LIBELLES_FAMILLE.contains(&l.as_str()) && libelle_coherent(qualification, l) => Ok(()),
-        Some(_) => Err(invalide("libellé famille hors liste ou incohérent avec la qualification")),
+        Some(l) if LIBELLES_FAMILLE.contains(&l.as_str()) && libelle_coherent(qualification, l) => {
+            Ok(())
+        }
+        Some(_) => Err(invalide(
+            "libellé famille hors liste ou incohérent avec la qualification",
+        )),
     }
 }
 
 impl PgEnt {
     /// Le motif et la nature d'un épisode sont lus de la vie scolaire (`absences.lire_motif`) ; qui n'a
     /// pas ce droit reçoit « introuvable » (même réponse que pour un épisode inexistant, R-AS35).
-    async fn exiger_lire_motif(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::AbsencesLireMotif).await? {
+    async fn exiger_lire_motif(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesLireMotif)
+            .await?
+        {
             Ok(())
         } else {
             Err(introuvable())
         }
     }
 
-    async fn peut_qualifier(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
-        self.a_action_etablissement(etab, acteur, role, Action::AbsencesQualifier).await
+    async fn peut_qualifier(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        self.a_action_etablissement(etab, acteur, role, Action::AbsencesQualifier)
+            .await
     }
 
     async fn seances_des_episodes(
@@ -1112,11 +1230,30 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .map(|l| EpisodeAsd {
-                seances: seances.iter().filter(|(a, _)| *a == l.id).map(|(_, s)| s.clone()).collect(),
-                justificatifs: justifs.iter().find(|(a, _)| *a == l.id).map(|(_, n)| *n).unwrap_or(0),
-                propositions_en_attente: props.iter().find(|(a, _)| *a == l.id).map(|(_, n)| *n).unwrap_or(0),
-                textes: textes.iter().filter(|(a, _)| *a == l.id).map(|(_, t)| t.clone()).collect(),
-                note_interne: notes.iter().find(|(a, _)| *a == l.id).map(|(_, n)| n.clone()),
+                seances: seances
+                    .iter()
+                    .filter(|(a, _)| *a == l.id)
+                    .map(|(_, s)| s.clone())
+                    .collect(),
+                justificatifs: justifs
+                    .iter()
+                    .find(|(a, _)| *a == l.id)
+                    .map(|(_, n)| *n)
+                    .unwrap_or(0),
+                propositions_en_attente: props
+                    .iter()
+                    .find(|(a, _)| *a == l.id)
+                    .map(|(_, n)| *n)
+                    .unwrap_or(0),
+                textes: textes
+                    .iter()
+                    .filter(|(a, _)| *a == l.id)
+                    .map(|(_, t)| t.clone())
+                    .collect(),
+                note_interne: notes
+                    .iter()
+                    .find(|(a, _)| *a == l.id)
+                    .map(|(_, n)| n.clone()),
                 id: l.id,
                 eleve_id: l.eleve_id,
                 eleve_label: None,
@@ -1135,7 +1272,11 @@ impl PgEnt {
     }
 
     /// Passe à « à qualifier » les épisodes des jours passés (le jour métier de l'établissement).
-    async fn consolider_episodes_tx(&self, tx: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    async fn consolider_episodes_tx(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<(), EntDbError> {
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_asd_absence SET etat = 'a_qualifier', version = version + 1, modifie_le = now()
               WHERE etablissement_id = $1 AND etat = 'ouvert' AND jour_fin < ent_aujourdhui_etab($1, now())
@@ -1146,7 +1287,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (id,) in ids {
-            historiser(tx, etab, id, "a_qualifier", "en_attente", "consolidation", None, None, None).await?;
+            historiser(
+                tx,
+                etab,
+                id,
+                "a_qualifier",
+                "en_attente",
+                "consolidation",
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -1196,7 +1348,9 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let out = self.composer_episodes(&mut tx, etab, lignes, avec_textes).await?;
+        let out = self
+            .composer_episodes(&mut tx, etab, lignes, avec_textes)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
@@ -1213,7 +1367,9 @@ impl PgEnt {
         let avec_textes = self.peut_qualifier(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ligne = Self::episode_ligne(&mut tx, etab, absence_id, false).await?;
-        let mut v = self.composer_episodes(&mut tx, etab, vec![ligne], avec_textes).await?;
+        let mut v = self
+            .composer_episodes(&mut tx, etab, vec![ligne], avec_textes)
+            .await?;
         let historique: Vec<EtatEpisode> = sqlx::query_as(
             "SELECT etat, qualification, origine, auteur_id, motif_code, cree_le FROM ent_asd_absence_etat
               WHERE etablissement_id = $1 AND absence_id = $2 ORDER BY cree_le, id",
@@ -1233,7 +1389,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DetailEpisode { episode: v.remove(0), historique, propositions })
+        Ok(DetailEpisode {
+            episode: v.remove(0),
+            historique,
+            propositions,
+        })
     }
 
     /// Vue du professeur (R-AS21) : les épisodes qui touchent **ses** séances, pour les élèves qu'il
@@ -1273,13 +1433,21 @@ impl PgEnt {
         let mut out = Vec::new();
         for r in rows {
             // Chaque élève reste soumis à la portée de lecture du professeur (D-022).
-            if self.autoriser_eleve(etab, acteur, role, Action::AbsencesLire, r.eleve_id).await? {
+            if self
+                .autoriser_eleve(etab, acteur, role, Action::AbsencesLire, r.eleve_id)
+                .await?
+            {
                 out.push(EpisodeVueProfesseur {
                     id: r.id,
                     eleve_id: r.eleve_id,
                     jour_debut: r.jour_debut,
                     jour_fin: r.jour_fin,
-                    regularisation: if r.etat == "qualifie" { "regularisee" } else { "a_regulariser" }.into(),
+                    regularisation: if r.etat == "qualifie" {
+                        "regularisee"
+                    } else {
+                        "a_regulariser"
+                    }
+                    .into(),
                 });
             }
         }
@@ -1298,8 +1466,14 @@ impl PgEnt {
     ) -> Result<Option<&'static str>, EntDbError> {
         match Role::parse(role) {
             Some(Role::Parent) => {
-                let Some(lien) = self.lien_parent_eleve(etab, acteur, eleve_id).await? else { return Ok(None) };
-                let ok = if pour_lire { lien.peut_voir_vs || lien.peut_justifier_absence } else { lien.peut_justifier_absence };
+                let Some(lien) = self.lien_parent_eleve(etab, acteur, eleve_id).await? else {
+                    return Ok(None);
+                };
+                let ok = if pour_lire {
+                    lien.peut_voir_vs || lien.peut_justifier_absence
+                } else {
+                    lien.peut_justifier_absence
+                };
                 Ok(ok.then_some("famille"))
             }
             Some(Role::Eleve) => {
@@ -1310,7 +1484,10 @@ impl PgEnt {
                     return Ok(Some("eleve_lecteur"));
                 }
                 let jour = self.aujourdhui_etablissement(etab).await?;
-                Ok(self.eleve_est_majeur(etab, eleve_id, jour).await?.then_some("eleve_majeur"))
+                Ok(self
+                    .eleve_est_majeur(etab, eleve_id, jour)
+                    .await?
+                    .then_some("eleve_majeur"))
             }
             _ => Ok(None),
         }
@@ -1325,7 +1502,11 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<EpisodeVueFamille>, EntDbError> {
-        if self.qualite_famille(etab, acteur, role, eleve_id, true).await?.is_none() {
+        if self
+            .qualite_famille(etab, acteur, role, eleve_id, true)
+            .await?
+            .is_none()
+        {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -1341,15 +1522,17 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, jour_debut, jour_fin, prevenue, etat, code)| EpisodeVueFamille {
-                id,
-                jour_debut,
-                jour_fin,
-                prevenue,
-                a_justifier: matches!(etat.as_str(), "ouvert" | "a_qualifier"),
-                libelle: libelle_famille_texte(code.as_deref().unwrap_or("")).to_string(),
-                libelle_code: code,
-            })
+            .map(
+                |(id, jour_debut, jour_fin, prevenue, etat, code)| EpisodeVueFamille {
+                    id,
+                    jour_debut,
+                    jour_fin,
+                    prevenue,
+                    a_justifier: matches!(etat.as_str(), "ouvert" | "a_qualifier"),
+                    libelle: libelle_famille_texte(code.as_deref().unwrap_or("")).to_string(),
+                    libelle_code: code,
+                },
+            )
             .collect())
     }
 
@@ -1375,12 +1558,17 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ep = Self::episode_ligne(&mut tx, etab, absence_id, true).await?;
         if ep.version != q.version {
-            return Err(conflit("l'épisode a été modifié entre-temps : relire avant de qualifier"));
+            return Err(conflit(
+                "l'épisode a été modifié entre-temps : relire avant de qualifier",
+            ));
         }
         if !matches!(ep.etat.as_str(), "ouvert" | "a_qualifier") {
-            return Err(conflit("épisode déjà qualifié ou retiré : utiliser la requalification"));
+            return Err(conflit(
+                "épisode déjà qualifié ou retiré : utiliser la requalification",
+            ));
         }
-        self.controler_nature_motif(&mut tx, etab, q.nature_code.as_deref(), q.motif_id).await?;
+        self.controler_nature_motif(&mut tx, etab, q.nature_code.as_deref(), q.motif_id)
+            .await?;
         let mut publies = Vec::new();
         self.appliquer_qualification_tx(
             &mut tx,
@@ -1412,12 +1600,22 @@ impl PgEnt {
             .map_err(db)?;
         }
         let ligne = Self::episode_ligne(&mut tx, etab, absence_id, false).await?;
-        let mut v = self.composer_episodes(&mut tx, etab, vec![ligne], true).await?;
+        let mut v = self
+            .composer_episodes(&mut tx, etab, vec![ligne], true)
+            .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&publies);
         let r = v.remove(0);
         // AS4 : si le mois de l'épisode est arrêté, l'écart de décompte est inscrit en rectification.
-        self.rectifier_apres_changement(etab, r.eleve_id, r.jour_debut, r.jour_fin, "requalification", Some(absence_id)).await;
+        self.rectifier_apres_changement(
+            etab,
+            r.eleve_id,
+            r.jour_debut,
+            r.jour_fin,
+            "requalification",
+            Some(absence_id),
+        )
+        .await;
         Ok(r)
     }
 
@@ -1429,11 +1627,13 @@ impl PgEnt {
         motif: Option<Uuid>,
     ) -> Result<(), EntDbError> {
         if let Some(n) = nature {
-            let (ok,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ref_asd_nature_motif WHERE code = $1)")
-                .bind(n)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let (ok,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ref_asd_nature_motif WHERE code = $1)",
+            )
+            .bind(n)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if !ok {
                 return Err(invalide("nature de motif inconnue"));
             }
@@ -1480,12 +1680,17 @@ impl PgEnt {
             return Err(conflit("seul un épisode qualifié se requalifie"));
         }
         if ep.version != q.version {
-            return Err(conflit("l'épisode a été modifié entre-temps : relire avant de requalifier"));
+            return Err(conflit(
+                "l'épisode a été modifié entre-temps : relire avant de requalifier",
+            ));
         }
         if ep.qualification == q.qualification {
-            return Err(conflit("la qualification demandée est déjà celle de l'épisode"));
+            return Err(conflit(
+                "la qualification demandée est déjà celle de l'épisode",
+            ));
         }
-        self.controler_nature_motif(&mut tx, etab, q.nature_code.as_deref(), None).await?;
+        self.controler_nature_motif(&mut tx, etab, q.nature_code.as_deref(), None)
+            .await?;
         let mut publies = Vec::new();
         self.appliquer_qualification_tx(
             &mut tx,
@@ -1503,11 +1708,21 @@ impl PgEnt {
         )
         .await?;
         let ligne = Self::episode_ligne(&mut tx, etab, absence_id, false).await?;
-        let mut v = self.composer_episodes(&mut tx, etab, vec![ligne], true).await?;
+        let mut v = self
+            .composer_episodes(&mut tx, etab, vec![ligne], true)
+            .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&publies);
         let r = v.remove(0);
-        self.rectifier_apres_changement(etab, r.eleve_id, r.jour_debut, r.jour_fin, "requalification", Some(absence_id)).await;
+        self.rectifier_apres_changement(
+            etab,
+            r.eleve_id,
+            r.jour_debut,
+            r.jour_fin,
+            "requalification",
+            Some(absence_id),
+        )
+        .await;
         Ok(r)
     }
 
@@ -1531,11 +1746,17 @@ impl PgEnt {
         Ok(r)
     }
 
-    async fn apercu_masse_tx(tx: &mut PgConnection, etab: Uuid, s: &SelectionMasse) -> Result<ApercuMasse, EntDbError> {
+    async fn apercu_masse_tx(
+        tx: &mut PgConnection,
+        etab: Uuid,
+        s: &SelectionMasse,
+    ) -> Result<ApercuMasse, EntDbError> {
         valider_qualification(&s.qualification)?;
         valider_libelle(&s.qualification, &s.libelle_famille_code)?;
         if s.absence_ids.is_empty() || s.absence_ids.len() > MAX_MASSE {
-            return Err(invalide("sélection vide ou trop large (200 épisodes au plus)"));
+            return Err(invalide(
+                "sélection vide ou trop large (200 épisodes au plus)",
+            ));
         }
         let mut ids = s.absence_ids.clone();
         ids.sort();
@@ -1548,10 +1769,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let legitimes: Vec<(String,)> = sqlx::query_as("SELECT code FROM ref_asd_nature_motif WHERE legitime_l131_8")
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let legitimes: Vec<(String,)> =
+            sqlx::query_as("SELECT code FROM ref_asd_nature_motif WHERE legitime_l131_8")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let mut retenus = Vec::new();
         let mut ecartes = Vec::new();
         let mut empreinte = format!("{}|", s.qualification);
@@ -1563,7 +1785,11 @@ impl PgEnt {
                 }
                 Some(l)
                     if s.qualification == "reputee_legitime"
-                        && !l.nature_code.as_deref().map(|n| legitimes.iter().any(|(c,)| c == n)).unwrap_or(false) =>
+                        && !l
+                            .nature_code
+                            .as_deref()
+                            .map(|n| legitimes.iter().any(|(c,)| c == n))
+                            .unwrap_or(false) =>
                 {
                     ecartes.push((*id, "nature_non_legitime".to_string()))
                 }
@@ -1573,7 +1799,11 @@ impl PgEnt {
                 }
             }
         }
-        Ok(ApercuMasse { retenus, ecartes, empreinte: ent_object::sha256_hex(empreinte.as_bytes()) })
+        Ok(ApercuMasse {
+            retenus,
+            ecartes,
+            empreinte: ent_object::sha256_hex(empreinte.as_bytes()),
+        })
     }
 
     /// Qualifie en masse après confirmation : l'empreinte de l'aperçu doit correspondre à l'état actuel,
@@ -1590,7 +1820,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let Some(attendue) = s.empreinte.clone() else {
-            return Err(invalide("l'aperçu doit être demandé et confirmé (empreinte manquante)"));
+            return Err(invalide(
+                "l'aperçu doit être demandé et confirmé (empreinte manquante)",
+            ));
         };
         let note = court(s.note_interne.clone(), MAX_NOTE)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -1606,7 +1838,9 @@ impl PgEnt {
             .map_err(db)?;
         let apercu = Self::apercu_masse_tx(&mut tx, etab, &s).await?;
         if apercu.empreinte != attendue {
-            return Err(conflit("l'aperçu n'est plus à jour : relancer l'aperçu avant de confirmer"));
+            return Err(conflit(
+                "l'aperçu n'est plus à jour : relancer l'aperçu avant de confirmer",
+            ));
         }
         let mut publies = Vec::new();
         let mut qualifies = Vec::new();
@@ -1634,7 +1868,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&publies);
         for (eleve, du, au, id) in touches {
-            self.rectifier_apres_changement(etab, eleve, du, au, "requalification", Some(id)).await;
+            self.rectifier_apres_changement(etab, eleve, du, au, "requalification", Some(id))
+                .await;
         }
         Ok(BilanMasse { qualifies })
     }
@@ -1650,7 +1885,10 @@ impl PgEnt {
         p: ProposerQualification,
     ) -> Result<PropositionAsd, EntDbError> {
         self.exiger_lire_motif(etab, acteur, role).await?;
-        if !self.a_action_etablissement(etab, acteur, role, Action::AbsencesProposerQualification).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesProposerQualification)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         valider_qualification(&p.qualification)?;
@@ -1715,11 +1953,19 @@ impl PgEnt {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             Self::episode_ligne(&mut tx, etab, absence_id, false).await?
         };
-        if let Some(q) = self.qualite_famille(etab, acteur, role, ep.eleve_id, false).await? {
+        if let Some(q) = self
+            .qualite_famille(etab, acteur, role, ep.eleve_id, false)
+            .await?
+        {
             return Ok((ep, q));
         }
-        if self.autoriser_eleve(etab, acteur, role, Action::AbsencesDeclarer, ep.eleve_id).await? {
-            let vs = self.a_action_etablissement(etab, acteur, role, Action::AbsencesLireMotif).await?;
+        if self
+            .autoriser_eleve(etab, acteur, role, Action::AbsencesDeclarer, ep.eleve_id)
+            .await?
+        {
+            let vs = self
+                .a_action_etablissement(etab, acteur, role, Action::AbsencesLireMotif)
+                .await?;
             return Ok((ep, if vs { "vie_scolaire" } else { "accueil" }));
         }
         Err(introuvable())
@@ -1736,13 +1982,17 @@ impl PgEnt {
         depot: DepotJustificatif,
         fichier: Option<FichierDepot>,
     ) -> Result<JustificatifAsd, EntDbError> {
-        let (ep, qualite) = self.acteur_justificatif(etab, acteur, role, absence_id).await?;
+        let (ep, qualite) = self
+            .acteur_justificatif(etab, acteur, role, absence_id)
+            .await?;
         let texte = court(depot.texte, 1000)?;
         if depot.vu_non_conserve && !matches!(qualite, "vie_scolaire" | "accueil") {
             return Err(EntDbError::Forbidden);
         }
         if fichier.is_none() && texte.is_none() && !depot.vu_non_conserve {
-            return Err(invalide("un justificatif porte une pièce, un texte ou la mention « vu, non conservé »"));
+            return Err(invalide(
+                "un justificatif porte une pièce, un texte ou la mention « vu, non conservé »",
+            ));
         }
         if fichier.is_some() && depot.vu_non_conserve {
             return Err(invalide("« vu, non conservé » exclut le dépôt d'une pièce"));
@@ -1750,7 +2000,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ep = Self::episode_ligne(&mut tx, etab, ep.id, true).await?;
         if ep.etat == "retire" {
-            return Err(conflit("épisode retiré : aucun justificatif ne peut être déposé"));
+            return Err(conflit(
+                "épisode retiré : aucun justificatif ne peut être déposé",
+            ));
         }
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_asd_justificatif WHERE etablissement_id = $1 AND absence_id = $2",
@@ -1761,9 +2013,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= MAX_JUSTIFICATIFS_EPISODE {
-            return Err(conflit("nombre maximal de justificatifs atteint pour cet épisode"));
+            return Err(conflit(
+                "nombre maximal de justificatifs atteint pour cet épisode",
+            ));
         }
-        let medical = depot.medical.unwrap_or_else(|| nature_medicale(ep.nature_code.as_deref()));
+        let medical = depot
+            .medical
+            .unwrap_or_else(|| nature_medicale(ep.nature_code.as_deref()));
         let id = Uuid::new_v4();
         let jour = jour_etab(&mut tx, etab).await?;
         let conserve = Some(ajouter_un_an(jour));
@@ -1774,7 +2030,12 @@ impl PgEnt {
                 // d'objet est produite ici, jamais fournie par le client (NJ-29, NJ-39).
                 let valide = self
                     .politique_fichiers()
-                    .valider(UsageFichier::Document, &f.nom, Some(&f.mime_type), &f.contenu)
+                    .valider(
+                        UsageFichier::Document,
+                        &f.nom,
+                        Some(&f.mime_type),
+                        &f.contenu,
+                    )
                     .map_err(EntDbError::Fichier)?;
                 let cle = ObjectStore::key_for(etab, "assiduite", id, valide.extension);
                 (
@@ -1815,8 +2076,18 @@ impl PgEnt {
             let info = self.objet_put(cle, &f.contenu).await?;
             crate::objets::enregistrer_objet(&mut *tx, etab, &info, mime.as_deref()).await?;
         }
-        historiser(&mut tx, etab, ep.id, &ep.etat, &ep.qualification, "justificatif", Some(acteur), Some(presente), None)
-            .await?;
+        historiser(
+            &mut tx,
+            etab,
+            ep.id,
+            &ep.etat,
+            &ep.qualification,
+            "justificatif",
+            Some(acteur),
+            Some(presente),
+            None,
+        )
+        .await?;
         let mut publies = Vec::new();
         publier_asd(
             &mut tx,
@@ -1868,9 +2139,16 @@ impl PgEnt {
     ) -> Result<Vec<JustificatifAsd>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let ep = Self::episode_ligne(&mut tx, etab, absence_id, false).await?;
-        let lire = self.a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifLire).await?;
-        let medical = self.a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifMedicalLire).await?;
-        let famille = self.qualite_famille(etab, acteur, role, ep.eleve_id, true).await?.is_some();
+        let lire = self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifLire)
+            .await?;
+        let medical = self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifMedicalLire)
+            .await?;
+        let famille = self
+            .qualite_famille(etab, acteur, role, ep.eleve_id, true)
+            .await?
+            .is_some();
         if !(lire || medical || famille) {
             return Err(introuvable());
         }
@@ -1906,28 +2184,44 @@ impl PgEnt {
         absence_id: Uuid,
         justificatif_id: Uuid,
     ) -> Result<LienJustificatif, EntDbError> {
-        if !self.presigner().is_enabled() || self.presigner().ttl_secs() > TTL_MAX_LIEN_JUSTIFICATIF_SECS {
+        if !self.presigner().is_enabled()
+            || self.presigner().ttl_secs() > TTL_MAX_LIEN_JUSTIFICATIF_SECS
+        {
             return Err(EntDbError::LiensIndisponibles);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (cle, mime, medical, presente, detruit): (Option<String>, Option<String>, bool, String, Option<chrono::DateTime<chrono::Utc>>) =
-            sqlx::query_as(
-                "SELECT cle_objet, mime, medical, presente, detruit_le FROM ent_asd_justificatif
+        let (cle, mime, medical, presente, detruit): (
+            Option<String>,
+            Option<String>,
+            bool,
+            String,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ) = sqlx::query_as(
+            "SELECT cle_objet, mime, medical, presente, detruit_le FROM ent_asd_justificatif
                   WHERE etablissement_id = $1 AND absence_id = $2 AND id = $3",
-            )
-            .bind(etab)
-            .bind(absence_id)
-            .bind(justificatif_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
-        let besoin = if medical { Action::AbsencesJustificatifMedicalLire } else { Action::AbsencesJustificatifLire };
-        if !self.a_action_etablissement(etab, acteur, role, besoin).await? {
+        )
+        .bind(etab)
+        .bind(absence_id)
+        .bind(justificatif_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let besoin = if medical {
+            Action::AbsencesJustificatifMedicalLire
+        } else {
+            Action::AbsencesJustificatifLire
+        };
+        if !self
+            .a_action_etablissement(etab, acteur, role, besoin)
+            .await?
+        {
             // Réponse identique pour « interdit » et « inexistant » (R-AS35).
             return Err(introuvable());
         }
-        let (Some(cle), Some(mime)) = (cle, mime) else { return Err(EntDbError::FichierAbsent) };
+        let (Some(cle), Some(mime)) = (cle, mime) else {
+            return Err(EntDbError::FichierAbsent);
+        };
         if presente != "depose" || detruit.is_some() {
             return Err(EntDbError::FichierAbsent);
         }
@@ -1943,7 +2237,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let ext = cle.rsplit_once('.').map(|(_, e)| e).unwrap_or("bin").to_string();
+        let ext = cle
+            .rsplit_once('.')
+            .map(|(_, e)| e)
+            .unwrap_or("bin")
+            .to_string();
         let link = self
             .presigner()
             .issue(
@@ -1966,7 +2264,10 @@ impl PgEnt {
             return Err(EntDbError::FichierAbsent);
         }
         tx.commit().await.map_err(db)?;
-        Ok(LienJustificatif { url: link.url, expires_at: link.expires_at })
+        Ok(LienJustificatif {
+            url: link.url,
+            expires_at: link.expires_at,
+        })
     }
 
     /// Retire un justificatif déposé par erreur : son dépositaire, ou qui peut qualifier. La ligne reste
@@ -2016,7 +2317,10 @@ impl PgEnt {
         role: &str,
         absence_id: Uuid,
     ) -> Result<Vec<(Uuid, Uuid, bool, chrono::DateTime<chrono::Utc>)>, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifMedicalLire).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesJustificatifMedicalLire)
+            .await?
+        {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -2045,12 +2349,19 @@ impl PgEnt {
         role: &str,
         d: DemandeAutorisation,
     ) -> Result<DemandeAsd, EntDbError> {
-        if self.qualite_famille(etab, acteur, role, d.eleve_id, false).await?.is_none() {
+        if self
+            .qualite_famille(etab, acteur, role, d.eleve_id, false)
+            .await?
+            .is_none()
+        {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_etab(&mut tx, etab).await?;
-        if d.jour_debut < jour || d.jour_fin < d.jour_debut || (d.jour_fin - d.jour_debut).num_days() > 120 {
+        if d.jour_debut < jour
+            || d.jour_fin < d.jour_debut
+            || (d.jour_fin - d.jour_debut).num_days() > 120
+        {
             return Err(invalide("période invalide : à venir, 120 jours au plus"));
         }
         if (d.jour_debut - jour).num_days() > 366 {
@@ -2127,7 +2438,11 @@ impl PgEnt {
         Ok(r)
     }
 
-    async fn demande_ligne(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeAsd, EntDbError> {
+    async fn demande_ligne(
+        c: &mut PgConnection,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<DemandeAsd, EntDbError> {
         sqlx::query_as::<_, DemandeAsd>(
             "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le
                FROM ent_asd_demande WHERE etablissement_id = $1 AND id = $2",
@@ -2149,11 +2464,19 @@ impl PgEnt {
         role: &str,
         eleve_id: Option<Uuid>,
     ) -> Result<Vec<DemandeAsd>, EntDbError> {
-        let staff = self.a_action_etablissement(etab, acteur, role, Action::AbsencesAutorisationDecider).await?
+        let staff = self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesAutorisationDecider)
+            .await?
             || self.peut_qualifier(etab, acteur, role).await?;
         if !staff {
-            let Some(e) = eleve_id else { return Err(introuvable()) };
-            if self.qualite_famille(etab, acteur, role, e, true).await?.is_none() {
+            let Some(e) = eleve_id else {
+                return Err(introuvable());
+            };
+            if self
+                .qualite_famille(etab, acteur, role, e, true)
+                .await?
+                .is_none()
+            {
                 return Err(introuvable());
             }
         }
@@ -2184,7 +2507,10 @@ impl PgEnt {
         demande_id: Uuid,
         decision: DecisionDemande,
     ) -> Result<DemandeAsd, EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::AbsencesAutorisationDecider).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::AbsencesAutorisationDecider)
+            .await?
+        {
             return Err(introuvable());
         }
         let (etat, code) = match decision.decision.as_str() {
@@ -2210,7 +2536,9 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        if !matches!(d.etat.as_str(), "en_attente" | "transmise_dasen") || d.type_demande != "autorisation" {
+        if !matches!(d.etat.as_str(), "en_attente" | "transmise_dasen")
+            || d.type_demande != "autorisation"
+        {
             return Err(conflit("demande déjà décidée ou retirée"));
         }
         if etat == "transmise_dasen" && d.etat == "transmise_dasen" {
@@ -2283,7 +2611,8 @@ impl PgEnt {
         if situation.is_some() {
             let today = self.aujourdhui_etablissement(etab).await?;
             if r.jour_debut <= today && today <= r.jour_fin {
-                self.rafraichir_appels_ouverts_eleve(etab, r.eleve_id, today).await?;
+                self.rafraichir_appels_ouverts_eleve(etab, r.eleve_id, today)
+                    .await?;
             }
         }
         Ok(r)
@@ -2326,7 +2655,10 @@ mod tests {
             assert!(!libelle_famille_texte(c).is_empty());
         }
         assert!(libelle_coherent("excuse_valable", "absence_justifiee"));
-        assert!(!libelle_coherent("non_valable", "absence_justifiee"), "pas de « justifiée » pour un motif refusé");
+        assert!(
+            !libelle_coherent("non_valable", "absence_justifiee"),
+            "pas de « justifiée » pour un motif refusé"
+        );
         assert!(libelle_coherent("non_valable", "motif_non_retenu_delai"));
         assert!(!libelle_coherent("sans_motif", "motif_non_retenu"));
         assert_eq!(libelle_defaut("reputee_legitime"), "absence_justifiee");
@@ -2339,7 +2671,10 @@ mod tests {
         assert!(!nature_medicale(Some("transport")));
         assert!(!nature_medicale(None));
         let d = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
-        assert_eq!(ajouter_un_an(d), NaiveDate::from_ymd_opt(2029, 2, 28).unwrap());
+        assert_eq!(
+            ajouter_un_an(d),
+            NaiveDate::from_ymd_opt(2029, 2, 28).unwrap()
+        );
     }
 
     #[test]

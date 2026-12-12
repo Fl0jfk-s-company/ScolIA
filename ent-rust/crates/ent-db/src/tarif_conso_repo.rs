@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{DomainError, TarifConso};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgTarifConsoRepo {
     pool: PgPool,
@@ -14,7 +14,9 @@ impl PgTarifConsoRepo {
     }
 
     pub async fn insert(&self, t: &TarifConso) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, t.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, t.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_tarif_conso (
@@ -45,7 +47,9 @@ impl PgTarifConsoRepo {
         etablissement_id: Uuid,
         actifs_seulement: bool,
     ) -> Result<Vec<TarifConso>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if actifs_seulement {
             sqlx::query_as::<_, Row>(
                 r#"
@@ -95,7 +99,11 @@ impl PgTarifConsoRepo {
         )
         .bind(etablissement_id)
         .bind(jour)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(Row::into_tarif).collect())

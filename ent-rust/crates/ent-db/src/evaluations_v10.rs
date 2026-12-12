@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate};
 use domain_eleve::evaluation_moteur::{
-    moyenne_cours, notes_ramenees, statistiques, Comptage, EntreeCalcul, EvalCalcul, Rat, ReglesMoteur,
-    Statistiques, StatutCalcul, SEUIL_STATS_PLANCHER,
+    moyenne_cours, notes_ramenees, statistiques, Comptage, EntreeCalcul, EvalCalcul, Rat,
+    ReglesMoteur, Statistiques, StatutCalcul, SEUIL_STATS_PLANCHER,
 };
 use ent_auth::Action;
 use ent_events::{AggregateKind, MetierEventDraft};
@@ -60,11 +60,18 @@ fn stats_dto(s: Option<Statistiques>, regles: &ReglesMoteur) -> Option<StatsDto>
 }
 
 /// Statistiques d'une série ; un calcul impossible devient un avertissement, jamais une valeur inventée.
-fn serie(valeurs: &[Rat], regles: &ReglesMoteur, avertissements: &mut Vec<String>, quoi: &str) -> Option<StatsDto> {
+fn serie(
+    valeurs: &[Rat],
+    regles: &ReglesMoteur,
+    avertissements: &mut Vec<String>,
+    quoi: &str,
+) -> Option<StatsDto> {
     match statistiques(valeurs, regles) {
         Ok(s) => stats_dto(s, regles),
         Err(_) => {
-            avertissements.push(format!("Statistiques indisponibles pour « {quoi} » : calcul impossible."));
+            avertissements.push(format!(
+                "Statistiques indisponibles pour « {quoi} » : calcul impossible."
+            ));
             None
         }
     }
@@ -168,9 +175,12 @@ struct MoyenneCours {
 impl DonneesPeriode {
     /// Moyenne de cours de chaque (élève, cours), par le moteur ; un calcul impossible est compté.
     fn moyennes_cours(&self) -> (Vec<MoyenneCours>, usize) {
-        let mut par_paire: BTreeMap<(Uuid, Uuid), (Vec<EntreeCalcul>, NaiveDate, Option<Uuid>)> = BTreeMap::new();
+        let mut par_paire: BTreeMap<(Uuid, Uuid), (Vec<EntreeCalcul>, NaiveDate, Option<Uuid>)> =
+            BTreeMap::new();
         for r in &self.resultats {
-            let Some(ev) = self.evals.get(&r.evaluation_id) else { continue };
+            let Some(ev) = self.evals.get(&r.evaluation_id) else {
+                continue;
+            };
             let Some(statut) = r.statut else { continue };
             let e = par_paire
                 .entry((r.eleve_id, ev.cours_id))
@@ -179,7 +189,11 @@ impl DonneesPeriode {
                 e.1 = r.date_eval;
                 e.2 = r.classe_id;
             }
-            e.0.push(EntreeCalcul { evaluation: ev.calcul(), statut, valeur_m: r.valeur_m });
+            e.0.push(EntreeCalcul {
+                evaluation: ev.calcul(),
+                statut,
+                valeur_m: r.valeur_m,
+            });
         }
         let mut out = Vec::new();
         let mut impossibles = 0;
@@ -187,7 +201,11 @@ impl DonneesPeriode {
             match moyenne_cours(&entrees, &self.regles) {
                 Ok(m) => {
                     if let Some(v) = m.exacte {
-                        out.push(MoyenneCours { cours_id, classe_id, valeur: v });
+                        out.push(MoyenneCours {
+                            cours_id,
+                            classe_id,
+                            valeur: v,
+                        });
                     }
                 }
                 Err(_) => impossibles += 1,
@@ -197,7 +215,11 @@ impl DonneesPeriode {
     }
 }
 
-async fn periode_tx(tx: &mut TenantTx<'_>, etab: Uuid, periode: Uuid) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
+async fn periode_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    periode: Uuid,
+) -> Result<(Uuid, NaiveDate, NaiveDate), EntDbError> {
     let l = sqlx::query("SELECT annee_id, date_debut, date_fin FROM ent_periode WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(periode)
@@ -249,18 +271,16 @@ async fn charger_periode_tx(
     for l in &lignes {
         let id: Uuid = l.try_get("id").map_err(db)?;
         if let std::collections::hash_map::Entry::Vacant(v) = evals.entry(id) {
-            v.insert(
-                EvalLue {
-                    id,
-                    cours_id: l.try_get("cours_id").map_err(db)?,
-                    titre: l.try_get("titre").map_err(db)?,
-                    bareme_m: l.try_get("bareme_m").map_err(db)?,
-                    coef_m: l.try_get("coef_m").map_err(db)?,
-                    comptage: l.try_get("comptage").map_err(db)?,
-                    hors_bareme: l.try_get("hors_bareme_autorise").map_err(db)?,
-                    nature_id: l.try_get("nature_id").map_err(db)?,
-                },
-            );
+            v.insert(EvalLue {
+                id,
+                cours_id: l.try_get("cours_id").map_err(db)?,
+                titre: l.try_get("titre").map_err(db)?,
+                bareme_m: l.try_get("bareme_m").map_err(db)?,
+                coef_m: l.try_get("coef_m").map_err(db)?,
+                comptage: l.try_get("comptage").map_err(db)?,
+                hors_bareme: l.try_get("hors_bareme_autorise").map_err(db)?,
+                nature_id: l.try_get("nature_id").map_err(db)?,
+            });
         }
         let statut: String = l.try_get("statut").map_err(db)?;
         resultats.push(ResLu {
@@ -272,9 +292,18 @@ async fn charger_periode_tx(
             valeur_m: l.try_get("valeur_m").map_err(db)?,
         });
     }
-    let ids_cours: Vec<Uuid> = evals.values().map(|e| e.cours_id).collect::<BTreeSet<_>>().into_iter().collect();
-    let ids_classes: Vec<Uuid> =
-        resultats.iter().filter_map(|r| r.classe_id).collect::<BTreeSet<_>>().into_iter().collect();
+    let ids_cours: Vec<Uuid> = evals
+        .values()
+        .map(|e| e.cours_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let ids_classes: Vec<Uuid> = resultats
+        .iter()
+        .filter_map(|r| r.classe_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let cours = cours_tx(tx, etab, &ids_cours).await?;
     let mut classes = HashMap::new();
     for l in sqlx::query(
@@ -315,10 +344,21 @@ async fn charger_periode_tx(
             .or_default()
             .insert(l.try_get("prof_user_id").map_err(db)?);
     }
-    Ok(DonneesPeriode { regles, evals, resultats, cours, classes, profs })
+    Ok(DonneesPeriode {
+        regles,
+        evals,
+        resultats,
+        cours,
+        classes,
+        profs,
+    })
 }
 
-async fn cours_tx(tx: &mut TenantTx<'_>, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, CoursLu>, EntDbError> {
+async fn cours_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, CoursLu>, EntDbError> {
     let mut cours = HashMap::new();
     for l in sqlx::query(
         "SELECT c.id, c.libelle, c.matiere_id, m.libelle AS matiere_libelle
@@ -376,7 +416,12 @@ struct Consultation {
     axe: Option<&'static str>,
 }
 
-async fn journaliser_tx(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, c: Consultation) -> Result<(), EntDbError> {
+async fn journaliser_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    acteur: Uuid,
+    c: Consultation,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO eva_consultation_pilotage (id, etablissement_id, acteur_id, vue, periode_id, commune_id, niveau_id, axe)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -407,7 +452,12 @@ struct CommuneLue {
     cree_le: chrono::DateTime<chrono::Utc>,
 }
 
-async fn commune_tx(tx: &mut TenantTx<'_>, etab: Uuid, id: Uuid, pour_maj: bool) -> Result<CommuneLue, EntDbError> {
+async fn commune_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    id: Uuid,
+    pour_maj: bool,
+) -> Result<CommuneLue, EntDbError> {
     let sql = if pour_maj {
         "SELECT id, annee_id, libelle, date_eval, (bareme * 1000)::bigint AS bareme_m, examen_blanc, cree_le
            FROM eva_evaluation_commune WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
@@ -466,7 +516,9 @@ fn liste_evaluations(ids: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
     let mut vues = HashSet::new();
     let ids: Vec<Uuid> = ids.iter().copied().filter(|c| vues.insert(*c)).collect();
     if ids.len() > MAX_EVALUATIONS_PAR_COMMUNE {
-        return Err(refus("trop d'évaluations pour une évaluation commune (60 au plus)"));
+        return Err(refus(
+            "trop d'évaluations pour une évaluation commune (60 au plus)",
+        ));
     }
     Ok(ids)
 }
@@ -480,8 +532,11 @@ async fn rattacher_tx(
     ids: &[Uuid],
 ) -> Result<Vec<Uuid>, EntDbError> {
     let mut faits = Vec::new();
-    let mut cours_vus: HashSet<Uuid> =
-        evaluations_commune_tx(tx, etab, c.id).await?.into_iter().map(|(_, cours, _, _)| cours).collect();
+    let mut cours_vus: HashSet<Uuid> = evaluations_commune_tx(tx, etab, c.id)
+        .await?
+        .into_iter()
+        .map(|(_, cours, _, _)| cours)
+        .collect();
     for id in ids {
         let l = sqlx::query(
             "SELECT cours_id, annee_id, date_eval, mode, etat, (bareme * 1000)::bigint AS bareme_m, commune_id
@@ -502,34 +557,46 @@ async fn rattacher_tx(
         }
         let etat: String = l.try_get("etat").map_err(db)?;
         if etat == "annulee" {
-            return Err(refus("une évaluation annulée ne se rattache pas à une évaluation commune"));
+            return Err(refus(
+                "une évaluation annulée ne se rattache pas à une évaluation commune",
+            ));
         }
         let mode: String = l.try_get("mode").map_err(db)?;
         if mode != "note" {
-            return Err(refus("seule une évaluation notée se rattache à une évaluation commune"));
+            return Err(refus(
+                "seule une évaluation notée se rattache à une évaluation commune",
+            ));
         }
         let annee: Uuid = l.try_get("annee_id").map_err(db)?;
         let date: NaiveDate = l.try_get("date_eval").map_err(db)?;
         let bareme: Option<i64> = l.try_get("bareme_m").map_err(db)?;
         if annee != c.annee_id || date != c.date_eval {
-            return Err(refus("l'évaluation n'a pas la date de l'évaluation commune (même sujet, même date)"));
+            return Err(refus(
+                "l'évaluation n'a pas la date de l'évaluation commune (même sujet, même date)",
+            ));
         }
         if bareme != Some(c.bareme_m) {
-            return Err(refus("l'évaluation n'a pas le barème de l'évaluation commune"));
+            return Err(refus(
+                "l'évaluation n'a pas le barème de l'évaluation commune",
+            ));
         }
         let cours: Uuid = l.try_get("cours_id").map_err(db)?;
         if !cours_vus.insert(cours) {
-            return Err(conflit("ce cours a déjà une évaluation dans cette évaluation commune (une par cours)"));
+            return Err(conflit(
+                "ce cours a déjà une évaluation dans cette évaluation commune (une par cours)",
+            ));
         }
         // C3 (M3) : `modifie_par` reste le dernier auteur d'un champ de calcul (journal M4) ; le rattachement n'en
         // change aucun. Le compte de la direction et la liste des évaluations sont dans l'événement.
-        sqlx::query("UPDATE eva_evaluation SET commune_id = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .bind(c.id)
-            .execute(&mut **tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE eva_evaluation SET commune_id = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(c.id)
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
         faits.push(*id);
     }
     Ok(faits)
@@ -573,12 +640,23 @@ async fn marquer_modifiee_tx(
 }
 
 impl PgEnt {
-    async fn eva_v10_direction(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
+    async fn eva_v10_direction(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
         Self::exiger_staff(role)?;
-        self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller).await
+        self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await
     }
 
-    async fn eva_v10_exiger_direction(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn eva_v10_exiger_direction(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if !self.eva_v10_direction(etab, acteur, role).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -599,7 +677,10 @@ impl PgEnt {
             .map(|(id, cours_id, titre, publiee)| CommuneEvaluationDto {
                 evaluation_id: id,
                 cours_id,
-                cours_libelle: cours.get(&cours_id).map(|c| c.libelle.clone()).unwrap_or_default(),
+                cours_libelle: cours
+                    .get(&cours_id)
+                    .map(|c| c.libelle.clone())
+                    .unwrap_or_default(),
                 titre,
                 publiee,
                 mon_cours: mes_cours.contains(&cours_id),
@@ -630,7 +711,9 @@ impl PgEnt {
         self.eva_v10_exiger_direction(etab, acteur, role).await?;
         let libelle = texte_borne(&body.libelle, 160)?;
         if libelle.is_empty() || libelle.contains('\n') {
-            return Err(refus("libellé requis, sur une ligne (160 caractères au plus)"));
+            return Err(refus(
+                "libellé requis, sur une ligne (160 caractères au plus)",
+            ));
         }
         if body.bareme_m <= 0 || body.bareme_m > 1_000_000 || body.bareme_m % 10 != 0 {
             return Err(refus("barème invalide (de 0,01 à 1000 points)"));
@@ -704,8 +787,11 @@ impl PgEnt {
         let c = commune_tx(&mut tx, etab, commune, true).await?;
         let faits = rattacher_tx(&mut tx, etab, &c, &ids).await?;
         let n = faits.len();
-        if evaluations_commune_tx(&mut tx, etab, commune).await?.len() > MAX_EVALUATIONS_PAR_COMMUNE {
-            return Err(refus("trop d'évaluations pour une évaluation commune (60 au plus)"));
+        if evaluations_commune_tx(&mut tx, etab, commune).await?.len() > MAX_EVALUATIONS_PAR_COMMUNE
+        {
+            return Err(refus(
+                "trop d'évaluations pour une évaluation commune (60 au plus)",
+            ));
         }
         if n > 0 {
             marquer_modifiee_tx(&mut tx, etab, acteur, commune, n, 0, &faits).await?;
@@ -745,7 +831,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if r.rows_affected() == 0 {
-                return Err(refus("une des évaluations n'appartient pas à cette évaluation commune"));
+                return Err(refus(
+                    "une des évaluations n'appartient pas à cette évaluation commune",
+                ));
             }
             n += 1;
         }
@@ -803,7 +891,11 @@ impl PgEnt {
         let direction = self.eva_v10_direction(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c = commune_tx(&mut tx, etab, commune, false).await?;
-        let cours: Vec<Uuid> = evaluations_commune_tx(&mut tx, etab, commune).await?.into_iter().map(|e| e.1).collect();
+        let cours: Vec<Uuid> = evaluations_commune_tx(&mut tx, etab, commune)
+            .await?
+            .into_iter()
+            .map(|e| e.1)
+            .collect();
         let mes_cours = mes_cours_tx(&mut tx, etab, acteur, jour, Some(&cours)).await?;
         if !direction && mes_cours.is_empty() {
             return Err(EntDbError::Forbidden);
@@ -852,22 +944,26 @@ impl PgEnt {
             let id: Uuid = l.try_get("id").map_err(db)?;
             let statut: String = l.try_get("statut").map_err(db)?;
             if let std::collections::hash_map::Entry::Vacant(v) = entetes.entry(id) {
-                v.insert(
-                    EvalCalcul {
-                        id,
-                        titre: l.try_get("titre").map_err(db)?,
-                        bareme_m: l.try_get::<Option<i64>, _>("bareme_m").map_err(db)?.unwrap_or(c.bareme_m),
-                        coef_m: 1000,
-                        comptage: Comptage::Normal,
-                        hors_bareme_autorise: l.try_get("hors_bareme_autorise").map_err(db)?,
-                        sous_matiere_id: None,
-                        cours_id: Some(l.try_get("cours_id").map_err(db)?),
-                        annulee: false,
-                    },
-                );
+                v.insert(EvalCalcul {
+                    id,
+                    titre: l.try_get("titre").map_err(db)?,
+                    bareme_m: l
+                        .try_get::<Option<i64>, _>("bareme_m")
+                        .map_err(db)?
+                        .unwrap_or(c.bareme_m),
+                    coef_m: 1000,
+                    comptage: Comptage::Normal,
+                    hors_bareme_autorise: l.try_get("hors_bareme_autorise").map_err(db)?,
+                    sous_matiere_id: None,
+                    cours_id: Some(l.try_get("cours_id").map_err(db)?),
+                    annulee: false,
+                });
             }
             if let Some(s) = StatutCalcul::parse(&statut) {
-                par_eval.entry(id).or_default().push((s, l.try_get("valeur_m").map_err(db)?));
+                par_eval
+                    .entry(id)
+                    .or_default()
+                    .push((s, l.try_get("valeur_m").map_err(db)?));
             }
         }
         let mut avertissements = Vec::new();
@@ -881,7 +977,9 @@ impl PgEnt {
                 Some(ev) => match notes_ramenees(ev, &resultats, &regles) {
                     Ok(n) => n,
                     Err(_) => {
-                        avertissements.push(format!("Résultats de « {titre} » indisponibles : calcul impossible."));
+                        avertissements.push(format!(
+                            "Résultats de « {titre} » indisponibles : calcul impossible."
+                        ));
                         Vec::new()
                     }
                 },
@@ -889,7 +987,10 @@ impl PgEnt {
             };
             toutes.extend(notes.iter().copied());
             if direction || mes_cours.contains(cours_id) {
-                let libelle = cours.get(cours_id).map(|c| c.libelle.clone()).unwrap_or_default();
+                let libelle = cours
+                    .get(cours_id)
+                    .map(|c| c.libelle.clone())
+                    .unwrap_or_default();
                 groupes.push(GroupeCommuneDto {
                     evaluation_id: *id,
                     cours_id: *cours_id,
@@ -906,7 +1007,10 @@ impl PgEnt {
         }
         groupes.sort_by_key(|a| (a.cours_libelle.to_lowercase(), a.cours_id));
         let (ensemble, autres_groupes) = if direction {
-            (serie(&toutes, &regles, &mut avertissements, &c.libelle), None)
+            (
+                serie(&toutes, &regles, &mut avertissements, &c.libelle),
+                None,
+            )
         } else {
             // C1 (R-V44, E1.1) : un seul autre groupe n'est pas anonyme (la liste des communes le nomme) ; la moyenne
             // des autres n'est montrée qu'à partir de deux autres groupes, et au-dessus du seuil d'effectif.
@@ -914,18 +1018,37 @@ impl PgEnt {
             // un collègue se déduirait de n₂·M₂ − n₁·M₁), l'effectif n'est rendu qu'avec la moyenne, et la moyenne est
             // arrondie au dixième de point.
             let montre = nb_autres >= 2 && autres.len() >= seuil_anonymat(&regles);
-            let moyenne = if montre { moyenne_m(&autres, &regles).map(arrondi_dixieme) } else { None };
+            let moyenne = if montre {
+                moyenne_m(&autres, &regles).map(arrondi_dixieme)
+            } else {
+                None
+            };
             let effectif = moyenne.map(|_| autres.len() as i64);
-            (None, Some(AutresGroupesDto { groupes: nb_autres, effectif, moyenne_m: moyenne }))
+            (
+                None,
+                Some(AutresGroupesDto {
+                    groupes: nb_autres,
+                    effectif,
+                    moyenne_m: moyenne,
+                }),
+            )
         };
         if evs.is_empty() {
-            avertissements.push("Aucune évaluation n'est encore rattachée à cette évaluation commune.".to_string());
+            avertissements.push(
+                "Aucune évaluation n'est encore rattachée à cette évaluation commune.".to_string(),
+            );
         }
         journaliser_tx(
             &mut tx,
             etab,
             acteur,
-            Consultation { vue: "commune", periode: None, commune: Some(commune), niveau: None, axe: None },
+            Consultation {
+                vue: "commune",
+                periode: None,
+                commune: Some(commune),
+                niveau: None,
+                axe: None,
+            },
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -999,8 +1122,12 @@ impl PgEnt {
             let eleve: Uuid = l.try_get("eleve_id").map_err(db)?;
             let id: Uuid = l.try_get("id").map_err(db)?;
             let statut: String = l.try_get("statut").map_err(db)?;
-            let Some(statut) = StatutCalcul::parse(&statut) else { continue };
-            let Some(bareme_m) = l.try_get::<Option<i64>, _>("bareme_m").map_err(db)? else { continue };
+            let Some(statut) = StatutCalcul::parse(&statut) else {
+                continue;
+            };
+            let Some(bareme_m) = l.try_get::<Option<i64>, _>("bareme_m").map_err(db)? else {
+                continue;
+            };
             let ev = EvalLue {
                 id,
                 cours_id: l.try_get("cours_id").map_err(db)?,
@@ -1011,7 +1138,11 @@ impl PgEnt {
                 hors_bareme: l.try_get("hors_bareme_autorise").map_err(db)?,
                 nature_id: None,
             };
-            let entree = EntreeCalcul { evaluation: ev.calcul(), statut, valeur_m: l.try_get("valeur_m").map_err(db)? };
+            let entree = EntreeCalcul {
+                evaluation: ev.calcul(),
+                statut,
+                valeur_m: l.try_get("valeur_m").map_err(db)?,
+            };
             let p = paires.entry((examen, eleve)).or_default();
             if id == examen {
                 p.0 = Some(entree);
@@ -1025,7 +1156,8 @@ impl PgEnt {
         let mut impossibles = 0;
         for ((examen, _), (ex, cc)) in paires {
             let Some(ex) = ex else { continue };
-            let note_ex = match notes_ramenees(&ex.evaluation, &[(ex.statut, ex.valeur_m)], &regles) {
+            let note_ex = match notes_ramenees(&ex.evaluation, &[(ex.statut, ex.valeur_m)], &regles)
+            {
                 Ok(n) => n.first().copied(),
                 Err(_) => {
                     impossibles += 1;
@@ -1048,7 +1180,9 @@ impl PgEnt {
             }
         }
         if impossibles > 0 {
-            avertissements.push(format!("{impossibles} calcul(s) impossible(s) écarté(s) de la comparaison."));
+            avertissements.push(format!(
+                "{impossibles} calcul(s) impossible(s) écarté(s) de la comparaison."
+            ));
         }
         let ecart = |ex: &[Rat], cc: &[Rat], id: Uuid, cours_id: Uuid, libelle: String| {
             let a = moyenne_m(ex, &regles);
@@ -1067,7 +1201,10 @@ impl PgEnt {
             .iter()
             .map(|(id, cours_id, _, _)| {
                 let (ex, cc) = par_examen.get(id).cloned().unwrap_or_default();
-                let libelle = cours.get(cours_id).map(|c| c.libelle.clone()).unwrap_or_default();
+                let libelle = cours
+                    .get(cours_id)
+                    .map(|c| c.libelle.clone())
+                    .unwrap_or_default();
                 ecart(&ex, &cc, *id, *cours_id, libelle)
             })
             .collect();
@@ -1077,11 +1214,24 @@ impl PgEnt {
             &mut tx,
             etab,
             acteur,
-            Consultation { vue: "ecarts_examen", periode: None, commune: Some(commune), niveau: None, axe: None },
+            Consultation {
+                vue: "ecarts_examen",
+                periode: None,
+                commune: Some(commune),
+                niveau: None,
+                axe: None,
+            },
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(EcartsExamenDto { commune_id: c.id, libelle: c.libelle, date_eval: c.date_eval, groupes, ensemble, avertissements })
+        Ok(EcartsExamenDto {
+            commune_id: c.id,
+            libelle: c.libelle,
+            date_eval: c.date_eval,
+            groupes,
+            ensemble,
+            avertissements,
+        })
     }
 
     // ───────────────────────── Statistiques de période ─────────────────────────
@@ -1102,7 +1252,10 @@ impl PgEnt {
         let (axe, filtre) = if direction {
             (axe, None)
         } else {
-            let mes: Vec<Uuid> = mes_cours_tx(&mut tx, etab, acteur, jour, None).await?.into_iter().collect();
+            let mes: Vec<Uuid> = mes_cours_tx(&mut tx, etab, acteur, jour, None)
+                .await?
+                .into_iter()
+                .collect();
             (AxeStatistiques::Cours, Some(mes))
         };
         let d = charger_periode_tx(&mut tx, etab, periode, filtre.as_deref()).await?;
@@ -1110,7 +1263,13 @@ impl PgEnt {
             &mut tx,
             etab,
             acteur,
-            Consultation { vue: "statistiques", periode: Some(periode), commune: None, niveau: None, axe: Some(axe.as_str()) },
+            Consultation {
+                vue: "statistiques",
+                periode: Some(periode),
+                commune: None,
+                niveau: None,
+                axe: Some(axe.as_str()),
+            },
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1118,10 +1277,13 @@ impl PgEnt {
         let (moyennes, impossibles) = d.moyennes_cours();
         let mut avertissements = Vec::new();
         if impossibles > 0 {
-            avertissements.push(format!("{impossibles} moyenne(s) de cours indisponible(s) : calcul impossible."));
+            avertissements.push(format!(
+                "{impossibles} moyenne(s) de cours indisponible(s) : calcul impossible."
+            ));
         }
         // clé → (libellé, valeurs, cours, évaluations)
-        let mut groupes: BTreeMap<Option<Uuid>, (String, Vec<Rat>, BTreeSet<Uuid>)> = BTreeMap::new();
+        let mut groupes: BTreeMap<Option<Uuid>, (String, Vec<Rat>, BTreeSet<Uuid>)> =
+            BTreeMap::new();
         let cles = |m: &MoyenneCours| -> Vec<(Option<Uuid>, String)> {
             let cours = d.cours.get(&m.cours_id);
             let classe = m.classe_id.and_then(|c| d.classes.get(&c));
@@ -1134,14 +1296,20 @@ impl PgEnt {
                 )],
                 AxeStatistiques::Classe => vec![(
                     m.classe_id,
-                    classe.map(|c| c.libelle.clone()).unwrap_or_else(|| "Sans classe".to_string()),
+                    classe
+                        .map(|c| c.libelle.clone())
+                        .unwrap_or_else(|| "Sans classe".to_string()),
                 )],
                 AxeStatistiques::Niveau => vec![(
                     classe.and_then(|c| c.niveau_id),
-                    classe.and_then(|c| c.niveau_libelle.clone()).unwrap_or_else(|| "Sans niveau".to_string()),
+                    classe
+                        .and_then(|c| c.niveau_libelle.clone())
+                        .unwrap_or_else(|| "Sans niveau".to_string()),
                 )],
                 AxeStatistiques::Professeur => match d.profs.get(&m.cours_id) {
-                    Some(p) if !p.is_empty() => p.iter().map(|p| (Some(*p), String::new())).collect(),
+                    Some(p) if !p.is_empty() => {
+                        p.iter().map(|p| (Some(*p), String::new())).collect()
+                    }
                     _ => vec![(None, "Sans professeur".to_string())],
                 },
                 AxeStatistiques::Cours => vec![(
@@ -1152,7 +1320,9 @@ impl PgEnt {
         };
         for m in &moyennes {
             for (cle, libelle) in cles(m) {
-                let g = groupes.entry(cle).or_insert_with(|| (libelle, Vec::new(), BTreeSet::new()));
+                let g = groupes
+                    .entry(cle)
+                    .or_insert_with(|| (libelle, Vec::new(), BTreeSet::new()));
                 g.1.push(m.valeur);
                 g.2.insert(m.cours_id);
             }
@@ -1160,8 +1330,16 @@ impl PgEnt {
         let mut lignes: Vec<LigneStatsDto> = groupes
             .into_iter()
             .map(|(cle, (libelle, valeurs, cours))| {
-                let evaluations = d.evals.values().filter(|e| cours.contains(&e.cours_id)).count() as i64;
-                let quoi = if libelle.is_empty() { "professeur".to_string() } else { libelle.clone() };
+                let evaluations = d
+                    .evals
+                    .values()
+                    .filter(|e| cours.contains(&e.cours_id))
+                    .count() as i64;
+                let quoi = if libelle.is_empty() {
+                    "professeur".to_string()
+                } else {
+                    libelle.clone()
+                };
                 LigneStatsDto {
                     cle,
                     stats: serie(&valeurs, &d.regles, &mut avertissements, &quoi),
@@ -1172,7 +1350,12 @@ impl PgEnt {
             })
             .collect();
         lignes.sort_by_key(|a| (a.libelle.to_lowercase(), a.cle));
-        Ok(StatistiquesPeriodeDto { periode_id: periode, axe, lignes, avertissements })
+        Ok(StatistiquesPeriodeDto {
+            periode_id: periode,
+            axe,
+            lignes,
+            avertissements,
+        })
     }
 
     /// Répartition des évaluations et des notes par nature d'évaluation sur une période (EVA-215). Direction.
@@ -1187,19 +1370,31 @@ impl PgEnt {
         self.eva_v10_exiger_direction(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = charger_periode_tx(&mut tx, etab, periode, None).await?;
-        let natures: HashMap<Uuid, String> = sqlx::query("SELECT id, libelle FROM eva_nature WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?
-            .iter()
-            .map(|l| Ok((l.try_get("id").map_err(db)?, l.try_get("libelle").map_err(db)?)))
-            .collect::<Result<_, EntDbError>>()?;
+        let natures: HashMap<Uuid, String> =
+            sqlx::query("SELECT id, libelle FROM eva_nature WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?
+                .iter()
+                .map(|l| {
+                    Ok((
+                        l.try_get("id").map_err(db)?,
+                        l.try_get("libelle").map_err(db)?,
+                    ))
+                })
+                .collect::<Result<_, EntDbError>>()?;
         journaliser_tx(
             &mut tx,
             etab,
             acteur,
-            Consultation { vue: "natures", periode: Some(periode), commune: None, niveau: None, axe: None },
+            Consultation {
+                vue: "natures",
+                periode: Some(periode),
+                commune: None,
+                niveau: None,
+                axe: None,
+            },
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1207,7 +1402,10 @@ impl PgEnt {
         let mut par_eval: HashMap<Uuid, Vec<(StatutCalcul, Option<i64>)>> = HashMap::new();
         for r in &d.resultats {
             if let Some(s) = r.statut {
-                par_eval.entry(r.evaluation_id).or_default().push((s, r.valeur_m));
+                par_eval
+                    .entry(r.evaluation_id)
+                    .or_default()
+                    .push((s, r.valeur_m));
             }
         }
         let mut avertissements = Vec::new();
@@ -1215,10 +1413,17 @@ impl PgEnt {
         let mut groupes: BTreeMap<Option<Uuid>, (i64, i64, i64, Vec<Rat>)> = BTreeMap::new();
         let mut total_coef = 0i64;
         for ev in d.evals.values() {
-            let notes = match notes_ramenees(&ev.calcul(), par_eval.get(&ev.id).map(Vec::as_slice).unwrap_or(&[]), &d.regles) {
+            let notes = match notes_ramenees(
+                &ev.calcul(),
+                par_eval.get(&ev.id).map(Vec::as_slice).unwrap_or(&[]),
+                &d.regles,
+            ) {
                 Ok(n) => n,
                 Err(_) => {
-                    avertissements.push(format!("Résultats de « {} » indisponibles : calcul impossible.", ev.titre));
+                    avertissements.push(format!(
+                        "Résultats de « {} » indisponibles : calcul impossible.",
+                        ev.titre
+                    ));
                     continue;
                 }
             };
@@ -1233,23 +1438,38 @@ impl PgEnt {
         }
         let mut lignes: Vec<LigneNatureDto> = groupes
             .into_iter()
-            .map(|(nature_id, (evaluations, notes, coefficients_m, moyennes))| {
-                let libelle = nature_id
-                    .and_then(|n| natures.get(&n).cloned())
-                    .unwrap_or_else(|| "Sans nature".to_string());
-                LigneNatureDto {
-                    nature_id,
-                    moyennes_evaluations: serie(&moyennes, &d.regles, &mut avertissements, &libelle),
-                    libelle,
-                    evaluations,
-                    notes,
-                    coefficients_m,
-                    part_coefficients_m: if total_coef > 0 { coefficients_m * 1000 / total_coef } else { 0 },
-                }
-            })
+            .map(
+                |(nature_id, (evaluations, notes, coefficients_m, moyennes))| {
+                    let libelle = nature_id
+                        .and_then(|n| natures.get(&n).cloned())
+                        .unwrap_or_else(|| "Sans nature".to_string());
+                    LigneNatureDto {
+                        nature_id,
+                        moyennes_evaluations: serie(
+                            &moyennes,
+                            &d.regles,
+                            &mut avertissements,
+                            &libelle,
+                        ),
+                        libelle,
+                        evaluations,
+                        notes,
+                        coefficients_m,
+                        part_coefficients_m: if total_coef > 0 {
+                            coefficients_m * 1000 / total_coef
+                        } else {
+                            0
+                        },
+                    }
+                },
+            )
             .collect();
         lignes.sort_by_key(|a| (a.libelle.to_lowercase(), a.nature_id));
-        Ok(RepartitionNaturesDto { periode_id: periode, lignes, avertissements })
+        Ok(RepartitionNaturesDto {
+            periode_id: periode,
+            lignes,
+            avertissements,
+        })
     }
 
     /// Harmonisation entre les classes d'un niveau, matière par matière (EVA-279). Direction. Aucun nom de professeur,
@@ -1264,20 +1484,27 @@ impl PgEnt {
     ) -> Result<HarmonisationDto, EntDbError> {
         self.eva_v10_exiger_direction(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let niveau_libelle: String =
-            sqlx::query_scalar("SELECT libelle FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(niveau)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
+        let niveau_libelle: String = sqlx::query_scalar(
+            "SELECT libelle FROM ent_niveau WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(niveau)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let d = charger_periode_tx(&mut tx, etab, periode, None).await?;
         journaliser_tx(
             &mut tx,
             etab,
             acteur,
-            Consultation { vue: "harmonisation", periode: Some(periode), commune: None, niveau: Some(niveau), axe: None },
+            Consultation {
+                vue: "harmonisation",
+                periode: Some(periode),
+                commune: None,
+                niveau: Some(niveau),
+                axe: None,
+            },
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1285,7 +1512,9 @@ impl PgEnt {
         let (moyennes, impossibles) = d.moyennes_cours();
         let mut avertissements = Vec::new();
         if impossibles > 0 {
-            avertissements.push(format!("{impossibles} moyenne(s) de cours indisponible(s) : calcul impossible."));
+            avertissements.push(format!(
+                "{impossibles} moyenne(s) de cours indisponible(s) : calcul impossible."
+            ));
         }
         // matière → (libellé, valeurs du niveau, classe → valeurs)
         type ParMatiere = (String, Vec<Rat>, BTreeMap<Uuid, Vec<Rat>>);
@@ -1296,13 +1525,17 @@ impl PgEnt {
                 continue;
             }
             let cours = d.cours.get(&m.cours_id);
-            let e = matieres.entry(cours.and_then(|c| c.matiere_id)).or_insert_with(|| {
-                (
-                    cours.and_then(|c| c.matiere_libelle.clone()).unwrap_or_else(|| "Sans matière".to_string()),
-                    Vec::new(),
-                    BTreeMap::new(),
-                )
-            });
+            let e = matieres
+                .entry(cours.and_then(|c| c.matiere_id))
+                .or_insert_with(|| {
+                    (
+                        cours
+                            .and_then(|c| c.matiere_libelle.clone())
+                            .unwrap_or_else(|| "Sans matière".to_string()),
+                        Vec::new(),
+                        BTreeMap::new(),
+                    )
+                });
             e.1.push(m.valeur);
             e.2.entry(classe).or_default().push(m.valeur);
         }
@@ -1313,22 +1546,39 @@ impl PgEnt {
                 let mut classes: Vec<ClasseHarmonisationDto> = classes
                     .into_iter()
                     .map(|(classe_id, v)| {
-                        let classe_libelle = d.classes.get(&classe_id).map(|c| c.libelle.clone()).unwrap_or_default();
+                        let classe_libelle = d
+                            .classes
+                            .get(&classe_id)
+                            .map(|c| c.libelle.clone())
+                            .unwrap_or_default();
                         let stats = serie(&v, &d.regles, &mut avertissements, &classe_libelle);
                         ClasseHarmonisationDto {
                             classe_id,
-                            ecart_m: stats.zip(niveau_stats).map(|(s, n)| s.moyenne_m - n.moyenne_m),
+                            ecart_m: stats
+                                .zip(niveau_stats)
+                                .map(|(s, n)| s.moyenne_m - n.moyenne_m),
                             classe_libelle,
                             stats,
                         }
                     })
                     .collect();
                 classes.sort_by_key(|a| (a.classe_libelle.to_lowercase(), a.classe_id));
-                MatiereHarmonisationDto { matiere_id, matiere_libelle: libelle, niveau: niveau_stats, classes }
+                MatiereHarmonisationDto {
+                    matiere_id,
+                    matiere_libelle: libelle,
+                    niveau: niveau_stats,
+                    classes,
+                }
             })
             .collect();
         out.sort_by_key(|a| (a.matiere_libelle.to_lowercase(), a.matiere_id));
-        Ok(HarmonisationDto { periode_id: periode, niveau_id: niveau, niveau_libelle, matieres: out, avertissements })
+        Ok(HarmonisationDto {
+            periode_id: periode,
+            niveau_id: niveau,
+            niveau_libelle,
+            matieres: out,
+            avertissements,
+        })
     }
 
     // ───────────────────────── Charge et retards ─────────────────────────
@@ -1351,13 +1601,14 @@ impl PgEnt {
             return Err(refus("fenêtre invalide (120 jours au plus)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
-                .bind(etab)
-                .bind(classe)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(classe)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -1413,7 +1664,13 @@ impl PgEnt {
                 commune: l.try_get("commune").map_err(db)?,
             });
         }
-        Ok(ChargeClasseDto { classe_id: classe, du, au, semaines: semaines(du, au, &evaluations), evaluations })
+        Ok(ChargeClasseDto {
+            classe_id: classe,
+            du,
+            au,
+            semaines: semaines(du, au, &evaluations),
+            evaluations,
+        })
     }
 
     /// Évaluations ouvertes, non publiées, dont la date dépasse le délai (EVA-218). Direction. Le délai par défaut
@@ -1492,7 +1749,11 @@ impl PgEnt {
                 professeurs: l.try_get("profs").map_err(db)?,
             });
         }
-        Ok(NonPublieesDto { jour, delai_jours: delai, evaluations })
+        Ok(NonPublieesDto {
+            jour,
+            delai_jours: delai,
+            evaluations,
+        })
     }
 
     /// Le journal des consultations de statistiques (R-V44), le plus récent d'abord (500 lignes au plus). Direction.
@@ -1535,7 +1796,11 @@ impl PgEnt {
 }
 
 /// Semaines (du lundi) de la fenêtre, avec le nombre d'évaluations et les jours à deux évaluations ou plus.
-fn semaines(du: NaiveDate, au: NaiveDate, evaluations: &[EvaluationChargeDto]) -> Vec<SemaineChargeDto> {
+fn semaines(
+    du: NaiveDate,
+    au: NaiveDate,
+    evaluations: &[EvaluationChargeDto],
+) -> Vec<SemaineChargeDto> {
     let mut par_jour: BTreeMap<NaiveDate, i64> = BTreeMap::new();
     for e in evaluations {
         *par_jour.entry(e.date_eval).or_default() += 1;
@@ -1545,8 +1810,16 @@ fn semaines(du: NaiveDate, au: NaiveDate, evaluations: &[EvaluationChargeDto]) -
     while l <= au {
         let fin = l + Duration::days(6);
         let evaluations = par_jour.range(l..=fin).map(|(_, n)| *n).sum();
-        let jours_charges = par_jour.range(l..=fin).filter(|(_, n)| **n >= 2).map(|(j, _)| *j).collect();
-        out.push(SemaineChargeDto { lundi: l, evaluations, jours_charges });
+        let jours_charges = par_jour
+            .range(l..=fin)
+            .filter(|(_, n)| **n >= 2)
+            .map(|(j, _)| *j)
+            .collect();
+        out.push(SemaineChargeDto {
+            lundi: l,
+            evaluations,
+            jours_charges,
+        });
         l += Duration::days(7);
     }
     out
@@ -1575,7 +1848,12 @@ mod tests {
     #[test]
     fn semaines_partent_du_lundi_et_signalent_les_jours_charges() {
         // Mercredi 2031-10-15 → lundi 2031-10-13.
-        let evs = vec![ev(d(2031, 10, 15)), ev(d(2031, 10, 15)), ev(d(2031, 10, 17)), ev(d(2031, 10, 21))];
+        let evs = vec![
+            ev(d(2031, 10, 15)),
+            ev(d(2031, 10, 15)),
+            ev(d(2031, 10, 17)),
+            ev(d(2031, 10, 21)),
+        ];
         let s = semaines(d(2031, 10, 15), d(2031, 10, 26), &evs);
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].lundi, d(2031, 10, 13));
@@ -1590,7 +1868,9 @@ mod tests {
     fn liste_evaluations_dedoublonne_et_borne() {
         let a = Uuid::new_v4();
         assert_eq!(liste_evaluations(&[a, a]).unwrap(), vec![a]);
-        let trop: Vec<Uuid> = (0..=MAX_EVALUATIONS_PAR_COMMUNE).map(|_| Uuid::new_v4()).collect();
+        let trop: Vec<Uuid> = (0..=MAX_EVALUATIONS_PAR_COMMUNE)
+            .map(|_| Uuid::new_v4())
+            .collect();
         assert!(liste_evaluations(&trop).is_err());
     }
 
@@ -1605,9 +1885,15 @@ mod tests {
 
     #[test]
     fn seuil_anonymat_jamais_sous_le_plancher() {
-        let r = ReglesMoteur { seuil_effectif_stats: 1, ..Default::default() };
+        let r = ReglesMoteur {
+            seuil_effectif_stats: 1,
+            ..Default::default()
+        };
         assert_eq!(seuil_anonymat(&r), SEUIL_STATS_PLANCHER);
-        let r = ReglesMoteur { seuil_effectif_stats: 8, ..Default::default() };
+        let r = ReglesMoteur {
+            seuil_effectif_stats: 8,
+            ..Default::default()
+        };
         assert_eq!(seuil_anonymat(&r), 8);
     }
 

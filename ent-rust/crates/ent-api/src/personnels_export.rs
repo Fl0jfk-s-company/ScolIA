@@ -40,14 +40,21 @@ fn csv(e: ExportCsv) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", e.nom)),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", e.nom),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         e.contenu,
     )
 }
 
-async fn agents(State(s): State<AppState>, session: EntSession, Query(f): Query<FiltreAgents>) -> Res<impl IntoResponse> {
+async fn agents(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(f): Query<FiltreAgents>,
+) -> Res<impl IntoResponse> {
     let etats: Vec<String> = f
         .etats
         .as_deref()
@@ -58,23 +65,46 @@ async fn agents(State(s): State<AppState>, session: EntSession, Query(f): Query<
         .map(str::to_string)
         .collect();
     s.ent
-        .exporter_agents_for_actor(session.etablissement_id, session.user_id, &session.role, &etats)
+        .exporter_agents_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &etats,
+        )
         .await
         .map(csv)
         .map_err(map_db)
 }
 
-async fn services(State(s): State<AppState>, session: EntSession, Query(f): Query<FiltreAnnee>) -> Res<impl IntoResponse> {
+async fn services(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(f): Query<FiltreAnnee>,
+) -> Res<impl IntoResponse> {
     s.ent
-        .exporter_services_for_actor(session.etablissement_id, session.user_id, &session.role, f.annee_id)
+        .exporter_services_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            f.annee_id,
+        )
         .await
         .map(csv)
         .map_err(map_db)
 }
 
-async fn repartition(State(s): State<AppState>, session: EntSession, Query(f): Query<FiltreAnnee>) -> Res<impl IntoResponse> {
+async fn repartition(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(f): Query<FiltreAnnee>,
+) -> Res<impl IntoResponse> {
     s.ent
-        .exporter_repartition_for_actor(session.etablissement_id, session.user_id, &session.role, f.annee_id)
+        .exporter_repartition_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            f.annee_id,
+        )
         .await
         .map(csv)
         .map_err(map_db)

@@ -207,7 +207,11 @@ impl PgEnt {
     /// lignes supprimées. (Sous RLS stricte, établissement par établissement.)
     pub async fn idem_purger(&self, maintenant: DateTime<Utc>) -> Result<u64, sqlx::Error> {
         let limite = maintenant - Duration::hours(IDEMPOTENCE_DUREE_H);
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("purge_idempotence")).await?;
+        let etabs = etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("purge_idempotence"),
+        )
+        .await?;
         let mut total = 0;
         for e in etabs {
             let mut tx = TenantTx::begin(self.pool(), e).await?;

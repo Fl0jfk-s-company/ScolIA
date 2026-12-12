@@ -22,7 +22,10 @@ async fn connecter() -> Option<PgEnt> {
 
 async fn compte(ent: &PgEnt, etab: Uuid, role: &str, nom: &str) -> Uuid {
     let email = format!("p9-{role}-{}@ent.local", Uuid::new_v4().simple());
-    ent.register_user(&email, MDP, Some(nom), etab, role).await.expect("compte").id
+    ent.register_user(&email, MDP, Some(nom), etab, role)
+        .await
+        .expect("compte")
+        .id
 }
 
 async fn agent_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
@@ -69,7 +72,10 @@ async fn exports_contenu_minimisation_trace_et_droits() {
         .await
         .unwrap();
     // Liste des personnels.
-    let e = ent.exporter_agents_for_actor(etab, dir, "direction", &[]).await.unwrap();
+    let e = ent
+        .exporter_agents_for_actor(etab, dir, "direction", &[])
+        .await
+        .unwrap();
     let t = texte(&e);
     assert!(t.starts_with("\u{feff}agent_id,civilite,nom,prenom"));
     assert!(t.contains(&a.to_string()));
@@ -90,18 +96,39 @@ async fn exports_contenu_minimisation_trace_et_droits() {
     .unwrap();
     assert_eq!(n, 1);
     // États inconnus refusés.
-    let r = ent.exporter_agents_for_actor(etab, dir, "direction", &["x".to_string()]).await;
-    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _)) | Err(EntDbError::Domain(DomainError::ValeurInvalide))));
+    let r = ent
+        .exporter_agents_for_actor(etab, dir, "direction", &["x".to_string()])
+        .await;
+    assert!(matches!(
+        r,
+        Err(EntDbError::Refus(RefusMetier::Invalide, _))
+            | Err(EntDbError::Domain(DomainError::ValeurInvalide))
+    ));
     // Services et répartition.
     let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
     let sfx = Uuid::new_v4().simple().to_string()[..6].to_string();
     let classe = ent
-        .referentiel_creer_classe("administratif", etab, Some(annee.id), &format!("P9{sfx}"), Some("4e"), Some("4EME"))
+        .referentiel_creer_classe(
+            "administratif",
+            etab,
+            Some(annee.id),
+            &format!("P9{sfx}"),
+            Some("4e"),
+            Some("4EME"),
+        )
         .await
         .unwrap()
         .id;
     let matiere = ent
-        .create_matiere(CreateMatiere { etablissement_id: etab, code: format!("M{sfx}"), libelle: "Maths".into(), source_nomenclature: None }, None)
+        .create_matiere(
+            CreateMatiere {
+                etablissement_id: etab,
+                code: format!("M{sfx}"),
+                libelle: "Maths".into(),
+                source_nomenclature: None,
+            },
+            None,
+        )
         .await
         .unwrap()
         .id;
@@ -114,29 +141,63 @@ async fn exports_contenu_minimisation_trace_et_droits() {
             classe_id: Some(classe),
             matiere_id: Some(matiere),
             heures_hebdo: Some(3.0),
-            titulaire: Some(TitulaireInitialBody { agent_id: a, du: Some(annee.date_debut), heures_hebdo: Some(3.0) }),
+            titulaire: Some(TitulaireInitialBody {
+                agent_id: a,
+                du: Some(annee.date_debut),
+                heures_hebdo: Some(3.0),
+            }),
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    let s = ent.exporter_services_for_actor(etab, dir, "direction", annee.id).await.unwrap();
+    let s = ent
+        .exporter_services_for_actor(etab, dir, "direction", annee.id)
+        .await
+        .unwrap();
     let ts = texte(&s);
     assert_eq!(s.lignes, 1);
-    assert!(ts.contains("Maths") && ts.contains("Dupont") && ts.contains("3.00"), "{ts}");
-    let r = ent.exporter_repartition_for_actor(etab, dir, "direction", annee.id).await.unwrap();
+    assert!(
+        ts.contains("Maths") && ts.contains("Dupont") && ts.contains("3.00"),
+        "{ts}"
+    );
+    let r = ent
+        .exporter_repartition_for_actor(etab, dir, "direction", annee.id)
+        .await
+        .unwrap();
     let tr = texte(&r);
     assert_eq!(r.lignes, 1);
-    assert!(tr.contains("titulaire") && tr.contains(&a.to_string()), "{tr}");
+    assert!(
+        tr.contains("titulaire") && tr.contains(&a.to_string()),
+        "{tr}"
+    );
     // Droits : un professeur n'exporte rien.
-    assert!(matches!(ent.exporter_agents_for_actor(etab, prof, "prof", &[]).await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.exporter_services_for_actor(etab, prof, "prof", annee.id).await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.exporter_repartition_for_actor(etab, prof, "prof", annee.id).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(
+        ent.exporter_agents_for_actor(etab, prof, "prof", &[]).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.exporter_services_for_actor(etab, prof, "prof", annee.id)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.exporter_repartition_for_actor(etab, prof, "prof", annee.id)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
     // Cloisonnement : l'année d'un autre établissement est introuvable.
     let autre = Uuid::new_v4();
     let dir2 = compte(&ent, autre, "direction", "Autre direction").await;
-    let r = ent.exporter_services_for_actor(autre, dir2, "direction", annee.id).await;
-    assert!(matches!(r, Err(EntDbError::Domain(DomainError::NotFound))), "{r:?}");
-    let r = ent.exporter_repartition_for_actor(autre, dir2, "direction", annee.id).await;
+    let r = ent
+        .exporter_services_for_actor(autre, dir2, "direction", annee.id)
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Domain(DomainError::NotFound))),
+        "{r:?}"
+    );
+    let r = ent
+        .exporter_repartition_for_actor(autre, dir2, "direction", annee.id)
+        .await;
     assert!(matches!(r, Err(EntDbError::Domain(DomainError::NotFound))));
 }

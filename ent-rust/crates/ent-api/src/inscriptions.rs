@@ -846,7 +846,13 @@ async fn statut_campagne(
     Ok(Json(
         state
             .ent
-            .changer_statut_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.statut)
+            .changer_statut_campagne_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &b.statut,
+            )
             .await
             .map_err(map)?,
     ))
@@ -972,7 +978,11 @@ async fn deposer_demarche(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     let b = corps(b)?;
-    let d = state.ent.deposer_demarche(etab, &j, &b).await.map_err(map)?;
+    let d = state
+        .ent
+        .deposer_demarche(etab, &j, &b)
+        .await
+        .map_err(map)?;
     Ok((StatusCode::CREATED, Json(d)))
 }
 
@@ -985,7 +995,11 @@ async fn demarche_famille(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     Ok(Json(
-        state.ent.demarche_famille(etab, &j, id).await.map_err(map)?,
+        state
+            .ent
+            .demarche_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
     ))
 }
 
@@ -1015,6 +1029,10 @@ async fn desister(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     Ok(Json(
-        state.ent.desister_famille(etab, &j, id).await.map_err(map)?,
+        state
+            .ent
+            .desister_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
     ))
 }

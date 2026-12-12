@@ -77,7 +77,9 @@ impl RefusDemande {
             Self::Introuvable => "Demande introuvable.",
             Self::Interdit => "Vous n'avez pas le droit d'effectuer cette action.",
             Self::Invalide(m) | Self::Conflit(m) => m,
-            Self::TropDeDemandes { .. } => "Trop de demandes en peu de temps : réessayez dans quelques instants.",
+            Self::TropDeDemandes { .. } => {
+                "Trop de demandes en peu de temps : réessayez dans quelques instants."
+            }
             Self::Indisponible => "Le service est momentanément indisponible. Réessayez plus tard.",
         }
     }
@@ -95,7 +97,9 @@ impl From<sqlx::Error> for RefusDemande {
         // Le détail va au journal technique (jamais au client, NJ-93) ; aucune donnée de la demande n'y figure.
         tracing::error!(erreur = %e, "demandes : erreur de base de données");
         match e.as_database_error().and_then(|d| d.code()).as_deref() {
-            Some("40001") | Some("23505") => Self::Conflit("La demande a changé entre-temps : rechargez-la."),
+            Some("40001") | Some("23505") => {
+                Self::Conflit("La demande a changé entre-temps : rechargez-la.")
+            }
             _ => Self::Indisponible,
         }
     }
@@ -223,8 +227,13 @@ impl Conservation {
 /// Type d'un champ déclaré.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChampType {
-    Texte { max: usize },
-    Entier { min: i64, max: i64 },
+    Texte {
+        max: usize,
+    },
+    Entier {
+        min: i64,
+        max: i64,
+    },
     /// Décimal à deux chiffres après la virgule (stocké `NUMERIC(12,2)`).
     Decimal,
     Date,
@@ -269,7 +278,12 @@ pub struct NatureDecl {
 }
 
 pub(crate) const fn champ(code: &'static str, type_: ChampType, obligatoire: bool) -> ChampDecl {
-    ChampDecl { code, type_, obligatoire, rangs_max: 1 }
+    ChampDecl {
+        code,
+        type_,
+        obligatoire,
+        rangs_max: 1,
+    }
 }
 
 /// Natures intégrées de ce lot (le catalogue complet est celui de N1-1, §8.4). Ce sont de vraies natures de la
@@ -298,8 +312,16 @@ pub const NATURES: &[NatureDecl] = &[
         publics: &[PublicNature::Personnel],
         confidentialite: Confidentialite::C1,
         champs: &[
-            champ("gravite", ChampType::Liste(&["mineure", "gene", "bloquante"]), true),
-            champ("nb_personnes", ChampType::Entier { min: 1, max: 5000 }, false),
+            champ(
+                "gravite",
+                ChampType::Liste(&["mineure", "gene", "bloquante"]),
+                true,
+            ),
+            champ(
+                "nb_personnes",
+                ChampType::Entier { min: 1, max: 5000 },
+                false,
+            ),
             champ("constate_le", ChampType::Date, false),
             champ("heure_constat", ChampType::Heure, false),
             champ("appareil_arrete", ChampType::Bool, false),
@@ -318,13 +340,23 @@ pub const NATURES: &[NatureDecl] = &[
         code: "rh.demande_agent",
         version: 1,
         libelle: "Demande d'un personnel aux ressources humaines",
-        mots_cles: &["attestation", "temps partiel", "formation", "ressources humaines"],
+        mots_cles: &[
+            "attestation",
+            "temps partiel",
+            "formation",
+            "ressources humaines",
+        ],
         publics: &[PublicNature::Personnel],
         confidentialite: Confidentialite::C2,
         champs: &[
             champ(
                 "type_demande",
-                ChampType::Liste(&["attestation_employeur", "temps_partiel", "formation", "autre"]),
+                ChampType::Liste(&[
+                    "attestation_employeur",
+                    "temps_partiel",
+                    "formation",
+                    "autre",
+                ]),
                 true,
             ),
             champ("date_effet", ChampType::Date, false),
@@ -346,7 +378,12 @@ pub const NATURES: &[NatureDecl] = &[
         champs: &[
             champ(
                 "type_attestation",
-                ChampType::Liste(&["scolarite_periode", "assiduite", "inscription_examen", "autre"]),
+                ChampType::Liste(&[
+                    "scolarite_periode",
+                    "assiduite",
+                    "inscription_examen",
+                    "autre",
+                ]),
                 true,
             ),
             champ("periode_du", ChampType::Date, false),
@@ -370,13 +407,20 @@ fn code_valide(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 /// Ce que vérifie l'assemblage d'une nature (§8.5, `t_kit_nature_complete`) : renvoie la première règle violée.
 pub fn verifier_nature(n: &NatureDecl) -> Result<(), String> {
-    let (domaine, reste) = n.code.split_once('.').ok_or("code sans préfixe de domaine")?;
-    if !code_valide(domaine, 40) || reste.split('.').any(|p| !code_valide(p, 40)) || n.code.len() > 80 {
+    let (domaine, reste) = n
+        .code
+        .split_once('.')
+        .ok_or("code sans préfixe de domaine")?;
+    if !code_valide(domaine, 40)
+        || reste.split('.').any(|p| !code_valide(p, 40))
+        || n.code.len() > 80
+    {
         return Err(format!("code « {} » mal formé", n.code));
     }
     if n.version < 1 {
@@ -400,7 +444,10 @@ pub fn verifier_nature(n: &NatureDecl) -> Result<(), String> {
     if n.eleve_requis && n.publics == [PublicNature::Personnel] {
         return Err("élève requis mais aucun public famille ou élève".into());
     }
-    if n.delai_prise_jours == 0 || n.delai_traitement_jours < n.delai_prise_jours || n.delai_traitement_jours > 90 {
+    if n.delai_prise_jours == 0
+        || n.delai_traitement_jours < n.delai_prise_jours
+        || n.delai_traitement_jours > 90
+    {
         return Err("délais absents ou incohérents".into());
     }
     if !code_valide(n.file_defaut, 40) {
@@ -493,7 +540,9 @@ fn valider_valeur(decl: &ChampDecl, v: &Valeur) -> Result<(), RefusDemande> {
     if ok {
         Ok(())
     } else {
-        Err(RefusDemande::Invalide("Une des informations saisies n'est pas valide."))
+        Err(RefusDemande::Invalide(
+            "Une des informations saisies n'est pas valide.",
+        ))
     }
 }
 
@@ -506,18 +555,26 @@ fn valider_valeurs(n: &NatureDecl, saisies: &[ValeurSaisie]) -> Result<(), Refus
             .champs
             .iter()
             .find(|c| c.code == s.champ)
-            .ok_or(RefusDemande::Invalide("Une des informations saisies n'est pas prévue pour cette demande."))?;
+            .ok_or(RefusDemande::Invalide(
+                "Une des informations saisies n'est pas prévue pour cette demande.",
+            ))?;
         if s.rang >= decl.rangs_max {
-            return Err(RefusDemande::Invalide("Trop de valeurs pour une des informations."));
+            return Err(RefusDemande::Invalide(
+                "Trop de valeurs pour une des informations.",
+            ));
         }
         if vus.insert((decl.code, s.rang), ()).is_some() {
-            return Err(RefusDemande::Invalide("Une information est saisie deux fois."));
+            return Err(RefusDemande::Invalide(
+                "Une information est saisie deux fois.",
+            ));
         }
         valider_valeur(decl, &s.valeur)?;
     }
     for decl in n.champs.iter().filter(|c| c.obligatoire) {
         if !saisies.iter().any(|s| s.champ == decl.code) {
-            return Err(RefusDemande::Invalide("Une information obligatoire est manquante."));
+            return Err(RefusDemande::Invalide(
+                "Une information obligatoire est manquante.",
+            ));
         }
     }
     Ok(())
@@ -533,11 +590,18 @@ pub trait SourcesDemandes: Send + Sync {
     /// Files dont la personne est **membre** (membres calculés ; jamais « tout le personnel », R-DM7).
     fn files_de(&self, etab: Uuid, personne_id: Uuid) -> Vec<Uuid>;
     /// Un responsable légal ou un élève (selon `role`) peut-il déposer une demande pour cet élève ?
-    fn peut_deposer_famille(&self, etab: Uuid, user_id: Uuid, role: Role, eleve_id: Option<Uuid>) -> bool;
+    fn peut_deposer_famille(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        role: Role,
+        eleve_id: Option<Uuid>,
+    ) -> bool;
     /// Routage complet (N1-1) : file, raison, calendrier et délais effectifs. Par défaut : la file de
     /// [`Self::file_de_depot`], sans raison tracée ni délai propre (adaptateurs de test du lot N1-0).
     fn routage_de_depot(&self, etab: Uuid, nature_code: &str) -> Option<RoutageResolu> {
-        self.file_de_depot(etab, nature_code).map(RoutageResolu::simple)
+        self.file_de_depot(etab, nature_code)
+            .map(RoutageResolu::simple)
     }
     /// Phrase publique si la nature n'est **pas proposée** à ce public dans l'établissement (nature non activée,
     /// public fermé : CDM-07). `None` : rien à redire (ou source sans notion d'activation).
@@ -644,7 +708,10 @@ pub fn controler_enveloppe(v: &Value) -> Result<(), &'static str> {
             return Err("enveloppe : valeur non neutre");
         }
     }
-    if !o["lien"].as_str().is_some_and(|l| l.starts_with("/demandes/")) {
+    if !o["lien"]
+        .as_str()
+        .is_some_and(|l| l.starts_with("/demandes/"))
+    {
         return Err("enveloppe : lien interne attendu");
     }
     Ok(())
@@ -701,8 +768,16 @@ pub struct EtapeVisible {
 }
 
 /// Faits que le demandeur voit (le reste est interne : notes, lectures, échéances, routage…).
-const FAITS_VISIBLES_DEMANDEUR: [&str; 8] =
-    ["depose", "vue_par_service", "prise", "close", "annulee", "rouverte", "complement_demande", "complement_recu"];
+const FAITS_VISIBLES_DEMANDEUR: [&str; 8] = [
+    "depose",
+    "vue_par_service",
+    "prise",
+    "close",
+    "annulee",
+    "rouverte",
+    "complement_demande",
+    "complement_recu",
+];
 
 /// État minimal rendu après un geste : rien de plus que ce que tout acteur légitime peut savoir.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -865,7 +940,11 @@ impl<'a> FaitNouveau<'a> {
 }
 
 /// Ajoute un fait. Le rang, l'empreinte précédente et l'empreinte sont posés par la base (migration 3040).
-pub(crate) async fn ajouter_fait(conn: &mut PgConnection, etab: Uuid, f: FaitNouveau<'_>) -> Result<(), RefusDemande> {
+pub(crate) async fn ajouter_fait(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    f: FaitNouveau<'_>,
+) -> Result<(), RefusDemande> {
     sqlx::query(
         "INSERT INTO ent_dem_fait (id, etablissement_id, demande_id, type, auteur_personne_id, auteur_tache,
                                    statut_avant, statut_apres, file_avant_id, file_apres_id,
@@ -904,13 +983,27 @@ pub(crate) async fn publier_enveloppe(
         tracing::error!(raison, "demandes : enveloppe d'événement refusée");
         return Err(RefusDemande::Indisponible);
     }
-    publier(conn, etab, type_name, AggregateKind::Demande, env.demande_id, None, charge, acteur, Causalite::default())
-        .await?;
+    publier(
+        conn,
+        etab,
+        type_name,
+        AggregateKind::Demande,
+        env.demande_id,
+        None,
+        charge,
+        acteur,
+        Causalite::default(),
+    )
+    .await?;
     Ok(())
 }
 
 /// La personne (non fusionnée) du compte dans l'établissement. Sans fiche de personne : aucun accès.
-pub(crate) async fn personne_du_user(conn: &mut PgConnection, etab: Uuid, user_id: Uuid) -> Result<Uuid, RefusDemande> {
+pub(crate) async fn personne_du_user(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user_id: Uuid,
+) -> Result<Uuid, RefusDemande> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM ent_personne
           WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL
@@ -937,8 +1030,22 @@ pub(crate) fn ajouter_jours_ouvres(depart: NaiveDate, n: u16) -> NaiveDate {
 
 /// Échéance en jours ouvrés du service (calendrier du socle 5). Si le calendrier est illisible, repli sur les seuls
 /// week-ends (journalisé) : une échéance approximative vaut mieux qu'un dépôt refusé.
-pub(crate) async fn echeance_ouvree(conn: &mut PgConnection, etab: Uuid, depuis: NaiveDate, n: u16, service: &str) -> NaiveDate {
-    match crate::structure_calendrier::calendrier::echeance_jours_ouvres(conn, etab, depuis, u32::from(n), service).await {
+pub(crate) async fn echeance_ouvree(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    depuis: NaiveDate,
+    n: u16,
+    service: &str,
+) -> NaiveDate {
+    match crate::structure_calendrier::calendrier::echeance_jours_ouvres(
+        conn,
+        etab,
+        depuis,
+        u32::from(n),
+        service,
+    )
+    .await
+    {
         Ok(d) => d,
         Err(e) => {
             tracing::warn!(error = %e, "demandes : calendrier illisible, échéance sans fermetures");
@@ -948,10 +1055,21 @@ pub(crate) async fn echeance_ouvree(conn: &mut PgConnection, etab: Uuid, depuis:
 }
 
 impl PgEnt {
-    pub(crate) async fn limiter(&self, route: &str, user: Uuid, quota: Quota) -> Result<(), RefusDemande> {
-        match self.limiteur_debit().verifier(route, "user", &user.to_string(), quota).await {
+    pub(crate) async fn limiter(
+        &self,
+        route: &str,
+        user: Uuid,
+        quota: Quota,
+    ) -> Result<(), RefusDemande> {
+        match self
+            .limiteur_debit()
+            .verifier(route, "user", &user.to_string(), quota)
+            .await
+        {
             Decision::Autorise => Ok(()),
-            Decision::Limite { retry_after_secs } => Err(RefusDemande::TropDeDemandes { retry_after_secs }),
+            Decision::Limite { retry_after_secs } => {
+                Err(RefusDemande::TropDeDemandes { retry_after_secs })
+            }
         }
     }
 
@@ -964,7 +1082,15 @@ impl PgEnt {
         sources: &dyn SourcesDemandes,
         depot: DepotDemande,
     ) -> Result<EtatDemande, RefusDemande> {
-        self.deposer_demande_avec_quotas(etab, user_id, role, sources, depot, QuotasDemandes::depuis_env()).await
+        self.deposer_demande_avec_quotas(
+            etab,
+            user_id,
+            role,
+            sources,
+            depot,
+            QuotasDemandes::depuis_env(),
+        )
+        .await
     }
 
     /// Dépôt avec quotas explicites (tests, réglage par l'appelant).
@@ -978,19 +1104,27 @@ impl PgEnt {
         quotas: QuotasDemandes,
     ) -> Result<EtatDemande, RefusDemande> {
         // NJ-72 : le débit se contrôle AVANT tout travail ; la clé est la personne authentifiée.
-        self.limiter("demandes.deposer", user_id, quotas.depot).await?;
+        self.limiter("demandes.deposer", user_id, quotas.depot)
+            .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Interdit)?;
-        let decl = nature(&depot.nature_code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
+        let decl = nature(&depot.nature_code)
+            .ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
 
         // Contrôles sans base : saisie.
         let objet = depot.objet.trim();
         if objet.is_empty() || objet.chars().count() > 140 || objet.contains('\0') {
-            return Err(RefusDemande::Invalide("L'objet de la demande est obligatoire (140 caractères au plus)."));
+            return Err(RefusDemande::Invalide(
+                "L'objet de la demande est obligatoire (140 caractères au plus).",
+            ));
         }
         let texte = match (&depot.texte, decl.texte_max) {
             (None, _) => None,
             (Some(t), _) if t.trim().is_empty() => None,
-            (Some(_), None) => return Err(RefusDemande::Invalide("Cette démarche n'accepte pas de texte libre.")),
+            (Some(_), None) => {
+                return Err(RefusDemande::Invalide(
+                    "Cette démarche n'accepte pas de texte libre.",
+                ))
+            }
             (Some(t), Some(max)) if t.chars().count() > max || t.contains('\0') => {
                 return Err(RefusDemande::Invalide("Le texte est trop long."));
             }
@@ -1001,27 +1135,40 @@ impl PgEnt {
         match (&depot.volet, decl.code) {
             (Some(Volet::Hse(_)), "rh.hse") | (Some(Volet::Repro(_)), "reprographie.tirage") => {}
             (None, "rh.hse" | "reprographie.tirage") | (Some(_), _) => {
-                return Err(RefusDemande::Invalide("Cette démarche se dépose par son formulaire dédié."));
+                return Err(RefusDemande::Invalide(
+                    "Cette démarche se dépose par son formulaire dédié.",
+                ));
             }
             (None, _) => {}
         }
         if decl.eleve_requis && depot.eleve_id.is_none() {
-            return Err(RefusDemande::Invalide("Cette démarche concerne un élève : choisissez-le."));
+            return Err(RefusDemande::Invalide(
+                "Cette démarche concerne un élève : choisissez-le.",
+            ));
         }
         if !decl.eleve_requis && depot.eleve_id.is_some() {
-            return Err(RefusDemande::Invalide("Cette démarche ne concerne pas un élève."));
+            return Err(RefusDemande::Invalide(
+                "Cette démarche ne concerne pas un élève.",
+            ));
         }
 
         // Droit de déposer : le personnel par l'action, les familles et élèves par les droits de lien (D-017).
         if role.is_staff() {
             if !decl.publics.contains(&PublicNature::Personnel)
-                || !self.a_action_etablissement(etab, user_id, role.as_str(), Action::DemandesDeposer).await?
+                || !self
+                    .a_action_etablissement(etab, user_id, role.as_str(), Action::DemandesDeposer)
+                    .await?
             {
                 return Err(RefusDemande::Interdit);
             }
             if depot.pour_le_compte_de.is_some()
                 && !self
-                    .a_action_etablissement(etab, user_id, role.as_str(), Action::DemandesDeposerPourCompte)
+                    .a_action_etablissement(
+                        etab,
+                        user_id,
+                        role.as_str(),
+                        Action::DemandesDeposerPourCompte,
+                    )
                     .await?
             {
                 return Err(RefusDemande::Interdit);
@@ -1029,7 +1176,10 @@ impl PgEnt {
         } else {
             let public_ok = match role {
                 Role::Parent => decl.publics.contains(&PublicNature::Responsable),
-                _ => decl.publics.contains(&PublicNature::EleveMajeur) || decl.publics.contains(&PublicNature::EleveMineur),
+                _ => {
+                    decl.publics.contains(&PublicNature::EleveMajeur)
+                        || decl.publics.contains(&PublicNature::EleveMineur)
+                }
             };
             // Une famille ne dépose jamais « pour le compte » d'autrui (R-DM4).
             if !public_ok
@@ -1045,14 +1195,21 @@ impl PgEnt {
             return Err(RefusDemande::Invalide(phrase));
         }
         let Some(routage) = sources.routage_de_depot(etab, decl.code) else {
-            tracing::error!(nature = decl.code, "demandes : aucune file de dépôt (source absente)");
+            tracing::error!(
+                nature = decl.code,
+                "demandes : aucune file de dépôt (source absente)"
+            );
             return Err(RefusDemande::Indisponible);
         };
         let file_id = routage.file_id;
         let canal = match depot.canal.unwrap_or(Canal::Web) {
             c @ (Canal::Web | Canal::Mobile) => c,
             // Les canaux comptoir, téléphone, courrier… viennent avec leurs lots, et toujours par une session.
-            _ => return Err(RefusDemande::Invalide("Ce mode de dépôt n'est pas disponible.")),
+            _ => {
+                return Err(RefusDemande::Invalide(
+                    "Ce mode de dépôt n'est pas disponible.",
+                ))
+            }
         };
 
         let id = Uuid::new_v4();
@@ -1073,13 +1230,18 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await?;
                 // Réponse neutre : on ne dit pas si la personne existe ailleurs.
-                existe.map(|(p,)| p).ok_or(RefusDemande::Invalide("La personne désignée est introuvable."))?
+                existe.map(|(p,)| p).ok_or(RefusDemande::Invalide(
+                    "La personne désignée est introuvable.",
+                ))?
             }
         };
         let pour_compte = demandeur != deposant;
 
         // Année et jour métier de l'établissement (jamais la date du serveur ni le jour UTC).
-        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(&mut *tx).await?;
+        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await?;
         let annee: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT id, date_debut FROM ent_annee_scolaire
               WHERE etablissement_id = $1 AND (courante OR (date_debut <= $2 AND date_fin >= $2))
@@ -1093,11 +1255,18 @@ impl PgEnt {
             tracing::error!("demandes : aucune année scolaire pour numéroter");
             return Err(RefusDemande::Indisponible);
         };
-        let (n,): (i32,) = sqlx::query_as("SELECT ent_dem_numero_suivant($1, $2)").bind(etab).bind(annee_id).fetch_one(&mut *tx).await?;
+        let (n,): (i32,) = sqlx::query_as("SELECT ent_dem_numero_suivant($1, $2)")
+            .bind(etab)
+            .bind(annee_id)
+            .fetch_one(&mut *tx)
+            .await?;
         let numero = format!("D{}-{n:05}", annee_debut.year());
 
         // C2+ : le texte libre n'est jamais écrit en clair (champs chiffrés, fail-closed sans clé).
-        let scelle = !matches!(decl.confidentialite, Confidentialite::C0 | Confidentialite::C1);
+        let scelle = !matches!(
+            decl.confidentialite,
+            Confidentialite::C0 | Confidentialite::C1
+        );
         let texte_stocke = match &texte {
             Some(t) if scelle => Some(
                 ChampsSensibles::depuis_env()
@@ -1157,13 +1326,21 @@ impl PgEnt {
         // Jours ouvrés du calendrier du service de la file : fermetures et jours fériés exclus ; un dépôt pendant une
         // fermeture voit son délai partir à la réouverture (R-DM22). Les délais effectifs ne dépassent jamais ceux
         // que la nature déclare (l'établissement raccourcit, il ne rallonge pas).
-        let delai_prise = routage.delai_prise_jours.map_or(decl.delai_prise_jours, |d| d.min(decl.delai_prise_jours));
+        let delai_prise = routage
+            .delai_prise_jours
+            .map_or(decl.delai_prise_jours, |d| d.min(decl.delai_prise_jours));
         let delai_traitement = routage
             .delai_traitement_jours
-            .map_or(decl.delai_traitement_jours, |d| d.min(decl.delai_traitement_jours))
+            .map_or(decl.delai_traitement_jours, |d| {
+                d.min(decl.delai_traitement_jours)
+            })
             .max(delai_prise);
-        for (type_, jours) in [("prise_en_charge", delai_prise), ("traitement", delai_traitement)] {
-            let due = echeance_ouvree(&mut tx, etab, jour, jours, &routage.service_calendrier).await;
+        for (type_, jours) in [
+            ("prise_en_charge", delai_prise),
+            ("traitement", delai_traitement),
+        ] {
+            let due =
+                echeance_ouvree(&mut tx, etab, jour, jours, &routage.service_calendrier).await;
             sqlx::query(
                 "INSERT INTO ent_dem_echeance (id, etablissement_id, demande_id, type, due_le)
                  VALUES ($1, $2, $3, $4,
@@ -1199,7 +1376,12 @@ impl PgEnt {
         let env = EnveloppeNeutre::nouvelle(id, &numero, decl.code, "deposee");
         publier_enveloppe(&mut tx, etab, types::DEMANDE_DEPOSEE, &env, Some(user_id)).await?;
         tx.commit().await?;
-        Ok(EtatDemande { id, numero, statut: Statut::Deposee.code().into(), version: 1 })
+        Ok(EtatDemande {
+            id,
+            numero,
+            statut: Statut::Deposee.code().into(),
+            version: 1,
+        })
     }
 
     /// Mes demandes (projection **demandeur**) : celles dont je suis le demandeur, et celles que j'ai déposées pour
@@ -1241,7 +1423,9 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<DemandeDemandeur, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let moi = personne_du_user(&mut tx, etab, user_id).await.map_err(|_| RefusDemande::Introuvable)?;
+        let moi = personne_du_user(&mut tx, etab, user_id)
+            .await
+            .map_err(|_| RefusDemande::Introuvable)?;
         let l: Option<LigneVueDemandeur> = sqlx::query_as(
             "SELECT id, numero, nature_code, statut, issue, decision, urgence, objet, texte, texte_scelle,
                     depose_le, clos_le, version
@@ -1280,11 +1464,19 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(id)
-        .bind(FAITS_VISIBLES_DEMANDEUR.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        .bind(
+            FAITS_VISIBLES_DEMANDEUR
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        )
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(lignes.into_iter().map(|(etape, le, statut)| EtapeVisible { etape, le, statut }).collect())
+        Ok(lignes
+            .into_iter()
+            .map(|(etape, le, statut)| EtapeVisible { etape, le, statut })
+            .collect())
     }
 
     /// Une demande vue par un **membre de sa file** (projection traitant), par identifiant ou par numéro. Hors file
@@ -1303,7 +1495,9 @@ impl PgEnt {
             return Err(RefusDemande::Introuvable);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let moi = personne_du_user(&mut tx, etab, user_id).await.map_err(|_| RefusDemande::Introuvable)?;
+        let moi = personne_du_user(&mut tx, etab, user_id)
+            .await
+            .map_err(|_| RefusDemande::Introuvable)?;
         let files = sources.files_de(etab, moi);
         let l: Option<LigneVueTraitant> = match reference {
             RefDemande::Id(id) => {
@@ -1406,7 +1600,10 @@ impl PgEnt {
         let acces = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, false).await?;
         // Les valeurs typées : le demandeur et son déposant, le co-demandeur, les membres de la file. Pas un
         // consulté, pas un appui, pas une copie interne.
-        if !matches!(acces.lien, Lien::Demandeur | Lien::Deposant | Lien::CoDemandeur | Lien::Traitant) {
+        if !matches!(
+            acces.lien,
+            Lien::Demandeur | Lien::Deposant | Lien::CoDemandeur | Lien::Traitant
+        ) {
             return Err(RefusDemande::Introuvable);
         }
         let lignes: Vec<LigneValeur> = sqlx::query_as(
@@ -1422,7 +1619,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(lignes.into_iter().filter_map(LigneValeur::vers_lue).collect())
+        Ok(lignes
+            .into_iter()
+            .filter_map(LigneValeur::vers_lue)
+            .collect())
     }
 
     /// Un geste sur une demande : **seule porte d'écriture** du cœur. Dans l'ordre : débit (NJ-72), chargement avec
@@ -1438,7 +1638,17 @@ impl PgEnt {
         version_attendue: i32,
         geste: Geste,
     ) -> Result<EtatDemande, RefusDemande> {
-        self.agir_avec_quotas(etab, user_id, role, sources, id, version_attendue, geste, QuotasDemandes::depuis_env()).await
+        self.agir_avec_quotas(
+            etab,
+            user_id,
+            role,
+            sources,
+            id,
+            version_attendue,
+            geste,
+            QuotasDemandes::depuis_env(),
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1453,67 +1663,102 @@ impl PgEnt {
         geste: Geste,
         quotas: QuotasDemandes,
     ) -> Result<EtatDemande, RefusDemande> {
-        self.limiter("demandes.geste", user_id, quotas.geste).await?;
+        self.limiter("demandes.geste", user_id, quotas.geste)
+            .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let Acces { ligne, moi, agent, lien } =
-            charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
+        let Acces {
+            ligne,
+            moi,
+            agent,
+            lien,
+        } = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
         let statut = Statut::parse(&ligne.statut).ok_or(RefusDemande::Indisponible)?;
 
         // Droit du geste (l'accès a déjà été prouvé : on peut dire « interdit »).
         match geste {
-            Geste::Annuler if !matches!(lien, Lien::Demandeur | Lien::Deposant) => return Err(RefusDemande::Interdit),
+            Geste::Annuler if !matches!(lien, Lien::Demandeur | Lien::Deposant) => {
+                return Err(RefusDemande::Interdit)
+            }
             Geste::Prendre | Geste::Relacher | Geste::Cloturer { .. } if lien != Lien::Traitant => {
                 return Err(RefusDemande::Interdit);
             }
             _ => {}
         }
         if ligne.version != version_attendue {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         if statut.est_final() {
             return Err(RefusDemande::Conflit("Cette demande est terminée."));
         }
 
-        let (type_fait, apres, agent_apres, motif): (&str, Statut, Option<Uuid>, Option<&str>) = match geste {
-            Geste::Prendre => {
-                // R-DM9, NJ-81 : une seule prise active ; on ne reprend pas ce qu'un autre a pris.
-                if ligne.attribuee_a_agent_id.is_some() {
-                    return Err(RefusDemande::Conflit("Cette demande est déjà prise en charge."));
+        let (type_fait, apres, agent_apres, motif): (&str, Statut, Option<Uuid>, Option<&str>) =
+            match geste {
+                Geste::Prendre => {
+                    // R-DM9, NJ-81 : une seule prise active ; on ne reprend pas ce qu'un autre a pris.
+                    if ligne.attribuee_a_agent_id.is_some() {
+                        return Err(RefusDemande::Conflit(
+                            "Cette demande est déjà prise en charge.",
+                        ));
+                    }
+                    let a = agent.ok_or(RefusDemande::Interdit)?;
+                    ("prise", Statut::Prise, Some(a), None)
                 }
-                let a = agent.ok_or(RefusDemande::Interdit)?;
-                ("prise", Statut::Prise, Some(a), None)
-            }
-            Geste::Relacher => {
-                // Seul le porteur de la prise la relâche (la réattribution par le responsable vient avec N1-2).
-                if ligne.attribuee_a_agent_id.is_none() || ligne.attribuee_a_agent_id != agent {
-                    return Err(RefusDemande::Interdit);
+                Geste::Relacher => {
+                    // Seul le porteur de la prise la relâche (la réattribution par le responsable vient avec N1-2).
+                    if ligne.attribuee_a_agent_id.is_none() || ligne.attribuee_a_agent_id != agent {
+                        return Err(RefusDemande::Interdit);
+                    }
+                    ("relache", Statut::Deposee, None, None)
                 }
-                ("relache", Statut::Deposee, None, None)
-            }
-            Geste::Annuler => {
-                // Annulation par le demandeur tant que la demande n'est pas prise (§8.2 : TantQueNonPrise).
-                if ligne.attribuee_a_agent_id.is_some() || !matches!(statut, Statut::Deposee | Statut::Brouillon) {
-                    return Err(RefusDemande::Conflit("Cette demande est déjà prise en charge : écrivez au service."));
+                Geste::Annuler => {
+                    // Annulation par le demandeur tant que la demande n'est pas prise (§8.2 : TantQueNonPrise).
+                    if ligne.attribuee_a_agent_id.is_some()
+                        || !matches!(statut, Statut::Deposee | Statut::Brouillon)
+                    {
+                        return Err(RefusDemande::Conflit(
+                            "Cette demande est déjà prise en charge : écrivez au service.",
+                        ));
+                    }
+                    (
+                        "annulee",
+                        Statut::Annulee,
+                        None,
+                        Some("annulee_par_demandeur"),
+                    )
                 }
-                ("annulee", Statut::Annulee, None, Some("annulee_par_demandeur"))
-            }
-            Geste::Cloturer { issue } => {
-                // Une demande prise se clôt par son porteur (NJ-81) ; non prise, par un membre de la file.
-                if ligne.attribuee_a_agent_id.is_some() && ligne.attribuee_a_agent_id != agent {
-                    return Err(RefusDemande::Interdit);
+                Geste::Cloturer { issue } => {
+                    // Une demande prise se clôt par son porteur (NJ-81) ; non prise, par un membre de la file.
+                    if ligne.attribuee_a_agent_id.is_some() && ligne.attribuee_a_agent_id != agent {
+                        return Err(RefusDemande::Interdit);
+                    }
+                    if matches!(issue, Issue::AnnuleeParDemandeur) {
+                        return Err(RefusDemande::Invalide(
+                            "Cette issue est réservée au demandeur.",
+                        ));
+                    }
+                    (
+                        "close",
+                        Statut::Close,
+                        ligne.attribuee_a_agent_id,
+                        Some(issue.code()),
+                    )
                 }
-                if matches!(issue, Issue::AnnuleeParDemandeur) {
-                    return Err(RefusDemande::Invalide("Cette issue est réservée au demandeur."));
-                }
-                ("close", Statut::Close, ligne.attribuee_a_agent_id, Some(issue.code()))
-            }
-        };
+            };
 
         let final_ = apres.est_final();
         // Conservation : calculée à la clôture depuis la catégorie de la nature (§15.3), jour métier de l'établissement.
-        let conservation_mois = if final_ { nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois()) } else { None };
-        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(&mut *tx).await?;
+        let conservation_mois = if final_ {
+            nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois())
+        } else {
+            None
+        };
+        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await?;
         let conservation = conservation_mois.and_then(|m| jour.checked_add_months(Months::new(m)));
         let (issue_code, decision) = match geste {
             Geste::Cloturer { issue } => (Some(issue.code()), issue.decision()),
@@ -1552,7 +1797,9 @@ impl PgEnt {
         .await?
         .rows_affected();
         if modifiees != 1 {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         if final_ {
             // Une demande terminée n'a plus d'échéance à surveiller ; rien n'est supprimé, on les marque traitées.
@@ -1588,7 +1835,12 @@ impl PgEnt {
             publier_enveloppe(&mut tx, etab, t, &env, Some(user_id)).await?;
         }
         tx.commit().await?;
-        Ok(EtatDemande { id, numero: ligne.numero, statut: apres.code().into(), version: version_attendue + 1 })
+        Ok(EtatDemande {
+            id,
+            numero: ligne.numero,
+            statut: apres.code().into(),
+            version: version_attendue + 1,
+        })
     }
 
     /// Purge de conservation : **tâche de l'ordonnanceur (socle 31), jamais une lecture** (R-DM29, NJ-89). Efface le
@@ -1597,8 +1849,13 @@ impl PgEnt {
     pub async fn purger_demandes_echues(&self, etab: Uuid) -> Result<RapportPurge, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Réglage LOCAL à cette transaction : la base n'accepte l'effacement que sous ce réglage.
-        sqlx::query("SELECT set_config('ent.dem_purge', 'on', true)").execute(&mut *tx).await?;
-        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(&mut *tx).await?;
+        sqlx::query("SELECT set_config('ent.dem_purge', 'on', true)")
+            .execute(&mut *tx)
+            .await?;
+        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await?;
         let (gelees,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_dem_demande
               WHERE etablissement_id = $1 AND purgee_le IS NULL AND gel AND conservation_jusqu_au < $2",
@@ -1617,18 +1874,25 @@ impl PgEnt {
         .bind(jour)
         .fetch_all(&mut *tx)
         .await?;
-        let mut rapport = RapportPurge { gelees_ignorees: gelees as u32, ..Default::default() };
+        let mut rapport = RapportPurge {
+            gelees_ignorees: gelees as u32,
+            ..Default::default()
+        };
         for (id, nature_code, version) in echues {
-            sqlx::query("DELETE FROM ent_dem_valeur WHERE etablissement_id = $1 AND demande_id = $2")
-                .bind(etab)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM ent_dem_echeance WHERE etablissement_id = $1 AND demande_id = $2")
-                .bind(etab)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "DELETE FROM ent_dem_valeur WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "DELETE FROM ent_dem_echeance WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query(
                 "UPDATE ent_dem_demande
                     SET objet = NULL, texte = NULL, texte_scelle = false, demandeur_personne_id = NULL,
@@ -1644,11 +1908,13 @@ impl PgEnt {
             let mut f = FaitNouveau::nouveau(id, "purgee");
             f.auteur_tache = Some("purge_conservation");
             ajouter_fait(&mut tx, etab, f).await?;
-            let (numero,): (String,) = sqlx::query_as("SELECT numero FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+            let (numero,): (String,) = sqlx::query_as(
+                "SELECT numero FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
             let env = EnveloppeNeutre::nouvelle(id, &numero, &nature_code, "purgee");
             publier_enveloppe(&mut tx, etab, types::DEMANDE_PURGEE, &env, None).await?;
             rapport.purgees += 1;
@@ -1659,9 +1925,17 @@ impl PgEnt {
     }
 
     /// Vérifie la chaîne des faits d'une demande : `None` = intacte, `Some(rang)` = premier maillon altéré.
-    pub async fn verifier_chaine_demande(&self, etab: Uuid, id: Uuid) -> Result<Option<i32>, RefusDemande> {
+    pub async fn verifier_chaine_demande(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<Option<i32>, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (r,): (Option<i32>,) = sqlx::query_as("SELECT ent_dem_verifier_chaine($1, $2)").bind(etab).bind(id).fetch_one(&mut *tx).await?;
+        let (r,): (Option<i32>,) = sqlx::query_as("SELECT ent_dem_verifier_chaine($1, $2)")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(r)
     }
@@ -1684,7 +1958,8 @@ const SANS_VISEE_3: &str = "NOT EXISTS (SELECT 1 FROM ent_dem_personne_visee v
         WHERE v.etablissement_id = ent_dem_vue_traitant.etablissement_id
           AND v.demande_id = ent_dem_vue_traitant.id AND v.personne_id = $3)";
 
-const SELECT_TRAITANT: &str = "SELECT id, numero, nature_code, statut, confidentialite, urgence, demandeur_personne_id,
+const SELECT_TRAITANT: &str =
+    "SELECT id, numero, nature_code, statut, confidentialite, urgence, demandeur_personne_id,
         objet, texte, texte_scelle, file_id, attribuee_a_agent_id, depose_le, clos_le, gel, version
    FROM ent_dem_vue_traitant";
 
@@ -1703,7 +1978,11 @@ pub(crate) async fn charger_demande(
                 file_id, attribuee_a_agent_id, eleve_id, version
            FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2 AND purgee_le IS NULL"
     };
-    let l: Option<LigneDemande> = sqlx::query_as(sql).bind(etab).bind(id).fetch_optional(conn).await?;
+    let l: Option<LigneDemande> = sqlx::query_as(sql)
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
     l.ok_or(RefusDemande::Introuvable)
 }
 
@@ -1730,16 +2009,25 @@ pub(crate) async fn charger_pour_acces(
     verrou: bool,
 ) -> Result<Acces, RefusDemande> {
     // Sans fiche de personne dans cet établissement : la demande n'existe pas pour cet acteur.
-    let moi = personne_du_user(conn, etab, user_id).await.map_err(|_| RefusDemande::Introuvable)?;
+    let moi = personne_du_user(conn, etab, user_id)
+        .await
+        .map_err(|_| RefusDemande::Introuvable)?;
     // DEM-349 : `verrou` marque les écritures ; en lecture seule du guichet, aucun geste ne passe (la lecture reste libre).
     if verrou {
         crate::demandes_reprise::refuser_si_lecture_seule(conn, etab).await?;
     }
     let ligne = charger_demande(conn, etab, id, verrou).await?;
     let files = sources.files_de(etab, moi);
-    let lien = lien_de(conn, etab, id, &ligne, moi, role, &files).await?.ok_or(RefusDemande::Introuvable)?;
+    let lien = lien_de(conn, etab, id, &ligne, moi, role, &files)
+        .await?
+        .ok_or(RefusDemande::Introuvable)?;
     let agent = agent_du_user_tx(conn, etab, user_id).await?;
-    Ok(Acces { ligne, moi, agent, lien })
+    Ok(Acces {
+        ligne,
+        moi,
+        agent,
+        lien,
+    })
 }
 
 async fn lien_de(
@@ -1806,9 +2094,22 @@ async fn lien_de(
     Ok(c.map(|(c,)| Lien::Consulte(c)).filter(|_| role.is_staff()))
 }
 
-pub(crate) async fn inserer_valeur(conn: &mut PgConnection, etab: Uuid, demande: Uuid, s: &ValeurSaisie) -> Result<(), RefusDemande> {
-    let (mut texte, mut entier, mut decimal, mut date, mut heure, mut booleen, mut code, mut reference) =
-        (None, None, None, None, None, None, None, None);
+pub(crate) async fn inserer_valeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    s: &ValeurSaisie,
+) -> Result<(), RefusDemande> {
+    let (
+        mut texte,
+        mut entier,
+        mut decimal,
+        mut date,
+        mut heure,
+        mut booleen,
+        mut code,
+        mut reference,
+    ) = (None, None, None, None, None, None, None, None);
     match &s.valeur {
         Valeur::Texte(v) => texte = Some(v.trim().to_string()),
         Valeur::Entier(v) => entier = Some(*v),
@@ -1922,7 +2223,11 @@ impl LigneVueTraitant {
     }
 }
 
-pub(crate) fn ouvrir_texte(id: Uuid, stocke: Option<String>, scelle: bool) -> Result<Option<String>, RefusDemande> {
+pub(crate) fn ouvrir_texte(
+    id: Uuid,
+    stocke: Option<String>,
+    scelle: bool,
+) -> Result<Option<String>, RefusDemande> {
     match stocke {
         Some(s) if scelle => ChampsSensibles::depuis_env()
             .ouvrir("ent_dem_demande", "texte", id, &s)
@@ -1965,6 +2270,10 @@ impl LigneValeur {
         } else {
             Valeur::Ref(self.valeur_ref?)
         };
-        Some(ValeurLue { champ: self.champ_code, rang: self.rang, valeur })
+        Some(ValeurLue {
+            champ: self.champ_code,
+            rang: self.rang,
+            valeur,
+        })
     }
 }

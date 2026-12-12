@@ -32,7 +32,9 @@
 //! fait (R-DS30, R-DS31). Aucun contrôle de rôle codé en dur : les actions D-017, et le lien famille pour les
 //! familles.
 
-use crate::discipline_d1::{annee_scolaire, journaliser, noms_proteges, prochain_numero, publier, refus as refus_d1};
+use crate::discipline_d1::{
+    annee_scolaire, journaliser, noms_proteges, prochain_numero, publier, refus as refus_d1,
+};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -41,11 +43,14 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::{Action, Role};
 use ent_discipline::contenu;
 use ent_discipline::evenements as ev;
-use ent_discipline::procedures::{self as rp, bornes, FaitsRemise, GesteProcedure, Manque, Obligations};
+use ent_discipline::procedures::{
+    self as rp, bornes, FaitsRemise, GesteProcedure, Manque, Obligations,
+};
 use ent_discipline::regles::{self, Refus};
 use ent_discipline::{
-    CadreProcedure, CategorieSanction, CodeFait, EtatProcedure, EtatRemise, FondementMesure, ModeRemise,
-    NatureDefense, NaturePieceProcedure, Origine, QualiteDestinataire, ServiceAnnexe, Sursis,
+    CadreProcedure, CategorieSanction, CodeFait, EtatProcedure, EtatRemise, FondementMesure,
+    ModeRemise, NatureDefense, NaturePieceProcedure, Origine, QualiteDestinataire, ServiceAnnexe,
+    Sursis,
 };
 use ent_events::{AggregateKind, MetierEventDraft};
 use serde::Serialize;
@@ -60,7 +65,11 @@ use uuid::Uuid;
 pub(crate) fn refus(r: Refus) -> EntDbError {
     use Refus::*;
     match r {
-        DejaPoursuivi | DecisionImpossible | MesureEnCours | PieceNonAdmise | DejaRepondu
+        DejaPoursuivi
+        | DecisionImpossible
+        | MesureEnCours
+        | PieceNonAdmise
+        | DejaRepondu
         | RenoncementImpossible => EntDbError::Refus(RefusMetier::Conflit, r.message()),
         HorsCompetence | ReserveeFamille => EntDbError::Refus(RefusMetier::Interdit, r.message()),
         _ => refus_d1(r),
@@ -492,7 +501,12 @@ pub struct RapportEffacementD3 {
 // Aides internes
 // ---------------------------------------------------------------------------------------------------------------
 
-pub(crate) async fn lire_procedure(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<ProcRow, EntDbError> {
+pub(crate) async fn lire_procedure(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<ProcRow, EntDbError> {
     let sql = format!(
         "SELECT {COLONNES_PROC} FROM ent_dis_procedure WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
@@ -530,7 +544,11 @@ pub(crate) async fn changer_etat(
 }
 
 /// Jour de l'établissement d'un instant (fuseau du paramètre d'établissement).
-pub(crate) async fn jour_local(conn: &mut PgConnection, etab: Uuid, t: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_local(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    t: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar(
         "SELECT ($2::timestamptz AT TIME ZONE coalesce((SELECT fuseau FROM ent_etablissement_parametre
                                                          WHERE etablissement_id = $1), 'Europe/Paris'))::date",
@@ -552,7 +570,10 @@ pub(crate) fn calendrier(jours_mode: &str) -> fn(NaiveDate) -> bool {
 }
 
 /// Profil figé à l'engagement : cadre, délai, calendrier (préréglage public tant que le profil n'est pas défini).
-pub(crate) async fn profil(conn: &mut PgConnection, etab: Uuid) -> Result<(String, i16, String), EntDbError> {
+pub(crate) async fn profil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(String, i16, String), EntDbError> {
     let p: Option<(String, i16, String)> = sqlx::query_as(
         "SELECT cadre, delai_defense_jours, jours_mode FROM ent_dis_profil WHERE etablissement_id = $1",
     )
@@ -564,7 +585,11 @@ pub(crate) async fn profil(conn: &mut PgConnection, etab: Uuid) -> Result<(Strin
 }
 
 /// Catégories ScolIA des faits rattachés (pour les obligations de l'élève, R-DS36).
-async fn codes_des_faits(conn: &mut PgConnection, etab: Uuid, incidents: &[Uuid]) -> Result<Vec<CodeFait>, EntDbError> {
+async fn codes_des_faits(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    incidents: &[Uuid],
+) -> Result<Vec<CodeFait>, EntDbError> {
     if incidents.is_empty() {
         return Ok(Vec::new());
     }
@@ -599,7 +624,11 @@ pub(crate) async fn controler_texte_famille(
     contenu::exiger_texte_famille(texte, &noms).map_err(refus)
 }
 
-pub(crate) async fn incidents_de(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn incidents_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    procedure: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT incident_id FROM ent_dis_procedure_incident WHERE etablissement_id = $1 AND procedure_id = $2 AND active
           ORDER BY cree_le",
@@ -644,14 +673,30 @@ pub(crate) async fn destinataires_dus(
     .await
     .map_err(db)?;
     if !majeur {
-        v.extend(titulaires.into_iter().map(|u| (QualiteDestinataire::RepresentantLegal, Some(u), "autorite_parentale")));
+        v.extend(titulaires.into_iter().map(|u| {
+            (
+                QualiteDestinataire::RepresentantLegal,
+                Some(u),
+                "autorite_parentale",
+            )
+        }));
     } else if choix_informer_parents(conn, etab, eleve).await? {
-        v.extend(titulaires.into_iter().map(|u| (QualiteDestinataire::ParentInformation, Some(u), "choix_eleve_majeur")));
+        v.extend(titulaires.into_iter().map(|u| {
+            (
+                QualiteDestinataire::ParentInformation,
+                Some(u),
+                "choix_eleve_majeur",
+            )
+        }));
     }
     Ok(v)
 }
 
-async fn choix_informer_parents(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
+async fn choix_informer_parents(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<bool, EntDbError> {
     let c: Option<bool> = sqlx::query_scalar(
         "SELECT informer FROM ent_dis_choix_parents_majeur WHERE etablissement_id = $1 AND eleve_id = $2
           ORDER BY choisi_le DESC, id DESC LIMIT 1",
@@ -664,7 +709,11 @@ async fn choix_informer_parents(conn: &mut PgConnection, etab: Uuid, eleve: Uuid
     Ok(c.unwrap_or(false))
 }
 
-pub(crate) async fn destinataires(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> Result<Vec<DestinataireVue>, EntDbError> {
+pub(crate) async fn destinataires(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    procedure: Uuid,
+) -> Result<Vec<DestinataireVue>, EntDbError> {
     sqlx::query_as(
         "SELECT d.id, d.qualite, d.user_id,
                 coalesce(d.libelle, u.display_name, CASE WHEN d.qualite = 'eleve' THEN e.prenom || ' ' || e.nom END) AS nom,
@@ -747,8 +796,23 @@ pub(crate) async fn emettre_tx(
     mesure_id: Option<Uuid>,
     acteur: Uuid,
 ) -> Result<Uuid, EntDbError> {
-    emettre_tx_seance(tx, etab, p, nature, contenu_rendu, cible, mode_defaut, modes, proteges, exclusion, sanction_id,
-                      mesure_id, None, acteur).await
+    emettre_tx_seance(
+        tx,
+        etab,
+        p,
+        nature,
+        contenu_rendu,
+        cible,
+        mode_defaut,
+        modes,
+        proteges,
+        exclusion,
+        sanction_id,
+        mesure_id,
+        None,
+        acteur,
+    )
+    .await
 }
 
 /// Comme [`emettre_tx`], pour une convocation devant le conseil (lot D5) : la pièce porte sa séance.
@@ -802,7 +866,11 @@ pub(crate) async fn emettre_tx_seance(
     .await
     .map_err(db)?;
     for d in cible {
-        let mode = modes.iter().find(|(x, _)| x == d).map(|(_, m)| *m).unwrap_or(mode_defaut);
+        let mode = modes
+            .iter()
+            .find(|(x, _)| x == d)
+            .map(|(_, m)| *m)
+            .unwrap_or(mode_defaut);
         let x = Uuid::new_v4();
         // Courrier simple ou courriel d'une pièce sans délai (information, réponse au demandeur) : remis à l'émission.
         let immediat = rp::notifie_a_l_emission(nature, mode);
@@ -824,8 +892,17 @@ pub(crate) async fn emettre_tx_seance(
         .await
         .map_err(db)?;
     }
-    journaliser(tx, etab, "piece_procedure", piece, "piece_emise", Some(acteur), Origine::Ecran, Some(nature.code()))
-        .await?;
+    journaliser(
+        tx,
+        etab,
+        "piece_procedure",
+        piece,
+        "piece_emise",
+        Some(acteur),
+        Origine::Ecran,
+        Some(nature.code()),
+    )
+    .await?;
     publier(
         tx,
         etab,
@@ -869,13 +946,29 @@ async fn dates_par_destinataire(
 
 /// Recalcule, après une remise, la notification effective de l'information préalable (délai de défense, R-DS10) et
 /// celle de la sanction (recours, entrée au dossier de la famille). Le calendrier est figé dès qu'il est posé (R-DS34).
-pub(crate) async fn recalculer(tx: &mut TenantTx<'_>, etab: Uuid, procedure: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn recalculer(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    procedure: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     let p = lire_procedure(tx, etab, procedure, true).await?;
     if p.notification_effective_le.is_none() && p.information_emise_le.is_some() {
-        let dates = dates_par_destinataire(tx, etab, p.id, NaturePieceProcedure::InformationPrealable, None).await?;
+        let dates = dates_par_destinataire(
+            tx,
+            etab,
+            p.id,
+            NaturePieceProcedure::InformationPrealable,
+            None,
+        )
+        .await?;
         if let Some(eff) = rp::notification_effective(&dates) {
             let jour = jour_local(tx, etab, eff).await?;
-            let possible = rp::decision_possible_le(jour, p.delai_defense_jours as u32, calendrier(&p.jours_mode));
+            let possible = rp::decision_possible_le(
+                jour,
+                p.delai_defense_jours as u32,
+                calendrier(&p.jours_mode),
+            );
             sqlx::query(
                 "UPDATE ent_dis_procedure SET notification_effective_le = $3, decision_possible_le = $4
                   WHERE etablissement_id = $1 AND id = $2",
@@ -887,8 +980,17 @@ pub(crate) async fn recalculer(tx: &mut TenantTx<'_>, etab: Uuid, procedure: Uui
             .execute(&mut **tx)
             .await
             .map_err(db)?;
-            journaliser(tx, etab, "procedure", p.id, "notification_effective", Some(acteur), Origine::Systeme, None)
-                .await?;
+            journaliser(
+                tx,
+                etab,
+                "procedure",
+                p.id,
+                "notification_effective",
+                Some(acteur),
+                Origine::Systeme,
+                None,
+            )
+            .await?;
             publier(
                 tx,
                 etab,
@@ -914,8 +1016,14 @@ pub(crate) async fn recalculer(tx: &mut TenantTx<'_>, etab: Uuid, procedure: Uui
         if etat != "prononcee" {
             return Ok(());
         }
-        let dates =
-            dates_par_destinataire(tx, etab, p.id, NaturePieceProcedure::NotificationSanction, Some(sid)).await?;
+        let dates = dates_par_destinataire(
+            tx,
+            etab,
+            p.id,
+            NaturePieceProcedure::NotificationSanction,
+            Some(sid),
+        )
+        .await?;
         if let Some(eff) = rp::notification_effective(&dates) {
             let jour = jour_local(tx, etab, eff).await?;
             // Lot D5 : une décision du conseil s'attaque par l'appel au recteur, dans les huit jours (RG-31).
@@ -937,7 +1045,17 @@ pub(crate) async fn recalculer(tx: &mut TenantTx<'_>, etab: Uuid, procedure: Uui
             .map_err(db)?;
             let apres = rp::transition(p.etat(), GesteProcedure::Notifier).map_err(refus)?;
             changer_etat(tx, etab, &p, apres, None, acteur).await?;
-            journaliser(tx, etab, "sanction", sid, "sanction_notifiee", Some(acteur), Origine::Systeme, None).await?;
+            journaliser(
+                tx,
+                etab,
+                "sanction",
+                sid,
+                "sanction_notifiee",
+                Some(acteur),
+                Origine::Systeme,
+                None,
+            )
+            .await?;
             // Lot D4 : exécution (jours d'exclusion fermes, mesure alternative proposée, états attendus).
             crate::discipline_d4::sanction_notifiee_tx(tx, etab, sid, jour, acteur).await?;
             publier(
@@ -956,7 +1074,11 @@ pub(crate) async fn recalculer(tx: &mut TenantTx<'_>, etab: Uuid, procedure: Uui
 }
 
 fn frise(p: &ProcRow, mesure: Option<&MesureVue>, s: Option<&SanctionVue>) -> Frise {
-    let fin = p.notification_effective_le.map(|_| ()).and(p.decision_possible_le).map(|d| d - Duration::days(1));
+    let fin = p
+        .notification_effective_le
+        .map(|_| ())
+        .and(p.decision_possible_le)
+        .map(|d| d - Duration::days(1));
     Frise {
         engagee_le: p.engagee_le,
         information_emise_le: p.information_emise_le,
@@ -972,7 +1094,11 @@ fn frise(p: &ProcRow, mesure: Option<&MesureVue>, s: Option<&SanctionVue>) -> Fr
     }
 }
 
-pub(crate) async fn sanction_de(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> Result<Option<SanctionVue>, EntDbError> {
+pub(crate) async fn sanction_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    procedure: Uuid,
+) -> Result<Option<SanctionVue>, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT {COLONNES_SANCTION} FROM ent_dis_sanction WHERE etablissement_id = $1 AND procedure_id = $2
           ORDER BY (etat = 'annulee'), cree_le DESC LIMIT 1"
@@ -984,7 +1110,11 @@ pub(crate) async fn sanction_de(conn: &mut PgConnection, etab: Uuid, procedure: 
     .map_err(db)
 }
 
-async fn mesures_de(conn: &mut PgConnection, etab: Uuid, procedure: Uuid) -> Result<Vec<MesureVue>, EntDbError> {
+async fn mesures_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    procedure: Uuid,
+) -> Result<Vec<MesureVue>, EntDbError> {
     sqlx::query_as(
         "SELECT id, fondement, debut, fin, motif, prononcee_le, levee_le, levee_motif FROM ent_dis_mesure_conservatoire
           WHERE etablissement_id = $1 AND procedure_id = $2 ORDER BY prononcee_le",
@@ -1110,7 +1240,8 @@ async fn acces_famille(
         if !lien {
             return Err(interdit());
         }
-        let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, p.eleve_id, jour).await?;
+        let majeur =
+            crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, p.eleve_id, jour).await?;
         if majeur && !choix_informer_parents(conn, etab, p.eleve_id).await? {
             return Err(interdit());
         }
@@ -1128,13 +1259,17 @@ pub(crate) async fn acces_famille_procedure(
     procedure_id: Uuid,
     jour: NaiveDate,
 ) -> Result<(Uuid, String), EntDbError> {
-    let p = lire_procedure(conn, etab, procedure_id, false).await.map_err(|_| interdit())?;
+    let p = lire_procedure(conn, etab, procedure_id, false)
+        .await
+        .map_err(|_| interdit())?;
     acces_famille(conn, etab, acteur, role, &p, jour).await?;
     Ok((p.eleve_id, p.etat))
 }
 
 fn titre_piece(n: &str) -> &'static str {
-    NaturePieceProcedure::parse(n).map(|n| n.libelle()).unwrap_or("Pièce")
+    NaturePieceProcedure::parse(n)
+        .map(|n| n.libelle())
+        .unwrap_or("Pièce")
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1150,23 +1285,40 @@ impl PgEnt {
         }
     }
 
-    pub(crate) async fn d3_a(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<bool, EntDbError> {
+    pub(crate) async fn d3_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<bool, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Ok(false);
         }
-        self.a_action_etablissement(etab, acteur, role, action).await
+        self.a_action_etablissement(etab, acteur, role, action)
+            .await
     }
 
     /// Conduire la procédure : direction (`discipline.procedures.engager`).
-    pub(crate) async fn d3_conduire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn d3_conduire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.d3_staff(role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineProceduresEngager).await
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await
     }
 
     /// Lire la procédure : la direction qui la conduit, la vie scolaire en lecture (DV-13).
     async fn d3_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
-            || self.d3_a(etab, acteur, role, Action::DisciplineProceduresLire).await?
+        if self
+            .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?
+            || self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresLire)
+                .await?
         {
             Ok(())
         } else {
@@ -1187,7 +1339,8 @@ impl PgEnt {
         motif: &str,
     ) -> Result<DemandeProcedure, EntDbError> {
         self.d3_staff(role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineIncidentsTraiter).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineIncidentsTraiter)
+            .await?;
         self.exiger_eleve_existe(etab, eleve_id).await?;
         let motif = regles::texte(motif, bornes::MOTIF).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1210,9 +1363,27 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "demande_procedure", id, "procedure_demandee", Some(acteur), Origine::Ecran, None)
-            .await?;
-        publier(&mut tx, etab, ev::PROCEDURE_DEMANDEE, id, Some(eleve_id), json!({ "demande_id": id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_procedure",
+            id,
+            "procedure_demandee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::PROCEDURE_DEMANDEE,
+            id,
+            Some(eleve_id),
+            json!({ "demande_id": id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -1284,10 +1455,27 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "demande_procedure", demande_id, "engagement_renonce", Some(acteur), Origine::Ecran, None)
-            .await?;
-        publier(&mut tx, etab, ev::ENGAGEMENT_RENONCE, demande_id, Some(eleve), json!({ "demande_id": demande_id }), acteur)
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_procedure",
+            demande_id,
+            "engagement_renonce",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::ENGAGEMENT_RENONCE,
+            demande_id,
+            Some(eleve),
+            json!({ "demande_id": demande_id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -1324,7 +1512,9 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut out: Vec<(Uuid, String, Uuid, String, Vec<CodeFait>)> = Vec::new();
         for (inc, num, eleve, nom, code) in rows {
-            let Some(c) = CodeFait::parse(&code) else { continue };
+            let Some(c) = CodeFait::parse(&code) else {
+                continue;
+            };
             match out.iter_mut().find(|x| x.0 == inc && x.2 == eleve) {
                 Some(x) => x.4.push(c),
                 None => out.push((inc, num, eleve, nom, vec![c])),
@@ -1435,8 +1625,21 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        for (qualite, user, raison) in destinataires_dus(&mut tx, etab, cmd.eleve_id, aujourdhui).await? {
-            inserer_destinataire(&mut tx, etab, id, qualite, user, None, None, raison, Some(acteur)).await?;
+        for (qualite, user, raison) in
+            destinataires_dus(&mut tx, etab, cmd.eleve_id, aujourdhui).await?
+        {
+            inserer_destinataire(
+                &mut tx,
+                etab,
+                id,
+                qualite,
+                user,
+                None,
+                None,
+                raison,
+                Some(acteur),
+            )
+            .await?;
         }
         if let Some(dem) = cmd.demande_id {
             let n = sqlx::query(
@@ -1457,7 +1660,17 @@ impl PgEnt {
                 return Err(refus(Refus::DejaRepondu));
             }
         }
-        journaliser(&mut tx, etab, "procedure", id, "procedure_engagee", Some(acteur), cmd.origine, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            id,
+            "procedure_engagee",
+            Some(acteur),
+            cmd.origine,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1557,15 +1770,30 @@ impl PgEnt {
         // Contre-revue D3 (M3) : une sanction effacée n'est plus lue que par la direction (R-DS25) ; la vie scolaire
         // qui lit les procédures en cours ne la retrouve plus.
         if sanction.as_ref().is_some_and(|s| s.etat == "effacee")
-            && !self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
+            && !self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?
         {
             return Err(interdit());
         }
         let al = alertes(&mut tx, etab, &p, &incidents, aujourdhui).await?;
-        journaliser(&mut tx, etab, "procedure", id, "procedure_lue", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            id,
+            "procedure_lue",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let en_cours = mesures.iter().rev().find(|m| m.levee_le.is_none());
-        let manques = if matches!(p.etat(), EtatProcedure::Engagee | EtatProcedure::InformationEmise | EtatProcedure::Suspendue) {
+        let manques = if matches!(
+            p.etat(),
+            EtatProcedure::Engagee | EtatProcedure::InformationEmise | EtatProcedure::Suspendue
+        ) {
             rp::avant_de_decider(
                 p.etat(),
                 p.information_emise_le.is_some(),
@@ -1598,7 +1826,13 @@ impl PgEnt {
             defense,
             mesures,
             sanction,
-            avant_de_decider: manques.into_iter().map(|m| ManqueVue { code: m, message: m.message() }).collect(),
+            avant_de_decider: manques
+                .into_iter()
+                .map(|m| ManqueVue {
+                    code: m,
+                    message: m.message(),
+                })
+                .collect(),
             alertes: al,
             referent_pps_informe_le: p.referent_pps_informe_le,
             silence_explique_le: p.silence_explique_le,
@@ -1620,12 +1854,17 @@ impl PgEnt {
         let nom = regles::texte(nom, bornes::ASSISTANT_LIBELLE).map_err(refus)?;
         let qualite = regles::texte(qualite, bornes::ASSISTANT_QUALITE).map_err(refus)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
-        let direction = self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?;
+        let direction = self
+            .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         if !direction {
             let lignes = acces_famille(&mut tx, etab, acteur, role, &p, jour).await?;
-            if !lignes.iter().any(|(_, q)| q == "eleve" || q == "representant_legal") {
+            if !lignes
+                .iter()
+                .any(|(_, q)| q == "eleve" || q == "representant_legal")
+            {
                 return Err(refus(Refus::ReserveeFamille));
             }
         }
@@ -1638,14 +1877,40 @@ impl PgEnt {
             None,
             Some(&nom),
             Some(&qualite),
-            if direction { "designee_direction" } else { "designee_famille" },
+            if direction {
+                "designee_direction"
+            } else {
+                "designee_famille"
+            },
             Some(acteur),
         )
         .await?;
-        journaliser(&mut tx, etab, "destinataire", id, "assistant_ajoute", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::DESTINATAIRE_AJOUTE, p.id, Some(p.eleve_id),
-                json!({ "procedure_id": p.id, "qualite": "personne_assistante" }), acteur).await?;
-        let v = destinataires(&mut tx, etab, p.id).await?.into_iter().find(|d| d.id == id).ok_or_else(introuvable)?;
+        journaliser(
+            &mut tx,
+            etab,
+            "destinataire",
+            id,
+            "assistant_ajoute",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::DESTINATAIRE_AJOUTE,
+            p.id,
+            Some(p.eleve_id),
+            json!({ "procedure_id": p.id, "qualite": "personne_assistante" }),
+            acteur,
+        )
+        .await?;
+        let v = destinataires(&mut tx, etab, p.id)
+            .await?
+            .into_iter()
+            .find(|d| d.id == id)
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1678,7 +1943,10 @@ impl PgEnt {
         if lien != Some(false) {
             return Err(refus(Refus::DestinataireManquant));
         }
-        let s = sanction_de(&mut tx, etab, p.id).await?.filter(|s| s.etat == "notifiee").ok_or(refus(Refus::PieceNonAdmise))?;
+        let s = sanction_de(&mut tx, etab, p.id)
+            .await?
+            .filter(|s| s.etat == "notifiee")
+            .ok_or(refus(Refus::PieceNonAdmise))?;
         let cat = CategorieSanction::parse(&s.categorie).ok_or_else(introuvable)?;
         let dest = match sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM ent_dis_procedure_destinataire WHERE etablissement_id = $1 AND procedure_id = $2
@@ -1698,11 +1966,29 @@ impl PgEnt {
             }
         };
         let texte = rp::texte_information_parent(&p.numero, cat, s.decision_le);
-        let piece = emettre_tx(&mut tx, etab, &p, NaturePieceProcedure::InformationParent, &texte, &[dest], mode, &[], &[],
-                               false, Some(s.id), None, acteur).await?;
+        let piece = emettre_tx(
+            &mut tx,
+            etab,
+            &p,
+            NaturePieceProcedure::InformationParent,
+            &texte,
+            &[dest],
+            mode,
+            &[],
+            &[],
+            false,
+            Some(s.id),
+            None,
+            acteur,
+        )
+        .await?;
         let ex = exemplaires_de_piece(&mut tx, etab, piece).await?;
         tx.commit().await.map_err(db)?;
-        Ok(PieceEmise { piece_id: piece, nature: NaturePieceProcedure::InformationParent.code().into(), exemplaires: ex })
+        Ok(PieceEmise {
+            piece_id: piece,
+            nature: NaturePieceProcedure::InformationParent.code().into(),
+            exemplaires: ex,
+        })
     }
 
     // ── Pièces (DIS-163, DIS-171, DIS-169) ─────────────────────────────────────────────────────────────────
@@ -1738,11 +2024,19 @@ impl PgEnt {
         }
         let (texte, exclusion, sanction_id) = match cmd.nature {
             NaturePieceProcedure::InformationPrealable => {
-                let apres = rp::transition(p.etat(), GesteProcedure::EmettreInformation).map_err(refus)?;
+                let apres =
+                    rp::transition(p.etat(), GesteProcedure::EmettreInformation).map_err(refus)?;
                 // Un délai déjà notifié ne repart pas : une seconde information ne sert qu'à un destinataire ajouté.
-                let mineur = !crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, etab, p.eleve_id, jour).await?;
-                let t = rp::texte_information_prealable(&p.numero, &p.faits_reproches, p.delai_defense_jours as u32,
-                                                        &p.jours_mode, mineur);
+                let mineur =
+                    !crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, etab, p.eleve_id, jour)
+                        .await?;
+                let t = rp::texte_information_prealable(
+                    &p.numero,
+                    &p.faits_reproches,
+                    p.delai_defense_jours as u32,
+                    &p.jours_mode,
+                    mineur,
+                );
                 if apres != p.etat() {
                     changer_etat(&mut tx, etab, &p, apres, None, acteur).await?;
                 }
@@ -1761,7 +2055,9 @@ impl PgEnt {
                 if p.etat() != EtatProcedure::Decidee {
                     return Err(refus(Refus::PieceNonAdmise));
                 }
-                let s = sanction_de(&mut tx, etab, p.id).await?.filter(|s| s.etat == "prononcee")
+                let s = sanction_de(&mut tx, etab, p.id)
+                    .await?
+                    .filter(|s| s.etat == "prononcee")
                     .ok_or(refus(Refus::PieceNonAdmise))?;
                 let cat = CategorieSanction::parse(&s.categorie).ok_or_else(introuvable)?;
                 // Notification protégée : un texte par protection ; les destinataires protégés reçoivent la version
@@ -1769,7 +2065,11 @@ impl PgEnt {
                 let n = |protegee| rp::Notification {
                     numero: &p.numero,
                     categorie: cat,
-                    service: s.service.as_deref().and_then(ServiceAnnexe::parse).map(|x| x.libelle()),
+                    service: s
+                        .service
+                        .as_deref()
+                        .and_then(ServiceAnnexe::parse)
+                        .map(|x| x.libelle()),
                     duree_jours: s.duree_jours,
                     debut: s.debut,
                     fin: s.fin,
@@ -1788,11 +2088,29 @@ impl PgEnt {
                 };
                 if !cmd.proteges.is_empty() {
                     let texte_p = rp::texte_notification(&n(true));
-                    emettre_tx(&mut tx, etab, &p, cmd.nature, &texte_p, &cmd.proteges, cmd.mode, &filtrer(&cmd.modes, &cmd.proteges, true),
-                               &cmd.proteges, cat.exclusion() || p.instance != "chef", Some(s.id), None, acteur).await?;
+                    emettre_tx(
+                        &mut tx,
+                        etab,
+                        &p,
+                        cmd.nature,
+                        &texte_p,
+                        &cmd.proteges,
+                        cmd.mode,
+                        &filtrer(&cmd.modes, &cmd.proteges, true),
+                        &cmd.proteges,
+                        cat.exclusion() || p.instance != "chef",
+                        Some(s.id),
+                        None,
+                        acteur,
+                    )
+                    .await?;
                 }
                 // Décision du conseil : notifiée par remise ou recommandé, jamais par le coffre seul (D511-42).
-                (rp::texte_notification(&n(false)), cat.exclusion() || p.instance != "chef", Some(s.id))
+                (
+                    rp::texte_notification(&n(false)),
+                    cat.exclusion() || p.instance != "chef",
+                    Some(s.id),
+                )
             }
             NaturePieceProcedure::Classement => {
                 if p.etat() != EtatProcedure::Classee || p.information_emise_le.is_none() {
@@ -1802,18 +2120,54 @@ impl PgEnt {
             }
             _ => return Err(refus(Refus::PieceNonAdmise)),
         };
-        let reste: Vec<Uuid> = cible.iter().copied().filter(|d| !cmd.proteges.contains(d)).collect();
+        let reste: Vec<Uuid> = cible
+            .iter()
+            .copied()
+            .filter(|d| !cmd.proteges.contains(d))
+            .collect();
         let mut piece_id = None;
         if !reste.is_empty() {
             piece_id = Some(
-                emettre_tx(&mut tx, etab, &p, cmd.nature, &texte, &reste, cmd.mode, &filtrer(&cmd.modes, &reste, true), &[],
-                           exclusion, sanction_id, None, acteur).await?,
+                emettre_tx(
+                    &mut tx,
+                    etab,
+                    &p,
+                    cmd.nature,
+                    &texte,
+                    &reste,
+                    cmd.mode,
+                    &filtrer(&cmd.modes, &reste, true),
+                    &[],
+                    exclusion,
+                    sanction_id,
+                    None,
+                    acteur,
+                )
+                .await?,
             );
         }
         if cmd.nature == NaturePieceProcedure::InformationPrealable {
-            journaliser(&mut tx, etab, "procedure", p.id, "information_emise", Some(acteur), Origine::Ecran, None).await?;
-            publier(&mut tx, etab, ev::INFORMATION_EMISE, p.id, Some(p.eleve_id),
-                    json!({ "procedure_id": p.id, "famille": true }), acteur).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "procedure",
+                p.id,
+                "information_emise",
+                Some(acteur),
+                Origine::Ecran,
+                None,
+            )
+            .await?;
+            publier(
+                &mut tx,
+                etab,
+                ev::INFORMATION_EMISE,
+                p.id,
+                Some(p.eleve_id),
+                json!({ "procedure_id": p.id, "famille": true }),
+                acteur,
+            )
+            .await?;
         }
         let ex: Vec<ExemplaireVue> = sqlx::query_as(&format!(
             "{SELECT_EXEMPLAIRE} WHERE x.etablissement_id = $1 AND x.procedure_id = $2 AND p.nature = $3
@@ -1829,7 +2183,11 @@ impl PgEnt {
         .map_err(db)?;
         recalculer(&mut tx, etab, p.id, acteur).await?;
         tx.commit().await.map_err(db)?;
-        Ok(PieceEmise { piece_id: piece_id.unwrap_or(Uuid::nil()), nature: cmd.nature.code().into(), exemplaires: ex })
+        Ok(PieceEmise {
+            piece_id: piece_id.unwrap_or(Uuid::nil()),
+            nature: cmd.nature.code().into(),
+            exemplaires: ex,
+        })
     }
 
     /// Enregistre un état de remise d'un exemplaire (R-DS35) : présentation, avis, distribution d'un recommandé, AR
@@ -1843,8 +2201,12 @@ impl PgEnt {
         cmd: Remise,
     ) -> Result<ExemplaireVue, EntDbError> {
         self.d3_staff(role).await?;
-        if !(self.d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre).await?
-            || self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?)
+        if !(self
+            .d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre)
+            .await?
+            || self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?)
         {
             return Err(interdit());
         }
@@ -1860,17 +2222,22 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
-        let (procedure, mode, etat, presentee, emise_le): (Uuid, String, String, Option<DateTime<Utc>>, DateTime<Utc>) =
-            sqlx::query_as(
-                "SELECT procedure_id, mode, etat, presentee_le, emise_le FROM ent_dis_piece_emise
+        let (procedure, mode, etat, presentee, emise_le): (
+            Uuid,
+            String,
+            String,
+            Option<DateTime<Utc>>,
+            DateTime<Utc>,
+        ) = sqlx::query_as(
+            "SELECT procedure_id, mode, etat, presentee_le, emise_le FROM ent_dis_piece_emise
                   WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-            )
-            .bind(etab)
-            .bind(exemplaire_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        )
+        .bind(etab)
+        .bind(exemplaire_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         if le < emise_le {
             return Err(refus(Refus::DateTropAncienne));
         }
@@ -1882,7 +2249,9 @@ impl PgEnt {
         let avant = EtatRemise::parse(&etat).ok_or_else(introuvable)?;
         rp::transition_remise(mode, avant, cmd.etat).map_err(refus)?;
         if cmd.etat == EtatRemise::Refusee {
-            let t = cmd.temoin_user_id.ok_or(refus(Refus::DescriptionObligatoire))?;
+            let t = cmd
+                .temoin_user_id
+                .ok_or(refus(Refus::DescriptionObligatoire))?;
             if t == acteur {
                 return Err(refus(Refus::DescriptionObligatoire));
             }
@@ -1895,7 +2264,8 @@ impl PgEnt {
         };
         let distribuee_le = (cmd.etat == EtatRemise::Distribuee).then_some(le);
         let declaree = rp::date_declaree(le, maintenant);
-        let preuve = cmd.preuve_document_id.is_some() || (mode == ModeRemise::RemiseMainPropre && !declaree);
+        let preuve =
+            cmd.preuve_document_id.is_some() || (mode == ModeRemise::RemiseMainPropre && !declaree);
         let retenue = rp::date_retenue(FaitsRemise {
             mode,
             etat: cmd.etat,
@@ -1929,23 +2299,36 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "exemplaire", exemplaire_id, "remise_enregistree", Some(acteur), Origine::Ecran,
-                    Some(cmd.etat.code())).await?;
-        let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_dis_procedure WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(procedure)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        journaliser(
+            &mut tx,
+            etab,
+            "exemplaire",
+            exemplaire_id,
+            "remise_enregistree",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.etat.code()),
+        )
+        .await?;
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_dis_procedure WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(procedure)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         publier(&mut tx, etab, ev::PIECE_REMISE, procedure, Some(eleve),
                 json!({ "procedure_id": procedure, "exemplaire_id": exemplaire_id, "etat": cmd.etat.code() }), acteur).await?;
         recalculer(&mut tx, etab, procedure, acteur).await?;
-        let v = sqlx::query_as(&format!("{SELECT_EXEMPLAIRE} WHERE x.etablissement_id = $1 AND x.id = $2"))
-            .bind(etab)
-            .bind(exemplaire_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let v = sqlx::query_as(&format!(
+            "{SELECT_EXEMPLAIRE} WHERE x.etablissement_id = $1 AND x.id = $2"
+        ))
+        .bind(etab)
+        .bind(exemplaire_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1958,8 +2341,12 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<ExemplaireVue>, EntDbError> {
         self.d3_staff(role).await?;
-        if !(self.d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre).await?
-            || self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?)
+        if !(self
+            .d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre)
+            .await?
+            || self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?)
         {
             return Err(interdit());
         }
@@ -1987,8 +2374,12 @@ impl PgEnt {
         envois: Vec<(Uuid, String)>,
     ) -> Result<Uuid, EntDbError> {
         self.d3_staff(role).await?;
-        if !(self.d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre).await?
-            || self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?)
+        if !(self
+            .d3_a(etab, acteur, role, Action::DisciplinePiecesRemettre)
+            .await?
+            || self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?)
         {
             return Err(interdit());
         }
@@ -2029,10 +2420,22 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if n == 0 {
-                return Err(conflit("exemplaire absent, déjà déposé ou qui n'est pas un recommandé"));
+                return Err(conflit(
+                    "exemplaire absent, déjà déposé ou qui n'est pas un recommandé",
+                ));
             }
         }
-        journaliser(&mut tx, etab, "bordereau", id, "bordereau_depose", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "bordereau",
+            id,
+            "bordereau_depose",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: ev::BORDEREAU_DEPOSE.into(),
@@ -2061,13 +2464,20 @@ impl PgEnt {
         cmd: Defense,
     ) -> Result<DefenseVue, EntDbError> {
         self.d3_staff(role).await?;
-        let ok = self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
-            || (self.d3_a(etab, acteur, role, Action::DisciplineProceduresLire).await?
-                && self.d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter).await?);
+        let ok = self
+            .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?
+            || (self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresLire)
+                .await?
+                && self
+                    .d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter)
+                    .await?);
         if !ok {
             return Err(interdit());
         }
-        self.d3_defense(etab, acteur, procedure_id, cmd, false, None).await
+        self.d3_defense(etab, acteur, procedure_id, cmd, false, None)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2086,8 +2496,12 @@ impl PgEnt {
             _ => bornes::COMPTE_RENDU,
         };
         let texte = regles::texte_facultatif(cmd.texte.as_deref(), texte_max).map_err(refus)?;
-        let presents = regles::texte_facultatif(cmd.presents.as_deref(), bornes::PRESENTS).map_err(refus)?;
-        if matches!(cmd.nature, NatureDefense::Orale | NatureDefense::Ecrite) && texte.is_none() && cmd.document_id.is_none() {
+        let presents =
+            regles::texte_facultatif(cmd.presents.as_deref(), bornes::PRESENTS).map_err(refus)?;
+        if matches!(cmd.nature, NatureDefense::Orale | NatureDefense::Ecrite)
+            && texte.is_none()
+            && cmd.document_id.is_none()
+        {
             return Err(refus(Refus::TexteVide));
         }
         if (cmd.nature == NatureDefense::ConsultationDossier) != cmd.copie_remise.is_some() {
@@ -2101,20 +2515,30 @@ impl PgEnt {
             )),
         };
         let maintenant = Utc::now();
-        let tenue = if famille { maintenant } else { cmd.tenue_le.unwrap_or(maintenant) };
+        let tenue = if famille {
+            maintenant
+        } else {
+            cmd.tenue_le.unwrap_or(maintenant)
+        };
         regles::date_du_fait(tenue, maintenant).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         if let Some((role, jour)) = acces {
             let lignes = acces_famille(&mut tx, etab, acteur, role, &p, jour).await?;
-            if !lignes.iter().any(|(_, q)| q == "eleve" || q == "representant_legal") {
+            if !lignes
+                .iter()
+                .any(|(_, q)| q == "eleve" || q == "representant_legal")
+            {
                 return Err(refus(Refus::ReserveeFamille));
             }
         }
         // Le rendez-vous se demande dès l'engagement connu ; les observations, une fois l'information émise.
         if cmd.nature != NatureDefense::RendezVousDemande {
             rp::transition(p.etat(), GesteProcedure::RecevoirDefense).map_err(refus)?;
-        } else if !matches!(p.etat(), EtatProcedure::InformationEmise | EtatProcedure::ConseilSaisi) {
+        } else if !matches!(
+            p.etat(),
+            EtatProcedure::InformationEmise | EtatProcedure::ConseilSaisi
+        ) {
             return Err(refus(Refus::TransitionInterdite));
         }
         if tenue < p.engagee_le {
@@ -2146,10 +2570,27 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "defense", id, "defense_recue", Some(acteur), Origine::Ecran, Some(cmd.nature.code()))
-            .await?;
-        publier(&mut tx, etab, ev::DEFENSE_RECUE, p.id, Some(p.eleve_id),
-                json!({ "procedure_id": p.id, "nature": cmd.nature.code(), "par_la_famille": famille }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "defense",
+            id,
+            "defense_recue",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.nature.code()),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::DEFENSE_RECUE,
+            p.id,
+            Some(p.eleve_id),
+            json!({ "procedure_id": p.id, "nature": cmd.nature.code(), "par_la_famille": famille }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -2165,7 +2606,10 @@ impl PgEnt {
         nature: NatureDefense,
         texte: &str,
     ) -> Result<DefenseVue, EntDbError> {
-        if !matches!(nature, NatureDefense::Ecrite | NatureDefense::RendezVousDemande) {
+        if !matches!(
+            nature,
+            NatureDefense::Ecrite | NatureDefense::RendezVousDemande
+        ) {
             return Err(refus(Refus::ReserveeFamille));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -2178,34 +2622,75 @@ impl PgEnt {
             tenue_le: None,
             interprete: None,
         };
-        self.d3_defense(etab, acteur, procedure_id, cmd, true, Some((role, jour))).await
+        self.d3_defense(etab, acteur, procedure_id, cmd, true, Some((role, jour)))
+            .await
     }
 
     /// Trace que le droit de se taire a été expliqué oralement à l'élève (DIS-310, R-DS43).
-    pub async fn discipline_silence_explique_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, procedure_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn discipline_silence_explique_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        procedure_id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.d3_staff(role).await?;
-        let ok = self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
-            || (self.d3_a(etab, acteur, role, Action::DisciplineProceduresLire).await?
-                && self.d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter).await?);
+        let ok = self
+            .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?
+            || (self
+                .d3_a(etab, acteur, role, Action::DisciplineProceduresLire)
+                .await?
+                && self
+                    .d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter)
+                    .await?);
         if !ok {
             return Err(interdit());
         }
-        self.d3_tracer(etab, acteur, procedure_id, "silence_explique_le", "silence_explique_par", "silence_explique",
-                       ev::SILENCE_EXPLIQUE).await
+        self.d3_tracer(
+            etab,
+            acteur,
+            procedure_id,
+            "silence_explique_le",
+            "silence_explique_par",
+            "silence_explique",
+            ev::SILENCE_EXPLIQUE,
+        )
+        .await
     }
 
     /// Élève avec PPS : l'enseignant référent est informé et une ESS proposée avant une exclusion (DIS-309, R-DS43).
-    pub async fn discipline_referent_pps_informe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, procedure_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn discipline_referent_pps_informe_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        procedure_id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.d3_conduire(etab, acteur, role).await?;
-        self.d3_tracer(etab, acteur, procedure_id, "referent_pps_informe_le", "referent_pps_informe_par",
-                       "referent_pps_informe", ev::REFERENT_PPS_INFORME).await
+        self.d3_tracer(
+            etab,
+            acteur,
+            procedure_id,
+            "referent_pps_informe_le",
+            "referent_pps_informe_par",
+            "referent_pps_informe",
+            ev::REFERENT_PPS_INFORME,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn d3_tracer(&self, etab: Uuid, acteur: Uuid, procedure_id: Uuid, col_le: &str, col_par: &str, action: &str,
-                       evenement: &str) -> Result<(), EntDbError> {
+    async fn d3_tracer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        procedure_id: Uuid,
+        col_le: &str,
+        col_par: &str,
+        action: &str,
+        evenement: &str,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         if p.etat().terminal() {
@@ -2225,8 +2710,27 @@ impl PgEnt {
         if n == 0 {
             return Err(refus(Refus::DejaRepondu));
         }
-        journaliser(&mut tx, etab, "procedure", p.id, action, Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, evenement, p.id, Some(p.eleve_id), json!({ "procedure_id": p.id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            action,
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            evenement,
+            p.id,
+            Some(p.eleve_id),
+            json!({ "procedure_id": p.id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -2257,7 +2761,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let inc = inc.ok_or(refus(Refus::EleveNonImplique))?;
-        journaliser(&mut tx, etab, "procedure", p.id, "protection_fonctionnelle", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            "protection_fonctionnelle",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: ev::PROTECTION_FONCTIONNELLE_PROPOSEE.into(),
@@ -2282,8 +2796,12 @@ impl PgEnt {
         document_id: Uuid,
     ) -> Result<(), EntDbError> {
         self.d3_staff(role).await?;
-        if !(self.d3_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
-            || self.d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter).await?)
+        if !(self
+            .d3_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?
+            || self
+                .d3_a(etab, acteur, role, Action::DisciplineIncidentsTraiter)
+                .await?)
         {
             return Err(interdit());
         }
@@ -2311,13 +2829,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         match r {
-            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => return Err(refus(Refus::DejaRepondu)),
-            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23503") => return Err(introuvable()),
+            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
+                return Err(refus(Refus::DejaRepondu))
+            }
+            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23503") => {
+                return Err(introuvable())
+            }
             r => {
                 r.map_err(db)?;
             }
         }
-        journaliser(&mut tx, etab, "piece", incident_piece_id, "piece_occultee", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "piece",
+            incident_piece_id,
+            "piece_occultee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: ev::PIECE_OCCULTEE.into(),
@@ -2375,7 +2907,8 @@ impl PgEnt {
         cmd: MesureConservatoire,
     ) -> Result<MesureVue, EntDbError> {
         self.d3_staff(role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineMesuresConservatoires)
+            .await?;
         let motif = regles::texte(&cmd.motif, bornes::MOTIF).map_err(refus)?;
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2427,15 +2960,43 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let texte = rp::texte_mesure_conservatoire(&p.numero, aujourdhui, cmd.fin, &motif);
-        emettre_tx(&mut tx, etab, &p, NaturePieceProcedure::MesureConservatoire, &texte, &cible, cmd.mode, &[], &[], true,
-                   None, Some(id), acteur).await?;
-        journaliser(&mut tx, etab, "mesure_conservatoire", id, "mesure_prononcee", Some(acteur), Origine::Ecran, None).await?;
+        emettre_tx(
+            &mut tx,
+            etab,
+            &p,
+            NaturePieceProcedure::MesureConservatoire,
+            &texte,
+            &cible,
+            cmd.mode,
+            &[],
+            &[],
+            true,
+            None,
+            Some(id),
+            acteur,
+        )
+        .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "mesure_conservatoire",
+            id,
+            "mesure_prononcee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         publier(&mut tx, etab, ev::MESURE_CONSERVATOIRE, p.id, Some(p.eleve_id),
                 json!({ "procedure_id": p.id, "mesure_id": id, "debut": aujourdhui.to_string(), "fin": cmd.fin.to_string(),
                         "famille": true }), acteur).await?;
         // Lot D4 : la mesure est publiée aux autres socles (appel, accueil, cantine, internat), sans motif.
         crate::discipline_d4::reconcilier_tx(&mut tx, etab, p.eleve_id, acteur).await?;
-        let v = mesures_de(&mut tx, etab, p.id).await?.into_iter().find(|m| m.id == id).ok_or_else(introuvable)?;
+        let v = mesures_de(&mut tx, etab, p.id)
+            .await?
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -2451,7 +3012,8 @@ impl PgEnt {
         mode: ModeRemise,
     ) -> Result<MesureVue, EntDbError> {
         self.d3_staff(role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::DisciplineMesuresConservatoires)
+            .await?;
         let motif = regles::texte(motif, bornes::MOTIF).map_err(refus)?;
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2477,13 +3039,49 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        emettre_tx(&mut tx, etab, &p, NaturePieceProcedure::LeveeMesure, &rp::texte_levee_mesure(&p.numero, aujourdhui),
-                   &cible, mode, &[], &[], false, None, Some(mesure_id), acteur).await?;
-        journaliser(&mut tx, etab, "mesure_conservatoire", mesure_id, "mesure_levee", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::MESURE_CONSERVATOIRE_LEVEE, p.id, Some(p.eleve_id),
-                json!({ "procedure_id": p.id, "mesure_id": mesure_id }), acteur).await?;
+        emettre_tx(
+            &mut tx,
+            etab,
+            &p,
+            NaturePieceProcedure::LeveeMesure,
+            &rp::texte_levee_mesure(&p.numero, aujourdhui),
+            &cible,
+            mode,
+            &[],
+            &[],
+            false,
+            None,
+            Some(mesure_id),
+            acteur,
+        )
+        .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "mesure_conservatoire",
+            mesure_id,
+            "mesure_levee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::MESURE_CONSERVATOIRE_LEVEE,
+            p.id,
+            Some(p.eleve_id),
+            json!({ "procedure_id": p.id, "mesure_id": mesure_id }),
+            acteur,
+        )
+        .await?;
         crate::discipline_d4::reconcilier_tx(&mut tx, etab, p.eleve_id, acteur).await?;
-        let v = mesures_de(&mut tx, etab, p.id).await?.into_iter().find(|m| m.id == mesure_id).ok_or_else(introuvable)?;
+        let v = mesures_de(&mut tx, etab, p.id)
+            .await?
+            .into_iter()
+            .find(|m| m.id == mesure_id)
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -2503,7 +3101,8 @@ impl PgEnt {
         cmd: Decision,
     ) -> Result<SanctionPrononcee, EntDbError> {
         self.d3_conduire(etab, acteur, role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)?;
         let motivation = rp::motivation(&cmd.motivation).map_err(refus)?;
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
@@ -2526,10 +3125,18 @@ impl PgEnt {
         if p.instance != "chef" {
             return Err(refus(Refus::HorsCompetence));
         }
-        let manques = rp::avant_de_decider(p.etat(), p.information_emise_le.is_some(), p.decision_possible_le, aujourdhui,
-                                           p.saisine_obligatoire.is_some());
+        let manques = rp::avant_de_decider(
+            p.etat(),
+            p.information_emise_le.is_some(),
+            p.decision_possible_le,
+            aujourdhui,
+            p.saisine_obligatoire.is_some(),
+        );
         if !manques.is_empty() {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, manques[0].message()));
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                manques[0].message(),
+            ));
         }
         let apres = rp::transition(p.etat(), GesteProcedure::Decider).map_err(refus)?;
         let incidents = incidents_de(&mut tx, etab, p.id).await?;
@@ -2538,7 +3145,10 @@ impl PgEnt {
         let revocable = if cmd.sursis == Sursis::Aucun {
             None
         } else {
-            Some(rp::revocable_jusqu_au(cmd.revocable_jusqu_au, aujourdhui, efface).map_err(refus)?)
+            Some(
+                rp::revocable_jusqu_au(cmd.revocable_jusqu_au, aujourdhui, efface)
+                    .map_err(refus)?,
+            )
         };
         let fin = match (cmd.debut, cmd.duree_jours) {
             (Some(d), Some(n)) => Some(rp::fin_exclusion(d, n, crate::discipline_d2::est_ouvre)),
@@ -2579,13 +3189,26 @@ impl PgEnt {
         .map_err(db)?;
         changer_etat(&mut tx, etab, &p, apres, None, acteur).await?;
         let al = alertes(&mut tx, etab, &p, &incidents, aujourdhui).await?;
-        journaliser(&mut tx, etab, "sanction", id, "sanction_prononcee", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "sanction",
+            id,
+            "sanction_prononcee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         publier(&mut tx, etab, ev::SANCTION_PRONONCEE, id, Some(p.eleve_id),
                 json!({ "sanction_id": id, "procedure_id": p.id, "categorie": cmd.categorie.code(),
                         "debut": cmd.debut.map(|d| d.to_string()), "fin": fin.map(|d| d.to_string()), "famille": false }),
                 acteur).await?;
         tx.commit().await.map_err(db)?;
-        Ok(SanctionPrononcee { sanction: s, alertes: al })
+        Ok(SanctionPrononcee {
+            sanction: s,
+            alertes: al,
+        })
     }
 
     /// Termine une procédure sans sanction : classement motivé (DIS-169), abandon (DIS-172 : élève parti, erreur ;
@@ -2604,13 +3227,27 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         let (apres, evenement, action) = match geste {
-            GesteProcedure::Classer => (rp::transition(p.etat(), geste).map_err(refus)?, ev::PROCEDURE_CLASSEE, "procedure_classee"),
-            GesteProcedure::Abandonner => (rp::transition(p.etat(), geste).map_err(refus)?, ev::PROCEDURE_ABANDONNEE, "procedure_abandonnee"),
-            GesteProcedure::Suspendre => (rp::transition(p.etat(), geste).map_err(refus)?, ev::PROCEDURE_SUSPENDUE, "procedure_suspendue"),
+            GesteProcedure::Classer => (
+                rp::transition(p.etat(), geste).map_err(refus)?,
+                ev::PROCEDURE_CLASSEE,
+                "procedure_classee",
+            ),
+            GesteProcedure::Abandonner => (
+                rp::transition(p.etat(), geste).map_err(refus)?,
+                ev::PROCEDURE_ABANDONNEE,
+                "procedure_abandonnee",
+            ),
+            GesteProcedure::Suspendre => (
+                rp::transition(p.etat(), geste).map_err(refus)?,
+                ev::PROCEDURE_SUSPENDUE,
+                "procedure_suspendue",
+            ),
             GesteProcedure::SaisirConseil => return Err(refus(Refus::TransitionInterdite)),
-            _ if p.etat() == EtatProcedure::Suspendue => {
-                (rp::reprise(p.information_emise_le.is_some()), ev::PROCEDURE_REPRISE, "procedure_reprise")
-            }
+            _ if p.etat() == EtatProcedure::Suspendue => (
+                rp::reprise(p.information_emise_le.is_some()),
+                ev::PROCEDURE_REPRISE,
+                "procedure_reprise",
+            ),
             _ => return Err(refus(Refus::TransitionInterdite)),
         };
         let reprise = action == "procedure_reprise";
@@ -2645,7 +3282,17 @@ impl PgEnt {
         if matches!(apres, EtatProcedure::Classee | EtatProcedure::Abandonnee) {
             crate::discipline_d4::reconcilier_tx(&mut tx, etab, p.eleve_id, acteur).await?;
         }
-        journaliser(&mut tx, etab, "procedure", p.id, action, Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            action,
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         publier(&mut tx, etab, evenement, p.id, Some(p.eleve_id),
                 json!({ "procedure_id": p.id, "famille": apres == EtatProcedure::Classee && p.information_emise_le.is_some() }),
                 acteur).await?;
@@ -2664,7 +3311,8 @@ impl PgEnt {
         motif: &str,
     ) -> Result<SanctionVue, EntDbError> {
         self.d3_conduire(etab, acteur, role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)?;
         let motif = regles::texte(motif, bornes::MOTIF).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2681,11 +3329,29 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(refus(Refus::TransitionInterdite))?;
-        journaliser(&mut tx, etab, "sanction", s.id, "sanction_annulee", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "sanction",
+            s.id,
+            "sanction_annulee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         // Lot D4 : les effets cessent (jours non exécutés, mesure de responsabilisation, états attendus ; R-DS26).
         crate::discipline_d4::sanction_annulee_tx(&mut tx, etab, s.id, s.eleve_id, acteur).await?;
-        publier(&mut tx, etab, ev::SANCTION_ANNULEE, s.id, Some(s.eleve_id),
-                json!({ "sanction_id": s.id, "procedure_id": s.procedure_id }), acteur).await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::SANCTION_ANNULEE,
+            s.id,
+            Some(s.eleve_id),
+            json!({ "sanction_id": s.id, "procedure_id": s.procedure_id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(s)
     }
@@ -2705,13 +3371,15 @@ impl PgEnt {
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(acteur)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(interdit)?;
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(interdit)?;
         if !crate::eleve_photo::majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
             return Err(refus(Refus::ReserveeFamille));
         }
@@ -2727,9 +3395,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "eleve", eleve, "choix_parents_majeur", Some(acteur), Origine::Ecran,
-                    Some(if informer { "informer" } else { "ne_pas_informer" })).await?;
-        publier(&mut tx, etab, ev::CHOIX_PARENTS_MAJEUR, eleve, Some(eleve), json!({ "informer": informer }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve",
+            eleve,
+            "choix_parents_majeur",
+            Some(acteur),
+            Origine::Ecran,
+            Some(if informer {
+                "informer"
+            } else {
+                "ne_pas_informer"
+            }),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::CHOIX_PARENTS_MAJEUR,
+            eleve,
+            Some(eleve),
+            json!({ "informer": informer }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -2766,15 +3456,38 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "demande_saisine", id, "saisine_demandee", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::SAISINE_DEMANDEE, id, Some(eleve_id), json!({ "demande_id": id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_saisine",
+            id,
+            "saisine_demandee",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::SAISINE_DEMANDEE,
+            id,
+            Some(eleve_id),
+            json!({ "demande_id": id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
     /// Demandes écrites de saisine en attente (direction), par échéance.
-    pub async fn discipline_demandes_saisine_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<DemandeSaisine>, EntDbError> {
+    pub async fn discipline_demandes_saisine_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DemandeSaisine>, EntDbError> {
         self.d3_conduire(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as(
@@ -2823,7 +3536,8 @@ impl PgEnt {
                 if p.eleve_id != eleve {
                     return Err(refus(Refus::EleveNonImplique));
                 }
-                let apres = rp::transition(p.etat(), GesteProcedure::SaisirConseil).map_err(refus)?;
+                let apres =
+                    rp::transition(p.etat(), GesteProcedure::SaisirConseil).map_err(refus)?;
                 sqlx::query("UPDATE ent_dis_procedure SET instance = 'conseil' WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(p.id)
@@ -2862,10 +3576,34 @@ impl PgEnt {
                 .map_err(db)?;
                 let p = p.ok_or(refus(Refus::PieceNonAdmise))?;
                 let p = lire_procedure(&mut tx, etab, p, true).await?;
-                let dest = inserer_destinataire(&mut tx, etab, p.id, QualiteDestinataire::Demandeur, Some(demandeur), None,
-                                                None, "demande_ecrite_saisine", Some(acteur)).await?;
-                let piece = emettre_tx(&mut tx, etab, &p, NaturePieceProcedure::RefusSaisine, &rp::texte_refus_saisine(&m),
-                                       &[dest], ModeRemise::Courriel, &[], &[], false, None, None, acteur).await?;
+                let dest = inserer_destinataire(
+                    &mut tx,
+                    etab,
+                    p.id,
+                    QualiteDestinataire::Demandeur,
+                    Some(demandeur),
+                    None,
+                    None,
+                    "demande_ecrite_saisine",
+                    Some(acteur),
+                )
+                .await?;
+                let piece = emettre_tx(
+                    &mut tx,
+                    etab,
+                    &p,
+                    NaturePieceProcedure::RefusSaisine,
+                    &rp::texte_refus_saisine(&m),
+                    &[dest],
+                    ModeRemise::Courriel,
+                    &[],
+                    &[],
+                    false,
+                    None,
+                    None,
+                    acteur,
+                )
+                .await?;
                 sqlx::query_as(
                     "UPDATE ent_dis_demande_saisine SET reponse = 'refus_motive', motivation = $3, repondue_par = $4,
                             repondue_le = now(), piece_id = $5
@@ -2883,10 +3621,27 @@ impl PgEnt {
                 .map_err(db)?
             }
         };
-        journaliser(&mut tx, etab, "demande_saisine", demande_id, "saisine_repondue", Some(acteur), Origine::Ecran,
-                    d.reponse.as_deref()).await?;
-        publier(&mut tx, etab, ev::SAISINE_REPONDUE, demande_id, Some(eleve),
-                json!({ "demande_id": demande_id, "reponse": d.reponse }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_saisine",
+            demande_id,
+            "saisine_repondue",
+            Some(acteur),
+            Origine::Ecran,
+            d.reponse.as_deref(),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::SAISINE_REPONDUE,
+            demande_id,
+            Some(eleve),
+            json!({ "demande_id": demande_id, "reponse": d.reponse }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -2930,7 +3685,10 @@ impl PgEnt {
         };
         let mut out = Vec::new();
         for id in ids {
-            match self.discipline_procedure_famille_for_actor(etab, acteur, role, id).await {
+            match self
+                .discipline_procedure_famille_for_actor(etab, acteur, role, id)
+                .await
+            {
                 Ok(p) => out.push(p),
                 Err(EntDbError::Forbidden) => {}
                 Err(e) => return Err(e),
@@ -2949,7 +3707,8 @@ impl PgEnt {
         role: &str,
         procedure_id: Uuid,
     ) -> Result<ProcedureFamille, EntDbError> {
-        self.d3_famille(etab, acteur, role, procedure_id, false).await
+        self.d3_famille(etab, acteur, role, procedure_id, false)
+            .await
     }
 
     /// Ouverture des pièces par le titulaire après authentification forte (passkey, D-009) : les exemplaires du coffre
@@ -2962,7 +3721,8 @@ impl PgEnt {
         procedure_id: Uuid,
         authentification_forte: bool,
     ) -> Result<ProcedureFamille, EntDbError> {
-        self.d3_famille(etab, acteur, role, procedure_id, authentification_forte).await
+        self.d3_famille(etab, acteur, role, procedure_id, authentification_forte)
+            .await
     }
 
     async fn d3_famille(
@@ -2997,9 +3757,27 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if n > 0 {
-                journaliser(&mut tx, etab, "procedure", p.id, "pieces_ouvertes", Some(acteur), Origine::Ecran, None).await?;
-                publier(&mut tx, etab, ev::PIECE_REMISE, p.id, Some(p.eleve_id),
-                        json!({ "procedure_id": p.id, "etat": "distribuee", "coffre": true }), acteur).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    "procedure",
+                    p.id,
+                    "pieces_ouvertes",
+                    Some(acteur),
+                    Origine::Ecran,
+                    None,
+                )
+                .await?;
+                publier(
+                    &mut tx,
+                    etab,
+                    ev::PIECE_REMISE,
+                    p.id,
+                    Some(p.eleve_id),
+                    json!({ "procedure_id": p.id, "etat": "distribuee", "coffre": true }),
+                    acteur,
+                )
+                .await?;
                 recalculer(&mut tx, etab, p.id, acteur).await?;
             }
         }
@@ -3048,10 +3826,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, false).await?;
-        journaliser(&mut tx, etab, "procedure", p.id, "procedure_lue_famille", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "procedure",
+            p.id,
+            "procedure_lue_famille",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        let partie = lignes.iter().any(|(_, q)| q == "eleve" || q == "representant_legal");
-        let qualite = lignes.iter().map(|(_, q)| q.clone()).find(|q| q == "eleve" || q == "representant_legal")
+        let partie = lignes
+            .iter()
+            .any(|(_, q)| q == "eleve" || q == "representant_legal");
+        let qualite = lignes
+            .iter()
+            .map(|(_, q)| q.clone())
+            .find(|q| q == "eleve" || q == "representant_legal")
             .unwrap_or_else(|| lignes[0].1.clone());
         let cadre = p.cadre();
         let etat = if sanction.as_ref().is_some_and(|s| s.etat == "annulee") {
@@ -3068,32 +3861,44 @@ impl PgEnt {
             notification_effective_le: p.notification_effective_le,
             fin_delai_defense: p.decision_possible_le.map(|d| d - Duration::days(1)),
             decision_possible_le: p.decision_possible_le,
-            peut_deposer: partie && matches!(p.etat(), EtatProcedure::InformationEmise | EtatProcedure::ConseilSaisi),
+            peut_deposer: partie
+                && matches!(
+                    p.etat(),
+                    EtatProcedure::InformationEmise | EtatProcedure::ConseilSaisi
+                ),
             pieces: pieces
                 .into_iter()
-                .map(|(exemplaire_id, nature, contenu, emise_le, mode, etat)| PieceFamille {
-                    exemplaire_id,
-                    titre: titre_piece(&nature),
-                    vos_droits: NaturePieceProcedure::parse(&nature).map(|n| rp::vos_droits(n, cadre)).unwrap_or(""),
-                    nature,
-                    contenu,
-                    emise_le,
-                    mode,
-                    etat,
-                })
+                .map(
+                    |(exemplaire_id, nature, contenu, emise_le, mode, etat)| PieceFamille {
+                        exemplaire_id,
+                        titre: titre_piece(&nature),
+                        vos_droits: NaturePieceProcedure::parse(&nature)
+                            .map(|n| rp::vos_droits(n, cadre))
+                            .unwrap_or(""),
+                        nature,
+                        contenu,
+                        emise_le,
+                        mode,
+                        etat,
+                    },
+                )
                 .collect(),
             mes_observations: mes,
-            sanction: sanction.filter(|s| s.etat == "notifiee").map(|s| SanctionFamille {
-                libelle: CategorieSanction::parse(&s.categorie).map(|c| c.libelle()).unwrap_or(""),
-                categorie: s.categorie,
-                duree_jours: s.duree_jours,
-                debut: if protege { None } else { s.debut },
-                fin: if protege { None } else { s.fin },
-                sursis: s.sursis,
-                decision_le: s.decision_le,
-                recours_jusqu_au: s.recours_jusqu_au,
-                efface_prevu_le: s.efface_prevu_le,
-            }),
+            sanction: sanction
+                .filter(|s| s.etat == "notifiee")
+                .map(|s| SanctionFamille {
+                    libelle: CategorieSanction::parse(&s.categorie)
+                        .map(|c| c.libelle())
+                        .unwrap_or(""),
+                    categorie: s.categorie,
+                    duree_jours: s.duree_jours,
+                    debut: if protege { None } else { s.debut },
+                    fin: if protege { None } else { s.fin },
+                    sursis: s.sursis,
+                    decision_le: s.decision_le,
+                    recours_jusqu_au: s.recours_jusqu_au,
+                    efface_prevu_le: s.efface_prevu_le,
+                }),
         })
     }
 
@@ -3130,7 +3935,10 @@ impl PgEnt {
                 rapport.reportees += 1;
                 continue;
             }
-            if self.d3_effacer(etab, id, due, "delai_reglementaire", acteur).await? {
+            if self
+                .d3_effacer(etab, id, due, "delai_reglementaire", acteur)
+                .await?
+            {
                 rapport.effacees.push(id);
             }
         }
@@ -3154,11 +3962,23 @@ impl PgEnt {
 
     /// Efface une sanction de la brique en profondeur (une transaction) : textes **archivés chiffrés** (lot D7) puis
     /// remplacés, registre, journal, événement. Rend `false` si elle l'était déjà.
-    pub(crate) async fn d3_effacer(&self, etab: Uuid, sanction_id: Uuid, echeance: NaiveDate, motif: &str, acteur: Option<Uuid>)
-        -> Result<bool, EntDbError> {
+    pub(crate) async fn d3_effacer(
+        &self,
+        etab: Uuid,
+        sanction_id: Uuid,
+        echeance: NaiveDate,
+        motif: &str,
+        acteur: Option<Uuid>,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Lot D7 : les textes retirés sont d'abord déplacés dans l'archive chiffrée (§25), avant toute réécriture.
-        crate::discipline_d7::archiver_textes_tx(&mut tx, self.infirmerie_repo().champs(), etab, sanction_id).await?;
+        crate::discipline_d7::archiver_textes_tx(
+            &mut tx,
+            self.infirmerie_repo().champs(),
+            etab,
+            sanction_id,
+        )
+        .await?;
         let ligne: Option<(Uuid, Uuid)> = sqlx::query_as(
             "UPDATE ent_dis_sanction SET etat = 'effacee', efface_le = now(),
                     motivation = CASE WHEN motivation IS NULL THEN NULL ELSE public.ent_dis_texte_efface() END,
@@ -3251,7 +4071,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "sanction", sanction_id, "sanction_effacee", acteur, Origine::Systeme, Some(motif)).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "sanction",
+            sanction_id,
+            "sanction_effacee",
+            acteur,
+            Origine::Systeme,
+            Some(motif),
+        )
+        .await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: ev::SANCTION_EFFACEE.into(),
@@ -3268,7 +4098,12 @@ impl PgEnt {
 }
 
 /// L'élève est auteur présumé (rôle actif) de l'incident.
-async fn exiger_auteur(conn: &mut PgConnection, etab: Uuid, incident: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+async fn exiger_auteur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    incident: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_dis_implique WHERE etablissement_id = $1 AND incident_id = $2 AND eleve_id = $3
                          AND role = 'auteur_presume' AND fin_le IS NULL)",
@@ -3286,18 +4121,28 @@ async fn exiger_auteur(conn: &mut PgConnection, etab: Uuid, incident: Uuid, elev
     }
 }
 
-async fn exemplaires_de_piece(conn: &mut PgConnection, etab: Uuid, piece: Uuid) -> Result<Vec<ExemplaireVue>, EntDbError> {
-    sqlx::query_as(&format!("{SELECT_EXEMPLAIRE} WHERE x.etablissement_id = $1 AND x.piece_id = $2 ORDER BY x.id"))
-        .bind(etab)
-        .bind(piece)
-        .fetch_all(conn)
-        .await
-        .map_err(db)
+async fn exemplaires_de_piece(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    piece: Uuid,
+) -> Result<Vec<ExemplaireVue>, EntDbError> {
+    sqlx::query_as(&format!(
+        "{SELECT_EXEMPLAIRE} WHERE x.etablissement_id = $1 AND x.piece_id = $2 ORDER BY x.id"
+    ))
+    .bind(etab)
+    .bind(piece)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
 }
 
 /// Modes propres restreints à un ensemble de destinataires.
 fn filtrer(modes: &[(Uuid, ModeRemise)], garder: &[Uuid], _: bool) -> Vec<(Uuid, ModeRemise)> {
-    modes.iter().copied().filter(|(d, _)| garder.contains(d)).collect()
+    modes
+        .iter()
+        .copied()
+        .filter(|(d, _)| garder.contains(d))
+        .collect()
 }
 
 #[cfg(test)]
@@ -3306,14 +4151,26 @@ mod tests {
 
     #[test]
     fn meme_mention_du_droit_de_se_taire_que_d0() {
-        assert_eq!(rp::MENTION_DROIT_DE_SE_TAIRE, crate::discipline_d0::MENTION_DROIT_DE_SE_TAIRE);
+        assert_eq!(
+            rp::MENTION_DROIT_DE_SE_TAIRE,
+            crate::discipline_d0::MENTION_DROIT_DE_SE_TAIRE
+        );
     }
 
     #[test]
     fn refus_classes() {
-        assert!(matches!(refus(Refus::DejaPoursuivi), EntDbError::Refus(RefusMetier::Conflit, _)));
-        assert!(matches!(refus(Refus::HorsCompetence), EntDbError::Refus(RefusMetier::Interdit, _)));
-        assert!(matches!(refus(Refus::DureeExclusion), EntDbError::Refus(RefusMetier::Invalide, _)));
+        assert!(matches!(
+            refus(Refus::DejaPoursuivi),
+            EntDbError::Refus(RefusMetier::Conflit, _)
+        ));
+        assert!(matches!(
+            refus(Refus::HorsCompetence),
+            EntDbError::Refus(RefusMetier::Interdit, _)
+        ));
+        assert!(matches!(
+            refus(Refus::DureeExclusion),
+            EntDbError::Refus(RefusMetier::Invalide, _)
+        ));
     }
 
     #[test]

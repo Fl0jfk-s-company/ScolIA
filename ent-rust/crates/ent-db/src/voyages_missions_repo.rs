@@ -28,7 +28,8 @@ use crate::voyages_pdf::{rendre, Bloc};
 use crate::voyages_prestataires::{message_envoi, reference_courrier};
 use crate::voyages_prestataires_repo::{mettre_en_file, nom_etablissement, NouvelEnvoi};
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, texte, texte_opt, tx, Acces, Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, texte, texte_opt, tx,
+    Acces, Fait, SortieLigne,
 };
 
 const ETATS_DOCUMENTS: [&str; 3] = ["ouverte", "prete", "en_cours"];
@@ -87,7 +88,11 @@ fn libelle_role(r: &str) -> &'static str {
 }
 
 fn dates_fr(debut: DateTime<Utc>, fin: DateTime<Utc>) -> String {
-    format!("du {} au {}", debut.format("%d/%m/%Y"), fin.format("%d/%m/%Y"))
+    format!(
+        "du {} au {}",
+        debut.format("%d/%m/%Y"),
+        fin.format("%d/%m/%Y")
+    )
 }
 
 #[allow(clippy::too_many_arguments)] // même forme que `emettre_document` du lot V0b, avec la personne en plus
@@ -104,7 +109,13 @@ async fn emettre_pour_adulte(
     let doc = Uuid::new_v4();
     let cle = ObjectStore::key_for(a.etablissement_id, "voyages", doc, "pdf");
     let info = e.objet_put(&cle, pdf).await?;
-    crate::objets::enregistrer_objet(&mut *conn, a.etablissement_id, &info, Some("application/pdf")).await?;
+    crate::objets::enregistrer_objet(
+        &mut *conn,
+        a.etablissement_id,
+        &info,
+        Some("application/pdf"),
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO ent_sortie_document
              (id, etablissement_id, sortie_id, type, cle_objet, nom, taille, sha256, emis_par_user_id, personne_id)
@@ -144,10 +155,17 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !peut_gerer_adultes(&acces) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
         if !ETATS_DOCUMENTS.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "Les ordres de mission s'émettent une fois la sortie autorisée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les ordres de mission s'émettent une fois la sortie autorisée.",
+            ));
         }
         let adultes: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
             "SELECT p.id, p.nom, p.prenom, se.role
@@ -162,26 +180,49 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if adultes.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "Aucun adulte n'encadre cette sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun adulte n'encadre cette sortie.",
+            ));
         }
         let etab = nom_etablissement(&mut t, a.etablissement_id).await?;
-        let dest = s.destination_libelle.clone().unwrap_or_else(|| "destination à préciser".into());
+        let dest = s
+            .destination_libelle
+            .clone()
+            .unwrap_or_else(|| "destination à préciser".into());
         let mut out = Vec::new();
         for (personne, nom, prenom, role) in adultes {
-            let identite = format!("{} {}", prenom.as_deref().unwrap_or(""), nom).trim().to_string();
+            let identite = format!("{} {}", prenom.as_deref().unwrap_or(""), nom)
+                .trim()
+                .to_string();
             let mut ordre = vec![
                 Bloc::Titre("Ordre de mission".into()),
                 Bloc::Espace,
-                Bloc::Paragraphe(format!("{etab} charge {identite} d'une mission pour la sortie « {} » ({}).", s.titre, s.reference)),
-                Bloc::Ligne { gauche: "Fonction pendant la sortie".into(), droite: libelle_role(&role).into(), gras: false },
-                Bloc::Ligne { gauche: "Dates".into(), droite: dates_fr(s.debut, s.fin), gras: false },
-                Bloc::Ligne { gauche: "Destination".into(), droite: dest.clone(), gras: false },
+                Bloc::Paragraphe(format!(
+                    "{etab} charge {identite} d'une mission pour la sortie « {} » ({}).",
+                    s.titre, s.reference
+                )),
+                Bloc::Ligne {
+                    gauche: "Fonction pendant la sortie".into(),
+                    droite: libelle_role(&role).into(),
+                    gras: false,
+                },
+                Bloc::Ligne {
+                    gauche: "Dates".into(),
+                    droite: dates_fr(s.debut, s.fin),
+                    gras: false,
+                },
+                Bloc::Ligne {
+                    gauche: "Destination".into(),
+                    droite: dest.clone(),
+                    gras: false,
+                },
             ];
             ordre.push(Bloc::Espace);
             ordre.push(Bloc::SousTitre("Prise en charge des frais".into()));
-            ordre.push(Bloc::Paragraphe(
-                frais.clone().unwrap_or_else(|| "Selon les règles de l'établissement ; à préciser par la direction.".into()),
-            ));
+            ordre.push(Bloc::Paragraphe(frais.clone().unwrap_or_else(|| {
+                "Selon les règles de l'établissement ; à préciser par la direction.".into()
+            })));
             ordre.push(Bloc::Espace);
             ordre.push(Bloc::Paragraphe("Le chef d'établissement".into()));
             let autorisation = vec![
@@ -197,16 +238,62 @@ impl PgEnt {
                 Bloc::Paragraphe("Le chef d'établissement".into()),
             ];
             for (type_, blocs, nom_fichier) in [
-                ("ordre_mission", ordre, format!("ordre-mission-{}-{}.pdf", s.reference, &personne.simple().to_string()[..8])),
-                ("autorisation_adulte", autorisation, format!("autorisation-adulte-{}-{}.pdf", s.reference, &personne.simple().to_string()[..8])),
+                (
+                    "ordre_mission",
+                    ordre,
+                    format!(
+                        "ordre-mission-{}-{}.pdf",
+                        s.reference,
+                        &personne.simple().to_string()[..8]
+                    ),
+                ),
+                (
+                    "autorisation_adulte",
+                    autorisation,
+                    format!(
+                        "autorisation-adulte-{}-{}.pdf",
+                        s.reference,
+                        &personne.simple().to_string()[..8]
+                    ),
+                ),
             ] {
-                let pdf = rendre(&format!("ScolIA — {} — {}", if type_ == "ordre_mission" { "ordre de mission" } else { "autorisation" }, s.reference), &blocs);
-                let doc = emettre_pour_adulte(self, &mut t, a, &s, type_, personne, &nom_fichier, &pdf).await?;
+                let pdf = rendre(
+                    &format!(
+                        "ScolIA — {} — {}",
+                        if type_ == "ordre_mission" {
+                            "ordre de mission"
+                        } else {
+                            "autorisation"
+                        },
+                        s.reference
+                    ),
+                    &blocs,
+                );
+                let doc =
+                    emettre_pour_adulte(self, &mut t, a, &s, type_, personne, &nom_fichier, &pdf)
+                        .await?;
                 out.push(doc);
             }
         }
-        journaliser(&mut t, a, id, Fait { champ: Some("ordres_mission"), apres: Some((out.len() / 2).to_string()), ..Fait::simple("ordres_mission_emis") }).await?;
-        let ev = publier(&mut t, a, "voyages.ordres_mission_emis", id, json!({ "adultes": out.len() / 2 })).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("ordres_mission"),
+                apres: Some((out.len() / 2).to_string()),
+                ..Fait::simple("ordres_mission_emis")
+            },
+        )
+        .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.ordres_mission_emis",
+            id,
+            json!({ "adultes": out.len() / 2 }),
+        )
+        .await?;
         let docs = lister(&mut t, a, id, None).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
@@ -214,18 +301,31 @@ impl PgEnt {
     }
 
     /// Documents des adultes : la direction voit tous ceux de la sortie ; un adulte ne voit que les siens.
-    pub async fn voyage_ordres_mission_lister(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<DocumentAdulte>, EntDbError> {
+    pub async fn voyage_ordres_mission_lister(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<DocumentAdulte>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let moi = personne_de(&mut t, a).await?;
-        let filtre = if peut_gerer_adultes(&acces) { None } else { Some(moi.ok_or_else(introuvable)?) };
+        let filtre = if peut_gerer_adultes(&acces) {
+            None
+        } else {
+            Some(moi.ok_or_else(introuvable)?)
+        };
         let v = lister(&mut t, a, id, filtre).await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Relit un document d'adulte (nom, octets) : direction, ou l'adulte concerné. Empreinte vérifiée.
-    pub async fn voyage_ordre_mission_lire(&self, a: &Acteur<'_>, id: Uuid, doc: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_ordre_mission_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        doc: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let moi = personne_de(&mut t, a).await?;
@@ -247,7 +347,9 @@ impl PgEnt {
         if !(peut_gerer_adultes(&acces) || moi == Some(personne)) {
             return Err(introuvable());
         }
-        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        let octets = self
+            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+            .await?;
         Ok((nom, octets))
     }
 
@@ -283,10 +385,17 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.gere(Action::VoyagesPrestataires) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
         if crate::voyages::est_terminal(&s.etat) {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier n'est plus modifiable.",
+            ));
         }
         // Un prestataire de l'annuaire de CET établissement, actif et joignable (adresse vérifiée).
         let joignable: bool = sqlx::query_scalar(
@@ -338,18 +447,36 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        journaliser(&mut t, a, id, Fait { champ: Some("transmission"), apres: Some(champs.join(",")), ..Fait::simple("liste_nominative_demandee") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("transmission"),
+                apres: Some(champs.join(",")),
+                ..Fait::simple("liste_nominative_demandee")
+            },
+        )
+        .await?;
         let v = vue_transmissions(&mut t, a.etablissement_id, id, Some(tid)).await?;
         t.commit().await.map_err(db)?;
         v.into_iter().next().ok_or_else(introuvable)
     }
 
     /// Transmissions demandées pour la sortie (organisateur et direction ; jamais un autre profil).
-    pub async fn voyage_transmissions_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<TransmissionVue>, EntDbError> {
+    pub async fn voyage_transmissions_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<TransmissionVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.gere(Action::VoyagesPrestataires) || acces.a(Action::VoyagesAutoriser)) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
         let v = vue_transmissions(&mut t, a.etablissement_id, id, None).await?;
         t.commit().await.map_err(db)?;
@@ -370,7 +497,11 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesAutoriser) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
         let (prestataire, statut, hors): (Uuid, String, bool) = sqlx::query_as(
             "SELECT prestataire_id, statut, hors_ue FROM ent_sortie_transmission
@@ -410,7 +541,11 @@ impl PgEnt {
             .fetch_all(&mut *t)
             .await
             .map_err(db)?;
-            let champs: Vec<&str> = CHAMPS_LISTE.iter().copied().filter(|c| champs.iter().any(|x| x == c)).collect();
+            let champs: Vec<&str> = CHAMPS_LISTE
+                .iter()
+                .copied()
+                .filter(|c| champs.iter().any(|x| x == c))
+                .collect();
             let lignes = lignes_liste(&mut t, a, &s, &champs).await?;
             let etab = nom_etablissement(&mut t, a.etablissement_id).await?;
             let mut blocs = vec![
@@ -422,11 +557,20 @@ impl PgEnt {
                 Bloc::Paragraphe(format!("Champs : {}", champs.join(", "))),
             ];
             blocs.extend(lignes.iter().map(|l| Bloc::Paragraphe(l.clone())));
-            let pdf = rendre(&format!("ScolIA — liste nominative — {}", s.reference), &blocs);
+            let pdf = rendre(
+                &format!("ScolIA — liste nominative — {}", s.reference),
+                &blocs,
+            );
             let doc = Uuid::new_v4();
             let cle = ObjectStore::key_for(a.etablissement_id, "voyages", doc, "pdf");
             let info = self.objet_put(&cle, &pdf).await?;
-            crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some("application/pdf")).await?;
+            crate::objets::enregistrer_objet(
+                &mut *t,
+                a.etablissement_id,
+                &info,
+                Some("application/pdf"),
+            )
+            .await?;
             sqlx::query(
                 "INSERT INTO ent_sortie_document (id, etablissement_id, sortie_id, type, cle_objet, nom, taille, sha256, emis_par_user_id)
                  VALUES ($1,$2,$3,'liste_nominative',$4,$5,$6,$7,$8)",
@@ -485,10 +629,29 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-            journaliser(&mut t, a, id, Fait { champ: Some(if hors { "hors_ue" } else { "ue" }), ..Fait::simple("liste_nominative_validee") }).await?;
-        }
-        let ev = publier(&mut t, a, if accepter { "voyages.liste_nominative_validee" } else { "voyages.liste_nominative_refusee" }, id, json!({ "hors_ue": hors }))
+            journaliser(
+                &mut t,
+                a,
+                id,
+                Fait {
+                    champ: Some(if hors { "hors_ue" } else { "ue" }),
+                    ..Fait::simple("liste_nominative_validee")
+                },
+            )
             .await?;
+        }
+        let ev = publier(
+            &mut t,
+            a,
+            if accepter {
+                "voyages.liste_nominative_validee"
+            } else {
+                "voyages.liste_nominative_refusee"
+            },
+            id,
+            json!({ "hors_ue": hors }),
+        )
+        .await?;
         let v = vue_transmissions(&mut t, a.etablissement_id, id, Some(transmission)).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
@@ -499,7 +662,12 @@ impl PgEnt {
     }
 }
 
-async fn lister(conn: &mut PgConnection, a: &Acteur<'_>, id: Uuid, personne: Option<Uuid>) -> Result<Vec<DocumentAdulte>, EntDbError> {
+async fn lister(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    id: Uuid,
+    personne: Option<Uuid>,
+) -> Result<Vec<DocumentAdulte>, EntDbError> {
     sqlx::query_as(
         "SELECT id, type, nom, personne_id, sha256, emis_le FROM ent_sortie_document
           WHERE etablissement_id = $1 AND sortie_id = $2 AND type IN ('ordre_mission', 'autorisation_adulte')
@@ -546,10 +714,20 @@ async fn vue_transmissions(
 
 /// Lignes de la liste : **seulement** les champs choisis, pour les participants qui partent. Aucun contact de
 /// famille, aucun INE, aucune donnée de santé n'est lu (corrige VD-16).
-async fn lignes_liste(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, champs: &[&str]) -> Result<Vec<String>, EntDbError> {
-    let participants = crate::voyages_repo::liste_participants(conn, a, s, &["inscrit", "pret", "parti"]).await?;
-    let mut naissance: std::collections::HashMap<Uuid, (Option<NaiveDate>, Option<String>)> = std::collections::HashMap::new();
-    if champs.iter().any(|c| matches!(*c, "date_naissance" | "sexe")) {
+async fn lignes_liste(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    champs: &[&str],
+) -> Result<Vec<String>, EntDbError> {
+    let participants =
+        crate::voyages_repo::liste_participants(conn, a, s, &["inscrit", "pret", "parti"]).await?;
+    let mut naissance: std::collections::HashMap<Uuid, (Option<NaiveDate>, Option<String>)> =
+        std::collections::HashMap::new();
+    if champs
+        .iter()
+        .any(|c| matches!(*c, "date_naissance" | "sexe"))
+    {
         let rows: Vec<(Uuid, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
             "SELECT e.id, e.date_naissance, e.sexe FROM ent_eleve e
                JOIN ent_sortie_participant sp ON sp.etablissement_id = e.etablissement_id AND sp.eleve_id = e.id
@@ -571,7 +749,10 @@ async fn lignes_liste(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, 
                 "nom" => morceaux.push(crate::voyages_prestataires::ligne_propre(&p.nom, 80)),
                 "prenom" => morceaux.push(crate::voyages_prestataires::ligne_propre(&p.prenom, 80)),
                 "classe" => morceaux.push(p.classe.clone().unwrap_or_default()),
-                "date_naissance" => morceaux.push(dn.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_default()),
+                "date_naissance" => morceaux.push(
+                    dn.map(|d| d.format("%d/%m/%Y").to_string())
+                        .unwrap_or_default(),
+                ),
                 "sexe" => morceaux.push(sexe.clone().unwrap_or_default()),
                 _ => return Err(invalide()),
             }

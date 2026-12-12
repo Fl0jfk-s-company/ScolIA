@@ -78,18 +78,26 @@ async fn refuser_trace_sante(ent: &PgEnt, etab: Uuid, categorie: &str) -> String
 }
 
 async fn lever_refus_sante(ent: &PgEnt, nom: &str) {
-    sqlx::query(&format!("DROP TRIGGER {nom} ON ent_san_acces")).execute(ent.pool()).await.expect("drop trigger");
-    sqlx::query(&format!("DROP FUNCTION {nom}_fn()")).execute(ent.pool()).await.expect("drop fn");
+    sqlx::query(&format!("DROP TRIGGER {nom} ON ent_san_acces"))
+        .execute(ent.pool())
+        .await
+        .expect("drop trigger");
+    sqlx::query(&format!("DROP FUNCTION {nom}_fn()"))
+        .execute(ent.pool())
+        .await
+        .expect("drop fn");
 }
 
 async fn compter_sante(ent: &PgEnt, etab: Uuid, categorie: &str) -> i64 {
-    sqlx::query("SELECT count(*) AS n FROM ent_san_acces WHERE etablissement_id = $1 AND categorie = $2")
-        .bind(etab)
-        .bind(categorie)
-        .fetch_one(ent.pool())
-        .await
-        .expect("compte santé")
-        .get::<i64, _>("n")
+    sqlx::query(
+        "SELECT count(*) AS n FROM ent_san_acces WHERE etablissement_id = $1 AND categorie = $2",
+    )
+    .bind(etab)
+    .bind(categorie)
+    .fetch_one(ent.pool())
+    .await
+    .expect("compte santé")
+    .get::<i64, _>("n")
 }
 
 #[tokio::test]

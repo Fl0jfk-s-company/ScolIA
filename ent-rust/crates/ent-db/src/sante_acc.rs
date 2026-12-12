@@ -90,23 +90,91 @@ use Audience::{Enseignants as ENS, Restauration as RST, Sorties as SOR};
 /// Contraintes publiables (SAN-06). La contrainte, jamais le diagnostic : aucun
 /// libellé ne nomme une maladie, un traitement ou un symptôme (test de minimisation).
 pub const CATALOGUE_CONTRAINTES: &[EntreeContrainte] = &[
-    EntreeContrainte { code: "pai_alimentaire", libelle: "Projet d'accueil alimentaire : repas adapté", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_arachide", libelle: "Repas sans arachide", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_fruits_a_coque", libelle: "Repas sans fruits à coque", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_lait", libelle: "Repas sans lait ni produits laitiers", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_oeuf", libelle: "Repas sans œuf", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_gluten", libelle: "Repas sans gluten", audiences: &[RST] },
-    EntreeContrainte { code: "repas_sans_poisson", libelle: "Repas sans poisson ni fruits de mer", audiences: &[RST] },
-    EntreeContrainte { code: "repas_panier", libelle: "Repas fourni par la famille", audiences: &[RST] },
-    EntreeContrainte { code: "trousse_urgence", libelle: "Trousse d'urgence à emporter", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "ne_pas_courir", libelle: "Ne pas courir", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "pas_effort_intense", libelle: "Pas d'effort physique intense", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "acces_eau_libre", libelle: "Accès libre à l'eau", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "acces_toilettes_libre", libelle: "Accès libre aux toilettes", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "pauses_autorisees", libelle: "Pauses autorisées", audiences: &[ENS] },
-    EntreeContrainte { code: "eviter_chaleur", libelle: "Éviter l'exposition prolongée à la chaleur", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "prevenir_infirmerie", libelle: "Prévenir l'infirmerie au moindre doute", audiences: &[ENS, SOR] },
-    EntreeContrainte { code: "ascenseur", libelle: "Usage de l'ascenseur", audiences: &[ENS, SOR] },
+    EntreeContrainte {
+        code: "pai_alimentaire",
+        libelle: "Projet d'accueil alimentaire : repas adapté",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_arachide",
+        libelle: "Repas sans arachide",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_fruits_a_coque",
+        libelle: "Repas sans fruits à coque",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_lait",
+        libelle: "Repas sans lait ni produits laitiers",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_oeuf",
+        libelle: "Repas sans œuf",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_gluten",
+        libelle: "Repas sans gluten",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_sans_poisson",
+        libelle: "Repas sans poisson ni fruits de mer",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "repas_panier",
+        libelle: "Repas fourni par la famille",
+        audiences: &[RST],
+    },
+    EntreeContrainte {
+        code: "trousse_urgence",
+        libelle: "Trousse d'urgence à emporter",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "ne_pas_courir",
+        libelle: "Ne pas courir",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "pas_effort_intense",
+        libelle: "Pas d'effort physique intense",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "acces_eau_libre",
+        libelle: "Accès libre à l'eau",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "acces_toilettes_libre",
+        libelle: "Accès libre aux toilettes",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "pauses_autorisees",
+        libelle: "Pauses autorisées",
+        audiences: &[ENS],
+    },
+    EntreeContrainte {
+        code: "eviter_chaleur",
+        libelle: "Éviter l'exposition prolongée à la chaleur",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "prevenir_infirmerie",
+        libelle: "Prévenir l'infirmerie au moindre doute",
+        audiences: &[ENS, SOR],
+    },
+    EntreeContrainte {
+        code: "ascenseur",
+        libelle: "Usage de l'ascenseur",
+        audiences: &[ENS, SOR],
+    },
 ];
 
 pub fn contrainte_du_catalogue(code: &str) -> Option<&'static EntreeContrainte> {
@@ -147,8 +215,7 @@ impl ExtrasPai {
     }
 
     pub(crate) fn valider(&self, date_debut: NaiveDate) -> Result<(), EntDbError> {
-        if self.trousse_lieu.chars().count() > 80
-            || self.trousse_lieu.chars().any(char::is_control)
+        if self.trousse_lieu.chars().count() > 80 || self.trousse_lieu.chars().any(char::is_control)
         {
             return Err(invalide());
         }
@@ -304,7 +371,10 @@ pub const ISSUES: [&str; 6] = [
 /// Issues qui déclenchent l'information automatique de la famille (règle par défaut [H],
 /// à valider par l'établissement) ; un accident aussi.
 fn issue_informe_famille(issue: &str) -> bool {
-    matches!(issue, "famille_appelee" | "renvoi_domicile" | "secours_appeles")
+    matches!(
+        issue,
+        "famille_appelee" | "renvoi_domicile" | "secours_appeles"
+    )
 }
 
 fn doit_informer(motif: &str, issue: &str) -> bool {
@@ -500,8 +570,10 @@ impl PgEnt {
         role: &str,
     ) -> Result<(bool, bool), EntDbError> {
         Ok((
-            self.a_action_quelconque(etab, acteur, role, Action::SanteLire).await?,
-            self.a_action_quelconque(etab, acteur, role, Action::PsyLire).await?,
+            self.a_action_quelconque(etab, acteur, role, Action::SanteLire)
+                .await?,
+            self.a_action_quelconque(etab, acteur, role, Action::PsyLire)
+                .await?,
         ))
     }
 
@@ -515,7 +587,8 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<bool, EntDbError> {
         self.exiger_eleve_existe(etab, eleve_id).await?;
-        self.staff_eleve(etab, acteur, role, Action::AccompagnementGerer, eleve_id).await
+        self.staff_eleve(etab, acteur, role, Action::AccompagnementGerer, eleve_id)
+            .await
     }
 
     async fn est_personnel_sante(
@@ -538,7 +611,10 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<(), EntDbError> {
         self.exiger_eleve_existe(etab, eleve_id).await?;
-        if self.est_personnel_sante(etab, acteur, role, action, eleve_id).await? {
+        if self
+            .est_personnel_sante(etab, acteur, role, action, eleve_id)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -558,8 +634,12 @@ impl PgEnt {
         extras: Option<ExtrasPai>,
     ) -> Result<Pai, EntDbError> {
         self.exiger_module_sante(cmd.etablissement_id).await?;
-        let (etab, acteur, eleve_id, actif) =
-            (cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id, cmd.actif);
+        let (etab, acteur, eleve_id, actif) = (
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            cmd.eleve_id,
+            cmd.actif,
+        );
         self.exiger_sante(etab, acteur, role, Action::SanteSaisir, eleve_id)
             .await?;
         let planned = plan_upsert_pai(cmd)?;
@@ -568,7 +648,9 @@ impl PgEnt {
         }
         let repo = self.infirmerie_repo();
         let mut tx = tenant(self.pool(), etab).await?;
-        let pai = repo.upsert_pai_tx(&mut tx, &planned, extras.as_ref()).await?;
+        let pai = repo
+            .upsert_pai_tx(&mut tx, &planned, extras.as_ref())
+            .await?;
         let (version,): (i32,) =
             sqlx::query_as("SELECT version FROM ent_pai WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -576,7 +658,8 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-        self.synchroniser_contraintes_pai(&mut tx, &pai, acteur).await?;
+        self.synchroniser_contraintes_pai(&mut tx, &pai, acteur)
+            .await?;
         // Minimisation : ni motif, ni mesures, ni protocole dans l'événement.
         evenement(
             &mut tx,
@@ -652,8 +735,16 @@ impl PgEnt {
         signataire_nom: Option<&str>,
     ) -> Result<PaiComplet, EntDbError> {
         self.exiger_module_sante(etab).await?;
-        self.signer_pai_version_for_actor(etab, acteur, role, eleve_id, partie, signataire_nom, None)
-            .await
+        self.signer_pai_version_for_actor(
+            etab,
+            acteur,
+            role,
+            eleve_id,
+            partie,
+            signataire_nom,
+            None,
+        )
+        .await
     }
 
     /// Signature d'une version précise : si `version_attendue` est fournie et ne correspond
@@ -676,11 +767,14 @@ impl PgEnt {
         }
         // F2 (contre-revue S0) : un élève protégé est introuvable pour un tiers avant toute signature (sinon la
         // signature serait validée puis la relecture refusée).
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let nom: String;
         if partie == "famille" {
-            if parsed != Role::Parent || !self.famille_sante_autorisee(etab, acteur, eleve_id).await? {
+            if parsed != Role::Parent
+                || !self.famille_sante_autorisee(etab, acteur, eleve_id).await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             let n: Option<(Option<String>,)> =
@@ -696,7 +790,11 @@ impl PgEnt {
         } else if partie == "chef_etablissement" {
             // Socle 34 S0 (SD-01) : le chef d'établissement signe le PAI sans droit de santé ; il lit la vue
             // d'organisation (mesures et conduite à tenir, ni motif ni note interne), jamais les pièces.
-            if parsed != Role::Direction || !self.vue_organisation_pai(etab, acteur, role, eleve_id).await? {
+            if parsed != Role::Direction
+                || !self
+                    .vue_organisation_pai(etab, acteur, role, eleve_id)
+                    .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             nom = texte(signataire_nom.unwrap_or(""), 120)?;
@@ -810,16 +908,22 @@ impl PgEnt {
     ) -> Result<Option<PaiComplet>, EntDbError> {
         self.exiger_module_sante(etab).await?;
         // E6 : un élève protégé est introuvable d'un tiers (défense en profondeur, en plus de la couche HTTP).
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let organisation = Role::parse(role) == Some(Role::Direction)
-            && !self.est_personnel_sante(etab, acteur, role, Action::SanteLire, eleve_id).await?;
+            && !self
+                .est_personnel_sante(etab, acteur, role, Action::SanteLire, eleve_id)
+                .await?;
         let pai = if organisation {
-            if !self.vue_organisation_pai(etab, acteur, role, eleve_id).await? {
+            if !self
+                .vue_organisation_pai(etab, acteur, role, eleve_id)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             let p = self.infirmerie_repo().get_pai(etab, eleve_id).await?;
             self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "pai_organisation")
-            .await?;
+                .await?;
             p.map(|mut p| {
                 p.motif.clear();
                 p.note_interne.clear();
@@ -894,10 +998,15 @@ impl PgEnt {
         horizon_jours: i32,
     ) -> Result<Vec<PaiARevoir>, EntDbError> {
         self.exiger_module_sante(etab).await?;
-        if !self.a_action_quelconque(etab, acteur, role, Action::SanteLire).await? {
+        if !self
+            .a_action_quelconque(etab, acteur, role, Action::SanteLire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let autorises = self.eleves_autorises(etab, acteur, role, Action::SanteLire).await?;
+        let autorises = self
+            .eleves_autorises(etab, acteur, role, Action::SanteLire)
+            .await?;
         let horizon = horizon_jours.clamp(0, 365);
         let mut tx = tenant(self.pool(), etab).await?;
         let mut liste: Vec<PaiARevoir> = sqlx::query_as(
@@ -918,7 +1027,7 @@ impl PgEnt {
             liste.retain(|p| ens.contains(&p.eleve_id));
         }
         self.tracer_acces_sante(etab, acteur, role, None, "pai_a_reviser")
-        .await?;
+            .await?;
         Ok(liste)
     }
 
@@ -937,12 +1046,9 @@ impl PgEnt {
         let etab = cmd.etablissement_id;
         self.exiger_sante(etab, acteur, role, Action::SanteSaisir, cmd.eleve_id)
             .await?;
-        let entree = contrainte_du_catalogue(&cmd.code).ok_or(EntDbError::SaisieInvalide(
-            "contrainte hors catalogue",
-        ))?;
-        if cmd.audiences.is_empty()
-            || cmd.audiences.iter().any(|a| !entree.audiences.contains(a))
-        {
+        let entree = contrainte_du_catalogue(&cmd.code)
+            .ok_or(EntDbError::SaisieInvalide("contrainte hors catalogue"))?;
+        if cmd.audiences.is_empty() || cmd.audiences.iter().any(|a| !entree.audiences.contains(a)) {
             return Err(EntDbError::SaisieInvalide(
                 "audience non prévue pour cette contrainte",
             ));
@@ -971,7 +1077,11 @@ impl PgEnt {
             eleve_id: cmd.eleve_id,
             libelle: entree.libelle.to_string(),
             code: cmd.code,
-            audiences: cmd.audiences.iter().map(|a| a.as_str().to_string()).collect(),
+            audiences: cmd
+                .audiences
+                .iter()
+                .map(|a| a.as_str().to_string())
+                .collect(),
             date_debut: debut,
             date_fin: cmd.date_fin,
             source: Some("manuel".into()),
@@ -1036,15 +1146,22 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         Ok(match audience {
             Audience::Restauration => {
-                self.a_action_etablissement(etab, acteur, role, Action::RepasGerer).await?
-                    || self.a_action_etablissement(etab, acteur, role, Action::RepasScanner).await?
+                self.a_action_etablissement(etab, acteur, role, Action::RepasGerer)
+                    .await?
+                    || self
+                        .a_action_etablissement(etab, acteur, role, Action::RepasScanner)
+                        .await?
             }
             Audience::Sorties => {
-                self.a_action_etablissement(etab, acteur, role, Action::SortiesGerer).await?
-                    || self.a_action_etablissement(etab, acteur, role, Action::SortiesControler).await?
+                self.a_action_etablissement(etab, acteur, role, Action::SortiesGerer)
+                    .await?
+                    || self
+                        .a_action_etablissement(etab, acteur, role, Action::SortiesControler)
+                        .await?
             }
             Audience::Enseignants => {
-                self.a_action_quelconque(etab, acteur, role, Action::ContraintesLire).await?
+                self.a_action_quelconque(etab, acteur, role, Action::ContraintesLire)
+                    .await?
             }
         })
     }
@@ -1109,11 +1226,15 @@ impl PgEnt {
         audience: Audience,
     ) -> Result<Vec<ContraintesEleve>, EntDbError> {
         self.exiger_module_sante(etab).await?;
-        if !self.audience_autorisee(etab, acteur, role, audience).await? {
+        if !self
+            .audience_autorisee(etab, acteur, role, audience)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let limite = if audience == Audience::Enseignants {
-            self.eleves_autorises(etab, acteur, role, Action::ContraintesLire).await?
+            self.eleves_autorises(etab, acteur, role, Action::ContraintesLire)
+                .await?
         } else {
             None
         };
@@ -1141,7 +1262,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut par_eleve: BTreeMap<(String, String, Uuid), ContraintesEleve> = BTreeMap::new();
         for (nom, prenom, classe, l) in rows {
-            if limite.as_ref().is_some_and(|ens| !ens.contains(&l.eleve_id)) {
+            if limite
+                .as_ref()
+                .is_some_and(|ens| !ens.contains(&l.eleve_id))
+            {
                 continue;
             }
             let eleve_id = l.eleve_id;
@@ -1274,15 +1398,22 @@ impl PgEnt {
         }
         let mut recupere_nom: Option<String> = None;
         if cmd.issue == "renvoi_domicile" {
-            let pid = cmd.recupere_par_personne_id.ok_or(EntDbError::SaisieInvalide(
-                "la personne qui récupère l'élève est obligatoire",
-            ))?;
+            let pid = cmd
+                .recupere_par_personne_id
+                .ok_or(EntDbError::SaisieInvalide(
+                    "la personne qui récupère l'élève est obligatoire",
+                ))?;
             recupere_nom = Some(
-                self.personne_habilitee_a_recuperer(etab, courant.eleve_id, pid, self.jour_local(etab, maintenant).await?)
-                    .await?
-                    .ok_or(EntDbError::SaisieInvalide(
-                        "personne non habilitée à récupérer l'élève",
-                    ))?,
+                self.personne_habilitee_a_recuperer(
+                    etab,
+                    courant.eleve_id,
+                    pid,
+                    self.jour_local(etab, maintenant).await?,
+                )
+                .await?
+                .ok_or(EntDbError::SaisieInvalide(
+                    "personne non habilitée à récupérer l'élève",
+                ))?,
             );
         }
         let champs = self.infirmerie_repo().champs();
@@ -1332,11 +1463,16 @@ impl PgEnt {
             )
             .await?;
         }
-        if courant.famille_information != "informee"
-            && doit_informer(&courant.motif, &cmd.issue)
-        {
-            informer_famille_tx(&mut tx, etab, courant.id, courant.eleve_id, courant.jour, acteur)
-                .await?;
+        if courant.famille_information != "informee" && doit_informer(&courant.motif, &cmd.issue) {
+            informer_famille_tx(
+                &mut tx,
+                etab,
+                courant.id,
+                courant.eleve_id,
+                courant.jour,
+                acteur,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         self.lire_passage(etab, courant.id).await
@@ -1364,7 +1500,9 @@ impl PgEnt {
             .await?;
         let motif = texte(motif, 300)?;
         if motif.chars().count() < 5 {
-            return Err(EntDbError::SaisieInvalide("le motif de la correction est obligatoire"));
+            return Err(EntDbError::SaisieInvalide(
+                "le motif de la correction est obligatoire",
+            ));
         }
         self.ouvrir_passage(&mut courant)?;
         let correction_id = Uuid::new_v4();
@@ -1378,21 +1516,42 @@ impl PgEnt {
                 }
                 if courant.issue == "renvoi_domicile" {
                     // Le départ de l'élève a eu lieu : il reste la preuve de la remise.
-                    return Err(EntDbError::SaisieInvalide("un renvoi au domicile ne se corrige pas"));
+                    return Err(EntDbError::SaisieInvalide(
+                        "un renvoi au domicile ne se corrige pas",
+                    ));
                 }
-                (Some(courant.issue.clone()), Some(v.to_string()), v.to_string())
+                (
+                    Some(courant.issue.clone()),
+                    Some(v.to_string()),
+                    v.to_string(),
+                )
             }
             "soins" => {
                 let v = texte(valeur, 4000)?;
                 (
-                    Some(champs.sceller("ent_infirmerie_passage_correction", "avant", correction_id, &courant.soins)?),
-                    Some(champs.sceller("ent_infirmerie_passage_correction", "apres", correction_id, &v)?),
+                    Some(champs.sceller(
+                        "ent_infirmerie_passage_correction",
+                        "avant",
+                        correction_id,
+                        &courant.soins,
+                    )?),
+                    Some(champs.sceller(
+                        "ent_infirmerie_passage_correction",
+                        "apres",
+                        correction_id,
+                        &v,
+                    )?),
                     champs.sceller("ent_infirmerie_passage", "soins", courant.id, &v)?,
                 )
             }
             "heure_sortie" => {
-                let v = NaiveTime::parse_from_str(valeur.trim(), "%H:%M").map_err(|_| invalide())?;
-                (courant.heure_sortie.map(|h| h.format("%H:%M").to_string()), Some(v.format("%H:%M").to_string()), v.format("%H:%M").to_string())
+                let v =
+                    NaiveTime::parse_from_str(valeur.trim(), "%H:%M").map_err(|_| invalide())?;
+                (
+                    courant.heure_sortie.map(|h| h.format("%H:%M").to_string()),
+                    Some(v.format("%H:%M").to_string()),
+                    v.format("%H:%M").to_string(),
+                )
             }
             _ => return Err(invalide()),
         };
@@ -1406,7 +1565,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !matches!(clos, Some(Some(_))) {
-            return Err(EntDbError::ConflitDossier("passage non clôturé : clôturez-le plutôt que de le corriger"));
+            return Err(EntDbError::ConflitDossier(
+                "passage non clôturé : clôturez-le plutôt que de le corriger",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_infirmerie_passage_correction
@@ -1472,14 +1633,20 @@ impl PgEnt {
     }
 
     /// Jour local de l'établissement à un instant (fuseau de l'établissement, comme l'internat).
-    async fn jour_local(&self, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+    async fn jour_local(
+        &self,
+        etab: Uuid,
+        instant: DateTime<Utc>,
+    ) -> Result<NaiveDate, EntDbError> {
         let mut tx = tenant(self.pool(), etab).await?;
-        let jour: NaiveDate = sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date")
-            .bind(instant)
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let jour: NaiveDate = sqlx::query_scalar(
+            "SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date",
+        )
+        .bind(instant)
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(jour)
     }
@@ -1496,23 +1663,34 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Option<String>, EntDbError> {
         let mut tx = tenant(self.pool(), etab).await?;
-        let ok = crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, eleve_id, personne_id, jour).await?;
+        let ok = crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+            &mut tx,
+            etab,
+            eleve_id,
+            personne_id,
+            jour,
+        )
+        .await?;
         let nom: Option<(Option<String>, String)> = if ok {
-            sqlx::query_as("SELECT prenom, nom FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(personne_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
+            sqlx::query_as(
+                "SELECT prenom, nom FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(personne_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
         } else {
             None
         };
         tx.commit().await.map_err(db)?;
         // Même libellé que `Personne::libelle` : « Prénom NOM », ou le nom seul.
-        Ok(nom.map(|(p, n)| match p.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            Some(p) => format!("{p} {n}"),
-            None => n,
-        }))
+        Ok(nom.map(
+            |(p, n)| match p.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                Some(p) => format!("{p} {n}"),
+                None => n,
+            },
+        ))
     }
 
     async fn lire_passage(&self, etab: Uuid, id: Uuid) -> Result<PassageSante, EntDbError> {
@@ -1553,8 +1731,14 @@ impl PgEnt {
         self.exiger_module_sante(etab).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let personnel = match eleve_id {
-            Some(e) => self.est_personnel_sante(etab, acteur, role, Action::SanteLire, e).await?,
-            None => self.a_action_quelconque(etab, acteur, role, Action::SanteLire).await?,
+            Some(e) => {
+                self.est_personnel_sante(etab, acteur, role, Action::SanteLire, e)
+                    .await?
+            }
+            None => {
+                self.a_action_quelconque(etab, acteur, role, Action::SanteLire)
+                    .await?
+            }
         };
         if !personnel {
             // Famille / élève : uniquement les passages d'un élève précis qui les concerne.
@@ -1579,15 +1763,20 @@ impl PgEnt {
         ))
         .bind(etab)
         .bind(eleve_id)
-        .bind(if eleve_id.is_none() { Some(jour.unwrap_or_else(today_utc)) } else { jour })
+        .bind(if eleve_id.is_none() {
+            Some(jour.unwrap_or_else(today_utc))
+        } else {
+            jour
+        })
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         if personnel {
             if eleve_id.is_none() {
-                if let Some(ens) =
-                    self.eleves_autorises(etab, acteur, role, Action::SanteLire).await?
+                if let Some(ens) = self
+                    .eleves_autorises(etab, acteur, role, Action::SanteLire)
+                    .await?
                 {
                     rows.retain(|p| ens.contains(&p.eleve_id));
                 }
@@ -1596,7 +1785,7 @@ impl PgEnt {
                 self.ouvrir_passage(p)?;
             }
             self.tracer_acces_sante(etab, acteur, role, eleve_id, "passages")
-            .await?;
+                .await?;
         } else {
             // Socle 34 S0 (SD-08) : `visible_famille` ne sert plus rien tant que le cabinet (S5) n'existe pas ; la
             // famille et l'élève apprennent un passage par l'avis neutre, jamais par le registre.
@@ -1625,7 +1814,8 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<FicheUrgence, EntDbError> {
-        self.fiche_urgence_a(etab, acteur, role, eleve_id, Utc::now()).await
+        self.fiche_urgence_a(etab, acteur, role, eleve_id, Utc::now())
+            .await
     }
 
     /// Comme [`Self::fiche_urgence_for_actor`], à un instant donné (horloge injectée).
@@ -1637,7 +1827,8 @@ impl PgEnt {
         eleve_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<FicheUrgence, EntDbError> {
-        self.fiche_urgence_interne(etab, acteur, role, eleve_id, maintenant, None).await
+        self.fiche_urgence_interne(etab, acteur, role, eleve_id, maintenant, None)
+            .await
     }
 
     /// Fiche d'urgence. `urgence` (socle 34, lot S1, SAN-307) : ouverture en urgence par la vie scolaire, avec un motif
@@ -1655,15 +1846,20 @@ impl PgEnt {
         self.exiger_module_sante(etab).await?;
         self.exiger_eleve_existe(etab, eleve_id).await?;
         // E6 : un élève protégé est introuvable d'un tiers (défense en profondeur, en plus de la couche HTTP).
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let complet = urgence.is_none()
             && self
                 .est_personnel_sante(etab, acteur, role, Action::SanteLire, eleve_id)
                 .await?;
         let permis = if urgence.is_some() {
-            self.a_action_etablissement(etab, acteur, role, Action::SanteUrgenceOuvrir).await?
+            self.a_action_etablissement(etab, acteur, role, Action::SanteUrgenceOuvrir)
+                .await?
         } else {
-            complet || self.staff_eleve(etab, acteur, role, Action::SanteUrgenceLire, eleve_id).await?
+            complet
+                || self
+                    .staff_eleve(etab, acteur, role, Action::SanteUrgenceLire, eleve_id)
+                    .await?
         };
         if !permis {
             return Err(EntDbError::Forbidden);
@@ -1715,11 +1911,19 @@ impl PgEnt {
             .iter()
             .filter(|r| r.actif)
             .map(|r| r.personne.id)
-            .chain(contacts_bruts.iter().filter(|c| c.statut == "valide").map(|c| c.personne.id));
+            .chain(
+                contacts_bruts
+                    .iter()
+                    .filter(|c| c.statut == "valide")
+                    .map(|c| c.personne.id),
+            );
         for pid in personnes {
             if let std::collections::hash_map::Entry::Vacant(v) = peut.entry(pid) {
                 v.insert(
-                    crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, eleve_id, pid, jour).await?,
+                    crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                        &mut tx, etab, eleve_id, pid, jour,
+                    )
+                    .await?,
                 );
             }
         }
@@ -1761,10 +1965,25 @@ impl PgEnt {
             }
         }
         match urgence {
-            Some(motif) => self.tracer_acces_sante_urgence(etab, acteur, role, eleve_id, "fiche_urgence", motif).await?,
+            Some(motif) => {
+                self.tracer_acces_sante_urgence(
+                    etab,
+                    acteur,
+                    role,
+                    eleve_id,
+                    "fiche_urgence",
+                    motif,
+                )
+                .await?
+            }
             None => {
-                let categorie = if complet { "fiche_urgence_complete" } else { "fiche_urgence" };
-                self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), categorie).await?
+                let categorie = if complet {
+                    "fiche_urgence_complete"
+                } else {
+                    "fiche_urgence"
+                };
+                self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), categorie)
+                    .await?
             }
         }
         let (trousse_ok, trousse_lieu) = trousse.unwrap_or((false, String::new()));
@@ -1799,7 +2018,10 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<ProtocoleSante>, EntDbError> {
         self.exiger_module_sante(etab).await?;
-        if !self.a_action_etablissement(etab, acteur, role, Action::SanteLire).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::SanteLire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -1823,7 +2045,8 @@ impl PgEnt {
     ) -> Result<ProtocoleSante, EntDbError> {
         self.exiger_module_sante(cmd.etablissement_id).await?;
         let etab = cmd.etablissement_id;
-        self.exiger_action_etab(etab, acteur, role, Action::SanteSaisir).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::SanteSaisir)
+            .await?;
         let titre = texte(&cmd.titre, 120)?;
         let contenu = texte(&cmd.contenu, 8000)?;
         if titre.is_empty() || !["urgence", "traitement", "autre"].contains(&cmd.categorie.as_str())
@@ -2063,10 +2286,32 @@ mod tests {
     #[test]
     fn catalogue_sans_vocabulaire_medical() {
         const INTERDITS: &[&str] = &[
-            "asthme", "diabète", "diabete", "épilep", "epilep", "anaphyl", "allergi", "crise",
-            "insuline", "ventoline", "traitement", "médicament", "medicament", "diagnostic",
-            "maladie", "handicap", "trouble", "syndrome", "cardiaque", "cancer", "autisme",
-            "dys", "tdah", "ordonnance", "épipen", "epipen",
+            "asthme",
+            "diabète",
+            "diabete",
+            "épilep",
+            "epilep",
+            "anaphyl",
+            "allergi",
+            "crise",
+            "insuline",
+            "ventoline",
+            "traitement",
+            "médicament",
+            "medicament",
+            "diagnostic",
+            "maladie",
+            "handicap",
+            "trouble",
+            "syndrome",
+            "cardiaque",
+            "cancer",
+            "autisme",
+            "dys",
+            "tdah",
+            "ordonnance",
+            "épipen",
+            "epipen",
         ];
         let mut vus = std::collections::HashSet::new();
         for e in CATALOGUE_CONTRAINTES {
@@ -2095,7 +2340,11 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
         assert_eq!(un_an_apres(d), NaiveDate::from_ymd_opt(2027, 9, 1).unwrap());
         let bissextile = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
-        assert_eq!(un_an_apres(bissextile), NaiveDate::from_ymd_opt(2029, 2, 28).unwrap_or(bissextile + chrono::Duration::days(365)));
+        assert_eq!(
+            un_an_apres(bissextile),
+            NaiveDate::from_ymd_opt(2029, 2, 28)
+                .unwrap_or(bissextile + chrono::Duration::days(365))
+        );
     }
 
     #[test]

@@ -1,13 +1,13 @@
-use chrono::{DateTime, Utc};
+use crate::champs_chiffres::ChampsSensibles;
+use crate::facturation_service::Acte;
+use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
+use chrono::{DateTime, Utc};
 use domain_eleve::{
     DomainError, Echeance, Encaissement, Facture, FactureLigne, FactureStatut, MandatSepa,
     MandatSepaStatut, MoyenPaiement, OgecLigneExport, PrelevementSepa, PrelevementStatut,
     Quittance, RappelCanal, RappelFacture, RappelKind, SepaLigneExport,
 };
-use crate::champs_chiffres::ChampsSensibles;
-use crate::facturation_service::Acte;
-use crate::tenant_tx::TenantTx;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -31,7 +31,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         foyer_id: Uuid,
     ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: Option<(Uuid,)> = sqlx::query_as(
             r#"
             SELECT id FROM ent_foyer
@@ -53,7 +55,9 @@ impl PgFacRepo {
         lignes: &[FactureLigne],
         acte: &Acte,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, facture.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, facture.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_fac_facture (
@@ -109,8 +113,14 @@ impl PgFacRepo {
     /// définitif dans la série continue de l'établissement (même compteur que le
     /// chemin `/finances` : `facture-AAAA`, `F2026-000042`), dans la transaction de
     /// l'émission. Renvoie le numéro attribué.
-    pub async fn update_facture_emise(&self, facture: &Facture, acte: &Acte) -> Result<String, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, facture.etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn update_facture_emise(
+        &self,
+        facture: &Facture,
+        acte: &Acte,
+    ) -> Result<String, DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, facture.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let annee = crate::finances::aujourd_hui().format("%Y").to_string();
         let (n,): (i64,) = sqlx::query_as(
             "INSERT INTO ent_fin_compteur (etablissement_id, cle, dernier) VALUES ($1, $2, 1)
@@ -155,7 +165,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COALESCE(SUM(montant_centimes), 0)::bigint
@@ -177,7 +189,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COUNT(*)::bigint FROM ent_fac_echeance
@@ -193,7 +207,11 @@ impl PgFacRepo {
         Ok(row.0)
     }
 
-    pub async fn insert_echeances(&self, echeances: &[Echeance], acte: &Acte) -> Result<(), DomainError> {
+    pub async fn insert_echeances(
+        &self,
+        echeances: &[Echeance],
+        acte: &Acte,
+    ) -> Result<(), DomainError> {
         let Some(premiere) = echeances.first() else {
             return Ok(());
         };
@@ -232,7 +250,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Vec<Echeance>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, EchRow>(
             r#"
             SELECT id, etablissement_id, facture_id, rang, libelle,
@@ -256,7 +276,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Vec<Quittance>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, QuitRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, facture_id, encaissement_id,
@@ -280,7 +302,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         foyer_ids: &[Uuid],
     ) -> Result<Vec<Quittance>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         if foyer_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -308,7 +332,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         quittance_id: Uuid,
     ) -> Result<Option<Quittance>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, QuitRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, facture_id, encaissement_id,
@@ -331,7 +357,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Vec<Encaissement>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, EncRow>(
             r#"
             SELECT id, etablissement_id, facture_id, montant_centimes, moyen,
@@ -355,7 +383,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Option<Facture>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, FactureRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, numero, libelle, statut,
@@ -379,7 +409,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Vec<FactureLigne>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, LigneRow>(
             r#"
             SELECT id, etablissement_id, facture_id, eleve_id,
@@ -403,7 +435,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         limit: i64,
     ) -> Result<Vec<Facture>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, FactureRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, numero, libelle, statut,
@@ -430,7 +464,9 @@ impl PgFacRepo {
         foyer_ids: &[Uuid],
         only_emises: bool,
     ) -> Result<Vec<Facture>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         if foyer_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -480,7 +516,9 @@ impl PgFacRepo {
         debut: chrono::NaiveDate,
         fin: chrono::NaiveDate,
     ) -> Result<Vec<OgecLigneExport>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         // F0 (FD-24) : la période se lit en heure de Paris (un encaissement de 0 h 30
         // appartient au jour même, pas à la veille).
         if fin < debut {
@@ -525,7 +563,9 @@ impl PgFacRepo {
         foyer_id: Uuid,
         annee_scolaire: &str,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COALESCE(SUM(e.montant_centimes), 0)::bigint
@@ -553,9 +593,15 @@ impl PgFacRepo {
     pub async fn insert_sepa_mandat(&self, m: &MandatSepa, acte: &Acte) -> Result<(), DomainError> {
         // D3 : IBAN, BIC et titulaire chiffrés (AAD = table + colonne + id du mandat).
         let iban = self.champs.sceller(T_MANDAT, "iban", m.id, &m.iban)?;
-        let bic = self.champs.sceller_opt(T_MANDAT, "bic", m.id, m.bic.as_deref())?;
-        let titulaire = self.champs.sceller(T_MANDAT, "titulaire", m.id, &m.titulaire)?;
-        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id).await.map_err(map_sqlx)?;
+        let bic = self
+            .champs
+            .sceller_opt(T_MANDAT, "bic", m.id, m.bic.as_deref())?;
+        let titulaire = self
+            .champs
+            .sceller(T_MANDAT, "titulaire", m.id, &m.titulaire)?;
+        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_fac_sepa_mandat (
@@ -588,7 +634,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         mandat_id: Uuid,
     ) -> Result<Option<MandatSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, MandatRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, rum, iban, bic, titulaire,
@@ -603,7 +651,8 @@ impl PgFacRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        row.and_then(|r| r.into_mandat(&self.champs).transpose()).transpose()
+        row.and_then(|r| r.into_mandat(&self.champs).transpose())
+            .transpose()
     }
 
     pub async fn get_sepa_mandat_actif_foyer(
@@ -611,7 +660,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         foyer_id: Uuid,
     ) -> Result<Option<MandatSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, MandatRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, rum, iban, bic, titulaire,
@@ -627,7 +678,8 @@ impl PgFacRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        row.and_then(|r| r.into_mandat(&self.champs).transpose()).transpose()
+        row.and_then(|r| r.into_mandat(&self.champs).transpose())
+            .transpose()
     }
 
     pub async fn list_sepa_mandats_etab(
@@ -635,7 +687,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         limit: i64,
     ) -> Result<Vec<MandatSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, MandatRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, rum, iban, bic, titulaire,
@@ -657,8 +711,14 @@ impl PgFacRepo {
             .collect()
     }
 
-    pub async fn update_sepa_mandat_statut(&self, m: &MandatSepa, acte: &Acte) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn update_sepa_mandat_statut(
+        &self,
+        m: &MandatSepa,
+        acte: &Acte,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_fac_sepa_mandat
@@ -681,8 +741,14 @@ impl PgFacRepo {
         Ok(())
     }
 
-    pub async fn insert_sepa_prelevement(&self, p: &PrelevementSepa, acte: &Acte) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn insert_sepa_prelevement(
+        &self,
+        p: &PrelevementSepa,
+        acte: &Acte,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_fac_sepa_prelevement (
@@ -717,7 +783,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         prelevement_id: Uuid,
     ) -> Result<Option<PrelevementSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, PrelevementRow>(
             r#"
             SELECT id, etablissement_id, mandat_id, facture_id, foyer_id,
@@ -743,7 +811,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         end_to_end_id: &str,
     ) -> Result<Option<PrelevementSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, PrelevementRow>(
             r#"
             SELECT id, etablissement_id, mandat_id, facture_id, foyer_id,
@@ -769,7 +839,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         mandat_id: Uuid,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COUNT(*)::bigint
@@ -794,7 +866,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COALESCE(SUM(montant_centimes), 0)::bigint
@@ -818,7 +892,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<Vec<PrelevementSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, PrelevementRow>(
             r#"
             SELECT id, etablissement_id, mandat_id, facture_id, foyer_id,
@@ -849,7 +925,9 @@ impl PgFacRepo {
         debut: NaiveDate,
         fin: NaiveDate,
     ) -> Result<Vec<SepaLigneExport>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, SepaExportRow>(
             r#"
             SELECT p.id, p.etablissement_id, p.mandat_id, p.facture_id, p.foyer_id,
@@ -895,7 +973,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         foyer_id: Uuid,
     ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let r: Option<(String,)> = sqlx::query_as(
             "SELECT mode_paiement FROM ent_fin_compte_payeur WHERE etablissement_id = $1 AND foyer_id = $2",
         )
@@ -908,8 +988,14 @@ impl PgFacRepo {
         Ok(r.map(|r| r.0 == "manuel").unwrap_or(false))
     }
 
-    pub async fn update_sepa_prelevement(&self, p: &PrelevementSepa, acte: &Acte) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn update_sepa_prelevement(
+        &self,
+        p: &PrelevementSepa,
+        acte: &Acte,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_fac_sepa_prelevement
@@ -968,7 +1054,9 @@ impl PgFacRepo {
         actor_user_id: Uuid,
         acte: &Acte,
     ) -> Result<(PrelevementSepa, Option<(Encaissement, Facture, Quittance)>), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, PrelevementRow>(
             r#"
             SELECT id, etablissement_id, mandat_id, facture_id, foyer_id,
@@ -986,7 +1074,9 @@ impl PgFacRepo {
         .await
         .map_err(map_sqlx)?
         .ok_or(DomainError::NotFound)?;
-        let current = row.into_prelevement().ok_or(DomainError::SepaPrelevementInvalide)?;
+        let current = row
+            .into_prelevement()
+            .ok_or(DomainError::SepaPrelevementInvalide)?;
         match current.statut {
             PrelevementStatut::Prevu | PrelevementStatut::Exporte => {}
             PrelevementStatut::Execute => {
@@ -1169,7 +1259,9 @@ impl PgFacRepo {
         mandat_id: Uuid,
         acte: &Acte,
     ) -> Result<(u64, u64), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let annules = sqlx::query(
             "UPDATE ent_fac_sepa_prelevement SET statut = 'annule'
               WHERE etablissement_id = $1 AND mandat_id = $2 AND statut = 'prevu'",
@@ -1200,7 +1292,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         facture_id: Uuid,
     ) -> Result<i64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let (n,): (i64,) = sqlx::query_as(
             "SELECT COALESCE(SUM(montant_centimes), 0)::bigint FROM ent_fin_lettrage
               WHERE etablissement_id = $1 AND facture_id = $2 AND piece = 'avoir'",
@@ -1221,7 +1315,9 @@ impl PgFacRepo {
         prelevement_id: Uuid,
         acte: &Acte,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             "UPDATE ent_fac_sepa_prelevement SET statut = 'annule'
               WHERE etablissement_id = $1 AND id = $2 AND statut = 'prevu'",
@@ -1244,7 +1340,9 @@ impl PgFacRepo {
         foyers: &[Uuid],
         limit: i64,
     ) -> Result<Vec<MandatSepa>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, MandatRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, rum, iban, bic, titulaire,
@@ -1341,12 +1439,8 @@ impl PgFacRepo {
         .await
         .map_err(map_sqlx)?;
         let regle = deja.saturating_add(avoirs);
-        let (enc, facture_maj) = domain_eleve::plan_encaisser(
-            &facture,
-            regle,
-            regle.saturating_add(ouvert),
-            cmd,
-        )?;
+        let (enc, facture_maj) =
+            domain_eleve::plan_encaisser(&facture, regle, regle.saturating_add(ouvert), cmd)?;
         sqlx::query(
             r#"
             INSERT INTO ent_fac_encaissement (
@@ -1422,7 +1516,8 @@ impl PgFacRepo {
         .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        let quittance = domain_eleve::plan_emettre_quittance(&facture_maj, &enc, (nb_q + 1) as i32)?;
+        let quittance =
+            domain_eleve::plan_emettre_quittance(&facture_maj, &enc, (nb_q + 1) as i32)?;
         sqlx::query(
             r#"
             INSERT INTO ent_fac_quittance (
@@ -1454,7 +1549,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         limit: i64,
     ) -> Result<Vec<Facture>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, FactureRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, numero, libelle, statut,
@@ -1483,7 +1580,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         foyer_id: Uuid,
     ) -> Result<Option<Uuid>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: Option<(Uuid,)> = sqlx::query_as(
             r#"
             SELECT eleve_id FROM ent_eleve_lien
@@ -1503,7 +1602,9 @@ impl PgFacRepo {
 
     /// `true` si insert effectué, `false` si déjà rappelé (conflit unique).
     pub async fn insert_rappel(&self, r: &RappelFacture, acte: &Acte) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             INSERT INTO ent_fac_rappel (
@@ -1540,7 +1641,9 @@ impl PgFacRepo {
         fil_id: Uuid,
         canal: RappelCanal,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_fac_rappel
@@ -1568,7 +1671,9 @@ impl PgFacRepo {
         etablissement_id: Uuid,
         limit: i64,
     ) -> Result<Vec<RappelFacture>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, RappelRow>(
             r#"
             SELECT id, etablissement_id, foyer_id, facture_id, echeance_id,
@@ -1585,7 +1690,10 @@ impl PgFacRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        Ok(rows.into_iter().filter_map(RappelRow::into_rappel).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(RappelRow::into_rappel)
+            .collect())
     }
 }
 

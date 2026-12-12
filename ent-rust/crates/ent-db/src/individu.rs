@@ -30,8 +30,8 @@ pub const QUOTA_DECLARATIONS: Quota = Quota::new(5, 86_400);
 const REFUS_BLOQUE: &str = "30 days";
 
 pub use ent_types::individu::{
-    DeclarationRecue, LienIndividu, MonIndividu, MonLienIndividu, PropositionIndividu, MOTIFS_ECARTEE, MOTIFS_LEVEE,
-    MOTIFS_LIEN,
+    DeclarationRecue, LienIndividu, MonIndividu, MonLienIndividu, PropositionIndividu,
+    MOTIFS_ECARTEE, MOTIFS_LEVEE, MOTIFS_LIEN,
 };
 
 /// Refus : l'individu concerné lève son propre lien.
@@ -42,7 +42,8 @@ pub const NOM_MASQUE: &str = "Fiche protégée";
 /// Une coordonnée partagée par plus de fiches que cela n'est pas un indice d'individu (standard, remplissage d'import).
 const PROPOSITION_VALEUR_MAX_FICHES: i64 = 5;
 /// Refus : les deux fiches sont déjà le même individu.
-pub const MSG_DEJA_RELIEES: &str = "Ces deux fiches sont déjà reliées : elles désignent le même individu.";
+pub const MSG_DEJA_RELIEES: &str =
+    "Ces deux fiches sont déjà reliées : elles désignent le même individu.";
 
 fn refus(nature: RefusMetier, m: &'static str) -> EntDbError {
     EntDbError::Refus(nature, m)
@@ -54,10 +55,16 @@ fn db_individu(err: sqlx::Error) -> EntDbError {
             return refus(RefusMetier::Conflit, MSG_DEJA_RELIEES);
         }
         if d.code().as_deref() == Some("23514") && d.message().contains("16 fiches") {
-            return refus(RefusMetier::Conflit, "Un individu compte au plus 16 fiches reliées : vérifiez les liens existants.");
+            return refus(
+                RefusMetier::Conflit,
+                "Un individu compte au plus 16 fiches reliées : vérifiez les liens existants.",
+            );
         }
         if d.code().as_deref() == Some("23514") && d.message().contains("expirée") {
-            return refus(RefusMetier::Conflit, "Cette déclaration a expiré : déclarez de nouveau.");
+            return refus(
+                RefusMetier::Conflit,
+                "Cette déclaration a expiré : déclarez de nouveau.",
+            );
         }
     }
     db(err)
@@ -99,7 +106,11 @@ pub(crate) async fn meme_individu_opt(
 }
 
 /// Tous les comptes de l'individu d'un compte (le compte compris).
-pub(crate) async fn comptes_de(conn: &mut PgConnection, etab: Uuid, u: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn comptes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    u: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar("SELECT public.ent_individu_comptes($1, $2)")
         .bind(etab)
         .bind(u)
@@ -207,7 +218,11 @@ pub const AVIS_DECLARATION_CONFIRMEE: (&str, &str, &str) = (
 );
 
 /// Comptes de l'individu formé par ces fiches (fiches reliées, fusions, comptes d'élève), triés.
-async fn comptes_des_fiches(conn: &mut PgConnection, etab: Uuid, fiches: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
+async fn comptes_des_fiches(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    fiches: &[Uuid],
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "WITH f AS (SELECT unnest(public.ent_individu_personnes($1, $2)) AS id)
          SELECT DISTINCT u FROM (
@@ -237,7 +252,10 @@ async fn prevenir(
     geste_id: Uuid,
 ) -> Result<(), EntDbError> {
     let (kind, titre, corps) = avis;
-    debug_assert!(corps.chars().count() <= AVIS_TEXTE_MAX, "avis trop long pour un push : {kind}");
+    debug_assert!(
+        corps.chars().count() <= AVIS_TEXTE_MAX,
+        "avis trop long pour un push : {kind}"
+    );
     let maintenant = Utc::now();
     for &u in comptes.iter().filter(|u| Some(**u) != sauf) {
         notifier_personne(
@@ -276,8 +294,17 @@ fn paire(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
 // ───────────────────────── Commandes ─────────────────────────
 
 impl PgEnt {
-    async fn individu_exiger(&self, etab: Uuid, actor: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, actor, role, action).await? {
+    async fn individu_exiger(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, actor, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -294,14 +321,25 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let email = email_cible.trim().to_lowercase();
         if email.is_empty() || email.len() > 254 || !email.contains('@') {
-            return Err(refus(RefusMetier::Invalide, "Adresse e-mail du compte invalide."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Adresse e-mail du compte invalide.",
+            ));
         }
         if let Decision::Limite { .. } = self
             .limiteur_debit()
-            .verifier("individu.declarer", "user", &actor.to_string(), QUOTA_DECLARATIONS)
+            .verifier(
+                "individu.declarer",
+                "user",
+                &actor.to_string(),
+                QUOTA_DECLARATIONS,
+            )
             .await
         {
-            return Err(refus(RefusMetier::Conflit, "Trop de déclarations aujourd'hui : réessayez demain."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Trop de déclarations aujourd'hui : réessayez demain.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Le compte cible : membre de cet établissement (n'importe quelle casquette), autre que soi.
@@ -358,7 +396,11 @@ impl PgEnt {
     }
 
     /// Ce que le compte voit de son individu.
-    pub async fn individu_moi_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<MonIndividu, EntDbError> {
+    pub async fn individu_moi_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<MonIndividu, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let comptes = comptes_de(&mut tx, etab, actor).await?;
         let fiches = personnes_du_compte(&mut tx, etab, actor).await?;
@@ -388,7 +430,11 @@ impl PgEnt {
         Ok(MonIndividu {
             liens: liens
                 .into_iter()
-                .map(|(origine, motif_code, pose_le)| MonLienIndividu { origine, motif_code, pose_le })
+                .map(|(origine, motif_code, pose_le)| MonLienIndividu {
+                    origine,
+                    motif_code,
+                    pose_le,
+                })
                 .collect(),
             autres_comptes: i64::try_from(comptes.len().saturating_sub(1)).unwrap_or(0),
             fiches_reliees: i64::try_from(fiches.len()).unwrap_or(0),
@@ -428,7 +474,10 @@ impl PgEnt {
             return Err(introuvable());
         };
         if issue.is_some() {
-            return Err(refus(RefusMetier::Conflit, "Cette déclaration a déjà reçu une réponse."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette déclaration a déjà reçu une réponse.",
+            ));
         }
         if !confirmer {
             sqlx::query("UPDATE ent_individu_declaration SET issue = 'refusee', issue_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -441,7 +490,10 @@ impl PgEnt {
             return Ok(None);
         }
         if expiree {
-            return Err(refus(RefusMetier::Conflit, "Cette déclaration a expiré : déclarez de nouveau."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette déclaration a expiré : déclarez de nouveau.",
+            ));
         }
         let fiche = |u: Uuid| {
             sqlx::query_scalar::<_, Uuid>(
@@ -450,7 +502,10 @@ impl PgEnt {
             .bind(etab)
             .bind(u)
         };
-        let fa: Option<Uuid> = fiche(declarant).fetch_optional(&mut *tx).await.map_err(db)?;
+        let fa: Option<Uuid> = fiche(declarant)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
         let fb: Option<Uuid> = fiche(cible).fetch_optional(&mut *tx).await.map_err(db)?;
         let (Some(fa), Some(fb)) = (fa, fb) else {
             return Err(refus(
@@ -492,7 +547,15 @@ impl PgEnt {
         // La cible vient de confirmer elle-même ; les autres comptes de l'individu ainsi formé (le déclarant, et ceux
         // déjà reliés à l'une des deux fiches) sont prévenus.
         let comptes = comptes_des_fiches(&mut tx, etab, &[fa, fb]).await?;
-        prevenir(&mut tx, etab, &comptes, Some(actor), AVIS_DECLARATION_CONFIRMEE, declaration_id).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            &comptes,
+            Some(actor),
+            AVIS_DECLARATION_CONFIRMEE,
+            declaration_id,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(lien)
     }
@@ -509,12 +572,16 @@ impl PgEnt {
         motif_code: &str,
         depuis_proposition: bool,
     ) -> Result<Uuid, EntDbError> {
-        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier).await?;
+        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier)
+            .await?;
         if !MOTIFS_LIEN.contains(&motif_code) {
             return Err(refus(RefusMetier::Invalide, "Motif de lien inconnu."));
         }
         if personne_a == personne_b {
-            return Err(refus(RefusMetier::Invalide, "Choisissez deux fiches différentes."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Choisissez deux fiches différentes.",
+            ));
         }
         let (a, b) = paire(personne_a, personne_b);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -562,7 +629,8 @@ impl PgEnt {
         lien_id: Uuid,
         motif_code: &str,
     ) -> Result<(), EntDbError> {
-        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuLever).await?;
+        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuLever)
+            .await?;
         if !MOTIFS_LEVEE.contains(&motif_code) {
             return Err(refus(RefusMetier::Invalide, "Motif de levée inconnu."));
         }
@@ -603,7 +671,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db_individu)?;
-        prevenir(&mut tx, etab, &comptes, Some(actor), AVIS_LIEN_LEVE, lien_id).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            &comptes,
+            Some(actor),
+            AVIS_LIEN_LEVE,
+            lien_id,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -614,7 +690,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<LienIndividu>, EntDbError> {
-        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier).await?;
+        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(Uuid, Uuid, Uuid, String, String, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT l.id, l.personne_a, l.personne_b,
@@ -634,19 +711,29 @@ impl PgEnt {
         // Même minimisation que le dossier (R-A18, adresse protégée) : le nom d'une fiche fermée au lecteur est masqué.
         let ids: Vec<Uuid> = lignes.iter().flat_map(|l| [l.1, l.2]).collect();
         let fermees = self.personnes_en_conflit(etab, actor, role, &ids).await?;
-        let nom = |id: Uuid, n: String| if fermees.contains(&id) { NOM_MASQUE.to_string() } else { n };
+        let nom = |id: Uuid, n: String| {
+            if fermees.contains(&id) {
+                NOM_MASQUE.to_string()
+            } else {
+                n
+            }
+        };
         Ok(lignes
             .into_iter()
-            .map(|(id, personne_a, personne_b, nom_a, nom_b, origine, motif_code, pose_le)| LienIndividu {
-                id,
-                personne_a,
-                personne_b,
-                nom_a: nom(personne_a, nom_a),
-                nom_b: nom(personne_b, nom_b),
-                origine,
-                motif_code,
-                pose_le,
-            })
+            .map(
+                |(id, personne_a, personne_b, nom_a, nom_b, origine, motif_code, pose_le)| {
+                    LienIndividu {
+                        id,
+                        personne_a,
+                        personne_b,
+                        nom_a: nom(personne_a, nom_a),
+                        nom_b: nom(personne_b, nom_b),
+                        origine,
+                        motif_code,
+                        pose_le,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -658,7 +745,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<PropositionIndividu>, EntDbError> {
-        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier).await?;
+        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<(Uuid, Uuid, String, String, Vec<String>)> = sqlx::query_as(
             "WITH c AS (
@@ -717,13 +805,15 @@ impl PgEnt {
         Ok(lignes
             .into_iter()
             .filter(|l| !fermees.contains(&l.0) && !fermees.contains(&l.1))
-            .map(|(personne_a, personne_b, nom_a, nom_b, raisons)| PropositionIndividu {
-                personne_a,
-                personne_b,
-                nom_a,
-                nom_b,
-                raisons,
-            })
+            .map(
+                |(personne_a, personne_b, nom_a, nom_b, raisons)| PropositionIndividu {
+                    personne_a,
+                    personne_b,
+                    nom_a,
+                    nom_b,
+                    raisons,
+                },
+            )
             .collect())
     }
 
@@ -737,12 +827,16 @@ impl PgEnt {
         personne_b: Uuid,
         motif_code: &str,
     ) -> Result<(), EntDbError> {
-        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier).await?;
+        self.individu_exiger(etab, actor, role, Action::PersonnesIndividuRelier)
+            .await?;
         if !MOTIFS_ECARTEE.contains(&motif_code) {
             return Err(refus(RefusMetier::Invalide, "Motif inconnu."));
         }
         if personne_a == personne_b {
-            return Err(refus(RefusMetier::Invalide, "Choisissez deux fiches différentes."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Choisissez deux fiches différentes.",
+            ));
         }
         let (a, b) = paire(personne_a, personne_b);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

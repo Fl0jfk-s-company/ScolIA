@@ -95,7 +95,8 @@ pub(crate) fn db(err: sqlx::Error) -> EntDbError {
         }
         if code == "23505"
             && d.constraint().is_some_and(|c| {
-                c == "ent_inscription_decision_racine_uq" || c == "ent_inscription_decision_successeur_uq"
+                c == "ent_inscription_decision_racine_uq"
+                    || c == "ent_inscription_decision_successeur_uq"
             })
         {
             return EntDbError::ConflitDossier(
@@ -210,7 +211,11 @@ pub fn annee_cible_valide(a: &str) -> bool {
     }
 }
 
-pub(crate) fn bornee(v: Option<String>, max: usize, msg: &'static str) -> Result<Option<String>, EntDbError> {
+pub(crate) fn bornee(
+    v: Option<String>,
+    max: usize,
+    msg: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() <= max => Ok(Some(s)),
@@ -461,7 +466,8 @@ pub(crate) struct DossierRow {
     pub(crate) rang_attente: Option<i32>,
 }
 
-pub(crate) const COLS_DOSSIER: &str = "id, campagne_id, nature, statut, eleve_id, eleve_nom, eleve_prenom,
+pub(crate) const COLS_DOSSIER: &str =
+    "id, campagne_id, nature, statut, eleve_id, eleve_nom, eleve_prenom,
     eleve_date_naissance, eleve_sexe, eleve_ine, niveau_demande, regime_demande,
     parcours_demande, etablissement_origine, classe_cible_id, deposant_email,
     reutilise_identite, decision_motif, depose_le, valide_le, derniere_relance_le,
@@ -905,7 +911,11 @@ impl PgEnt {
         })
     }
 
-    pub(crate) async fn campagne_row(&self, etab: Uuid, id: Uuid) -> Result<CampagneRow, EntDbError> {
+    pub(crate) async fn campagne_row(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<CampagneRow, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Self::campagne_row_tx(&mut tx, etab, id).await
     }
@@ -936,7 +946,10 @@ impl PgEnt {
         if let Some(r) = &b.regles {
             inscriptions_modele::valider_regles(r, &b.nature)?;
         }
-        if b.motif_modification.as_deref().is_some_and(|m| m.chars().count() > 500) {
+        if b.motif_modification
+            .as_deref()
+            .is_some_and(|m| m.chars().count() > 500)
+        {
             return Err(invalide("motif de modification : 500 caractères au plus"));
         }
         let l = b.libelle.trim();
@@ -1031,7 +1044,8 @@ impl PgEnt {
             .collect();
         crate::inscriptions_pieces::ecrire_regles_tx(conn, etab, id, &regles, true).await?;
         // Les niveaux sont aussi des offres sans parcours : la capacité est tenue par l'offre.
-        inscriptions_modele::synchroniser_offres_niveaux_tx(conn, etab, id, &b.niveaux, actor).await?;
+        inscriptions_modele::synchroniser_offres_niveaux_tx(conn, etab, id, &b.niveaux, actor)
+            .await?;
         Ok(())
     }
 
@@ -1225,7 +1239,8 @@ impl PgEnt {
             prepares = Self::preparer_reinscriptions_tx(&mut tx, etab, id).await?;
         }
         if reprise {
-            inscriptions_modele::nouvelle_version_tx(&mut tx, etab, id, Some("Reprise"), actor).await?;
+            inscriptions_modele::nouvelle_version_tx(&mut tx, etab, id, Some("Reprise"), actor)
+                .await?;
         } else {
             inscriptions_modele::nouvelle_version_tx(&mut tx, etab, id, Some("Ouverture"), actor)
                 .await?;
@@ -1376,7 +1391,9 @@ impl PgEnt {
             .await?;
         let r = self.campagne_row(etab, id).await?;
         if !inscriptions_modele::transition_campagne_admise(&r.statut, "fermee") {
-            return Err(conflit("seule une campagne ouverte ou suspendue peut être fermée"));
+            return Err(conflit(
+                "seule une campagne ouverte ou suspendue peut être fermée",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -1388,7 +1405,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        inscriptions_modele::nouvelle_version_tx(&mut tx, etab, id, Some("Fermeture"), actor).await?;
+        inscriptions_modele::nouvelle_version_tx(&mut tx, etab, id, Some("Fermeture"), actor)
+            .await?;
         publier(
             &mut tx,
             etab,
@@ -1446,11 +1464,11 @@ impl PgEnt {
         etab: Uuid,
         id: Uuid,
     ) -> Result<Vec<ResponsableRow>, EntDbError> {
-        sqlx::query_as::<_, ResponsableRow>(
-            &format!("SELECT {COLS_RESPONSABLE}
+        sqlx::query_as::<_, ResponsableRow>(&format!(
+            "SELECT {COLS_RESPONSABLE}
                FROM ent_inscription_responsable
-              WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY rang"),
-        )
+              WHERE etablissement_id = $1 AND dossier_id = $2 ORDER BY rang"
+        ))
         .bind(etab)
         .bind(id)
         .fetch_all(conn)
@@ -1469,7 +1487,9 @@ impl PgEnt {
         // Une seule transaction, un seul instant, **une seule connexion** (passe 4, F1) : l'état du dossier (relu ici, dans le
         // snapshot), la campagne, les responsables, les invitations, les pièces, le suivi, le rang et la fermeture se lisent
         // ensemble. Aucune lecture n'ouvre une autre connexion pendant que celle-ci est tenue.
-        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etab).await.map_err(db)?;
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = sqlx::query_as::<_, DossierRow>(&format!(
             "SELECT {COLS_DOSSIER} FROM ent_inscription_dossier WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -1531,13 +1551,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let motif_famille: Option<String> = sqlx::query_scalar(
-            &format!(
-                "{} SELECT motif_communique FROM chaine WHERE publiee_le IS NOT NULL
+        let motif_famille: Option<String> = sqlx::query_scalar(&format!(
+            "{} SELECT motif_communique FROM chaine WHERE publiee_le IS NOT NULL
                   ORDER BY rang_chaine DESC LIMIT 1",
-                crate::inscriptions_decisions::CHAINE
-            ),
-        )
+            crate::inscriptions_decisions::CHAINE
+        ))
         .bind(etab)
         .bind(d.id)
         .fetch_optional(&mut *tx)
@@ -1567,7 +1585,8 @@ impl PgEnt {
         let mut d = d;
         let mut actions = actions;
         if famille {
-            let masque = crate::inscriptions_decisions::visibilite_famille_tx(&mut tx, etab, d.id).await?;
+            let masque =
+                crate::inscriptions_decisions::visibilite_famille_tx(&mut tx, etab, d.id).await?;
             if let Some(visible) = masque {
                 d.etat = visible.clone();
                 d.statut = visible;
@@ -1578,7 +1597,9 @@ impl PgEnt {
                 actions.clear();
             } else {
                 // Rang lu par la famille : **une seule règle**, celle de `decision_famille` (règle 1, M-A).
-                d.rang_attente = crate::inscriptions_attente::rang_lu_par_la_famille_tx(&mut tx, etab, d.id, &d.etat)
+                d.rang_attente = crate::inscriptions_attente::rang_lu_par_la_famille_tx(
+                    &mut tx, etab, d.id, &d.etat,
+                )
                 .await?
                 .and_then(|p| i32::try_from(p).ok());
             }
@@ -1636,7 +1657,11 @@ impl PgEnt {
                 .collect(),
             // La famille ne lit que le motif **communiqué** de la dernière décision ; le motif
             // interne reste au personnel (§15.3).
-            decision_motif: if famille { motif_famille } else { d.decision_motif },
+            decision_motif: if famille {
+                motif_famille
+            } else {
+                d.decision_motif
+            },
             depose_le: d.depose_le,
             valide_le: d.valide_le,
             reutilise_identite: d.reutilise_identite,
@@ -1796,20 +1821,32 @@ impl PgEnt {
         if b.statut == "incomplet" && motif.is_none() {
             return Err(invalide("motif obligatoire pour un dossier incomplet"));
         }
-        let vers = inscriptions_etats::etat_depuis_statut(&d.nature, &b.statut).ok_or_else(|| {
-            conflit("changement d'étape impossible depuis l'état actuel")
-        })?;
+        let vers = inscriptions_etats::etat_depuis_statut(&d.nature, &b.statut)
+            .ok_or_else(|| conflit("changement d'étape impossible depuis l'état actuel"))?;
         // « Incomplet » depuis le dépôt : la prise en charge est implicite (§7.1).
         let mut cur = d.clone();
         if cur.etat == "deposee" && vers == "attente_famille" {
             cur = transitionner_tx(
-                &mut tx, etab, &cur, "en_instruction", Cause::Etape,
-                Some("Prise en charge"), Some(actor),
+                &mut tx,
+                etab,
+                &cur,
+                "en_instruction",
+                Cause::Etape,
+                Some("Prise en charge"),
+                Some(actor),
             )
             .await?;
         }
-        transitionner_tx(&mut tx, etab, &cur, vers, Cause::Etape, motif.as_deref(), Some(actor))
-            .await?;
+        transitionner_tx(
+            &mut tx,
+            etab,
+            &cur,
+            vers,
+            Cause::Etape,
+            motif.as_deref(),
+            Some(actor),
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1837,7 +1874,8 @@ impl PgEnt {
         b: &PieceDecisionBody,
     ) -> Result<DossierDto, EntDbError> {
         // Règle 2 : le droit d'abord, puis l'existence (garde d'écart), puis la forme de la demande.
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         self.refuser_si_ecarte(etab, actor, id).await?;
         let motif = opt(&b.motif);
         let controle = match b.statut.as_str() {
@@ -1848,7 +1886,9 @@ impl PgEnt {
             "refusee" => ent_types::inscriptions_pieces::ControlePieceBody {
                 decision: "refuser".into(),
                 motif: Some("autre".into()),
-                commentaire: Some(motif.ok_or_else(|| invalide("motif obligatoire pour refuser une pièce"))?),
+                commentaire: Some(
+                    motif.ok_or_else(|| invalide("motif obligatoire pour refuser une pièce"))?,
+                ),
                 ..Default::default()
             },
             _ => return Err(invalide("statut de pièce : acceptee ou refusee")),
@@ -2082,7 +2122,10 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
             ));
         }
         // Absent = comportement historique (le motif est communiqué) ; chaîne vide = motif interne seulement.
-        let interne_seulement = b.motif_communique.as_deref().is_some_and(|m| m.trim().is_empty());
+        let interne_seulement = b
+            .motif_communique
+            .as_deref()
+            .is_some_and(|m| m.trim().is_empty());
         let corps = DecisionCompleteBody {
             sens: b.decision.clone(),
             offre_id: b.offre_id,
@@ -2189,7 +2232,8 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
         crate::inscriptions_accords::exiger_accords_tx(&mut tx, etab, &d).await?;
         // Conditions de confirmation de la campagne (lot I5) : remplies, ou levées avec motif par la direction.
         let restantes =
-            crate::inscriptions_attente::conditions_saisies_manquantes_tx(&mut tx, etab, id).await?;
+            crate::inscriptions_attente::conditions_saisies_manquantes_tx(&mut tx, etab, id)
+                .await?;
         if !restantes.is_empty() {
             return Err(EntDbError::ConflitDossierDetail(format!(
                 "conditions de confirmation non remplies ({})",
@@ -2239,7 +2283,11 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
             }
         };
         let regime = regime.or(d.regime_demande.clone());
-        let niveau = bornee(b.niveau.clone().or(d.niveau_demande.clone()), 40, "niveau trop long")?;
+        let niveau = bornee(
+            b.niveau.clone().or(d.niveau_demande.clone()),
+            40,
+            "niveau trop long",
+        )?;
         let parcours = bornee(
             b.parcours.clone().or(d.parcours_demande.clone()),
             120,
@@ -2314,12 +2362,15 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
         // Arrivée en cours d'année : affectation initiale par la commande du référentiel.
         let affecte_en_classe = match classe_affectation {
             Some(c) => {
-                eleve_ports::affecter_arrivee_en_cours_d_annee_tx(&mut tx, etab, eleve_id, c, "saisie")
-                    .await?
+                eleve_ports::affecter_arrivee_en_cours_d_annee_tx(
+                    &mut tx, etab, eleve_id, c, "saisie",
+                )
+                .await?
             }
             None => false,
         };
-        verifier_transition(&cur.nature, &cur.etat, "validee", Cause::Validation).map_err(conflit)?;
+        verifier_transition(&cur.nature, &cur.etat, "validee", Cause::Validation)
+            .map_err(conflit)?;
         sqlx::query(
             "UPDATE ent_inscription_dossier SET etat = 'validee', eleve_id = $3, classe_cible_id = $4,
                     regime_demande = $5, valide_par = $6, valide_le = now(), updated_at = now(),
@@ -2394,8 +2445,9 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
         etab: Uuid,
         d: &DossierRow,
     ) -> Result<Vec<EleveCandidatDto>, EntDbError> {
-        let rows: Vec<(Uuid, String, String, Option<NaiveDate>, String, bool, i64)> = sqlx::query_as(
-            "SELECT id, nom, prenom, date_naissance, status,
+        let rows: Vec<(Uuid, String, String, Option<NaiveDate>, String, bool, i64)> =
+            sqlx::query_as(
+                "SELECT id, nom, prenom, date_naissance, status,
                     ($5::text IS NOT NULL AND ine = $5) AS ine_identique,
                     (SELECT count(*) FROM ent_eleve_lien_actif l
                       WHERE l.etablissement_id = $1 AND l.eleve_id = ent_eleve.id) AS nb_liens
@@ -2405,19 +2457,27 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
                       AND date_naissance IS NOT DISTINCT FROM $4)
                      OR ($5::text IS NOT NULL AND ine = $5))
               ORDER BY created_at LIMIT 10",
-        )
-        .bind(etab)
-        .bind(&d.eleve_nom)
-        .bind(&d.eleve_prenom)
-        .bind(d.eleve_date_naissance)
-        .bind(&d.eleve_ine)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?;
+            )
+            .bind(etab)
+            .bind(&d.eleve_nom)
+            .bind(&d.eleve_prenom)
+            .bind(d.eleve_date_naissance)
+            .bind(&d.eleve_ine)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
         Ok(rows
             .into_iter()
             .map(
-                |(eleve_id, nom, prenom, date_naissance, statut, ine_identique, responsables_lies)| {
+                |(
+                    eleve_id,
+                    nom,
+                    prenom,
+                    date_naissance,
+                    statut,
+                    ine_identique,
+                    responsables_lies,
+                )| {
                     EleveCandidatDto {
                         eleve_id,
                         nom,
@@ -2516,7 +2576,11 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
                 ChoixEleve::Existant {
                     eleve_id,
                     confirme_responsables_existants,
-                } => ("existant", Some(*eleve_id), Some(*confirme_responsables_existants)),
+                } => (
+                    "existant",
+                    Some(*eleve_id),
+                    Some(*confirme_responsables_existants),
+                ),
             };
             sqlx::query(
                 "INSERT INTO ent_inscription_resolution
@@ -2647,7 +2711,9 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
             plan.resolutions.push(dossier_personnes::Resolution {
                 cle: res.responsable_id,
                 personne: Some(match &res.personne {
-                    ChoixPersonne::Nouvelle => dossier_personnes::ResolutionPersonne::NouvellePersonne,
+                    ChoixPersonne::Nouvelle => {
+                        dossier_personnes::ResolutionPersonne::NouvellePersonne
+                    }
                     ChoixPersonne::Existante { personne_id } => {
                         dossier_personnes::ResolutionPersonne::MemePersonne(*personne_id)
                     }
@@ -3551,7 +3617,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         m.created_by_user_id = v.user_id;
         // F1 (R-F1) : le mandat et l'historique d'IBAN sont écrits par le service de facturation
         // (commande), plus par ce module ; événement et journal inclus, dans cette transaction.
-        crate::facturation_mandats::creer_mandat_signe_tx(&mut tx, &champs, &m, "inscription").await?;
+        crate::facturation_mandats::creer_mandat_signe_tx(&mut tx, &champs, &m, "inscription")
+            .await?;
         sqlx::query(
             "UPDATE ent_mandat_sepa_demande SET statut = 'signe', mandat_id = $2, signe_le = now() WHERE id = $1 AND etablissement_id = $3",
         )
@@ -4052,7 +4119,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             return Err(conflit("réinscription non modifiable"));
         }
         transitionner_tx(
-            &mut tx, etab, &d, "non_reinscription_famille", Cause::Etape, Some(motif), Some(actor),
+            &mut tx,
+            etab,
+            &d,
+            "non_reinscription_famille",
+            Cause::Etape,
+            Some(motif),
+            Some(actor),
         )
         .await?;
         // Motif hors de l'événement (texte libre, §4.1-3).

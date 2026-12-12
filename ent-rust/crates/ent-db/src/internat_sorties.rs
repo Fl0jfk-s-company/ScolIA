@@ -46,8 +46,9 @@ mod groupes;
 mod tiers;
 mod vie;
 use actes::{
-    actes_qui_tombent_tx, appliquer_absence_tx, appliquer_sortie_tx, comptes_vises_tx, deciders_annuel_tx,
-    fin_savepoint_revue, ouvrir_savepoint_revue, suspendre_correspondants_auteur_tx, Objet, RevueBilan,
+    actes_qui_tombent_tx, appliquer_absence_tx, appliquer_sortie_tx, comptes_vises_tx,
+    deciders_annuel_tx, fin_savepoint_revue, ouvrir_savepoint_revue,
+    suspendre_correspondants_auteur_tx, Objet, RevueBilan,
 };
 
 /// Nombre de minutes de veille consécutives en échec avant l'alerte opérationnelle.
@@ -107,8 +108,28 @@ const OBJET_ACCORD_SORTIE: &str = "sortie_internat";
 /// durée maximale en heures, usage du catalogue du socle 18).
 #[allow(clippy::type_complexity)]
 const TYPES_DEFAUT: [(&str, &str, &str, &str, bool, bool, bool, i16, &str); 6] = [
-    ("mercredi", "Sortie du mercredi après-midi", "annuelle", "titulaires", true, true, false, 8, "sortie_mercredi"),
-    ("soiree", "Sortie de soirée", "annuelle_ou_ponctuelle", "titulaires_et_cpe", true, true, false, 6, "sortie_soiree"),
+    (
+        "mercredi",
+        "Sortie du mercredi après-midi",
+        "annuelle",
+        "titulaires",
+        true,
+        true,
+        false,
+        8,
+        "sortie_mercredi",
+    ),
+    (
+        "soiree",
+        "Sortie de soirée",
+        "annuelle_ou_ponctuelle",
+        "titulaires_et_cpe",
+        true,
+        true,
+        false,
+        6,
+        "sortie_soiree",
+    ),
     (
         "nuit_correspondant",
         "Nuit chez le correspondant",
@@ -120,9 +141,39 @@ const TYPES_DEFAUT: [(&str, &str, &str, &str, bool, bool, bool, i16, &str); 6] =
         30,
         "nuit_correspondant",
     ),
-    ("week_end", "Week-end", "aucune", "titulaires", true, false, false, 100, "week_end_seul"),
-    ("retour_tardif", "Retour tardif", "ponctuelle", "titulaires_et_cpe", true, true, false, 12, "retour_tardif"),
-    ("exceptionnelle", "Sortie exceptionnelle", "ponctuelle", "titulaires_et_cpe", false, true, false, 72, "exceptionnelle"),
+    (
+        "week_end",
+        "Week-end",
+        "aucune",
+        "titulaires",
+        true,
+        false,
+        false,
+        100,
+        "week_end_seul",
+    ),
+    (
+        "retour_tardif",
+        "Retour tardif",
+        "ponctuelle",
+        "titulaires_et_cpe",
+        true,
+        true,
+        false,
+        12,
+        "retour_tardif",
+    ),
+    (
+        "exceptionnelle",
+        "Sortie exceptionnelle",
+        "ponctuelle",
+        "titulaires_et_cpe",
+        false,
+        true,
+        false,
+        72,
+        "exceptionnelle",
+    ),
 ];
 
 const AUTORISATIONS: [&str; 4] = ["annuelle", "annuelle_ou_ponctuelle", "ponctuelle", "aucune"];
@@ -161,8 +212,13 @@ struct Famille {
 /// lignes (noms, identifiants, contenu d'une contrainte violée). Pour la base : la catégorie et le code SQLSTATE seulement.
 pub(crate) fn nature_erreur(e: &EntDbError) -> String {
     match e {
-        EntDbError::Sqlx(sqlx::Error::Database(d)) => format!("base de données (SQLSTATE {})", d.code().as_deref().unwrap_or("?")),
-        EntDbError::Sqlx(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed) => "base de données (pool indisponible)".into(),
+        EntDbError::Sqlx(sqlx::Error::Database(d)) => format!(
+            "base de données (SQLSTATE {})",
+            d.code().as_deref().unwrap_or("?")
+        ),
+        EntDbError::Sqlx(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed) => {
+            "base de données (pool indisponible)".into()
+        }
         EntDbError::Sqlx(sqlx::Error::Io(_)) => "base de données (connexion)".into(),
         EntDbError::Sqlx(_) => "base de données".into(),
         EntDbError::Domain(DomainError::NotFound) => "introuvable".into(),
@@ -180,7 +236,9 @@ fn texte_court(t: Option<&str>) -> Result<Option<String>, EntDbError> {
         return Err(refus("texte trop long (300 caractères)"));
     }
     if evoque_la_sante(t) {
-        return Err(refus("aucune donnée de santé dans l'internat : le texte évoque la santé"));
+        return Err(refus(
+            "aucune donnée de santé dans l'internat : le texte évoque la santé",
+        ));
     }
     Ok(Some(t.to_string()))
 }
@@ -243,7 +301,11 @@ async fn fait_tx(
 // ───────────────────────── Lectures communes ─────────────────────────
 
 /// Jour local de l'établissement d'un instant.
-async fn jour_local_tx(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+async fn jour_local_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date")
         .bind(instant)
         .bind(etab)
@@ -260,13 +322,14 @@ async fn nuit_commencee_tx(
     instant: DateTime<Utc>,
 ) -> Result<Option<NaiveDate>, EntDbError> {
     let courante = nuit_a_tx(conn, etab, instant).await?;
-    let commencee: bool = sqlx::query_scalar("SELECT $1::timestamptz >= ent_internat_ancre_nuit($2, $3::date)")
-        .bind(instant)
-        .bind(etab)
-        .bind(courante)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+    let commencee: bool =
+        sqlx::query_scalar("SELECT $1::timestamptz >= ent_internat_ancre_nuit($2, $3::date)")
+            .bind(instant)
+            .bind(etab)
+            .bind(courante)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
     Ok(commencee.then_some(courante))
 }
 
@@ -289,7 +352,12 @@ async fn instant_mural_tx(
 /// L'élève décide-t-il lui-même au jour donné ? Majorité calculée depuis la date de naissance (socle 2 : date
 /// « jour » non contestée) **et** capacité juridique (migration 285) : un mineur **émancipé** est traité en
 /// majeur ; un majeur **sous tutelle** ne l'est pas (le tuteur, titulaire du lien, décide à sa place).
-pub(crate) async fn eleve_majeur_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+pub(crate) async fn eleve_majeur_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
     // Une seule source de vérité, partagée avec l'attendu de la nuit (migration 2826).
     sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, $3)")
         .bind(etab)
@@ -301,7 +369,11 @@ pub(crate) async fn eleve_majeur_tx(conn: &mut PgConnection, etab: Uuid, eleve: 
 }
 
 /// Désaccord connu entre titulaires (socle 18) sur les sorties, non levé (R-IT20).
-async fn desaccord_connu_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
+async fn desaccord_connu_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_acc_desaccord \
           WHERE etablissement_id = $1 AND sujet_eleve_id = $2 AND leve_le IS NULL AND objet IN ('sortie', 'general'))",
@@ -314,7 +386,11 @@ async fn desaccord_connu_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) ->
 }
 
 /// Un fait d'opposition existe-t-il sur l'absence ou la sortie (sans dire de qui) ?
-async fn opposition_tx(conn: &mut PgConnection, etab: Uuid, cible: Cible) -> Result<bool, EntDbError> {
+async fn opposition_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cible: Cible,
+) -> Result<bool, EntDbError> {
     let (colonne, id) = match cible {
         Cible::Absence(i) => ("absence_id", i),
         Cible::Sortie(i) => ("sortie_id", i),
@@ -344,7 +420,10 @@ async fn verdict_annuel(
     usage: &str,
     jour: NaiveDate,
 ) -> String {
-    verdicts_annuels(ent, conn, etab, usage, jour, &[eleve]).await.remove(&eleve).unwrap_or_else(|| "inconnu".to_string())
+    verdicts_annuels(ent, conn, etab, usage, jour, &[eleve])
+        .await
+        .remove(&eleve)
+        .unwrap_or_else(|| "inconnu".to_string())
 }
 
 /// Verdicts annuels de plusieurs élèves pour un usage et un jour : **une** vérification du socle 18, une lecture des
@@ -367,13 +446,20 @@ async fn verdicts_annuels(
         sujets: eleves.iter().map(|e| Sujet::Eleve(*e)).collect(),
         jour: Some(jour),
     };
-    let verdicts = ent.verifier_interne(&mut *conn, etab, &demande).await.unwrap_or_default();
+    let verdicts = ent
+        .verifier_interne(&mut *conn, etab, &demande)
+        .await
+        .unwrap_or_default();
     for v in verdicts {
         if let Sujet::Eleve(e) = v.sujet {
             sortie.insert(e, v.verdict.code().to_string());
         }
     }
-    let autorises: Vec<Uuid> = sortie.iter().filter(|(_, v)| v.as_str() == "autorise").map(|(e, _)| *e).collect();
+    let autorises: Vec<Uuid> = sortie
+        .iter()
+        .filter(|(_, v)| v.as_str() == "autorise")
+        .map(|(e, _)| *e)
+        .collect();
     if autorises.is_empty() {
         return sortie;
     }
@@ -384,7 +470,10 @@ async fn verdicts_annuels(
         }
         return sortie;
     };
-    let couples: Vec<(Uuid, Uuid)> = deciders.iter().flat_map(|(e, ds)| ds.iter().map(|d| (*e, *d))).collect();
+    let couples: Vec<(Uuid, Uuid)> = deciders
+        .iter()
+        .flat_map(|(e, ds)| ds.iter().map(|d| (*e, *d)))
+        .collect();
     let Ok(vises) = comptes_vises_tx(conn, etab, &couples, jour).await else {
         for e in autorises {
             sortie.insert(e, "inconnu".to_string());
@@ -437,7 +526,11 @@ pub(crate) async fn personne_interdite_tx(
     personne: Uuid,
     jour: NaiveDate,
 ) -> Result<bool, EntDbError> {
-    Ok(interdiction_personne_depuis_tx(conn, etab, eleve, personne, jour).await?.is_some())
+    Ok(
+        interdiction_personne_depuis_tx(conn, etab, eleve, personne, jour)
+            .await?
+            .is_some(),
+    )
 }
 
 /// Date de pose (la plus récente) des interdictions qui visent la personne (chaîne de fusions comprise), de remise, de
@@ -480,12 +573,21 @@ async fn interdiction_sans_cible_depuis_tx(
 
 /// Une décision de la direction (déblocage) postérieure à `depuis` figure-t-elle dans l'historique de la cible ?
 /// Elle vaut décision sur l'interdiction posée à cette date : la revue ne rebloque pas ce qu'elle a débloqué.
-async fn decision_apres_tx(conn: &mut PgConnection, etab: Uuid, cible: Cible, depuis: DateTime<Utc>) -> Result<bool, EntDbError> {
+async fn decision_apres_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cible: Cible,
+    depuis: DateTime<Utc>,
+) -> Result<bool, EntDbError> {
     let (colonne, id, filtre) = match cible {
         Cible::Absence(i) => ("absence_id", i, "acte = 'tranchee_levee'"),
         Cible::Sortie(i) => ("sortie_id", i, "acte = 'tranchee_levee'"),
         // Un correspondant suspendu ne reprend que par le CPE.
-        Cible::Correspondant(i) => ("correspondant_id", i, "acte = 'reprise' AND qualite = 'cpe'"),
+        Cible::Correspondant(i) => (
+            "correspondant_id",
+            i,
+            "acte = 'reprise' AND qualite = 'cpe'",
+        ),
         Cible::Tiers(i) => ("tiers_id", i, "acte = 'tiers_levee'"),
     };
     sqlx::query_scalar(&format!(
@@ -512,7 +614,8 @@ async fn seul_arrete_par_interdiction_tx(
     if eleve_majeur_tx(conn, etab, eleve, jour).await? {
         return Ok(false);
     }
-    let Some(depuis) = interdiction_sans_cible_depuis_tx(conn, etab, eleve, jour, true).await? else {
+    let Some(depuis) = interdiction_sans_cible_depuis_tx(conn, etab, eleve, jour, true).await?
+    else {
         return Ok(false);
     };
     Ok(!decision_apres_tx(conn, etab, cible, depuis).await?)
@@ -525,7 +628,12 @@ fn week_end_complet(du_nuit: NaiveDate, au_nuit: NaiveDate) -> bool {
 }
 
 /// Deux fiches désignent-elles la même personne (la même, ou reliées par une fusion) ?
-async fn meme_personne_tx(conn: &mut PgConnection, etab: Uuid, a: Uuid, b: Uuid) -> Result<bool, EntDbError> {
+async fn meme_personne_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    a: Uuid,
+    b: Uuid,
+) -> Result<bool, EntDbError> {
     if a == b {
         return Ok(true);
     }
@@ -572,7 +680,8 @@ async fn remise_pour_tx(
             let depuis = interdiction_sans_cible_depuis_tx(conn, etab, eleve, jour, false).await?;
             if let Some(depuis) = depuis {
                 if decision_apres_tx(conn, etab, cible, depuis).await? {
-                    let (code, relation) = remise_sql_tx(conn, etab, eleve, personne, jour, true).await?;
+                    let (code, relation) =
+                        remise_sql_tx(conn, etab, eleve, personne, jour, true).await?;
                     return Ok(remise_de(&code, relation));
                 }
             }
@@ -611,7 +720,10 @@ pub(crate) async fn personne_peut_prendre_l_eleve_tx(
     personne: Uuid,
     jour: NaiveDate,
 ) -> Result<bool, EntDbError> {
-    Ok(matches!(remise_possible_tx(conn, etab, eleve, personne, jour).await?, Remise::Autorisee(_)))
+    Ok(matches!(
+        remise_possible_tx(conn, etab, eleve, personne, jour).await?,
+        Remise::Autorisee(_)
+    ))
 }
 
 fn remise_de(code: &str, relation: Option<String>) -> Remise {
@@ -648,7 +760,10 @@ async fn remises_en_lot_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(lignes.into_iter().map(|(e, p, j, code, rel)| ((e, p, j), remise_de(&code, rel))).collect())
+    Ok(lignes
+        .into_iter()
+        .map(|(e, p, j, code, rel)| ((e, p, j), remise_de(&code, rel)))
+        .collect())
 }
 
 /// Élèves (parmi les couples élève / jour) visés par une interdiction de remise **sans personne identifiée** : une requête
@@ -673,7 +788,10 @@ async fn sans_cible_en_lot_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(lignes.into_iter().filter_map(|(e, d)| d.map(|_| e)).collect())
+    Ok(lignes
+        .into_iter()
+        .filter_map(|(e, d)| d.map(|_| e))
+        .collect())
 }
 
 /// Types de sortie de l'établissement (créés aux valeurs par défaut à la première lecture).
@@ -725,7 +843,11 @@ async fn types_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<SortieTypeD
         .collect())
 }
 
-async fn type_tx(conn: &mut PgConnection, etab: Uuid, code: &str) -> Result<SortieTypeDto, EntDbError> {
+async fn type_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    code: &str,
+) -> Result<SortieTypeDto, EntDbError> {
     types_tx(conn, etab)
         .await?
         .into_iter()
@@ -789,7 +911,12 @@ const COLONNES_SORTIE: &str = "id, eleve_id, type_code, debut, fin_prevue, fin_a
      accord_titulaire_user_id, decision_cpe_le, par_autorisation_annuelle, depart_effectif, retour_effectif, \
      retard_demande_fin, cree_le";
 
-async fn absence_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<AbsenceLigne, EntDbError> {
+async fn absence_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<AbsenceLigne, EntDbError> {
     let sql = format!(
         "SELECT {COLONNES_ABSENCE} FROM ent_internat_absence WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
@@ -803,7 +930,12 @@ async fn absence_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool)
         .ok_or_else(|| DomainError::NotFound.into())
 }
 
-async fn sortie_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<SortieLigne, EntDbError> {
+async fn sortie_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<SortieLigne, EntDbError> {
     let sql = format!(
         "SELECT {COLONNES_SORTIE} FROM ent_internat_sortie WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
@@ -817,7 +949,12 @@ async fn sortie_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) 
         .ok_or_else(|| DomainError::NotFound.into())
 }
 
-fn absence_dto(l: &AbsenceLigne, nom: Option<(String, String)>, protege: bool, opposition: bool) -> AbsenceDto {
+fn absence_dto(
+    l: &AbsenceLigne,
+    nom: Option<(String, String)>,
+    protege: bool,
+    opposition: bool,
+) -> AbsenceDto {
     AbsenceDto {
         id: l.id,
         eleve_id: l.eleve_id,
@@ -875,7 +1012,11 @@ fn sortie_dto(
 
 /// Motif lu par la famille : celui du dernier refus ou du dernier maintien d'un blocage **par un CPE ou la direction**
 /// (jamais le texte d'un autre titulaire, refus de sortie compris).
-async fn motif_refus_sortie_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<String>, EntDbError> {
+async fn motif_refus_sortie_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Option<String>, EntDbError> {
     sqlx::query_scalar(
         "SELECT motif_texte FROM ent_internat_i3_fait WHERE etablissement_id = $1 AND sortie_id = $2 \
             AND acte IN ('refus', 'tranchee_maintenue') AND qualite IN ('cpe', 'direction') AND motif_texte IS NOT NULL \
@@ -893,13 +1034,14 @@ async fn noms_tx(
     etab: Uuid,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, (String, String)>, EntDbError> {
-    let rows: Vec<(Uuid, String, String)> =
-        sqlx::query_as("SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-            .bind(etab)
-            .bind(ids)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(db)?;
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+    )
+    .bind(etab)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok(rows.into_iter().map(|(i, n, p)| (i, (n, p))).collect())
 }
 
@@ -931,7 +1073,8 @@ impl PgEnt {
         eleve: Uuid,
         jour: NaiveDate,
     ) -> Result<Option<bool>, EntDbError> {
-        self.titulaire_pour_tx(conn, etab, QuiTitulaire::Compte(user), eleve, jour).await
+        self.titulaire_pour_tx(conn, etab, QuiTitulaire::Compte(user), eleve, jour)
+            .await
     }
 
     /// **Une seule fonction pour la règle de titulaire** (règle générale 4, I4) : la qualité s'évalue pour un COMPTE
@@ -1001,7 +1144,10 @@ impl PgEnt {
                     return Ok(None);
                 }
                 let r = self.titulaire_tx(conn, etab, user, eleve, jour).await?;
-                Ok(r.map(|peut| Famille { qualite: Qualite::Titulaire, peut_autoriser: peut }))
+                Ok(r.map(|peut| Famille {
+                    qualite: Qualite::Titulaire,
+                    peut_autoriser: peut,
+                }))
             }
             Some(Role::Eleve) => {
                 let propre: bool = sqlx::query_scalar(
@@ -1018,9 +1164,15 @@ impl PgEnt {
                     return Ok(None);
                 }
                 if eleve_majeur_tx(conn, etab, eleve, jour).await? {
-                    Ok(Some(Famille { qualite: Qualite::EleveMajeur, peut_autoriser: true }))
+                    Ok(Some(Famille {
+                        qualite: Qualite::EleveMajeur,
+                        peut_autoriser: true,
+                    }))
                 } else {
-                    Ok(Some(Famille { qualite: Qualite::Eleve, peut_autoriser: false }))
+                    Ok(Some(Famille {
+                        qualite: Qualite::Eleve,
+                        peut_autoriser: false,
+                    }))
                 }
             }
             _ => Ok(None),
@@ -1043,14 +1195,19 @@ impl PgEnt {
         if let Some(f) = self.famille_tx(conn, etab, user, role, eleve, jour).await? {
             return Ok(Some(f));
         }
-        if !matches!(Role::parse(role), Some(Role::Parent)) || !eleve_majeur_tx(conn, etab, eleve, jour).await? {
+        if !matches!(Role::parse(role), Some(Role::Parent))
+            || !eleve_majeur_tx(conn, etab, eleve, jour).await?
+        {
             return Ok(None);
         }
         if parametres_tx(conn, etab).await?.majeur_info_parents != "toujours" {
             return Ok(None);
         }
         let r = self.titulaire_tx(conn, etab, user, eleve, jour).await?;
-        Ok(r.map(|_| Famille { qualite: Qualite::Titulaire, peut_autoriser: false }))
+        Ok(r.map(|_| Famille {
+            qualite: Qualite::Titulaire,
+            peut_autoriser: false,
+        }))
     }
 
     /// Le personnel agit sur un élève de sa portée (R-IT30) avec l'une des actions données ; `Forbidden` sinon
@@ -1070,13 +1227,19 @@ impl PgEnt {
         self.exiger_eleve_visible(etab, actor, role, eleve).await
     }
 
-    async fn eleve_existe(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+    async fn eleve_existe(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
         if ok {
             Ok(())
         } else {
@@ -1092,9 +1255,18 @@ impl PgEnt {
         role: &str,
         conn: &mut PgConnection,
         ids: &[Uuid],
-    ) -> Result<(HashMap<Uuid, (String, String)>, HashSet<Uuid>, HashSet<Uuid>), EntDbError> {
+    ) -> Result<
+        (
+            HashMap<Uuid, (String, String)>,
+            HashSet<Uuid>,
+            HashSet<Uuid>,
+        ),
+        EntDbError,
+    > {
         let noms = noms_tx(conn, etab, ids).await?;
-        let (proteges, caches) = self.masquer_proteges(etab, actor, role, ids, "internat.sorties").await?;
+        let (proteges, caches) = self
+            .masquer_proteges(etab, actor, role, ids, "internat.sorties")
+            .await?;
         Ok((noms, proteges, caches))
     }
 
@@ -1102,7 +1274,10 @@ impl PgEnt {
 
     /// Types de sortie de l'établissement : réglage sans donnée personnelle, lisible de tout compte de
     /// l'établissement (la famille et l'élève choisissent un type).
-    pub async fn lister_types_sortie_a(&self, etab: Uuid) -> Result<Vec<SortieTypeDto>, EntDbError> {
+    pub async fn lister_types_sortie_a(
+        &self,
+        etab: Uuid,
+    ) -> Result<Vec<SortieTypeDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let t = types_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
@@ -1119,7 +1294,8 @@ impl PgEnt {
         b: &SortieTypeSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieTypeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if let Some(a) = b.autorisation.as_deref() {
             if !AUTORISATIONS.contains(&a) {
                 return Err(refus("règle d'autorisation inconnue"));
@@ -1200,7 +1376,9 @@ impl PgEnt {
             return Err(refus("la dernière nuit précède la première"));
         }
         if (b.au_nuit - b.du_nuit).num_days() >= 60 {
-            return Err(refus("une absence couvre 60 nuits au plus : l'annoncer en plusieurs fois"));
+            return Err(refus(
+                "une absence couvre 60 nuits au plus : l'annoncer en plusieurs fois",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let courante = nuit_a_tx(&mut tx, etab, maintenant).await?;
@@ -1227,7 +1405,9 @@ impl PgEnt {
         Self::eleve_existe(&mut tx, etab, b.eleve_id).await?;
         if b.regularisation {
             if b.au_nuit >= courante {
-                return Err(refus("une régularisation ne couvre que des nuits déjà passées"));
+                return Err(refus(
+                    "une régularisation ne couvre que des nuits déjà passées",
+                ));
             }
             if (courante - b.du_nuit).num_days() > REGULARISATION_JOURS_MAX {
                 return Err(refus("une nuit de plus de 45 jours ne se régularise plus ici : s'adresser à la direction"));
@@ -1246,20 +1426,34 @@ impl PgEnt {
             }
         }
         if let Some(p) = b.recupere_par_personne_id {
-            let pour = if b.regularisation { b.du_nuit } else { b.du_nuit.max(jour) };
-            if !matches!(remise_possible_tx(&mut tx, etab, b.eleve_id, p, pour).await?, Remise::Autorisee(_)) {
-                return Err(refus("cette personne n'est pas autorisée à récupérer l'élève"));
+            let pour = if b.regularisation {
+                b.du_nuit
+            } else {
+                b.du_nuit.max(jour)
+            };
+            if !matches!(
+                remise_possible_tx(&mut tx, etab, b.eleve_id, p, pour).await?,
+                Remise::Autorisee(_)
+            ) {
+                return Err(refus(
+                    "cette personne n'est pas autorisée à récupérer l'élève",
+                ));
             }
         }
         // C-1 : pour un mineur, une absence annoncée exige la personne qui récupère l'enfant (même quand l'annonceur
         // est lui-même cette personne : le contrôle de remise ci-dessus s'applique alors aussi), sauf départ seul
         // couvert par l'autorisation annuelle valable du socle 18 (usage « départ seul le week-end »).
-        if qualite == Qualite::Titulaire && !b.regularisation && b.recupere_par_personne_id.is_none() {
+        if qualite == Qualite::Titulaire
+            && !b.regularisation
+            && b.recupere_par_personne_id.is_none()
+        {
             let pour = b.du_nuit.max(jour);
             if !eleve_majeur_tx(&mut tx, etab, b.eleve_id, pour).await? {
                 let t = type_tx(&mut tx, etab, "week_end").await?;
                 if !week_end_complet(b.du_nuit, b.au_nuit)
-                    || verdict_annuel(self, &mut tx, etab, b.eleve_id, &t.usage_accord_code, pour).await != "autorise"
+                    || verdict_annuel(self, &mut tx, etab, b.eleve_id, &t.usage_accord_code, pour)
+                        .await
+                        != "autorise"
                 {
                     return Err(refus(
                         "pour un élève mineur, indiquer la personne qui le récupère (R-IT23), sauf départ seul couvert par l'autorisation annuelle de la famille (socle 18) pour une absence qui commence la veille d'un week-end",
@@ -1280,7 +1474,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if doublon {
-            return Err(conflit("une absence est déjà annoncée sur certaines de ces nuits"));
+            return Err(conflit(
+                "une absence est déjà annoncée sur certaines de ces nuits",
+            ));
         }
         // Heure limite du jour de la première nuit (S-4104) : après elle, l'annonce part au CPE comme demande.
         let limite = parametres_tx(&mut tx, etab).await?.heure_limite_annonce;
@@ -1355,10 +1551,26 @@ impl PgEnt {
         )
         .await?;
         if bloquee {
-            fait_tx(&mut tx, etab, Cible::Absence(id), "blocage", "systeme", None, maintenant, Some("desaccord_connu"), None, None, None)
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Absence(id),
+                "blocage",
+                "systeme",
+                None,
+                maintenant,
+                Some("desaccord_connu"),
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
-        let evt = if b.regularisation && par_cpe { types::INTERNAT_ABSENCE_REGULARISEE } else { types::INTERNAT_ABSENCE_ANNONCEE };
+        let evt = if b.regularisation && par_cpe {
+            types::INTERNAT_ABSENCE_REGULARISEE
+        } else {
+            types::INTERNAT_ABSENCE_ANNONCEE
+        };
         publier(
             &mut tx,
             etab,
@@ -1404,7 +1616,8 @@ impl PgEnt {
             .await?;
         }
         if qualite == Qualite::EleveMajeur {
-            self.informer_parents_du_majeur_tx(&mut tx, etab, actor, b.eleve_id, "absence", id).await?;
+            self.informer_parents_du_majeur_tx(&mut tx, etab, actor, b.eleve_id, "absence", id)
+                .await?;
         }
         let ligne = absence_tx(&mut tx, etab, id, false).await?;
         tx.commit().await.map_err(db)?;
@@ -1459,9 +1672,18 @@ impl PgEnt {
     ) -> Result<Vec<AbsenceDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour).await?;
+        let famille = self
+            .famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
         if famille.is_none() {
-            self.personnel_exiger(etab, actor, role, &[Action::InternatLire, Action::InternatSortiesDecider], eleve).await?;
+            self.personnel_exiger(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatSortiesDecider],
+                eleve,
+            )
+            .await?;
         }
         let lignes: Vec<AbsenceLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_ABSENCE} FROM ent_internat_absence WHERE etablissement_id = $1 AND eleve_id = $2 \
@@ -1473,14 +1695,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (noms, proteges, caches) = if famille.is_some() {
-            (noms_tx(&mut tx, etab, &[eleve]).await?, HashSet::new(), HashSet::new())
+            (
+                noms_tx(&mut tx, etab, &[eleve]).await?,
+                HashSet::new(),
+                HashSet::new(),
+            )
         } else {
-            self.noms_pour_personnel(etab, actor, role, &mut tx, &[eleve]).await?
+            self.noms_pour_personnel(etab, actor, role, &mut tx, &[eleve])
+                .await?
         };
         let mut sortie = Vec::with_capacity(lignes.len());
         for l in &lignes {
             let opp = opposition_tx(&mut tx, etab, Cible::Absence(l.id)).await?;
-            let nom = (!caches.contains(&eleve)).then(|| noms.get(&eleve).cloned()).flatten();
+            let nom = (!caches.contains(&eleve))
+                .then(|| noms.get(&eleve).cloned())
+                .flatten();
             sortie.push(absence_dto(l, nom, proteges.contains(&eleve), opp));
         }
         tx.commit().await.map_err(db)?;
@@ -1495,7 +1724,9 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<AbsenceDto>, EntDbError> {
-        let portee = self.nuit_portee(etab, actor, role, &[Action::InternatSortiesDecider]).await?;
+        let portee = self
+            .nuit_portee(etab, actor, role, &[Action::InternatSortiesDecider])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<AbsenceLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_ABSENCE} FROM ent_internat_absence \
@@ -1511,11 +1742,15 @@ impl PgEnt {
             .filter(|l| portee.as_ref().is_none_or(|p| p.contains(&l.eleve_id)))
             .collect();
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let (noms, proteges, caches) = self.noms_pour_personnel(etab, actor, role, &mut tx, &ids).await?;
+        let (noms, proteges, caches) = self
+            .noms_pour_personnel(etab, actor, role, &mut tx, &ids)
+            .await?;
         let mut sortie = Vec::with_capacity(lignes.len());
         for l in &lignes {
             let opp = opposition_tx(&mut tx, etab, Cible::Absence(l.id)).await?;
-            let nom = (!caches.contains(&l.eleve_id)).then(|| noms.get(&l.eleve_id).cloned()).flatten();
+            let nom = (!caches.contains(&l.eleve_id))
+                .then(|| noms.get(&l.eleve_id).cloned())
+                .flatten();
             sortie.push(absence_dto(l, nom, proteges.contains(&l.eleve_id), opp));
         }
         tx.commit().await.map_err(db)?;
@@ -1535,7 +1770,14 @@ impl PgEnt {
         let motif = texte_court(b.motif_texte.as_deref())?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = absence_tx(&mut tx, etab, id, true).await?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], a.eleve_id).await?;
+        self.personnel_exiger(
+            etab,
+            actor,
+            role,
+            &[Action::InternatSortiesDecider],
+            a.eleve_id,
+        )
+        .await?;
         let (nouveau, acte) = match (b.decision.as_str(), a.statut.as_str()) {
             ("accepter", "demandee" | "annoncee") if a.mode == "annonce" => ("acceptee", "acceptation"),
             ("regulariser", "demandee") if a.mode == "regularisation" => ("regularisee", "regularisation"),
@@ -1558,7 +1800,10 @@ impl PgEnt {
             // Passe 4 (R3) : aucune décision du personnel sur un objet qui tombe. Accepter une absence dont un acte repose
             // sur une personne désormais visée (interdiction ou perte de droit) la ferait partir avec un acte caduc :
             // refus explicite (le personnel voit pourquoi ; la famille, elle, ne lit jamais la cause).
-            if actes_qui_tombent_tx(&mut tx, etab, &[Objet::Absence(&a)], jour).await?.contains_key(&a.id) {
+            if actes_qui_tombent_tx(&mut tx, etab, &[Objet::Absence(&a)], jour)
+                .await?
+                .contains_key(&a.id)
+            {
                 return Err(conflit(
                     "cette demande repose sur un acte (annonce, personne désignée ou autorisation annuelle) posé par une personne qui n'a plus le droit d'agir pour cet élève : l'accepter est impossible ; la refuser, ou la faire annoncer de nouveau par un titulaire",
                 ));
@@ -1566,7 +1811,10 @@ impl PgEnt {
             // Accepter ne rend jamais valable une remise devenue interdite (C-1).
             if let Some(p) = a.recupere_par_personne_id {
                 let pour = a.du_nuit.max(jour);
-                if !matches!(remise_possible_tx(&mut tx, etab, a.eleve_id, p, pour).await?, Remise::Autorisee(_)) {
+                if !matches!(
+                    remise_possible_tx(&mut tx, etab, a.eleve_id, p, pour).await?,
+                    Remise::Autorisee(_)
+                ) {
                     return Err(conflit(
                         "la personne désignée ne peut plus récupérer l'élève (interdiction ou fin d'autorisation) : refuser, ou faire désigner une autre personne",
                     ));
@@ -1587,8 +1835,22 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, Cible::Absence(id), acte, "cpe", Some(actor), maintenant, None, motif.as_deref(), None, None).await?;
-        self.evenements_decision_absence_tx(&mut tx, etab, actor, &a, nouveau, a.statut.as_str()).await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Absence(id),
+            acte,
+            "cpe",
+            Some(actor),
+            maintenant,
+            None,
+            motif.as_deref(),
+            None,
+            None,
+        )
+        .await?;
+        self.evenements_decision_absence_tx(&mut tx, etab, actor, &a, nouveau, a.statut.as_str())
+            .await?;
         let ligne = absence_tx(&mut tx, etab, id, false).await?;
         let opp = opposition_tx(&mut tx, etab, Cible::Absence(id)).await?;
         tx.commit().await.map_err(db)?;
@@ -1606,7 +1868,11 @@ impl PgEnt {
         nouveau: &str,
         ancien: &str,
     ) -> Result<(), EntDbError> {
-        let evt = if nouveau == "regularisee" { types::INTERNAT_ABSENCE_REGULARISEE } else { types::INTERNAT_ABSENCE_DECIDEE };
+        let evt = if nouveau == "regularisee" {
+            types::INTERNAT_ABSENCE_REGULARISEE
+        } else {
+            types::INTERNAT_ABSENCE_DECIDEE
+        };
         publier(
             conn,
             etab,
@@ -1653,20 +1919,37 @@ impl PgEnt {
         let a = absence_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         let courante = nuit_a_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_tx(&mut tx, etab, actor, role, a.eleve_id, jour).await?;
+        let famille = self
+            .famille_tx(&mut tx, etab, actor, role, a.eleve_id, jour)
+            .await?;
         let qualite = match famille {
-            Some(Famille { qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur), .. }) => q,
+            Some(Famille {
+                qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur),
+                ..
+            }) => q,
             Some(_) => return Err(EntDbError::Forbidden),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], a.eleve_id).await?;
+                self.personnel_exiger(
+                    etab,
+                    actor,
+                    role,
+                    &[Action::InternatSortiesDecider],
+                    a.eleve_id,
+                )
+                .await?;
                 Qualite::Personnel
             }
         };
-        if !matches!(a.statut.as_str(), "demandee" | "annoncee" | "acceptee" | "bloquee") {
+        if !matches!(
+            a.statut.as_str(),
+            "demandee" | "annoncee" | "acceptee" | "bloquee"
+        ) {
             return Err(conflit("cette absence ne peut plus être annulée"));
         }
         if a.au_nuit < courante {
-            return Err(conflit("toutes les nuits de cette absence sont passées : on ne les annule plus"));
+            return Err(conflit(
+                "toutes les nuits de cette absence sont passées : on ne les annule plus",
+            ));
         }
         sqlx::query(
             "UPDATE ent_internat_absence SET statut = 'annulee', avant_blocage = NULL, blocage_effet_nuit = NULL, \
@@ -1678,9 +1961,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let q = if qualite == Qualite::Personnel { "cpe" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Absence(id), "annulation", q, Some(actor), maintenant, None, None, None, None).await?;
-        self.evenements_decision_absence_tx(&mut tx, etab, actor, &a, "annulee", a.statut.as_str()).await?;
+        let q = if qualite == Qualite::Personnel {
+            "cpe"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Absence(id),
+            "annulation",
+            q,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await?;
+        self.evenements_decision_absence_tx(&mut tx, etab, actor, &a, "annulee", a.statut.as_str())
+            .await?;
         let ligne = absence_tx(&mut tx, etab, id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(absence_dto(&ligne, None, false, false))
@@ -1702,15 +2003,25 @@ impl PgEnt {
         let a = absence_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         let courante = nuit_a_tx(&mut tx, etab, maintenant).await?;
-        match self.famille_tx(&mut tx, etab, actor, role, a.eleve_id, jour).await? {
-            Some(Famille { qualite: Qualite::Titulaire, .. }) => {}
+        match self
+            .famille_tx(&mut tx, etab, actor, role, a.eleve_id, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: Qualite::Titulaire,
+                ..
+            }) => {}
             _ => return Err(EntDbError::Forbidden),
         }
         if a.annonce_par_user_id == actor {
-            return Err(refus("vous avez annoncé cette absence : l'annuler plutôt que s'y opposer"));
+            return Err(refus(
+                "vous avez annoncé cette absence : l'annuler plutôt que s'y opposer",
+            ));
         }
         if !matches!(a.statut.as_str(), "demandee" | "annoncee" | "acceptee") {
-            return Err(conflit("cette absence n'est plus en cours : aucune opposition possible"));
+            return Err(conflit(
+                "cette absence n'est plus en cours : aucune opposition possible",
+            ));
         }
         if a.au_nuit < courante {
             return Err(conflit("toutes les nuits de cette absence sont passées"));
@@ -1721,7 +2032,12 @@ impl PgEnt {
         // M-B : seul un élève réellement parti (départ constaté) est concerné ; sans départ, il reste attendu.
         let effet_nuit = nuit_commencee_tx(&mut tx, etab, maintenant)
             .await?
-            .filter(|c| a.depart_effectif.is_some() && absence_en_vigueur(&a.statut) && a.du_nuit <= *c && a.au_nuit >= *c)
+            .filter(|c| {
+                a.depart_effectif.is_some()
+                    && absence_en_vigueur(&a.statut)
+                    && a.du_nuit <= *c
+                    && a.au_nuit >= *c
+            })
             .map(|c| c + Duration::days(1));
         sqlx::query(
             "UPDATE ent_internat_absence SET statut = 'bloquee', avant_blocage = statut, blocage_effet_nuit = $4, \
@@ -1734,10 +2050,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, Cible::Absence(id), "opposition", "titulaire", Some(actor), maintenant, Some("desaccord_titulaires"), motif.as_deref(), None, None)
-            .await?;
-        fait_tx(&mut tx, etab, Cible::Absence(id), "blocage", "systeme", None, maintenant, Some("desaccord_titulaires"), None, None, None)
-            .await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Absence(id),
+            "opposition",
+            "titulaire",
+            Some(actor),
+            maintenant,
+            Some("desaccord_titulaires"),
+            motif.as_deref(),
+            None,
+            None,
+        )
+        .await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Absence(id),
+            "blocage",
+            "systeme",
+            None,
+            maintenant,
+            Some("desaccord_titulaires"),
+            None,
+            None,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1790,7 +2130,10 @@ impl PgEnt {
         if a.statut != "bloquee" {
             return Err(conflit("cette absence n'est pas bloquée par un désaccord"));
         }
-        let avant = a.avant_blocage.clone().ok_or_else(|| conflit("état antérieur inconnu"))?;
+        let avant = a
+            .avant_blocage
+            .clone()
+            .ok_or_else(|| conflit("état antérieur inconnu"))?;
         let (nouveau, acte) = match b.decision.as_str() {
             "lever" => (avant.as_str(), "tranchee_levee"),
             "maintenir" => ("refusee", "tranchee_maintenue"),
@@ -1799,7 +2142,15 @@ impl PgEnt {
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         let mut motif_code = "desaccord_titulaires";
         if nouveau != "refusee" {
-            motif_code = motif_de_levee_tx(&mut tx, etab, Cible::Absence(id), a.eleve_id, jour, motif.as_deref()).await?;
+            motif_code = motif_de_levee_tx(
+                &mut tx,
+                etab,
+                Cible::Absence(id),
+                a.eleve_id,
+                jour,
+                motif.as_deref(),
+            )
+            .await?;
             // Lever un blocage ne rend jamais valable une remise devenue interdite (C-1) ; une interdiction SANS personne
             // identifiée, elle, est levée par cette décision même (levée ponctuelle de la direction).
             let pour = a.du_nuit.max(jour);
@@ -1814,7 +2165,9 @@ impl PgEnt {
                 // Un mineur sans personne désignée (acte tombé avec son auteur) ne part que par l'autorisation annuelle.
                 let t = type_tx(&mut tx, etab, "week_end").await?;
                 if !week_end_complet(a.du_nuit, a.au_nuit)
-                    || verdict_annuel(self, &mut tx, etab, a.eleve_id, &t.usage_accord_code, pour).await != "autorise"
+                    || verdict_annuel(self, &mut tx, etab, a.eleve_id, &t.usage_accord_code, pour)
+                        .await
+                        != "autorise"
                 {
                     return Err(conflit(
                         "aucune personne n'est désignée pour récupérer l'élève et aucune autorisation annuelle ne couvre son départ : maintenir le blocage ; la famille annonce de nouveau",
@@ -1840,8 +2193,20 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, Cible::Absence(id), acte, "direction", Some(actor), maintenant, Some(motif_code), motif.as_deref(), None, None)
-            .await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Absence(id),
+            acte,
+            "direction",
+            Some(actor),
+            maintenant,
+            Some(motif_code),
+            motif.as_deref(),
+            None,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1875,8 +2240,15 @@ impl PgEnt {
     }
 
     /// Trancher un désaccord est l'acte de la direction (ou de l'administration), jamais du CPE seul.
-    async fn direction_exiger(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
-        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve).await?;
+    async fn direction_exiger(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve)
+            .await?;
         if !matches!(Role::parse(role), Some(Role::Direction | Role::Admin)) {
             return Err(EntDbError::Forbidden);
         }
@@ -1967,8 +2339,31 @@ async fn promouvoir_tx(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-    fait_tx(conn, etab, Cible::Sortie(s.id), "acceptation", "systeme", None, maintenant, None, None, None, None).await?;
-    evenements_sortie_tx(conn, etab, actor, s, types::INTERNAT_SORTIE_DECIDEE, "autorisee", "exigences_reunies", true).await?;
+    fait_tx(
+        conn,
+        etab,
+        Cible::Sortie(s.id),
+        "acceptation",
+        "systeme",
+        None,
+        maintenant,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await?;
+    evenements_sortie_tx(
+        conn,
+        etab,
+        actor,
+        s,
+        types::INTERNAT_SORTIE_DECIDEE,
+        "autorisee",
+        "exigences_reunies",
+        true,
+    )
+    .await?;
     Ok("autorisee".to_string())
 }
 
@@ -2027,11 +2422,45 @@ async fn bloquer_sortie_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    fait_tx(conn, etab, Cible::Sortie(s.id), "opposition", qualite, Some(actor), maintenant, Some("desaccord_titulaires"), motif, personne_proposee, None)
-        .await?;
-    fait_tx(conn, etab, Cible::Sortie(s.id), "blocage", "systeme", None, maintenant, Some("desaccord_titulaires"), None, None, None)
-        .await?;
-    evenements_sortie_tx(conn, etab, Some(actor), s, types::INTERNAT_ABSENCE_BLOQUEE, "bloquee", "opposition", s.statut == "autorisee").await
+    fait_tx(
+        conn,
+        etab,
+        Cible::Sortie(s.id),
+        "opposition",
+        qualite,
+        Some(actor),
+        maintenant,
+        Some("desaccord_titulaires"),
+        motif,
+        personne_proposee,
+        None,
+    )
+    .await?;
+    fait_tx(
+        conn,
+        etab,
+        Cible::Sortie(s.id),
+        "blocage",
+        "systeme",
+        None,
+        maintenant,
+        Some("desaccord_titulaires"),
+        None,
+        None,
+        None,
+    )
+    .await?;
+    evenements_sortie_tx(
+        conn,
+        etab,
+        Some(actor),
+        s,
+        types::INTERNAT_ABSENCE_BLOQUEE,
+        "bloquee",
+        "opposition",
+        s.statut == "autorisee",
+    )
+    .await
 }
 
 /// Blocage posé par le système (interdiction sans personne identifiée) : la direction tranche. **Gardé** : seule une sortie
@@ -2058,8 +2487,31 @@ async fn bloquer_sortie_systeme_tx(
     if n == 0 {
         return Ok(false);
     }
-    fait_tx(conn, etab, Cible::Sortie(s.id), "blocage", "systeme", None, maintenant, Some(motif), None, s.avec_personne_id, None).await?;
-    evenements_sortie_tx(conn, etab, None, s, types::INTERNAT_ABSENCE_BLOQUEE, "bloquee", motif, s.statut == "autorisee").await?;
+    fait_tx(
+        conn,
+        etab,
+        Cible::Sortie(s.id),
+        "blocage",
+        "systeme",
+        None,
+        maintenant,
+        Some(motif),
+        None,
+        s.avec_personne_id,
+        None,
+    )
+    .await?;
+    evenements_sortie_tx(
+        conn,
+        etab,
+        None,
+        s,
+        types::INTERNAT_ABSENCE_BLOQUEE,
+        "bloquee",
+        motif,
+        s.statut == "autorisee",
+    )
+    .await?;
     Ok(true)
 }
 
@@ -2090,8 +2542,20 @@ async fn bloquer_absence_systeme_tx(
     if n == 0 {
         return Ok(false);
     }
-    fait_tx(conn, etab, Cible::Absence(ab.id), "blocage", "systeme", None, maintenant, Some(motif), None, ab.recupere_par_personne_id, None)
-        .await?;
+    fait_tx(
+        conn,
+        etab,
+        Cible::Absence(ab.id),
+        "blocage",
+        "systeme",
+        None,
+        maintenant,
+        Some(motif),
+        None,
+        ab.recupere_par_personne_id,
+        None,
+    )
+    .await?;
     publier(
         conn,
         etab,
@@ -2118,7 +2582,9 @@ async fn changement_vaut_opposition_tx(
     nouvelle: Option<Uuid>,
     devient_seul: bool,
 ) -> Result<bool, EntDbError> {
-    let Some(ancienne) = s.avec_personne_id else { return Ok(false) };
+    let Some(ancienne) = s.avec_personne_id else {
+        return Ok(false);
+    };
     if !devient_seul {
         match nouvelle {
             Some(n) if meme_personne_tx(conn, etab, ancienne, n).await? => return Ok(false),
@@ -2136,7 +2602,9 @@ async fn changement_vaut_opposition_tx(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(matches!(auteur, Some((Some(u), q)) if u != actor && matches!(q.as_str(), "titulaire" | "eleve_majeur")))
+    Ok(
+        matches!(auteur, Some((Some(u), q)) if u != actor && matches!(q.as_str(), "titulaire" | "eleve_majeur")),
+    )
 }
 
 impl PgEnt {
@@ -2163,11 +2631,21 @@ impl PgEnt {
         eleve: Uuid,
         jour: NaiveDate,
     ) -> Result<(Qualite, Famille), EntDbError> {
-        match self.famille_tx(conn, etab, actor, role, eleve, jour).await? {
+        match self
+            .famille_tx(conn, etab, actor, role, eleve, jour)
+            .await?
+        {
             Some(f) => Ok((f.qualite, f)),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve).await?;
-                Ok((Qualite::Personnel, Famille { qualite: Qualite::Personnel, peut_autoriser: false }))
+                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve)
+                    .await?;
+                Ok((
+                    Qualite::Personnel,
+                    Famille {
+                        qualite: Qualite::Personnel,
+                        peut_autoriser: false,
+                    },
+                ))
             }
         }
     }
@@ -2181,7 +2659,9 @@ impl PgEnt {
         b: &SortieDemandeDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieDto, EntDbError> {
-        if b.fin_prevue <= b.debut || (b.fin_prevue - b.debut) < Duration::minutes(SORTIE_MIN_MINUTES) {
+        if b.fin_prevue <= b.debut
+            || (b.fin_prevue - b.debut) < Duration::minutes(SORTIE_MIN_MINUTES)
+        {
             return Err(refus("une sortie dure 15 minutes au moins"));
         }
         if b.fin_prevue <= maintenant {
@@ -2192,11 +2672,15 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let (qualite, famille) = self.acteur_sortie_tx(&mut tx, etab, actor, role, b.eleve_id, jour).await?;
+        let (qualite, famille) = self
+            .acteur_sortie_tx(&mut tx, etab, actor, role, b.eleve_id, jour)
+            .await?;
         Self::eleve_existe(&mut tx, etab, b.eleve_id).await?;
         let t = type_tx(&mut tx, etab, &b.type_code).await?;
         if !t.actif {
-            return Err(refus("ce type de sortie est désactivé dans l'établissement"));
+            return Err(refus(
+                "ce type de sortie est désactivé dans l'établissement",
+            ));
         }
         if (b.fin_prevue - b.debut) > Duration::hours(i64::from(t.duree_max_heures)) {
             return Err(refus("cette sortie dépasse la durée maximale de son type"));
@@ -2224,7 +2708,9 @@ impl PgEnt {
             }
         }
         if t.correspondant_requis && correspondant.is_none() {
-            return Err(refus("ce type de sortie se fait chez un correspondant désigné"));
+            return Err(refus(
+                "ce type de sortie se fait chez un correspondant désigné",
+            ));
         }
         if let Some(c) = correspondant {
             let ligne = sqlx::query(
@@ -2264,14 +2750,26 @@ impl PgEnt {
         if let Some(p) = avec {
             let r = remise_possible_tx(&mut tx, etab, b.eleve_id, p, jour_debut).await?;
             if !matches!(r, Remise::Autorisee(_)) {
-                return Err(refus("cette personne n'est pas autorisée à récupérer l'élève"));
+                return Err(refus(
+                    "cette personne n'est pas autorisée à récupérer l'élève",
+                ));
             }
         }
         // Accord annuel du socle 18 : seul un verdict « autorise » vaut accord (jamais par défaut).
-        let accord_annuel = if matches!(t.autorisation.as_str(), "annuelle" | "annuelle_ou_ponctuelle")
-            || (b.seul && !majeur)
+        let accord_annuel = if matches!(
+            t.autorisation.as_str(),
+            "annuelle" | "annuelle_ou_ponctuelle"
+        ) || (b.seul && !majeur)
         {
-            let v = verdict_annuel(self, &mut tx, etab, b.eleve_id, &t.usage_accord_code, jour_debut).await;
+            let v = verdict_annuel(
+                self,
+                &mut tx,
+                etab,
+                b.eleve_id,
+                &t.usage_accord_code,
+                jour_debut,
+            )
+            .await;
             v == "autorise"
         } else {
             false
@@ -2289,7 +2787,8 @@ impl PgEnt {
             }
         }
         // Un désaccord connu entre titulaires bloque la demande et la renvoie au CPE (R-IT20).
-        let bloquee = qualite != Qualite::Personnel && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
+        let bloquee =
+            qualite != Qualite::Personnel && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
         let accord_propre = matches!(qualite, Qualite::Titulaire | Qualite::EleveMajeur);
         let accord_le = (accord_propre || accord_annuel).then_some(maintenant);
         let accord_user = accord_propre.then_some(actor);
@@ -2325,22 +2824,87 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_sortie)?;
-        let qualite_fait = if qualite == Qualite::Personnel { "personnel" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Sortie(id), "demande", qualite_fait, Some(actor), maintenant, None, None, avec, Some(b.fin_prevue))
-            .await?;
+        let qualite_fait = if qualite == Qualite::Personnel {
+            "personnel"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            "demande",
+            qualite_fait,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            avec,
+            Some(b.fin_prevue),
+        )
+        .await?;
         if accord_propre {
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "accord_titulaire", qualite.code(), Some(actor), maintenant, None, None, None, None)
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "accord_titulaire",
+                qualite.code(),
+                Some(actor),
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
         } else if accord_annuel {
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "accord_titulaire", "systeme", None, maintenant, None, None, None, None)
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "accord_titulaire",
+                "systeme",
+                None,
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         if decision_cpe_le.is_some() {
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "acceptation", "cpe", Some(actor), maintenant, None, None, None, None).await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "acceptation",
+                "cpe",
+                Some(actor),
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         if bloquee {
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "blocage", "systeme", None, maintenant, Some("desaccord_connu"), None, None, None)
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "blocage",
+                "systeme",
+                None,
+                maintenant,
+                Some("desaccord_connu"),
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         let mut ligne = sortie_tx(&mut tx, etab, id, true).await?;
         evenements_sortie_tx(
@@ -2372,9 +2936,12 @@ impl PgEnt {
             ligne = sortie_tx(&mut tx, etab, id, false).await?;
         }
         if qualite == Qualite::EleveMajeur {
-            self.informer_parents_du_majeur_tx(&mut tx, etab, actor, b.eleve_id, "sortie", id).await?;
+            self.informer_parents_du_majeur_tx(&mut tx, etab, actor, b.eleve_id, "sortie", id)
+                .await?;
         }
-        let dto = self.sortie_vers_dto(&mut tx, etab, &ligne, None, false).await?;
+        let dto = self
+            .sortie_vers_dto(&mut tx, etab, &ligne, None, false)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -2394,11 +2961,23 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour).await?;
+        let famille = self
+            .famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour)
+            .await?;
         let qualite = match famille {
-            Some(f @ Famille { qualite: Qualite::Titulaire | Qualite::EleveMajeur, .. }) if f.peut_autoriser => f.qualite,
-            Some(Famille { qualite: Qualite::Titulaire, .. }) => {
-                return Err(refus("votre lien avec l'élève ne vous permet pas d'autoriser une sortie"))
+            Some(
+                f @ Famille {
+                    qualite: Qualite::Titulaire | Qualite::EleveMajeur,
+                    ..
+                },
+            ) if f.peut_autoriser => f.qualite,
+            Some(Famille {
+                qualite: Qualite::Titulaire,
+                ..
+            }) => {
+                return Err(refus(
+                    "votre lien avec l'élève ne vous permet pas d'autoriser une sortie",
+                ))
             }
             _ => return Err(EntDbError::Forbidden),
         };
@@ -2412,16 +2991,25 @@ impl PgEnt {
             if s.statut != "demandee" {
                 return Err(conflit("cette sortie n'attend plus de réponse"));
             }
-            if s.accord_titulaire_user_id.is_some_and(|u| u != actor) || s.accord_titulaire_le.is_some() {
+            if s.accord_titulaire_user_id.is_some_and(|u| u != actor)
+                || s.accord_titulaire_le.is_some()
+            {
                 return Err(conflit("l'accord de la famille est déjà donné"));
             }
             if let Some(p) = b.avec_personne_id {
                 if s.seul {
-                    return Err(refus("cette sortie se fait seul : aucune personne à désigner"));
+                    return Err(refus(
+                        "cette sortie se fait seul : aucune personne à désigner",
+                    ));
                 }
                 let jd = jour_local_tx(&mut tx, etab, s.debut).await?;
-                if !matches!(remise_possible_tx(&mut tx, etab, s.eleve_id, p, jd).await?, Remise::Autorisee(_)) {
-                    return Err(refus("cette personne n'est pas autorisée à récupérer l'élève"));
+                if !matches!(
+                    remise_possible_tx(&mut tx, etab, s.eleve_id, p, jd).await?,
+                    Remise::Autorisee(_)
+                ) {
+                    return Err(refus(
+                        "cette personne n'est pas autorisée à récupérer l'élève",
+                    ));
                 }
             }
             // Moyen 1 : désigner une AUTRE personne que celle qu'un autre titulaire a désignée vaut opposition.
@@ -2432,7 +3020,17 @@ impl PgEnt {
                 _ => false,
             };
             if opposition {
-                bloquer_sortie_tx(&mut tx, etab, actor, qualite.code(), &s, motif.as_deref(), b.avec_personne_id, maintenant).await?;
+                bloquer_sortie_tx(
+                    &mut tx,
+                    etab,
+                    actor,
+                    qualite.code(),
+                    &s,
+                    motif.as_deref(),
+                    b.avec_personne_id,
+                    maintenant,
+                )
+                .await?;
             } else {
                 sqlx::query(
                     "UPDATE ent_internat_sortie SET accord_titulaire_le = $3, accord_titulaire_user_id = $4, \
@@ -2447,8 +3045,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "accord_titulaire", qualite.code(), Some(actor), maintenant, None, motif.as_deref(), b.avec_personne_id, None)
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "accord_titulaire",
+                    qualite.code(),
+                    Some(actor),
+                    maintenant,
+                    None,
+                    motif.as_deref(),
+                    b.avec_personne_id,
+                    None,
+                )
+                .await?;
                 let l = sortie_tx(&mut tx, etab, id, true).await?;
                 promouvoir_tx(&mut tx, etab, &l, &t, majeur, Some(actor), maintenant).await?;
             }
@@ -2463,7 +3073,9 @@ impl PgEnt {
                 ("refusee", "refus", None)
             };
             if nouveau == "refusee" && motif.is_none() {
-                return Err(refus("un refus s'accompagne d'un motif court lu par la famille"));
+                return Err(refus(
+                    "un refus s'accompagne d'un motif court lu par la famille",
+                ));
             }
             sqlx::query(
                 "UPDATE ent_internat_sortie SET statut = $3, avant_blocage = CASE WHEN $3 = 'bloquee' THEN statut END, \
@@ -2476,14 +3088,52 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            fait_tx(&mut tx, etab, Cible::Sortie(id), acte, qualite.code(), Some(actor), maintenant, motif_code, motif.as_deref(), None, None)
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                acte,
+                qualite.code(),
+                Some(actor),
+                maintenant,
+                motif_code,
+                motif.as_deref(),
+                None,
+                None,
+            )
+            .await?;
             if nouveau == "bloquee" {
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "blocage", "systeme", None, maintenant, Some("desaccord_titulaires"), None, None, None)
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "blocage",
+                    "systeme",
+                    None,
+                    maintenant,
+                    Some("desaccord_titulaires"),
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
             }
-            let evt = if nouveau == "bloquee" { types::INTERNAT_ABSENCE_BLOQUEE } else { types::INTERNAT_SORTIE_DECIDEE };
-            evenements_sortie_tx(&mut tx, etab, Some(actor), &s, evt, nouveau, "refus_titulaire", s.statut == "autorisee").await?;
+            let evt = if nouveau == "bloquee" {
+                types::INTERNAT_ABSENCE_BLOQUEE
+            } else {
+                types::INTERNAT_SORTIE_DECIDEE
+            };
+            evenements_sortie_tx(
+                &mut tx,
+                etab,
+                Some(actor),
+                &s,
+                evt,
+                nouveau,
+                "refus_titulaire",
+                s.statut == "autorisee",
+            )
+            .await?;
         }
         let l = sortie_tx(&mut tx, etab, id, false).await?;
         let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
@@ -2505,15 +3155,26 @@ impl PgEnt {
         let motif = texte_court(b.motif_texte.as_deref())?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], s.eleve_id).await?;
+        self.personnel_exiger(
+            etab,
+            actor,
+            role,
+            &[Action::InternatSortiesDecider],
+            s.eleve_id,
+        )
+        .await?;
         let t = type_tx(&mut tx, etab, &s.type_code).await?;
         if matches!(b.decision.as_str(), "accepter_retard" | "refuser_retard") {
             // E-2 : le CPE décide d'un retard qui ferait couvrir la nuit à une sortie qui ne la couvrait pas.
             let Some(fin) = s.retard_demande_fin else {
-                return Err(conflit("aucun retard n'attend de décision pour cette sortie"));
+                return Err(conflit(
+                    "aucun retard n'attend de décision pour cette sortie",
+                ));
             };
             if !matches!(s.statut.as_str(), "autorisee" | "partie") {
-                return Err(conflit("cette sortie n'est plus en cours : le retard demandé ne s'applique plus"));
+                return Err(conflit(
+                    "cette sortie n'est plus en cours : le retard demandé ne s'applique plus",
+                ));
             }
             if b.decision == "accepter_retard" {
                 sqlx::query(
@@ -2527,8 +3188,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(erreur_sortie)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "retard_annonce", "cpe", Some(actor), maintenant, None, motif.as_deref(), None, Some(fin))
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "retard_annonce",
+                    "cpe",
+                    Some(actor),
+                    maintenant,
+                    None,
+                    motif.as_deref(),
+                    None,
+                    Some(fin),
+                )
+                .await?;
                 publier(
                     &mut tx,
                     etab,
@@ -2564,8 +3237,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "retard_refuse", "cpe", Some(actor), maintenant, None, motif.as_deref(), None, Some(fin))
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "retard_refuse",
+                    "cpe",
+                    Some(actor),
+                    maintenant,
+                    None,
+                    motif.as_deref(),
+                    None,
+                    Some(fin),
+                )
+                .await?;
             }
             let l = sortie_tx(&mut tx, etab, id, false).await?;
             let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
@@ -2573,7 +3258,9 @@ impl PgEnt {
             return Ok(dto);
         }
         if s.statut == "bloquee" {
-            return Err(conflit("cette sortie est bloquée par un désaccord : la direction tranche"));
+            return Err(conflit(
+                "cette sortie est bloquée par un désaccord : la direction tranche",
+            ));
         }
         if s.statut != "demandee" {
             return Err(conflit("cette sortie n'attend plus de décision"));
@@ -2584,7 +3271,10 @@ impl PgEnt {
             "autoriser" => {
                 // Passe 4 (R3) : aucune décision du personnel sur un objet qui tombe (voir `decider_absence_a`).
                 let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-                if actes_qui_tombent_tx(&mut tx, etab, &[Objet::Sortie(&s)], jour).await?.contains_key(&s.id) {
+                if actes_qui_tombent_tx(&mut tx, etab, &[Objet::Sortie(&s)], jour)
+                    .await?
+                    .contains_key(&s.id)
+                {
                     return Err(conflit(
                         "cette sortie repose sur un acte (demande, accord, personne désignée ou autorisation annuelle) posé par une personne qui n'a plus le droit d'agir pour cet élève : l'autoriser est impossible ; la refuser, ou la faire redemander par un titulaire",
                     ));
@@ -2600,16 +3290,40 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "acceptation", "cpe", Some(actor), maintenant, None, motif.as_deref(), None, None)
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "acceptation",
+                    "cpe",
+                    Some(actor),
+                    maintenant,
+                    None,
+                    motif.as_deref(),
+                    None,
+                    None,
+                )
+                .await?;
                 let l = sortie_tx(&mut tx, etab, id, true).await?;
-                let nouveau = promouvoir_tx(&mut tx, etab, &l, &t, majeur, Some(actor), maintenant).await?;
+                let nouveau =
+                    promouvoir_tx(&mut tx, etab, &l, &t, majeur, Some(actor), maintenant).await?;
                 if nouveau == "demandee" {
-                    evenements_sortie_tx(&mut tx, etab, Some(actor), &l, types::INTERNAT_SORTIE_DECIDEE, "demandee", "cpe_accepte", false).await?;
+                    evenements_sortie_tx(
+                        &mut tx,
+                        etab,
+                        Some(actor),
+                        &l,
+                        types::INTERNAT_SORTIE_DECIDEE,
+                        "demandee",
+                        "cpe_accepte",
+                        false,
+                    )
+                    .await?;
                 }
             }
             "refuser" => {
-                let motif = motif.ok_or_else(|| refus("un refus s'accompagne d'un motif lu par la famille"))?;
+                let motif = motif
+                    .ok_or_else(|| refus("un refus s'accompagne d'un motif lu par la famille"))?;
                 sqlx::query("UPDATE ent_internat_sortie SET statut = 'refusee', modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(id)
@@ -2617,9 +3331,31 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(id), "refus", "cpe", Some(actor), maintenant, Some("reglement"), Some(&motif), None, None)
-                    .await?;
-                evenements_sortie_tx(&mut tx, etab, Some(actor), &s, types::INTERNAT_SORTIE_DECIDEE, "refusee", "cpe_refuse", false).await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(id),
+                    "refus",
+                    "cpe",
+                    Some(actor),
+                    maintenant,
+                    Some("reglement"),
+                    Some(&motif),
+                    None,
+                    None,
+                )
+                .await?;
+                evenements_sortie_tx(
+                    &mut tx,
+                    etab,
+                    Some(actor),
+                    &s,
+                    types::INTERNAT_SORTIE_DECIDEE,
+                    "refusee",
+                    "cpe_refuse",
+                    false,
+                )
+                .await?;
             }
             _ => return Err(refus("décision inconnue (autoriser, refuser)")),
         }
@@ -2642,16 +3378,39 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let (qualite, _) = match self.famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour).await? {
-            Some(f) if f.qualite != Qualite::Eleve || s.demande_par_user_id == Some(actor) => (f.qualite, f),
+        let (qualite, _) = match self
+            .famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour)
+            .await?
+        {
+            Some(f) if f.qualite != Qualite::Eleve || s.demande_par_user_id == Some(actor) => {
+                (f.qualite, f)
+            }
             Some(_) => return Err(EntDbError::Forbidden),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], s.eleve_id).await?;
-                (Qualite::Personnel, Famille { qualite: Qualite::Personnel, peut_autoriser: false })
+                self.personnel_exiger(
+                    etab,
+                    actor,
+                    role,
+                    &[Action::InternatSortiesDecider],
+                    s.eleve_id,
+                )
+                .await?;
+                (
+                    Qualite::Personnel,
+                    Famille {
+                        qualite: Qualite::Personnel,
+                        peut_autoriser: false,
+                    },
+                )
             }
         };
-        if !matches!(s.statut.as_str(), "demandee" | "autorisee" | "suspendue" | "bloquee") {
-            return Err(conflit("cette sortie ne peut plus être annulée (partie, terminée ou déjà décidée)"));
+        if !matches!(
+            s.statut.as_str(),
+            "demandee" | "autorisee" | "suspendue" | "bloquee"
+        ) {
+            return Err(conflit(
+                "cette sortie ne peut plus être annulée (partie, terminée ou déjà décidée)",
+            ));
         }
         sqlx::query(
             "UPDATE ent_internat_sortie SET statut = 'annulee', avant_blocage = NULL, modifie_le = $3 \
@@ -2663,9 +3422,36 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let q = if qualite == Qualite::Personnel { "cpe" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Sortie(id), "annulation", q, Some(actor), maintenant, None, None, None, None).await?;
-        evenements_sortie_tx(&mut tx, etab, Some(actor), &s, types::INTERNAT_SORTIE_DECIDEE, "annulee", "annulation", s.statut == "autorisee").await?;
+        let q = if qualite == Qualite::Personnel {
+            "cpe"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            "annulation",
+            q,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await?;
+        evenements_sortie_tx(
+            &mut tx,
+            etab,
+            Some(actor),
+            &s,
+            types::INTERNAT_SORTIE_DECIDEE,
+            "annulee",
+            "annulation",
+            s.statut == "autorisee",
+        )
+        .await?;
         let l = sortie_tx(&mut tx, etab, id, false).await?;
         let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
         tx.commit().await.map_err(db)?;
@@ -2687,20 +3473,40 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        match self.famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour).await? {
-            Some(Famille { qualite: Qualite::Titulaire, .. }) => {}
+        match self
+            .famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: Qualite::Titulaire,
+                ..
+            }) => {}
             _ => return Err(EntDbError::Forbidden),
         }
         if s.demande_par_user_id == Some(actor) || s.accord_titulaire_user_id == Some(actor) {
-            return Err(refus("vous avez demandé ou accordé cette sortie : l'annuler plutôt que s'y opposer"));
+            return Err(refus(
+                "vous avez demandé ou accordé cette sortie : l'annuler plutôt que s'y opposer",
+            ));
         }
         if !matches!(s.statut.as_str(), "demandee" | "autorisee" | "suspendue") {
-            return Err(conflit("cette sortie n'est plus en cours : aucune opposition possible"));
+            return Err(conflit(
+                "cette sortie n'est plus en cours : aucune opposition possible",
+            ));
         }
         if s.fin_ajustee <= maintenant {
             return Err(conflit("cette sortie est terminée"));
         }
-        bloquer_sortie_tx(&mut tx, etab, actor, "titulaire", &s, motif.as_deref(), None, maintenant).await?;
+        bloquer_sortie_tx(
+            &mut tx,
+            etab,
+            actor,
+            "titulaire",
+            &s,
+            motif.as_deref(),
+            None,
+            maintenant,
+        )
+        .await?;
         let l = sortie_tx(&mut tx, etab, id, false).await?;
         let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
         tx.commit().await.map_err(db)?;
@@ -2724,7 +3530,10 @@ impl PgEnt {
         if s.statut != "bloquee" {
             return Err(conflit("cette sortie n'est pas bloquée par un désaccord"));
         }
-        let avant = s.avant_blocage.clone().ok_or_else(|| conflit("état antérieur inconnu"))?;
+        let avant = s
+            .avant_blocage
+            .clone()
+            .ok_or_else(|| conflit("état antérieur inconnu"))?;
         let (nouveau, acte) = match b.decision.as_str() {
             "lever" => (avant.as_str(), "tranchee_levee"),
             "maintenir" => ("refusee", "tranchee_maintenue"),
@@ -2733,7 +3542,15 @@ impl PgEnt {
         let mut motif_code = "desaccord_titulaires";
         if nouveau != "refusee" {
             let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-            motif_code = motif_de_levee_tx(&mut tx, etab, Cible::Sortie(id), s.eleve_id, jour, motif.as_deref()).await?;
+            motif_code = motif_de_levee_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                s.eleve_id,
+                jour,
+                motif.as_deref(),
+            )
+            .await?;
         }
         let motif_fait = if nouveau == "refusee" {
             Some(motif.clone().unwrap_or_else(|| {
@@ -2753,8 +3570,20 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_sortie)?;
-        fait_tx(&mut tx, etab, Cible::Sortie(id), acte, "direction", Some(actor), maintenant, Some(motif_code), motif_fait.as_deref(), None, None)
-            .await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            acte,
+            "direction",
+            Some(actor),
+            maintenant,
+            Some(motif_code),
+            motif_fait.as_deref(),
+            None,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -2801,11 +3630,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let (qualite, famille) = self.acteur_sortie_tx(&mut tx, etab, actor, role, s.eleve_id, jour).await?;
+        let (qualite, famille) = self
+            .acteur_sortie_tx(&mut tx, etab, actor, role, s.eleve_id, jour)
+            .await?;
         if qualite == Qualite::Eleve || (qualite == Qualite::Titulaire && !famille.peut_autoriser) {
             return Err(EntDbError::Forbidden);
         }
-        if !matches!(s.statut.as_str(), "demandee" | "autorisee" | "suspendue") || s.correspondant_id.is_some() {
+        if !matches!(s.statut.as_str(), "demandee" | "autorisee" | "suspendue")
+            || s.correspondant_id.is_some()
+        {
             return Err(conflit("on ne change plus la personne de cette sortie (partie, terminée ou chez un correspondant)"));
         }
         let t = type_tx(&mut tx, etab, &s.type_code).await?;
@@ -2814,10 +3647,20 @@ impl PgEnt {
         let mut annuel = false;
         if b.seul {
             if !t.seul_permis || b.avec_personne_id.is_some() {
-                return Err(refus("ce type de sortie ne se fait pas seul, ou une personne est aussi désignée"));
+                return Err(refus(
+                    "ce type de sortie ne se fait pas seul, ou une personne est aussi désignée",
+                ));
             }
             if !majeur && t.autorisation != "ponctuelle" {
-                let v = verdict_annuel(self, &mut tx, etab, s.eleve_id, &t.usage_accord_code, jour_debut).await;
+                let v = verdict_annuel(
+                    self,
+                    &mut tx,
+                    etab,
+                    s.eleve_id,
+                    &t.usage_accord_code,
+                    jour_debut,
+                )
+                .await;
                 if v != "autorise" {
                     return Err(refus("un départ seul d'un mineur exige l'autorisation annuelle de la famille (socle 18)"));
                 }
@@ -2826,16 +3669,32 @@ impl PgEnt {
         }
         if let Some(p) = b.avec_personne_id {
             let jd = jour_local_tx(&mut tx, etab, s.debut).await?;
-            if !matches!(remise_possible_tx(&mut tx, etab, s.eleve_id, p, jd).await?, Remise::Autorisee(_)) {
-                return Err(refus("cette personne n'est pas autorisée à récupérer l'élève"));
+            if !matches!(
+                remise_possible_tx(&mut tx, etab, s.eleve_id, p, jd).await?,
+                Remise::Autorisee(_)
+            ) {
+                return Err(refus(
+                    "cette personne n'est pas autorisée à récupérer l'élève",
+                ));
             }
         }
         // Moyen 1 : changer la personne désignée par un autre titulaire vaut opposition (le plus restrictif l'emporte :
         // l'ancienne désignation reste en place, la sortie est bloquée jusqu'à la décision de la direction).
         if qualite == Qualite::Titulaire
-            && changement_vaut_opposition_tx(&mut tx, etab, &s, actor, b.avec_personne_id, b.seul).await?
+            && changement_vaut_opposition_tx(&mut tx, etab, &s, actor, b.avec_personne_id, b.seul)
+                .await?
         {
-            bloquer_sortie_tx(&mut tx, etab, actor, qualite.code(), &s, None, b.avec_personne_id, maintenant).await?;
+            bloquer_sortie_tx(
+                &mut tx,
+                etab,
+                actor,
+                qualite.code(),
+                &s,
+                None,
+                b.avec_personne_id,
+                maintenant,
+            )
+            .await?;
             let l = sortie_tx(&mut tx, etab, id, false).await?;
             let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
             tx.commit().await.map_err(db)?;
@@ -2853,8 +3712,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let q = if qualite == Qualite::Personnel { "cpe" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Sortie(id), "reprise", q, Some(actor), maintenant, None, None, b.avec_personne_id, None).await?;
+        let q = if qualite == Qualite::Personnel {
+            "cpe"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            "reprise",
+            q,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            b.avec_personne_id,
+            None,
+        )
+        .await?;
         // Moyen 2 : passer un MINEUR en départ « seul » remet à zéro l'accord de la famille donné pour un départ
         // accompagné : il ne vaut pas pour un départ sans personne. Seule l'autorisation annuelle (socle 18, relue
         // à l'instant) le remplace ; à défaut, la sortie retourne à la demande et la famille répond de nouveau.
@@ -2871,9 +3747,24 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "accord_remis_a_zero", "systeme", None, maintenant, None, None, None, None).await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "accord_remis_a_zero",
+                "systeme",
+                None,
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
             let l = sortie_tx(&mut tx, etab, id, true).await?;
-            if matches!(l.statut.as_str(), "autorisee" | "suspendue") && !sortie_prete(&l, &t, majeur) {
+            if matches!(l.statut.as_str(), "autorisee" | "suspendue")
+                && !sortie_prete(&l, &t, majeur)
+            {
                 sqlx::query("UPDATE ent_internat_sortie SET statut = 'demandee', modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(id)
@@ -2881,7 +3772,17 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                evenements_sortie_tx(&mut tx, etab, Some(actor), &l, types::INTERNAT_SORTIE_DECIDEE, "demandee", "accord_remis_a_zero", false).await?;
+                evenements_sortie_tx(
+                    &mut tx,
+                    etab,
+                    Some(actor),
+                    &l,
+                    types::INTERNAT_SORTIE_DECIDEE,
+                    "demandee",
+                    "accord_remis_a_zero",
+                    false,
+                )
+                .await?;
             } else {
                 promouvoir_tx(&mut tx, etab, &l, &t, majeur, Some(actor), maintenant).await?;
             }
@@ -2912,30 +3813,59 @@ impl PgEnt {
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         // E-2 : seul un titulaire dont le lien permet d'autoriser les sorties, l'élève majeur ou le CPE annonce un
         // retard (ni un surveillant, ni un titulaire sans ce droit, ni l'élève mineur).
-        let qualite = match self.famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour).await? {
-            Some(Famille { qualite: Qualite::Titulaire, peut_autoriser: true }) => Qualite::Titulaire,
-            Some(Famille { qualite: Qualite::EleveMajeur, .. }) => Qualite::EleveMajeur,
-            Some(Famille { qualite: Qualite::Titulaire, .. }) => {
-                return Err(refus("votre lien avec l'élève ne vous permet pas d'annoncer un retard de retour"))
+        let qualite = match self
+            .famille_tx(&mut tx, etab, actor, role, s.eleve_id, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: Qualite::Titulaire,
+                peut_autoriser: true,
+            }) => Qualite::Titulaire,
+            Some(Famille {
+                qualite: Qualite::EleveMajeur,
+                ..
+            }) => Qualite::EleveMajeur,
+            Some(Famille {
+                qualite: Qualite::Titulaire,
+                ..
+            }) => {
+                return Err(refus(
+                    "votre lien avec l'élève ne vous permet pas d'annoncer un retard de retour",
+                ))
             }
             Some(_) => return Err(EntDbError::Forbidden),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], s.eleve_id).await?;
+                self.personnel_exiger(
+                    etab,
+                    actor,
+                    role,
+                    &[Action::InternatSortiesDecider],
+                    s.eleve_id,
+                )
+                .await?;
                 Qualite::Personnel
             }
         };
         if !matches!(s.statut.as_str(), "autorisee" | "partie") {
-            return Err(conflit("un retard s'annonce pour une sortie autorisée ou en cours"));
+            return Err(conflit(
+                "un retard s'annonce pour une sortie autorisée ou en cours",
+            ));
         }
         if b.nouveau_retour <= s.fin_ajustee {
-            return Err(refus("le nouveau retour doit être postérieur au retour attendu"));
+            return Err(refus(
+                "le nouveau retour doit être postérieur au retour attendu",
+            ));
         }
         if b.nouveau_retour > s.fin_prevue + Duration::hours(RETARD_MAX_HEURES) {
-            return Err(refus("un retard décale le retour de 48 heures au plus : au-delà, joindre le CPE"));
+            return Err(refus(
+                "un retard décale le retour de 48 heures au plus : au-delà, joindre le CPE",
+            ));
         }
         // Plafond : la durée maximale du type, plus une marge de 6 heures (train supprimé, grève).
         let t = type_tx(&mut tx, etab, &s.type_code).await?;
-        if b.nouveau_retour > s.debut + Duration::hours(i64::from(t.duree_max_heures) + RETARD_MARGE_HEURES) {
+        if b.nouveau_retour
+            > s.debut + Duration::hours(i64::from(t.duree_max_heures) + RETARD_MARGE_HEURES)
+        {
             return Err(refus(
                 "ce retard dépasse la durée maximale du type de sortie (marge de 6 heures comprise) : joindre le CPE",
             ));
@@ -2948,7 +3878,9 @@ impl PgEnt {
         let couvrirait = nuits_couvertes_tx(&mut tx, etab, s.debut, b.nouveau_retour).await?;
         if qualite != Qualite::Personnel && couvrirait > couvrait {
             if s.retard_demande_fin.is_some() {
-                return Err(conflit("une demande de retard attend déjà la décision du CPE"));
+                return Err(conflit(
+                    "une demande de retard attend déjà la décision du CPE",
+                ));
             }
             sqlx::query(
                 "UPDATE ent_internat_sortie SET retard_demande_fin = $3, retard_demande_par_user_id = $4, modifie_le = $5 \
@@ -2962,8 +3894,20 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            fait_tx(&mut tx, etab, Cible::Sortie(id), "retard_demande", qualite.code(), Some(actor), maintenant, Some(motif_code), None, None, Some(b.nouveau_retour))
-                .await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(id),
+                "retard_demande",
+                qualite.code(),
+                Some(actor),
+                maintenant,
+                Some(motif_code),
+                None,
+                None,
+                Some(b.nouveau_retour),
+            )
+            .await?;
             publier(
                 &mut tx,
                 etab,
@@ -2992,9 +3936,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_sortie)?;
-        let q = if qualite == Qualite::Personnel { "personnel" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Sortie(id), "retard_annonce", q, Some(actor), maintenant, Some(motif_code), None, None, Some(b.nouveau_retour))
-            .await?;
+        let q = if qualite == Qualite::Personnel {
+            "personnel"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            "retard_annonce",
+            q,
+            Some(actor),
+            maintenant,
+            Some(motif_code),
+            None,
+            None,
+            Some(b.nouveau_retour),
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -3029,7 +3989,13 @@ impl PgEnt {
 // ───────────────────────── Sorties : lectures, contrôle de départ et de retour ─────────────────────────
 
 /// Un cas de cette nature existe-t-il déjà (ouvert **ou clos**) pour l'élève et la nuit ? Un cas clos n'est pas rouvert.
-async fn cas_existe_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, nuit: NaiveDate, nature: &str) -> Result<bool, EntDbError> {
+async fn cas_existe_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    nuit: NaiveDate,
+    nature: &str,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_internat_cas \
           WHERE etablissement_id = $1 AND eleve_id = $2 AND nuit = $3 AND nature = $4)",
@@ -3081,7 +4047,11 @@ async fn clore_non_recupere_tx(
 }
 
 /// Dernier blocage posé sur la cible (code de motif) : `interdiction_remise`, `interdiction_auteur`, `desaccord_titulaires`…
-async fn cause_blocage_tx(conn: &mut PgConnection, etab: Uuid, cible: Cible) -> Result<Option<String>, EntDbError> {
+async fn cause_blocage_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cible: Cible,
+) -> Result<Option<String>, EntDbError> {
     let (colonne, id) = match cible {
         Cible::Absence(i) => ("absence_id", i),
         Cible::Sortie(i) => ("sortie_id", i),
@@ -3117,7 +4087,9 @@ async fn motif_de_levee_tx(
         Some("interdiction_auteur") => "interdiction_auteur",
         _ => "desaccord_titulaires",
     };
-    let sans_cible = interdiction_sans_cible_depuis_tx(conn, etab, eleve, jour, false).await?.is_some();
+    let sans_cible = interdiction_sans_cible_depuis_tx(conn, etab, eleve, jour, false)
+        .await?
+        .is_some();
     if motif.is_none() && (code != "desaccord_titulaires" || sans_cible) {
         return Err(refus(
             "motif obligatoire : lever un blocage dû à une interdiction est une décision explicite de la direction, tracée",
@@ -3140,15 +4112,34 @@ async fn depart_refuse<T>(
     message: &'static str,
     interdit: bool,
 ) -> Result<T, EntDbError> {
-    fait_tx(&mut tx, etab, cible, "depart_refuse", "personnel", Some(actor), a, Some(motif_code), None, personne, None)
-        .await?;
+    fait_tx(
+        &mut tx,
+        etab,
+        cible,
+        "depart_refuse",
+        "personnel",
+        Some(actor),
+        a,
+        Some(motif_code),
+        None,
+        personne,
+        None,
+    )
+    .await?;
     tx.commit().await.map_err(db)?;
-    Err(if interdit { conflit(message) } else { refus(message) })
+    Err(if interdit {
+        conflit(message)
+    } else {
+        refus(message)
+    })
 }
 
 /// Heure d'un geste de contrôle : jamais dans le futur (5 minutes de tolérance d'horloge), jamais antidatée de plus
 /// de 30 minutes (une antidate réécrirait une nuit passée).
-fn heure_du_geste(a: Option<DateTime<Utc>>, maintenant: DateTime<Utc>) -> Result<DateTime<Utc>, EntDbError> {
+fn heure_du_geste(
+    a: Option<DateTime<Utc>>,
+    maintenant: DateTime<Utc>,
+) -> Result<DateTime<Utc>, EntDbError> {
     let a = a.unwrap_or(maintenant);
     if a > maintenant + Duration::minutes(5) {
         return Err(refus("l'heure du geste ne peut pas être dans le futur"));
@@ -3184,12 +4175,33 @@ impl PgEnt {
     ) -> Result<Vec<SortieDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour).await?;
+        let famille = self
+            .famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
         if famille.is_none() {
-            self.personnel_exiger(etab, actor, role, &[Action::InternatLire, Action::InternatSortiesDecider, Action::InternatAppel], eleve)
-                .await?;
-            crate::internat_nuit::journaliser_lecture_eleves_tx(&mut tx, etab, actor, "sorties", Some(eleve), None, &[eleve], maintenant)
-                .await?;
+            self.personnel_exiger(
+                etab,
+                actor,
+                role,
+                &[
+                    Action::InternatLire,
+                    Action::InternatSortiesDecider,
+                    Action::InternatAppel,
+                ],
+                eleve,
+            )
+            .await?;
+            crate::internat_nuit::journaliser_lecture_eleves_tx(
+                &mut tx,
+                etab,
+                actor,
+                "sorties",
+                Some(eleve),
+                None,
+                &[eleve],
+                maintenant,
+            )
+            .await?;
         }
         let lignes: Vec<SortieLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_SORTIE} FROM ent_internat_sortie WHERE etablissement_id = $1 AND eleve_id = $2 \
@@ -3201,22 +4213,39 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (noms, proteges, caches) = if famille.is_some() {
-            (noms_tx(&mut tx, etab, &[eleve]).await?, HashSet::new(), HashSet::new())
+            (
+                noms_tx(&mut tx, etab, &[eleve]).await?,
+                HashSet::new(),
+                HashSet::new(),
+            )
         } else {
-            self.noms_pour_personnel(etab, actor, role, &mut tx, &[eleve]).await?
+            self.noms_pour_personnel(etab, actor, role, &mut tx, &[eleve])
+                .await?
         };
         let mut sortie = Vec::with_capacity(lignes.len());
         for l in &lignes {
-            let nom = (!caches.contains(&eleve)).then(|| noms.get(&eleve).cloned()).flatten();
-            sortie.push(self.sortie_vers_dto(&mut tx, etab, l, nom, proteges.contains(&eleve)).await?);
+            let nom = (!caches.contains(&eleve))
+                .then(|| noms.get(&eleve).cloned())
+                .flatten();
+            sortie.push(
+                self.sortie_vers_dto(&mut tx, etab, l, nom, proteges.contains(&eleve))
+                    .await?,
+            );
         }
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
 
     /// File du CPE : sorties demandées en attente et sorties bloquées par un désaccord.
-    pub async fn sorties_a_traiter_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<SortieDto>, EntDbError> {
-        let portee = self.nuit_portee(etab, actor, role, &[Action::InternatSortiesDecider]).await?;
+    pub async fn sorties_a_traiter_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<SortieDto>, EntDbError> {
+        let portee = self
+            .nuit_portee(etab, actor, role, &[Action::InternatSortiesDecider])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<SortieLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_SORTIE} FROM ent_internat_sortie \
@@ -3233,11 +4262,18 @@ impl PgEnt {
             .filter(|l| portee.as_ref().is_none_or(|p| p.contains(&l.eleve_id)))
             .collect();
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let (noms, proteges, caches) = self.noms_pour_personnel(etab, actor, role, &mut tx, &ids).await?;
+        let (noms, proteges, caches) = self
+            .noms_pour_personnel(etab, actor, role, &mut tx, &ids)
+            .await?;
         let mut sortie = Vec::with_capacity(lignes.len());
         for l in &lignes {
-            let nom = (!caches.contains(&l.eleve_id)).then(|| noms.get(&l.eleve_id).cloned()).flatten();
-            sortie.push(self.sortie_vers_dto(&mut tx, etab, l, nom, proteges.contains(&l.eleve_id)).await?);
+            let nom = (!caches.contains(&l.eleve_id))
+                .then(|| noms.get(&l.eleve_id).cloned())
+                .flatten();
+            sortie.push(
+                self.sortie_vers_dto(&mut tx, etab, l, nom, proteges.contains(&l.eleve_id))
+                    .await?,
+            );
         }
         tx.commit().await.map_err(db)?;
         Ok(sortie)
@@ -3281,14 +4317,18 @@ impl PgEnt {
             .map_err(db)?;
         }
         let s = sortie_tx(&mut tx, etab, id, true).await?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], s.eleve_id).await?;
+        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], s.eleve_id)
+            .await?;
         let t = type_tx(&mut tx, etab, &s.type_code).await?;
         let jour = jour_local_tx(&mut tx, etab, a).await?;
         let cible = Cible::Sortie(id);
         // Passe 3 — « un acte tombe avec son auteur » (règle unique, `actes.rs`), avant tout autre contrôle et pour tout
         // état en attente ou en vigueur (demandée, autorisée, suspendue, bloquée) : demande, accord, personne désignée,
         // autorisation annuelle d'un auteur désormais visé. La décision revient au CPE.
-        if matches!(s.statut.as_str(), "demandee" | "autorisee" | "suspendue" | "bloquee") {
+        if matches!(
+            s.statut.as_str(),
+            "demandee" | "autorisee" | "suspendue" | "bloquee"
+        ) {
             let chutes = actes_qui_tombent_tx(&mut tx, etab, &[Objet::Sortie(&s)], jour).await?;
             if let Some(chute) = chutes.get(&id) {
                 appliquer_sortie_tx(&mut tx, etab, &s, chute, a).await?;
@@ -3323,7 +4363,9 @@ impl PgEnt {
             _ => return Err(conflit("cette sortie est terminée, refusée ou annulée")),
         }
         if a < s.debut - Duration::minutes(DEPART_AVANCE_MAX_MINUTES) {
-            return Err(refus("trop tôt : le départ se contrôle trois heures avant l'heure prévue au plus"));
+            return Err(refus(
+                "trop tôt : le départ se contrôle trois heures avant l'heure prévue au plus",
+            ));
         }
         if a >= s.fin_ajustee {
             return Err(conflit("l'heure prévue de cette sortie est dépassée"));
@@ -3332,7 +4374,15 @@ impl PgEnt {
         // E-A : un correspondant désigné par un compte désormais interdit est suspendu avant le contrôle ci-dessous.
         if s.correspondant_id.is_some() {
             let mut echecs_revue = 0;
-            suspendre_correspondants_auteur_tx(&mut tx, etab, Some(s.eleve_id), jour, a, &mut echecs_revue).await?;
+            suspendre_correspondants_auteur_tx(
+                &mut tx,
+                etab,
+                Some(s.eleve_id),
+                jour,
+                a,
+                &mut echecs_revue,
+            )
+            .await?;
         }
         // Le correspondant désigné doit l'être encore (CIT-33).
         if let Some(c) = s.correspondant_id {
@@ -3356,7 +4406,10 @@ impl PgEnt {
         }
         // Moyen 3 : dès que la sortie repose sur l'autorisation annuelle (départ seul ou accompagné), le verdict du
         // socle 18 est relu au moment du départ : retirée entre-temps, la sortie est suspendue et le départ refusé.
-        if s.par_autorisation_annuelle && verdict_annuel(self, &mut tx, etab, s.eleve_id, &t.usage_accord_code, jour).await != "autorise" {
+        if s.par_autorisation_annuelle
+            && verdict_annuel(self, &mut tx, etab, s.eleve_id, &t.usage_accord_code, jour).await
+                != "autorise"
+        {
             sqlx::query("UPDATE ent_internat_sortie SET statut = 'suspendue', modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
@@ -3364,8 +4417,31 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            fait_tx(&mut tx, etab, cible, "suspension", "systeme", None, a, Some("autorisation_revoquee"), None, None, None).await?;
-            evenements_sortie_tx(&mut tx, etab, Some(actor), &s, types::INTERNAT_SORTIE_DECIDEE, "suspendue", "autorisation_annuelle", true).await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                cible,
+                "suspension",
+                "systeme",
+                None,
+                a,
+                Some("autorisation_revoquee"),
+                None,
+                None,
+                None,
+            )
+            .await?;
+            evenements_sortie_tx(
+                &mut tx,
+                etab,
+                Some(actor),
+                &s,
+                types::INTERNAT_SORTIE_DECIDEE,
+                "suspendue",
+                "autorisation_annuelle",
+                true,
+            )
+            .await?;
             return depart_refuse(
                 tx, etab, cible, actor, a, "autorisation_revoquee", None,
                 "départ refusé : l'autorisation annuelle de sortie n'est plus valable : appeler le CPE",
@@ -3376,15 +4452,22 @@ impl PgEnt {
         let remis = b.remis_a_personne_id;
         let mut controle = "majeur";
         match (s.seul, remis) {
-            (true, Some(_)) => return Err(refus("cette sortie se fait seul : aucune remise à une personne")),
+            (true, Some(_)) => {
+                return Err(refus(
+                    "cette sortie se fait seul : aucune remise à une personne",
+                ))
+            }
             (true, None) => {
                 // Départ seul d'un mineur : l'autorisation annuelle (relue ci-dessus) ou l'accord de la famille sur la
                 // sortie, quel que soit le décideur du type (Moyen 4).
                 if !majeur {
                     // M-A : une interdiction de remise sans personne identifiée est en vigueur : pas de départ seul sans
                     // décision de la direction.
-                    if seul_arrete_par_interdiction_tx(&mut tx, etab, cible, s.eleve_id, jour).await? {
-                        bloquer_sortie_systeme_tx(&mut tx, etab, &s, "interdiction_remise", a).await?;
+                    if seul_arrete_par_interdiction_tx(&mut tx, etab, cible, s.eleve_id, jour)
+                        .await?
+                    {
+                        bloquer_sortie_systeme_tx(&mut tx, etab, &s, "interdiction_remise", a)
+                            .await?;
                         return depart_refuse(
                             tx, etab, cible, actor, a, "interdiction_remise", None,
                             "départ seul refusé : une interdiction de remise sans personne identifiée est en vigueur : appeler la direction",
@@ -3405,7 +4488,9 @@ impl PgEnt {
             }
             (false, None) => {
                 if !majeur {
-                    return Err(refus("départ accompagné : indiquer la personne à qui l'élève est remis (R-IT23)"));
+                    return Err(refus(
+                        "départ accompagné : indiquer la personne à qui l'élève est remis (R-IT23)",
+                    ));
                 }
             }
             (false, Some(p)) => {
@@ -3468,8 +4553,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, cible, "depart", "personnel", Some(actor), a, None, Some(controle), remis, None).await?;
-        evenements_sortie_tx(&mut tx, etab, Some(actor), &s, types::INTERNAT_SORTIE_PARTIE, "partie", controle, false).await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            cible,
+            "depart",
+            "personnel",
+            Some(actor),
+            a,
+            None,
+            Some(controle),
+            remis,
+            None,
+        )
+        .await?;
+        evenements_sortie_tx(
+            &mut tx,
+            etab,
+            Some(actor),
+            &s,
+            types::INTERNAT_SORTIE_PARTIE,
+            "partie",
+            controle,
+            false,
+        )
+        .await?;
         clore_non_recupere_tx(&mut tx, etab, actor, s.eleve_id, a).await?;
         let l = sortie_tx(&mut tx, etab, id, false).await?;
         let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
@@ -3494,7 +4602,8 @@ impl PgEnt {
         let a = heure_du_geste(b.a, maintenant)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ab = absence_tx(&mut tx, etab, id, true).await?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], ab.eleve_id).await?;
+        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], ab.eleve_id)
+            .await?;
         let jour = jour_local_tx(&mut tx, etab, a).await?;
         let cible = Cible::Absence(id);
         match ab.statut.as_str() {
@@ -3514,7 +4623,9 @@ impl PgEnt {
             return Err(conflit("cet élève est déjà parti pour cette absence"));
         }
         if jour < ab.du_nuit || jour > ab.au_nuit {
-            return Err(refus("le départ se contrôle le jour d'une des nuits de l'absence"));
+            return Err(refus(
+                "le départ se contrôle le jour d'une des nuits de l'absence",
+            ));
         }
         let majeur = eleve_majeur_tx(&mut tx, etab, ab.eleve_id, jour).await?;
         // Passe 3 — « un acte tombe avec son auteur » (règle unique, `actes.rs`) : annonce, personne désignée ou
@@ -3536,7 +4647,8 @@ impl PgEnt {
         let mut controle = "majeur";
         match remis {
             Some(p) => {
-                let remise = remise_pour_tx(&mut tx, etab, Some(cible), ab.eleve_id, p, jour).await?;
+                let remise =
+                    remise_pour_tx(&mut tx, etab, Some(cible), ab.eleve_id, p, jour).await?;
                 match remise {
                     Remise::Autorisee(_) => {}
                     Remise::Interdite | Remise::InterditeSansCible => {
@@ -3576,10 +4688,13 @@ impl PgEnt {
             }
             None if !majeur => {
                 if ab.recupere_par_personne_id.is_some() {
-                    return Err(refus("départ accompagné : indiquer la personne à qui l'élève est remis (R-IT23)"));
+                    return Err(refus(
+                        "départ accompagné : indiquer la personne à qui l'élève est remis (R-IT23)",
+                    ));
                 }
                 if seul_arrete_par_interdiction_tx(&mut tx, etab, cible, ab.eleve_id, jour).await? {
-                    bloquer_absence_systeme_tx(&mut tx, etab, &ab, "interdiction_remise", a).await?;
+                    bloquer_absence_systeme_tx(&mut tx, etab, &ab, "interdiction_remise", a)
+                        .await?;
                     return depart_refuse(
                         tx, etab, cible, actor, a, "interdiction_remise", None,
                         "départ seul refusé : une interdiction de remise sans personne identifiée est en vigueur : appeler la direction",
@@ -3591,7 +4706,9 @@ impl PgEnt {
                 // F-B : l'autorisation annuelle « départ seul le week-end » ne couvre une absence que si sa première nuit
                 // est une veille de week-end.
                 if !week_end_complet(ab.du_nuit, ab.au_nuit)
-                    || verdict_annuel(self, &mut tx, etab, ab.eleve_id, &t.usage_accord_code, jour).await != "autorise"
+                    || verdict_annuel(self, &mut tx, etab, ab.eleve_id, &t.usage_accord_code, jour)
+                        .await
+                        != "autorise"
                 {
                     return depart_refuse(
                         tx, etab, cible, actor, a, "autorisation_revoquee", None,
@@ -3616,7 +4733,20 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, cible, "depart", "personnel", Some(actor), a, None, Some(controle), remis, None).await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            cible,
+            "depart",
+            "personnel",
+            Some(actor),
+            a,
+            None,
+            Some(controle),
+            remis,
+            None,
+        )
+        .await?;
         clore_non_recupere_tx(&mut tx, etab, actor, ab.eleve_id, a).await?;
         publier(
             &mut tx,
@@ -3650,7 +4780,8 @@ impl PgEnt {
         let a = heure_du_geste(b.a, maintenant)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sortie_tx(&mut tx, etab, id, true).await?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], s.eleve_id).await?;
+        self.personnel_exiger(etab, actor, role, &[Action::InternatAppel], s.eleve_id)
+            .await?;
         if s.statut != "partie" {
             return Err(conflit("cet élève n'est pas parti pour cette sortie"));
         }
@@ -3670,7 +4801,11 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let retour = if a < dernier_matin && s.fin_ajustee >= dernier_matin { dernier_matin } else { a };
+        let retour = if a < dernier_matin && s.fin_ajustee >= dernier_matin {
+            dernier_matin
+        } else {
+            a
+        };
         sqlx::query(
             "UPDATE ent_internat_sortie SET statut = 'rentree', retour_effectif = $3, modifie_le = $4 \
               WHERE etablissement_id = $1 AND id = $2",
@@ -3682,7 +4817,20 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        fait_tx(&mut tx, etab, Cible::Sortie(id), "retour", "personnel", Some(actor), a, None, None, None, None).await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Sortie(id),
+            "retour",
+            "personnel",
+            Some(actor),
+            a,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await?;
         // Un cas ouvert pour ce retard (ou ce « non récupéré ») se ferme : l'élève est là.
         let clos: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
             "UPDATE ent_internat_cas SET issue = 'retrouve', issue_le = $3, issue_par_user_id = $4, \
@@ -3711,7 +4859,17 @@ impl PgEnt {
             )
             .await?;
         }
-        evenements_sortie_tx(&mut tx, etab, Some(actor), &s, types::INTERNAT_SORTIE_RENTREE, "rentree", "retour", true).await?;
+        evenements_sortie_tx(
+            &mut tx,
+            etab,
+            Some(actor),
+            &s,
+            types::INTERNAT_SORTIE_RENTREE,
+            "rentree",
+            "retour",
+            true,
+        )
+        .await?;
         let l = sortie_tx(&mut tx, etab, id, false).await?;
         let dto = self.sortie_vers_dto(&mut tx, etab, &l, None, false).await?;
         tx.commit().await.map_err(db)?;
@@ -3729,7 +4887,14 @@ impl PgEnt {
         nuit: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<SortieDuSoirDto>, EntDbError> {
-        let portee = self.nuit_portee(etab, actor, role, &[Action::InternatAppel, Action::InternatLire]).await?;
+        let portee = self
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatAppel, Action::InternatLire],
+            )
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(Uuid, Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT s.id, s.eleve_id, s.type_code, s.statut, s.fin_ajustee FROM ent_internat_sortie s \
@@ -3743,23 +4908,37 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let rows: Vec<_> = rows.into_iter().filter(|r| portee.as_ref().is_none_or(|p| p.contains(&r.1))).collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .filter(|r| portee.as_ref().is_none_or(|p| p.contains(&r.1)))
+            .collect();
         let ids: Vec<Uuid> = rows.iter().map(|r| r.1).collect();
-        let (noms, proteges, caches) = self.noms_pour_personnel(etab, actor, role, &mut tx, &ids).await?;
-        crate::internat_nuit::journaliser_lecture_eleves_tx(&mut tx, etab, actor, "sorties", None, None, &ids, maintenant).await?;
+        let (noms, proteges, caches) = self
+            .noms_pour_personnel(etab, actor, role, &mut tx, &ids)
+            .await?;
+        crate::internat_nuit::journaliser_lecture_eleves_tx(
+            &mut tx, etab, actor, "sorties", None, None, &ids, maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(sortie_id, eleve_id, type_code, statut, fin_ajustee)| SortieDuSoirDto {
-                sortie_id,
-                eleve_id,
-                nom: (!caches.contains(&eleve_id)).then(|| noms.get(&eleve_id).map(|n| n.0.clone())).flatten(),
-                prenom: (!caches.contains(&eleve_id)).then(|| noms.get(&eleve_id).map(|n| n.1.clone())).flatten(),
-                protege: proteges.contains(&eleve_id),
-                type_code,
-                statut,
-                fin_ajustee,
-            })
+            .map(
+                |(sortie_id, eleve_id, type_code, statut, fin_ajustee)| SortieDuSoirDto {
+                    sortie_id,
+                    eleve_id,
+                    nom: (!caches.contains(&eleve_id))
+                        .then(|| noms.get(&eleve_id).map(|n| n.0.clone()))
+                        .flatten(),
+                    prenom: (!caches.contains(&eleve_id))
+                        .then(|| noms.get(&eleve_id).map(|n| n.1.clone()))
+                        .flatten(),
+                    protege: proteges.contains(&eleve_id),
+                    type_code,
+                    statut,
+                    fin_ajustee,
+                },
+            )
             .collect())
     }
 }
@@ -3779,7 +4958,8 @@ impl PgEnt {
         jour: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<DepartsPrevusDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = Self::preparer_departs_tx(&mut tx, etab, Some(actor), jour, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -3799,9 +4979,20 @@ impl PgEnt {
         }
         let t = type_tx(conn, etab, "week_end").await?;
         if !t.actif {
-            return Ok(DepartsPrevusDto { jour, crees: 0, deja_couverts: 0, sans_personne: 0 });
+            return Ok(DepartsPrevusDto {
+                jour,
+                crees: 0,
+                deja_couverts: 0,
+                sans_personne: 0,
+            });
         }
-        let debut = instant_mural_tx(conn, etab, jour, NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default()).await?;
+        let debut = instant_mural_tx(
+            conn,
+            etab,
+            jour,
+            NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default(),
+        )
+        .await?;
         // Qui part : attendu la veille, pas attendu ce soir. `couvert` : déjà pris en compte, rien à créer : retiré de
         // l'attendu de ce soir (stage, mobilité…), ou une absence en vigueur couvre la nuit, ou une sortie (en vigueur
         // ou en attente) couvre l'heure de départ. Les deux calculs de l'attendu sont matérialisés une fois.
@@ -3826,10 +5017,19 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let a_creer: Vec<Uuid> = partants.iter().filter(|(_, couvert)| !*couvert).map(|(e, _)| *e).collect();
+        let a_creer: Vec<Uuid> = partants
+            .iter()
+            .filter(|(_, couvert)| !*couvert)
+            .map(|(e, _)| *e)
+            .collect();
         let mut deja = partants.iter().filter(|(_, couvert)| *couvert).count() as i32;
         if a_creer.is_empty() {
-            return Ok(DepartsPrevusDto { jour, crees: 0, deja_couverts: deja, sans_personne: 0 });
+            return Ok(DepartsPrevusDto {
+                jour,
+                crees: 0,
+                deja_couverts: deja,
+                sans_personne: 0,
+            });
         }
         // Retour prévu : la première nuit où l'élève est de nouveau attendu (au plus 14 jours plus tard).
         let mut retour: HashMap<Uuid, NaiveDate> = HashMap::new();
@@ -3884,8 +5084,34 @@ impl PgEnt {
                 }
                 Err(e) => return Err(db(e)),
             }
-            fait_tx(conn, etab, Cible::Sortie(id), "demande", "systeme", None, maintenant, None, None, None, Some(fin)).await?;
-            fait_tx(conn, etab, Cible::Sortie(id), "acceptation", "systeme", None, maintenant, None, None, None, None).await?;
+            fait_tx(
+                conn,
+                etab,
+                Cible::Sortie(id),
+                "demande",
+                "systeme",
+                None,
+                maintenant,
+                None,
+                None,
+                None,
+                Some(fin),
+            )
+            .await?;
+            fait_tx(
+                conn,
+                etab,
+                Cible::Sortie(id),
+                "acceptation",
+                "systeme",
+                None,
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
             publier(
                 conn,
                 etab,
@@ -3900,7 +5126,12 @@ impl PgEnt {
             .await?;
             crees += 1;
         }
-        Ok(DepartsPrevusDto { jour, crees, deja_couverts: deja, sans_personne: crees })
+        Ok(DepartsPrevusDto {
+            jour,
+            crees,
+            deja_couverts: deja,
+            sans_personne: crees,
+        })
     }
 
     /// INT-167 : liste de remise du jour pour le surveillant et l'accueil : qui part, à quelle heure, qui peut le
@@ -3916,7 +5147,9 @@ impl PgEnt {
         jour: NaiveDate,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<ListeRemiseLigneDto>, EntDbError> {
-        let portee = self.nuit_portee(etab, actor, role, &[Action::InternatAppel]).await?;
+        let portee = self
+            .nuit_portee(etab, actor, role, &[Action::InternatAppel])
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<SortieLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_SORTIE} FROM ent_internat_sortie \
@@ -3942,7 +5175,10 @@ impl PgEnt {
         .map_err(db)?;
         // Un majeur part seul : sa famille n'a aucune remise à contrôler.
         let mut cibles: Vec<CibleRemise> = Vec::with_capacity(lignes.len() + absences.len());
-        for l in lignes.into_iter().filter(|l| portee.as_ref().is_none_or(|p| p.contains(&l.eleve_id))) {
+        for l in lignes
+            .into_iter()
+            .filter(|l| portee.as_ref().is_none_or(|p| p.contains(&l.eleve_id)))
+        {
             cibles.push(CibleRemise {
                 sortie_id: Some(l.id),
                 absence_id: None,
@@ -3955,14 +5191,31 @@ impl PgEnt {
                 avec: l.avec_personne_id,
             });
         }
-        for ab in absences.into_iter().filter(|x| portee.as_ref().is_none_or(|p| p.contains(&x.eleve_id))) {
+        for ab in absences
+            .into_iter()
+            .filter(|x| portee.as_ref().is_none_or(|p| p.contains(&x.eleve_id)))
+        {
             if eleve_majeur_tx(&mut tx, etab, ab.eleve_id, jour).await? {
                 continue;
             }
-            let debut = instant_mural_tx(&mut tx, etab, ab.du_nuit, NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default()).await?;
+            let debut = instant_mural_tx(
+                &mut tx,
+                etab,
+                ab.du_nuit,
+                NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default(),
+            )
+            .await?;
             let fin = match ab.retour_prevu {
                 Some(r) => r,
-                None => instant_mural_tx(&mut tx, etab, ab.au_nuit + Duration::days(1), NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default()).await?,
+                None => {
+                    instant_mural_tx(
+                        &mut tx,
+                        etab,
+                        ab.au_nuit + Duration::days(1),
+                        NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default(),
+                    )
+                    .await?
+                }
             };
             cibles.push(CibleRemise {
                 sortie_id: None,
@@ -3977,11 +5230,14 @@ impl PgEnt {
             });
         }
         let ids: Vec<Uuid> = cibles.iter().map(|c| c.eleve_id).collect();
-        let (noms, proteges, caches) = self.noms_pour_personnel(etab, actor, role, &mut tx, &ids).await?;
+        let (noms, proteges, caches) = self
+            .noms_pour_personnel(etab, actor, role, &mut tx, &ids)
+            .await?;
         let mut sortie = Vec::with_capacity(cibles.len());
         for c in &cibles {
             let masque = caches.contains(&c.eleve_id);
-            let (mut autorisees, mut interdites_ids_noms, mut non_nominative) = (Vec::new(), Vec::new(), false);
+            let (mut autorisees, mut interdites_ids_noms, mut non_nominative) =
+                (Vec::new(), Vec::new(), false);
             if !masque {
                 // Personnes qui pourraient prendre l'élève : titulaires, personnes autorisées à récupérer, tiers autorisés.
                 let candidats: Vec<(Uuid, String, String)> = sqlx::query_as(
@@ -4000,8 +5256,15 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 for (pid, nom, prenom) in &candidats {
-                    if let Remise::Autorisee(relation) = remise_possible_tx(&mut tx, etab, c.eleve_id, *pid, jour).await? {
-                        autorisees.push(PersonneRemiseDto { personne_id: *pid, nom: nom.clone(), prenom: prenom.clone(), relation });
+                    if let Remise::Autorisee(relation) =
+                        remise_possible_tx(&mut tx, etab, c.eleve_id, *pid, jour).await?
+                    {
+                        autorisees.push(PersonneRemiseDto {
+                            personne_id: *pid,
+                            nom: nom.clone(),
+                            prenom: prenom.clone(),
+                            relation,
+                        });
                     }
                 }
                 interdites_ids_noms = sqlx::query_as(
@@ -4029,15 +5292,24 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             }
-            let interdites_ids: HashSet<Uuid> = interdites_ids_noms.iter().map(|i: &(Uuid, String, String)| i.0).collect();
+            let interdites_ids: HashSet<Uuid> = interdites_ids_noms
+                .iter()
+                .map(|i: &(Uuid, String, String)| i.0)
+                .collect();
             // La personne prévue n'est présentée comme telle que si elle est autorisée aujourd'hui.
-            let prevue = c.avec.and_then(|p| autorisees.iter().find(|a| a.personne_id == p).cloned());
+            let prevue = c
+                .avec
+                .and_then(|p| autorisees.iter().find(|a| a.personne_id == p).cloned());
             sortie.push(ListeRemiseLigneDto {
                 sortie_id: c.sortie_id,
                 absence_id: c.absence_id,
                 eleve_id: c.eleve_id,
-                nom: (!masque).then(|| noms.get(&c.eleve_id).map(|n| n.0.clone())).flatten(),
-                prenom: (!masque).then(|| noms.get(&c.eleve_id).map(|n| n.1.clone())).flatten(),
+                nom: (!masque)
+                    .then(|| noms.get(&c.eleve_id).map(|n| n.0.clone()))
+                    .flatten(),
+                prenom: (!masque)
+                    .then(|| noms.get(&c.eleve_id).map(|n| n.1.clone()))
+                    .flatten(),
                 protege: proteges.contains(&c.eleve_id),
                 type_code: c.type_code.clone(),
                 debut: c.debut,
@@ -4045,15 +5317,33 @@ impl PgEnt {
                 seul: c.seul,
                 statut: c.statut.clone(),
                 personne_prevue: prevue,
-                personnes_autorisees: autorisees.into_iter().filter(|a| !interdites_ids.contains(&a.personne_id)).collect(),
+                personnes_autorisees: autorisees
+                    .into_iter()
+                    .filter(|a| !interdites_ids.contains(&a.personne_id))
+                    .collect(),
                 personnes_interdites: interdites_ids_noms
                     .into_iter()
-                    .map(|(personne_id, nom, prenom)| PersonneRemiseDto { personne_id, nom, prenom, relation: String::new() })
+                    .map(|(personne_id, nom, prenom)| PersonneRemiseDto {
+                        personne_id,
+                        nom,
+                        prenom,
+                        relation: String::new(),
+                    })
                     .collect(),
                 interdiction_non_nominative: non_nominative,
             });
         }
-        crate::internat_nuit::journaliser_lecture_eleves_tx(&mut tx, etab, actor, "liste_remise", None, None, &ids, maintenant).await?;
+        crate::internat_nuit::journaliser_lecture_eleves_tx(
+            &mut tx,
+            etab,
+            actor,
+            "liste_remise",
+            None,
+            None,
+            &ids,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
@@ -4063,7 +5353,11 @@ impl PgEnt {
     /// départ de week-end qui n'a pas eu lieu à l'heure limite de récupération ; fait expirer les sorties
     /// jamais utilisées ; **revoit** les sorties à venir (une personne devenue interdite, un correspondant
     /// suspendu suspendent la sortie). Idempotente : un seul cas ouvert par élève et par nuit.
-    pub async fn veille_sorties_a(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<VeilleSortiesDto, EntDbError> {
+    pub async fn veille_sorties_a(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<VeilleSortiesDto, EntDbError> {
         Ok(self.veille_sorties_bilan_a(etab, maintenant).await?.0)
     }
 
@@ -4093,7 +5387,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (eleve,) in en_retard {
-            if self.ouvrir_cas_tx(&mut tx, etab, None, None, eleve, nuit, "retard_retour", maintenant).await?.is_some() {
+            if self
+                .ouvrir_cas_tx(
+                    &mut tx,
+                    etab,
+                    None,
+                    None,
+                    eleve,
+                    nuit,
+                    "retard_retour",
+                    maintenant,
+                )
+                .await?
+                .is_some()
+            {
                 sortie.cas_retard_retour += 1;
             }
         }
@@ -4124,7 +5431,19 @@ impl PgEnt {
             };
             if maintenant >= limite + seuil
                 && !cas_existe_tx(&mut tx, etab, eleve, nuit, "non_recupere").await?
-                && self.ouvrir_cas_tx(&mut tx, etab, None, None, eleve, nuit, "non_recupere", maintenant).await?.is_some()
+                && self
+                    .ouvrir_cas_tx(
+                        &mut tx,
+                        etab,
+                        None,
+                        None,
+                        eleve,
+                        nuit,
+                        "non_recupere",
+                        maintenant,
+                    )
+                    .await?
+                    .is_some()
             {
                 sortie.cas_non_recupere += 1;
             }
@@ -4153,13 +5472,29 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !sans_depart.is_empty() {
-            let limite = instant_mural_tx(&mut tx, etab, nuit, p.heure_recuperation_vendredi).await?;
+            let limite =
+                instant_mural_tx(&mut tx, etab, nuit, p.heure_recuperation_vendredi).await?;
             if maintenant >= limite + seuil {
                 for (eleve, _du) in sans_depart {
-                    if eleve_majeur_tx(&mut tx, etab, eleve, nuit).await? || cas_existe_tx(&mut tx, etab, eleve, nuit, "non_recupere").await? {
+                    if eleve_majeur_tx(&mut tx, etab, eleve, nuit).await?
+                        || cas_existe_tx(&mut tx, etab, eleve, nuit, "non_recupere").await?
+                    {
                         continue;
                     }
-                    if self.ouvrir_cas_tx(&mut tx, etab, None, None, eleve, nuit, "non_recupere", maintenant).await?.is_some() {
+                    if self
+                        .ouvrir_cas_tx(
+                            &mut tx,
+                            etab,
+                            None,
+                            None,
+                            eleve,
+                            nuit,
+                            "non_recupere",
+                            maintenant,
+                        )
+                        .await?
+                        .is_some()
+                    {
                         sortie.cas_non_recupere += 1;
                     }
                 }
@@ -4177,13 +5512,30 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (id, _eleve, _type, _debut, _fin) in &expirees {
-            fait_tx(&mut tx, etab, Cible::Sortie(*id), "expiration", "systeme", None, maintenant, None, None, None, None).await?;
+            fait_tx(
+                &mut tx,
+                etab,
+                Cible::Sortie(*id),
+                "expiration",
+                "systeme",
+                None,
+                maintenant,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         sortie.sorties_expirees = expirees.len() as i32;
         // 3 bis. F4 : tiers autorisés dont l'échéance approche (alerte unique, sans motif ni demandeur).
-        sortie.tiers_a_echeance = self.alerter_tiers_echeance_tx(&mut tx, etab, aujourdhui, maintenant).await?;
+        sortie.tiers_a_echeance = self
+            .alerter_tiers_echeance_tx(&mut tx, etab, aujourdhui, maintenant)
+            .await?;
         // 4. Revue des sorties à venir : interdiction survenue, correspondant suspendu.
-        let bilan = self.reviser_sorties_tx(&mut tx, etab, None, aujourdhui, maintenant).await?;
+        let bilan = self
+            .reviser_sorties_tx(&mut tx, etab, None, aujourdhui, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok((sortie, bilan))
     }
@@ -4213,9 +5565,13 @@ impl PgEnt {
         let mut echecs = 0;
         // Les correspondants désignés par un compte désormais visé sont suspendus d'abord (même règle) ; les sorties qui
         // reposent sur eux le sont aussitôt par le contrôle de validité ci-dessous.
-        suspendre_correspondants_auteur_tx(conn, etab, eleve, jour, maintenant, &mut echecs).await?;
-        let usages: HashMap<String, String> =
-            types_tx(conn, etab).await?.into_iter().map(|t| (t.code, t.usage_accord_code)).collect();
+        suspendre_correspondants_auteur_tx(conn, etab, eleve, jour, maintenant, &mut echecs)
+            .await?;
+        let usages: HashMap<String, String> = types_tx(conn, etab)
+            .await?
+            .into_iter()
+            .map(|t| (t.code, t.usage_accord_code))
+            .collect();
         // ── Sorties : demandées, autorisées, suspendues ou bloquées ; lignes verrouillées.
         let lignes: Vec<SortieLigne> = sqlx::query_as(&format!(
             "SELECT {COLONNES_SORTIE} FROM ent_internat_sortie \
@@ -4232,7 +5588,10 @@ impl PgEnt {
         let objets: Vec<Objet<'_>> = lignes.iter().map(Objet::Sortie).collect();
         let chutes = actes_qui_tombent_tx(conn, etab, &objets, jour).await?;
         // Lectures groupées pour les sorties autorisées dont l'acte ne tombe pas.
-        let candidates: Vec<&SortieLigne> = lignes.iter().filter(|s| s.statut == "autorisee" && !chutes.contains_key(&s.id)).collect();
+        let candidates: Vec<&SortieLigne> = lignes
+            .iter()
+            .filter(|s| s.statut == "autorisee" && !chutes.contains_key(&s.id))
+            .collect();
         let ids_candidates: Vec<Uuid> = candidates.iter().map(|s| s.id).collect();
         let jours_debut: HashMap<Uuid, NaiveDate> = if ids_candidates.is_empty() {
             HashMap::new()
@@ -4249,11 +5608,17 @@ impl PgEnt {
             .into_iter()
             .collect()
         };
-        let pour_sortie = |s: &SortieLigne| jours_debut.get(&s.id).copied().unwrap_or(jour).max(jour);
-        let couples: Vec<(Uuid, Uuid, NaiveDate)> =
-            candidates.iter().filter_map(|s| s.avec_personne_id.map(|p| (s.eleve_id, p, pour_sortie(s)))).collect();
+        let pour_sortie =
+            |s: &SortieLigne| jours_debut.get(&s.id).copied().unwrap_or(jour).max(jour);
+        let couples: Vec<(Uuid, Uuid, NaiveDate)> = candidates
+            .iter()
+            .filter_map(|s| s.avec_personne_id.map(|p| (s.eleve_id, p, pour_sortie(s))))
+            .collect();
         let remises = remises_en_lot_tx(conn, etab, &couples).await?;
-        let correspondants: Vec<Uuid> = candidates.iter().filter_map(|s| s.correspondant_id).collect();
+        let correspondants: Vec<Uuid> = candidates
+            .iter()
+            .filter_map(|s| s.correspondant_id)
+            .collect();
         let valides: HashSet<Uuid> = if correspondants.is_empty() {
             HashSet::new()
         } else {
@@ -4272,7 +5637,10 @@ impl PgEnt {
         let mut groupes: HashMap<(String, NaiveDate), Vec<Uuid>> = HashMap::new();
         for s in candidates.iter().filter(|s| s.par_autorisation_annuelle) {
             if let Some(u) = usages.get(&s.type_code) {
-                groupes.entry((u.clone(), pour_sortie(s))).or_default().push(s.eleve_id);
+                groupes
+                    .entry((u.clone(), pour_sortie(s)))
+                    .or_default()
+                    .push(s.eleve_id);
             }
         }
         for ((usage, pour), eleves) in groupes {
@@ -4283,7 +5651,11 @@ impl PgEnt {
         let seuls_a_verifier = sans_cible_en_lot_tx(
             conn,
             etab,
-            &candidates.iter().filter(|s| s.seul).map(|s| (s.eleve_id, pour_sortie(s))).collect::<Vec<_>>(),
+            &candidates
+                .iter()
+                .filter(|s| s.seul)
+                .map(|s| (s.eleve_id, pour_sortie(s)))
+                .collect::<Vec<_>>(),
         )
         .await?;
         for s in &lignes {
@@ -4291,84 +5663,139 @@ impl PgEnt {
             // savepoint ; en cas d'échec, seul son travail est annulé et l'échec est compté.
             let mut ouvert = false;
             let revue: Result<bool, EntDbError> = async {
-            if let Some(chute) = chutes.get(&s.id) {
-                ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-                return appliquer_sortie_tx(conn, etab, s, chute, maintenant).await;
-            }
-            if s.statut != "autorisee" {
-                return Ok(false);
-            }
-            let pour = pour_sortie(s);
-            let mut motif: Option<&str> = None;
-            if let Some(p) = s.avec_personne_id {
-                let mut r = remises.get(&(s.eleve_id, p, pour)).map_or(Remise::NonAutorisee, |r| match r {
-                    Remise::Autorisee(x) => Remise::Autorisee(x.clone()),
-                    Remise::Interdite => Remise::Interdite,
-                    Remise::InterditeSansCible => Remise::InterditeSansCible,
-                    Remise::NonAutorisee => Remise::NonAutorisee,
-                });
-                if r == Remise::InterditeSansCible {
-                    // Levée ponctuelle de la direction pour cette sortie ? (cas rare : lecture au cas par cas)
-                    r = remise_pour_tx(conn, etab, Some(Cible::Sortie(s.id)), s.eleve_id, p, pour).await?;
+                if let Some(chute) = chutes.get(&s.id) {
+                    ouvrir_savepoint_revue(conn, &mut ouvert).await?;
+                    return appliquer_sortie_tx(conn, etab, s, chute, maintenant).await;
                 }
-                match r {
-                    Remise::Interdite => motif = Some("interdiction_remise"),
-                    Remise::InterditeSansCible => {
-                        // La direction tranche : la sortie accompagnée est bloquée, jamais suspendue d'elle-même.
-                        ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-                        return bloquer_sortie_systeme_tx(conn, etab, s, "interdiction_remise", maintenant).await;
+                if s.statut != "autorisee" {
+                    return Ok(false);
+                }
+                let pour = pour_sortie(s);
+                let mut motif: Option<&str> = None;
+                if let Some(p) = s.avec_personne_id {
+                    let mut r = remises.get(&(s.eleve_id, p, pour)).map_or(
+                        Remise::NonAutorisee,
+                        |r| match r {
+                            Remise::Autorisee(x) => Remise::Autorisee(x.clone()),
+                            Remise::Interdite => Remise::Interdite,
+                            Remise::InterditeSansCible => Remise::InterditeSansCible,
+                            Remise::NonAutorisee => Remise::NonAutorisee,
+                        },
+                    );
+                    if r == Remise::InterditeSansCible {
+                        // Levée ponctuelle de la direction pour cette sortie ? (cas rare : lecture au cas par cas)
+                        r = remise_pour_tx(
+                            conn,
+                            etab,
+                            Some(Cible::Sortie(s.id)),
+                            s.eleve_id,
+                            p,
+                            pour,
+                        )
+                        .await?;
                     }
-                    Remise::NonAutorisee => motif = Some("personne_non_autorisee"),
-                    Remise::Autorisee(_) => {}
-                }
-            }
-            if motif.is_none() {
-                if let Some(c) = s.correspondant_id {
-                    if !valides.contains(&c) {
-                        motif = Some("correspondant_suspendu");
+                    match r {
+                        Remise::Interdite => motif = Some("interdiction_remise"),
+                        Remise::InterditeSansCible => {
+                            // La direction tranche : la sortie accompagnée est bloquée, jamais suspendue d'elle-même.
+                            ouvrir_savepoint_revue(conn, &mut ouvert).await?;
+                            return bloquer_sortie_systeme_tx(
+                                conn,
+                                etab,
+                                s,
+                                "interdiction_remise",
+                                maintenant,
+                            )
+                            .await;
+                        }
+                        Remise::NonAutorisee => motif = Some("personne_non_autorisee"),
+                        Remise::Autorisee(_) => {}
                     }
                 }
-            }
-            // Moyen 3 : une sortie qui repose sur l'autorisation annuelle voit son verdict du socle 18 relu à chaque
-            // revue : retirée, expirée ou sans décideur valable, elle est suspendue (et ne reprend jamais d'elle-même).
-            if motif.is_none() && s.par_autorisation_annuelle {
-                let verdict = usages
-                    .get(&s.type_code)
-                    .and_then(|u| annuels.get(&(u.clone(), pour, s.eleve_id)))
-                    .map_or("inconnu", String::as_str);
-                if verdict != "autorise" {
-                    motif = Some("autorisation_revoquee");
+                if motif.is_none() {
+                    if let Some(c) = s.correspondant_id {
+                        if !valides.contains(&c) {
+                            motif = Some("correspondant_suspendu");
+                        }
+                    }
                 }
-            }
-            // M-A : interdiction de remise sans personne identifiée : un mineur ne part pas seul sans décision de la
-            // direction (sortie bloquée).
-            if motif.is_none()
-                && s.seul
-                && seuls_a_verifier.contains(&s.eleve_id)
-                && seul_arrete_par_interdiction_tx(conn, etab, Cible::Sortie(s.id), s.eleve_id, pour).await?
-            {
+                // Moyen 3 : une sortie qui repose sur l'autorisation annuelle voit son verdict du socle 18 relu à chaque
+                // revue : retirée, expirée ou sans décideur valable, elle est suspendue (et ne reprend jamais d'elle-même).
+                if motif.is_none() && s.par_autorisation_annuelle {
+                    let verdict = usages
+                        .get(&s.type_code)
+                        .and_then(|u| annuels.get(&(u.clone(), pour, s.eleve_id)))
+                        .map_or("inconnu", String::as_str);
+                    if verdict != "autorise" {
+                        motif = Some("autorisation_revoquee");
+                    }
+                }
+                // M-A : interdiction de remise sans personne identifiée : un mineur ne part pas seul sans décision de la
+                // direction (sortie bloquée).
+                if motif.is_none()
+                    && s.seul
+                    && seuls_a_verifier.contains(&s.eleve_id)
+                    && seul_arrete_par_interdiction_tx(
+                        conn,
+                        etab,
+                        Cible::Sortie(s.id),
+                        s.eleve_id,
+                        pour,
+                    )
+                    .await?
+                {
+                    ouvrir_savepoint_revue(conn, &mut ouvert).await?;
+                    return bloquer_sortie_systeme_tx(
+                        conn,
+                        etab,
+                        s,
+                        "interdiction_remise",
+                        maintenant,
+                    )
+                    .await;
+                }
+                let Some(motif) = motif else { return Ok(false) };
                 ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-                return bloquer_sortie_systeme_tx(conn, etab, s, "interdiction_remise", maintenant).await;
-            }
-            let Some(motif) = motif else { return Ok(false) };
-            ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-            let n = sqlx::query(
-                "UPDATE ent_internat_sortie SET statut = 'suspendue', modifie_le = $3 \
+                let n = sqlx::query(
+                    "UPDATE ent_internat_sortie SET statut = 'suspendue', modifie_le = $3 \
                   WHERE etablissement_id = $1 AND id = $2 AND statut = 'autorisee'",
-            )
-            .bind(etab)
-            .bind(s.id)
-            .bind(maintenant)
-            .execute(&mut *conn)
-            .await
-            .map_err(db)?
-            .rows_affected();
-            if n == 0 {
-                return Ok(false);
-            }
-            fait_tx(conn, etab, Cible::Sortie(s.id), "suspension", "systeme", None, maintenant, Some(motif), None, s.avec_personne_id, None).await?;
-            evenements_sortie_tx(conn, etab, None, s, types::INTERNAT_SORTIE_DECIDEE, "suspendue", motif, true).await?;
-            Ok(true)
+                )
+                .bind(etab)
+                .bind(s.id)
+                .bind(maintenant)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?
+                .rows_affected();
+                if n == 0 {
+                    return Ok(false);
+                }
+                fait_tx(
+                    conn,
+                    etab,
+                    Cible::Sortie(s.id),
+                    "suspension",
+                    "systeme",
+                    None,
+                    maintenant,
+                    Some(motif),
+                    None,
+                    s.avec_personne_id,
+                    None,
+                )
+                .await?;
+                evenements_sortie_tx(
+                    conn,
+                    etab,
+                    None,
+                    s,
+                    types::INTERNAT_SORTIE_DECIDEE,
+                    "suspendue",
+                    motif,
+                    true,
+                )
+                .await?;
+                Ok(true)
             }
             .await;
             fin_savepoint_revue(conn, ouvert, revue, &mut suspendues, &mut echecs).await?;
@@ -4391,13 +5818,25 @@ impl PgEnt {
         .map_err(db)?;
         let objets: Vec<Objet<'_>> = absences.iter().map(Objet::Absence).collect();
         let chutes = actes_qui_tombent_tx(conn, etab, &objets, jour).await?;
-        let en_vigueur: Vec<&AbsenceLigne> =
-            absences.iter().filter(|a| !matches!(a.statut.as_str(), "bloquee" | "demandee") && !chutes.contains_key(&a.id)).collect();
-        let couples: Vec<(Uuid, Uuid, NaiveDate)> =
-            en_vigueur.iter().filter_map(|a| a.recupere_par_personne_id.map(|p| (a.eleve_id, p, a.du_nuit.max(jour)))).collect();
+        let en_vigueur: Vec<&AbsenceLigne> = absences
+            .iter()
+            .filter(|a| {
+                !matches!(a.statut.as_str(), "bloquee" | "demandee") && !chutes.contains_key(&a.id)
+            })
+            .collect();
+        let couples: Vec<(Uuid, Uuid, NaiveDate)> = en_vigueur
+            .iter()
+            .filter_map(|a| {
+                a.recupere_par_personne_id
+                    .map(|p| (a.eleve_id, p, a.du_nuit.max(jour)))
+            })
+            .collect();
         let remises = remises_en_lot_tx(conn, etab, &couples).await?;
-        let sans_personne: Vec<(Uuid, NaiveDate)> =
-            en_vigueur.iter().filter(|a| a.recupere_par_personne_id.is_none()).map(|a| (a.eleve_id, a.du_nuit.max(jour))).collect();
+        let sans_personne: Vec<(Uuid, NaiveDate)> = en_vigueur
+            .iter()
+            .filter(|a| a.recupere_par_personne_id.is_none())
+            .map(|a| (a.eleve_id, a.du_nuit.max(jour)))
+            .collect();
         let mineurs: HashSet<(Uuid, NaiveDate)> = if sans_personne.is_empty() {
             HashSet::new()
         } else {
@@ -4418,9 +5857,15 @@ impl PgEnt {
         let mut annuels_absence: HashMap<(NaiveDate, Uuid), String> = HashMap::new();
         if let Some(usage) = usages.get("week_end") {
             let mut groupes: HashMap<NaiveDate, Vec<Uuid>> = HashMap::new();
-            for a in en_vigueur.iter().filter(|a| a.recupere_par_personne_id.is_none() && mineurs.contains(&(a.eleve_id, a.du_nuit.max(jour)))) {
+            for a in en_vigueur.iter().filter(|a| {
+                a.recupere_par_personne_id.is_none()
+                    && mineurs.contains(&(a.eleve_id, a.du_nuit.max(jour)))
+            }) {
                 if week_end_complet(a.du_nuit, a.au_nuit) {
-                    groupes.entry(a.du_nuit.max(jour)).or_default().push(a.eleve_id);
+                    groupes
+                        .entry(a.du_nuit.max(jour))
+                        .or_default()
+                        .push(a.eleve_id);
                 }
             }
             for (pour, eleves) in groupes {
@@ -4433,60 +5878,84 @@ impl PgEnt {
         for ab in &absences {
             let mut ouvert = false;
             let revue: Result<bool, EntDbError> = async {
-            if let Some(chute) = chutes.get(&ab.id) {
+                if let Some(chute) = chutes.get(&ab.id) {
+                    ouvrir_savepoint_revue(conn, &mut ouvert).await?;
+                    return appliquer_absence_tx(conn, etab, ab, chute, maintenant).await;
+                }
+                // Passe 4 (R4) : une absence « demandée » (pas encore acceptée) est revue elle aussi pour la règle générale
+                // ci-dessus ; les autres contrôles (personne, autorisation annuelle) ne valent qu'une fois acceptée.
+                if matches!(ab.statut.as_str(), "bloquee" | "demandee") {
+                    return Ok(false);
+                }
+                let pour = ab.du_nuit.max(jour);
+                let mineur = mineurs.contains(&(ab.eleve_id, pour));
+                let mut motif: Option<&str> = match ab.recupere_par_personne_id {
+                    Some(p) => {
+                        let mut r = remises.get(&(ab.eleve_id, p, pour)).map_or(
+                            Remise::NonAutorisee,
+                            |r| match r {
+                                Remise::Autorisee(x) => Remise::Autorisee(x.clone()),
+                                Remise::Interdite => Remise::Interdite,
+                                Remise::InterditeSansCible => Remise::InterditeSansCible,
+                                Remise::NonAutorisee => Remise::NonAutorisee,
+                            },
+                        );
+                        if r == Remise::InterditeSansCible {
+                            r = remise_pour_tx(
+                                conn,
+                                etab,
+                                Some(Cible::Absence(ab.id)),
+                                ab.eleve_id,
+                                p,
+                                pour,
+                            )
+                            .await?;
+                        }
+                        match r {
+                            Remise::Interdite | Remise::InterditeSansCible => {
+                                Some("interdiction_remise")
+                            }
+                            Remise::NonAutorisee => Some("personne_non_autorisee"),
+                            Remise::Autorisee(_) => None,
+                        }
+                    }
+                    None if mineur => {
+                        // F-B : l'accord annuel ne couvre que le week-end (vendredi au plus dimanche).
+                        let verdict = annuels_absence
+                            .get(&(pour, ab.eleve_id))
+                            .map_or("inconnu", String::as_str);
+                        (!week_end_complet(ab.du_nuit, ab.au_nuit) || verdict != "autorise")
+                            .then_some("autorisation_revoquee")
+                    }
+                    None => None,
+                };
+                // M-A : interdiction de remise sans personne identifiée : un mineur ne part pas seul sans décision.
+                if motif.is_none()
+                    && ab.recupere_par_personne_id.is_none()
+                    && seuls_absence.contains(&ab.eleve_id)
+                    && seul_arrete_par_interdiction_tx(
+                        conn,
+                        etab,
+                        Cible::Absence(ab.id),
+                        ab.eleve_id,
+                        pour,
+                    )
+                    .await?
+                {
+                    motif = Some("interdiction_remise");
+                }
+                let Some(motif) = motif else { return Ok(false) };
                 ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-                return appliquer_absence_tx(conn, etab, ab, chute, maintenant).await;
-            }
-            // Passe 4 (R4) : une absence « demandée » (pas encore acceptée) est revue elle aussi pour la règle générale
-            // ci-dessus ; les autres contrôles (personne, autorisation annuelle) ne valent qu'une fois acceptée.
-            if matches!(ab.statut.as_str(), "bloquee" | "demandee") {
-                return Ok(false);
-            }
-            let pour = ab.du_nuit.max(jour);
-            let mineur = mineurs.contains(&(ab.eleve_id, pour));
-            let mut motif: Option<&str> = match ab.recupere_par_personne_id {
-                Some(p) => {
-                    let mut r = remises.get(&(ab.eleve_id, p, pour)).map_or(Remise::NonAutorisee, |r| match r {
-                        Remise::Autorisee(x) => Remise::Autorisee(x.clone()),
-                        Remise::Interdite => Remise::Interdite,
-                        Remise::InterditeSansCible => Remise::InterditeSansCible,
-                        Remise::NonAutorisee => Remise::NonAutorisee,
-                    });
-                    if r == Remise::InterditeSansCible {
-                        r = remise_pour_tx(conn, etab, Some(Cible::Absence(ab.id)), ab.eleve_id, p, pour).await?;
-                    }
-                    match r {
-                        Remise::Interdite | Remise::InterditeSansCible => Some("interdiction_remise"),
-                        Remise::NonAutorisee => Some("personne_non_autorisee"),
-                        Remise::Autorisee(_) => None,
-                    }
-                }
-                None if mineur => {
-                    // F-B : l'accord annuel ne couvre que le week-end (vendredi au plus dimanche).
-                    let verdict = annuels_absence.get(&(pour, ab.eleve_id)).map_or("inconnu", String::as_str);
-                    (!week_end_complet(ab.du_nuit, ab.au_nuit) || verdict != "autorise").then_some("autorisation_revoquee")
-                }
-                None => None,
-            };
-            // M-A : interdiction de remise sans personne identifiée : un mineur ne part pas seul sans décision.
-            if motif.is_none()
-                && ab.recupere_par_personne_id.is_none()
-                && seuls_absence.contains(&ab.eleve_id)
-                && seul_arrete_par_interdiction_tx(conn, etab, Cible::Absence(ab.id), ab.eleve_id, pour).await?
-            {
-                motif = Some("interdiction_remise");
-            }
-            let Some(motif) = motif else { return Ok(false) };
-            ouvrir_savepoint_revue(conn, &mut ouvert).await?;
-            // M-B : l'absence n'a donné lieu à aucun départ constaté (la revue ne regarde que celles-là) : l'élève reste
-            // attendu, bloquer l'absence ne change donc rien à l'attendu ; le CPE est alerté.
-            bloquer_absence_systeme_tx(conn, etab, ab, motif, maintenant).await
+                // M-B : l'absence n'a donné lieu à aucun départ constaté (la revue ne regarde que celles-là) : l'élève reste
+                // attendu, bloquer l'absence ne change donc rien à l'attendu ; le CPE est alerté.
+                bloquer_absence_systeme_tx(conn, etab, ab, motif, maintenant).await
             }
             .await;
             fin_savepoint_revue(conn, ouvert, revue, &mut suspendues, &mut echecs).await?;
         }
         // ── Déjà parti : un auteur ou la personne remise devenu visé ouvre un cas pour le CPE (rien n'est défait).
-        self.signaler_departs_tx(conn, etab, eleve, jour, maintenant, &mut echecs).await?;
+        self.signaler_departs_tx(conn, etab, eleve, jour, maintenant, &mut echecs)
+            .await?;
         // ── Reprise : une sortie suspendue PAR LE SYSTÈME pour une cause qui a disparu (interdiction levée, correspondant
         // repris) redevient autorisée ; une suspension due au retrait d'une autorisation annuelle ne reprend jamais seule
         // (le titulaire la redonne, ou une nouvelle demande est faite).
@@ -4506,7 +5975,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for s in suspendues_systeme {
-            sqlx::query("SAVEPOINT revue_objet").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("SAVEPOINT revue_objet")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
             let revue: Result<bool, EntDbError> = async {
             let personne_ok = match s.avec_personne_id {
                 Some(p) => matches!(remise_possible_tx(conn, etab, s.eleve_id, p, jour).await?, Remise::Autorisee(_)),
@@ -4559,7 +6031,10 @@ impl PgEnt {
 
     /// Comme [`Self::internat_sorties_tache`], avec l'horloge en paramètre (règle 33 : un test fixe son instant ; seul le
     /// planificateur passe l'heure réelle).
-    pub(crate) async fn internat_sorties_tache_a(&self, maintenant: impl Fn() -> DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub(crate) async fn internat_sorties_tache_a(
+        &self,
+        maintenant: impl Fn() -> DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut total = 0;
         for etab in crate::tenant_tx::etablissements_systeme(
             self.pool(),
@@ -4575,7 +6050,11 @@ impl PgEnt {
 
     /// La tâche planifiée pour **un seul** établissement (exploitation : relance ciblée ; tests : ne touche pas les autres
     /// établissements d'une base partagée). Renvoie le nombre d'effets des trois veilles.
-    pub(crate) async fn internat_sorties_tache_etab_a(&self, etab: Uuid, maintenant: &impl Fn() -> DateTime<Utc>) -> usize {
+    pub(crate) async fn internat_sorties_tache_etab_a(
+        &self,
+        etab: Uuid,
+        maintenant: &impl Fn() -> DateTime<Utc>,
+    ) -> usize {
         let mut total = 0;
         // Règle générale 1 (I4) : élèves partis non rentrés (cas de nuit) et inscrits à l'étude non pointés (signal).
         // M2 : chaque veille a ses propres points de reprise ; les trois alimentent ensemble le suivi des échecs
@@ -4603,7 +6082,10 @@ impl PgEnt {
         }
         match self.veille_sorties_bilan_a(etab, maintenant()).await {
             Ok((v, bilan)) => {
-                total += (v.cas_retard_retour + v.cas_non_recupere + v.sorties_expirees + bilan.suspendues) as usize;
+                total += (v.cas_retard_retour
+                    + v.cas_non_recupere
+                    + v.sorties_expirees
+                    + bilan.suspendues) as usize;
                 echec |= bilan.echecs > 0;
             }
             Err(e) => {
@@ -4688,11 +6170,24 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let qualite = match self.famille_tx(&mut tx, etab, actor, role, b.eleve_id, jour).await? {
-            Some(Famille { qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur), .. }) => q,
+        let qualite = match self
+            .famille_tx(&mut tx, etab, actor, role, b.eleve_id, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur),
+                ..
+            }) => q,
             Some(_) => return Err(EntDbError::Forbidden),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], b.eleve_id).await?;
+                self.personnel_exiger(
+                    etab,
+                    actor,
+                    role,
+                    &[Action::InternatSortiesDecider],
+                    b.eleve_id,
+                )
+                .await?;
                 Qualite::Personnel
             }
         };
@@ -4718,7 +6213,10 @@ impl PgEnt {
                 "le correspondant doit être une personne autorisée à récupérer l'élève (dossier de l'élève, socle 4)",
             ));
         }
-        if !matches!(remise_possible_tx(&mut tx, etab, b.eleve_id, b.personne_id, jour).await?, Remise::Autorisee(_)) {
+        if !matches!(
+            remise_possible_tx(&mut tx, etab, b.eleve_id, b.personne_id, jour).await?,
+            Remise::Autorisee(_)
+        ) {
             return Err(refus("cette personne ne peut pas être désignée"));
         }
         let id = Uuid::new_v4();
@@ -4752,8 +6250,25 @@ impl PgEnt {
                 db(e)
             }
         })?;
-        let q = if qualite == Qualite::Personnel { "cpe" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Correspondant(id), "designation", q, Some(actor), maintenant, None, None, Some(b.personne_id), None).await?;
+        let q = if qualite == Qualite::Personnel {
+            "cpe"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Correspondant(id),
+            "designation",
+            q,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            Some(b.personne_id),
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -4766,12 +6281,14 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        let l: CorrespondantLigne = sqlx::query_as(&format!("{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let l: CorrespondantLigne = sqlx::query_as(&format!(
+            "{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -4787,12 +6304,33 @@ impl PgEnt {
     ) -> Result<Vec<CorrespondantDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour).await?;
+        let famille = self
+            .famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
         if famille.is_none() {
-            self.personnel_exiger(etab, actor, role, &[Action::InternatLire, Action::InternatSortiesDecider, Action::InternatAppel], eleve)
-                .await?;
-            crate::internat_nuit::journaliser_lecture_eleves_tx(&mut tx, etab, actor, "correspondants", Some(eleve), None, &[eleve], maintenant)
-                .await?;
+            self.personnel_exiger(
+                etab,
+                actor,
+                role,
+                &[
+                    Action::InternatLire,
+                    Action::InternatSortiesDecider,
+                    Action::InternatAppel,
+                ],
+                eleve,
+            )
+            .await?;
+            crate::internat_nuit::journaliser_lecture_eleves_tx(
+                &mut tx,
+                etab,
+                actor,
+                "correspondants",
+                Some(eleve),
+                None,
+                &[eleve],
+                maintenant,
+            )
+            .await?;
         }
         let lignes: Vec<CorrespondantLigne> = sqlx::query_as(&format!(
             "{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.statut <> 'termine' \
@@ -4830,8 +6368,13 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(DomainError::NotFound)?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve).await?;
-        let (de, vers, acte) = if suspendre { ("valide", "suspendu", "suspension") } else { ("suspendu", "valide", "reprise") };
+        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve)
+            .await?;
+        let (de, vers, acte) = if suspendre {
+            ("valide", "suspendu", "suspension")
+        } else {
+            ("suspendu", "valide", "reprise")
+        };
         let n = sqlx::query(
             "UPDATE ent_internat_correspondant SET statut = $4, modifie_le = $5 \
               WHERE etablissement_id = $1 AND id = $2 AND statut = $3",
@@ -4846,7 +6389,9 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit("l'état de ce correspondant ne permet pas cette opération"));
+            return Err(conflit(
+                "l'état de ce correspondant ne permet pas cette opération",
+            ));
         }
         // Passe 4 (R2) : reprendre un correspondant suspendu parce que son auteur est visé (interdiction ou perte de droit)
         // est la décision qui porte sur la chute : motif écrit obligatoire, tracé sous le code de la chute.
@@ -4871,8 +6416,20 @@ impl PgEnt {
                 motif_code = Some("interdiction_auteur");
             }
         }
-        fait_tx(&mut tx, etab, Cible::Correspondant(id), acte, "cpe", Some(actor), maintenant, motif_code, motif.as_deref(), None, None)
-            .await?;
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Correspondant(id),
+            acte,
+            "cpe",
+            Some(actor),
+            maintenant,
+            motif_code,
+            motif.as_deref(),
+            None,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -4886,13 +6443,16 @@ impl PgEnt {
         )
         .await?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant).await?;
-        let l: CorrespondantLigne = sqlx::query_as(&format!("{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant)
+            .await?;
+        let l: CorrespondantLigne = sqlx::query_as(&format!(
+            "{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -4925,9 +6485,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (eleve, peut_recuperer, statut) = ligne.ok_or(DomainError::NotFound)?;
-        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve).await?;
+        self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve)
+            .await?;
         if !peut_recuperer || statut != "valide" {
-            return Err(conflit("seul un contact validé autorisé à récupérer l'élève se requalifie"));
+            return Err(conflit(
+                "seul un contact validé autorisé à récupérer l'élève se requalifie",
+            ));
         }
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         // Limitée aux élèves INTERNES (séjour d'internat couvrant le jour) : ce pouvoir est celui de l'internat, pas du dossier.
@@ -4942,7 +6505,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !interne {
-            return Err(refus("la requalification d'un contact est limitée aux élèves internes"));
+            return Err(refus(
+                "la requalification d'un contact est limitée aux élèves internes",
+            ));
         }
         // Conflit d'intérêt : l'agent ne requalifie pas un contact dont il est la personne ou le déclarant (chaîne de fusions
         // comprise), ni pour un élève dont il est lui-même proche (lien avec l'élève).
@@ -4995,7 +6560,8 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant).await?;
+        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -5020,11 +6586,18 @@ impl PgEnt {
         .map_err(db)?
         .ok_or(DomainError::NotFound)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let qualite = match self.famille_tx(&mut tx, etab, actor, role, eleve, jour).await? {
-            Some(Famille { qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur), .. }) => q,
+        let qualite = match self
+            .famille_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur),
+                ..
+            }) => q,
             Some(_) => return Err(EntDbError::Forbidden),
             None => {
-                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve).await?;
+                self.personnel_exiger(etab, actor, role, &[Action::InternatSortiesDecider], eleve)
+                    .await?;
                 Qualite::Personnel
             }
         };
@@ -5043,8 +6616,25 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("cette désignation est déjà terminée"));
         }
-        let q = if qualite == Qualite::Personnel { "cpe" } else { qualite.code() };
-        fait_tx(&mut tx, etab, Cible::Correspondant(id), "fin", q, Some(actor), maintenant, None, None, None, None).await?;
+        let q = if qualite == Qualite::Personnel {
+            "cpe"
+        } else {
+            qualite.code()
+        };
+        fait_tx(
+            &mut tx,
+            etab,
+            Cible::Correspondant(id),
+            "fin",
+            q,
+            Some(actor),
+            maintenant,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -5057,13 +6647,16 @@ impl PgEnt {
             Causalite::default(),
         )
         .await?;
-        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant).await?;
-        let l: CorrespondantLigne = sqlx::query_as(&format!("{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        self.reviser_sorties_tx(&mut tx, etab, Some(eleve), jour, maintenant)
+            .await?;
+        let l: CorrespondantLigne = sqlx::query_as(&format!(
+            "{SELECT_CORRESPONDANT} WHERE c.etablissement_id = $1 AND c.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }
@@ -5084,18 +6677,42 @@ impl PgEnt {
     ) -> Result<AutorisationsEleveDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour).await?;
+        let famille = self
+            .famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
         if famille.is_none() {
-            self.personnel_exiger(etab, actor, role, &[Action::InternatLire, Action::InternatSortiesDecider], eleve).await?;
+            self.personnel_exiger(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatSortiesDecider],
+                eleve,
+            )
+            .await?;
         }
-        let types_actifs: Vec<SortieTypeDto> = types_tx(&mut tx, etab).await?.into_iter().filter(|t| t.actif).collect();
+        let types_actifs: Vec<SortieTypeDto> = types_tx(&mut tx, etab)
+            .await?
+            .into_iter()
+            .filter(|t| t.actif)
+            .collect();
         let mut lignes = Vec::new();
-        for t in types_actifs.iter().filter(|t| t.autorisation != "ponctuelle") {
-            let verdict = verdict_annuel(self, &mut tx, etab, eleve, &t.usage_accord_code, jour).await;
-            lignes.push(AutorisationTypeDto { type_code: t.code.clone(), usage_code: t.usage_accord_code.clone(), verdict });
+        for t in types_actifs
+            .iter()
+            .filter(|t| t.autorisation != "ponctuelle")
+        {
+            let verdict =
+                verdict_annuel(self, &mut tx, etab, eleve, &t.usage_accord_code, jour).await;
+            lignes.push(AutorisationTypeDto {
+                type_code: t.code.clone(),
+                usage_code: t.usage_accord_code.clone(),
+                verdict,
+            });
         }
         tx.commit().await.map_err(db)?;
-        Ok(AutorisationsEleveDto { eleve_id: eleve, types: lignes })
+        Ok(AutorisationsEleveDto {
+            eleve_id: eleve,
+            types: lignes,
+        })
     }
 
     /// INT-162 : demande des autorisations annuelles de sortie pour des élèves (rentrée, nouvel interne). Le socle 18
@@ -5107,17 +6724,20 @@ impl PgEnt {
         role: &str,
         b: &AutorisationsDemandeDto,
     ) -> Result<AutorisationsDemandeesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if b.eleve_ids.is_empty() || b.eleve_ids.len() > 500 {
             return Err(refus("indiquer de 1 à 500 élèves"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let connus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
-            .bind(etab)
-            .bind(&b.eleve_ids)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let connus: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&b.eleve_ids)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let distincts = b.eleve_ids.iter().collect::<HashSet<_>>().len() as i64;
         if connus != distincts {
             return Err(DomainError::NotFound.into());
@@ -5135,7 +6755,9 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(AutorisationsDemandeesDto { demandes: distincts as i32 })
+        Ok(AutorisationsDemandeesDto {
+            demandes: distincts as i32,
+        })
     }
 
     /// INT-163 : un titulaire (ou l'élève majeur) révoque l'autorisation annuelle de sortie : **effet immédiat**, la
@@ -5151,20 +6773,45 @@ impl PgEnt {
     ) -> Result<RevocationResultatDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let qualite = match self.famille_tx(&mut tx, etab, actor, role, b.eleve_id, jour).await? {
-            Some(Famille { qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur), .. }) => q,
+        let qualite = match self
+            .famille_tx(&mut tx, etab, actor, role, b.eleve_id, jour)
+            .await?
+        {
+            Some(Famille {
+                qualite: q @ (Qualite::Titulaire | Qualite::EleveMajeur),
+                ..
+            }) => q,
             _ => return Err(EntDbError::Forbidden),
         };
         let usages: Vec<String> = match &b.usages {
             Some(u) if !u.is_empty() => u.clone(),
-            _ => types_tx(&mut tx, etab).await?.into_iter().filter(|t| t.autorisation != "ponctuelle").map(|t| t.usage_accord_code).collect(),
+            _ => types_tx(&mut tx, etab)
+                .await?
+                .into_iter()
+                .filter(|t| t.autorisation != "ponctuelle")
+                .map(|t| t.usage_accord_code)
+                .collect(),
         };
         // Retrait dans le socle 18 (effet immédiat, sans délai de propagation) ; sans objet activé, rien à retirer.
-        let verdict = verdict_annuel(self, &mut tx, etab, b.eleve_id, usages.first().map_or("sortie_mercredi", String::as_str), jour).await;
+        let verdict = verdict_annuel(
+            self,
+            &mut tx,
+            etab,
+            b.eleve_id,
+            usages.first().map_or("sortie_mercredi", String::as_str),
+            jour,
+        )
+        .await;
         tx.commit().await.map_err(db)?;
         if verdict != "inconnu" {
-            self.accords_retirer(etab, actor, OBJET_ACCORD_SORTIE, Some(b.eleve_id), b.usages.clone().filter(|u| !u.is_empty()))
-                .await?;
+            self.accords_retirer(
+                etab,
+                actor,
+                OBJET_ACCORD_SORTIE,
+                Some(b.eleve_id),
+                b.usages.clone().filter(|u| !u.is_empty()),
+            )
+            .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a_suspendre: Vec<SortieLigne> = sqlx::query_as(&format!(
@@ -5192,9 +6839,31 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(s.id), "revocation", qualite.code(), Some(actor), maintenant, Some("autorisation_revoquee"), None, None, None)
-                    .await?;
-                evenements_sortie_tx(&mut tx, etab, Some(actor), s, types::INTERNAT_SORTIE_DECIDEE, "suspendue", "autorisation_revoquee", true).await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(s.id),
+                    "revocation",
+                    qualite.code(),
+                    Some(actor),
+                    maintenant,
+                    Some("autorisation_revoquee"),
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
+                evenements_sortie_tx(
+                    &mut tx,
+                    etab,
+                    Some(actor),
+                    s,
+                    types::INTERNAT_SORTIE_DECIDEE,
+                    "suspendue",
+                    "autorisation_revoquee",
+                    true,
+                )
+                .await?;
                 n += 1;
             } else {
                 // Demandée : l'accord annuel qui lui était compté disparaît, elle attend de nouveau la famille.
@@ -5208,8 +6877,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                fait_tx(&mut tx, etab, Cible::Sortie(s.id), "revocation", qualite.code(), Some(actor), maintenant, Some("autorisation_revoquee"), None, None, None)
-                    .await?;
+                fait_tx(
+                    &mut tx,
+                    etab,
+                    Cible::Sortie(s.id),
+                    "revocation",
+                    qualite.code(),
+                    Some(actor),
+                    maintenant,
+                    Some("autorisation_revoquee"),
+                    None,
+                    None,
+                    None,
+                )
+                .await?;
             }
         }
         publier(
@@ -5225,7 +6906,9 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(RevocationResultatDto { sorties_suspendues: n })
+        Ok(RevocationResultatDto {
+            sorties_suspendues: n,
+        })
     }
 }
 
@@ -5248,23 +6931,50 @@ impl PgEnt {
             "absence" => ("ent_internat_absence", "absence_id"),
             "sortie" => ("ent_internat_sortie", "sortie_id"),
             "correspondant" => ("ent_internat_correspondant", "correspondant_id"),
-            _ => return Err(refus("objet d'historique inconnu (absence, sortie, correspondant)")),
+            _ => {
+                return Err(refus(
+                    "objet d'historique inconnu (absence, sortie, correspondant)",
+                ))
+            }
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Uuid = sqlx::query_scalar(&format!("SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or(DomainError::NotFound)?;
+        let eleve: Uuid = sqlx::query_scalar(&format!(
+            "SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(DomainError::NotFound)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
-        let famille = self.famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour).await?;
+        let famille = self
+            .famille_lecture_tx(&mut tx, etab, actor, role, eleve, jour)
+            .await?;
         if famille.is_none() {
-            self.personnel_exiger(etab, actor, role, &[Action::InternatLire, Action::InternatSortiesDecider, Action::InternatAppel], eleve)
-                .await?;
-            crate::internat_nuit::journaliser_lecture_eleves_tx(&mut tx, etab, actor, "sorties", Some(eleve), None, &[eleve], maintenant)
-                .await?;
+            self.personnel_exiger(
+                etab,
+                actor,
+                role,
+                &[
+                    Action::InternatLire,
+                    Action::InternatSortiesDecider,
+                    Action::InternatAppel,
+                ],
+                eleve,
+            )
+            .await?;
+            crate::internat_nuit::journaliser_lecture_eleves_tx(
+                &mut tx,
+                etab,
+                actor,
+                "sorties",
+                Some(eleve),
+                None,
+                &[eleve],
+                maintenant,
+            )
+            .await?;
         }
         let rows = sqlx::query(&format!(
             "SELECT acte, qualite, a, par_user_id, motif_code, motif_texte, personne_id, jusqu_a FROM ent_internat_i3_fait \
@@ -5290,7 +7000,9 @@ impl PgEnt {
                 // F-D : la famille et l'élève ne lisent jamais qu'une interdiction existe (remise ou auteur) : code générique.
                 let motif_code: Option<String> = r.get("motif_code");
                 let motif_code = match (personnel, motif_code.as_deref()) {
-                    (false, Some("interdiction_remise")) => Some("personne_non_autorisee".to_string()),
+                    (false, Some("interdiction_remise")) => {
+                        Some("personne_non_autorisee".to_string())
+                    }
                     (false, Some("interdiction_auteur")) => Some("autre".to_string()),
                     _ => motif_code,
                 };

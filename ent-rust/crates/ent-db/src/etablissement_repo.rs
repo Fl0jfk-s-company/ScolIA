@@ -93,8 +93,8 @@ pub const DOMAINE_PLATEFORME: &str = "scolia.fr";
 /// Libellés réservés directement sous le domaine de plateforme
 /// (`docs/socles/ORGANISME_ADRESSES.md` §6.5).
 pub const LIBELLES_RESERVES: &[&str] = &[
-    "www", "admin", "api", "app", "auth", "support", "status", "demo", "aide", "mail",
-    "static", "fichiers",
+    "www", "admin", "api", "app", "auth", "support", "status", "demo", "aide", "mail", "static",
+    "fichiers",
 ];
 
 /// `true` si l'hôte (déjà normalisé) est un hôte de la plateforme qu'aucun
@@ -117,7 +117,9 @@ pub fn hote_reserve_plateforme(domaine: &str, rp_id: Option<&str>) -> bool {
 }
 
 fn rp_id_env() -> Option<String> {
-    std::env::var("ENT_RP_ID").ok().filter(|v| !v.trim().is_empty())
+    std::env::var("ENT_RP_ID")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
 }
 
 fn exiger_admin(actor_role: &str) -> Result<(), EntDbError> {
@@ -274,7 +276,13 @@ impl PgEnt {
     // d'exploitation (`ent-api plateforme-domaine …`, accès direct à la base) et par
     // le labo. L'acteur est l'opérateur ScolIA, journalisé comme « plateforme ».
 
-    async fn audit_plateforme(&self, etablissement_id: Uuid, action: &str, libelle: &str, payload: serde_json::Value) {
+    async fn audit_plateforme(
+        &self,
+        etablissement_id: Uuid,
+        action: &str,
+        libelle: &str,
+        payload: serde_json::Value,
+    ) {
         if let Err(e) = self
             .enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
                 etablissement_id,
@@ -534,12 +542,30 @@ mod tests {
 
     #[test]
     fn hotes_reserves_de_la_plateforme() {
-        for h in ["scolia.fr", "app.scolia.fr", "www.scolia.fr", "api.scolia.fr", "fichiers.scolia.fr"] {
+        for h in [
+            "scolia.fr",
+            "app.scolia.fr",
+            "www.scolia.fr",
+            "api.scolia.fr",
+            "fichiers.scolia.fr",
+        ] {
             assert!(hote_reserve_plateforme(h, None), "{h}");
         }
-        assert!(hote_reserve_plateforme("ent.exemple.org", Some("ent.exemple.org")));
-        assert!(hote_reserve_plateforme("app.ent.exemple.org", Some("ENT.exemple.org")));
-        for h in ["lpnb.scolia.fr", "0750001a.scolia.fr", "app.lpnb.scolia.fr", "appscolia.fr", "xapp.scolia.fr"] {
+        assert!(hote_reserve_plateforme(
+            "ent.exemple.org",
+            Some("ent.exemple.org")
+        ));
+        assert!(hote_reserve_plateforme(
+            "app.ent.exemple.org",
+            Some("ENT.exemple.org")
+        ));
+        for h in [
+            "lpnb.scolia.fr",
+            "0750001a.scolia.fr",
+            "app.lpnb.scolia.fr",
+            "appscolia.fr",
+            "xapp.scolia.fr",
+        ] {
             assert!(!hote_reserve_plateforme(h, None), "{h}");
         }
     }

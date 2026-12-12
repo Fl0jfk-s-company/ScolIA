@@ -116,7 +116,9 @@ fn minute(t: NaiveDateTime) -> u16 {
 }
 
 fn a_minute(d: NaiveDate, m: u16) -> NaiveDateTime {
-    d.and_time(NaiveTime::from_hms_opt(u32::from(m / 60), u32::from(m % 60), 0).expect("minute valide"))
+    d.and_time(
+        NaiveTime::from_hms_opt(u32::from(m / 60), u32::from(m % 60), 0).expect("minute valide"),
+    )
 }
 
 /// Fin de la plage qui contient `t` (au plus proche), sinon `t`.
@@ -134,7 +136,12 @@ fn sortir_de_plage(t: NaiveDateTime, p: Option<Plage>) -> NaiveDateTime {
 }
 
 /// Premier instant ≥ `t` hors de toutes les fenêtres retenues (point fixe, borné).
-fn attendre_fin_des_fenetres(mut t: NaiveDateTime, c: &ContexteTemps, jours_calmes: bool, jour_et_personne: bool) -> NaiveDateTime {
+fn attendre_fin_des_fenetres(
+    mut t: NaiveDateTime,
+    c: &ContexteTemps,
+    jours_calmes: bool,
+    jour_et_personne: bool,
+) -> NaiveDateTime {
     for _ in 0..64 {
         let avant = t;
         if jour_et_personne {
@@ -183,7 +190,11 @@ pub fn decider(urgence: Urgence, externe: bool, regroupable: bool, c: &ContexteT
     if urgence == Urgence::U2 {
         // Nuit de l'établissement seulement ; jamais le résumé, jamais les fenêtres de jour de la personne.
         let t = sortir_de_plage(c.local, c.etab.plage);
-        return if t == c.local { Moment::Immediat } else { Moment::Differe(t) };
+        return if t == c.local {
+            Moment::Immediat
+        } else {
+            Moment::Differe(t)
+        };
     }
     let calme = attendre_fin_des_fenetres(c.local, c, true, true);
     let u0 = urgence == Urgence::U0;
@@ -217,13 +228,22 @@ mod tests {
 
     fn d(j: u32, h: u32, m: u32) -> NaiveDateTime {
         // Novembre 2026 : le 2 est un lundi, le 8 un dimanche.
-        NaiveDate::from_ymd_opt(2026, 11, j).unwrap().and_hms_opt(h, m, 0).unwrap()
+        NaiveDate::from_ymd_opt(2026, 11, j)
+            .unwrap()
+            .and_hms_opt(h, m, 0)
+            .unwrap()
     }
 
     fn ctx(local: NaiveDateTime) -> ContexteTemps {
         ContexteTemps {
             local,
-            etab: Calme { plage: Some(Plage { debut: 20 * 60 + 30, fin: 7 * 60 }), jours: 1 << 6 },
+            etab: Calme {
+                plage: Some(Plage {
+                    debut: 20 * 60 + 30,
+                    fin: 7 * 60,
+                }),
+                jours: 1 << 6,
+            },
             personne: Calme::default(),
             indispo_jusqua: None,
             pause_jusqua: None,
@@ -242,19 +262,35 @@ mod tests {
         assert_eq!(decider(Urgence::U3, true, false, &nuit), Moment::Immediat);
         let mut pause = ctx(d(3, 23, 0));
         pause.pause_jusqua = Some(d(20, 0, 0));
-        assert_eq!(decider(Urgence::U3, true, false, &pause), Moment::Immediat, "U3 ignore la pause");
+        assert_eq!(
+            decider(Urgence::U3, true, false, &pause),
+            Moment::Immediat,
+            "U3 ignore la pause"
+        );
     }
 
     #[test]
     fn u2_attend_la_nuit_de_l_etablissement_seulement() {
         // 10 h, dans les heures calmes de JOUR choisies par la personne : une absence ne peut pas attendre.
         let mut c = ctx(d(3, 10, 0));
-        c.personne = Calme { plage: Some(Plage { debut: 9 * 60, fin: 12 * 60 }), jours: 0 };
+        c.personne = Calme {
+            plage: Some(Plage {
+                debut: 9 * 60,
+                fin: 12 * 60,
+            }),
+            jours: 0,
+        };
         assert_eq!(decider(Urgence::U2, true, false, &c), Moment::Immediat);
         // 21 h : nuit de l'établissement, partira à 7 h.
-        assert_eq!(decider(Urgence::U2, true, false, &ctx(d(3, 21, 0))), Moment::Differe(d(4, 7, 0)));
+        assert_eq!(
+            decider(Urgence::U2, true, false, &ctx(d(3, 21, 0))),
+            Moment::Differe(d(4, 7, 0))
+        );
         // Dimanche à 10 h : le jour calme du dimanche ne vaut pas pour U2.
-        assert_eq!(decider(Urgence::U2, true, false, &ctx(d(8, 10, 0))), Moment::Immediat);
+        assert_eq!(
+            decider(Urgence::U2, true, false, &ctx(d(8, 10, 0))),
+            Moment::Immediat
+        );
         // Pause : jamais pour U2.
         let mut p = ctx(d(3, 10, 0));
         p.pause_jusqua = Some(d(20, 0, 0));
@@ -264,78 +300,148 @@ mod tests {
     #[test]
     fn u1_attend_toutes_les_fenetres() {
         // Samedi 21 h → dimanche (jour calme) → lundi 7 h.
-        assert_eq!(decider(Urgence::U1, true, false, &ctx(d(7, 21, 0))), Moment::Differe(d(9, 7, 0)));
+        assert_eq!(
+            decider(Urgence::U1, true, false, &ctx(d(7, 21, 0))),
+            Moment::Differe(d(9, 7, 0))
+        );
         // Mardi 14 h, heures calmes de la personne 13 h–15 h : 15 h.
         let mut c = ctx(d(3, 14, 0));
-        c.personne = Calme { plage: Some(Plage { debut: 13 * 60, fin: 15 * 60 }), jours: 0 };
-        assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Differe(d(3, 15, 0)));
+        c.personne = Calme {
+            plage: Some(Plage {
+                debut: 13 * 60,
+                fin: 15 * 60,
+            }),
+            jours: 0,
+        };
+        assert_eq!(
+            decider(Urgence::U1, true, false, &c),
+            Moment::Differe(d(3, 15, 0))
+        );
         // Fenêtres qui s'enchaînent : calme de la personne jusqu'à 21 h, puis nuit de l'établissement : 7 h.
         let mut c = ctx(d(3, 14, 0));
-        c.personne = Calme { plage: Some(Plage { debut: 13 * 60, fin: 21 * 60 }), jours: 0 };
-        assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Differe(d(4, 7, 0)));
+        c.personne = Calme {
+            plage: Some(Plage {
+                debut: 13 * 60,
+                fin: 21 * 60,
+            }),
+            jours: 0,
+        };
+        assert_eq!(
+            decider(Urgence::U1, true, false, &c),
+            Moment::Differe(d(4, 7, 0))
+        );
         // Pause jusqu'au 10 à midi.
         let mut c = ctx(d(3, 14, 0));
         c.pause_jusqua = Some(d(10, 12, 0));
-        assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Differe(d(10, 12, 0)));
+        assert_eq!(
+            decider(Urgence::U1, true, false, &c),
+            Moment::Differe(d(10, 12, 0))
+        );
         // Indisponibilité d'un personnel (étage 3).
         let mut c = ctx(d(3, 14, 0));
         c.indispo_jusqua = Some(d(3, 17, 30));
-        assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Differe(d(3, 17, 30)));
+        assert_eq!(
+            decider(Urgence::U1, true, false, &c),
+            Moment::Differe(d(3, 17, 30))
+        );
         // Jours calmes de la personne (mardi = bit 1).
         let mut c = ctx(d(3, 10, 0));
-        c.personne = Calme { plage: None, jours: 1 << 1 };
-        assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Differe(d(4, 7, 0)));
+        c.personne = Calme {
+            plage: None,
+            jours: 1 << 1,
+        };
+        assert_eq!(
+            decider(Urgence::U1, true, false, &c),
+            Moment::Differe(d(4, 7, 0))
+        );
     }
 
     #[test]
     fn plage_qui_passe_minuit_et_bornes() {
-        let p = Plage { debut: 20 * 60 + 30, fin: 7 * 60 };
+        let p = Plage {
+            debut: 20 * 60 + 30,
+            fin: 7 * 60,
+        };
         assert!(p.contient(20 * 60 + 30) && p.contient(0) && p.contient(6 * 60 + 59));
         assert!(!p.contient(7 * 60) && !p.contient(20 * 60 + 29));
         // À 7 h 00 pile : hors plage, immédiat.
-        assert_eq!(decider(Urgence::U1, true, false, &ctx(d(3, 7, 0))), Moment::Immediat);
+        assert_eq!(
+            decider(Urgence::U1, true, false, &ctx(d(3, 7, 0))),
+            Moment::Immediat
+        );
         // À 20 h 30 pile : dans la plage, 7 h le lendemain.
-        assert_eq!(decider(Urgence::U1, true, false, &ctx(d(3, 20, 30))), Moment::Differe(d(4, 7, 0)));
+        assert_eq!(
+            decider(Urgence::U1, true, false, &ctx(d(3, 20, 30))),
+            Moment::Differe(d(4, 7, 0))
+        );
     }
 
     #[test]
     fn u0_au_resume_a_l_heure_choisie() {
         let mut c = ctx(d(3, 10, 0));
         c.mode_resume = ModeResume::Quotidien;
-        assert_eq!(decider(Urgence::U0, true, false, &c), Moment::Resume(d(3, 18, 0), MotifResume::Quotidien));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &c),
+            Moment::Resume(d(3, 18, 0), MotifResume::Quotidien)
+        );
         // Après l'heure du résumé : le lendemain.
         c.local = d(3, 19, 0);
         // 19 h : hors nuit, mais après 18 h → lendemain 18 h.
-        assert_eq!(decider(Urgence::U0, true, false, &c), Moment::Resume(d(4, 18, 0), MotifResume::Quotidien));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &c),
+            Moment::Resume(d(4, 18, 0), MotifResume::Quotidien)
+        );
         // Mode immédiat : U0 part tout de suite (hors fenêtres).
-        assert_eq!(decider(Urgence::U0, true, false, &ctx(d(3, 10, 0))), Moment::Immediat);
+        assert_eq!(
+            decider(Urgence::U0, true, false, &ctx(d(3, 10, 0))),
+            Moment::Immediat
+        );
         // Hebdomadaire : le lundi suivant.
         let mut h = ctx(d(3, 10, 0));
         h.mode_resume = ModeResume::Hebdo;
-        assert_eq!(decider(Urgence::U0, true, false, &h), Moment::Resume(d(9, 18, 0), MotifResume::Hebdo));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &h),
+            Moment::Resume(d(9, 18, 0), MotifResume::Hebdo)
+        );
         // Vacances « hebdo » de l'établissement (CN-45) sans choix de la personne.
         let mut v = ctx(d(3, 10, 0));
         v.vacances_hebdo = true;
-        assert_eq!(decider(Urgence::U0, true, false, &v), Moment::Resume(d(9, 18, 0), MotifResume::Hebdo));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &v),
+            Moment::Resume(d(9, 18, 0), MotifResume::Hebdo)
+        );
         // U1 non regroupable ne passe jamais au résumé ; regroupable (retards) si la personne le choisit.
         let mut q = ctx(d(3, 10, 0));
         q.mode_resume = ModeResume::Quotidien;
         assert_eq!(decider(Urgence::U1, true, false, &q), Moment::Immediat);
-        assert_eq!(decider(Urgence::U1, true, true, &q), Moment::Resume(d(3, 18, 0), MotifResume::Quotidien));
+        assert_eq!(
+            decider(Urgence::U1, true, true, &q),
+            Moment::Resume(d(3, 18, 0), MotifResume::Quotidien)
+        );
         // Résumé réglé dans la nuit de l'établissement : repoussé à 7 h.
         let mut n = ctx(d(3, 10, 0));
         n.mode_resume = ModeResume::Quotidien;
         n.heure_resume = 22 * 60;
-        assert_eq!(decider(Urgence::U0, true, false, &n), Moment::Resume(d(4, 7, 0), MotifResume::Quotidien));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &n),
+            Moment::Resume(d(4, 7, 0), MotifResume::Quotidien)
+        );
     }
 
     #[test]
     fn budget_de_bruit_cn49() {
         let mut c = ctx(d(3, 10, 0));
         c.u0_du_jour = 4;
-        assert_eq!(decider(Urgence::U0, true, false, &c), Moment::Immediat, "le 5e passe encore");
+        assert_eq!(
+            decider(Urgence::U0, true, false, &c),
+            Moment::Immediat,
+            "le 5e passe encore"
+        );
         c.u0_du_jour = 5;
-        assert_eq!(decider(Urgence::U0, true, false, &c), Moment::Resume(d(3, 18, 0), MotifResume::BudgetBruit));
+        assert_eq!(
+            decider(Urgence::U0, true, false, &c),
+            Moment::Resume(d(3, 18, 0), MotifResume::BudgetBruit)
+        );
         // Le budget ne s'applique ni à U1 ni à U2.
         assert_eq!(decider(Urgence::U1, true, false, &c), Moment::Immediat);
         assert_eq!(decider(Urgence::U2, true, false, &c), Moment::Immediat);

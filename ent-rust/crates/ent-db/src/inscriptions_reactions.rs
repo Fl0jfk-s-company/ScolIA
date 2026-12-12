@@ -122,10 +122,21 @@ pub async fn expedier_envois(
     // route laisse les lignes se représenter plus tard, sans jamais bloquer ni rejouer le lot
     // entier (avant : un échec au 40ᵉ message annulait la transaction et renvoyait les 39 premiers).
     let mut tx = pool.begin().await?;
-    #[allow(clippy::type_complexity)] // une ligne de file : colonnes lues telles quelles, sans type métier à nommer
-    let lot: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, String, i32, Option<Uuid>, String)> =
-        sqlx::query_as(
-            "SELECT id, etablissement_id, invitation_id, kind, destinataire, sujet, corps, tentatives,
+    #[allow(clippy::type_complexity)]
+    // une ligne de file : colonnes lues telles quelles, sans type métier à nommer
+    let lot: Vec<(
+        Uuid,
+        Uuid,
+        Option<Uuid>,
+        String,
+        String,
+        String,
+        String,
+        i32,
+        Option<Uuid>,
+        String,
+    )> = sqlx::query_as(
+        "SELECT id, etablissement_id, invitation_id, kind, destinataire, sujet, corps, tentatives,
                     accord_demande_id, cle
                FROM ent_inscription_envoi
               WHERE statut = 'a_envoyer' AND prochain_essai <= now()
@@ -143,10 +154,10 @@ pub async fn expedier_envois(
                          AND ad.etat = 'envoyee' AND ad.expire_le > now()))
               ORDER BY prochain_essai, created_at LIMIT $1
               FOR UPDATE SKIP LOCKED",
-        )
-        .bind(limite)
-        .fetch_all(&mut *tx)
-        .await?;
+    )
+    .bind(limite)
+    .fetch_all(&mut *tx)
+    .await?;
     if !lot.is_empty() {
         let ids: Vec<Uuid> = lot.iter().map(|l| l.0).collect();
         let etabs: Vec<Uuid> = lot.iter().map(|l| l.1).collect();
@@ -168,7 +179,10 @@ pub async fn expedier_envois(
                 Some(dm) => crate::inscriptions_accords::jeton_accord(dm).map(|j| {
                     corps.replace(
                         "{LIEN}",
-                        &format!("{}/web/accord?d={dm}&t={j}", base_publique().trim_end_matches('/')),
+                        &format!(
+                            "{}/web/accord?d={dm}&t={j}",
+                            base_publique().trim_end_matches('/')
+                        ),
                     )
                 }),
                 None => Err("demande d'accord absente".to_string()),
@@ -176,18 +190,19 @@ pub async fn expedier_envois(
             (_, None) if cle.starts_with("accord-code:") => match accord_demande {
                 Some(dm) => {
                     // Le code de l'envoi en cours : celui du compteur de la demande (jamais stocké).
-                    let compteur: Result<i16, String> = match crate::tenant_tx::TenantTx::begin(pool, etab).await {
-                        Ok(mut tx) => sqlx::query_scalar(
-                            "SELECT code_compteur FROM ent_inscription_accord_demande
+                    let compteur: Result<i16, String> =
+                        match crate::tenant_tx::TenantTx::begin(pool, etab).await {
+                            Ok(mut tx) => sqlx::query_scalar(
+                                "SELECT code_compteur FROM ent_inscription_accord_demande
                               WHERE id = $1 AND etablissement_id = $2",
-                        )
-                        .bind(dm)
-                        .bind(etab)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(|e| e.to_string()),
-                        Err(e) => Err(e.to_string()),
-                    };
+                            )
+                            .bind(dm)
+                            .bind(etab)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(|e| e.to_string()),
+                            Err(e) => Err(e.to_string()),
+                        };
                     compteur
                         .and_then(|c| crate::inscriptions_accords::code_accord(dm, c))
                         .map(|code| corps.replace("{CODE}", &code))
@@ -303,10 +318,12 @@ async fn affecter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     // Arrivée en cours d'année : l'événement ne porte `classe_id` que pour une classe de l'année
     // courante. L'écriture passe par la commande du référentiel, jamais par du SQL ici ; elle est
     // idempotente (rejeu de l'événement sans effet).
-    crate::eleve_ports::affecter_arrivee_en_cours_d_annee_tx(tx, etab, eleve_id, classe_id, "saisie")
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    crate::eleve_ports::affecter_arrivee_en_cours_d_annee_tx(
+        tx, etab, eleve_id, classe_id, "saisie",
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 impl Consommateur for Affectation {

@@ -14,7 +14,10 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("120000", "Résultat de l'exercice (excédent)"),
     ("129000", "Résultat de l'exercice (déficit)"),
     ("131000", "Subventions d'investissement"),
-    ("139000", "Subventions d'investissement inscrites au compte de résultat"),
+    (
+        "139000",
+        "Subventions d'investissement inscrites au compte de résultat",
+    ),
     ("194000", "Fonds dédiés sur subventions de fonctionnement"),
     ("164000", "Emprunts auprès des établissements de crédit"),
     ("205000", "Logiciels"),
@@ -25,8 +28,14 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("231000", "Immobilisations corporelles en cours"),
     ("280500", "Amortissements des logiciels"),
     ("281300", "Amortissements des constructions"),
-    ("281500", "Amortissements des installations techniques, matériel et outillage"),
-    ("281830", "Amortissements du matériel de bureau et informatique"),
+    (
+        "281500",
+        "Amortissements des installations techniques, matériel et outillage",
+    ),
+    (
+        "281830",
+        "Amortissements du matériel de bureau et informatique",
+    ),
     ("281840", "Amortissements du mobilier"),
     ("401000", "Fournisseurs"),
     ("404000", "Fournisseurs d'immobilisations"),
@@ -41,7 +50,10 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("427000", "Personnel, oppositions"),
     ("431000", "Sécurité sociale"),
     ("437000", "Autres organismes sociaux"),
-    ("441000", "État et organismes financeurs, subventions à recevoir"),
+    (
+        "441000",
+        "État et organismes financeurs, subventions à recevoir",
+    ),
     ("441700", "Organismes financeurs, aides affectées"),
     ("445660", "TVA déductible sur autres biens et services"),
     ("445620", "TVA déductible sur immobilisations"),
@@ -55,7 +67,10 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("530000", "Caisse"),
     ("543000", "Régie d'avances"),
     ("580000", "Virements internes"),
-    ("601000", "Achats de matières et fournitures (fournitures scolaires)"),
+    (
+        "601000",
+        "Achats de matières et fournitures (fournitures scolaires)",
+    ),
     ("602000", "Achats stockés, autres approvisionnements"),
     ("606100", "Fournitures non stockables (énergie, eau)"),
     ("606300", "Fournitures d'entretien et de petit équipement"),
@@ -85,10 +100,16 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("654000", "Pertes sur créances irrécouvrables"),
     ("658000", "Charges diverses de gestion courante"),
     ("661000", "Charges d'intérêts"),
-    ("671000", "Charges exceptionnelles sur opérations de gestion"),
+    (
+        "671000",
+        "Charges exceptionnelles sur opérations de gestion",
+    ),
     ("681100", "Dotations aux amortissements des immobilisations"),
     ("689000", "Engagements à réaliser sur ressources affectées"),
-    ("706000", "Prestations de services (contributions des familles)"),
+    (
+        "706000",
+        "Prestations de services (contributions des familles)",
+    ),
     ("706100", "Contributions des familles"),
     ("706200", "Demi-pension et restauration"),
     ("706300", "Internat"),
@@ -103,11 +124,20 @@ pub(crate) const PLAN_ANC: &[(&str, &str)] = &[
     ("758000", "Produits divers de gestion courante"),
     ("761000", "Produits de participations"),
     ("762000", "Produits des autres immobilisations financières"),
-    ("767000", "Produits nets sur cessions de valeurs mobilières de placement"),
+    (
+        "767000",
+        "Produits nets sur cessions de valeurs mobilières de placement",
+    ),
     ("771000", "Produits exceptionnels sur opérations de gestion"),
-    ("777000", "Quote-part des subventions d'investissement virée au résultat"),
+    (
+        "777000",
+        "Quote-part des subventions d'investissement virée au résultat",
+    ),
     ("781000", "Reprises sur amortissements et provisions"),
-    ("789000", "Report des ressources non utilisées des exercices antérieurs"),
+    (
+        "789000",
+        "Report des ressources non utilisées des exercices antérieurs",
+    ),
 ];
 
 /// Un compte est collectif de tiers s'il porte le solde d'un tiers identifié (lettrage, balance âgée).
@@ -119,7 +149,10 @@ pub(crate) fn est_collectif(numero: &str) -> bool {
 
 /// Compte sensible : fonds propres (classe 1) et comptes de personnel (double validation de la saisie manuelle, §9.4).
 pub(crate) fn est_sensible(numero: &str) -> bool {
-    numero.starts_with('1') || ["421", "425", "427", "431", "437"].iter().any(|p| numero.starts_with(p))
+    numero.starts_with('1')
+        || ["421", "425", "427", "431", "437"]
+            .iter()
+            .any(|p| numero.starts_with(p))
 }
 
 /// Journaux livrés : (code, libellé, type).
@@ -157,7 +190,12 @@ pub(crate) struct SchemaDef {
 }
 
 const fn l(role: &'static str, sens: char, source: Source, optionnel: bool) -> LigneSchema {
-    LigneSchema { role, sens, source, optionnel }
+    LigneSchema {
+        role,
+        sens,
+        source,
+        optionnel,
+    }
 }
 
 /// Schémas par défaut (§9.2). Un fait fournit des montants par rôle ; la somme des débits égale celle des crédits ou le fait est
@@ -187,25 +225,37 @@ pub(crate) const SCHEMAS: &[SchemaDef] = &[
         type_fait: "encaissement_cheque",
         libelle: "Encaissement d'un chèque",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Fixe("511200"), false), l("montant", 'C', Source::Tiers, false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("511200"), false),
+            l("montant", 'C', Source::Tiers, false),
+        ],
     },
     SchemaDef {
         type_fait: "remise_cheques",
         libelle: "Remise de chèques en banque",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Fixe("512000"), false), l("montant", 'C', Source::Fixe("511200"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("512000"), false),
+            l("montant", 'C', Source::Fixe("511200"), false),
+        ],
     },
     SchemaDef {
         type_fait: "encaissement_especes",
         libelle: "Encaissement d'espèces",
         journal_type: "caisse",
-        lignes: &[l("montant", 'D', Source::Fixe("530000"), false), l("montant", 'C', Source::Tiers, false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("530000"), false),
+            l("montant", 'C', Source::Tiers, false),
+        ],
     },
     SchemaDef {
         type_fait: "encaissement_banque",
         libelle: "Prélèvement exécuté, virement ou paiement par carte reçu",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Fixe("512000"), false), l("montant", 'C', Source::Tiers, false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("512000"), false),
+            l("montant", 'C', Source::Tiers, false),
+        ],
     },
     SchemaDef {
         type_fait: "rejet_prelevement",
@@ -222,7 +272,10 @@ pub(crate) const SCHEMAS: &[SchemaDef] = &[
         type_fait: "remboursement_famille",
         libelle: "Remboursement à une famille",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Tiers, false), l("montant", 'C', Source::Fixe("512000"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Tiers, false),
+            l("montant", 'C', Source::Fixe("512000"), false),
+        ],
     },
     SchemaDef {
         type_fait: "facture_fournisseur_charge",
@@ -248,37 +301,55 @@ pub(crate) const SCHEMAS: &[SchemaDef] = &[
         type_fait: "paiement_fournisseur",
         libelle: "Paiement d'un fournisseur",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Tiers, false), l("montant", 'C', Source::Fixe("512000"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Tiers, false),
+            l("montant", 'C', Source::Fixe("512000"), false),
+        ],
     },
     SchemaDef {
         type_fait: "facture_non_parvenue",
         libelle: "Réception sans facture à la clôture",
         journal_type: "od",
-        lignes: &[l("montant", 'D', Source::Fait, false), l("montant", 'C', Source::Fixe("408100"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Fait, false),
+            l("montant", 'C', Source::Fixe("408100"), false),
+        ],
     },
     SchemaDef {
         type_fait: "dotation_amortissement",
         libelle: "Dotation aux amortissements",
         journal_type: "od",
-        lignes: &[l("montant", 'D', Source::Fixe("681100"), false), l("montant", 'C', Source::Fait, false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("681100"), false),
+            l("montant", 'C', Source::Fait, false),
+        ],
     },
     SchemaDef {
         type_fait: "subvention_investissement_recue",
         libelle: "Subvention d'investissement reçue",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Fixe("512000"), false), l("montant", 'C', Source::Fixe("131000"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("512000"), false),
+            l("montant", 'C', Source::Fixe("131000"), false),
+        ],
     },
     SchemaDef {
         type_fait: "quote_part_subvention",
         libelle: "Quote-part de subvention virée au résultat",
         journal_type: "od",
-        lignes: &[l("montant", 'D', Source::Fixe("139000"), false), l("montant", 'C', Source::Fixe("777000"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("139000"), false),
+            l("montant", 'C', Source::Fixe("777000"), false),
+        ],
     },
     SchemaDef {
         type_fait: "frais_bancaires",
         libelle: "Frais bancaires",
         journal_type: "banque",
-        lignes: &[l("montant", 'D', Source::Fixe("627000"), false), l("montant", 'C', Source::Fixe("512000"), false)],
+        lignes: &[
+            l("montant", 'D', Source::Fixe("627000"), false),
+            l("montant", 'C', Source::Fixe("512000"), false),
+        ],
     },
 ];
 
@@ -292,7 +363,10 @@ mod tests {
         let mut vus = HashSet::new();
         for (n, lib) in PLAN_ANC {
             assert!(vus.insert(*n), "doublon {n}");
-            assert!(n.len() >= 3 && n.chars().all(|c| c.is_ascii_digit()) && !n.starts_with('0'), "{n}");
+            assert!(
+                n.len() >= 3 && n.chars().all(|c| c.is_ascii_digit()) && !n.starts_with('0'),
+                "{n}"
+            );
             assert!(!lib.trim().is_empty());
         }
     }
@@ -302,15 +376,31 @@ mod tests {
         let plan: HashSet<&str> = PLAN_ANC.iter().map(|(n, _)| *n).collect();
         let mut types = HashSet::new();
         for s in SCHEMAS {
-            assert!(types.insert(s.type_fait), "type de fait en double {}", s.type_fait);
-            assert!(JOURNAUX.iter().any(|(_, _, t)| *t == s.journal_type), "{}", s.type_fait);
+            assert!(
+                types.insert(s.type_fait),
+                "type de fait en double {}",
+                s.type_fait
+            );
+            assert!(
+                JOURNAUX.iter().any(|(_, _, t)| *t == s.journal_type),
+                "{}",
+                s.type_fait
+            );
             let d = s.lignes.iter().filter(|x| x.sens == 'D').count();
             let c = s.lignes.iter().filter(|x| x.sens == 'C').count();
-            assert!(d >= 1 && c >= 1, "{} : au moins un débit et un crédit", s.type_fait);
+            assert!(
+                d >= 1 && c >= 1,
+                "{} : au moins un débit et un crédit",
+                s.type_fait
+            );
             for lg in s.lignes {
                 if let Source::Fixe(n) = lg.source {
                     assert!(plan.contains(n), "{} cite {n}, absent du plan", s.type_fait);
-                    assert!(!est_collectif(n), "{} : un collectif porte un tiers", s.type_fait);
+                    assert!(
+                        !est_collectif(n),
+                        "{} : un collectif porte un tiers",
+                        s.type_fait
+                    );
                 }
             }
         }
@@ -319,7 +409,10 @@ mod tests {
     #[test]
     fn collectifs_et_sensibles() {
         assert!(est_collectif("411000") && est_collectif("401000") && !est_collectif("512000"));
-        assert!(!est_collectif("404000"), "404 reste un compte fixe du schéma d'immobilisation (D-048 : pas de tiers)");
+        assert!(
+            !est_collectif("404000"),
+            "404 reste un compte fixe du schéma d'immobilisation (D-048 : pas de tiers)"
+        );
         assert!(est_sensible("101000") && est_sensible("421000") && !est_sensible("706000"));
     }
 }

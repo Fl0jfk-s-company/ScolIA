@@ -19,9 +19,9 @@ pub fn adresse_valide(brut: &str) -> Option<(String, String)> {
     if e.len() < 6 || e.len() > 254 {
         return None;
     }
-    if e.chars()
-        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | ',' | ';' | '"' | '\\'))
-    {
+    if e.chars().any(|c| {
+        c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | ',' | ';' | '"' | '\\')
+    }) {
         return None;
     }
     let (local, domaine) = e.split_once('@')?;
@@ -152,8 +152,13 @@ pub fn references_candidates(texte: &str) -> Vec<(String, Option<String>)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rattachement {
     /// Référence exacte **et** expéditeur déjà sollicité pour cette sortie.
-    Auto { sortie: Uuid, prestataire: Uuid },
-    ATrier { raison: &'static str },
+    Auto {
+        sortie: Uuid,
+        prestataire: Uuid,
+    },
+    ATrier {
+        raison: &'static str,
+    },
 }
 
 /// §13.3 : seules (1) la référence exacte et (2) l'expéditeur du prestataire à qui une demande a été
@@ -165,13 +170,22 @@ pub fn decider_rattachement(
     demande_envoyee_pour_cette_sortie: bool,
 ) -> Rattachement {
     match (sortie_par_reference, prestataire_expediteur) {
-        (Some(s), Some(p)) if demande_envoyee_pour_cette_sortie => {
-            Rattachement::Auto { sortie: s, prestataire: p }
-        }
-        (Some(_), Some(_)) => Rattachement::ATrier { raison: "reference_seule" },
-        (Some(_), None) => Rattachement::ATrier { raison: "expediteur_inconnu" },
-        (None, Some(_)) => Rattachement::ATrier { raison: "expediteur_seul" },
-        (None, None) => Rattachement::ATrier { raison: "ni_reference_ni_expediteur" },
+        (Some(s), Some(p)) if demande_envoyee_pour_cette_sortie => Rattachement::Auto {
+            sortie: s,
+            prestataire: p,
+        },
+        (Some(_), Some(_)) => Rattachement::ATrier {
+            raison: "reference_seule",
+        },
+        (Some(_), None) => Rattachement::ATrier {
+            raison: "expediteur_inconnu",
+        },
+        (None, Some(_)) => Rattachement::ATrier {
+            raison: "expediteur_seul",
+        },
+        (None, None) => Rattachement::ATrier {
+            raison: "ni_reference_ni_expediteur",
+        },
     }
 }
 
@@ -195,7 +209,11 @@ fn jetons_numeriques(ligne: &str) -> Vec<(usize, usize, String)> {
             while fin_idx > i && !oct[fin_idx - 1].1.is_ascii_digit() {
                 fin_idx -= 1;
             }
-            let fin = if fin_idx < oct.len() { oct[fin_idx].0 } else { ligne.len() };
+            let fin = if fin_idx < oct.len() {
+                oct[fin_idx].0
+            } else {
+                ligne.len()
+            };
             out.push((debut, fin, ligne[debut..fin].to_string()));
             i = j.max(i + 1);
         } else {
@@ -206,7 +224,10 @@ fn jetons_numeriques(ligne: &str) -> Vec<(usize, usize, String)> {
 }
 
 fn centimes_du_jeton(j: &str) -> Option<i64> {
-    let net: String = j.chars().filter(|c| !matches!(c, ' ' | '\u{a0}' | '\u{202f}')).collect();
+    let net: String = j
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\u{a0}' | '\u{202f}'))
+        .collect();
     let (ent, dec) = if let Some((e, d)) = net.rsplit_once(',') {
         (e.replace('.', ""), d.to_string())
     } else if let Some((e, d)) = net.rsplit_once('.') {
@@ -326,19 +347,46 @@ fn nb(n: Option<i32>) -> String {
 pub fn blocs_demande_devis(f: &FaitsDemande<'_>) -> Vec<Bloc> {
     let mut b = vec![
         Bloc::Titre("Demande de devis".into()),
-        Bloc::Paragraphe(format!("{} — référence {}", f.etablissement, f.reference_courrier)),
+        Bloc::Paragraphe(format!(
+            "{} — référence {}",
+            f.etablissement, f.reference_courrier
+        )),
         Bloc::Espace,
-        Bloc::Ligne { gauche: "Sortie".into(), droite: f.titre.into(), gras: true },
-        Bloc::Ligne { gauche: "Destination".into(), droite: f.destination.into(), gras: false },
-        Bloc::Ligne { gauche: "Départ".into(), droite: f.debut.clone(), gras: false },
-        Bloc::Ligne { gauche: "Retour".into(), droite: f.fin.clone(), gras: false },
+        Bloc::Ligne {
+            gauche: "Sortie".into(),
+            droite: f.titre.into(),
+            gras: true,
+        },
+        Bloc::Ligne {
+            gauche: "Destination".into(),
+            droite: f.destination.into(),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Départ".into(),
+            droite: f.debut.clone(),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Retour".into(),
+            droite: f.fin.clone(),
+            gras: false,
+        },
         Bloc::Ligne {
             gauche: "Point de rendez-vous".into(),
             droite: f.point_rendez_vous.unwrap_or("à préciser").into(),
             gras: false,
         },
-        Bloc::Ligne { gauche: "Élèves".into(), droite: nb(f.effectif_eleves), gras: false },
-        Bloc::Ligne { gauche: "Adultes".into(), droite: nb(f.effectif_adultes), gras: false },
+        Bloc::Ligne {
+            gauche: "Élèves".into(),
+            droite: nb(f.effectif_eleves),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Adultes".into(),
+            droite: nb(f.effectif_adultes),
+            gras: false,
+        },
         Bloc::Ligne {
             gauche: "Car sur place pendant le séjour".into(),
             droite: if f.car_sur_place { "oui" } else { "non" }.into(),
@@ -382,24 +430,54 @@ pub struct FaitsCommande<'a> {
 
 pub fn blocs_commande(f: &FaitsCommande<'_>) -> Vec<Bloc> {
     let titre = match f.avenant {
-        Some(n) => format!("Avenant n° {n} au bon de commande n° {} — annule et remplace", f.numero),
+        Some(n) => format!(
+            "Avenant n° {n} au bon de commande n° {} — annule et remplace",
+            f.numero
+        ),
         None => format!("Bon de commande n° {}", f.numero),
     };
     let mut b = vec![
         Bloc::Titre(titre),
-        Bloc::Paragraphe(format!("{} — référence {}", f.etablissement, f.reference_courrier)),
+        Bloc::Paragraphe(format!(
+            "{} — référence {}",
+            f.etablissement, f.reference_courrier
+        )),
         Bloc::Espace,
-        Bloc::Ligne { gauche: "Prestataire".into(), droite: f.prestataire.into(), gras: true },
+        Bloc::Ligne {
+            gauche: "Prestataire".into(),
+            droite: f.prestataire.into(),
+            gras: true,
+        },
         Bloc::Ligne {
             gauche: "Devis".into(),
             droite: f.reference_devis.unwrap_or("sans référence").into(),
             gras: false,
         },
-        Bloc::Ligne { gauche: "Montant TTC".into(), droite: euros(f.montant_centimes), gras: true },
-        Bloc::Ligne { gauche: "Élèves".into(), droite: f.effectif_eleves.to_string(), gras: false },
-        Bloc::Ligne { gauche: "Adultes".into(), droite: f.effectif_adultes.to_string(), gras: false },
-        Bloc::Ligne { gauche: "Du".into(), droite: f.debut.clone(), gras: false },
-        Bloc::Ligne { gauche: "Au".into(), droite: f.fin.clone(), gras: false },
+        Bloc::Ligne {
+            gauche: "Montant TTC".into(),
+            droite: euros(f.montant_centimes),
+            gras: true,
+        },
+        Bloc::Ligne {
+            gauche: "Élèves".into(),
+            droite: f.effectif_eleves.to_string(),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Adultes".into(),
+            droite: f.effectif_adultes.to_string(),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Du".into(),
+            droite: f.debut.clone(),
+            gras: false,
+        },
+        Bloc::Ligne {
+            gauche: "Au".into(),
+            droite: f.fin.clone(),
+            gras: false,
+        },
     ];
     if let Some(m) = f.motif_avenant {
         b.push(Bloc::Espace);
@@ -425,7 +503,12 @@ pub fn blocs_commande(f: &FaitsCommande<'_>) -> Vec<Bloc> {
 
 /// Objet et corps (texte brut) d'un envoi : texte **fixe** par type, seules la référence et le nom de
 /// l'établissement sont insérés.
-pub fn message_envoi(type_: &str, etablissement: &str, reference: &str, numero: Option<i32>) -> (String, String) {
+pub fn message_envoi(
+    type_: &str,
+    etablissement: &str,
+    reference: &str,
+    numero: Option<i32>,
+) -> (String, String) {
     let etab = ligne_propre(etablissement, 120);
     match type_ {
         "relance" => (
@@ -498,17 +581,27 @@ mod tests {
         let r = reference_courrier("VOY-2027-ABCDEF12", e, s);
         assert!(r.starts_with("VOY-2027-ABCDEF12-"));
         assert_eq!(r, reference_courrier("VOY-2027-ABCDEF12", e, s));
-        assert_ne!(r, reference_courrier("VOY-2027-ABCDEF12", Uuid::new_v4(), s));
-        assert!(contient_reference(&format!("Re: [{}] devis", r.to_lowercase()), &r));
+        assert_ne!(
+            r,
+            reference_courrier("VOY-2027-ABCDEF12", Uuid::new_v4(), s)
+        );
+        assert!(contient_reference(
+            &format!("Re: [{}] devis", r.to_lowercase()),
+            &r
+        ));
         // La référence lisible seule, sans la somme de contrôle, ne suffit pas.
         assert!(!contient_reference("Re: VOY-2027-ABCDEF12 devis", &r));
     }
 
     #[test]
     fn references_extraites_du_texte() {
-        let r = references_candidates("Re: [voy-2027-abcdef12-9f3a] devis ; ancien VOY-2026-00112233");
+        let r =
+            references_candidates("Re: [voy-2027-abcdef12-9f3a] devis ; ancien VOY-2026-00112233");
         assert_eq!(r.len(), 2);
-        assert_eq!(r[0], ("VOY-2027-ABCDEF12".to_string(), Some("9F3A".to_string())));
+        assert_eq!(
+            r[0],
+            ("VOY-2027-ABCDEF12".to_string(), Some("9F3A".to_string()))
+        );
         assert_eq!(r[1], ("VOY-2026-00112233".to_string(), None));
         assert!(references_candidates("VOY-27-123 rien").is_empty());
     }
@@ -516,22 +609,57 @@ mod tests {
     #[test]
     fn rattachement_automatique_seulement_si_les_deux_sont_reunis() {
         let (s, p) = (Uuid::new_v4(), Uuid::new_v4());
-        assert_eq!(decider_rattachement(Some(s), Some(p), true), Rattachement::Auto { sortie: s, prestataire: p });
-        assert_eq!(decider_rattachement(Some(s), Some(p), false), Rattachement::ATrier { raison: "reference_seule" });
-        assert_eq!(decider_rattachement(Some(s), None, false), Rattachement::ATrier { raison: "expediteur_inconnu" });
-        assert_eq!(decider_rattachement(None, Some(p), true), Rattachement::ATrier { raison: "expediteur_seul" });
-        assert_eq!(decider_rattachement(None, None, false), Rattachement::ATrier { raison: "ni_reference_ni_expediteur" });
+        assert_eq!(
+            decider_rattachement(Some(s), Some(p), true),
+            Rattachement::Auto {
+                sortie: s,
+                prestataire: p
+            }
+        );
+        assert_eq!(
+            decider_rattachement(Some(s), Some(p), false),
+            Rattachement::ATrier {
+                raison: "reference_seule"
+            }
+        );
+        assert_eq!(
+            decider_rattachement(Some(s), None, false),
+            Rattachement::ATrier {
+                raison: "expediteur_inconnu"
+            }
+        );
+        assert_eq!(
+            decider_rattachement(None, Some(p), true),
+            Rattachement::ATrier {
+                raison: "expediteur_seul"
+            }
+        );
+        assert_eq!(
+            decider_rattachement(None, None, false),
+            Rattachement::ATrier {
+                raison: "ni_reference_ni_expediteur"
+            }
+        );
     }
 
     #[test]
     fn montant_propose_prudent() {
-        assert_eq!(montant_ttc_propose("Total HT : 1 000,00 €\nTotal TTC : 1 200,00 €"), Some(120_000));
+        assert_eq!(
+            montant_ttc_propose("Total HT : 1 000,00 €\nTotal TTC : 1 200,00 €"),
+            Some(120_000)
+        );
         assert_eq!(montant_ttc_propose("Prix TTC 1.350,50 EUR"), Some(135_050));
         assert_eq!(montant_ttc_propose("Montant 1350.50 TTC"), Some(135_050));
         // Deux montants TTC différents : rien n'est proposé.
-        assert_eq!(montant_ttc_propose("Option A TTC 900\nOption B TTC 1 100"), None);
+        assert_eq!(
+            montant_ttc_propose("Option A TTC 900\nOption B TTC 1 100"),
+            None
+        );
         // Le même montant répété reste univoque.
-        assert_eq!(montant_ttc_propose("TTC 900,00\nNet à payer TTC 900,00"), Some(90_000));
+        assert_eq!(
+            montant_ttc_propose("TTC 900,00\nNet à payer TTC 900,00"),
+            Some(90_000)
+        );
         // Sans libellé TTC : jamais « le plus grand nombre ».
         assert_eq!(montant_ttc_propose("Km 4 500\nPrix 1 200"), None);
         assert_eq!(montant_ttc_propose(""), None);
@@ -539,7 +667,12 @@ mod tests {
 
     #[test]
     fn messages_en_texte_brut_sans_injection() {
-        let (o, c) = message_envoi("bon_commande", "Lycée\r\nBcc: x@y.fr", "VOY-1-AAAA", Some(2));
+        let (o, c) = message_envoi(
+            "bon_commande",
+            "Lycée\r\nBcc: x@y.fr",
+            "VOY-1-AAAA",
+            Some(2),
+        );
         assert!(!o.contains('\n') && !o.contains('\r'));
         assert!(!c.contains("Bcc: x@y.fr\n"), "{c}");
         assert!(o.contains("VOY-1-AAAA"));
@@ -563,6 +696,8 @@ mod tests {
         };
         let b = blocs_demande_devis(&f);
         assert!(b.iter().any(|x| matches!(x, Bloc::Ligne { gauche, droite, .. } if gauche == "Élèves" && droite == "30")));
-        assert!(b.iter().any(|x| matches!(x, Bloc::Paragraphe(t) if t.contains("Arrêt devant"))));
+        assert!(b
+            .iter()
+            .any(|x| matches!(x, Bloc::Paragraphe(t) if t.contains("Arrêt devant"))));
     }
 }

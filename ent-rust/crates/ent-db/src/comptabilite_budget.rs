@@ -19,7 +19,19 @@ use sqlx::PgConnection;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-type LigneBrute = (Uuid, Uuid, i32, String, String, String, Option<NaiveDate>, Option<String>, Option<String>, i64, i64);
+type LigneBrute = (
+    Uuid,
+    Uuid,
+    i32,
+    String,
+    String,
+    String,
+    Option<NaiveDate>,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+);
 
 const COLONNES: &str = "b.id, b.exercice_id, b.version, b.nature, b.etat, b.libelle, b.date_vote, b.instance, b.deliberation_ref, \
      COALESCE((SELECT sum(l.montant_centimes) FROM ent_cg_budget_ligne l \
@@ -45,7 +57,11 @@ fn vers_dto(r: LigneBrute) -> BudgetDto {
     }
 }
 
-async fn budget_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<BudgetDto, EntDbError> {
+async fn budget_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<BudgetDto, EntDbError> {
     let r: Option<LigneBrute> = sqlx::query_as(&format!(
         "SELECT {COLONNES} FROM ent_cg_budget b WHERE b.etablissement_id = $1 AND b.id = $2"
     ))
@@ -116,7 +132,8 @@ impl PgEnt {
         b: &CreerBudgetBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BudgetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
+            .await?;
         let libelle = b.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 120 {
             return Err(refus("libellé : 1 à 120 caractères"));
@@ -124,11 +141,13 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         // Les créations simultanées pour un même exercice se succèdent.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_budget:' || $1::TEXT, 0))")
-            .bind(b.exercice_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_cg_budget:' || $1::TEXT, 0))",
+        )
+        .bind(b.exercice_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let ex: Option<(String, NaiveDate)> = sqlx::query_as(
             "SELECT etat, du FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3",
         )
@@ -151,14 +170,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if versions.iter().any(|v| v.2 != "vote") {
-            return Err(conflit("une version de ce budget est déjà en cours pour cet exercice"));
+            return Err(conflit(
+                "une version de ce budget est déjà en cours pour cet exercice",
+            ));
         }
         let base = versions.last().map(|v| v.0);
         let version = versions.last().map_or(1, |v| v.1 + 1);
         if version > 50 {
             return Err(conflit("50 versions au plus par exercice"));
         }
-        let nature = if base.is_none() { "initial" } else { "rectificatif" };
+        let nature = if base.is_none() {
+            "initial"
+        } else {
+            "rectificatif"
+        };
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_cg_budget (id, etablissement_id, entite_id, exercice_id, version, nature, etat, libelle, base_budget_id, \
@@ -224,7 +249,16 @@ impl PgEnt {
                 }
             }
         }
-        geste(&mut tx, etab, actor, "budget_cree", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "budget_cree",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = budget_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -240,11 +274,16 @@ impl PgEnt {
         b: &LigneBudgetBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BudgetDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
+            .await?;
         if b.montant_centimes < 0 || b.montant_centimes > 100_000_000_000 {
             return Err(refus("montant : de 0 à 1 milliard d'euros"));
         }
-        let commentaire = b.commentaire.as_deref().map(str::trim).filter(|c| !c.is_empty());
+        let commentaire = b
+            .commentaire
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty());
         if commentaire.is_some_and(|c| c.chars().count() > 300) {
             return Err(refus("commentaire : 300 caractères au plus"));
         }
@@ -262,7 +301,11 @@ impl PgEnt {
         match etat.as_deref() {
             None => return Err(refus("budget inconnu")),
             Some("brouillon") => {}
-            Some(_) => return Err(conflit("version proposée ou votée : lignes figées (créer une décision modificative)")),
+            Some(_) => {
+                return Err(conflit(
+                    "version proposée ou votée : lignes figées (créer une décision modificative)",
+                ))
+            }
         }
         let compte: Option<(Uuid, i16)> = sqlx::query_as(
             "SELECT id, classe FROM ent_cg_compte WHERE etablissement_id = $1 AND entite_id = $2 AND numero = $3 AND actif",
@@ -275,7 +318,9 @@ impl PgEnt {
         .map_err(db)?;
         let (compte, classe) = compte.ok_or_else(|| refus("compte inconnu ou inactif"))?;
         if !(6..=7).contains(&classe) {
-            return Err(refus("seuls les comptes de charge (6) et de produit (7) se budgètent"));
+            return Err(refus(
+                "seuls les comptes de charge (6) et de produit (7) se budgètent",
+            ));
         }
         if b.montant_centimes == 0 {
             sqlx::query("DELETE FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2 AND compte_id = $3")
@@ -285,7 +330,16 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            geste(&mut tx, etab, actor, "budget_ligne_retiree", Some(budget), None, maintenant).await?;
+            geste(
+                &mut tx,
+                etab,
+                actor,
+                "budget_ligne_retiree",
+                Some(budget),
+                None,
+                maintenant,
+            )
+            .await?;
         } else {
             let nb: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2 AND compte_id <> $3",
@@ -315,7 +369,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            geste(&mut tx, etab, actor, "budget_ligne_saisie", Some(budget), None, maintenant).await?;
+            geste(
+                &mut tx,
+                etab,
+                actor,
+                "budget_ligne_saisie",
+                Some(budget),
+                None,
+                maintenant,
+            )
+            .await?;
         }
         let detail = detail(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
@@ -331,7 +394,8 @@ impl PgEnt {
         budget: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<BudgetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat = verrouiller(&mut tx, etab, budget).await?;
         if etat != "brouillon" {
@@ -357,7 +421,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "budget_propose", Some(budget), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "budget_propose",
+            Some(budget),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = budget_dto(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -372,11 +445,14 @@ impl PgEnt {
         budget: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<BudgetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat = verrouiller(&mut tx, etab, budget).await?;
         if etat != "propose" {
-            return Err(conflit("seule une version proposée se renvoie en brouillon"));
+            return Err(conflit(
+                "seule une version proposée se renvoie en brouillon",
+            ));
         }
         sqlx::query(
             "UPDATE ent_cg_budget SET etat = 'brouillon', propose_par_user_id = NULL, propose_le = NULL \
@@ -387,7 +463,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "budget_renvoye", Some(budget), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "budget_renvoye",
+            Some(budget),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = budget_dto(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -403,14 +488,21 @@ impl PgEnt {
         b: &VoterBudgetBody,
         maintenant: DateTime<Utc>,
     ) -> Result<BudgetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetVoter).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetVoter)
+            .await?;
         let instance = b.instance.trim();
         if instance.is_empty() || instance.chars().count() > 80 {
             return Err(refus("instance : 1 à 80 caractères"));
         }
-        let deliberation = b.deliberation_ref.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        let deliberation = b
+            .deliberation_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
         if deliberation.is_some_and(|d| d.chars().count() > 80) {
-            return Err(refus("référence de la délibération : 80 caractères au plus"));
+            return Err(refus(
+                "référence de la délibération : 80 caractères au plus",
+            ));
         }
         if b.date_vote > domain_eleve::horloge::date_paris(maintenant) {
             return Err(refus("la date du vote ne peut pas être dans le futur"));
@@ -434,7 +526,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "budget_vote", Some(budget), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "budget_vote",
+            Some(budget),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = budget_dto(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -449,25 +550,37 @@ impl PgEnt {
         budget: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetPreparer).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetPreparer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat = verrouiller(&mut tx, etab, budget).await?;
         if etat != "brouillon" {
             return Err(conflit("seul un brouillon se supprime"));
         }
-        sqlx::query("DELETE FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2")
-            .bind(etab)
-            .bind(budget)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_cg_budget_ligne WHERE etablissement_id = $1 AND budget_id = $2",
+        )
+        .bind(etab)
+        .bind(budget)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query("DELETE FROM ent_cg_budget WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(budget)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(&mut tx, etab, actor, "budget_supprime", Some(budget), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "budget_supprime",
+            Some(budget),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -479,7 +592,8 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<Vec<BudgetDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<LigneBrute> = sqlx::query_as(&format!(
             "SELECT {COLONNES} FROM ent_cg_budget b WHERE b.etablissement_id = $1 AND b.exercice_id = $2 ORDER BY b.version DESC"
@@ -501,7 +615,8 @@ impl PgEnt {
         role: &str,
         budget: Uuid,
     ) -> Result<BudgetDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = detail(&mut tx, etab, budget).await?;
         tx.commit().await.map_err(db)?;
@@ -516,15 +631,17 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<SuiviBudgetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::BudgetLire).await?;
+        self.fin_exiger(etab, actor, role, Action::BudgetLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: Option<bool> =
-            sqlx::query_scalar("SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(exercice)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let ok: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if ok.is_none() {
             return Err(refus("exercice inconnu"));
         }
@@ -548,7 +665,10 @@ impl PgEnt {
         // numéro → (libellé, classe, voté, réalisé)
         let mut par_compte: BTreeMap<String, (String, i16, i64, i64)> = BTreeMap::new();
         for l in votes {
-            par_compte.insert(l.compte_numero, (l.compte_libelle, l.classe, l.montant_centimes, 0));
+            par_compte.insert(
+                l.compte_numero,
+                (l.compte_libelle, l.classe, l.montant_centimes, 0),
+            );
         }
         for (numero, libelle, classe, montant) in realise {
             let e = par_compte.entry(numero).or_insert((libelle, classe, 0, 0));
@@ -587,7 +707,11 @@ impl PgEnt {
 }
 
 /// Verrouille le budget et rend son état ; un budget d'une autre entité ou inconnu est refusé.
-async fn verrouiller(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Result<String, EntDbError> {
+async fn verrouiller(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    budget: Uuid,
+) -> Result<String, EntDbError> {
     let entite = entite_id(conn, etab).await?;
     let etat: Option<String> = sqlx::query_scalar(
         "SELECT etat FROM ent_cg_budget WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE",
@@ -601,7 +725,11 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Resul
     etat.ok_or_else(|| refus("budget inconnu"))
 }
 
-async fn detail(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Result<BudgetDetailDto, EntDbError> {
+async fn detail(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    budget: Uuid,
+) -> Result<BudgetDetailDto, EntDbError> {
     let dto = budget_dto(conn, etab, budget).await?;
     let rows: Vec<(String, String, i16, i64, Option<String>)> = sqlx::query_as(
         "SELECT c.numero, c.libelle, c.classe, l.montant_centimes, l.commentaire \
@@ -618,13 +746,15 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, budget: Uuid) -> Result<Bud
         budget: dto,
         lignes: rows
             .into_iter()
-            .map(|(numero, libelle, classe, montant, commentaire)| LigneBudgetDto {
-                compte_numero: numero,
-                compte_libelle: libelle,
-                classe,
-                montant_centimes: montant,
-                commentaire,
-            })
+            .map(
+                |(numero, libelle, classe, montant, commentaire)| LigneBudgetDto {
+                    compte_numero: numero,
+                    compte_libelle: libelle,
+                    classe,
+                    montant_centimes: montant,
+                    commentaire,
+                },
+            )
             .collect(),
     })
 }

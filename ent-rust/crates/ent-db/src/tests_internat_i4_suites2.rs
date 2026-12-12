@@ -446,7 +446,10 @@ async fn s4_pointage_un_protege_est_indiscernable_d_un_non_inscrit_hors_fenetre_
     // Hors fenêtre (le matin du jour de l'étude) : même refus pour les deux.
     for e in [prot, absent] {
         let r = pointer_a(&b, porteur, t.id, e, paris(avril(15), 10, 0)).await;
-        assert!(refus_de(&r, "n'est pas inscrit"), "hors fenêtre, {e}: {r:?}");
+        assert!(
+            refus_de(&r, "n'est pas inscrit"),
+            "hors fenêtre, {e}: {r:?}"
+        );
     }
     // Temps annulé : même refus pour les deux.
     b.ent
@@ -455,7 +458,10 @@ async fn s4_pointage_un_protege_est_indiscernable_d_un_non_inscrit_hors_fenetre_
         .unwrap();
     for e in [prot, absent] {
         let r = pointer_a(&b, porteur, t.id, e, paris(avril(15), 19, 5)).await;
-        assert!(refus_de(&r, "n'est pas inscrit"), "temps annulé, {e}: {r:?}");
+        assert!(
+            refus_de(&r, "n'est pas inscrit"),
+            "temps annulé, {e}: {r:?}"
+        );
     }
 }
 
@@ -463,7 +469,9 @@ async fn s4_pointage_un_protege_est_indiscernable_d_un_non_inscrit_hors_fenetre_
 /// librement, peut nommer un élève).
 #[test]
 fn s4_la_demande_de_retour_est_neutre_hors_de_l_ent() {
-    assert!(crate::notifications::canal_externe_neutre("internat_retour_demande"));
+    assert!(crate::notifications::canal_externe_neutre(
+        "internat_retour_demande"
+    ));
 }
 
 // ───────────────────────── Avis regroupé : le nombre est mis à jour ─────────────────────────
@@ -563,7 +571,10 @@ async fn s4_avis_regroupe_un_second_evenement_de_la_minute_met_a_jour_l_avis_non
     .fetch_one(b.ent.pool_verif())
     .await
     .unwrap();
-    assert!(non_lu.is_none(), "le nombre a changé : l'avis repasse non lu");
+    assert!(
+        non_lu.is_none(),
+        "le nombre a changé : l'avis repasse non lu"
+    );
     // Les cas existent bien tous les trois (le nombre vient des événements, pas d'un compteur).
     assert_eq!(cas_de(&b, e3).await.len(), 1);
 }

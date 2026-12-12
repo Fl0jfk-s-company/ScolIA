@@ -146,13 +146,20 @@ fn forme(v: &Value) -> Value {
 fn valeurs_fixes(v: &Value) -> Value {
     let pk = &v["options"]["publicKey"];
     let cles = |x: &Value| -> Vec<String> {
-        let mut k: Vec<String> = x.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+        let mut k: Vec<String> = x
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
         k.sort();
         k
     };
     let allow: Vec<Value> = pk["allowCredentials"]
         .as_array()
-        .map(|a| a.iter().map(|c| json!({"type": c["type"], "cles": cles(c)})).collect())
+        .map(|a| {
+            a.iter()
+                .map(|c| json!({"type": c["type"], "cles": cles(c)}))
+                .collect()
+        })
         .unwrap_or_default();
     json!({
         "cles": cles(pk),
@@ -619,9 +626,18 @@ async fn abus_attaquant_ne_verrouille_pas_la_victime_et_passkey_non_bloquee() {
             None,
         )
         .await;
-        nb.insert(r.json()["options"]["publicKey"]["allowCredentials"].as_array().unwrap().len());
+        nb.insert(
+            r.json()["options"]["publicKey"]["allowCredentials"]
+                .as_array()
+                .unwrap()
+                .len(),
+        );
     }
-    assert_eq!(nb.len(), 1, "nombre d'allowCredentials stable pour un même compte factice");
+    assert_eq!(
+        nb.len(),
+        1,
+        "nombre d'allowCredentials stable pour un même compte factice"
+    );
 }
 
 // --- Indiscernabilité ---------------------------------------------------------

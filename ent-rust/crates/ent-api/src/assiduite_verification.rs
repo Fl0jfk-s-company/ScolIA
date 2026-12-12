@@ -11,7 +11,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
-use ent_db::{AlerteAsd, FileDuMatin, PrevenirMaintenant, ResultatALaPlace, ResultatPrevenir, VigilanceAsd};
+use ent_db::{
+    AlerteAsd, FileDuMatin, PrevenirMaintenant, ResultatALaPlace, ResultatPrevenir, VigilanceAsd,
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -25,13 +27,22 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/assiduite/file-du-matin", get(file_du_matin))
         .route("/assiduite/appels/a-la-place", post(appel_a_la_place))
-        .route("/assiduite/eleves/{eleve_id}/prevenir-maintenant", post(prevenir_maintenant))
+        .route(
+            "/assiduite/eleves/{eleve_id}/prevenir-maintenant",
+            post(prevenir_maintenant),
+        )
         .route("/assiduite/alertes", get(alertes))
         .route("/assiduite/alertes/{id}/prendre", post(prendre))
         .route("/assiduite/alertes/{id}/traiter", post(traiter))
         .route("/assiduite/vigilances", get(vigilances))
-        .route("/assiduite/eleves/{eleve_id}/vigilance", post(poser_vigilance))
-        .route("/assiduite/eleves/{eleve_id}/vigilance/lever", post(lever_vigilance))
+        .route(
+            "/assiduite/eleves/{eleve_id}/vigilance",
+            post(poser_vigilance),
+        )
+        .route(
+            "/assiduite/eleves/{eleve_id}/vigilance/lever",
+            post(lever_vigilance),
+        )
 }
 
 #[derive(Deserialize)]
@@ -63,7 +74,13 @@ async fn file_du_matin(
 ) -> Res<Json<FileDuMatin>> {
     state
         .ent
-        .file_du_matin_for_actor(session.etablissement_id, session.user_id, &session.role, f.jour, Utc::now())
+        .file_du_matin_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            f.jour,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -126,13 +143,22 @@ async fn alertes(
     };
     state
         .ent
-        .alertes_for_actor(session.etablissement_id, session.user_id, &session.role, jour)
+        .alertes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            jour,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn prendre(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteAsd>> {
+async fn prendre(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AlerteAsd>> {
     state
         .ent
         .alerte_prendre_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -149,13 +175,22 @@ async fn traiter(
 ) -> Res<Json<AlerteAsd>> {
     state
         .ent
-        .alerte_traiter_for_actor(session.etablissement_id, session.user_id, &session.role, id, &c.code)
+        .alerte_traiter_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &c.code,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn vigilances(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<VigilanceAsd>>> {
+async fn vigilances(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<VigilanceAsd>>> {
     state
         .ent
         .vigilances_for_actor(session.etablissement_id, session.user_id, &session.role)
@@ -171,7 +206,12 @@ async fn poser_vigilance(
 ) -> Res<StatusCode> {
     state
         .ent
-        .vigilance_poser_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
+        .vigilance_poser_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleve_id,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -184,7 +224,12 @@ async fn lever_vigilance(
 ) -> Res<StatusCode> {
     state
         .ent
-        .vigilance_lever_for_actor(session.etablissement_id, session.user_id, &session.role, eleve_id)
+        .vigilance_lever_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleve_id,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)

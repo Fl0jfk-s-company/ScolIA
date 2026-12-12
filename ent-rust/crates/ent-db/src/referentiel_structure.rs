@@ -181,10 +181,34 @@ pub fn grille_standard() -> Vec<CreneauGrilleSaisie> {
         c("M2", "2e heure du matin", "matin", h(9, 0), h(10, 0)),
         c("M3", "3e heure du matin", "matin", h(10, 15), h(11, 15)),
         c("M4", "4e heure du matin", "matin", h(11, 15), h(12, 15)),
-        c("S1", "1re heure de l'après-midi", "apres_midi", h(13, 30), h(14, 30)),
-        c("S2", "2e heure de l'après-midi", "apres_midi", h(14, 30), h(15, 30)),
-        c("S3", "3e heure de l'après-midi", "apres_midi", h(15, 45), h(16, 45)),
-        c("S4", "4e heure de l'après-midi", "apres_midi", h(16, 45), h(17, 45)),
+        c(
+            "S1",
+            "1re heure de l'après-midi",
+            "apres_midi",
+            h(13, 30),
+            h(14, 30),
+        ),
+        c(
+            "S2",
+            "2e heure de l'après-midi",
+            "apres_midi",
+            h(14, 30),
+            h(15, 30),
+        ),
+        c(
+            "S3",
+            "3e heure de l'après-midi",
+            "apres_midi",
+            h(15, 45),
+            h(16, 45),
+        ),
+        c(
+            "S4",
+            "4e heure de l'après-midi",
+            "apres_midi",
+            h(16, 45),
+            h(17, 45),
+        ),
     ]
 }
 
@@ -258,16 +282,28 @@ impl PgEnt {
     ) -> Result<Site, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let (code, libelle) = (code.trim(), libelle.trim());
-        if code.is_empty() || code.chars().count() > 40 || libelle.is_empty() || libelle.chars().count() > 120 {
+        if code.is_empty()
+            || code.chars().count() > 40
+            || libelle.is_empty()
+            || libelle.chars().count() > 120
+        {
             return Err(invalide());
         }
         // UAI au format national (socle 5, S2) : la contrainte de base le refuse aussi.
-        let uai = uai.map(str::trim).filter(|v| !v.is_empty()).map(str::to_ascii_uppercase);
-        if uai.as_deref().is_some_and(|u| !crate::structure_etab::uai_valide(u)) {
+        let uai = uai
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_ascii_uppercase);
+        if uai
+            .as_deref()
+            .is_some_and(|u| !crate::structure_etab::uai_valide(u))
+        {
             return Err(invalide());
         }
         let uai = uai.as_deref();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let s = sqlx::query_as::<_, Site>(
             "INSERT INTO ent_site (id, etablissement_id, code, libelle, adresse, uai)
              VALUES ($1,$2,$3,$4,$5,$6)
@@ -304,7 +340,9 @@ impl PgEnt {
         actif: Option<bool>,
     ) -> Result<Site, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let s = sqlx::query_as::<_, Site>(
             "UPDATE ent_site SET
                 libelle = coalesce(nullif(btrim($3), ''), libelle),
@@ -354,7 +392,9 @@ impl PgEnt {
     /// classes rattachées).
     pub async fn ref_amorcer_niveaux(&self, a: &Acteur<'_>) -> Result<(i64, i64), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let mut crees = 0;
         for (code, libelle, court, ordre, cycle) in NIVEAUX_NATIONAUX {
             let r = sqlx::query(
@@ -416,7 +456,9 @@ impl PgEnt {
         if code.is_empty() || code.chars().count() > 20 || libelle.is_empty() {
             return Err(invalide());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let n = sqlx::query_as::<_, Niveau>(
             "INSERT INTO ent_niveau (id, etablissement_id, code, libelle, ordre, cycle)
              VALUES ($1,$2,$3,$4,$5,$6)
@@ -431,7 +473,14 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let ev = publier_ref(&mut tx, a, "referentiel.niveau_cree", n.id, json!({ "code": n.code })).await?;
+        let ev = publier_ref(
+            &mut tx,
+            a,
+            "referentiel.niveau_cree",
+            n.id,
+            json!({ "code": n.code }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(n)
@@ -473,12 +522,20 @@ impl PgEnt {
         .into_iter()
         .collect();
         let mut rapport = RapportImportMef::default();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         for l in lignes {
             let code = l.code_mef.trim().to_uppercase();
             let rejet = |raison: &str| (code.clone(), raison.to_string());
-            if code.len() != 11 || !code.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()) {
-                rapport.rejets.push(rejet("code MEF invalide (11 caractères attendus)"));
+            if code.len() != 11
+                || !code
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
+            {
+                rapport
+                    .rejets
+                    .push(rejet("code MEF invalide (11 caractères attendus)"));
                 continue;
             }
             if l.libelle_long.trim().is_empty() {
@@ -497,7 +554,12 @@ impl PgEnt {
                     continue;
                 }
             }
-            let niveau_id = match l.niveau_code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            let niveau_id = match l
+                .niveau_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+            {
                 None => None,
                 Some(c) => match niveaux.get(&c.to_uppercase()) {
                     Some(id) => Some(*id),
@@ -572,7 +634,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let annee: Option<(Uuid, bool)> = sqlx::query_as(
             "SELECT c.annee_id, y.cloturee_le IS NOT NULL FROM ent_classe c
                JOIN ent_annee_scolaire y ON y.id = c.annee_id
@@ -589,7 +653,11 @@ impl PgEnt {
         if cloturee {
             return Err(conflit());
         }
-        for (table, id) in [("ent_site", site_id), ("ent_niveau", niveau_id), ("ent_mef", mef_id)] {
+        for (table, id) in [
+            ("ent_site", site_id),
+            ("ent_niveau", niveau_id),
+            ("ent_mef", mef_id),
+        ] {
             if let Some(id) = id {
                 let n: i64 = sqlx::query_scalar(&format!(
                     "SELECT count(*) FROM {table} WHERE etablissement_id = $1 AND id = $2"
@@ -659,7 +727,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let existe: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
         )
@@ -762,7 +832,9 @@ impl PgEnt {
     ) -> Result<Vec<Periode>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         crate::ref_commun::contexte_etab(&mut tx, e).await?;
         let annee: Option<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
             "SELECT date_debut, date_fin, cloturee_le IS NOT NULL FROM ent_annee_scolaire
@@ -993,25 +1065,26 @@ impl PgEnt {
             return Err(invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let mut out: Vec<JourCalendrier> = sqlx::query_as::<_, (NaiveDate, String, String, Option<Uuid>)>(
-            "SELECT jour, kind, libelle, site_id FROM ent_jour_calendrier
+        let mut out: Vec<JourCalendrier> =
+            sqlx::query_as::<_, (NaiveDate, String, String, Option<Uuid>)>(
+                "SELECT jour, kind, libelle, site_id FROM ent_jour_calendrier
               WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3",
-        )
-        .bind(etablissement_id)
-        .bind(debut)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?
-        .into_iter()
-        .map(|(jour, kind, libelle, site_id)| JourCalendrier {
-            jour,
-            kind,
-            libelle,
-            site_id,
-            origine: "jour".into(),
-        })
-        .collect();
+            )
+            .bind(etablissement_id)
+            .bind(debut)
+            .bind(fin)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|(jour, kind, libelle, site_id)| JourCalendrier {
+                jour,
+                kind,
+                libelle,
+                site_id,
+                origine: "jour".into(),
+            })
+            .collect();
         let vac: Vec<(String, String, NaiveDate, NaiveDate)> = sqlx::query_as(
             "SELECT libelle, kind, debut, fin FROM ent_periode_vacances
               WHERE etablissement_id = $1 AND debut <= $3 AND fin >= $2",
@@ -1059,7 +1132,9 @@ impl PgEnt {
             return Err(invalide());
         }
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         crate::ref_commun::contexte_etab(&mut tx, e).await?;
         if let Some(s) = site_id {
             let n: i64 = sqlx::query_scalar(
@@ -1115,7 +1190,9 @@ impl PgEnt {
         site_id: Option<Uuid>,
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r = sqlx::query(
             "DELETE FROM ent_jour_calendrier
               WHERE etablissement_id = $1 AND jour = $2 AND site_id IS NOT DISTINCT FROM $3",
@@ -1161,7 +1238,9 @@ impl PgEnt {
             return Err(invalide());
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_periode_vacances
                (id, etablissement_id, libelle, kind, debut, fin, created_by_user_id)
@@ -1234,7 +1313,9 @@ impl PgEnt {
                 return Err(invalide());
             }
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         if let Some(s) = site_id {
             let n: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM ent_site WHERE etablissement_id = $1 AND id = $2",
@@ -1280,10 +1361,15 @@ impl PgEnt {
         // un échec est journalisé et annulé à son point de sauvegarde.
         {
             let mut sp = sqlx::Acquire::begin(&mut *tx).await.map_err(db)?;
-            match crate::structure_grilles::miroir_ancienne_grille(&mut sp, a, site_id, creneaux).await {
+            match crate::structure_grilles::miroir_ancienne_grille(&mut sp, a, site_id, creneaux)
+                .await
+            {
                 Ok(()) => sp.commit().await.map_err(db)?,
                 Err(err) => {
-                    tracing::warn!(?err, "miroir de la grille historique vers le modèle versionné ignoré");
+                    tracing::warn!(
+                        ?err,
+                        "miroir de la grille historique vers le modèle versionné ignoré"
+                    );
                     drop(sp);
                 }
             }
@@ -1302,7 +1388,10 @@ impl PgEnt {
     }
 
     /// Installe la grille standard M1…M4 / S1…S4 si l'établissement n'en a pas.
-    pub async fn ref_amorcer_grille(&self, a: &Acteur<'_>) -> Result<Vec<CreneauGrille>, EntDbError> {
+    pub async fn ref_amorcer_grille(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<CreneauGrille>, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let existante = self.ref_grille(a, None).await?;
         if !existante.is_empty() {
@@ -1355,16 +1444,25 @@ mod tests {
             p("T3", d(2027, 3, 1), d(2027, 8, 31)),
         ];
         assert_eq!(verifier_couverture(&bon, debut, fin), Ok(()));
-        let trou = vec![p("T1", d(2026, 9, 1), d(2026, 11, 29)), p("T2", d(2026, 12, 1), d(2027, 8, 31))];
+        let trou = vec![
+            p("T1", d(2026, 9, 1), d(2026, 11, 29)),
+            p("T2", d(2026, 12, 1), d(2027, 8, 31)),
+        ];
         assert!(verifier_couverture(&trou, debut, fin).is_err());
-        let chevauche = vec![p("T1", d(2026, 9, 1), d(2026, 12, 5)), p("T2", d(2026, 12, 1), d(2027, 8, 31))];
+        let chevauche = vec![
+            p("T1", d(2026, 9, 1), d(2026, 12, 5)),
+            p("T2", d(2026, 12, 1), d(2027, 8, 31)),
+        ];
         assert!(verifier_couverture(&chevauche, debut, fin).is_err());
         let court = vec![p("T1", d(2026, 9, 1), d(2027, 6, 30))];
         assert!(verifier_couverture(&court, debut, fin).is_err());
         let tard = vec![p("T1", d(2026, 9, 2), d(2027, 8, 31))];
         assert!(verifier_couverture(&tard, debut, fin).is_err());
         assert!(verifier_couverture(&[], debut, fin).is_err());
-        let doublon = vec![p("T1", d(2026, 9, 1), d(2026, 12, 31)), p("T1", d(2027, 1, 1), d(2027, 8, 31))];
+        let doublon = vec![
+            p("T1", d(2026, 9, 1), d(2026, 12, 31)),
+            p("T1", d(2027, 1, 1), d(2027, 8, 31)),
+        ];
         assert!(verifier_couverture(&doublon, debut, fin).is_err());
     }
 

@@ -1,6 +1,4 @@
-use ent_events::{
-    AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft,
-};
+use ent_events::{AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
 use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -19,10 +17,7 @@ impl PgEventStore {
     }
 
     pub fn register_handler(&self, handler: Arc<dyn EventHandler>) {
-        self.handlers
-            .lock()
-            .expect("handlers lock")
-            .push(handler);
+        self.handlers.lock().expect("handlers lock").push(handler);
     }
 
     pub async fn publish(&self, draft: MetierEventDraft) -> Result<MetierEvent, EventBusError> {

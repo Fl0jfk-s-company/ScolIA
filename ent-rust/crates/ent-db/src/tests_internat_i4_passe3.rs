@@ -79,7 +79,9 @@ async fn s3_le_rejeu_de_2830_remplace_l_ancien_check_et_l_accord_annuel_tombe_sa
     .await
     .unwrap();
     assert!(
-        bloque.as_deref().is_some_and(|d| d.contains("motif_code IS NOT NULL")),
+        bloque
+            .as_deref()
+            .is_some_and(|d| d.contains("motif_code IS NOT NULL")),
         "la contrainte bloque_chk est conservée : {bloque:?}"
     );
     // L'accord annuel « tombe » sans violer le CHECK (23514).
@@ -300,20 +302,46 @@ async fn s3_m2_un_retour_annule_rouvre_l_alerte() {
     let (p, _) = parent(&b, e, true).await;
     let g = sortie_prete(&b, &[(e, p)]).await;
     depart(&b, g.id, vec![e]).await;
-    assert_eq!(b.ent.veille_non_rentres_a(b.etab, apres_fin(16)).await.unwrap(), 1);
+    assert_eq!(
+        b.ent
+            .veille_non_rentres_a(b.etab, apres_fin(16))
+            .await
+            .unwrap(),
+        1
+    );
     // Retour pointé (le cas de la sortie se ferme), puis annulé par erreur de pointage.
     b.ent
-        .retour_groupe_a(b.etab, b.prof, PROF, g.id, &AppelGroupeDto { eleves: vec![e], ..Default::default() }, apres_fin(17))
+        .retour_groupe_a(
+            b.etab,
+            b.prof,
+            PROF,
+            g.id,
+            &AppelGroupeDto {
+                eleves: vec![e],
+                ..Default::default()
+            },
+            apres_fin(17),
+        )
         .await
         .unwrap();
-    assert_eq!(b.ent.veille_non_rentres_a(b.etab, apres_fin(18)).await.unwrap(), 0, "rentré : aucune alerte");
+    assert_eq!(
+        b.ent
+            .veille_non_rentres_a(b.etab, apres_fin(18))
+            .await
+            .unwrap(),
+        0,
+        "rentré : aucune alerte"
+    );
     b.ent
         .annuler_retour_groupe_a(
             b.etab,
             b.prof,
             PROF,
             g.id,
-            &AnnulationRetourDto { eleve_id: e, motif_code: "erreur_pointage".into() },
+            &AnnulationRetourDto {
+                eleve_id: e,
+                motif_code: "erreur_pointage".into(),
+            },
             apres_fin(18),
         )
         .await
@@ -322,10 +350,21 @@ async fn s3_m2_un_retour_annule_rouvre_l_alerte() {
     // Après la tolérance, l'élève de nouveau dehors a son alerte : un nouveau cas.
     let mut ouverts = 0;
     for mi in [40, 60, 120] {
-        ouverts += b.ent.veille_non_rentres_a(b.etab, apres_fin(mi)).await.unwrap();
+        ouverts += b
+            .ent
+            .veille_non_rentres_a(b.etab, apres_fin(mi))
+            .await
+            .unwrap();
     }
-    assert_eq!(ouverts, 1, "un seul nouveau cas, ouvert après l'annulation du retour");
-    assert_eq!(cas_de(&b, e).await.len(), 2, "le cas d'origine (clos) et le nouveau");
+    assert_eq!(
+        ouverts, 1,
+        "un seul nouveau cas, ouvert après l'annulation du retour"
+    );
+    assert_eq!(
+        cas_de(&b, e).await.len(),
+        2,
+        "le cas d'origine (clos) et le nouveau"
+    );
 }
 
 async fn nuit_de_veille(b: &Banc, a: DateTime<Utc>) -> chrono::NaiveDate {

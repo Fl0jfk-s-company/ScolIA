@@ -80,7 +80,9 @@ pub(crate) async fn fermeture_en_cours(
     pool: &PgPool,
     etab: Uuid,
 ) -> Result<Option<FermetureDto>, EntDbError> {
-    let mut tx = crate::tenant_tx::TenantTx::begin(pool, etab).await.map_err(db)?;
+    let mut tx = crate::tenant_tx::TenantTx::begin(pool, etab)
+        .await
+        .map_err(db)?;
     fermeture_en_cours_tx(&mut tx, etab).await
 }
 
@@ -255,30 +257,44 @@ pub fn transition_campagne_admise(de: &str, vers: &str) -> bool {
 /// Règles d'une campagne : valeurs et bornes du logiciel.
 pub fn valider_regles(r: &ReglesCampagneDto, nature: &str) -> Result<(), EntDbError> {
     if !["un_seul", "tous_les_titulaires"].contains(&r.accord_responsables.as_str()) {
-        return Err(invalide("accord des responsables : un_seul ou tous_les_titulaires"));
+        return Err(invalide(
+            "accord des responsables : un_seul ou tous_les_titulaires",
+        ));
     }
     if !["jamais", "facultatif", "toujours"].contains(&r.motif_communique.as_str()) {
-        return Err(invalide("motif communiqué : jamais, facultatif ou toujours"));
+        return Err(invalide(
+            "motif communiqué : jamais, facultatif ou toujours",
+        ));
     }
     if let Some(m) = &r.mode_reinscription {
         if nature != "reinscription" {
-            return Err(invalide("le mode de réinscription ne vaut que pour une réinscription"));
+            return Err(invalide(
+                "le mode de réinscription ne vaut que pour une réinscription",
+            ));
         }
         if !["tacite", "explicite", "explicite_avec_acompte"].contains(&m.as_str()) {
             return Err(invalide("mode de réinscription inconnu"));
         }
     }
-    if r.delai_reponse_jours.is_some_and(|d| !(2..=30).contains(&d)) {
+    if r.delai_reponse_jours
+        .is_some_and(|d| !(2..=30).contains(&d))
+    {
         return Err(invalide("délai de réponse : 2 à 30 jours"));
     }
     if !(0..=168).contains(&r.delai_annulation_validation_h) {
-        return Err(invalide("délai d'annulation d'une validation : 0 à 168 heures"));
+        return Err(invalide(
+            "délai d'annulation d'une validation : 0 à 168 heures",
+        ));
     }
     if r.decision_requise && matches!(nature, "affectes" | "reinscription" | "en_cours_annee") {
-        return Err(invalide("cette nature de campagne ne comporte pas de décision d'admission"));
+        return Err(invalide(
+            "cette nature de campagne ne comporte pas de décision d'admission",
+        ));
     }
     if r.au_fil_de_l_eau && nature != "admission" {
-        return Err(invalide("l'admission au fil de l'eau ne vaut que pour une campagne d'admission"));
+        return Err(invalide(
+            "l'admission au fil de l'eau ne vaut que pour une campagne d'admission",
+        ));
     }
     Ok(())
 }
@@ -318,7 +334,8 @@ struct OffreRow {
     reserve_reinscription: i64,
 }
 
-const SELECT_OFFRE: &str = "SELECT o.id, o.campagne_id, o.niveau_code, o.niveau_id, o.parcours_code, o.regime,
+const SELECT_OFFRE: &str =
+    "SELECT o.id, o.campagne_id, o.niveau_code, o.niveau_id, o.parcours_code, o.regime,
         o.libelle_public, o.capacite, o.places_reservees_reinscription, o.ouverte_candidature,
         o.conditions_acces, v.demandes, v.proposees, v.confirmees, v.validees, v.liste_attente,
         v.reserve_reinscription
@@ -327,9 +344,9 @@ const SELECT_OFFRE: &str = "SELECT o.id, o.campagne_id, o.niveau_code, o.niveau_
      ON v.offre_id = o.id AND v.etablissement_id = o.etablissement_id";
 
 fn offre_dto(r: OffreRow, unites: Vec<UniteHebergementDto>) -> OffreOccupationDto {
-    let disponibles = r.capacite.map(|c| {
-        i64::from(c) - r.reserve_reinscription - r.proposees - r.confirmees - r.validees
-    });
+    let disponibles = r
+        .capacite
+        .map(|c| i64::from(c) - r.reserve_reinscription - r.proposees - r.confirmees - r.validees);
     OffreOccupationDto {
         id: r.id,
         campagne_id: r.campagne_id,
@@ -445,13 +462,22 @@ pub(crate) async fn retenir_voeu_tx(
     confirmer_depassement: bool,
     passer_devant: crate::inscriptions_attente::PasserDevant<'_>,
 ) -> Result<Option<PlaceRetenue>, EntDbError> {
-    let offre = offre_cible_tx(conn, etab, d.id, d.campagne_id, d.niveau_demande.as_deref(), offre_voulue).await?;
+    let offre = offre_cible_tx(
+        conn,
+        etab,
+        d.id,
+        d.campagne_id,
+        d.niveau_demande.as_deref(),
+        offre_voulue,
+    )
+    .await?;
     let Some(offre) = offre else {
         return Ok(None);
     };
     // Verrou : deux admissions concurrentes sur la même offre ne dépassent pas la capacité. L'appelant (`decider_tx`) tient
     // déjà ce verrou d'offre (pris avant son dossier) ; le reprendre ne coûte rien et garde la fonction sûre seule.
-    crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(conn, etab, None, &[offre], &[]).await?;
+    crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(conn, etab, None, &[offre], &[])
+        .await?;
     let mut depassement = false;
     if admis {
         if let Some(dispo) = disponibles_tx(conn, etab, offre).await? {
@@ -466,7 +492,12 @@ pub(crate) async fn retenir_voeu_tx(
                 // D-069 M5 : une admission directe ne consomme pas la place déjà désignée au premier de la liste
                 // sans confirmation explicite, motivée et tracée.
                 crate::inscriptions_attente::reprendre_place_designee_tx(
-                    conn, etab, offre, d.id, dispo, passer_devant,
+                    conn,
+                    etab,
+                    offre,
+                    d.id,
+                    dispo,
+                    passer_devant,
                 )
                 .await?;
             }
@@ -582,7 +613,14 @@ pub(crate) async fn synchroniser_offres_niveaux_tx(
                 if avant != n.capacite {
                     // F-a (passe 5) : la capacité et les places rendues d'une offre ne s'écrivent que sous son verrou
                     // (la campagne est déjà tenue par l'appelant : campagne → offre, comme `modifier_offre`).
-                    crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(conn, etab, None, &[id], &[]).await?;
+                    crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(
+                        conn,
+                        etab,
+                        None,
+                        &[id],
+                        &[],
+                    )
+                    .await?;
                     sqlx::query(
                         "UPDATE ent_inscription_offre SET capacite = $3, modifie_le = now(),
                                 liberations = liberations
@@ -596,8 +634,16 @@ pub(crate) async fn synchroniser_offres_niveaux_tx(
                     .execute(&mut *conn)
                     .await
                     .map_err(db)?;
-                    historiser_capacite_tx(conn, etab, id, avant, n.capacite, Some("Niveaux de la campagne"), auteur)
-                        .await?;
+                    historiser_capacite_tx(
+                        conn,
+                        etab,
+                        id,
+                        avant,
+                        n.capacite,
+                        Some("Niveaux de la campagne"),
+                        auteur,
+                    )
+                    .await?;
                 }
             }
             None => {
@@ -618,13 +664,17 @@ pub(crate) async fn synchroniser_offres_niveaux_tx(
                 .execute(&mut *conn)
                 .await
                 .map_err(db)?;
-                historiser_capacite_tx(conn, etab, id, None, n.capacite, Some("Création"), auteur).await?;
+                historiser_capacite_tx(conn, etab, id, None, n.capacite, Some("Création"), auteur)
+                    .await?;
             }
         }
     }
     // Offres sans parcours qui ne sont plus dans la liste : retirées de l'offre si aucun vœu
     // ne s'y rattache (jamais de perte d'historique).
-    let codes: Vec<String> = niveaux.iter().map(|n| n.code.trim().to_uppercase()).collect();
+    let codes: Vec<String> = niveaux
+        .iter()
+        .map(|n| n.code.trim().to_uppercase())
+        .collect();
     sqlx::query(
         "UPDATE ent_inscription_offre o SET archivee_le = now(), modifie_le = now()
           WHERE o.etablissement_id = $1 AND o.campagne_id = $2 AND o.parcours_code = '' AND o.regime IS NULL
@@ -671,11 +721,15 @@ async fn historiser_capacite_tx(
 fn valider_offre(b: &OffreBody) -> Result<(), EntDbError> {
     let code = b.niveau_code.trim();
     if code.is_empty() || code.chars().count() > 40 {
-        return Err(invalide("niveau : code obligatoire (40 caractères au plus)"));
+        return Err(invalide(
+            "niveau : code obligatoire (40 caractères au plus)",
+        ));
     }
     let l = b.libelle_public.trim();
     if l.is_empty() || l.chars().count() > 160 {
-        return Err(invalide("libellé public obligatoire (160 caractères au plus)"));
+        return Err(invalide(
+            "libellé public obligatoire (160 caractères au plus)",
+        ));
     }
     if b.parcours_code.as_deref().is_some_and(|p| {
         p.chars().count() > 40
@@ -683,7 +737,9 @@ fn valider_offre(b: &OffreBody) -> Result<(), EntDbError> {
                 .chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     }) {
-        return Err(invalide("parcours : code en minuscules (a-z, 0-9, _), 40 caractères au plus"));
+        return Err(invalide(
+            "parcours : code en minuscules (a-z, 0-9, _), 40 caractères au plus",
+        ));
     }
     if b.regime.as_deref().is_some_and(|r| !REGIMES.contains(&r)) {
         return Err(invalide("régime : externe, demi_pension ou interne"));
@@ -691,15 +747,25 @@ fn valider_offre(b: &OffreBody) -> Result<(), EntDbError> {
     if b.capacite.is_some_and(|c| c < 0) {
         return Err(invalide("la capacité est positive ou nulle"));
     }
-    if b.conditions_acces.as_deref().is_some_and(|c| c.chars().count() > 300) {
+    if b.conditions_acces
+        .as_deref()
+        .is_some_and(|c| c.chars().count() > 300)
+    {
         return Err(invalide("conditions d'accès : 300 caractères au plus"));
     }
     if !b.unites.is_empty() {
         if b.regime.as_deref() != Some("interne") {
-            return Err(invalide("les unités d'hébergement ne valent que pour un régime interne"));
+            return Err(invalide(
+                "les unités d'hébergement ne valent que pour un régime interne",
+            ));
         }
-        if b.unites.iter().any(|u| u.libelle.trim().is_empty() || u.capacite < 0) {
-            return Err(invalide("unité d'hébergement : libellé obligatoire, capacité positive"));
+        if b.unites
+            .iter()
+            .any(|u| u.libelle.trim().is_empty() || u.capacite < 0)
+        {
+            return Err(invalide(
+                "unité d'hébergement : libellé obligatoire, capacité positive",
+            ));
         }
         let somme: i64 = b.unites.iter().map(|u| i64::from(u.capacite)).sum();
         if b.capacite.is_some_and(|c| somme > i64::from(c)) {
@@ -763,8 +829,10 @@ impl PgEnt {
             return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
         };
         let out = if niveau_id.is_some() {
-            crate::structure_offre::offre::offres_ouvertes_aux_voeux(&mut t, etab, annee_id, niveau_id, None)
-                .await?
+            crate::structure_offre::offre::offres_ouvertes_aux_voeux(
+                &mut t, etab, annee_id, niveau_id, None,
+            )
+            .await?
         } else {
             Vec::new()
         };
@@ -794,7 +862,11 @@ impl PgEnt {
         Ok(out)
     }
 
-    async fn unites_dto(&self, etab: Uuid, offre_id: Uuid) -> Result<Vec<UniteHebergementDto>, EntDbError> {
+    async fn unites_dto(
+        &self,
+        etab: Uuid,
+        offre_id: Uuid,
+    ) -> Result<Vec<UniteHebergementDto>, EntDbError> {
         let rows: Vec<(Uuid, String, i32, Option<String>, i64)> = sqlx::query_as(
             "SELECT u.id, u.libelle, u.capacite, u.conditions_acces,
                     (SELECT count(*) FROM ent_inscription_voeu v
@@ -823,7 +895,11 @@ impl PgEnt {
             .collect())
     }
 
-    async fn offre_dto(&self, etab: Uuid, offre_id: Uuid) -> Result<OffreOccupationDto, EntDbError> {
+    async fn offre_dto(
+        &self,
+        etab: Uuid,
+        offre_id: Uuid,
+    ) -> Result<OffreOccupationDto, EntDbError> {
         let r: OffreRow = sqlx::query_as(&format!(
             "{SELECT_OFFRE} WHERE o.etablissement_id = $1 AND o.id = $2"
         ))
@@ -846,14 +922,17 @@ impl PgEnt {
         campagne_id: Uuid,
         b: &OffreBody,
     ) -> Result<OffreOccupationDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         valider_offre(b)?;
         let c = self.campagne_row(etab, campagne_id).await?;
         if matches!(c.statut.as_str(), "archivee") {
             return Err(conflit("campagne archivée"));
         }
         let id = Uuid::new_v4();
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let niveau_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_niveau WHERE etablissement_id = $1 AND upper(code) = upper($2)",
         )
@@ -892,7 +971,8 @@ impl PgEnt {
                 d => EntDbError::Domain(d),
             });
         }
-        historiser_capacite_tx(&mut tx, etab, id, None, b.capacite, Some("Création"), actor).await?;
+        historiser_capacite_tx(&mut tx, etab, id, None, b.capacite, Some("Création"), actor)
+            .await?;
         Self::ecrire_unites_tx(&mut tx, etab, id, &b.unites).await?;
         if !matches!(c.statut.as_str(), "brouillon") {
             nouvelle_version_tx(&mut tx, etab, campagne_id, Some("Offre ajoutée"), actor).await?;
@@ -923,9 +1003,12 @@ impl PgEnt {
         offre_id: Uuid,
         b: &OffreBody,
     ) -> Result<OffreOccupationDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         valider_offre(b)?;
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         // Ordre unique (passe 4) : la campagne (`FOR NO KEY UPDATE`), puis l'offre, comme partout — jamais l'offre puis la
         // campagne. La campagne se lit d'abord sans verrou ; l'offre est relue sous verrou.
         let campagne_lue: Uuid = sqlx::query_scalar(
@@ -937,8 +1020,14 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(&mut tx, etab, Some(campagne_lue), &[offre_id], &[])
-            .await?;
+        crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(
+            &mut tx,
+            etab,
+            Some(campagne_lue),
+            &[offre_id],
+            &[],
+        )
+        .await?;
         let (campagne_id, niveau, parcours, regime, avant): (Uuid, String, String, Option<String>, Option<i32>) =
             sqlx::query_as(
                 "SELECT campagne_id, niveau_code, parcours_code, regime, capacite FROM ent_inscription_offre
@@ -985,8 +1074,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if avant != b.capacite {
-            historiser_capacite_tx(&mut tx, etab, offre_id, avant, b.capacite, b.motif.as_deref(), actor)
-                .await?;
+            historiser_capacite_tx(
+                &mut tx,
+                etab,
+                offre_id,
+                avant,
+                b.capacite,
+                b.motif.as_deref(),
+                actor,
+            )
+            .await?;
         }
         Self::ecrire_unites_tx(&mut tx, etab, offre_id, &b.unites).await?;
         let statut: String = sqlx::query_scalar(
@@ -1023,8 +1120,11 @@ impl PgEnt {
         role: &str,
         offre_id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         // Passe 6 (F7) : l'archivage prend, comme toute écriture sur une offre, la campagne puis le verrou de l'offre ; le
         // décompte des vœux est lu **sous** ce verrou (une décision qui crée un vœu sur cette offre le tient aussi).
         // La campagne se lit d'abord sans verrou ; une offre inconnue ou déjà archivée reste « introuvable ».
@@ -1037,8 +1137,14 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(&mut tx, etab, Some(campagne_lue), &[offre_id], &[])
-            .await?;
+        crate::inscriptions_attente::verrouiller_dans_l_ordre_tx(
+            &mut tx,
+            etab,
+            Some(campagne_lue),
+            &[offre_id],
+            &[],
+        )
+        .await?;
         let (utilises,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_inscription_voeu WHERE etablissement_id = $1 AND offre_id = $2",
         )
@@ -1048,7 +1154,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if utilises > 0 {
-            return Err(conflit("des vœux se rattachent à cette offre : elle ne peut pas être retirée"));
+            return Err(conflit(
+                "des vœux se rattachent à cette offre : elle ne peut pas être retirée",
+            ));
         }
         let r = sqlx::query(
             "UPDATE ent_inscription_offre SET archivee_le = now(), modifie_le = now()
@@ -1135,8 +1243,11 @@ impl PgEnt {
         id: Uuid,
         vers: &str,
     ) -> Result<CampagneDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let (de,): (String,) = sqlx::query_as(
             "SELECT statut FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE",
         )
@@ -1147,7 +1258,9 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if !transition_campagne_admise(&de, vers) {
-            return Err(conflit("changement d'état de campagne impossible depuis l'état actuel"));
+            return Err(conflit(
+                "changement d'état de campagne impossible depuis l'état actuel",
+            ));
         }
         let r = sqlx::query(
             "UPDATE ent_inscription_campagne SET statut = $3, updated_at = now()
@@ -1202,15 +1315,21 @@ impl PgEnt {
         // Règle 2 : personnel, droit, puis existence (la garde d'écart d'un membre lié vient après le droit).
         let (action, decideur) = match b.action.as_str() {
             "annuler" | "non_reinscription_etablissement" => (Some(b.action.as_str()), true),
-            "sans_suite" | "desister" | "reprendre" | "non_presente" | "reaffecte" | "sans_reponse"
-            | "reouvrir" | "en_attente_passage" => (Some(b.action.as_str()), false),
+            "sans_suite" | "desister" | "reprendre" | "non_presente" | "reaffecte"
+            | "sans_reponse" | "reouvrir" | "en_attente_passage" => {
+                (Some(b.action.as_str()), false)
+            }
             _ => (None, false),
         };
         self.ins_exiger(
             etab,
             actor,
             role,
-            if decideur { Action::InscriptionsDecider } else { Action::InscriptionsGerer },
+            if decideur {
+                Action::InscriptionsDecider
+            } else {
+                Action::InscriptionsGerer
+            },
         )
         .await?;
         let Some(action) = action else {
@@ -1221,7 +1340,9 @@ impl PgEnt {
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
         let vers = match (action, d.nature.as_str()) {
             ("sans_suite", _) => "sans_suite",
@@ -1239,12 +1360,26 @@ impl PgEnt {
         };
         // Désistement après validation : l'inscription annuelle prévue est retirée (la fiche
         // élève, elle, reste : l'enfant a existé dans l'établissement).
-        if d.etat == "validee" && matches!(vers, "desiste" | "non_reinscription_famille" | "non_presente") {
+        if d.etat == "validee"
+            && matches!(
+                vers,
+                "desiste" | "non_reinscription_famille" | "non_presente"
+            )
+        {
             if let Some(e) = d.eleve_id {
                 eleve_ports::retirer_inscription_annuelle_prevue_tx(&mut tx, etab, e, d.id).await?;
             }
         }
-        let n = transitionner_tx(&mut tx, etab, &d, vers, Cause::Etape, Some(motif), Some(actor)).await?;
+        let n = transitionner_tx(
+            &mut tx,
+            etab,
+            &d,
+            vers,
+            Cause::Etape,
+            Some(motif),
+            Some(actor),
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1279,7 +1414,11 @@ impl PgEnt {
             etab,
             actor,
             role,
-            if b.bloquer { Action::InscriptionsGerer } else { Action::InscriptionsDecider },
+            if b.bloquer {
+                Action::InscriptionsGerer
+            } else {
+                Action::InscriptionsDecider
+            },
         )
         .await?;
         self.refuser_si_ecarte(etab, actor, id).await?;
@@ -1287,7 +1426,9 @@ impl PgEnt {
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
         let vers = if b.bloquer {
             "bloque_desaccord".to_string()
@@ -1313,7 +1454,16 @@ impl PgEnt {
                 .filter(|_| d.etat == "bloque_desaccord")
                 .ok_or_else(|| conflit("le dossier n'est pas bloqué"))?
         };
-        transitionner_tx(&mut tx, etab, &d, &vers, Cause::Blocage, Some(motif), Some(actor)).await?;
+        transitionner_tx(
+            &mut tx,
+            etab,
+            &d,
+            &vers,
+            Cause::Blocage,
+            Some(motif),
+            Some(actor),
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1342,8 +1492,21 @@ impl PgEnt {
         jeton: &str,
         id: Uuid,
     ) -> Result<DossierDto, EntDbError> {
-        self.sortie_famille(etab, jeton, id, "retire", &["brouillon", "deposee", "en_instruction", "attente_famille", "liste_attente"], "Candidature retirée par la famille")
-            .await
+        self.sortie_famille(
+            etab,
+            jeton,
+            id,
+            "retire",
+            &[
+                "brouillon",
+                "deposee",
+                "en_instruction",
+                "attente_famille",
+                "liste_attente",
+            ],
+            "Candidature retirée par la famille",
+        )
+        .await
     }
 
     /// INS-39 : le déposant se désiste après une admission (avant la validation).
@@ -1353,8 +1516,15 @@ impl PgEnt {
         jeton: &str,
         id: Uuid,
     ) -> Result<DossierDto, EntDbError> {
-        self.sortie_famille(etab, jeton, id, "desiste", &["admis", "confirme"], "Désistement de la famille")
-            .await
+        self.sortie_famille(
+            etab,
+            jeton,
+            id,
+            "desiste",
+            &["admis", "confirme"],
+            "Désistement de la famille",
+        )
+        .await
     }
 
     async fn sortie_famille(
@@ -1367,15 +1537,20 @@ impl PgEnt {
         texte: &str,
     ) -> Result<DossierDto, EntDbError> {
         let (v, d0) = self.dossier_du_deposant(etab, jeton, id).await?;
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
-        if d.demarche_id != d0.demarche_id || !matches!(d.nature.as_str(), "admission" | "en_cours_annee") {
+        if d.demarche_id != d0.demarche_id
+            || !matches!(d.nature.as_str(), "admission" | "en_cours_annee")
+        {
             return Err(introuvable());
         }
         // Action de la famille : seul l'état visible compte (règle 1) ; une décision non publiée en cours ne se
         // révèle pas (message neutre) et ne s'exécute pas.
         crate::inscriptions_decisions::exiger_dossier_stable_famille_tx(&mut tx, etab, id).await?;
-        let etat_actif = inscriptions_etats::etat_effectif(&d.etat, d.etat_avant_blocage.as_deref());
+        let etat_actif =
+            inscriptions_etats::etat_effectif(&d.etat, d.etat_avant_blocage.as_deref());
         if !depuis.contains(&etat_actif) || d.etat == "bloque_desaccord" {
             return Err(conflit(if vers == "retire" {
                 "la candidature ne peut plus être retirée à ce stade : l'établissement vous répond, ou vous pouvez vous désister"
@@ -1387,7 +1562,11 @@ impl PgEnt {
         publier(
             &mut tx,
             etab,
-            if vers == "retire" { types::ADMISSION_RETIREE } else { types::INSCRIPTION_DESISTEMENT },
+            if vers == "retire" {
+                types::ADMISSION_RETIREE
+            } else {
+                types::INSCRIPTION_DESISTEMENT
+            },
             AggregateKind::Admission,
             id,
             d.eleve_id,
@@ -1414,7 +1593,8 @@ impl PgEnt {
         id: Uuid,
         b: &NePasSolliciterBody,
     ) -> Result<NePasSolliciterDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
+            .await?;
         self.refuser_si_ecarte(etab, actor, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
@@ -1428,7 +1608,9 @@ impl PgEnt {
                 "le déposant est l'interlocuteur du dossier : il ne peut pas être marqué « à ne pas solliciter »",
             ));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
         let lignes: Vec<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT r.id, lower(r.email) FROM ent_inscription_responsable r
@@ -1449,7 +1631,12 @@ impl PgEnt {
         let mut invitations = 0_i64;
         for (rid, email) in &lignes {
             let scelle = coffre
-                .sceller_opt("ent_inscription_responsable", "ne_pas_solliciter_ref", *rid, Some(motif))
+                .sceller_opt(
+                    "ent_inscription_responsable",
+                    "ne_pas_solliciter_ref",
+                    *rid,
+                    Some(motif),
+                )
                 .map_err(EntDbError::Domain)?;
             sqlx::query(
                 "UPDATE ent_inscription_responsable SET ne_pas_solliciter = true, ne_pas_solliciter_ref = $3
@@ -1549,19 +1736,24 @@ impl PgEnt {
         id: Uuid,
         b: &AnnulationValidationBody,
     ) -> Result<AnnulationValidationDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
+            .await?;
         self.refuser_si_ecarte(etab, actor, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let d = inscriptions::dossier_tx(&mut tx, etab, id).await?;
         if d.etat != "validee" {
             return Err(conflit("seule une inscription validée peut être annulée"));
         }
         let (Some(eleve_id), Some(valide_le)) = (d.eleve_id, d.valide_le) else {
-            return Err(conflit("dossier validé sans élève : incohérence, contactez le support"));
+            return Err(conflit(
+                "dossier validé sans élève : incohérence, contactez le support",
+            ));
         };
         let (delai_h, annee): (i16, String) = sqlx::query_as(
             "SELECT delai_annulation_validation_h, annee_cible FROM ent_inscription_campagne
@@ -1572,12 +1764,13 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let ecoule: bool = sqlx::query_scalar("SELECT now() > $1::timestamptz + make_interval(hours => $2::int)")
-            .bind(valide_le)
-            .bind(i32::from(delai_h))
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let ecoule: bool =
+            sqlx::query_scalar("SELECT now() > $1::timestamptz + make_interval(hours => $2::int)")
+                .bind(valide_le)
+                .bind(i32::from(delai_h))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         if ecoule {
             return Err(conflit(
                 "délai d'annulation dépassé : utilisez le désistement (ou la procédure du socle élève)",
@@ -1608,7 +1801,9 @@ impl PgEnt {
             )));
         }
         // Facturation : seules des lignes brouillon peuvent être retirées.
-        if let Err(raison) = finances::annuler_lignes_annuelles_brouillon_tx(&mut tx, etab, &annee, eleve_id).await? {
+        if let Err(raison) =
+            finances::annuler_lignes_annuelles_brouillon_tx(&mut tx, etab, &annee, eleve_id).await?
+        {
             return Err(EntDbError::ConflitDossierDetail(raison));
         }
         // Fiche créée par la validation (même horodatage) : archivée ; fiche déjà connue : intacte.
@@ -1624,8 +1819,16 @@ impl PgEnt {
         // D'abord l'état (les contraintes du dossier lient « validée » à l'élève et à la date),
         // ensuite la levée des traces de la validation.
         let vers = inscriptions_etats::etat_apres_annulation_de_validation(&d.nature);
-        let n = transitionner_tx(&mut tx, etab, &d, vers, Cause::AnnulationValidation, Some(motif), Some(actor))
-            .await?;
+        let n = transitionner_tx(
+            &mut tx,
+            etab,
+            &d,
+            vers,
+            Cause::AnnulationValidation,
+            Some(motif),
+            Some(actor),
+        )
+        .await?;
         sqlx::query(
             "UPDATE ent_inscription_dossier
                 SET validation_annulee_le = now(), validation_annulee_par = $3, validation_annulee_motif = $4,
@@ -1642,7 +1845,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let eleve_archive = if fiche_creee {
-            let ok = eleve_ports::annuler_creation_eleve_tx(&mut tx, etab, eleve_id, id, actor).await?;
+            let ok =
+                eleve_ports::annuler_creation_eleve_tx(&mut tx, etab, eleve_id, id, actor).await?;
             if !ok {
                 return Err(conflit(
                     "l'élève a déjà une classe ou un statut : l'annulation n'est plus possible, utilisez le désistement",
@@ -1653,7 +1857,8 @@ impl PgEnt {
             false
         };
         let inscription_retiree =
-            eleve_ports::retirer_inscription_annuelle_prevue_tx(&mut tx, etab, eleve_id, id).await?;
+            eleve_ports::retirer_inscription_annuelle_prevue_tx(&mut tx, etab, eleve_id, id)
+                .await?;
         let liens = if fiche_creee {
             dossier_personnes::suspendre_liens_crees_le_tx(
                 &mut tx,
@@ -1735,15 +1940,22 @@ impl PgEnt {
         campagne_id: Uuid,
         b: &ProlongationBody,
     ) -> Result<ProlongationDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         let motif = b.motif_public.trim();
         if !(3..=200).contains(&motif.chars().count()) {
-            return Err(invalide("motif public court obligatoire (3 à 200 caractères)"));
+            return Err(invalide(
+                "motif public court obligatoire (3 à 200 caractères)",
+            ));
         }
         if !["date_limite_famille", "cloture", "echeance_dossiers"].contains(&b.objet.as_str()) {
-            return Err(invalide("objet : date_limite_famille, cloture ou echeance_dossiers"));
+            return Err(invalide(
+                "objet : date_limite_famille, cloture ou echeance_dossiers",
+            ));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let c = sqlx::query_as::<_, CampagneRow>(&format!(
             "SELECT {COLS_CAMPAGNE} FROM ent_inscription_campagne
               WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE"
@@ -1762,9 +1974,13 @@ impl PgEnt {
         let mut concernes: Vec<Uuid> = Vec::new();
         match b.objet.as_str() {
             "date_limite_famille" => {
-                let a = c.date_limite_famille.ok_or_else(|| conflit("cette campagne n'a pas de date limite famille"))?;
+                let a = c
+                    .date_limite_famille
+                    .ok_or_else(|| conflit("cette campagne n'a pas de date limite famille"))?;
                 if nouvelle <= a {
-                    return Err(conflit("une échéance ne recule jamais : la nouvelle date doit être postérieure"));
+                    return Err(conflit(
+                        "une échéance ne recule jamais : la nouvelle date doit être postérieure",
+                    ));
                 }
                 ancienne = Some(a);
                 sqlx::query(
@@ -1776,12 +1992,25 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                concernes = Self::prolonger_dossiers_tx(&mut tx, etab, campagne_id, &c.nature, None, nouvelle).await?;
+                concernes = Self::prolonger_dossiers_tx(
+                    &mut tx,
+                    etab,
+                    campagne_id,
+                    &c.nature,
+                    None,
+                    nouvelle,
+                )
+                .await?;
             }
             "cloture" => {
-                let a = c.date_cloture_depot.or(c.date_cloture).ok_or_else(|| conflit("cette campagne n'a pas de date de clôture"))?;
+                let a = c
+                    .date_cloture_depot
+                    .or(c.date_cloture)
+                    .ok_or_else(|| conflit("cette campagne n'a pas de date de clôture"))?;
                 if nouvelle <= a {
-                    return Err(conflit("une échéance ne recule jamais : la nouvelle date doit être postérieure"));
+                    return Err(conflit(
+                        "une échéance ne recule jamais : la nouvelle date doit être postérieure",
+                    ));
                 }
                 ancienne = Some(a);
                 sqlx::query(
@@ -1841,7 +2070,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        nouvelle_version_tx(&mut tx, etab, campagne_id, Some("Échéance prolongée"), actor).await?;
+        nouvelle_version_tx(
+            &mut tx,
+            etab,
+            campagne_id,
+            Some("Échéance prolongée"),
+            actor,
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1895,7 +2131,8 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &candidats, &[]).await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &candidats, &[])
+            .await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "UPDATE ent_inscription_dossier
                 SET echeance_famille = $3, derniere_relance_le = now(), updated_at = now()
@@ -1979,22 +2216,34 @@ impl PgEnt {
         role: &str,
         b: &FermetureBody,
     ) -> Result<FermetureDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         let motif = b.motif_public.trim();
         if !(3..=200).contains(&motif.chars().count()) {
-            return Err(invalide("motif public court obligatoire (3 à 200 caractères)"));
+            return Err(invalide(
+                "motif public court obligatoire (3 à 200 caractères)",
+            ));
         }
-        if b.date_fin < b.date_debut || (b.date_fin - b.date_debut).num_days() > FERMETURE_JOURS_MAX {
-            return Err(invalide("période de fermeture invalide (120 jours au plus)"));
+        if b.date_fin < b.date_debut || (b.date_fin - b.date_debut).num_days() > FERMETURE_JOURS_MAX
+        {
+            return Err(invalide(
+                "période de fermeture invalide (120 jours au plus)",
+            ));
         }
         let report = b.report_jours.unwrap_or(3);
         if !(0..=30).contains(&report) {
             return Err(invalide("report : 0 à 30 jours"));
         }
-        let contact = bornee(opt(&b.contact_urgence), 200, "contact d'urgence : 200 caractères au plus")?;
+        let contact = bornee(
+            opt(&b.contact_urgence),
+            200,
+            "contact d'urgence : 200 caractères au plus",
+        )?;
         let reouverture = b.date_fin + Duration::days(1 + i64::from(report));
         let id = Uuid::new_v4();
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         // Dates limites de famille des campagnes non closes qui tombent pendant la fermeture.
         let campagnes: Vec<Uuid> = sqlx::query_scalar(
             "UPDATE ent_inscription_campagne SET date_limite_famille = $4, version = version + 1, updated_at = now()
@@ -2024,7 +2273,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        crate::inscriptions_attente::verrouiller_dossiers_tx(&mut tx, etab, None, &candidats, &[]).await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(&mut tx, etab, None, &candidats, &[])
+            .await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "UPDATE ent_inscription_dossier SET echeance_famille = $4, updated_at = now()
               WHERE etablissement_id = $1 AND echeance_famille BETWEEN $2 AND $3 AND id = ANY($5)
@@ -2138,7 +2388,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
             "UPDATE ent_inscription_fermeture SET annulee_le = now(), annulee_par = $3
@@ -2160,7 +2411,9 @@ impl PgEnt {
     /// Les relances sont suspendues pendant une fermeture (R-I6).
     pub(crate) async fn exiger_secretariat_ouvert(&self, etab: Uuid) -> Result<(), EntDbError> {
         if fermeture_en_cours(self.pool(), etab).await?.is_some() {
-            return Err(conflit("secrétariat fermé : les relances sont suspendues pendant la fermeture"));
+            return Err(conflit(
+                "secrétariat fermé : les relances sont suspendues pendant la fermeture",
+            ));
         }
         Ok(())
     }
@@ -2216,7 +2469,9 @@ impl PgEnt {
             }
             autres.push((r, enfants.cloned().unwrap_or_default()));
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let c: Option<(String, String, Option<NaiveDate>, Option<NaiveDate>, Option<NaiveDate>, bool)> =
             sqlx::query_as(
                 "SELECT nature, statut, date_ouverture, date_cloture, date_cloture_depot, au_fil_de_l_eau
@@ -2258,7 +2513,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja + i64::try_from(n).unwrap_or(i64::MAX) > inscriptions::DOSSIERS_MAX_PAR_DEPOSANT {
-            return Err(conflit("nombre maximal de dossiers atteint pour cette campagne"));
+            return Err(conflit(
+                "nombre maximal de dossiers atteint pour cette campagne",
+            ));
         }
         let reutilise = b.utiliser_mes_infos && v.user_id.is_some();
         let demarche_id = Uuid::new_v4();
@@ -2298,7 +2555,9 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                voeux.push(r.ok_or_else(|| invalide("vœu : offre inconnue ou fermée aux candidatures"))?);
+                voeux.push(
+                    r.ok_or_else(|| invalide("vœu : offre inconnue ou fermée aux candidatures"))?,
+                );
             }
             let (niveau, parcours, regime) = match voeux.first() {
                 Some((_, niveau, parcours, regime)) => {
@@ -2307,7 +2566,9 @@ impl PgEnt {
                         .as_deref()
                         .is_some_and(|x| !x.eq_ignore_ascii_case(niveau))
                     {
-                        return Err(invalide("le niveau demandé ne correspond pas au premier vœu"));
+                        return Err(invalide(
+                            "le niveau demandé ne correspond pas au premier vœu",
+                        ));
                     }
                     (
                         Some(niveau.clone()),
@@ -2324,7 +2585,11 @@ impl PgEnt {
                     {
                         return Err(invalide("niveau demandé non proposé par cette campagne"));
                     }
-                    (eleve.niveau_demande.clone(), None, eleve.regime_demande.clone())
+                    (
+                        eleve.niveau_demande.clone(),
+                        None,
+                        eleve.regime_demande.clone(),
+                    )
                 }
             };
             let dossier_id = Uuid::new_v4();
@@ -2472,7 +2737,11 @@ impl PgEnt {
         Ok(d)
     }
 
-    pub(crate) async fn demarche_dto(&self, etab: Uuid, id: Uuid) -> Result<DemarcheDto, EntDbError> {
+    pub(crate) async fn demarche_dto(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<DemarcheDto, EntDbError> {
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_inscription_dossier WHERE etablissement_id = $1 AND demarche_id = $2
@@ -2487,18 +2756,28 @@ impl PgEnt {
             return Err(introuvable());
         }
         let dossiers = self.resumes_par_ids(etab, &ids).await?;
-        let declarations: Vec<(i16, bool, String, Option<String>, String, String, String, Vec<Uuid>, bool, Option<Uuid>)> =
-            sqlx::query_as(
-                "SELECT ordre, est_deposant, nom, prenom, lien_code, autorite_parentale, foyer_cle,
+        let declarations: Vec<(
+            i16,
+            bool,
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            Vec<Uuid>,
+            bool,
+            Option<Uuid>,
+        )> = sqlx::query_as(
+            "SELECT ordre, est_deposant, nom, prenom, lien_code, autorite_parentale, foyer_cle,
                         pour_enfants, ne_pas_solliciter, personne_id
                    FROM ent_inscription_declaration_responsable
                   WHERE etablissement_id = $1 AND demarche_id = $2 ORDER BY ordre",
-            )
-            .bind(etab)
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(DemarcheDto {
             id,
             dossiers,
@@ -2520,8 +2799,25 @@ impl PgEnt {
         })
     }
 
-    async fn resumes_par_ids(&self, etab: Uuid, ids: &[Uuid]) -> Result<Vec<DossierResumeDto>, EntDbError> {
-        type Ligne = (Uuid, Uuid, String, String, String, String, Option<String>, Option<Uuid>, Option<DateTime<Utc>>, String, String, i64);
+    async fn resumes_par_ids(
+        &self,
+        etab: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<DossierResumeDto>, EntDbError> {
+        type Ligne = (
+            Uuid,
+            Uuid,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<Uuid>,
+            Option<DateTime<Utc>>,
+            String,
+            String,
+            i64,
+        );
         let rows: Vec<Ligne> = sqlx::query_as(
             "SELECT d.id, d.campagne_id, d.nature, d.statut, d.eleve_nom, d.eleve_prenom, d.niveau_demande,
                     d.eleve_id, d.depose_le, d.etat, d.reference,
@@ -2590,12 +2886,21 @@ impl PgEnt {
         coffre: &ChampsSensibles,
     ) -> Result<(), EntDbError> {
         let resp_id = Uuid::new_v4();
-        let reserve = r.reserve.as_ref().map(inscriptions::reserve_depuis_dto).unwrap_or_default();
+        let reserve = r
+            .reserve
+            .as_ref()
+            .map(inscriptions::reserve_depuis_dto)
+            .unwrap_or_default();
         let (adresse, adresse_protegee) = if reserve.adresse_a_proteger {
             (
                 None,
                 coffre
-                    .sceller_opt("ent_inscription_responsable", "adresse_protegee", resp_id, r.adresse.as_deref())
+                    .sceller_opt(
+                        "ent_inscription_responsable",
+                        "adresse_protegee",
+                        resp_id,
+                        r.adresse.as_deref(),
+                    )
                     .map_err(EntDbError::Domain)?,
             )
         } else {

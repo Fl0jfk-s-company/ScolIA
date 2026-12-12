@@ -211,7 +211,11 @@ fn le_detecteur_voit_les_ecritures_financieres() {
         0,
         "FOR UPDATE ne doit pas compter"
     );
-    assert!(protegee("ent_fac_ligne") && protegee("ent_fin_journal") && protegee("ent_foyer_iban_histo"));
+    assert!(
+        protegee("ent_fac_ligne")
+            && protegee("ent_fin_journal")
+            && protegee("ent_foyer_iban_histo")
+    );
     assert!(!protegee("ent_foyer") && !protegee("ent_eleve") && !protegee("ent_personne"));
 }
 
@@ -220,7 +224,9 @@ fn aucune_ecriture_financiere_hors_du_service() {
     let fichiers = fichiers_de_production();
     for attendu in ["finances.rs", "fac_repo.rs", "inscriptions.rs", "routes.rs"] {
         assert!(
-            fichiers.iter().any(|f| f.file_name().unwrap().to_string_lossy() == attendu),
+            fichiers
+                .iter()
+                .any(|f| f.file_name().unwrap().to_string_lossy() == attendu),
             "fichier introuvable par la garde : {attendu}"
         );
     }
@@ -275,10 +281,19 @@ fn la_liste_du_service_ne_pourrit_pas() {
     let mut vus = BTreeSet::new();
     for f in FICHIERS_DU_SERVICE {
         assert!(vus.insert(*f), "doublon : {f}");
-        assert!(!f.contains('/'), "{f} : un nom de fichier de ent-db/src, pas un chemin");
+        assert!(
+            !f.contains('/'),
+            "{f} : un nom de fichier de ent-db/src, pas un chemin"
+        );
     }
     // Le service ne gagne pas de fichier « fourre-tout » : routes et services généraux restent dehors.
-    for interdit in ["service.rs", "routes.rs", "lib.rs", "inscriptions.rs", "seed.rs"] {
+    for interdit in [
+        "service.rs",
+        "routes.rs",
+        "lib.rs",
+        "inscriptions.rs",
+        "seed.rs",
+    ] {
         assert!(
             !FICHIERS_DU_SERVICE.contains(&interdit),
             "{interdit} ne doit pas faire partie du service de facturation"
@@ -301,7 +316,9 @@ fn les_outils_generiques_sont_tous_utiles_et_la_fusion_ne_touche_pas_aux_finance
         assert!(
             concernes.iter().any(|f| {
                 let code = code_de_production(&fs::read_to_string(f).unwrap());
-                ecritures(&code).iter().any(|(_, t)| t.contains('{') || t.contains('$'))
+                ecritures(&code)
+                    .iter()
+                    .any(|(_, t)| t.contains('{') || t.contains('$'))
             }),
             "{nom} n'écrit plus de table dynamique : retirez-le d'OUTILS_GENERIQUES"
         );
@@ -334,7 +351,8 @@ fn apres() { sqlx::query("UPDATE ent_fin_compte SET etat = 'x'"); }
     let code = code_de_production(faux);
     let e = ecritures(&code);
     assert!(
-        e.iter().any(|(v, t)| *v == "UPDATE" && t == "ent_fin_compte"),
+        e.iter()
+            .any(|(v, t)| *v == "UPDATE" && t == "ent_fin_compte"),
         "l'écriture située après le bloc de tests doit être vue : {e:?}"
     );
     assert!(
@@ -342,6 +360,9 @@ fn apres() { sqlx::query("UPDATE ent_fin_compte SET etat = 'x'"); }
         "l'écriture située dans le bloc de tests est ignorée : {e:?}"
     );
     // Un `#[cfg(test)]` sur un `use` (terminé par `;`) ne coupe rien non plus.
-    let avec_use = "#[cfg(test)]\nuse x::y;\nfn f() { sqlx::query(\"DELETE FROM ent_fin_tache\"); }";
-    assert!(ecritures(&code_de_production(avec_use)).iter().any(|(_, t)| t == "ent_fin_tache"));
+    let avec_use =
+        "#[cfg(test)]\nuse x::y;\nfn f() { sqlx::query(\"DELETE FROM ent_fin_tache\"); }";
+    assert!(ecritures(&code_de_production(avec_use))
+        .iter()
+        .any(|(_, t)| t == "ent_fin_tache"));
 }

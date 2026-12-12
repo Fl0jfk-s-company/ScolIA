@@ -90,13 +90,21 @@ async fn no_store_sur_auth_me_et_en_tetes_complementaires() {
     assert_eq!(h["cache-control"], "no-store");
     assert_eq!(h["pragma"], "no-cache");
     assert_eq!(h["referrer-policy"], "same-origin");
-    assert!(h["permissions-policy"].to_str().unwrap().contains("camera=()"));
+    assert!(h["permissions-policy"]
+        .to_str()
+        .unwrap()
+        .contains("camera=()"));
     assert!(h.get("x-request-id").is_some());
 
     // /health aussi ; /static garde son cache (pas de no-store).
     let health = app
         .clone()
-        .oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(health.headers()["cache-control"], "no-store");
@@ -170,7 +178,14 @@ async fn panne_base_donne_500_generique_sans_detail_sql() {
     let id = res.headers()["x-request-id"].to_str().unwrap().to_string();
     let corps = texte(res).await;
     assert_eq!(corps, format!("Erreur interne. Référence : {id}"));
-    for interdit in ["sqlx", "Postgres", "127.0.0.1", "pool", "connect", "database"] {
+    for interdit in [
+        "sqlx",
+        "Postgres",
+        "127.0.0.1",
+        "pool",
+        "connect",
+        "database",
+    ] {
         assert!(!corps.contains(interdit), "fuite « {interdit} » : {corps}");
     }
 }
@@ -187,7 +202,9 @@ fn map_db_classe_les_pannes_en_500_avant_les_sous_chaines() {
     assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(!msg.contains("note"));
 
-    let (code, _) = routes::map_db(EntDbError::Domain(domain_eleve::DomainError::Infrastructure));
+    let (code, _) = routes::map_db(EntDbError::Domain(
+        domain_eleve::DomainError::Infrastructure,
+    ));
     assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
 
     // Les 4xx métier restent inchangés.
@@ -255,7 +272,6 @@ fn debug_du_corps_d_inscription_masque_le_mot_de_passe() {
     assert!(!format!("{r:?}").contains("MotDePasseSecret1!"));
 }
 
-
 fn app_base_morte() -> axum::Router {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_secs(2))
@@ -281,7 +297,10 @@ async fn x_request_id_douteux_est_remplace_par_un_uuid() {
             .await
             .unwrap();
         let id = res.headers()["x-request-id"].to_str().unwrap().to_string();
-        assert!(Uuid::parse_str(&id).is_ok(), "identifiant non régénéré : {id}");
+        assert!(
+            Uuid::parse_str(&id).is_ok(),
+            "identifiant non régénéré : {id}"
+        );
     }
     // Un identifiant sûr est conservé.
     let res = app_base_morte()
@@ -302,7 +321,12 @@ async fn x_request_id_douteux_est_remplace_par_un_uuid() {
 #[tokio::test]
 async fn ready_sans_base_renvoie_un_message_fixe() {
     let res = app_base_morte()
-        .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/ready")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -360,7 +384,9 @@ fn erreurs_de_validation_metier_restent_des_4xx() {
     assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
     assert!(!msg.contains("SIGNING_KEY"), "{msg}");
     // Les vraies pannes restent des 500 génériques.
-    let (code, msg) = routes::map_db(E::Object(ent_db::ObjectStoreError::Io("/var/x: disk".into())));
+    let (code, msg) = routes::map_db(E::Object(ent_db::ObjectStoreError::Io(
+        "/var/x: disk".into(),
+    )));
     assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(msg, "Erreur interne.");
 }

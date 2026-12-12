@@ -27,8 +27,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
 use ent_types::evaluations_v16::{
     ControleBacDto, JournalEnseignementExterneDto, ManqueBacDto, ModifierEnseignementExterneBody,
-    MoyenneAttendueDto, MoyennesAttenduesDto, RelanceExterneDto, RelancePrepareeDto, TracerRelanceBody,
-    CANAUX_RELANCE, JOURS_AVANT_ARRET_RELANCE,
+    MoyenneAttendueDto, MoyennesAttenduesDto, RelanceExterneDto, RelancePrepareeDto,
+    TracerRelanceBody, CANAUX_RELANCE, JOURS_AVANT_ARRET_RELANCE,
 };
 use sqlx::postgres::PgRow;
 use sqlx::Row;
@@ -63,17 +63,36 @@ pub(crate) fn niveau_bac(code: &str, libelle: &str) -> Option<&'static str> {
     // Libellé : « pro », « professionnel(le) » ou « CAP » comme mots entiers ; une sous-chaîne (« approfondissement »,
     // « projet », « capacitaire ») ne fait pas sortir la classe du contrôle.
     let mot_exclu = |w: &str| w == "pro" || w.starts_with("profession") || w == "cap";
-    if c.contains("pro") || c.contains("cap") || l.split(|x: char| !x.is_alphanumeric()).any(mot_exclu) {
+    if c.contains("pro")
+        || c.contains("cap")
+        || l.split(|x: char| !x.is_alphanumeric()).any(mot_exclu)
+    {
         return None;
     }
-    let premiere_code = matches!(c.as_str(), "1" | "1re" | "1ere" | "1ère" | "1e" | "1g" | "1t" | "1gt");
-    let terminale_code = matches!(c.as_str(), "t" | "tle" | "term" | "tg" | "tt" | "tgt" | "terminale");
+    let premiere_code = matches!(
+        c.as_str(),
+        "1" | "1re" | "1ere" | "1ère" | "1e" | "1g" | "1t" | "1gt"
+    );
+    let terminale_code = matches!(
+        c.as_str(),
+        "t" | "tle" | "term" | "tg" | "tt" | "tgt" | "terminale"
+    );
     // Libellé : « 1re », « 1ère », « Première », « Terminale », suivi d'une fin de mot.
     let debut_mot = |prefixe: &str| {
         l.strip_prefix(prefixe)
             .is_some_and(|reste| reste.chars().next().is_none_or(|x| !x.is_alphanumeric()))
     };
-    let premiere_lib = ["1re", "1 re", "1ère", "1 ère", "1ere", "première", "premiere"].iter().any(|p| debut_mot(p));
+    let premiere_lib = [
+        "1re",
+        "1 re",
+        "1ère",
+        "1 ère",
+        "1ere",
+        "première",
+        "premiere",
+    ]
+    .iter()
+    .any(|p| debut_mot(p));
     let terminale_lib = ["terminale", "tle"].iter().any(|p| debut_mot(p));
     if premiere_code || premiere_lib {
         Some("premiere")
@@ -108,8 +127,9 @@ pub(crate) fn a_relancer(
         return (false, en_retard);
     }
     let relancer = if en_retard {
-        derniere_relance
-            .is_none_or(|r| r < ouverture || (jour - r).num_days() >= JOURS_ENTRE_RELANCES_EN_RETARD)
+        derniere_relance.is_none_or(|r| {
+            r < ouverture || (jour - r).num_days() >= JOURS_ENTRE_RELANCES_EN_RETARD
+        })
     } else {
         derniere_relance.is_none_or(|r| r < ouverture)
     };
@@ -181,8 +201,14 @@ async fn classe_periode_tx(
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    if !l.try_get::<Option<bool>, _>("applicable").map_err(db)?.unwrap_or(false) {
-        return Err(refus("cette période n'appartient pas à la périodisation de la classe"));
+    if !l
+        .try_get::<Option<bool>, _>("applicable")
+        .map_err(db)?
+        .unwrap_or(false)
+    {
+        return Err(refus(
+            "cette période n'appartient pas à la périodisation de la classe",
+        ));
     }
     Ok(ClassePeriode {
         periode_id: periode,
@@ -197,14 +223,20 @@ async fn classe_periode_tx(
     })
 }
 
-async fn eleves_classe_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Vec<Uuid>, EntDbError> {
-    sqlx::query_scalar("SELECT eleve_id FROM eva_v16_eleves_classe_periode($1, $2, $3) ORDER BY eleve_id")
-        .bind(etab)
-        .bind(cp.periode_id)
-        .bind(cp.classe_id)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(db)
+async fn eleves_classe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    cp: &ClassePeriode,
+) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT eleve_id FROM eva_v16_eleves_classe_periode($1, $2, $3) ORDER BY eleve_id",
+    )
+    .bind(etab)
+    .bind(cp.periode_id)
+    .bind(cp.classe_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
 }
 
 /// Classe de rattachement d'un élève pour une période : sa dernière affectation de classe qui recoupe la période.
@@ -307,18 +339,35 @@ struct EnseignementRelance {
 impl PgEnt {
     /// Droit sur les moyennes externes attendues et les relances : direction (`notes.corriger`, rend vrai) ou
     /// secrétariat (`livrets.exporter`, rend faux). Tout autre : refusé.
-    async fn eva_v16_droit_externes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
+    async fn eva_v16_droit_externes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
         Self::exiger_staff(role)?;
-        if self.a_action_etablissement(etab, acteur, role, Action::NotesCorriger).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::NotesCorriger)
+            .await?
+        {
             return Ok(true);
         }
-        if self.a_action_etablissement(etab, acteur, role, Action::LivretsExporter).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::LivretsExporter)
+            .await?
+        {
             return Ok(false);
         }
         Err(EntDbError::Forbidden)
     }
 
-    async fn eva_v16_caches(&self, etab: Uuid, acteur: Uuid, role: &str, ids: &[Uuid]) -> Result<HashSet<Uuid>, EntDbError> {
+    async fn eva_v16_caches(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, EntDbError> {
         let profil = self.profil_champs(etab, acteur, role).await?;
         self.proteges_caches(etab, role, &profil, ids).await
     }
@@ -360,7 +409,8 @@ impl PgEnt {
             nom: r.try_get("nom").map_err(db)?,
             prenom: r.try_get("prenom").map_err(db)?,
         };
-        self.exiger_eleve_visible(etab, acteur, role, e.eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, e.eleve_id)
+            .await?;
         Ok(e)
     }
 
@@ -377,7 +427,9 @@ impl PgEnt {
             .ok_or(refus("l'élève n'a pas de classe dans cette période"))?;
         let cp = classe_periode_tx(tx, etab, periode, classe).await?;
         if cp.debut > e.au.unwrap_or(NaiveDate::MAX) || cp.fin < e.du {
-            return Err(refus("la période est hors des dates de l'enseignement suivi ailleurs"));
+            return Err(refus(
+                "la période est hors des dates de l'enseignement suivi ailleurs",
+            ));
         }
         // Sans date d'arrêt fixée, la fin de la période fait l'échéance.
         let echeance = cp.date_arret.unwrap_or(cp.fin);
@@ -463,7 +515,13 @@ impl PgEnt {
                 None => "manquante",
             };
             let derniere_jour: Option<NaiveDate> = r.try_get("derniere_jour").map_err(db)?;
-            let (relancer, en_retard) = a_relancer(etat == "saisie", ouverte, cp.date_arret, jour, derniere_jour);
+            let (relancer, en_retard) = a_relancer(
+                etat == "saisie",
+                ouverte,
+                cp.date_arret,
+                jour,
+                derniere_jour,
+            );
             attendues.push(MoyenneAttendueDto {
                 enseignement_externe_id: r.try_get("id").map_err(db)?,
                 eleve_id,
@@ -478,7 +536,9 @@ impl PgEnt {
                 etat: etat.to_string(),
                 statut: if direction { statut } else { None },
                 publiee: r.try_get("publiee").map_err(db)?,
-                derniere_relance_le: r.try_get::<Option<DateTime<Utc>>, _>("derniere_le").map_err(db)?,
+                derniere_relance_le: r
+                    .try_get::<Option<DateTime<Utc>>, _>("derniere_le")
+                    .map_err(db)?,
                 derniere_relance_canal: r.try_get("derniere_canal").map_err(db)?,
                 relances: r.try_get("relances").map_err(db)?,
                 a_relancer: relancer,
@@ -506,7 +566,9 @@ impl PgEnt {
         enseignement: Uuid,
         periode: Uuid,
     ) -> Result<RelancePrepareeDto, EntDbError> {
-        let e = self.eva_v16_charger_enseignement(etab, acteur, role, enseignement).await?;
+        let e = self
+            .eva_v16_charger_enseignement(etab, acteur, role, enseignement)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = Self::eva_v16_preparer_tx(&mut tx, etab, enseignement, &e, periode).await?;
         tx.commit().await.map_err(db)?;
@@ -525,9 +587,13 @@ impl PgEnt {
         enseignement: Uuid,
         body: &TracerRelanceBody,
     ) -> Result<RelanceExterneDto, EntDbError> {
-        let e = self.eva_v16_charger_enseignement(etab, acteur, role, enseignement).await?;
+        let e = self
+            .eva_v16_charger_enseignement(etab, acteur, role, enseignement)
+            .await?;
         if !CANAUX_RELANCE.contains(&body.canal.as_str()) {
-            return Err(refus("canal inconnu : courriel, telephone, courrier ou autre"));
+            return Err(refus(
+                "canal inconnu : courriel, telephone, courrier ou autre",
+            ));
         }
         let message_envoye = match body.message.as_deref() {
             Some(m) if !m.trim().is_empty() => {
@@ -563,7 +629,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if saisie {
-            return Err(conflit("la moyenne de cette période est déjà saisie : aucune relance à tracer"));
+            return Err(conflit(
+                "la moyenne de cette période est déjà saisie : aucune relance à tracer",
+            ));
         }
         let message = message_envoye.unwrap_or(p.message);
         let id = Uuid::new_v4();
@@ -588,7 +656,9 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(conflit("une relance est déjà tracée aujourd'hui pour cet enseignement et cette période"));
+            return Err(conflit(
+                "une relance est déjà tracée aujourd'hui pour cet enseignement et cette période",
+            ));
         }
         let r = sqlx::query(
             "SELECT id, enseignement_externe_id, periode_id, classe_id, jour, echeance, canal, message, par, le
@@ -612,7 +682,8 @@ impl PgEnt {
         role: &str,
         enseignement: Uuid,
     ) -> Result<Vec<RelanceExterneDto>, EntDbError> {
-        self.eva_v16_charger_enseignement(etab, acteur, role, enseignement).await?;
+        self.eva_v16_charger_enseignement(etab, acteur, role, enseignement)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, enseignement_externe_id, periode_id, classe_id, jour, echeance, canal, message, par, le
@@ -659,7 +730,13 @@ impl PgEnt {
             None => None,
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type Actuel = (Uuid, NaiveDate, Option<NaiveDate>, Option<String>, Option<String>);
+        type Actuel = (
+            Uuid,
+            NaiveDate,
+            Option<NaiveDate>,
+            Option<String>,
+            Option<String>,
+        );
         let actuel: Option<Actuel> = sqlx::query_as(
             "SELECT eleve_id, du, au, organisme_libelle, referent FROM public.eva_enseignement_externe
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -679,7 +756,11 @@ impl PgEnt {
             return Err(refus("la fin précède le début"));
         }
         let lib_apres = libelle.or_else(|| lib_avant.clone());
-        let ref_apres = if body.effacer_referent { None } else { referent.or_else(|| ref_avant.clone()) };
+        let ref_apres = if body.effacer_referent {
+            None
+        } else {
+            referent.or_else(|| ref_avant.clone())
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if au_apres != au || lib_apres != lib_avant || ref_apres != ref_avant {
             // Compare-et-écrit : on n'écrit que sur l'état lu (un geste concurrent fait échouer celui-ci).
@@ -701,7 +782,9 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if n == 0 {
-                return Err(conflit("l'enseignement a changé depuis votre lecture : relisez-le"));
+                return Err(conflit(
+                    "l'enseignement a changé depuis votre lecture : relisez-le",
+                ));
             }
             sqlx::query(
                 "INSERT INTO public.eva_enseignement_externe_journal (id, etablissement_id, enseignement_externe_id,
@@ -756,7 +839,8 @@ impl PgEnt {
         role: &str,
         enseignement: Uuid,
     ) -> Result<Vec<JournalEnseignementExterneDto>, EntDbError> {
-        self.eva_v16_charger_enseignement(etab, acteur, role, enseignement).await?;
+        self.eva_v16_charger_enseignement(etab, acteur, role, enseignement)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = Self::eva_v16_journal_tx(&mut tx, etab, enseignement).await?;
         tx.commit().await.map_err(db)?;
@@ -777,8 +861,12 @@ impl PgEnt {
     ) -> Result<ControleBacDto, EntDbError> {
         Self::exiger_staff(role)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let large = self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::NotesCorriger).await?;
+        let large = self
+            .a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::NotesCorriger)
+                .await?;
         if !large && !est_pp_tx(&mut tx, etab, acteur, classe, jour).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -794,7 +882,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let niveau = niveau.and_then(|(c, l)| niveau_bac(&c, &l)).map(str::to_string);
+        let niveau = niveau
+            .and_then(|(c, l)| niveau_bac(&c, &l))
+            .map(str::to_string);
         let derniere_periode: bool = sqlx::query_scalar(
             "SELECT NOT EXISTS (
                 SELECT 1 FROM public.ent_periode p JOIN public.ent_periode p2 ON p2.etablissement_id = p.etablissement_id
@@ -822,7 +912,10 @@ impl PgEnt {
             applicable,
             niveau,
             derniere_periode,
-            sans_remplacement: manques.iter().filter(|m| !m.facultatif && m.remplacement.is_none()).count(),
+            sans_remplacement: manques
+                .iter()
+                .filter(|m| !m.facultatif && m.remplacement.is_none())
+                .count(),
             manques,
         })
     }
@@ -863,7 +956,12 @@ impl PgEnt {
             let mut avec_moyenne: HashSet<Uuid> = HashSet::new();
             for (p, _) in &periodes {
                 let m = moyennes_tx(tx, etab, eleve, *p, false).await?;
-                avec_moyenne.extend(m.matieres.iter().filter(|x| x.moyenne.exacte.is_some()).map(|x| x.matiere_id));
+                avec_moyenne.extend(
+                    m.matieres
+                        .iter()
+                        .filter(|x| x.moyenne.exacte.is_some())
+                        .map(|x| x.matiere_id),
+                );
             }
             // Dispense d'enseignement ou inaptitude totale (EPS) couvrant toute l'année (de la première à la dernière
             // période), sur toutes les fiches de l'élève : aucune moyenne attendue. Une dispense de quelques jours ne
@@ -940,11 +1038,17 @@ impl PgEnt {
             .collect();
             let externes_matieres: HashSet<Uuid> = externes.iter().map(|(m, _, _)| *m).collect();
             let mut vus: HashSet<Uuid> = HashSet::new();
-            let candidats = suivis
-                .into_iter()
-                .chain(externes.into_iter().filter(|(_, _, compte)| *compte).map(|(m, l, _)| (m, l, false)));
+            let candidats = suivis.into_iter().chain(
+                externes
+                    .into_iter()
+                    .filter(|(_, _, compte)| *compte)
+                    .map(|(m, l, _)| (m, l, false)),
+            );
             for (matiere, libelle, facultatif) in candidats {
-                if !vus.insert(matiere) || avec_moyenne.contains(&matiere) || dispenses.contains(&Some(matiere)) {
+                if !vus.insert(matiere)
+                    || avec_moyenne.contains(&matiere)
+                    || dispenses.contains(&Some(matiere))
+                {
                     continue;
                 }
                 manques.push(ManqueBacDto {
@@ -989,8 +1093,14 @@ mod tests {
     #[test]
     fn niveau_bac_pro_et_cap_comme_mots() {
         // « pro » ou « cap » dans un autre mot du libellé ne sortent pas la classe du contrôle.
-        assert_eq!(niveau_bac("X", "Terminale générale – approfondissement"), Some("terminale"));
-        assert_eq!(niveau_bac("X", "Première – parcours projet"), Some("premiere"));
+        assert_eq!(
+            niveau_bac("X", "Terminale générale – approfondissement"),
+            Some("terminale")
+        );
+        assert_eq!(
+            niveau_bac("X", "Première – parcours projet"),
+            Some("premiere")
+        );
         assert_eq!(niveau_bac("", "1re capacitaire"), Some("premiere"));
         // Voie professionnelle et CAP, par le mot ou par le code : toujours exclus.
         assert_eq!(niveau_bac("X", "Première professionnelle"), None);
@@ -1004,21 +1114,48 @@ mod tests {
     fn fenetre_de_relance() {
         let arret = Some(d(2032, 3, 20));
         // Saisie : jamais à relancer.
-        assert_eq!(a_relancer(true, true, arret, d(2032, 3, 10), None), (false, false));
+        assert_eq!(
+            a_relancer(true, true, arret, d(2032, 3, 10), None),
+            (false, false)
+        );
         // Avant J-15 : rien.
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 4), None), (false, false));
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 4), None),
+            (false, false)
+        );
         // J-15 pile : à relancer.
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 5), None), (true, false));
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 5), None),
+            (true, false)
+        );
         // Relancée dans la fenêtre : plus à relancer ; relancée avant la fenêtre : à relancer.
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 12), Some(d(2032, 3, 6))), (false, false));
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 12), Some(d(2032, 2, 1))), (true, false));
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 12), Some(d(2032, 3, 6))),
+            (false, false)
+        );
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 12), Some(d(2032, 2, 1))),
+            (true, false)
+        );
         // Après l'arrêt : en retard, à relancer tous les sept jours.
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 22), Some(d(2032, 3, 18))), (false, true));
-        assert_eq!(a_relancer(false, true, arret, d(2032, 3, 25), Some(d(2032, 3, 18))), (true, true));
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 22), Some(d(2032, 3, 18))),
+            (false, true)
+        );
+        assert_eq!(
+            a_relancer(false, true, arret, d(2032, 3, 25), Some(d(2032, 3, 18))),
+            (true, true)
+        );
         // Classe arrêtée avant la date : en retard.
-        assert_eq!(a_relancer(false, false, arret, d(2032, 3, 12), Some(d(2032, 3, 10))), (false, true));
+        assert_eq!(
+            a_relancer(false, false, arret, d(2032, 3, 12), Some(d(2032, 3, 10))),
+            (false, true)
+        );
         // Sans date d'arrêt : jamais « à relancer » d'office.
-        assert_eq!(a_relancer(false, true, None, d(2032, 3, 12), None), (false, false));
+        assert_eq!(
+            a_relancer(false, true, None, d(2032, 3, 12), None),
+            (false, false)
+        );
     }
 
     #[test]
@@ -1038,7 +1175,13 @@ mod tests {
         assert!(message.contains("suit l'enseignement « Allemand » auprès du CNED."));
         assert!(message.contains("20/03/2032"));
         assert!(message.contains("1re B"));
-        assert_eq!(organisme_en_clair("conservatoire", None), "au conservatoire");
-        assert_eq!(organisme_en_clair("cned", Some("CNED de Rouen")), "auprès de « CNED de Rouen »");
+        assert_eq!(
+            organisme_en_clair("conservatoire", None),
+            "au conservatoire"
+        );
+        assert_eq!(
+            organisme_en_clair("cned", Some("CNED de Rouen")),
+            "auprès de « CNED de Rouen »"
+        );
     }
 }

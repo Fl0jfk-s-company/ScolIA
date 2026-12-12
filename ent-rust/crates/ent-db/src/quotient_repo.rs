@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{DomainError, QuotientFoyer};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgQuotientRepo {
     pool: PgPool,
@@ -14,7 +14,9 @@ impl PgQuotientRepo {
     }
 
     pub async fn upsert(&self, q: &QuotientFoyer) -> Result<QuotientFoyer, DomainError> {
-        let mut txw = TenantTx::begin(&self.pool, q.etablissement_id).await.map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, q.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, Row>(
             r#"
             INSERT INTO ent_foyer_quotient (
@@ -63,7 +65,11 @@ impl PgQuotientRepo {
         .bind(etablissement_id)
         .bind(foyer_id)
         .bind(annee_scolaire)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(Row::into_quotient))

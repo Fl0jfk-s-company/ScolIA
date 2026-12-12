@@ -29,7 +29,12 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
-    parse(code).ok_or_else(|| (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue")))
+    parse(code).ok_or_else(|| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{champ} : valeur inconnue"),
+        )
+    })
 }
 
 fn lire_opt<T>(champ: &str, code: Option<&str>, parse: fn(&str) -> Option<T>) -> Res<Option<T>> {
@@ -83,8 +88,15 @@ struct EnregistrerEntree {
     contenu: ContenuSanction,
 }
 
-async fn enregistrer(State(st): State<AppState>, s: EntSession, Json(e): Json<EnregistrerEntree>)
-    -> Res<(StatusCode, Json<SanctionEnregistree>)> {
+async fn enregistrer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<EnregistrerEntree>,
+) -> Res<(StatusCode, Json<SanctionEnregistree>)> {
     let cmd = e.contenu.commande(e.eleve_id, e.decision_le)?;
-    cree(st.ent.discipline_enregistrer_sanction_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_enregistrer_sanction_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }

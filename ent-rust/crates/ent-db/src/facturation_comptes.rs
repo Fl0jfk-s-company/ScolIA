@@ -20,7 +20,9 @@ use crate::facturation_payeurs::{
     PropositionDesignation, CATEGORIES_DESIGNATION,
 };
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, compte_tx, conflit, db, introuvable, invalide, publier_finance, texte};
+use crate::finances::{
+    aujourd_hui, compte_tx, conflit, db, introuvable, invalide, publier_finance, texte,
+};
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 
@@ -45,7 +47,11 @@ pub fn siret_valide(s: &str) -> bool {
         .map(|(i, c)| {
             if i % 2 == 1 {
                 let d = c * 2;
-                if d > 9 { d - 9 } else { d }
+                if d > 9 {
+                    d - 9
+                } else {
+                    d
+                }
             } else {
                 *c
             }
@@ -88,7 +94,8 @@ struct CompteRow {
     origine: String,
 }
 
-const SELECT_COMPTE: &str = "SELECT id, foyer_id, type_debiteur, personne_id, libelle_facturation, siret,
+const SELECT_COMPTE: &str =
+    "SELECT id, foyer_id, type_debiteur, personne_id, libelle_facturation, siret,
         reference_client, organisme_public, chorus_pro, etat, a_verifier, a_verifier_motif,
         entite_facturation_id, origine FROM ent_fin_compte WHERE etablissement_id = $1";
 
@@ -113,7 +120,11 @@ impl From<CompteRow> for CompteDto {
     }
 }
 
-async fn compte_row(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CompteRow, EntDbError> {
+async fn compte_row(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<CompteRow, EntDbError> {
     sqlx::query_as::<_, CompteRow>(&format!("{SELECT_COMPTE} AND id = $2"))
         .bind(etab)
         .bind(id)
@@ -222,7 +233,8 @@ impl PgEnt {
             .await?;
         if !tout {
             // Ses propres gestes : réservé à qui travaille dans la facturation.
-            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+            self.fin_exiger(etab, actor, role, Action::FacturationLire)
+                .await?;
         }
         let limite = limite.clamp(1, 500);
         let mut tx = self.fin_tx(etab).await?;
@@ -269,8 +281,14 @@ impl PgEnt {
     /// compté dans **le jour de l'établissement** (`ent_aujourdhui_etab`, son fuseau), jamais le jour de Paris ni
     /// le jour UTC. Au-delà : refus, ligne de journal et alerte à la direction (tâche `guichet_quota`,
     /// une seule ouverte par agent) — l'alerte est validée même si la demande est refusée.
-    async fn controler_quota_guichet(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.controler_quota_guichet_a(etab, actor, role, chrono::Utc::now()).await
+    async fn controler_quota_guichet(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.controler_quota_guichet_a(etab, actor, role, chrono::Utc::now())
+            .await
     }
 
     /// Même contrôle à un instant donné (les tests de fuseau ne dépendent pas de l'heure réelle).
@@ -309,8 +327,15 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Guichet, "guichet.quota_depasse", "compte")
-                .detail(&format!("quota quotidien de {quota} atteint")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Guichet,
+                "guichet.quota_depasse",
+                "compte",
+            )
+            .detail(&format!("quota quotidien de {quota} atteint")),
         )
         .await?;
         ouvrir_tache(
@@ -340,7 +365,8 @@ impl PgEnt {
         role: &str,
         par_jour: i32,
     ) -> Result<i32, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationParametrer)
+            .await?;
         if !(1..=1000).contains(&par_jour) {
             return Err(invalide("quota : 1 à 1000 actions par jour"));
         }
@@ -356,8 +382,15 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "guichet.quota_regle", "parametres")
-                .detail(&format!("{par_jour} par jour")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "guichet.quota_regle",
+                "parametres",
+            )
+            .detail(&format!("{par_jour} par jour")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -376,9 +409,11 @@ impl PgEnt {
         prenom: &str,
         _auth: AuthentificationGuichet,
     ) -> Result<Vec<GuichetPayeurDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGuichet).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGuichet)
+            .await?;
         let (nom, prenom) = (nom.trim(), prenom.trim());
-        let valide = |t: &str| t.chars().count() >= 2 && t.chars().count() <= 80 && !t.contains(['%', '_']);
+        let valide =
+            |t: &str| t.chars().count() >= 2 && t.chars().count() <= 80 && !t.contains(['%', '_']);
         if !valide(nom) || !valide(prenom) {
             return Err(invalide("nom et prénom complets exigés"));
         }
@@ -401,8 +436,15 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Guichet, "guichet.rechercher", "compte")
-                .detail(&format!("{} résultat(s)", rows.len())),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Guichet,
+                "guichet.rechercher",
+                "compte",
+            )
+            .detail(&format!("{} résultat(s)", rows.len())),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -423,28 +465,40 @@ impl PgEnt {
         compte: Uuid,
         auth: AuthentificationGuichet,
     ) -> Result<GuichetCompteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGuichet).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGuichet)
+            .await?;
         self.controler_quota_guichet(etab, actor, role).await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, compte).await?;
         let vue: CompteFoyerDto = compte_tx(&mut tx, etab, c.foyer_id, false).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Guichet, "guichet.consulter", "compte")
-                .objet(compte)
-                .compte(compte)
-                .detail(match auth {
-                    AuthentificationGuichet::Presentiel => "payeur présent au guichet",
-                    AuthentificationGuichet::EspaceConnecte => "payeur authentifié dans l'espace famille",
-                    AuthentificationGuichet::RappelNumeroEnregistre => "rappel au numéro enregistré",
-                }),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Guichet,
+                "guichet.consulter",
+                "compte",
+            )
+            .objet(compte)
+            .compte(compte)
+            .detail(match auth {
+                AuthentificationGuichet::Presentiel => "payeur présent au guichet",
+                AuthentificationGuichet::EspaceConnecte => {
+                    "payeur authentifié dans l'espace famille"
+                }
+                AuthentificationGuichet::RappelNumeroEnregistre => "rappel au numéro enregistré",
+            }),
         )
         .await?;
         tx.commit().await.map_err(db)?;
         // F1 : liste blanche — les documents ne sont vus que par l'Administratif ou un détenteur de
         // `facturation.lire` ; tout autre rôle du guichet (accueil, personnel…) n'a que solde et échéances.
         let voit_documents = quotas_acteur(role).is_some_and(|r| matches!(r, Role::Administratif))
-            || self.a_action_etablissement(etab, actor, role, Action::FacturationLire).await?;
+            || self
+                .a_action_etablissement(etab, actor, role, Action::FacturationLire)
+                .await?;
         let sans_documents = !voit_documents;
         let documents = (!sans_documents).then(|| {
             vue.factures
@@ -485,7 +539,8 @@ impl PgEnt {
         role: &str,
         filtre: &ComptesFiltre,
     ) -> Result<Vec<CompteDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         if let Some(t) = &filtre.type_debiteur {
             if !["personne", "organisme", "foyer"].contains(&t.as_str()) {
                 return Err(invalide("type : personne, organisme ou foyer"));
@@ -505,8 +560,15 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "comptes.lister", "compte")
-                .detail(&format!("{} compte(s)", rows.len())),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "comptes.lister",
+                "compte",
+            )
+            .detail(&format!("{} compte(s)", rows.len())),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -520,15 +582,23 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<CompteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, id).await?;
         // R-F36 : toute lecture nominative d'un compte par le personnel est journalisée.
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "compte.consulter", "compte")
-                .objet(id)
-                .compte(id),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "compte.consulter",
+                "compte",
+            )
+            .objet(id)
+            .compte(id),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -545,8 +615,13 @@ impl PgEnt {
         role: &str,
         b: &CreerCompteOrganismeBody,
     ) -> Result<CompteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
-        let libelle = texte(&b.libelle, 200, "nom de l'organisme obligatoire (200 caractères)")?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
+        let libelle = texte(
+            &b.libelle,
+            200,
+            "nom de l'organisme obligatoire (200 caractères)",
+        )?;
         let siret = match b.siret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) if siret_valide(s) => Some(s.to_string()),
             Some(_) => return Err(invalide("SIRET invalide (14 chiffres, clé de contrôle)")),
@@ -598,11 +673,18 @@ impl PgEnt {
         })?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "compte.creer_organisme", "compte")
-                .objet(id)
-                .compte(id)
-                .foyer(foyer)
-                .detail("compte d'organisme payeur créé"),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "compte.creer_organisme",
+                "compte",
+            )
+            .objet(id)
+            .compte(id)
+            .foyer(foyer)
+            .detail("compte d'organisme payeur créé"),
         )
         .await?;
         publier_finance(
@@ -631,7 +713,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<RapportRepriseDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationReprise).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationReprise)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let r: (i32, i32, i32, i32, i32) =
             sqlx::query_as("SELECT comptes_crees, pieces_rattachees, foyers_a_verifier, designations_creees, eleves_a_verifier FROM ent_fin_reprendre_comptes($1, $2)")
@@ -682,8 +765,12 @@ impl PgEnt {
         categorie: &str,
         date: NaiveDate,
     ) -> Result<PayeursDto, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::FacturationEngagements).await? {
-            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::FacturationEngagements)
+            .await?
+        {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire)
+                .await?;
         }
         categorie_valide(categorie)?;
         let mut tx = self.fin_tx(etab).await?;
@@ -701,7 +788,15 @@ impl PgEnt {
         let lus = payeurs::payeurs_a(&mut tx, etab, eleve, categorie, date, false).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "payeurs.consulter", "designation").eleve(eleve),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "payeurs.consulter",
+                "designation",
+            )
+            .eleve(eleve),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -726,7 +821,8 @@ impl PgEnt {
         eleve: Uuid,
         b: &DesignerPayeursBody,
     ) -> Result<ResultatDesignationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         categorie_valide(&b.categorie)?;
         let parts: Vec<(Uuid, i64, i16)> = b
             .parts
@@ -767,7 +863,11 @@ impl PgEnt {
         accepte: bool,
     ) -> Result<ResultatDesignationDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor).await?.into_iter().map(|c| c.0).collect();
+        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor)
+            .await?
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
         let r = repondre_tx(&mut tx, etab, actor, role, groupe, &mes, accepte).await?;
         tx.commit().await.map_err(db)?;
         Ok(ResultatDesignationDto {
@@ -791,7 +891,8 @@ impl PgEnt {
         groupe: Uuid,
         b: &JoindrePieceBody,
     ) -> Result<ResultatDesignationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let piece = PieceRepartition {
             nature: b.piece.nature.clone(),
             reference: b.piece.reference.clone(),
@@ -802,7 +903,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(ResultatDesignationDto {
             groupe_id: groupe,
-            statut: if n.is_some() { "effective" } else { "en_attente" }.into(),
+            statut: if n.is_some() {
+                "effective"
+            } else {
+                "en_attente"
+            }
+            .into(),
             consequences_proposees: n.unwrap_or(0) as i32,
         })
     }
@@ -824,7 +930,15 @@ impl PgEnt {
         let mon_compte: Option<Uuid> = if mes.is_empty() {
             None
         } else {
-            let lus = payeurs::payeurs_a(&mut tx, etab, b.eleve_id, &b.categorie, aujourd_hui(), false).await?;
+            let lus = payeurs::payeurs_a(
+                &mut tx,
+                etab,
+                b.eleve_id,
+                &b.categorie,
+                aujourd_hui(),
+                false,
+            )
+            .await?;
             lus.parts
                 .iter()
                 .find(|p| mes.iter().any(|m| m.0 == p.compte_id))
@@ -834,7 +948,14 @@ impl PgEnt {
             // Même réponse pour un élève inconnu, d'un autre établissement ou sans lien de paiement.
             return Err(introuvable());
         };
-        let commentaire = b.commentaire.as_deref().unwrap_or("").trim().chars().take(200).collect::<String>();
+        let commentaire = b
+            .commentaire
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(200)
+            .collect::<String>();
         // E1 : la tâche porte le compte du demandeur (clé d'idempotence par demandeur) ; la réponse à la
         // famille est un accusé neutre, jamais la tâche ni le commentaire d'un autre parent.
         ouvrir_tache(
@@ -851,9 +972,16 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Famille, "repartition.demander", "tache")
-                .eleve(b.eleve_id)
-                .compte(mon_compte),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Famille,
+                "repartition.demander",
+                "tache",
+            )
+            .eleve(b.eleve_id)
+            .compte(mon_compte),
         )
         .await?;
         let accuse: Option<(Uuid, String)> = sqlx::query_as(
@@ -885,7 +1013,8 @@ impl PgEnt {
         id: Uuid,
         b: &ReactiverPriseBody,
     ) -> Result<PriseEnChargeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let motif = b.motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 200 {
             return Err(invalide("motif : 3 à 200 caractères"));
@@ -900,7 +1029,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((compte, eleve, _reference, du, statut)) = r else { return Err(introuvable()) };
+        let Some((compte, eleve, _reference, du, statut)) = r else {
+            return Err(introuvable());
+        };
         if statut != "echue" {
             return Err(conflit("seule une prise en charge échue se réactive"));
         }
@@ -926,11 +1057,18 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "prise_en_charge.reactiver", "prise_en_charge")
-                .objet(id)
-                .compte(compte)
-                .eleve(eleve)
-                .motif(motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "prise_en_charge.reactiver",
+                "prise_en_charge",
+            )
+            .objet(id)
+            .compte(compte)
+            .eleve(eleve)
+            .motif(motif),
         )
         .await?;
         let p = prise_en_charge_dto(&mut tx, etab, id).await?;
@@ -950,7 +1088,8 @@ impl PgEnt {
         eleve: Uuid,
         b: &PayeurMajeurBody,
     ) -> Result<ResultatDesignationDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let categories: Vec<String> = if b.categories.is_empty() {
             vec!["toutes".into()]
         } else {
@@ -987,7 +1126,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some((personne,)) = personne else {
-            return Err(conflit("la fiche « personne » de l'élève majeur est à créer au dossier (secrétariat)"));
+            return Err(conflit(
+                "la fiche « personne » de l'élève majeur est à créer au dossier (secrétariat)",
+            ));
         };
         // Compte de l'élève : le sien, ou un compte créé sur un foyer technique à son nom.
         let compte: Uuid = match sqlx::query_as::<_, (Uuid,)>(
@@ -1009,8 +1150,11 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-                let libelle = format!("{} {}", prenom.unwrap_or_default(), nom).trim().to_string();
-                let foyer = crate::dossier_personnes::creer_foyer_tx(&mut tx, etab, &libelle).await?;
+                let libelle = format!("{} {}", prenom.unwrap_or_default(), nom)
+                    .trim()
+                    .to_string();
+                let foyer =
+                    crate::dossier_personnes::creer_foyer_tx(&mut tx, etab, &libelle).await?;
                 let entite: (Uuid,) = sqlx::query_as("SELECT ent_fin_entite_par_defaut($1)")
                     .bind(etab)
                     .fetch_one(&mut *tx)
@@ -1062,10 +1206,20 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "payeur.transferer_majeur", "designation")
-                .eleve(eleve)
-                .compte(compte)
-                .detail(&format!("à compter du {} : acceptation de l'élève attendue", b.date_effet)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "payeur.transferer_majeur",
+                "designation",
+            )
+            .eleve(eleve)
+            .compte(compte)
+            .detail(&format!(
+                "à compter du {} : acceptation de l'élève attendue",
+                b.date_effet
+            )),
         )
         .await?;
         publier_finance(
@@ -1098,8 +1252,12 @@ impl PgEnt {
         role: &str,
         eleve: Option<Uuid>,
     ) -> Result<Vec<ConsequenceDto>, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::FacturationAvoirs).await? {
-            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::FacturationAvoirs)
+            .await?
+        {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire)
+                .await?;
         }
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Uuid, String, NaiveDate, String, Uuid, Uuid, Uuid, i32, i32, i64, String)> =
@@ -1147,9 +1305,11 @@ impl PgEnt {
         groupe: Uuid,
         b: &DecisionConsequencesBody,
     ) -> Result<ResultatConsequencesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationAvoirs).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r = crate::facturation_consequences::decider_tx(&mut tx, etab, actor, role, groupe, b).await?;
+        let r = crate::facturation_consequences::decider_tx(&mut tx, etab, actor, role, groupe, b)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -1163,8 +1323,13 @@ impl PgEnt {
         role: &str,
         b: &PriseEnChargeBody,
     ) -> Result<PriseEnChargeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
-        let reference = texte(&b.reference, 80, "référence de prise en charge obligatoire (80 caractères)")?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
+        let reference = texte(
+            &b.reference,
+            80,
+            "référence de prise en charge obligatoire (80 caractères)",
+        )?;
         if b.au < b.du {
             return Err(invalide("période : fin avant début"));
         }
@@ -1181,13 +1346,19 @@ impl PgEnt {
                 categories.push(c.clone());
             }
         }
-        if b.plafond_centimes.is_some_and(|p| p <= 0 || p > 1_000_000_000) {
-            return Err(invalide("plafond : un montant positif en centimes (10 millions d'euros au plus), ou aucun"));
+        if b.plafond_centimes
+            .is_some_and(|p| p <= 0 || p > 1_000_000_000)
+        {
+            return Err(invalide(
+                "plafond : un montant positif en centimes (10 millions d'euros au plus), ou aucun",
+            ));
         }
         let mut tx = self.fin_tx(etab).await?;
         let c = compte_row(&mut tx, etab, b.compte_id).await?;
         if c.type_debiteur != "organisme" {
-            return Err(conflit("une prise en charge ne vise qu'un compte d'organisme"));
+            return Err(conflit(
+                "une prise en charge ne vise qu'un compte d'organisme",
+            ));
         }
         let (existe,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
@@ -1221,11 +1392,18 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "prise_en_charge.creer", "prise_en_charge")
-                .objet(id)
-                .compte(b.compte_id)
-                .eleve(b.eleve_id)
-                .detail(&format!("du {} au {}", b.du, b.au)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "prise_en_charge.creer",
+                "prise_en_charge",
+            )
+            .objet(id)
+            .compte(b.compte_id)
+            .eleve(b.eleve_id)
+            .detail(&format!("du {} au {}", b.du, b.au)),
         )
         .await?;
         publier_finance(
@@ -1260,13 +1438,18 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<PriseEnChargeDto>, EntDbError> {
-        let engagements = self.a_action_etablissement(etab, actor, role, Action::FacturationEngagements).await?;
+        let engagements = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         if !engagements {
-            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+            self.fin_exiger(etab, actor, role, Action::FacturationLire)
+                .await?;
         }
         // F2 : la référence d'une prise en charge (numéro de dossier de l'organisme) n'est lue que par qui a
         // `facturation.lire` ; le secrétariat (engagements seuls) la voit masquée.
-        let voit_reference = self.a_action_etablissement(etab, actor, role, Action::FacturationLire).await?;
+        let voit_reference = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationLire)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Uuid, String, NaiveDate, NaiveDate, Vec<String>, Option<i64>, String)> =
             sqlx::query_as(
@@ -1284,7 +1467,11 @@ impl PgEnt {
                 id: r.0,
                 compte_id: r.1,
                 eleve_id: r.2,
-                reference: if voit_reference { r.3 } else { "(masquée)".to_string() },
+                reference: if voit_reference {
+                    r.3
+                } else {
+                    "(masquée)".to_string()
+                },
                 du: r.4,
                 au: r.5,
                 categories: r.6,
@@ -1304,7 +1491,8 @@ impl PgEnt {
         role: &str,
         jour: NaiveDate,
     ) -> Result<RapportAlertesDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, Uuid, Uuid, NaiveDate, String)> = sqlx::query_as(
             "SELECT id, compte_id, eleve_id, au, statut FROM ent_fin_prise_en_charge
@@ -1355,12 +1543,24 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "prises_en_charge.alerter", "prise_en_charge")
-                .detail(&format!("{a_renouveler} à renouveler, {echues} échue(s) au {jour}")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "prises_en_charge.alerter",
+                "prise_en_charge",
+            )
+            .detail(&format!(
+                "{a_renouveler} à renouveler, {echues} échue(s) au {jour}"
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(RapportAlertesDto { a_renouveler, echues })
+        Ok(RapportAlertesDto {
+            a_renouveler,
+            echues,
+        })
     }
 
     // -- F2 : tâches ----------------------------------------------------------
@@ -1372,8 +1572,12 @@ impl PgEnt {
         role: &str,
         filtre: &TachesFiltre,
     ) -> Result<Vec<TacheDto>, EntDbError> {
-        if !self.a_action_etablissement(etab, actor, role, Action::FacturationEngagements).await? {
-            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::FacturationEngagements)
+            .await?
+        {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire)
+                .await?;
         }
         let statut = filtre.statut.as_deref().unwrap_or("ouverte");
         if !["ouverte", "resolue", "abandonnee"].contains(&statut) {
@@ -1415,7 +1619,8 @@ impl PgEnt {
         id: Uuid,
         motif: &str,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationEngagements).await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationEngagements)
+            .await?;
         let motif = texte(motif, 300, "motif obligatoire (300 caractères)")?;
         let mut tx = self.fin_tx(etab).await?;
         let r = sqlx::query(
@@ -1433,9 +1638,16 @@ impl PgEnt {
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "tache.abandonner", "tache")
-                .objet(id)
-                .motif(&motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "tache.abandonner",
+                "tache",
+            )
+            .objet(id)
+            .motif(&motif),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1451,7 +1663,11 @@ impl PgEnt {
         actor: Uuid,
     ) -> Result<Vec<DesignationAAccepterDto>, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
-        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor).await?.into_iter().map(|c| c.0).collect();
+        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor)
+            .await?
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
         if mes.is_empty() {
             tx.commit().await.map_err(db)?;
             return Ok(Vec::new());
@@ -1487,7 +1703,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut out: Vec<DesignationAAccepterDto> = Vec::new();
         for (groupe, eleve, prenom, categorie, du, compte, libelle, bps, rang) in lignes {
-            let part = PartPayeurDto { compte_id: compte, libelle, part_bps: bps, rang };
+            let part = PartPayeurDto {
+                compte_id: compte,
+                libelle,
+                part_bps: bps,
+                rang,
+            };
             match out.iter_mut().find(|d| d.groupe_id == groupe) {
                 Some(d) => d.mes_parts.push(part),
                 None => out.push(DesignationAAccepterDto {
@@ -1497,7 +1718,10 @@ impl PgEnt {
                     categorie,
                     date_effet: du,
                     mes_parts: vec![part],
-                    autres_payeurs: autres.iter().find(|a| a.0 == groupe).map_or(0, |a| a.1 as i32),
+                    autres_payeurs: autres
+                        .iter()
+                        .find(|a| a.0 == groupe)
+                        .map_or(0, |a| a.1 as i32),
                 }),
             }
         }
@@ -1527,8 +1751,22 @@ impl PgEnt {
     }
 }
 
-async fn prise_en_charge_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<PriseEnChargeDto, EntDbError> {
-    let r: (Uuid, Uuid, Uuid, String, NaiveDate, NaiveDate, Vec<String>, Option<i64>, String) = sqlx::query_as(
+async fn prise_en_charge_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<PriseEnChargeDto, EntDbError> {
+    let r: (
+        Uuid,
+        Uuid,
+        Uuid,
+        String,
+        NaiveDate,
+        NaiveDate,
+        Vec<String>,
+        Option<i64>,
+        String,
+    ) = sqlx::query_as(
         "SELECT id, compte_id, eleve_id, reference, du, au, categories, plafond_centimes, statut
            FROM ent_fin_prise_en_charge WHERE etablissement_id = $1 AND id = $2",
     )
@@ -1575,10 +1813,26 @@ mod tests {
     #[test]
     fn prise_en_charge_alerte_a_trente_jours_et_echue() {
         let jour = d(2027, 1, 1);
-        assert_eq!(etat_prise_en_charge(d(2027, 1, 31), jour), (true, false), "30 jours : à renouveler");
-        assert_eq!(etat_prise_en_charge(d(2027, 2, 1), jour), (false, false), "31 jours : pas encore");
-        assert_eq!(etat_prise_en_charge(d(2027, 1, 1), jour), (true, false), "échéance aujourd'hui : dernier jour");
-        assert_eq!(etat_prise_en_charge(d(2026, 12, 31), jour), (false, true), "échue hier");
+        assert_eq!(
+            etat_prise_en_charge(d(2027, 1, 31), jour),
+            (true, false),
+            "30 jours : à renouveler"
+        );
+        assert_eq!(
+            etat_prise_en_charge(d(2027, 2, 1), jour),
+            (false, false),
+            "31 jours : pas encore"
+        );
+        assert_eq!(
+            etat_prise_en_charge(d(2027, 1, 1), jour),
+            (true, false),
+            "échéance aujourd'hui : dernier jour"
+        );
+        assert_eq!(
+            etat_prise_en_charge(d(2026, 12, 31), jour),
+            (false, true),
+            "échue hier"
+        );
     }
 
     #[test]

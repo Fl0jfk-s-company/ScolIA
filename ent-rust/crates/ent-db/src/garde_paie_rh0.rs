@@ -358,7 +358,10 @@ fn nature_d_absence_codee() {
             // Motifs assemblés : ce fichier n'est pas une requête (garde d'isolation SQL statique).
             let debut = ["upd", "ate ent_absence_rh"].concat();
             let pose = ["set mo", "tif ="].concat();
-            if i.starts_with(&debut) && i.contains(&pose) && !i.contains(&format!("{pose} 'absence'")) {
+            if i.starts_with(&debut)
+                && i.contains(&pose)
+                && !i.contains(&format!("{pose} 'absence'"))
+            {
                 fautes.push(format!("{nom} : {i}"));
             }
         }

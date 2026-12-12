@@ -31,8 +31,9 @@ use ent_discipline::evenements as ev;
 use ent_discipline::regles::Refus;
 use ent_discipline::vigilance::{self as rv, bornes};
 use ent_discipline::{
-    CategorieSanction, ClotureAlerte, DestinataireExterne, EtatAlerteVigilance, IndicateurVigilance, LieuType,
-    NaturePunition, ObjetSignalementExterne, Origine, SensibiliteVigilance,
+    CategorieSanction, ClotureAlerte, DestinataireExterne, EtatAlerteVigilance,
+    IndicateurVigilance, LieuType, NaturePunition, ObjetSignalementExterne, Origine,
+    SensibiliteVigilance,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -51,7 +52,9 @@ fn invalide(m: &'static str) -> EntDbError {
 fn refus10(r: Refus) -> EntDbError {
     use Refus::*;
     match r {
-        VigilanceHorsBornes | SuiviEleveTropLong => EntDbError::Refus(RefusMetier::Invalide, r.message()),
+        VigilanceHorsBornes | SuiviEleveTropLong => {
+            EntDbError::Refus(RefusMetier::Invalide, r.message())
+        }
         AlerteClose | SuiviEleveDejaEnCours => EntDbError::Refus(RefusMetier::Conflit, r.message()),
         _ => refus(r),
     }
@@ -63,15 +66,19 @@ fn staff(role: &str) -> bool {
 
 /// Bornes d'une année scolaire (1er septembre – 31 août) qui commence en `annee`.
 fn bornes_annee(annee: i32) -> Result<(NaiveDate, NaiveDate), EntDbError> {
-    let du = NaiveDate::from_ymd_opt(annee, 9, 1).ok_or_else(|| invalide("année scolaire invalide"))?;
-    let au = NaiveDate::from_ymd_opt(annee + 1, 8, 31).ok_or_else(|| invalide("année scolaire invalide"))?;
+    let du =
+        NaiveDate::from_ymd_opt(annee, 9, 1).ok_or_else(|| invalide("année scolaire invalide"))?;
+    let au = NaiveDate::from_ymd_opt(annee + 1, 8, 31)
+        .ok_or_else(|| invalide("année scolaire invalide"))?;
     Ok((du, au))
 }
 
 /// Une période de lecture : début avant fin, au plus 400 jours.
 fn periode(du: NaiveDate, au: NaiveDate) -> Result<(), EntDbError> {
     if au < du || au - du > Duration::days(400) {
-        return Err(invalide("une période va d'une date à une date postérieure, sur 400 jours au plus"));
+        return Err(invalide(
+            "une période va d'une date à une date postérieure, sur 400 jours au plus",
+        ));
     }
     Ok(())
 }
@@ -131,7 +138,8 @@ pub struct AlerteVue {
     pub raisons: String,
 }
 
-const COLONNES_ALERTE: &str = "id, eleve_id, indicateur, seuil, fenetre_jours, constatee_le, valeur, etat, \
+const COLONNES_ALERTE: &str =
+    "id, eleve_id, indicateur, seuil, fenetre_jours, constatee_le, valeur, etat, \
                                pris_en_charge_par, pris_en_charge_le, cloture, close_le";
 
 /// Un fait compté par une alerte : sa nature, son identifiant et sa date, jamais son texte.
@@ -323,8 +331,14 @@ pub struct RappelFaitsEtablissement {
 
 /// Les faits d'un indicateur dans la fenêtre `[du, au]` (jour de l'établissement), hors faits déjà comptés par une
 /// alerte de la même règle : `(eleve_id, objet_type, objet_id, fait_le)`.
-async fn faits_indicateur(conn: &mut PgConnection, etab: Uuid, regle: Uuid, indicateur: IndicateurVigilance,
-                          du: NaiveDate, au: NaiveDate) -> Result<Vec<(Uuid, String, Uuid, NaiveDate)>, EntDbError> {
+async fn faits_indicateur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    regle: Uuid,
+    indicateur: IndicateurVigilance,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<Vec<(Uuid, String, Uuid, NaiveDate)>, EntDbError> {
     let (objet, select) = match indicateur {
         IndicateurVigilance::Punitions => ("punition",
             "SELECT p.eleve_id, p.id, ent_aujourdhui_etab($1, p.donnee_le) AS j FROM ent_dis_punition p
@@ -364,10 +378,17 @@ async fn faits_indicateur(conn: &mut PgConnection, etab: Uuid, regle: Uuid, indi
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(rows.into_iter().map(|(e, id, j)| (e, objet.to_string(), id, j)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(e, id, j)| (e, objet.to_string(), id, j))
+        .collect())
 }
 
-async fn raisons_alertes(conn: &mut PgConnection, etab: Uuid, alertes: &mut [AlerteVue]) -> Result<(), EntDbError> {
+async fn raisons_alertes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    alertes: &mut [AlerteVue],
+) -> Result<(), EntDbError> {
     if alertes.is_empty() {
         return Ok(());
     }
@@ -383,7 +404,11 @@ async fn raisons_alertes(conn: &mut PgConnection, etab: Uuid, alertes: &mut [Ale
     .map_err(db)?;
     for a in alertes.iter_mut() {
         if let Some(i) = IndicateurVigilance::parse(&a.indicateur) {
-            let dates: Vec<NaiveDate> = rows.iter().filter(|(id, _)| *id == a.id).map(|(_, d)| *d).collect();
+            let dates: Vec<NaiveDate> = rows
+                .iter()
+                .filter(|(id, _)| *id == a.id)
+                .map(|(_, d)| *d)
+                .collect();
             a.regle = rv::libelle_regle(i, a.seuil, a.fenetre_jours);
             a.raisons = rv::raisons(i, &dates);
         }
@@ -404,7 +429,10 @@ fn completer_secret(cases: &mut [Case], total: Option<&mut Option<i64>>) {
     if cases.iter().filter(|c| c.n.is_none()).count() != 1 {
         return;
     }
-    let plus_petite = cases.iter_mut().filter(|c| c.n.is_some_and(|n| n > 0)).min_by_key(|c| c.n.unwrap_or(i64::MAX));
+    let plus_petite = cases
+        .iter_mut()
+        .filter(|c| c.n.is_some_and(|n| n > 0))
+        .min_by_key(|c| c.n.unwrap_or(i64::MAX));
     match plus_petite {
         Some(c) => c.n = None,
         None => {
@@ -415,25 +443,64 @@ fn completer_secret(cases: &mut [Case], total: Option<&mut Option<i64>>) {
     }
 }
 
-async fn cases(conn: &mut PgConnection, sql: &str, etab: Uuid, du: NaiveDate, au: NaiveDate,
-               libelle: fn(&str) -> String) -> Result<Vec<Case>, EntDbError> {
-    let rows: Vec<(String, i64, i64)> =
-        sqlx::query_as(sql).bind(etab).bind(du).bind(au).fetch_all(conn).await.map_err(db)?;
-    let mut v: Vec<Case> = rows.into_iter().map(|(k, n, e)| { let l = libelle(&k); case(k, l, n, e) }).collect();
+async fn cases(
+    conn: &mut PgConnection,
+    sql: &str,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+    libelle: fn(&str) -> String,
+) -> Result<Vec<Case>, EntDbError> {
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(sql)
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(conn)
+        .await
+        .map_err(db)?;
+    let mut v: Vec<Case> = rows
+        .into_iter()
+        .map(|(k, n, e)| {
+            let l = libelle(&k);
+            case(k, l, n, e)
+        })
+        .collect();
     completer_secret(&mut v, None);
     Ok(v)
 }
 
-async fn compte(conn: &mut PgConnection, sql: &str, etab: Uuid, du: NaiveDate, au: NaiveDate)
-    -> Result<i64, EntDbError> {
-    sqlx::query_scalar(sql).bind(etab).bind(du).bind(au).fetch_one(conn).await.map_err(db)
+async fn compte(
+    conn: &mut PgConnection,
+    sql: &str,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(sql)
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
 /// Un compte et son nombre d'élèves distincts, sous secret statistique (§21.4 ; contre-revue D10, M4) : un total
 /// d'un seul élève est masqué comme une case.
-async fn compte_secret(conn: &mut PgConnection, sql: &str, etab: Uuid, du: NaiveDate, au: NaiveDate)
-    -> Result<Option<i64>, EntDbError> {
-    let (n, e): (i64, i64) = sqlx::query_as(sql).bind(etab).bind(du).bind(au).fetch_one(conn).await.map_err(db)?;
+async fn compte_secret(
+    conn: &mut PgConnection,
+    sql: &str,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<Option<i64>, EntDbError> {
+    let (n, e): (i64, i64) = sqlx::query_as(sql)
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_one(conn)
+        .await
+        .map_err(db)?;
     Ok(rv::secret(n).and(rv::secret(e)).map(|_| n))
 }
 
@@ -442,32 +509,52 @@ fn sans_libelle(k: &str) -> String {
 }
 
 fn libelle_lieu(k: &str) -> String {
-    LieuType::parse(k).map(|l| l.libelle().to_string()).unwrap_or_else(|| k.to_string())
+    LieuType::parse(k)
+        .map(|l| l.libelle().to_string())
+        .unwrap_or_else(|| k.to_string())
 }
 
 fn libelle_nature(k: &str) -> String {
-    NaturePunition::parse(k).map(|l| l.libelle().to_string()).unwrap_or_else(|| k.to_string())
+    NaturePunition::parse(k)
+        .map(|l| l.libelle().to_string())
+        .unwrap_or_else(|| k.to_string())
 }
 
 fn libelle_categorie(k: &str) -> String {
-    CategorieSanction::parse(k).map(|l| l.libelle().to_string()).unwrap_or_else(|| k.to_string())
+    CategorieSanction::parse(k)
+        .map(|l| l.libelle().to_string())
+        .unwrap_or_else(|| k.to_string())
 }
 
 fn libelle_situation(k: &str) -> String {
-    ent_discipline::NatureSituation::parse(k).map(|l| l.libelle().to_string())
+    ent_discipline::NatureSituation::parse(k)
+        .map(|l| l.libelle().to_string())
         .or_else(|| ent_discipline::IssueSituation::parse(k).map(|l| l.libelle().to_string()))
         .unwrap_or_else(|| k.to_string())
 }
 
 impl PgEnt {
-    async fn d10_a(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<bool, EntDbError> {
+    async fn d10_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<bool, EntDbError> {
         if !staff(role) {
             return Ok(false);
         }
-        self.a_action_etablissement(etab, acteur, role, action).await
+        self.a_action_etablissement(etab, acteur, role, action)
+            .await
     }
 
-    async fn d10_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    async fn d10_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
         if self.d10_a(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -478,10 +565,19 @@ impl PgEnt {
     // ── Règles de vigilance (DIS-107) ──────────────────────────────────────────────────────────────────────
 
     /// Les règles de l'établissement : qui les règle ou qui lit les alertes.
-    pub async fn discipline_vigilance_regles_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<RegleVigilanceVue>, EntDbError> {
-        if !self.d10_a(etab, acteur, role, Action::DisciplineParametrer).await?
-            && !self.d10_a(etab, acteur, role, Action::DisciplineAlertesLire).await? {
+    pub async fn discipline_vigilance_regles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<RegleVigilanceVue>, EntDbError> {
+        if !self
+            .d10_a(etab, acteur, role, Action::DisciplineParametrer)
+            .await?
+            && !self
+                .d10_a(etab, acteur, role, Action::DisciplineAlertesLire)
+                .await?
+        {
             return Err(interdit());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -496,9 +592,16 @@ impl PgEnt {
         Ok(v.into_iter().map(libeller_regle).collect())
     }
 
-    async fn poser_regle(tx: &mut TenantTx<'_>, etab: Uuid, acteur: Uuid, indicateur: IndicateurVigilance,
-                         seuil: i16, fenetre: i16, actif: bool, sensibilite: Option<SensibiliteVigilance>)
-        -> Result<RegleVigilanceVue, EntDbError> {
+    async fn poser_regle(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        indicateur: IndicateurVigilance,
+        seuil: i16,
+        fenetre: i16,
+        actif: bool,
+        sensibilite: Option<SensibiliteVigilance>,
+    ) -> Result<RegleVigilanceVue, EntDbError> {
         let r: RegleVigilanceVue = sqlx::query_as(&format!(
             "INSERT INTO ent_dis_vigilance_regle (id, etablissement_id, indicateur, seuil, fenetre_jours, actif,
                                                   sensibilite, modifie_par)
@@ -519,34 +622,74 @@ impl PgEnt {
         .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
-        journaliser(&mut *tx, etab, "vigilance_regle", r.id, if actif { "reglee" } else { "desactivee" },
-                    Some(acteur), Origine::Ecran, Some(indicateur.code())).await?;
+        journaliser(
+            &mut *tx,
+            etab,
+            "vigilance_regle",
+            r.id,
+            if actif { "reglee" } else { "desactivee" },
+            Some(acteur),
+            Origine::Ecran,
+            Some(indicateur.code()),
+        )
+        .await?;
         Ok(libeller_regle(r))
     }
 
     /// Réglage d'ensemble (S-1310 à S-1313) : active les cinq règles aux seuils préréglés de la sensibilité choisie.
-    pub async fn discipline_vigilance_sensibilite_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                            s: SensibiliteVigilance)
-        -> Result<Vec<RegleVigilanceVue>, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer).await?;
+    pub async fn discipline_vigilance_sensibilite_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        s: SensibiliteVigilance,
+    ) -> Result<Vec<RegleVigilanceVue>, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut v = Vec::new();
         for p in rv::prereglage(s) {
-            v.push(Self::poser_regle(&mut tx, etab, acteur, p.indicateur, p.seuil, p.fenetre_jours, true, Some(s))
-                .await?);
+            v.push(
+                Self::poser_regle(
+                    &mut tx,
+                    etab,
+                    acteur,
+                    p.indicateur,
+                    p.seuil,
+                    p.fenetre_jours,
+                    true,
+                    Some(s),
+                )
+                .await?,
+            );
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Réglage d'une règle à la main (bornes 2 à 20 faits, 7 à 120 jours) ou sa désactivation.
-    pub async fn discipline_vigilance_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                       cmd: ReglerVigilance) -> Result<RegleVigilanceVue, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer).await?;
+    pub async fn discipline_vigilance_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: ReglerVigilance,
+    ) -> Result<RegleVigilanceVue, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer)
+            .await?;
         rv::regle_valide(cmd.seuil, cmd.fenetre_jours).map_err(refus10)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = Self::poser_regle(&mut tx, etab, acteur, cmd.indicateur, cmd.seuil, cmd.fenetre_jours, cmd.actif,
-                                  None).await?;
+        let r = Self::poser_regle(
+            &mut tx,
+            etab,
+            acteur,
+            cmd.indicateur,
+            cmd.seuil,
+            cmd.fenetre_jours,
+            cmd.actif,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -555,7 +698,10 @@ impl PgEnt {
 
     /// Évalue les règles actives d'un établissement au jour de l'établissement ; rend le nombre d'alertes créées.
     /// Idempotente : une seule alerte non close par élève et par règle ; un fait déjà compté ne l'est plus.
-    pub async fn discipline_vigilance_evaluer_systeme(&self, etab: Uuid) -> Result<usize, EntDbError> {
+    pub async fn discipline_vigilance_evaluer_systeme(
+        &self,
+        etab: Uuid,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let regles: Vec<(Uuid, String, i16, i16)> = sqlx::query_as(
@@ -568,7 +714,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut creees = 0;
         for (regle, code, seuil, fenetre) in regles {
-            let Some(indicateur) = IndicateurVigilance::parse(&code) else { continue };
+            let Some(indicateur) = IndicateurVigilance::parse(&code) else {
+                continue;
+            };
             let du = rv::debut_fenetre(jour, fenetre);
             let faits = faits_indicateur(&mut tx, etab, regle, indicateur, du, jour).await?;
             let ouvertes: Vec<Uuid> = sqlx::query_scalar(
@@ -585,9 +733,14 @@ impl PgEnt {
                 if ouvertes.contains(&eleve) {
                     continue;
                 }
-                let siens: Vec<((String, Uuid), NaiveDate)> = faits.iter().filter(|f| f.0 == eleve)
-                    .map(|f| ((f.1.clone(), f.2), f.3)).collect();
-                let Some(retenus) = rv::faits_retenus(&siens, seuil, fenetre, jour) else { continue };
+                let siens: Vec<((String, Uuid), NaiveDate)> = faits
+                    .iter()
+                    .filter(|f| f.0 == eleve)
+                    .map(|f| ((f.1.clone(), f.2), f.3))
+                    .collect();
+                let Some(retenus) = rv::faits_retenus(&siens, seuil, fenetre, jour) else {
+                    continue;
+                };
                 let id = Uuid::new_v4();
                 let valeur = i16::try_from(retenus.len()).unwrap_or(i16::MAX).min(500);
                 sqlx::query(
@@ -621,8 +774,17 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                 }
-                journaliser(&mut tx, etab, "alerte", id, "constatee", None, Origine::Systeme, Some(indicateur.code()))
-                    .await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    "alerte",
+                    id,
+                    "constatee",
+                    None,
+                    Origine::Systeme,
+                    Some(indicateur.code()),
+                )
+                .await?;
                 // Avis interne au référent (socle 8) : ni la famille ni l'élève ne le reçoivent (R-DS14).
                 tx.publier(ent_events::MetierEventDraft {
                     etablissement_id: etab,
@@ -643,18 +805,26 @@ impl PgEnt {
     }
 
     /// Lancement à la main par qui règle la vigilance.
-    pub async fn discipline_vigilance_evaluer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<usize, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer).await?;
+    pub async fn discipline_vigilance_evaluer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<usize, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineParametrer)
+            .await?;
         self.discipline_vigilance_evaluer_systeme(etab).await
     }
 
     /// Tâche système : évalue chaque établissement ; un établissement en erreur n'arrête pas les suivants.
     pub async fn discipline_vigilance_tache(&self) -> Result<usize, EntDbError> {
         let mut total = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("discipline_vigilance"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("discipline_vigilance"),
+        )
+        .await
+        .map_err(db)?
         {
             match self.discipline_vigilance_evaluer_systeme(etab).await {
                 Ok(n) => total += n,
@@ -667,9 +837,16 @@ impl PgEnt {
     // ── Alertes (DIS-238) ──────────────────────────────────────────────────────────────────────────────────
 
     /// Les alertes (non closes, ou closes), éventuellement d'un élève. Jamais la famille ni l'élève.
-    pub async fn discipline_alertes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, closes: bool,
-                                              eleve: Option<Uuid>) -> Result<Vec<AlerteVue>, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire).await?;
+    pub async fn discipline_alertes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        closes: bool,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<AlerteVue>, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut v: Vec<AlerteVue> = sqlx::query_as(&format!(
             "SELECT {COLONNES_ALERTE} FROM ent_dis_alerte
@@ -687,8 +864,12 @@ impl PgEnt {
         Ok(v)
     }
 
-    async fn lire_alerte(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool)
-        -> Result<AlerteVue, EntDbError> {
+    async fn lire_alerte(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        id: Uuid,
+        verrou: bool,
+    ) -> Result<AlerteVue, EntDbError> {
         let lock = if verrou { " FOR UPDATE" } else { "" };
         sqlx::query_as(&format!(
             "SELECT {COLONNES_ALERTE} FROM ent_dis_alerte WHERE etablissement_id = $1 AND id = $2{lock}"
@@ -702,9 +883,15 @@ impl PgEnt {
     }
 
     /// Le détail d'une alerte et les faits qu'elle compte ; la lecture est journalisée.
-    pub async fn discipline_alerte_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<AlerteDetail, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire).await?;
+    pub async fn discipline_alerte_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<AlerteDetail, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut a = vec![Self::lire_alerte(&mut tx, etab, id, false).await?];
         raisons_alertes(&mut tx, etab, &mut a).await?;
@@ -717,14 +904,33 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "alerte", id, "lecture", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "alerte",
+            id,
+            "lecture",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(AlerteDetail { alerte: a.remove(0), faits })
+        Ok(AlerteDetail {
+            alerte: a.remove(0),
+            faits,
+        })
     }
 
-    pub async fn discipline_alerte_prendre_en_charge_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<(), EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire).await?;
+    pub async fn discipline_alerte_prendre_en_charge_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = Self::lire_alerte(&mut tx, etab, id, true).await?;
         match EtatAlerteVigilance::parse(&a.etat) {
@@ -742,15 +948,32 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "alerte", id, "prise_en_charge", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "alerte",
+            id,
+            "prise_en_charge",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Clôt une alerte par une suite d'une liste fermée. Une alerte close n'est jamais une sanction.
-    pub async fn discipline_alerte_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid,
-                                                   cloture: ClotureAlerte) -> Result<(), EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire).await?;
+    pub async fn discipline_alerte_clore_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        cloture: ClotureAlerte,
+    ) -> Result<(), EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineAlertesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = Self::lire_alerte(&mut tx, etab, id, true).await?;
         if a.etat == EtatAlerteVigilance::Close.code() {
@@ -769,9 +992,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "alerte", id, "close", Some(acteur), Origine::Ecran, Some(cloture.code())).await?;
-        publier(&mut tx, etab, ev::VIGILANCE_ALERTE_CLOSE, id, Some(a.eleve_id),
-                json!({ "alerte_id": id, "cloture": cloture.code(), "famille": false }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "alerte",
+            id,
+            "close",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cloture.code()),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::VIGILANCE_ALERTE_CLOSE,
+            id,
+            Some(a.eleve_id),
+            json!({ "alerte_id": id, "cloture": cloture.code(), "famille": false }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -779,12 +1020,19 @@ impl PgEnt {
     // ── Suivre un élève (DIS-239) ──────────────────────────────────────────────────────────────────────────
 
     /// Un adulte qui observe l'élève le suit `jours` (30 par défaut, 90 au plus).
-    pub async fn discipline_suivre_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                   jours: Option<i64>) -> Result<EleveSuiviVue, EntDbError> {
+    pub async fn discipline_suivre_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        jours: Option<i64>,
+    ) -> Result<EleveSuiviVue, EntDbError> {
         if !staff(role) {
             return Err(interdit());
         }
-        self.exiger_action_eleve(etab, acteur, role, Action::DisciplineObserver, eleve_id).await?;
+        self.exiger_action_eleve(etab, acteur, role, Action::DisciplineObserver, eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let fin = rv::fin_suivi(jour, jours).map_err(refus10)?;
@@ -827,14 +1075,29 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "eleve_suivi_adulte", id, "suivi_ouvert", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve_suivi_adulte",
+            id,
+            "suivi_ouvert",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Arrête son propre suivi.
-    pub async fn discipline_arreter_suivi_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn discipline_arreter_suivi_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         if !staff(role) {
             return Err(interdit());
         }
@@ -853,15 +1116,29 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journaliser(&mut tx, etab, "eleve_suivi_adulte", id, "suivi_arrete", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve_suivi_adulte",
+            id,
+            "suivi_arrete",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Les élèves que l'adulte suit, avec ce qui est arrivé depuis le début du suivi (comptes et date du dernier
     /// fait, sans texte). Un élève qu'il n'observe plus disparaît de la liste.
-    pub async fn discipline_eleves_suivis_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<EleveSuiviVue>, EntDbError> {
+    pub async fn discipline_eleves_suivis_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EleveSuiviVue>, EntDbError> {
         if !staff(role) {
             return Err(interdit());
         }
@@ -908,7 +1185,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut garde = Vec::new();
         for s in v {
-            match self.exiger_action_eleve(etab, acteur, role, Action::DisciplineObserver, s.eleve_id).await {
+            match self
+                .exiger_action_eleve(etab, acteur, role, Action::DisciplineObserver, s.eleve_id)
+                .await
+            {
                 Ok(()) => garde.push(s),
                 Err(EntDbError::Forbidden) => {}
                 Err(e) => return Err(e),
@@ -921,10 +1201,21 @@ impl PgEnt {
 
     /// Comptes de la période et sanctions **non effacées** (ni annulées) ; aucun texte, aucun motif. Lue par qui voit
     /// la vie scolaire de l'élève ; la lecture est journalisée.
-    pub async fn discipline_synthese_conseil_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                       du: NaiveDate, au: NaiveDate)
-        -> Result<SyntheseConseil, EntDbError> {
-        if !staff(role) || !self.dossier_sections_for_actor(etab, acteur, role, eleve_id).await?.vs {
+    pub async fn discipline_synthese_conseil_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<SyntheseConseil, EntDbError> {
+        if !staff(role)
+            || !self
+                .dossier_sections_for_actor(etab, acteur, role, eleve_id)
+                .await?
+                .vs
+        {
             return Err(interdit());
         }
         periode(du, au)?;
@@ -942,8 +1233,14 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let punitions = par_nature.into_iter()
-            .map(|(code, n)| CompteVue { libelle: libelle_nature(&code), code, n }).collect();
+        let punitions = par_nature
+            .into_iter()
+            .map(|(code, n)| CompteVue {
+                libelle: libelle_nature(&code),
+                code,
+                n,
+            })
+            .collect();
         let exclusions_cours: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_dis_exclusion_cours x
                JOIN ent_dis_punition p ON p.etablissement_id = x.etablissement_id AND p.id = x.punition_id
@@ -979,51 +1276,97 @@ impl PgEnt {
         )
         .bind(etab).bind(eleve_id).bind(du).bind(au)
         .fetch_all(&mut *tx).await.map_err(db)?;
-        let sanctions = sanctions.into_iter().map(|mut s| { s.libelle = libelle_categorie(&s.categorie); s }).collect();
+        let sanctions = sanctions
+            .into_iter()
+            .map(|mut s| {
+                s.libelle = libelle_categorie(&s.categorie);
+                s
+            })
+            .collect();
         let mesures_en_cours: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_dis_mesure WHERE etablissement_id = $1 AND eleve_id = $2
                 AND etat IN ('prevue', 'en_cours') AND debut <= $3",
         )
-        .bind(etab).bind(eleve_id).bind(jour)
-        .fetch_one(&mut *tx).await.map_err(db)?;
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let suivi_educatif_en_cours: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_dis_suivi WHERE etablissement_id = $1 AND eleve_id = $2 AND etat = 'ouvert')",
         )
         .bind(etab).bind(eleve_id)
         .fetch_one(&mut *tx).await.map_err(db)?;
-        journaliser(&mut tx, etab, "eleve", eleve_id, "synthese_conseil", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve",
+            eleve_id,
+            "synthese_conseil",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(SyntheseConseil {
-            eleve_id, du, au, punitions, exclusions_cours, retenues_faites, retenues_manquees, observations_positives,
-            observations_negatives, sanctions, mesures_en_cours, suivi_educatif_en_cours,
+            eleve_id,
+            du,
+            au,
+            punitions,
+            exclusions_cours,
+            retenues_faites,
+            retenues_manquees,
+            observations_positives,
+            observations_negatives,
+            sanctions,
+            mesures_en_cours,
+            suivi_educatif_en_cours,
         })
     }
 
     // ── Tableau de bord (DIS-241) ──────────────────────────────────────────────────────────────────────────
 
-    pub async fn discipline_tableau_de_bord_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<TableauDeBord, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplineIncidentsTraiter).await?;
-        let alertes = self.d10_a(etab, acteur, role, Action::DisciplineAlertesLire).await?;
-        let pilotage = self.d10_a(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_tableau_de_bord_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<TableauDeBord, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplineIncidentsTraiter)
+            .await?;
+        let alertes = self
+            .d10_a(etab, acteur, role, Action::DisciplineAlertesLire)
+            .await?;
+        let pilotage = self
+            .d10_a(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let jp = jour + Duration::days(bornes::ECHEANCE_PROCEDURE_JOURS);
         let js = jour + Duration::days(bornes::ECHEANCE_SUIVI_JOURS);
-        let (incidents_du_jour, incidents_a_traiter, incidents_graves_a_traiter): (i64, i64, i64) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE ent_aujourdhui_etab($1, survenu_le) = $2),
+        let (incidents_du_jour, incidents_a_traiter, incidents_graves_a_traiter): (i64, i64, i64) =
+            sqlx::query_as(
+                "SELECT count(*) FILTER (WHERE ent_aujourdhui_etab($1, survenu_le) = $2),
                     count(*) FILTER (WHERE etat = 'declare'),
                     count(*) FILTER (WHERE etat = 'declare' AND gravite = 'immediate')
                FROM ent_dis_incident WHERE etablissement_id = $1 AND etat <> 'fusionne'",
-        )
-        .bind(etab).bind(jour)
-        .fetch_one(&mut *tx).await.map_err(db)?;
+            )
+            .bind(etab)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         let exclusions_cours_du_jour: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_dis_exclusion_cours WHERE etablissement_id = $1
                 AND ent_aujourdhui_etab($1, exclu_le) = $2",
         )
-        .bind(etab).bind(jour)
-        .fetch_one(&mut *tx).await.map_err(db)?;
+        .bind(etab)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let (retenues_du_jour, eleves_en_retenue_du_jour): (i64, i64) = sqlx::query_as(
             "SELECT count(DISTINCT s.id), count(a.id) FROM ent_dis_retenue_seance s
                LEFT JOIN ent_dis_retenue_affectation a ON a.etablissement_id = s.etablissement_id AND a.seance_id = s.id
@@ -1065,9 +1408,18 @@ impl PgEnt {
         };
         tx.commit().await.map_err(db)?;
         Ok(TableauDeBord {
-            jour, incidents_du_jour, incidents_a_traiter, incidents_graves_a_traiter, exclusions_cours_du_jour,
-            retenues_du_jour, eleves_en_retenue_du_jour, procedures_a_echeance, suivis_a_bilan, mesures_a_bilan,
-            alertes_ouvertes, rappels_faits_etablissement,
+            jour,
+            incidents_du_jour,
+            incidents_a_traiter,
+            incidents_graves_a_traiter,
+            exclusions_cours_du_jour,
+            retenues_du_jour,
+            eleves_en_retenue_du_jour,
+            procedures_a_echeance,
+            suivis_a_bilan,
+            mesures_a_bilan,
+            alertes_ouvertes,
+            rappels_faits_etablissement,
         })
     }
 
@@ -1075,9 +1427,15 @@ impl PgEnt {
 
     /// Registre anonymisé des sanctions d'une année scolaire (R421-20 3°) : catégories des faits et sanction, sans
     /// nom ni numéro. Les sanctions effacées y restent (il est sans nom) ; une sanction annulée est marquée.
-    pub async fn discipline_registre_sanctions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                         annee: Option<i32>) -> Result<Vec<LigneRegistre>, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_registre_sanctions_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<i32>,
+    ) -> Result<Vec<LigneRegistre>, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let (du, au) = bornes_annee(annee.unwrap_or_else(|| annee_scolaire(jour)))?;
@@ -1100,33 +1458,68 @@ impl PgEnt {
         )
         .bind(etab).bind(du).bind(au)
         .fetch_all(&mut *tx).await.map_err(db)?;
-        journaliser(&mut tx, etab, "pilotage", etab, "registre_sanctions", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "pilotage",
+            etab,
+            "registre_sanctions",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(v.into_iter().map(|mut l| { l.libelle = libelle_categorie(&l.categorie); l }).collect())
+        Ok(v.into_iter()
+            .map(|mut l| {
+                l.libelle = libelle_categorie(&l.categorie);
+                l
+            })
+            .collect())
     }
 
     /// Bilan annuel au conseil d'administration (RG-27), sous secret statistique.
-    pub async fn discipline_bilan_ca_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: Option<i32>)
-        -> Result<BilanCa, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_bilan_ca_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<i32>,
+    ) -> Result<BilanCa, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let annee = annee.unwrap_or_else(|| annee_scolaire(jour));
         let (du, au) = bornes_annee(annee)?;
-        const DECISION: &str = "coalesce(decision_le, ent_aujourdhui_etab($1, prononcee_le)) BETWEEN $2 AND $3";
-        let mut sanctions = compte_secret(&mut tx, &format!(
-            "SELECT count(*), count(DISTINCT eleve_id) FROM ent_dis_sanction
-              WHERE etablissement_id = $1 AND etat <> 'annulee' AND {DECISION}"),
-            etab, du, au).await?;
+        const DECISION: &str =
+            "coalesce(decision_le, ent_aujourdhui_etab($1, prononcee_le)) BETWEEN $2 AND $3";
+        let mut sanctions = compte_secret(
+            &mut tx,
+            &format!(
+                "SELECT count(*), count(DISTINCT eleve_id) FROM ent_dis_sanction
+              WHERE etablissement_id = $1 AND etat <> 'annulee' AND {DECISION}"
+            ),
+            etab,
+            du,
+            au,
+        )
+        .await?;
         let mut sanctions_par_categorie = cases(&mut tx, &format!(
             "SELECT categorie, count(*), count(DISTINCT eleve_id) FROM ent_dis_sanction
               WHERE etablissement_id = $1 AND etat <> 'annulee' AND {DECISION} GROUP BY categorie ORDER BY categorie"),
             etab, du, au, libelle_categorie).await?;
         // Une catégorie masquée seule se lirait par différence avec le total.
         completer_secret(&mut sanctions_par_categorie, Some(&mut sanctions));
-        let conseils_tenus = compte(&mut tx,
+        let conseils_tenus = compte(
+            &mut tx,
             "SELECT count(*) FROM ent_dis_seance WHERE etablissement_id = $1 AND etat = 'tenue'
-                AND ent_aujourdhui_etab($1, debut) BETWEEN $2 AND $3", etab, du, au).await?;
+                AND ent_aujourdhui_etab($1, debut) BETWEEN $2 AND $3",
+            etab,
+            du,
+            au,
+        )
+        .await?;
         let (demandes, accordees, refusees, attente): (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT count(*), count(*) FILTER (WHERE reponse = 'saisine'), count(*) FILTER (WHERE reponse = 'refus_motive'),
                     count(*) FILTER (WHERE reponse IS NULL)
@@ -1135,20 +1528,38 @@ impl PgEnt {
         )
         .bind(etab).bind(du).bind(au)
         .fetch_one(&mut *tx).await.map_err(db)?;
-        let punitions = compte_secret(&mut tx,
+        let punitions = compte_secret(
+            &mut tx,
             "SELECT count(*), count(DISTINCT eleve_id) FROM ent_dis_punition
               WHERE etablissement_id = $1 AND etat NOT IN ('annulee', 'levee')
-                AND ent_aujourdhui_etab($1, donnee_le) BETWEEN $2 AND $3", etab, du, au).await?;
+                AND ent_aujourdhui_etab($1, donnee_le) BETWEEN $2 AND $3",
+            etab,
+            du,
+            au,
+        )
+        .await?;
         let exclusions_cours = compte_secret(&mut tx,
             "SELECT count(*), count(DISTINCT eleve_id) FROM ent_dis_exclusion_cours WHERE etablissement_id = $1
                 AND ent_aujourdhui_etab($1, exclu_le) BETWEEN $2 AND $3", etab, du, au).await?;
         let mesures_conservatoires = compte_secret(&mut tx,
             "SELECT count(*), count(DISTINCT eleve_id) FROM ent_dis_mesure_conservatoire WHERE etablissement_id = $1
                 AND ent_aujourdhui_etab($1, cree_le) BETWEEN $2 AND $3", etab, du, au).await?;
-        journaliser(&mut tx, etab, "pilotage", etab, "bilan_ca", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "pilotage",
+            etab,
+            "bilan_ca",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(BilanCa {
-            annee, du, au,
+            annee,
+            du,
+            au,
             sanctions,
             sanctions_par_categorie,
             conseils_tenus: rv::secret(conseils_tenus),
@@ -1163,9 +1574,16 @@ impl PgEnt {
     }
 
     /// Indicateurs sans nom d'une période (DIS-264), sous secret statistique ; jamais par professeur.
-    pub async fn discipline_indicateurs_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, du: NaiveDate,
-                                                  au: NaiveDate) -> Result<Indicateurs, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_indicateurs_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Indicateurs, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         periode(du, au)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         const INC: &str = "FROM ent_dis_incident n
@@ -1173,43 +1591,85 @@ impl PgEnt {
                     AND i.eleve_id IS NOT NULL
               WHERE n.etablissement_id = $1 AND n.etat NOT IN ('fusionne', 'classe_sans_suite')
                 AND ent_aujourdhui_etab($1, n.survenu_le) BETWEEN $2 AND $3";
-        let incidents_par_mois = cases(&mut tx, &format!(
+        let incidents_par_mois = cases(
+            &mut tx,
+            &format!(
             "SELECT to_char(ent_aujourdhui_etab($1, n.survenu_le), 'YYYY-MM'), count(DISTINCT n.id),
-                    count(DISTINCT i.eleve_id) {INC} GROUP BY 1 ORDER BY 1"), etab, du, au, sans_libelle).await?;
+                    count(DISTINCT i.eleve_id) {INC} GROUP BY 1 ORDER BY 1"),
+            etab,
+            du,
+            au,
+            sans_libelle,
+        )
+        .await?;
         let incidents_par_lieu = cases(&mut tx, &format!(
             "SELECT n.lieu_type, count(DISTINCT n.id), count(DISTINCT i.eleve_id) {INC} GROUP BY 1 ORDER BY 1"),
             etab, du, au, libelle_lieu).await?;
         let incidents_par_gravite = cases(&mut tx, &format!(
             "SELECT n.gravite, count(DISTINCT n.id), count(DISTINCT i.eleve_id) {INC} GROUP BY 1 ORDER BY 1"),
             etab, du, au, sans_libelle).await?;
-        let punitions_par_nature = cases(&mut tx,
+        let punitions_par_nature = cases(
+            &mut tx,
             "SELECT nature, count(*), count(DISTINCT eleve_id) FROM ent_dis_punition
               WHERE etablissement_id = $1 AND etat NOT IN ('annulee', 'levee')
                 AND ent_aujourdhui_etab($1, donnee_le) BETWEEN $2 AND $3 GROUP BY 1 ORDER BY 1",
-            etab, du, au, libelle_nature).await?;
+            etab,
+            du,
+            au,
+            libelle_nature,
+        )
+        .await?;
         let exclusions_cours_par_mois = cases(&mut tx,
             "SELECT to_char(ent_aujourdhui_etab($1, exclu_le), 'YYYY-MM'), count(*), count(DISTINCT eleve_id)
                FROM ent_dis_exclusion_cours WHERE etablissement_id = $1
                 AND ent_aujourdhui_etab($1, exclu_le) BETWEEN $2 AND $3 GROUP BY 1 ORDER BY 1",
             etab, du, au, sans_libelle).await?;
-        let sanctions_par_categorie = cases(&mut tx,
+        let sanctions_par_categorie = cases(
+            &mut tx,
             "SELECT categorie, count(*), count(DISTINCT eleve_id) FROM ent_dis_sanction
               WHERE etablissement_id = $1 AND etat <> 'annulee'
                 AND coalesce(decision_le, ent_aujourdhui_etab($1, prononcee_le)) BETWEEN $2 AND $3
               GROUP BY 1 ORDER BY 1",
-            etab, du, au, libelle_categorie).await?;
-        journaliser(&mut tx, etab, "pilotage", etab, "indicateurs", Some(acteur), Origine::Ecran, None).await?;
+            etab,
+            du,
+            au,
+            libelle_categorie,
+        )
+        .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "pilotage",
+            etab,
+            "indicateurs",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(Indicateurs {
-            du, au, incidents_par_mois, incidents_par_lieu, incidents_par_gravite, punitions_par_nature,
-            exclusions_cours_par_mois, sanctions_par_categorie,
+            du,
+            au,
+            incidents_par_mois,
+            incidents_par_lieu,
+            incidents_par_gravite,
+            punitions_par_nature,
+            exclusions_cours_par_mois,
+            sanctions_par_categorie,
         })
     }
 
     /// Bilan anonyme des situations de harcèlement d'une année scolaire (DIS-259), sous secret statistique.
-    pub async fn discipline_bilan_harcelement_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                        annee: Option<i32>) -> Result<BilanHarcelement, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_bilan_harcelement_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Option<i32>,
+    ) -> Result<BilanHarcelement, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let annee = annee.unwrap_or_else(|| annee_scolaire(jour));
@@ -1218,8 +1678,12 @@ impl PgEnt {
             "SELECT count(*), count(*) FILTER (WHERE etat = 'non_fonde') FROM ent_dis_signalement
               WHERE etablissement_id = $1 AND ent_aujourdhui_etab($1, recu_le) BETWEEN $2 AND $3",
         )
-        .bind(etab).bind(du).bind(au)
-        .fetch_one(&mut *tx).await.map_err(db)?;
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let (situations, en_cours, faits_etablis): (i64, i64, i64) = sqlx::query_as(
             "SELECT count(*), count(*) FILTER (WHERE etat <> 'close'), count(*) FILTER (WHERE faits_etablis_le IS NOT NULL)
                FROM ent_dis_situation WHERE etablissement_id = $1 AND ent_aujourdhui_etab($1, cree_le) BETWEEN $2 AND $3",
@@ -1240,10 +1704,26 @@ impl PgEnt {
             etab, du, au, libelle_situation).await?;
         let mut situations = rv::secret(situations);
         completer_secret(&mut situations_par_nature, Some(&mut situations));
-        let transmissions = compte(&mut tx,
+        let transmissions = compte(
+            &mut tx,
             "SELECT count(*) FROM ent_dis_situation_transmission WHERE etablissement_id = $1
-                AND transmise_le BETWEEN $2 AND $3", etab, du, au).await?;
-        journaliser(&mut tx, etab, "pilotage", etab, "bilan_harcelement", Some(acteur), Origine::Ecran, None).await?;
+                AND transmise_le BETWEEN $2 AND $3",
+            etab,
+            du,
+            au,
+        )
+        .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "pilotage",
+            etab,
+            "bilan_harcelement",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(BilanHarcelement {
             annee,
@@ -1262,10 +1742,15 @@ impl PgEnt {
 
     /// Trace un signalement fait hors de ScolIA (référence et date, sans texte). La direction seule ; ScolIA n'envoie
     /// rien.
-    pub async fn discipline_tracer_signalement_externe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                                 cmd: TracerSignalementExterne)
-        -> Result<SignalementExterneVue, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_tracer_signalement_externe_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: TracerSignalementExterne,
+    ) -> Result<SignalementExterneVue, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         exiger_profil_direction(role)?;
         let reference = match cmd.reference.as_deref() {
             Some(r) if !r.trim().is_empty() => Some(rv::reference(r).map_err(refus10)?),
@@ -1277,14 +1762,24 @@ impl PgEnt {
         match (cmd.objet, cmd.objet_id) {
             (ObjetSignalementExterne::Aucun, None) => {}
             (ObjetSignalementExterne::Aucun, Some(_)) | (_, None) => {
-                return Err(invalide("un signalement vise un incident ou une situation, ou rien"));
+                return Err(invalide(
+                    "un signalement vise un incident ou une situation, ou rien",
+                ));
             }
             (o, Some(id)) => {
-                let table = if o == ObjetSignalementExterne::Incident { "ent_dis_incident" } else { "ent_dis_situation" };
+                let table = if o == ObjetSignalementExterne::Incident {
+                    "ent_dis_incident"
+                } else {
+                    "ent_dis_situation"
+                };
                 let ok: Option<i32> = sqlx::query_scalar(&format!(
-                    "SELECT 1 FROM {table} WHERE etablissement_id = $1 AND id = $2"))
-                    .bind(etab).bind(id)
-                    .fetch_optional(&mut *tx).await.map_err(db)?;
+                    "SELECT 1 FROM {table} WHERE etablissement_id = $1 AND id = $2"
+                ))
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
                 ok.ok_or_else(introuvable)?;
             }
         }
@@ -1305,8 +1800,17 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "signalement_externe", id, "trace", Some(acteur), Origine::Ecran,
-                    Some(cmd.destinataire.code())).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "signalement_externe",
+            id,
+            "trace",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.destinataire.code()),
+        )
+        .await?;
         publier(&mut tx, etab, ev::SIGNALEMENT_EXTERNE, id, None,
                 json!({ "signalement_id": id, "destinataire": cmd.destinataire.code(), "objet": cmd.objet.code(),
                         "objet_id": cmd.objet_id, "signale_le": cmd.signale_le }), acteur).await?;
@@ -1314,10 +1818,15 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn discipline_signalements_externes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                            objet_id: Option<Uuid>)
-        -> Result<Vec<SignalementExterneVue>, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_signalements_externes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        objet_id: Option<Uuid>,
+    ) -> Result<Vec<SignalementExterneVue>, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as(&format!(
             "SELECT {COLONNES_SIGNALEMENT} FROM ent_dis_signalement_externe
@@ -1334,9 +1843,14 @@ impl PgEnt {
 
     /// Rappel « Faits établissement » (RG-17) : incidents graves des trente derniers jours sans trace de signalement
     /// à l'autorité académique, avec les éléments à reporter (date, lieu, catégories), sans nom.
-    pub async fn discipline_rappels_faits_etablissement_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<RappelFaitsEtablissement>, EntDbError> {
-        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire).await?;
+    pub async fn discipline_rappels_faits_etablissement_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<RappelFaitsEtablissement>, EntDbError> {
+        self.d10_exiger(etab, acteur, role, Action::DisciplinePilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let v = rappels(&mut tx, etab, jour).await?;
@@ -1345,8 +1859,11 @@ impl PgEnt {
     }
 }
 
-async fn rappels(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate)
-    -> Result<Vec<RappelFaitsEtablissement>, EntDbError> {
+async fn rappels(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<RappelFaitsEtablissement>, EntDbError> {
     sqlx::query_as(
         "SELECT n.id AS incident_id, n.numero, n.survenu_le, n.lieu_type,
                 (SELECT string_agg(c.libelle, ', ' ORDER BY c.libelle) FROM ent_dis_incident_categorie ic
@@ -1373,7 +1890,11 @@ mod tests {
     use super::*;
 
     fn c(n: Option<i64>) -> Case {
-        Case { cle: String::new(), libelle: String::new(), n }
+        Case {
+            cle: String::new(),
+            libelle: String::new(),
+            n,
+        }
     }
 
     /// Contre-revue D10 (M4) : une case masquée seule ne se retrouve pas par différence.
@@ -1383,7 +1904,10 @@ mod tests {
         let mut v = vec![c(None), c(Some(7)), c(Some(12))];
         let mut total = Some(22);
         completer_secret(&mut v, Some(&mut total));
-        assert_eq!(v.iter().map(|x| x.n).collect::<Vec<_>>(), vec![None, None, Some(12)]);
+        assert_eq!(
+            v.iter().map(|x| x.n).collect::<Vec<_>>(),
+            vec![None, None, Some(12)]
+        );
         assert_eq!(total, Some(22));
         // Seule case de la série, masquée : le total tombe.
         let mut v = vec![c(None)];

@@ -29,7 +29,13 @@ async fn un_item(ent: &PgEnt, etab: Uuid) -> Uuid {
     .id
 }
 
-fn evaluer(m: &Monde, item: Uuid, niveau: &str, commentaire: Option<&str>, auteur: Uuid) -> EvaluerCompetence {
+fn evaluer(
+    m: &Monde,
+    item: Uuid,
+    niveau: &str,
+    commentaire: Option<&str>,
+    auteur: Uuid,
+) -> EvaluerCompetence {
     EvaluerCompetence {
         etablissement_id: m.etab,
         eleve_id: m.eleves[0],
@@ -43,14 +49,19 @@ fn evaluer(m: &Monde, item: Uuid, niveau: &str, commentaire: Option<&str>, auteu
 
 #[tokio::test]
 async fn reevaluer_garde_l_ancienne_valeur_au_journal_en_ajout_seul() {
-    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
     let m = monde(&ent, &cast).await;
     let (etab, a, prof) = (m.etab, m.eleves[0], cast.prof.user_id);
     let item = un_item(&ent, etab).await;
 
-    ent.evaluer_competence_for_actor("prof", evaluer(&m, item, "fragile", Some("À consolider."), prof))
-        .await
-        .unwrap();
+    ent.evaluer_competence_for_actor(
+        "prof",
+        evaluer(&m, item, "fragile", Some("À consolider."), prof),
+    )
+    .await
+    .unwrap();
     let journal = |ent: &PgEnt| {
         let (pool, ids) = (ent.pool_verif().clone(), (etab, a, item));
         async move {
@@ -67,19 +78,35 @@ async fn reevaluer_garde_l_ancienne_valeur_au_journal_en_ajout_seul() {
             .unwrap()
         }
     };
-    assert!(journal(&ent).await.is_empty(), "première saisie : rien à conserver");
+    assert!(
+        journal(&ent).await.is_empty(),
+        "première saisie : rien à conserver"
+    );
 
     // La direction ré-évalue : l'ancien niveau, son commentaire et son auteur sont conservés.
     let dir = cast.direction.user_id;
-    ent.evaluer_competence_for_actor("direction", evaluer(&m, item, "satisfaisante", Some("Progrès net."), dir))
-        .await
-        .unwrap();
+    ent.evaluer_competence_for_actor(
+        "direction",
+        evaluer(&m, item, "satisfaisante", Some("Progrès net."), dir),
+    )
+    .await
+    .unwrap();
     let lignes = journal(&ent).await;
     assert_eq!(lignes.len(), 1, "un écrasement = une ligne");
     assert_eq!(lignes[0].get::<String, _>("niveau"), "fragile");
-    assert_eq!(lignes[0].get::<Option<String>, _>("commentaire").as_deref(), Some("À consolider."));
-    assert_eq!(lignes[0].get::<Uuid, _>("auteur_user_id"), prof, "l'auteur d'origine est conservé");
-    assert_eq!(lignes[0].get::<Option<Uuid>, _>("remplace_par_user_id"), Some(dir));
+    assert_eq!(
+        lignes[0].get::<Option<String>, _>("commentaire").as_deref(),
+        Some("À consolider.")
+    );
+    assert_eq!(
+        lignes[0].get::<Uuid, _>("auteur_user_id"),
+        prof,
+        "l'auteur d'origine est conservé"
+    );
+    assert_eq!(
+        lignes[0].get::<Option<Uuid>, _>("remplace_par_user_id"),
+        Some(dir)
+    );
 
     // Une réécriture identique ne laisse pas de trace.
     let courant: (String, Option<String>, Uuid) = sqlx::query_as(
@@ -92,10 +119,17 @@ async fn reevaluer_garde_l_ancienne_valeur_au_journal_en_ajout_seul() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    ent.evaluer_competence_for_actor("direction", evaluer(&m, item, &courant.0, courant.1.as_deref(), courant.2))
-        .await
-        .unwrap();
-    assert_eq!(journal(&ent).await.len(), 1, "même valeur : pas de nouvelle ligne");
+    ent.evaluer_competence_for_actor(
+        "direction",
+        evaluer(&m, item, &courant.0, courant.1.as_deref(), courant.2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        journal(&ent).await.len(),
+        1,
+        "même valeur : pas de nouvelle ligne"
+    );
 
     // Un troisième niveau journalise le deuxième.
     ent.evaluer_competence_for_actor("direction", evaluer(&m, item, "tres_bonne", None, dir))
@@ -103,7 +137,9 @@ async fn reevaluer_garde_l_ancienne_valeur_au_journal_en_ajout_seul() {
         .unwrap();
     let lignes = journal(&ent).await;
     assert_eq!(lignes.len(), 2);
-    assert!(lignes.iter().any(|l| l.get::<String, _>("niveau") == "satisfaisante"));
+    assert!(lignes
+        .iter()
+        .any(|l| l.get::<String, _>("niveau") == "satisfaisante"));
 
     // Ajout seul : ni modification ni suppression, même pour le propriétaire des tables.
     let modif = sqlx::query("UPDATE ent_competence_evaluation_journal SET niveau = 'insuffisante' WHERE etablissement_id = $1")
@@ -111,16 +147,19 @@ async fn reevaluer_garde_l_ancienne_valeur_au_journal_en_ajout_seul() {
         .execute(ent.pool_verif())
         .await;
     assert!(modif.is_err(), "le journal ne se réécrit pas");
-    let suppr = sqlx::query("DELETE FROM ent_competence_evaluation_journal WHERE etablissement_id = $1")
-        .bind(etab)
-        .execute(ent.pool_verif())
-        .await;
+    let suppr =
+        sqlx::query("DELETE FROM ent_competence_evaluation_journal WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await;
     assert!(suppr.is_err(), "le journal ne s'efface pas");
 }
 
 #[tokio::test]
 async fn les_referentiels_de_competences_exigent_l_action_dediee() {
-    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
     let etab = cast.etablissement_id;
     let cmd = |code: &str| CreerCompetenceItem {
         etablissement_id: etab,
@@ -132,10 +171,15 @@ async fn les_referentiels_de_competences_exigent_l_action_dediee() {
     // Le professeur (qui peut évaluer) et le personnel administratif (qui gérait les élèves) ne réécrivent pas le référentiel.
     for role in ["prof", "administratif", "cpe", "parent", "eleve"] {
         let e = ent.creer_competence_item_for_actor(role, cmd("X")).await;
-        assert!(matches!(e, Err(EntDbError::Forbidden)), "{role} ne gère pas les référentiels : {e:?}");
+        assert!(
+            matches!(e, Err(EntDbError::Forbidden)),
+            "{role} ne gère pas les référentiels : {e:?}"
+        );
     }
     for role in ["direction", "admin"] {
-        ent.creer_competence_item_for_actor(role, cmd("Y")).await.unwrap_or_else(|e| panic!("{role} : {e:?}"));
+        ent.creer_competence_item_for_actor(role, cmd("Y"))
+            .await
+            .unwrap_or_else(|e| panic!("{role} : {e:?}"));
     }
 }
 
@@ -147,50 +191,106 @@ async fn publier(ent: &PgEnt, cast: &crate::LaboCast, m: &Monde) {
         m.etab,
         dir,
         "direction",
-        &GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None },
+        &GenererBulletinsBody {
+            classe_id: m.classe,
+            periode_id: m.periode,
+            motif: None,
+        },
     )
     .await
     .unwrap();
-    ent.publier_bulletins_for_actor(m.etab, dir, "direction", &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode })
-        .await
-        .unwrap();
+    ent.publier_bulletins_for_actor(
+        m.etab,
+        dir,
+        "direction",
+        &PublierBulletinsBody {
+            classe_id: m.classe,
+            periode_id: m.periode,
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
 async fn le_bilan_de_cycle_valide_n_est_lu_de_la_famille_qu_avec_le_bulletin_publie() {
-    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
     let m = monde(&ent, &cast).await;
     let (etab, a, prof) = (m.etab, m.eleves[0], cast.prof.user_id);
     let (lea, dir) = (cast.parent_lea.user_id, cast.direction.user_id);
     // Un devoir noté pour que le bulletin ait un contenu.
     let d = ent
-        .creer_devoir_grille_for_actor(etab, prof, "prof", &devoir(m.s_maths, m.periode, "Contrôle", 1.0, 20.0))
+        .creer_devoir_grille_for_actor(
+            etab,
+            prof,
+            "prof",
+            &devoir(m.s_maths, m.periode, "Contrôle", 1.0, 20.0),
+        )
         .await
         .unwrap();
-    ent.saisir_grille_for_actor(etab, prof, "prof", d.id, &SaisieGrilleBody { resultats: vec![r(a, "note", Some(14.0))] })
+    ent.saisir_grille_for_actor(
+        etab,
+        prof,
+        "prof",
+        d.id,
+        &SaisieGrilleBody {
+            resultats: vec![r(a, "note", Some(14.0))],
+        },
+    )
+    .await
+    .unwrap();
+    ent.publier_devoir_for_actor(etab, prof, "prof", d.id)
         .await
         .unwrap();
-    ent.publier_devoir_for_actor(etab, prof, "prof", d.id).await.unwrap();
 
     // Bilan de cycle 4 complet, puis validé par le professeur principal.
-    let composantes = ["CPD_FRA", "CPD_ETR", "CPD_SCI", "CPD_ART", "MET_APP", "FRM_CIT", "SYS_NAT", "REP_MND"]
-        .into_iter()
-        .map(|c| ComposanteNiveauDto { composante: c.into(), niveau: 3 })
-        .collect();
+    let composantes = [
+        "CPD_FRA", "CPD_ETR", "CPD_SCI", "CPD_ART", "MET_APP", "FRM_CIT", "SYS_NAT", "REP_MND",
+    ]
+    .into_iter()
+    .map(|c| ComposanteNiveauDto {
+        composante: c.into(),
+        niveau: 3,
+    })
+    .collect();
     let b = ent
-        .saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody { eleve_id: a, cycle: 4, composantes, synthese: "Solide.".into() })
+        .saisir_bilan_cycle_for_actor(
+            etab,
+            prof,
+            "prof",
+            &BilanCycleBody {
+                eleve_id: a,
+                cycle: 4,
+                composantes,
+                synthese: "Solide.".into(),
+            },
+        )
         .await
         .unwrap();
-    let valide = ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await.unwrap();
+    let valide = ent
+        .valider_bilan_cycle_for_actor(etab, prof, "prof", b.id)
+        .await
+        .unwrap();
     assert_eq!(valide.statut, "valide");
 
     // Validé mais bulletin non publié : le personnel le lit, la famille non (R-V7 : rien sans publication).
     let lire = |user: Uuid, role: &'static str| {
         let ent = &ent;
-        async move { ent.bilans_cycle_eleve_for_actor(etab, user, role, a).await.unwrap().len() }
+        async move {
+            ent.bilans_cycle_eleve_for_actor(etab, user, role, a)
+                .await
+                .unwrap()
+                .len()
+        }
     };
     assert_eq!(lire(dir, "direction").await, 1);
-    assert_eq!(lire(lea, "parent").await, 0, "bilan validé mais bulletin non publié : invisible de la famille");
+    assert_eq!(
+        lire(lea, "parent").await,
+        0,
+        "bilan validé mais bulletin non publié : invisible de la famille"
+    );
 
     // Bulletin de la dernière (ici unique) période publié : la famille lit le bilan.
     publier(&ent, &cast, &m).await;
@@ -205,12 +305,14 @@ async fn le_bilan_de_cycle_valide_n_est_lu_de_la_famille_qu_avec_le_bulletin_pub
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    let annee_fin: chrono::NaiveDate = sqlx::query_scalar("SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(m.annee_eva)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let annee_fin: chrono::NaiveDate = sqlx::query_scalar(
+        "SELECT date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(m.annee_eva)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     if fin < annee_fin {
         ent.creer_note_periode(CreerNotePeriode {
             etablissement_id: etab,
@@ -222,7 +324,11 @@ async fn le_bilan_de_cycle_valide_n_est_lu_de_la_famille_qu_avec_le_bulletin_pub
         })
         .await
         .unwrap();
-        assert_eq!(lire(lea, "parent").await, 0, "la dernière période de l'année n'est pas publiée : le bilan reste fermé");
+        assert_eq!(
+            lire(lea, "parent").await,
+            0,
+            "la dernière période de l'année n'est pas publiée : le bilan reste fermé"
+        );
         assert_eq!(lire(dir, "direction").await, 1);
     }
 }

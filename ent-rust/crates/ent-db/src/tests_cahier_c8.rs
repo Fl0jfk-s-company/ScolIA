@@ -3767,7 +3767,12 @@ async fn jeu_gel_filles(fx: &Fx) -> JeuGel {
         .unwrap()
         .id;
     let t1 = travail(fx, cours, "Travail des tables filles", "maintenant").await;
-    let (g1, cont, demande, echeance) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (g1, cont, demande, echeance) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
     let agent: Uuid =
         sqlx::query_scalar("SELECT id FROM ent_agent WHERE etablissement_id = $1 LIMIT 1")
             .bind(etab)
@@ -3889,7 +3894,9 @@ async fn c8_suites_f2_tables_filles_hors_gel_ajout_seul_et_sans_truncate() {
         }
         // TRUNCATE dans une transaction toujours annulée : s'il passait, rien ne serait perdu.
         let mut tx = fx.ent.pool_verif().begin().await.unwrap();
-        let r = sqlx::query(&format!("TRUNCATE {table} CASCADE")).execute(&mut *tx).await;
+        let r = sqlx::query(&format!("TRUNCATE {table} CASCADE"))
+            .execute(&mut *tx)
+            .await;
         tx.rollback().await.unwrap();
         assert_eq!(code_sql(r).as_deref(), Some("42501"), "TRUNCATE {table}");
     }
@@ -3911,13 +3918,21 @@ async fn sous_role_applicatif(
         // EXCLUSIVE et bloquerait les tests voisins) ; la RLS y est déjà activée par les migrations (précondition vérifiée).
         // `CREATE POLICY` ne prend qu'un verrou SHARE UPDATE EXCLUSIVE, qui laisse passer les lectures concurrentes, et la
         // politique reste locale à cette transaction, toujours annulée.
-        let (rls,): (bool,) = sqlx::query_as("SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ent_annee_scolaire'::regclass")
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
-        assert!(rls, "précondition : la RLS est activée sur ent_annee_scolaire");
+        let (rls,): (bool,) = sqlx::query_as(
+            "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ent_annee_scolaire'::regclass",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(
+            rls,
+            "précondition : la RLS est activée sur ent_annee_scolaire"
+        );
         let q = format!("CREATE POLICY suites_f3_masque ON ent_annee_scolaire AS RESTRICTIVE FOR SELECT TO {role} USING (false)");
-        sqlx::query(&q).execute(&mut *tx).await.unwrap_or_else(|e| panic!("{q} : {e}"));
+        sqlx::query(&q)
+            .execute(&mut *tx)
+            .await
+            .unwrap_or_else(|e| panic!("{q} : {e}"));
     }
     sqlx::query(&format!("SET LOCAL ROLE {role}"))
         .execute(&mut *tx)
@@ -4080,7 +4095,10 @@ async fn c8_suites2_reprise_retiree_a_tout_role_sauf_au_proprietaire() {
     // panique avant le déverrouillage, la connexion est fermée en sortant de la portée et le verrou de session 7770042 est
     // libéré par le serveur (une connexion rendue au pool l'aurait gardé et bloqué les tests suivants en cascade).
     let mut c = pool.acquire().await.unwrap().detach();
-    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7770042)")
+        .execute(&mut c)
+        .await
+        .unwrap();
     sqlx::query(&format!(
         "DO $$ BEGIN CREATE ROLE {ROLE} NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
     ))
@@ -4095,14 +4113,22 @@ async fn c8_suites2_reprise_retiree_a_tout_role_sauf_au_proprietaire() {
         .await
         .unwrap()
     }
-    sqlx::query(&format!("GRANT EXECUTE ON FUNCTION public.ent_cdt_reprise(uuid) TO {ROLE}"))
-        .execute(&mut c)
-        .await
-        .unwrap();
-    assert!(a_le_droit(&mut c).await, "témoin : le rôle d'essai a reçu le droit");
+    sqlx::query(&format!(
+        "GRANT EXECUTE ON FUNCTION public.ent_cdt_reprise(uuid) TO {ROLE}"
+    ))
+    .execute(&mut c)
+    .await
+    .unwrap();
+    assert!(
+        a_le_droit(&mut c).await,
+        "témoin : le rôle d'essai a reçu le droit"
+    );
     let script = include_str!("../../../migrations/2420_cdt_suites2_gel_echeances.sql");
     let fin = script.find("-- ── 2.").expect("repère de la partie 2");
-    sqlx::raw_sql(&script[..fin]).execute(&mut c).await.expect("REVOKE de 2420");
+    sqlx::raw_sql(&script[..fin])
+        .execute(&mut c)
+        .await
+        .expect("REVOKE de 2420");
     let apres = a_le_droit(&mut c).await;
     let proprietaire: bool = sqlx::query_scalar(
         "SELECT has_function_privilege(current_user, 'public.ent_cdt_reprise(uuid)', 'EXECUTE')",
@@ -4111,10 +4137,22 @@ async fn c8_suites2_reprise_retiree_a_tout_role_sauf_au_proprietaire() {
     .await
     .unwrap();
     // Rejouable : un second passage ne change rien et n'échoue pas.
-    sqlx::raw_sql(&script[..fin]).execute(&mut c).await.expect("REVOKE de 2420, rejeu");
-    sqlx::query(&format!("DROP OWNED BY {ROLE}")).execute(&mut c).await.unwrap();
-    sqlx::query(&format!("DROP ROLE IF EXISTS {ROLE}")).execute(&mut c).await.unwrap();
-    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut c).await.unwrap();
+    sqlx::raw_sql(&script[..fin])
+        .execute(&mut c)
+        .await
+        .expect("REVOKE de 2420, rejeu");
+    sqlx::query(&format!("DROP OWNED BY {ROLE}"))
+        .execute(&mut c)
+        .await
+        .unwrap();
+    sqlx::query(&format!("DROP ROLE IF EXISTS {ROLE}"))
+        .execute(&mut c)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_unlock(7770042)")
+        .execute(&mut c)
+        .await
+        .unwrap();
     assert!(!apres, "le droit d'un rôle quelconque est retiré");
     assert!(proprietaire, "le propriétaire garde l'exécution");
 }
@@ -4139,8 +4177,14 @@ async fn c8_suites2_refus_du_gel_d_une_table_fille_est_un_conflit_lisible() {
         ("cahier_c5", include_str!("cahier_c5.rs")),
         ("cahier_c5_prof", include_str!("cahier_c5_prof.rs")),
     ] {
-        assert!(source.contains("use crate::cahier_c8::db;"), "{module} : traduction du cahier");
-        assert!(!source.contains("ref_commun::{db,"), "{module} : plus de `ref_commun::db`");
+        assert!(
+            source.contains("use crate::cahier_c8::db;"),
+            "{module} : traduction du cahier"
+        );
+        assert!(
+            !source.contains("ref_commun::{db,"),
+            "{module} : plus de `ref_commun::db`"
+        );
     }
 }
 
@@ -4176,11 +4220,12 @@ async fn c8_suites2_deplacement_vers_ou_depuis_une_annee_close_refuse() {
     .execute(pool)
     .await
     .unwrap();
-    let agent: Uuid = sqlx::query_scalar("SELECT id FROM ent_agent WHERE etablissement_id = $1 LIMIT 1")
-        .bind(etab)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let agent: Uuid =
+        sqlx::query_scalar("SELECT id FROM ent_agent WHERE etablissement_id = $1 LIMIT 1")
+            .bind(etab)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     let (e0, e1) = (fx.cast.eleves[0].id, fx.cast.eleves[1].id);
     let (g_a, g_b, n_a, n_b, d_a, d_b) = (
         Uuid::new_v4(),
@@ -4234,21 +4279,27 @@ async fn c8_suites2_deplacement_vers_ou_depuis_une_annee_close_refuse() {
         }
         tx.rollback().await.unwrap();
     }
-    sqlx::query("UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(annee_b)
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(annee_b)
+    .execute(pool)
+    .await
+    .unwrap();
     for (table, vers, depuis) in &deplacements {
-        for (sens, q) in [("vers l'année close", vers), ("depuis l'année close", depuis)] {
+        for (sens, q) in [
+            ("vers l'année close", vers),
+            ("depuis l'année close", depuis),
+        ] {
             let r = sqlx::query(q).execute(pool).await;
             let Err(sqlx::Error::Database(d)) = r else {
                 panic!("{table} : le déplacement {sens} a passé : {q}");
             };
             assert_eq!(d.code().as_deref(), Some("23514"), "{table} {sens}");
             assert!(
-                d.message().starts_with("cahier de textes : l'année est figée"),
+                d.message()
+                    .starts_with("cahier de textes : l'année est figée"),
                 "{table} {sens} : refus pour une autre raison que le gel : {}",
                 d.message()
             );
@@ -4256,8 +4307,16 @@ async fn c8_suites2_deplacement_vers_ou_depuis_une_annee_close_refuse() {
     }
     // Rien n'a bougé.
     let (g_a_t, g_b_t): (Uuid, Uuid) = (
-        sqlx::query_scalar("SELECT travail_id FROM ent_cdt_groupe WHERE id = $1").bind(g_a).fetch_one(pool).await.unwrap(),
-        sqlx::query_scalar("SELECT travail_id FROM ent_cdt_groupe WHERE id = $1").bind(g_b).fetch_one(pool).await.unwrap(),
+        sqlx::query_scalar("SELECT travail_id FROM ent_cdt_groupe WHERE id = $1")
+            .bind(g_a)
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        sqlx::query_scalar("SELECT travail_id FROM ent_cdt_groupe WHERE id = $1")
+            .bind(g_b)
+            .fetch_one(pool)
+            .await
+            .unwrap(),
     );
     assert_eq!((g_a_t, g_b_t), (t_a, t_b));
 }
@@ -4286,7 +4345,10 @@ async fn c8_suites_fusion_ne_deplace_que_les_lignes_d_une_annee_ouverte() {
         "ent_cdt_variante_eleve",
         "ent_cdt_delai_demande",
     ] {
-        assert!(!cond(table).is_empty(), "{table} : déplacement conditionné à l'année ouverte");
+        assert!(
+            !cond(table).is_empty(),
+            "{table} : déplacement conditionné à l'année ouverte"
+        );
     }
     let deplacables = |etab: Uuid| {
         let q = format!(
@@ -4294,7 +4356,13 @@ async fn c8_suites_fusion_ne_deplace_que_les_lignes_d_une_annee_ouverte() {
             cond("ent_cdt_note_accompagnement")
         );
         let pool = fx.ent.pool_verif().clone();
-        async move { sqlx::query_scalar::<_, i64>(&q).bind(etab).fetch_one(&pool).await.unwrap() }
+        async move {
+            sqlx::query_scalar::<_, i64>(&q)
+                .bind(etab)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
     };
     let delais = |etab: Uuid| {
         let q = format!(
@@ -4302,11 +4370,25 @@ async fn c8_suites_fusion_ne_deplace_que_les_lignes_d_une_annee_ouverte() {
             cond("ent_cdt_delai_demande")
         );
         let pool = fx.ent.pool_verif().clone();
-        async move { sqlx::query_scalar::<_, i64>(&q).bind(etab).fetch_one(&pool).await.unwrap() }
+        async move {
+            sqlx::query_scalar::<_, i64>(&q)
+                .bind(etab)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
     };
     let etab = fx.cast.etablissement_id;
-    assert_eq!(deplacables(etab).await, 1, "année ouverte : la note suit l'élève conservé");
-    assert_eq!(delais(etab).await, 2, "année ouverte : les deux demandes de délai suivent l'élève conservé");
+    assert_eq!(
+        deplacables(etab).await,
+        1,
+        "année ouverte : la note suit l'élève conservé"
+    );
+    assert_eq!(
+        delais(etab).await,
+        2,
+        "année ouverte : les deux demandes de délai suivent l'élève conservé"
+    );
     // Contre-revue du pilote (moyen 1) : une demande DÉCIDÉE reste sur l'absorbé, avec la prolongation qu'elle a produite.
     sqlx::query(
         "UPDATE ent_cdt_delai_demande SET etat = 'refusee', decide_le = now()
@@ -4316,13 +4398,27 @@ async fn c8_suites_fusion_ne_deplace_que_les_lignes_d_une_annee_ouverte() {
     .execute(fx.ent.pool())
     .await
     .unwrap();
-    assert_eq!(delais(etab).await, 1, "année ouverte : seule la demande encore ouverte suit l'élève conservé");
-    sqlx::query("UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(jeu.annee)
-        .execute(fx.ent.pool())
-        .await
-        .unwrap();
-    assert_eq!(deplacables(etab).await, 0, "année close : la note reste sur l'absorbé");
-    assert_eq!(delais(etab).await, 0, "année close : la demande de délai reste sur l'absorbé");
+    assert_eq!(
+        delais(etab).await,
+        1,
+        "année ouverte : seule la demande encore ouverte suit l'élève conservé"
+    );
+    sqlx::query(
+        "UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(jeu.annee)
+    .execute(fx.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        deplacables(etab).await,
+        0,
+        "année close : la note reste sur l'absorbé"
+    );
+    assert_eq!(
+        delais(etab).await,
+        0,
+        "année close : la demande de délai reste sur l'absorbé"
+    );
 }

@@ -38,8 +38,8 @@ use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages_exigences::{
-    avec_derogation, date_signature_plausible, est_derogeable, est_signable, etat_participant, etat_signature,
-    requises, seuils_dus, Decision, DecisionSignataire, AUTORISATION, DESACCORD,
+    avec_derogation, date_signature_plausible, est_derogeable, est_signable, etat_participant,
+    etat_signature, requises, seuils_dus, Decision, DecisionSignataire, AUTORISATION, DESACCORD,
 };
 use crate::voyages_prestataires::ligne_propre;
 use crate::voyages_repo::{
@@ -162,7 +162,11 @@ struct CampagneLigne {
     statut: String,
 }
 
-async fn campagne_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Option<CampagneLigne>, EntDbError> {
+async fn campagne_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Option<CampagneLigne>, EntDbError> {
     sqlx::query_as("SELECT avec_image, avec_soins, statut FROM ent_sortie_campagne WHERE etablissement_id = $1 AND sortie_id = $2")
         .bind(etab)
         .bind(sortie)
@@ -182,7 +186,11 @@ fn garde_participants(acces: &Acces) -> Result<(), EntDbError> {
 }
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
 /// Élève d'un participant et majorité à la date de l'établissement.
@@ -235,7 +243,12 @@ async fn signataires_qualifies(
 }
 
 /// Crée les exigences manquantes des participants qui partent encore (participants ajoutés après l'ouverture).
-async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &CampagneLigne) -> Result<(), EntDbError> {
+async fn synchroniser(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+    c: &CampagneLigne,
+) -> Result<(), EntDbError> {
     for (code, bloquante) in requises(&s.nature, c.avec_image, c.avec_soins) {
         sqlx::query(
             "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
@@ -316,7 +329,11 @@ async fn recalculer(
             let decisions: Vec<DecisionSignataire> = dernieres
                 .iter()
                 .filter_map(|(p, d)| {
-                    Decision::parse(d).map(|decision| DecisionSignataire { signataire: *p, qualifie: qualifies.contains(p), decision })
+                    Decision::parse(d).map(|decision| DecisionSignataire {
+                        signataire: *p,
+                        qualifie: qualifies.contains(p),
+                        decision,
+                    })
                 })
                 .collect();
             let signature = etat_signature(&decisions, qualifies.len(), regle_tous);
@@ -362,13 +379,18 @@ async fn recalculer(
         .map_err(db)?;
         etats.push((x.code, x.bloquante, etat));
     }
-    let actuel: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(participant)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
-    let vues: Vec<(&str, bool, &str)> = etats.iter().map(|(c, b, e)| (c.as_str(), *b, e.as_str())).collect();
+    let actuel: String = sqlx::query_scalar(
+        "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(participant)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let vues: Vec<(&str, bool, &str)> = etats
+        .iter()
+        .map(|(c, b, e)| (c.as_str(), *b, e.as_str()))
+        .collect();
     if let Some(nouveau) = etat_participant(&actuel, &vues) {
         if nouveau != actuel {
             sqlx::query("UPDATE ent_sortie_participant SET etat = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -396,7 +418,12 @@ async fn recalculer(
     Ok(())
 }
 
-async fn recalculer_tous(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+async fn recalculer_tous(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Option<Uuid>,
+    s: &SortieLigne,
+) -> Result<(), EntDbError> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT participant_id FROM ent_sortie_exigence WHERE etablissement_id = $1 AND sortie_id = $2",
     )
@@ -453,7 +480,10 @@ async fn ecrire_signature(
     }
     let (eleve, majeur) = eleve_du_participant(conn, etab, s.id, participant).await?;
     let (exigence, _) = exigence_de(conn, etab, s.id, participant, code).await?;
-    if !signataires_qualifies(conn, etab, eleve, majeur).await?.contains(&signataire) {
+    if !signataires_qualifies(conn, etab, eleve, majeur)
+        .await?
+        .contains(&signataire)
+    {
         return Err(refus(
             RefusMetier::Invalide,
             "Ce signataire n'est pas titulaire de l'autorité parentale (ou n'est pas l'élève majeur) : sa signature n'est pas recevable.",
@@ -494,12 +524,20 @@ async fn ecrire_signature(
 impl PgEnt {
     /// VOY-171 : ouvre la campagne d'autorisations (participation, image, soins). Un seul formulaire, des
     /// consentements distincts ; la demande part au socle 18 par un fait, les décisions reviennent par le port.
-    pub async fn voyage_campagne_ouvrir(&self, a: &Acteur<'_>, id: Uuid, saisie: CampagneSaisie) -> Result<Matrice, EntDbError> {
+    pub async fn voyage_campagne_ouvrir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        saisie: CampagneSaisie,
+    ) -> Result<Matrice, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
         if !ETATS_CAMPAGNE.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "La campagne s'ouvre une fois la sortie autorisée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La campagne s'ouvre une fois la sortie autorisée.",
+            ));
         }
         if requises(&s.nature, saisie.avec_image, saisie.avec_soins).is_empty() {
             return Err(refus(
@@ -523,7 +561,9 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(introuvable)?;
+        let c = campagne_de(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(introuvable)?;
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
         recalculer_tous(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
         journaliser(&mut t, a, id, Fait::simple("campagne_ouverte")).await?;
@@ -567,16 +607,24 @@ impl PgEnt {
     /// **Port d'entrée du socle 18** : une décision signée en ligne (S1). Service seulement : l'appelant est
     /// l'autre socle, dans son propre contrôle ; tout est revérifié ici (campagne ouverte, participant de la
     /// sortie, signataire qualifié, date plausible). Retourne l'état de l'exigence après recalcul.
-    pub async fn voyages_autorisation_decision_recue(&self, etab: Uuid, d: DecisionRecue) -> Result<String, EntDbError> {
+    pub async fn voyages_autorisation_decision_recue(
+        &self,
+        etab: Uuid,
+        d: DecisionRecue,
+    ) -> Result<String, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(d.sortie_id)
-            .fetch_optional(&mut *t)
-            .await
-            .map_err(db)?
+        let s: SortieLigne = sqlx::query_as(
+            "SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(d.sortie_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let c = campagne_de(&mut t, etab, s.id)
+            .await?
             .ok_or_else(introuvable)?;
-        let c = campagne_de(&mut t, etab, s.id).await?.ok_or_else(introuvable)?;
         if c.statut != "ouverte" {
             return Err(refus(RefusMetier::Conflit, "La campagne est close."));
         }
@@ -626,28 +674,58 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
-        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
-            refus(RefusMetier::Conflit, "Aucune campagne d'autorisations n'est ouverte pour cette sortie.")
-        })?;
+        let c = campagne_de(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "Aucune campagne d'autorisations n'est ouverte pour cette sortie.",
+                )
+            })?;
         if c.statut != "ouverte" {
             return Err(refus(RefusMetier::Conflit, "La campagne est close."));
         }
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         if !date_signature_plausible(g.signee_le, jour) {
-            return Err(refus(RefusMetier::Invalide, "La date de la signature papier est invalide (future ou trop ancienne)."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date de la signature papier est invalide (future ou trop ancienne).",
+            ));
         }
         let scan = match &g.scan {
             None => None,
             Some(sc) => {
                 let v = self
                     .politique_fichiers()
-                    .valider(UsageFichier::Document, &sc.nom, sc.mime.as_deref(), &sc.contenu)
-                    .map_err(|_| refus(RefusMetier::Invalide, "Scan refusé (type, taille ou contenu)."))?;
+                    .valider(
+                        UsageFichier::Document,
+                        &sc.nom,
+                        sc.mime.as_deref(),
+                        &sc.contenu,
+                    )
+                    .map_err(|_| {
+                        refus(
+                            RefusMetier::Invalide,
+                            "Scan refusé (type, taille ou contenu).",
+                        )
+                    })?;
                 let pid = Uuid::new_v4();
-                let cle = ObjectStore::key_for(a.etablissement_id, "autorisation_papier", pid, v.extension);
+                let cle = ObjectStore::key_for(
+                    a.etablissement_id,
+                    "autorisation_papier",
+                    pid,
+                    v.extension,
+                );
                 let info = self.objet_put(&cle, &sc.contenu).await?;
-                crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(v.mime)).await?;
-                Some((cle, ligne_propre(&v.nom, 200), v.mime.to_string(), sc.contenu.len() as i32, info.sha256))
+                crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(v.mime))
+                    .await?;
+                Some((
+                    cle,
+                    ligne_propre(&v.nom, 200),
+                    v.mime.to_string(),
+                    sc.contenu.len() as i32,
+                    info.sha256,
+                ))
             }
         };
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
@@ -666,7 +744,16 @@ impl PgEnt {
             scan,
         )
         .await?;
-        journaliser(&mut t, a, id, Fait { champ: Some(&g.code), ..Fait::simple("autorisation_guichet") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some(&g.code),
+                ..Fait::simple("autorisation_guichet")
+            },
+        )
+        .await?;
         let m = matrice_de(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(m)
@@ -675,9 +762,17 @@ impl PgEnt {
     /// VOY-260 (R-SV39) : attestation **en masse**, avec confirmation, des autorisations papier d'un séjour
     /// repris de Next.js (qui n'a jamais recueilli d'autorisation). Source `attestation_reprise` ; réservée aux
     /// séjours issus de la reprise ; tout ou rien ; jamais présumée.
-    pub async fn voyage_attestations_masse(&self, a: &Acteur<'_>, id: Uuid, att: AttestationSaisie) -> Result<Matrice, EntDbError> {
+    pub async fn voyage_attestations_masse(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        att: AttestationSaisie,
+    ) -> Result<Matrice, EntDbError> {
         if !att.confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez l'attestation après relecture de la liste."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez l'attestation après relecture de la liste.",
+            ));
         }
         if att.lignes.is_empty() || att.lignes.len() > GUICHET_MASSE_MAX {
             return Err(invalide());
@@ -694,14 +789,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !reprise {
-            return Err(refus(RefusMetier::Conflit, "L'attestation en masse ne vaut que pour un séjour repris de Next.js."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'attestation en masse ne vaut que pour un séjour repris de Next.js.",
+            ));
         }
-        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
-            refus(RefusMetier::Conflit, "Ouvrez d'abord la campagne d'autorisations de cette sortie.")
-        })?;
+        let c = campagne_de(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "Ouvrez d'abord la campagne d'autorisations de cette sortie.",
+                )
+            })?;
         let jour = aujourdhui(&mut t, a.etablissement_id).await?;
         if !date_signature_plausible(att.signee_le, jour) {
-            return Err(refus(RefusMetier::Invalide, "La date de la signature papier est invalide."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date de la signature papier est invalide.",
+            ));
         }
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
         for l in &att.lignes {
@@ -721,8 +827,17 @@ impl PgEnt {
             )
             .await?;
         }
-        journaliser(&mut t, a, id, Fait { champ: Some("attestation_reprise"), apres: Some(att.lignes.len().to_string()), ..Fait::simple("autorisations_attestees") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("attestation_reprise"),
+                apres: Some(att.lignes.len().to_string()),
+                ..Fait::simple("autorisations_attestees")
+            },
+        )
+        .await?;
         let m = matrice_de(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(m)
@@ -743,13 +858,25 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
-        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
-            refus(RefusMetier::Conflit, "Ouvrez d'abord la campagne d'autorisations de cette sortie.")
-        })?;
+        let c = campagne_de(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "Ouvrez d'abord la campagne d'autorisations de cette sortie.",
+                )
+            })?;
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
-        let (eleve, majeur) = eleve_du_participant(&mut t, a.etablissement_id, id, participant).await?;
-        if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&titulaire_personne_id) {
-            return Err(refus(RefusMetier::Invalide, "Le désaccord doit venir d'un titulaire de l'autorité parentale."));
+        let (eleve, majeur) =
+            eleve_du_participant(&mut t, a.etablissement_id, id, participant).await?;
+        if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur)
+            .await?
+            .contains(&titulaire_personne_id)
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Le désaccord doit venir d'un titulaire de l'autorité parentale.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
@@ -763,7 +890,8 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        let (exigence, _) = exigence_de(&mut t, a.etablissement_id, id, participant, DESACCORD).await?;
+        let (exigence, _) =
+            exigence_de(&mut t, a.etablissement_id, id, participant, DESACCORD).await?;
         sqlx::query(
             "INSERT INTO ent_sortie_exigence_fait (id, etablissement_id, exigence_id, type, signataire_personne_id, acteur_user_id)
              VALUES ($1,$2,$3,'declaration_desaccord',$4,$5)",
@@ -785,20 +913,33 @@ impl PgEnt {
 
     /// CV-04 : décision **motivée** de la direction (« accord présumé levé ») : seule la direction
     /// (`voyages.autoriser`). Elle ne vaut pas autorisation : l'autorisation du titulaire reste exigée.
-    pub async fn voyage_desaccord_decider(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid, motif: &str) -> Result<(), EntDbError> {
+    pub async fn voyage_desaccord_decider(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        participant: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         let motif = texte(motif, 1000)?;
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesAutoriser) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
-        let (exigence, _) = exigence_de(&mut t, a.etablissement_id, id, participant, DESACCORD).await?;
-        let etat: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(exigence)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let (exigence, _) =
+            exigence_de(&mut t, a.etablissement_id, id, participant, DESACCORD).await?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(exigence)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         if etat != "attendue" {
             return Err(conflit());
         }
@@ -835,7 +976,11 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         if !acces.a(Action::VoyagesAutoriser) {
-            return if acces.detail() { Err(interdit()) } else { Err(introuvable()) };
+            return if acces.detail() {
+                Err(interdit())
+            } else {
+                Err(introuvable())
+            };
         }
         if !est_derogeable(code) {
             return Err(refus(
@@ -844,14 +989,19 @@ impl PgEnt {
             ));
         }
         let (exigence, _) = exigence_de(&mut t, a.etablissement_id, id, participant, code).await?;
-        let etat: String = sqlx::query_scalar("SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(exigence)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(exigence)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         if etat == "refusee" {
-            return Err(refus(RefusMetier::Interdit, "Le refus d'un titulaire ne se déroge jamais."));
+            return Err(refus(
+                RefusMetier::Interdit,
+                "Le refus d'un titulaire ne se déroge jamais.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_sortie_exigence_fait (id, etablissement_id, exigence_id, type, acteur_user_id, motif)
@@ -866,7 +1016,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         recalculer(&mut t, a.etablissement_id, Some(a.user_id), &s, participant).await?;
-        journaliser(&mut t, a, id, Fait { champ: Some(code), ..Fait::simple("exigence_derogee") }).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some(code),
+                ..Fait::simple("exigence_derogee")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -875,7 +1034,11 @@ impl PgEnt {
 
     /// VOY-149 : la matrice « qui manque quoi » (participants en lignes, exigences en colonnes). L'organisateur
     /// voit des **états** ; la colonne « désaccord » est réservée à la direction ; aucun motif n'est montré.
-    pub async fn voyage_exigences_matrice(&self, a: &Acteur<'_>, id: Uuid) -> Result<Matrice, EntDbError> {
+    pub async fn voyage_exigences_matrice(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Matrice, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
@@ -889,7 +1052,11 @@ impl PgEnt {
     }
 
     /// Aperçu de la relance groupée : combien de comptes recevraient l'avis (calcul serveur).
-    pub async fn voyage_relance_apercu(&self, a: &Acteur<'_>, id: Uuid) -> Result<ApercuRelance, EntDbError> {
+    pub async fn voyage_relance_apercu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<ApercuRelance, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_participants(&acces)?;
@@ -904,16 +1071,29 @@ impl PgEnt {
 
     /// VOY-149 : relance groupée des manquants, après aperçu et confirmation (N3). Au plus une relance manuelle
     /// par 12 heures et par sortie. Les destinataires sont calculés ici, jamais fournis.
-    pub async fn voyage_relancer_manquants(&self, a: &Acteur<'_>, id: Uuid, confirme: bool) -> Result<ApercuRelance, EntDbError> {
+    pub async fn voyage_relancer_manquants(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        confirme: bool,
+    ) -> Result<ApercuRelance, EntDbError> {
         if !confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez la relance après avoir lu l'aperçu."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez la relance après avoir lu l'aperçu.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
-        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
-            refus(RefusMetier::Conflit, "Aucune campagne d'autorisations n'est ouverte pour cette sortie.")
-        })?;
+        let c = campagne_de(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "Aucune campagne d'autorisations n'est ouverte pour cette sortie.",
+                )
+            })?;
         if c.statut != "ouverte" {
             return Err(refus(RefusMetier::Conflit, "La campagne est close."));
         }
@@ -927,13 +1107,33 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if recente {
-            return Err(refus(RefusMetier::Conflit, "Une relance a déjà été envoyée il y a moins de douze heures."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Une relance a déjà été envoyée il y a moins de douze heures.",
+            ));
         }
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
         recalculer_tous(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
-        let r = relancer(&mut t, a.etablissement_id, &s, "manuelle", false, Some(a.user_id)).await?;
-        journaliser(&mut t, a, id, Fait { champ: Some("relance"), apres: Some(r.destinataires_comptes.to_string()), ..Fait::simple("relance_autorisations") })
-            .await?;
+        let r = relancer(
+            &mut t,
+            a.etablissement_id,
+            &s,
+            "manuelle",
+            false,
+            Some(a.user_id),
+        )
+        .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("relance"),
+                apres: Some(r.destinataires_comptes.to_string()),
+                ..Fait::simple("relance_autorisations")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -957,12 +1157,14 @@ impl PgEnt {
             .map_err(db)?;
             let mut v = Vec::new();
             for (sid, jours) in ids {
-                let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(sid)
-                    .fetch_one(&mut *t)
-                    .await
-                    .map_err(db)?;
+                let s: SortieLigne = sqlx::query_as(
+                    "SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(sid)
+                .fetch_one(&mut *t)
+                .await
+                .map_err(db)?;
                 v.push((s, jours));
             }
             v
@@ -982,7 +1184,9 @@ impl PgEnt {
             if dus.is_empty() {
                 continue;
             }
-            let c = campagne_de(&mut t, etab, s.id).await?.ok_or_else(introuvable)?;
+            let c = campagne_de(&mut t, etab, s.id)
+                .await?
+                .ok_or_else(introuvable)?;
             synchroniser(&mut t, etab, &s, &c).await?;
             recalculer_tous(&mut t, etab, None, &s).await?;
             for (seuil, omise) in dus {
@@ -999,7 +1203,12 @@ impl PgEnt {
 
 // ───────────────────────── Matrice, destinataires, relance ─────────────────────────
 
-async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, acces: &Acces) -> Result<Matrice, EntDbError> {
+async fn matrice_de(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    acces: &Acces,
+) -> Result<Matrice, EntDbError> {
     let direction = acces.a(Action::VoyagesAutoriser);
     let campagne: Option<CampagneVue> = sqlx::query_as(
         "SELECT avec_image, avec_soins, statut, ouverte_le, reference_externe FROM ent_sortie_campagne
@@ -1010,7 +1219,13 @@ async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, ac
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let participants = crate::voyages_repo::liste_participants(conn, a, s, &["inscrit", "pret", "bloque", "parti"]).await?;
+    let participants = crate::voyages_repo::liste_participants(
+        conn,
+        a,
+        s,
+        &["inscrit", "pret", "bloque", "parti"],
+    )
+    .await?;
     let exigences: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
         "SELECT participant_id, code, etat, bloquante FROM ent_sortie_exigence WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY code",
     )
@@ -1025,16 +1240,27 @@ async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, ac
         if code == DESACCORD && !direction {
             continue;
         }
-        par_participant.entry(p).or_default().push(CelluleVue { code, etat, bloquante });
+        par_participant.entry(p).or_default().push(CelluleVue {
+            code,
+            etat,
+            bloquante,
+        });
     }
-    let mut codes: Vec<String> = par_participant.values().flatten().map(|c| c.code.clone()).collect();
+    let mut codes: Vec<String> = par_participant
+        .values()
+        .flatten()
+        .map(|c| c.code.clone())
+        .collect();
     codes.sort();
     codes.dedup();
     let (mut manquants, mut bloques, mut prets) = (0, 0, 0);
     let mut lignes = Vec::new();
     for p in participants {
         let cellules = par_participant.remove(&p.id).unwrap_or_default();
-        let manque = cellules.iter().any(|c| c.bloquante && !crate::voyages_exigences::est_satisfaite(&c.etat)) || p.etat == "bloque";
+        let manque = cellules
+            .iter()
+            .any(|c| c.bloquante && !crate::voyages_exigences::est_satisfaite(&c.etat))
+            || p.etat == "bloque";
         match p.etat.as_str() {
             "bloque" => bloques += 1,
             "pret" => prets += 1,
@@ -1043,13 +1269,32 @@ async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, ac
         if manque {
             manquants += 1;
         }
-        lignes.push(LigneMatrice { participant_id: p.id, nom: p.nom, prenom: p.prenom, classe: p.classe, etat: p.etat, cellules, manque });
+        lignes.push(LigneMatrice {
+            participant_id: p.id,
+            nom: p.nom,
+            prenom: p.prenom,
+            classe: p.classe,
+            etat: p.etat,
+            cellules,
+            manque,
+        });
     }
-    Ok(Matrice { campagne, codes, lignes, manquants, bloques, prets })
+    Ok(Matrice {
+        campagne,
+        codes,
+        lignes,
+        manquants,
+        bloques,
+        prets,
+    })
 }
 
 /// Destinataires d'une relance : `(comptes, personnes sans compte, participants concernés)`.
-async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<(Vec<Uuid>, Vec<Uuid>, i64), EntDbError> {
+async fn destinataires(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<(Vec<Uuid>, Vec<Uuid>, i64), EntDbError> {
     // Participants dont l'autorisation de participation manque ou est à revoir (jamais un refus : le titulaire a
     // répondu), mineurs ou majeurs.
     let concernes: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
@@ -1119,7 +1364,11 @@ async fn relancer(
     acteur: Option<Uuid>,
 ) -> Result<ApercuRelance, EntDbError> {
     let (comptes, sans, concernes) = destinataires(conn, etab, s.id).await?;
-    let (nc, ns) = if omise { (0, 0) } else { (comptes.len() as i32, sans.len() as i32) };
+    let (nc, ns) = if omise {
+        (0, 0)
+    } else {
+        (comptes.len() as i32, sans.len() as i32)
+    };
     let relance = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_relance (id, etablissement_id, sortie_id, seuil, omise, destinataires_comptes, destinataires_sans_compte, acteur_user_id)

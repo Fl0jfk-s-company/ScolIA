@@ -36,10 +36,9 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row,
-    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, opt_texte, paliers_tx,
-    params_tx, poser_mode, prochain_numero, publier_finance, verrou_foyer, FactureRow,
-    SELECT_FACTURE,
+    aujourd_hui, comptes_payeurs, conflit, db, echeances_couvertes, euros, facture_row,
+    introuvable, invalide, mode_paiement, notifier_payeurs, opt_texte, paliers_tx, params_tx,
+    poser_mode, prochain_numero, publier_finance, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::finances_calcul::{self as calcul, Ecriture};
 use crate::outbox::Causalite;
@@ -364,7 +363,6 @@ impl PgEnt {
         Ok(())
     }
 
-
     /// Prépare les prélèvements des échéances arrivées à terme à `date_execution`
     /// et envoie les pré-notifications. Idempotent (une échéance n'a qu'un
     /// prélèvement en cours).
@@ -431,11 +429,10 @@ impl PgEnt {
                         foyer: libelle
                             .clone()
                             .filter(|s| !s.trim().is_empty())
-                            .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8])),
-                        motif: format!(
-                            "facture {} : prélèvement historique déjà ouvert",
-                            f.numero
-                        ),
+                            .unwrap_or_else(|| {
+                                format!("Foyer {}", &foyer.simple().to_string()[..8])
+                            }),
+                        motif: format!("facture {} : prélèvement historique déjà ouvert", f.numero),
                     });
                     continue;
                 }
@@ -596,12 +593,19 @@ impl PgEnt {
         if rapport.prelevements_crees > 0 {
             journaliser_tx(
                 &mut tx,
-                &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.preparer", "prelevement")
-                    .montant(rapport.montant_centimes)
-                    .detail(&format!(
-                        "{} prélèvements préparés pour le {}, {} pré-notifications",
-                        rapport.prelevements_crees, b.date_execution, rapport.prenotifications
-                    )),
+                &Acte::new(
+                    etab,
+                    Some(actor),
+                    role,
+                    Chemin::Finances,
+                    "prelevements.preparer",
+                    "prelevement",
+                )
+                .montant(rapport.montant_centimes)
+                .detail(&format!(
+                    "{} prélèvements préparés pour le {}, {} pré-notifications",
+                    rapport.prelevements_crees, b.date_execution, rapport.prenotifications
+                )),
             )
             .await?;
             publier_finance(
@@ -780,9 +784,20 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.exporter", "prelevement")
-                .montant(rows.iter().map(|r| r.montant_centimes).sum::<i64>())
-                .detail(&format!("export {nature} de {} prélèvements (exécution le {})", ids.len(), b.date_execution)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "prelevements.exporter",
+                "prelevement",
+            )
+            .montant(rows.iter().map(|r| r.montant_centimes).sum::<i64>())
+            .detail(&format!(
+                "export {nature} de {} prélèvements (exécution le {})",
+                ids.len(),
+                b.date_execution
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -847,9 +862,19 @@ impl PgEnt {
         if rapport.executes > 0 {
             journaliser_tx(
                 &mut tx,
-                &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.executer", "prelevement")
-                    .montant(rapport.montant_centimes)
-                    .detail(&format!("{} prélèvements constatés exécutés (date {})", rapport.executes, b.date_execution)),
+                &Acte::new(
+                    etab,
+                    Some(actor),
+                    role,
+                    Chemin::Finances,
+                    "prelevements.executer",
+                    "prelevement",
+                )
+                .montant(rapport.montant_centimes)
+                .detail(&format!(
+                    "{} prélèvements constatés exécutés (date {})",
+                    rapport.executes, b.date_execution
+                )),
             )
             .await?;
             publier_finance(
@@ -1009,11 +1034,18 @@ impl PgEnt {
         let foyer_nom = facture_row(&mut tx, etab, facture).await?.libelle_foyer();
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevement.rejeter", "prelevement")
-                .objet(prelevement)
-                .foyer(foyer)
-                .montant(montant)
-                .detail(&format!("rejet {code}")),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "prelevement.rejeter",
+                "prelevement",
+            )
+            .objet(prelevement)
+            .foyer(foyer)
+            .montant(montant)
+            .detail(&format!("rejet {code}")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1187,11 +1219,21 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "reglement.enregistrer", "reglement")
-                .objet(id)
-                .foyer(b.foyer_id)
-                .montant(b.montant_centimes)
-                .detail(&format!("règlement {} imputé sur les plus anciennes pièces", b.moyen)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "reglement.enregistrer",
+                "reglement",
+            )
+            .objet(id)
+            .foyer(b.foyer_id)
+            .montant(b.montant_centimes)
+            .detail(&format!(
+                "règlement {} imputé sur les plus anciennes pièces",
+                b.moyen
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1310,8 +1352,18 @@ impl PgEnt {
         if !nouvelles.is_empty() {
             journaliser_tx(
                 &mut tx,
-                &Acte::new(etab, Some(actor), role, Chemin::Finances, "relances.proposer", "relance")
-                    .detail(&format!("{} relances proposées (aucun envoi sans confirmation humaine)", nouvelles.len())),
+                &Acte::new(
+                    etab,
+                    Some(actor),
+                    role,
+                    Chemin::Finances,
+                    "relances.proposer",
+                    "relance",
+                )
+                .detail(&format!(
+                    "{} relances proposées (aucun envoi sans confirmation humaine)",
+                    nouvelles.len()
+                )),
             )
             .await?;
         }
@@ -1445,7 +1497,11 @@ impl PgEnt {
                 Some(actor),
                 role,
                 Chemin::Finances,
-                if confirmer { "relance.confirmer" } else { "relance.annuler" },
+                if confirmer {
+                    "relance.confirmer"
+                } else {
+                    "relance.annuler"
+                },
                 "relance",
             )
             .objet(id)
@@ -1477,11 +1533,13 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         // Deux exports simultanés choisiraient les mêmes pièces : le second échouerait sur l'index
         // unique des pièces actives. On sérialise les exports d'un établissement.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let p = params_tx(&mut tx, etab).await?;
         // KD-06 : les dates sont celles du fuseau de l'établissement (Europe/Paris par défaut).
         let fuseau: String = sqlx::query_scalar(
@@ -1611,23 +1669,22 @@ impl PgEnt {
             };
             let aux = tiers.get(cle).cloned();
             let (code, date_let) = lettrage.map(|l| (l.0, l.1)).unwrap_or((None, None));
-            let ligne = |compte: &str,
-                         aux: Option<String>,
-                         debit: i64,
-                         credit: i64,
-                         lettre: bool| Ecriture {
-                journal: p.journal_ventes.clone(),
-                numero: num,
-                date,
-                compte: compte.into(),
-                auxiliaire: aux,
-                piece: numero.clone(),
-                libelle: libelle.clone(),
-                debit,
-                credit,
-                lettrage: if lettre { code.clone() } else { None },
-                date_lettrage: if lettre { date_let } else { None },
-            };
+            let ligne =
+                |compte: &str, aux: Option<String>, debit: i64, credit: i64, lettre: bool| {
+                    Ecriture {
+                        journal: p.journal_ventes.clone(),
+                        numero: num,
+                        date,
+                        compte: compte.into(),
+                        auxiliaire: aux,
+                        piece: numero.clone(),
+                        libelle: libelle.clone(),
+                        debit,
+                        credit,
+                        lettrage: if lettre { code.clone() } else { None },
+                        date_lettrage: if lettre { date_let } else { None },
+                    }
+                };
             // Client : débit pour une facture, crédit pour un avoir.
             if *total >= 0 {
                 ecritures.push(ligne(&p.compte_clients, aux, *total, 0, true));
@@ -1645,7 +1702,12 @@ impl PgEnt {
         for (_, numero, _foyer, cle, montant, le, moyen, code, date_let) in &encs {
             num += 1;
             let libelle = format!("Règlement {numero} ({moyen})");
-            let tresorerie = calcul::compte_tresorerie(moyen, &p.compte_banque, &p.compte_cheques, &p.compte_caisse);
+            let tresorerie = calcul::compte_tresorerie(
+                moyen,
+                &p.compte_banque,
+                &p.compte_cheques,
+                &p.compte_caisse,
+            );
             let aux = tiers.get(cle).cloned();
             for (compte, aux_, debit, credit, lettre) in [
                 (tresorerie.to_string(), None, *montant, 0, false),
@@ -1697,7 +1759,9 @@ impl PgEnt {
             let definitif = match alloues.get(&e.numero) {
                 Some(n) => *n,
                 None => {
-                    let n = numero_continu_tx(&mut tx, etab, &e.journal, calcul::exercice_de(e.date)).await?;
+                    let n =
+                        numero_continu_tx(&mut tx, etab, &e.journal, calcul::exercice_de(e.date))
+                            .await?;
                     alloues.insert(e.numero, n);
                     n
                 }
@@ -1766,9 +1830,21 @@ impl PgEnt {
         .await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "export_comptable.produire", "export")
-                .objet(id)
-                .detail(&format!("{} écritures du {} au {}", ecritures.len(), b.debut, b.fin)),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "export_comptable.produire",
+                "export",
+            )
+            .objet(id)
+            .detail(&format!(
+                "{} écritures du {} au {}",
+                ecritures.len(),
+                b.debut,
+                b.fin
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1816,12 +1892,21 @@ impl PgEnt {
             .clone()
             .ok_or_else(|| conflit("contenu non conservé pour cet export (antérieur à CG0)"))?;
         if format!("{:x}", Sha256::digest(contenu.as_bytes())) != r.empreinte {
-            return Err(conflit("empreinte du fichier conservé différente : export altéré"));
+            return Err(conflit(
+                "empreinte du fichier conservé différente : export altéré",
+            ));
         }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "export_comptable.retelecharger", "export")
-                .objet(export),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "export_comptable.retelecharger",
+                "export",
+            )
+            .objet(export),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1845,11 +1930,13 @@ impl PgEnt {
             return Err(invalide("motif d'annulation : de 5 à 500 caractères"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_export:' || $1::TEXT, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let r: Option<(Option<DateTime<Utc>>,)> = sqlx::query_as(
             "SELECT annule_le FROM ent_fin_export WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -1885,9 +1972,16 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "export_comptable.annuler", "export")
-                .objet(export)
-                .detail(motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "export_comptable.annuler",
+                "export",
+            )
+            .objet(export)
+            .detail(motif),
         )
         .await?;
         let r: ExportRow = sqlx::query_as(
@@ -1986,7 +2080,11 @@ async fn numero_continu_tx(
 }
 
 /// KD-05 : numéro de tiers lisible (`C000123`) porté par le compte débiteur (à défaut, le foyer).
-pub(crate) async fn tiers_tx(conn: &mut PgConnection, etab: Uuid, cle: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn tiers_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cle: Uuid,
+) -> Result<String, EntDbError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_tiers:' || $1::TEXT, 0))")
         .bind(etab)
         .execute(&mut *conn)
@@ -2011,13 +2109,15 @@ pub(crate) async fn tiers_tx(conn: &mut PgConnection, etab: Uuid, cle: Uuid) -> 
     .await
     .map_err(db)?;
     let numero = calcul::numero_tiers(rang);
-    sqlx::query("INSERT INTO ent_fin_tiers (etablissement_id, compte_id, numero) VALUES ($1, $2, $3)")
-        .bind(etab)
-        .bind(cle)
-        .bind(&numero)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "INSERT INTO ent_fin_tiers (etablissement_id, compte_id, numero) VALUES ($1, $2, $3)",
+    )
+    .bind(etab)
+    .bind(cle)
+    .bind(&numero)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok(numero)
 }
 

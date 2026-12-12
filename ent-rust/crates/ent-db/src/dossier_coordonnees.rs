@@ -19,9 +19,9 @@
 
 use super::*;
 use crate::service::RefusMetier;
+use crate::tenant_tx::TenantTx;
 use ent_mail::OutgoingMail;
 use ent_sms::OutgoingSms;
-use crate::tenant_tx::TenantTx;
 
 pub const TYPES_COORDONNEE: [&str; 5] = ["email", "mobile", "fixe", "professionnel", "adresse"];
 /// Usages qu'une commande peut poser (`connexion` n'appartient qu'au compte).
@@ -102,7 +102,11 @@ pub fn normaliser_email(brut: &str) -> Result<String, EntDbError> {
         && e.is_ascii()
         && e.split_once('@')
             .map(|(a, d)| {
-                !a.is_empty() && d.contains('.') && !d.starts_with('.') && !d.ends_with('.') && !d.contains('@')
+                !a.is_empty()
+                    && d.contains('.')
+                    && !d.starts_with('.')
+                    && !d.ends_with('.')
+                    && !d.contains('@')
             })
             .unwrap_or(false)
         && !e.chars().any(char::is_whitespace);
@@ -131,7 +135,10 @@ pub fn normaliser_adresse(brut: &str) -> Result<String, EntDbError> {
 /// `j•••@gmail.com` : pour les listes (jamais la valeur entière hors fiche).
 pub fn masque_courriel(e: &str) -> String {
     match e.split_once('@') {
-        Some((a, d)) => format!("{}•••@{d}", a.chars().next().map(String::from).unwrap_or_default()),
+        Some((a, d)) => format!(
+            "{}•••@{d}",
+            a.chars().next().map(String::from).unwrap_or_default()
+        ),
         None => "••••".into(),
     }
 }
@@ -154,7 +161,6 @@ fn groupe_coordonnee(type_: &str) -> &'static str {
         _ => "telephone",
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // Types
@@ -300,7 +306,9 @@ fn normaliser_usages(u: &[String]) -> Result<Vec<String>, EntDbError> {
     for x in u {
         let x = x.trim();
         if !USAGES_COORDONNEE.contains(&x) {
-            return Err(invalide("usage inconnu (notifications, urgence, facturation)"));
+            return Err(invalide(
+                "usage inconnu (notifications, urgence, facturation)",
+            ));
         }
         if !out.iter().any(|y| y == x) {
             out.push(x.to_string());
@@ -324,7 +332,10 @@ fn normaliser_valeur(type_: &str, valeur: &str) -> Result<(String, String), EntD
             if type_ == "mobile" && n.starts_with("+33") && reel != "mobile" {
                 return Err(invalide("ce numéro n'est pas un mobile"));
             }
-            if type_ == "fixe" && reel == "mobile" && (n.starts_with("+336") || n.starts_with("+337")) {
+            if type_ == "fixe"
+                && reel == "mobile"
+                && (n.starts_with("+336") || n.starts_with("+337"))
+            {
                 return Err(invalide("ce numéro est un mobile"));
             }
             Ok((type_.to_string(), n))
@@ -599,7 +610,8 @@ impl PgEnt {
                     return Err(EntDbError::Domain(DomainError::NotFound));
                 }
                 if ecriture {
-                    self.exiger_pas_de_conflit_personne(etab, *actor, role, pid).await?;
+                    self.exiger_pas_de_conflit_personne(etab, *actor, role, pid)
+                        .await?;
                 }
                 Ok(pid)
             }
@@ -613,7 +625,8 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                r.map(|(id,)| id).ok_or(EntDbError::Domain(DomainError::NotFound))
+                r.map(|(id,)| id)
+                    .ok_or(EntDbError::Domain(DomainError::NotFound))
             }
         }
     }
@@ -649,7 +662,9 @@ impl PgEnt {
         personne_id: Option<Uuid>,
         avec_fermees: bool,
     ) -> Result<CoordonneesPersonne, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, false).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, false)
+            .await?;
         let adresses = self.coord_adresses_visibles(etab, auteur, pid).await?;
         let sql = format!(
             "SELECT {COLS_COORD} FROM ent_personne_coordonnee c
@@ -684,7 +699,9 @@ impl PgEnt {
         personne_id: Option<Uuid>,
         saisie: &CoordonneeSaisie,
     ) -> Result<Coordonnee, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let n = normaliser_saisie(saisie)?;
         let motif = motif_valide(&saisie.motif)?;
         if auteur.est_personne() && n.type_ == "adresse" {
@@ -711,7 +728,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouvertes >= COORDONNEES_MAX {
-            return Err(refus_conflit("trop de coordonnées enregistrées pour cette personne"));
+            return Err(refus_conflit(
+                "trop de coordonnées enregistrées pour cette personne",
+            ));
         }
         let (deja,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_personne_coordonnee
@@ -733,7 +752,11 @@ impl PgEnt {
             retirer_principal_tx(&mut tx, pid, &n.type_).await?;
         }
         let id = Uuid::new_v4();
-        let source = if auteur.est_personne() { "famille" } else { "saisie" };
+        let source = if auteur.est_personne() {
+            "famille"
+        } else {
+            "saisie"
+        };
         sqlx::query(
             "INSERT INTO ent_personne_coordonnee
                 (id, etablissement_id, personne_id, type, valeur, libelle, usages, principal, source,
@@ -756,7 +779,17 @@ impl PgEnt {
         let c = coord_lire_tx(&mut tx, etab, pid, id, false)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        histo_tx(&mut tx, etab, pid, &c, "ajout", saisie.raison.code(), motif.as_deref(), auteur).await?;
+        histo_tx(
+            &mut tx,
+            etab,
+            pid,
+            &c,
+            "ajout",
+            saisie.raison.code(),
+            motif.as_deref(),
+            auteur,
+        )
+        .await?;
         tracer_coordonnee_tx(&mut tx, etab, auteur, pid, id, &n.type_, "ajout").await?;
         commit(tx).await?;
         Ok(c)
@@ -774,7 +807,9 @@ impl PgEnt {
         raison: RaisonCoordonnee,
         motif: &Option<String>,
     ) -> Result<Coordonnee, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let motif = motif_valide(motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = personne_tx(&mut tx, etab, pid, true)
@@ -798,14 +833,24 @@ impl PgEnt {
             ));
         }
         if auteur.est_personne() && nature == NatureRemplacement::Correction {
-            return Err(refus_interdit("une correction est faite par le secrétariat"));
+            return Err(refus_interdit(
+                "une correction est faite par le secrétariat",
+            ));
         }
-        let type_voulu = if ancienne.type_ == "professionnel" { "professionnel" } else { ancienne.type_.as_str() };
+        let type_voulu = if ancienne.type_ == "professionnel" {
+            "professionnel"
+        } else {
+            ancienne.type_.as_str()
+        };
         let (type_, nouvelle) = if groupe_coordonnee(&ancienne.type_) == "telephone" {
             let n = normaliser_telephone(valeur).ok_or_else(|| {
                 invalide("numéro de téléphone non reconnu (indiquer l'indicatif du pays, ex. +33)")
             })?;
-            let t = if type_voulu == "professionnel" { "professionnel".to_string() } else { classer_telephone(&n).to_string() };
+            let t = if type_voulu == "professionnel" {
+                "professionnel".to_string()
+            } else {
+                classer_telephone(&n).to_string()
+            };
             (t, n)
         } else {
             normaliser_valeur(&ancienne.type_, valeur)?
@@ -830,7 +875,12 @@ impl PgEnt {
         if deja {
             return Err(refus_conflit("cette coordonnée est déjà enregistrée"));
         }
-        let mut usages: Vec<String> = ancienne.usages.iter().filter(|u| *u != "connexion").cloned().collect();
+        let mut usages: Vec<String> = ancienne
+            .usages
+            .iter()
+            .filter(|u| *u != "connexion")
+            .cloned()
+            .collect();
         if usages.is_empty() {
             usages.push("notifications".into());
         }
@@ -839,7 +889,8 @@ impl PgEnt {
         // qu'elle change est immédiat (fixe, poste professionnel).
         let en_attente = auteur.est_personne() && verifiable;
         let nouvelle_id = Uuid::new_v4();
-        let principal = ancienne.principal && !en_attente && usages.iter().any(|u| u == "notifications");
+        let principal =
+            ancienne.principal && !en_attente && usages.iter().any(|u| u == "notifications");
         if !en_attente {
             sqlx::query(
                 "UPDATE ent_personne_coordonnee SET au = GREATEST(now(), du), principal = false WHERE id = $1",
@@ -849,7 +900,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let source = if auteur.est_personne() { "famille" } else { "saisie" };
+        let source = if auteur.est_personne() {
+            "famille"
+        } else {
+            "saisie"
+        };
         sqlx::query(
             "INSERT INTO ent_personne_coordonnee
                 (id, etablissement_id, personne_id, type, valeur, libelle, usages, principal, source,
@@ -877,7 +932,17 @@ impl PgEnt {
             NatureRemplacement::Correction => "correction",
             NatureRemplacement::Remplacement => "remplacement",
         };
-        histo_tx(&mut tx, etab, pid, &c, nature_code, raison.code(), motif.as_deref(), auteur).await?;
+        histo_tx(
+            &mut tx,
+            etab,
+            pid,
+            &c,
+            nature_code,
+            raison.code(),
+            motif.as_deref(),
+            auteur,
+        )
+        .await?;
         tracer_coordonnee_tx(&mut tx, etab, auteur, pid, nouvelle_id, &type_, nature_code).await?;
         commit(tx).await?;
         Ok(c)
@@ -892,7 +957,9 @@ impl PgEnt {
         raison: RaisonCoordonnee,
         motif: &Option<String>,
     ) -> Result<(), EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let motif = motif_valide(motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personne_tx(&mut tx, etab, pid, true)
@@ -924,7 +991,17 @@ impl PgEnt {
         if c.principal {
             promouvoir_suivant_tx(&mut tx, pid, &c.type_).await?;
         }
-        histo_tx(&mut tx, etab, pid, &c, "retrait", raison.code(), motif.as_deref(), auteur).await?;
+        histo_tx(
+            &mut tx,
+            etab,
+            pid,
+            &c,
+            "retrait",
+            raison.code(),
+            motif.as_deref(),
+            auteur,
+        )
+        .await?;
         tracer_coordonnee_tx(&mut tx, etab, auteur, pid, c.id, &c.type_, "retrait").await?;
         commit(tx).await?;
         Ok(())
@@ -942,7 +1019,9 @@ impl PgEnt {
         usages: &[String],
         faire_principal: bool,
     ) -> Result<Coordonnee, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let nouveaux = normaliser_usages(usages)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personne_tx(&mut tx, etab, pid, true)
@@ -969,8 +1048,13 @@ impl PgEnt {
                     "une coordonnée principale doit servir aux notifications et être joignable",
                 ));
             }
-            if auteur.est_personne() && (c.type_ == "email" || c.type_ == "mobile") && c.verifiee_le.is_none() {
-                return Err(refus_conflit("vérifier cette coordonnée par un code avant d'en faire la principale"));
+            if auteur.est_personne()
+                && (c.type_ == "email" || c.type_ == "mobile")
+                && c.verifiee_le.is_none()
+            {
+                return Err(refus_conflit(
+                    "vérifier cette coordonnée par un code avant d'en faire la principale",
+                ));
             }
             retirer_principal_tx(&mut tx, pid, &c.type_).await?;
         }
@@ -988,8 +1072,22 @@ impl PgEnt {
         let apres = coord_lire_tx(&mut tx, etab, pid, c.id, false)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        let nature = if devient_principal { "principal" } else { "usages" };
-        histo_tx(&mut tx, etab, pid, &apres, nature, "changement_declare", None, auteur).await?;
+        let nature = if devient_principal {
+            "principal"
+        } else {
+            "usages"
+        };
+        histo_tx(
+            &mut tx,
+            etab,
+            pid,
+            &apres,
+            nature,
+            "changement_declare",
+            None,
+            auteur,
+        )
+        .await?;
         tracer_coordonnee_tx(&mut tx, etab, auteur, pid, c.id, &c.type_, nature).await?;
         commit(tx).await?;
         Ok(apres)
@@ -1001,7 +1099,9 @@ impl PgEnt {
         auteur: &Auteur<'_>,
         personne_id: Option<Uuid>,
     ) -> Result<Vec<HistoriqueCoordonnee>, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, false).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, false)
+            .await?;
         let adresses = self.coord_adresses_visibles(etab, auteur, pid).await?;
         #[derive(sqlx::FromRow)]
         struct Row {
@@ -1040,7 +1140,11 @@ impl PgEnt {
                 nature: r.nature,
                 raison: r.raison,
                 // Le motif saisi par le personnel reste interne : une famille ne le lit pas.
-                motif: if famille && r.via == "personnel" { None } else { r.motif },
+                motif: if famille && r.via == "personnel" {
+                    None
+                } else {
+                    r.motif
+                },
                 via: r.via,
                 par_nom: if famille { None } else { r.par_nom },
                 quand: r.quand,
@@ -1059,7 +1163,9 @@ impl PgEnt {
         personne_id: Option<Uuid>,
         coord_id: Uuid,
     ) -> Result<VerificationEnvoyee, EntDbError> {
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personne_tx(&mut tx, etab, pid, true)
             .await?
@@ -1071,13 +1177,22 @@ impl PgEnt {
         let canal = match c.type_.as_str() {
             "email" => "email",
             "mobile" => "sms",
-            _ => return Err(refus_invalide("seuls un e-mail ou un mobile se vérifient par code")),
+            _ => {
+                return Err(refus_invalide(
+                    "seuls un e-mail ou un mobile se vérifient par code",
+                ))
+            }
         };
         if c.verifiee_le.is_some() {
             return Err(refus_conflit("cette coordonnée est déjà vérifiée"));
         }
-        if matches!(c.delivrabilite.as_str(), "rebond_definitif" | "non_attribue" | "desinscrit") {
-            return Err(refus_conflit("cette coordonnée est signalée comme injoignable"));
+        if matches!(
+            c.delivrabilite.as_str(),
+            "rebond_definitif" | "non_attribue" | "desinscrit"
+        ) {
+            return Err(refus_conflit(
+                "cette coordonnée est signalée comme injoignable",
+            ));
         }
         if !auteur.est_personne() && personne_ne_pas_solliciter_tx(&mut tx, etab, pid).await? {
             return Err(refus_interdit("cette personne ne doit pas être sollicitée"));
@@ -1158,7 +1273,9 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 .sms()
                 .send(OutgoingSms {
                     to: c.valeur.clone(),
-                    body: format!("Code de vérification : {code} (valable {VERIFICATION_TTL_MINUTES} min)."),
+                    body: format!(
+                        "Code de vérification : {code} (valable {VERIFICATION_TTL_MINUTES} min)."
+                    ),
                 })
                 .await;
             matches!(r, Ok(ref r) if self.sms_envoi_reussi(r))
@@ -1200,7 +1317,9 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
             return Err(generique());
         }
-        let pid = self.coord_resoudre_personne(etab, auteur, personne_id, true).await?;
+        let pid = self
+            .coord_resoudre_personne(etab, auteur, personne_id, true)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         personne_tx(&mut tx, etab, pid, true)
             .await?
@@ -1245,7 +1364,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             return Err(generique());
         }
         attribuer_tx(&mut tx, auteur, "verification").await?;
-        let voie = if canal == "email" { "code_email" } else { "code_sms" };
+        let voie = if canal == "email" {
+            "code_email"
+        } else {
+            "code_sms"
+        };
         sqlx::query("UPDATE ent_coordonnee_verification SET statut = 'verifiee', verifiee_le = now() WHERE id = $1")
             .bind(vid)
             .execute(&mut *tx)
@@ -1266,7 +1389,17 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                histo_tx(&mut tx, etab, pid, &ancienne, "remplacement", "verification", None, auteur).await?;
+                histo_tx(
+                    &mut tx,
+                    etab,
+                    pid,
+                    &ancienne,
+                    "remplacement",
+                    "verification",
+                    None,
+                    auteur,
+                )
+                .await?;
             }
         }
         sqlx::query(
@@ -1283,7 +1416,17 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         let apres = coord_lire_tx(&mut tx, etab, pid, c.id, false)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        histo_tx(&mut tx, etab, pid, &apres, "verification", "verification", None, auteur).await?;
+        histo_tx(
+            &mut tx,
+            etab,
+            pid,
+            &apres,
+            "verification",
+            "verification",
+            None,
+            auteur,
+        )
+        .await?;
         tracer_coordonnee_tx(&mut tx, etab, auteur, pid, c.id, &c.type_, "verification").await?;
         commit(tx).await?;
         Ok(apres)
@@ -1299,7 +1442,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         personne_id: Uuid,
         avec_fermees: bool,
     ) -> Result<CoordonneesPersonne, EntDbError> {
-        self.coord_lire(etab, &Auteur::Personnel { actor, role }, Some(personne_id), avec_fermees).await
+        self.coord_lire(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            avec_fermees,
+        )
+        .await
     }
 
     pub async fn ajouter_coordonnee_for_actor(
@@ -1310,7 +1459,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         personne_id: Uuid,
         saisie: &CoordonneeSaisie,
     ) -> Result<Coordonnee, EntDbError> {
-        self.coord_ajouter(etab, &Auteur::Personnel { actor, role }, Some(personne_id), saisie).await
+        self.coord_ajouter(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            saisie,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1350,8 +1505,15 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         raison: RaisonCoordonnee,
         motif: &Option<String>,
     ) -> Result<(), EntDbError> {
-        self.coord_retirer(etab, &Auteur::Personnel { actor, role }, Some(personne_id), coord_id, raison, motif)
-            .await
+        self.coord_retirer(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            coord_id,
+            raison,
+            motif,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1383,7 +1545,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         role: &str,
         personne_id: Uuid,
     ) -> Result<Vec<HistoriqueCoordonnee>, EntDbError> {
-        self.coord_historique(etab, &Auteur::Personnel { actor, role }, Some(personne_id)).await
+        self.coord_historique(etab, &Auteur::Personnel { actor, role }, Some(personne_id))
+            .await
     }
 
     pub async fn demander_verification_for_actor(
@@ -1394,8 +1557,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         personne_id: Uuid,
         coord_id: Uuid,
     ) -> Result<VerificationEnvoyee, EntDbError> {
-        self.coord_demander_verification(etab, &Auteur::Personnel { actor, role }, Some(personne_id), coord_id)
-            .await
+        self.coord_demander_verification(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            coord_id,
+        )
+        .await
     }
 
     pub async fn verifier_coordonnee_for_actor(
@@ -1407,14 +1575,25 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         coord_id: Uuid,
         code: &str,
     ) -> Result<Coordonnee, EntDbError> {
-        self.coord_verifier(etab, &Auteur::Personnel { actor, role }, Some(personne_id), coord_id, code)
-            .await
+        self.coord_verifier(
+            etab,
+            &Auteur::Personnel { actor, role },
+            Some(personne_id),
+            coord_id,
+            code,
+        )
+        .await
     }
 
     // -- Façades « soi » (la personne elle-même) -------------------------------
 
-    pub async fn mes_coordonnees(&self, etab: Uuid, user: Uuid) -> Result<CoordonneesPersonne, EntDbError> {
-        self.coord_lire(etab, &Auteur::Personne { actor: user }, None, false).await
+    pub async fn mes_coordonnees(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<CoordonneesPersonne, EntDbError> {
+        self.coord_lire(etab, &Auteur::Personne { actor: user }, None, false)
+            .await
     }
 
     pub async fn ajouter_ma_coordonnee(
@@ -1423,7 +1602,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         user: Uuid,
         saisie: &CoordonneeSaisie,
     ) -> Result<Coordonnee, EntDbError> {
-        self.coord_ajouter(etab, &Auteur::Personne { actor: user }, None, saisie).await
+        self.coord_ajouter(etab, &Auteur::Personne { actor: user }, None, saisie)
+            .await
     }
 
     pub async fn remplacer_ma_coordonnee(
@@ -1473,8 +1653,15 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         usages: &[String],
         faire_principal: bool,
     ) -> Result<Coordonnee, EntDbError> {
-        self.coord_modifier_usages(etab, &Auteur::Personne { actor: user }, None, coord_id, usages, faire_principal)
-            .await
+        self.coord_modifier_usages(
+            etab,
+            &Auteur::Personne { actor: user },
+            None,
+            coord_id,
+            usages,
+            faire_principal,
+        )
+        .await
     }
 
     pub async fn mon_historique_coordonnees(
@@ -1482,7 +1669,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         etab: Uuid,
         user: Uuid,
     ) -> Result<Vec<HistoriqueCoordonnee>, EntDbError> {
-        self.coord_historique(etab, &Auteur::Personne { actor: user }, None).await
+        self.coord_historique(etab, &Auteur::Personne { actor: user }, None)
+            .await
     }
 
     pub async fn demander_verification_ma_coordonnee(
@@ -1491,7 +1679,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         user: Uuid,
         coord_id: Uuid,
     ) -> Result<VerificationEnvoyee, EntDbError> {
-        self.coord_demander_verification(etab, &Auteur::Personne { actor: user }, None, coord_id).await
+        self.coord_demander_verification(etab, &Auteur::Personne { actor: user }, None, coord_id)
+            .await
     }
 
     pub async fn verifier_ma_coordonnee(
@@ -1501,7 +1690,14 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         coord_id: Uuid,
         code: &str,
     ) -> Result<Coordonnee, EntDbError> {
-        self.coord_verifier(etab, &Auteur::Personne { actor: user }, None, coord_id, code).await
+        self.coord_verifier(
+            etab,
+            &Auteur::Personne { actor: user },
+            None,
+            coord_id,
+            code,
+        )
+        .await
     }
 }
 
@@ -1516,7 +1712,10 @@ pub(crate) fn code_six_chiffres() -> String {
 /// valeurs, une base volée ne doit pas permettre de le retrouver (fail-closed sans secret).
 pub(crate) fn empreinte_verification(id: Uuid, code: &str) -> Result<String, EntDbError> {
     let secret = ent_auth::SecretBox::from_env()?;
-    Ok(secret.hmac_hex("coordonnee-verification-v1", format!("{id}:{}", code.trim()).as_bytes())?)
+    Ok(secret.hmac_hex(
+        "coordonnee-verification-v1",
+        format!("{id}:{}", code.trim()).as_bytes(),
+    )?)
 }
 
 #[cfg(test)]
@@ -1557,21 +1756,37 @@ mod tests {
 
     #[test]
     fn valeurs_normalisees_et_refusees() {
-        assert_eq!(normaliser_valeur("email", " Jean.Dupont@Exemple.FR ").unwrap().1, "jean.dupont@exemple.fr");
+        assert_eq!(
+            normaliser_valeur("email", " Jean.Dupont@Exemple.FR ")
+                .unwrap()
+                .1,
+            "jean.dupont@exemple.fr"
+        );
         assert!(normaliser_valeur("email", "pas-un-email").is_err());
         assert!(normaliser_valeur("email", "a@b@c.fr").is_err());
         assert!(normaliser_valeur("email", "a@x.fr,v@y.fr").is_err());
         assert!(normaliser_valeur("email", "<a@x.fr>").is_err());
         assert!(normaliser_valeur("email", "a@x.fr,v@y.fr").is_err());
         assert!(normaliser_valeur("email", "<a@x.fr>").is_err());
-        assert_eq!(normaliser_valeur("mobile", "07 12 34 56 78").unwrap().1, "+33712345678");
-        assert!(normaliser_valeur("mobile", "01 02 03 04 05").is_err(), "un fixe n'est pas un mobile");
-        assert!(normaliser_valeur("fixe", "06 12 34 56 78").is_err(), "un mobile n'est pas un fixe");
+        assert_eq!(
+            normaliser_valeur("mobile", "07 12 34 56 78").unwrap().1,
+            "+33712345678"
+        );
+        assert!(
+            normaliser_valeur("mobile", "01 02 03 04 05").is_err(),
+            "un fixe n'est pas un mobile"
+        );
+        assert!(
+            normaliser_valeur("fixe", "06 12 34 56 78").is_err(),
+            "un mobile n'est pas un fixe"
+        );
         assert!(normaliser_valeur("professionnel", "06 12 34 56 78").is_ok());
         assert!(normaliser_valeur("telex", "1").is_err());
         assert!(normaliser_valeur("adresse", "12").is_err());
         assert_eq!(
-            normaliser_valeur("adresse", "  12  rue des Lilas \n\n 75011   Paris ").unwrap().1,
+            normaliser_valeur("adresse", "  12  rue des Lilas \n\n 75011   Paris ")
+                .unwrap()
+                .1,
             "12 rue des Lilas\n75011 Paris"
         );
     }
@@ -1586,8 +1801,14 @@ mod tests {
 
     #[test]
     fn usages_normalises() {
-        assert_eq!(normaliser_usages(&[]).unwrap(), vec!["notifications".to_string()]);
-        assert!(normaliser_usages(&["connexion".into()]).is_err(), "connexion appartient au compte");
+        assert_eq!(
+            normaliser_usages(&[]).unwrap(),
+            vec!["notifications".to_string()]
+        );
+        assert!(
+            normaliser_usages(&["connexion".into()]).is_err(),
+            "connexion appartient au compte"
+        );
         assert_eq!(
             normaliser_usages(&["urgence".into(), "urgence".into(), "facturation".into()]).unwrap(),
             vec!["urgence".to_string(), "facturation".to_string()]
@@ -1600,6 +1821,11 @@ mod tests {
         assert!(motif_valide(&Some("  ".into())).unwrap().is_none());
         assert!(motif_valide(&Some("ab".into())).is_err());
         assert!(motif_valide(&Some("x".repeat(501))).is_err());
-        assert_eq!(motif_valide(&Some(" demande orale ".into())).unwrap().as_deref(), Some("demande orale"));
+        assert_eq!(
+            motif_valide(&Some(" demande orale ".into()))
+                .unwrap()
+                .as_deref(),
+            Some("demande orale")
+        );
     }
 }

@@ -623,11 +623,13 @@ async fn g5_non_notification_cloture_et_registre_fige() {
     .execute(ent.pool_verif())
     .await;
     assert!(r.is_err(), "mesure en ajout seul (UPDATE)");
-    let r = sqlx::query("DELETE FROM rgp_violation_mesure WHERE etablissement_id = $1 AND violation_id = $2")
-        .bind(etab)
-        .bind(id)
-        .execute(ent.pool_verif())
-        .await;
+    let r = sqlx::query(
+        "DELETE FROM rgp_violation_mesure WHERE etablissement_id = $1 AND violation_id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .execute(ent.pool_verif())
+    .await;
     assert!(r.is_err(), "mesure en ajout seul (DELETE)");
     let v = ent
         .violations_clore(
@@ -758,15 +760,17 @@ async fn g5_incident_de_securite_sans_atteinte() {
         .await
         .unwrap();
     assert_eq!(v.nature_incident, "violation");
-    assert!(v
-        .chronologie
-        .iter()
-        .any(|e| e.texte.as_deref().is_some_and(|t| t.contains("aucune donnée personnelle"))));
+    assert!(v.chronologie.iter().any(|e| e
+        .texte
+        .as_deref()
+        .is_some_and(|t| t.contains("aucune donnée personnelle"))));
     // La direction requalifie.
     let mut q = qualif(&[], false);
     q.nature_incident = "incident_securite";
     q.confidentialite = false;
-    ent.violations_qualifier(etab, dir, DIR, m.id, q).await.expect("requalification");
+    ent.violations_qualifier(etab, dir, DIR, m.id, q)
+        .await
+        .expect("requalification");
     let v = ent
         .violations_fiche_a(etab, dir, DIR, m.id, maintenant + Duration::hours(100))
         .await
@@ -1159,10 +1163,11 @@ async fn g5_personnes_calculees_puis_informees_une_fois() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err(), "personnes concernées figées (DELETE)");
-    let r = sqlx::query("UPDATE rgp_violation_personne SET informee_le = NULL WHERE violation_id = $1")
-        .bind(id)
-        .execute(ent.pool_verif())
-        .await;
+    let r =
+        sqlx::query("UPDATE rgp_violation_personne SET informee_le = NULL WHERE violation_id = $1")
+            .bind(id)
+            .execute(ent.pool_verif())
+            .await;
     assert!(r.is_err(), "personnes concernées figées (UPDATE)");
 }
 
@@ -1437,18 +1442,31 @@ async fn g5_risque_releve_apres_non_notification() {
     ent.violations_decider_risque(etab, dir, DIR, id, "faible", "nom et classe")
         .await
         .unwrap();
-    ent.violations_justifier_non_notification(etab, dir, DIR, id, "risque faible : nom et classe seulement")
-        .await
-        .unwrap();
+    ent.violations_justifier_non_notification(
+        etab,
+        dir,
+        DIR,
+        id,
+        "risque faible : nom et classe seulement",
+    )
+    .await
+    .unwrap();
     let v = ent
-        .violations_decider_risque(etab, dir, DIR, id, "avere", "les notes étaient aussi jointes")
+        .violations_decider_risque(
+            etab,
+            dir,
+            DIR,
+            id,
+            "avere",
+            "les notes étaient aussi jointes",
+        )
         .await
         .expect("risque relevé");
     assert!(v.non_notification_motif.is_none(), "la justification tombe");
-    assert!(v
-        .chronologie
-        .iter()
-        .any(|e| e.texte.as_deref().is_some_and(|t| t.contains("justification de non-notification tombe"))));
+    assert!(v.chronologie.iter().any(|e| e
+        .texte
+        .as_deref()
+        .is_some_and(|t| t.contains("justification de non-notification tombe"))));
     ent.violations_notifier_cnil(etab, dir, DIR, id, maintenant, "CNIL-2027-0200", None)
         .await
         .expect("notification après relèvement");
@@ -1872,11 +1890,20 @@ async fn g5c_console_editeur_trouver_lister_propagations() {
     assert_eq!(v.id, pv);
     assert_eq!(v.etat, "ouverte");
     assert_eq!(
-        ent.violations_plateforme_trouver(&reference.to_lowercase()).await.unwrap().id,
+        ent.violations_plateforme_trouver(&reference.to_lowercase())
+            .await
+            .unwrap()
+            .id,
         pv,
         "référence saisie en minuscules"
     );
-    assert_eq!(ent.violations_plateforme_trouver(&pv.to_string()).await.unwrap().reference, reference);
+    assert_eq!(
+        ent.violations_plateforme_trouver(&pv.to_string())
+            .await
+            .unwrap()
+            .reference,
+        reference
+    );
     assert!(matches!(
         ent.violations_plateforme_trouver("P-1999-999").await,
         Err(EntDbError::Domain(DomainError::NotFound))
@@ -1888,7 +1915,11 @@ async fn g5c_console_editeur_trouver_lister_propagations() {
         .iter()
         .any(|l| l.id == pv));
     // Personne n'est informé tant que l'éditeur n'a pas propagé.
-    assert!(ent.violations_plateforme_propagations(pv).await.unwrap().is_empty());
+    assert!(ent
+        .violations_plateforme_propagations(pv)
+        .await
+        .unwrap()
+        .is_empty());
     // Le labo ne crée pas toujours la fiche de l'établissement (la production l'a toujours).
     sqlx::query(
         "INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'g5c-' || substr($1::text, 1, 8), 'Collège G5c')
@@ -1898,14 +1929,23 @@ async fn g5c_console_editeur_trouver_lister_propagations() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let cible = ent.violations_plateforme_cible(cast.etablissement_id).await.unwrap();
+    let cible = ent
+        .violations_plateforme_cible(cast.etablissement_id)
+        .await
+        .unwrap();
     assert!(!cible.slug.is_empty());
     assert!(matches!(
         ent.violations_plateforme_cible(Uuid::new_v4()).await,
         Err(EntDbError::Domain(DomainError::NotFound))
     ));
     let (va, _) = ent
-        .violations_plateforme_propager(pv, cast.etablissement_id, "travaux de 3e indisponibles", Some(90), maintenant)
+        .violations_plateforme_propager(
+            pv,
+            cast.etablissement_id,
+            "travaux de 3e indisponibles",
+            Some(90),
+            maintenant,
+        )
         .await
         .unwrap();
     let p = ent.violations_plateforme_propagations(pv).await.unwrap();
@@ -1914,11 +1954,19 @@ async fn g5c_console_editeur_trouver_lister_propagations() {
     assert_eq!(p[0].etablissement_slug, cible.slug);
     assert_eq!(p[0].personnes_nombre, Some(90));
     let fiche = ent
-        .violations_fiche_a(cast.etablissement_id, cast.direction.user_id, DIR, va, maintenant)
+        .violations_fiche_a(
+            cast.etablissement_id,
+            cast.direction.user_id,
+            DIR,
+            va,
+            maintenant,
+        )
         .await
         .unwrap();
     assert_eq!(p[0].reference_locale, fiche.reference);
-    assert!(!p.iter().any(|x| x.etablissement_id == autre.etablissement_id));
+    assert!(!p
+        .iter()
+        .any(|x| x.etablissement_id == autre.etablissement_id));
 }
 
 /// Fiches PDF : réservées aux gestionnaires, instants dans le fuseau de l'établissement, filtre dit en clair, 404
@@ -1932,7 +1980,13 @@ async fn g5c_fiches_pdf_droits_fuseau_et_cloisonnement() {
     let maintenant = instant();
     let id = violation_connue_il_y_a(&ent, &cast, maintenant, Duration::hours(5)).await;
     let (reference, pdf) = ent
-        .violations_fiche_pdf_a(cast.etablissement_id, cast.direction.user_id, DIR, id, maintenant)
+        .violations_fiche_pdf_a(
+            cast.etablissement_id,
+            cast.direction.user_id,
+            DIR,
+            id,
+            maintenant,
+        )
         .await
         .unwrap();
     assert!(reference.starts_with("V-"));
@@ -1947,14 +2001,31 @@ async fn g5c_fiches_pdf_droits_fuseau_et_cloisonnement() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert!(texte.contains(&attendu), "prise de connaissance « {attendu} » : {texte}");
+    assert!(
+        texte.contains(&attendu),
+        "prise de connaissance « {attendu} » : {texte}"
+    );
     // Un professeur n'a pas le registre ; une autre direction ne voit pas cette violation (404 neutre).
     assert!(matches!(
-        ent.violations_fiche_pdf_a(cast.etablissement_id, cast.prof.user_id, PROF, id, maintenant).await,
+        ent.violations_fiche_pdf_a(
+            cast.etablissement_id,
+            cast.prof.user_id,
+            PROF,
+            id,
+            maintenant
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.violations_fiche_pdf_a(autre.etablissement_id, autre.direction.user_id, DIR, id, maintenant).await,
+        ent.violations_fiche_pdf_a(
+            autre.etablissement_id,
+            autre.direction.user_id,
+            DIR,
+            id,
+            maintenant
+        )
+        .await,
         Err(EntDbError::Domain(DomainError::NotFound))
     ));
     let registre = ent
@@ -1970,10 +2041,18 @@ async fn g5c_fiches_pdf_droits_fuseau_et_cloisonnement() {
         .await
         .unwrap();
     let t = ent_pdf::releve::texte(&registre);
-    assert!(t.contains(&reference) && t.contains("état « à qualifier »"), "{t}");
+    assert!(
+        t.contains(&reference) && t.contains("état « à qualifier »"),
+        "{t}"
+    );
     assert!(matches!(
-        ent.violations_registre_pdf(cast.etablissement_id, cast.prof.user_id, PROF, FiltreRegistre::default())
-            .await,
+        ent.violations_registre_pdf(
+            cast.etablissement_id,
+            cast.prof.user_id,
+            PROF,
+            FiltreRegistre::default()
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
 }

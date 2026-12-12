@@ -117,12 +117,21 @@ static HORS_FLUX: std::sync::LazyLock<Mutex<std::collections::HashMap<uuid::Uuid
 
 #[cfg(all(test, feature = "labo"))]
 pub(crate) fn compter_hors_flux(etab: uuid::Uuid) {
-    *HORS_FLUX.lock().unwrap_or_else(|p| p.into_inner()).entry(etab).or_default() += 1;
+    *HORS_FLUX
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .entry(etab)
+        .or_default() += 1;
 }
 
 #[cfg(all(test, feature = "labo"))]
 pub(crate) fn observations_hors_flux(etab: uuid::Uuid) -> u64 {
-    HORS_FLUX.lock().unwrap_or_else(|p| p.into_inner()).get(&etab).copied().unwrap_or(0)
+    HORS_FLUX
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&etab)
+        .copied()
+        .unwrap_or(0)
 }
 
 /// Observe la borne du flux et journalise. Appelée à chaque lecture de la borne, **par le flux et hors du flux**

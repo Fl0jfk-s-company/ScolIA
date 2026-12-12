@@ -63,7 +63,10 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/balance", get(balance))
         .route("/comptabilite/budgets", get(budgets).post(creer_budget))
         .route("/comptabilite/budgets/suivi", get(suivi_budget))
-        .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
+        .route(
+            "/comptabilite/budgets/{id}",
+            get(budget).delete(supprimer_budget),
+        )
         .route("/comptabilite/budgets/{id}/lignes", put(ligne_budget))
         .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
         .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))

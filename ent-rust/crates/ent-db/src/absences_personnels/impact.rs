@@ -45,7 +45,12 @@ pub fn touche_l_organisation(etat: &str) -> bool {
 /// États posés par le lot A4 (propositions, sollicitations, autres réponses) : conservés au recalcul tant que
 /// l'emploi du temps n'affirme rien d'autre.
 const ETATS_REPONSE_POSEE: &[&str] = &[
-    "propose", "sollicite", "autre_cours", "deplace", "continuite", "supplee",
+    "propose",
+    "sollicite",
+    "autre_cours",
+    "deplace",
+    "continuite",
+    "supplee",
 ];
 
 /// État d'un impact selon ce que dit l'emploi du temps (faits du socle 10 et exception historique).
@@ -61,7 +66,9 @@ pub fn etat_derive_de_la_seance(
     if etat_seance == "annulee" || exception_kind == Some("annulation") {
         return Some("annule");
     }
-    if remplacant_distinct || (exception_kind == Some("remplacement") && exception_remplacant_distinct) {
+    if remplacant_distinct
+        || (exception_kind == Some("remplacement") && exception_remplacant_distinct)
+    {
         return Some("remplace");
     }
     None
@@ -77,7 +84,11 @@ pub fn etat_apres_calcul(
     let etat = match derive {
         Some(d) => d,
         None => match existant {
-            Some(e) => ETATS_REPONSE_POSEE.iter().find(|x| **x == e).copied().unwrap_or("a_traiter"),
+            Some(e) => ETATS_REPONSE_POSEE
+                .iter()
+                .find(|x| **x == e)
+                .copied()
+                .unwrap_or("a_traiter"),
             None => "a_traiter",
         },
     };
@@ -146,19 +157,33 @@ const IMPACT_SELECT: &str = "SELECT i.id, i.absence_id, i.type AS type_impact, i
    LEFT JOIN ent_edt_seance s ON s.etablissement_id = i.etablissement_id AND s.id = i.seance_id";
 
 fn impact_dto(r: ImpactLigne) -> ImpactDto {
-    let seance = match (r.seance_id, r.creneau_id, r.jour, r.heure_debut, r.heure_fin, r.classe, r.matiere_libelle) {
-        (Some(seance_id), Some(creneau_id), Some(jour), Some(hd), Some(hf), Some(classe), Some(matiere)) => {
-            Some(SeanceImpactDto {
-                seance_id,
-                creneau_id,
-                jour,
-                heure_debut: hd,
-                heure_fin: hf,
-                classe,
-                matiere_libelle: matiere,
-                salle: r.salle,
-            })
-        }
+    let seance = match (
+        r.seance_id,
+        r.creneau_id,
+        r.jour,
+        r.heure_debut,
+        r.heure_fin,
+        r.classe,
+        r.matiere_libelle,
+    ) {
+        (
+            Some(seance_id),
+            Some(creneau_id),
+            Some(jour),
+            Some(hd),
+            Some(hf),
+            Some(classe),
+            Some(matiere),
+        ) => Some(SeanceImpactDto {
+            seance_id,
+            creneau_id,
+            jour,
+            heure_debut: hd,
+            heure_fin: hf,
+            classe,
+            matiere_libelle: matiere,
+            salle: r.salle,
+        }),
         _ => None,
     };
     ImpactDto {
@@ -209,8 +234,14 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let mut touchees: Vec<Touchee> = Vec::new();
-        if let (true, Some(user), false) = (touche_l_organisation(&a.etat), a.agent_user_id, plages.is_empty()) {
-            touchees = self.seances_touchees_par(conn, etab, absence_id, a.agent_id, user, &plages).await?;
+        if let (true, Some(user), false) = (
+            touche_l_organisation(&a.etat),
+            a.agent_user_id,
+            plages.is_empty(),
+        ) {
+            touchees = self
+                .seances_touchees_par(conn, etab, absence_id, a.agent_id, user, &plages)
+                .await?;
         }
         // Existant.
         let existants: Vec<(Uuid, Option<Uuid>, String, Option<Uuid>)> = sqlx::query_as(
@@ -230,7 +261,11 @@ impl PgEnt {
         for t in &touchees {
             vues.insert(t.seance_id);
             let existant = par_seance.get(&t.seance_id);
-            let etat = etat_apres_calcul(t.derive, existant.map(|e| e.1.as_str()), t.fin <= maintenant);
+            let etat = etat_apres_calcul(
+                t.derive,
+                existant.map(|e| e.1.as_str()),
+                t.fin <= maintenant,
+            );
             let impact_id = match existant {
                 Some((id, ..)) => {
                     sqlx::query(
@@ -266,7 +301,8 @@ impl PgEnt {
                     id
                 }
             };
-            self.synchroniser_reponse_historique(conn, etab, impact_id, t, actor).await?;
+            self.synchroniser_reponse_historique(conn, etab, impact_id, t, actor)
+                .await?;
         }
         // Séances qui ne sont plus touchées (nouvelle version d'EDT, plage retirée, absence annulée).
         let mut a_revoir = 0u32;
@@ -289,7 +325,17 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if closes > 0 {
-                journal(conn, etab, absence_id, "sollicitation_close_sans_objet", Some("impact"), Some(etat.as_str()), None, actor).await?;
+                journal(
+                    conn,
+                    etab,
+                    absence_id,
+                    "sollicitation_close_sans_objet",
+                    Some("impact"),
+                    Some(etat.as_str()),
+                    None,
+                    actor,
+                )
+                .await?;
             }
             let (a_reponse,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_absp_reponse WHERE etablissement_id = $1 AND impact_id = $2)
@@ -300,7 +346,10 @@ impl PgEnt {
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if reponse.is_none() && !a_reponse && matches!(etat.as_str(), "a_traiter" | "non_assure" | "sans_objet") {
+            if reponse.is_none()
+                && !a_reponse
+                && matches!(etat.as_str(), "a_traiter" | "non_assure" | "sans_objet")
+            {
                 sqlx::query("DELETE FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(id)
@@ -343,7 +392,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if a_remplacement {
-            self.synchroniser_remplacement_tx(conn, etab, absence_id, Some(actor)).await?;
+            self.synchroniser_remplacement_tx(conn, etab, absence_id, Some(actor))
+                .await?;
         }
         Ok((touchees.len() as u32, a_revoir))
     }
@@ -358,16 +408,27 @@ impl PgEnt {
         absence_id: Uuid,
         actor: Uuid,
     ) {
-        if sqlx::query("SAVEPOINT impact_absence").execute(&mut *conn).await.is_err() {
+        if sqlx::query("SAVEPOINT impact_absence")
+            .execute(&mut *conn)
+            .await
+            .is_err()
+        {
             return;
         }
-        match self.recalculer_impact_tx(conn, etab, absence_id, actor).await {
+        match self
+            .recalculer_impact_tx(conn, etab, absence_id, actor)
+            .await
+        {
             Ok(_) => {
-                let _ = sqlx::query("RELEASE SAVEPOINT impact_absence").execute(&mut *conn).await;
+                let _ = sqlx::query("RELEASE SAVEPOINT impact_absence")
+                    .execute(&mut *conn)
+                    .await;
             }
             Err(e) => {
                 tracing::warn!(absence = %absence_id, "recalcul d'impact différé : {e}");
-                let _ = sqlx::query("ROLLBACK TO SAVEPOINT impact_absence").execute(&mut *conn).await;
+                let _ = sqlx::query("ROLLBACK TO SAVEPOINT impact_absence")
+                    .execute(&mut *conn)
+                    .await;
             }
         }
     }
@@ -394,12 +455,19 @@ impl PgEnt {
         .map_err(db)?;
         let dernier = dernier.min(premier + Duration::days(366));
         // L'agent lit ses propres séances (D-022) : le calcul n'emprunte aucun rôle de gestion.
-        let soi = Acteur { etablissement_id: etab, user_id: user, role: "prof" };
+        let soi = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role: "prof",
+        };
         let mut seances: Vec<SeanceEdt> = Vec::new();
         let mut d = premier;
         while d <= dernier {
             let f = (d + Duration::days(60)).min(dernier);
-            seances.extend(self.edt_seances(&soi, CibleSeances::Intervenant(user), d, f).await?);
+            seances.extend(
+                self.edt_seances(&soi, CibleSeances::Intervenant(user), d, f)
+                    .await?,
+            );
             d = f + Duration::days(1);
         }
         // Co-enseignant en saisie : le port ne retourne que titulaires et remplaçants ; les séances où l'agent
@@ -466,7 +534,11 @@ impl PgEnt {
             let est_principal = s.prof_user_id == user || s.remplacant_user_id == Some(user);
             let mes: Vec<&(Uuid, Uuid, Option<Uuid>, String, bool)> =
                 figes.iter().filter(|f| f.0 == s.id).collect();
-            let retires: HashSet<Uuid> = mes.iter().filter(|f| f.3 == "retire").map(|f| f.1).collect();
+            let retires: HashSet<Uuid> = mes
+                .iter()
+                .filter(|f| f.3 == "retire")
+                .map(|f| f.1)
+                .collect();
             let ajoutes: Vec<(Uuid, Option<Uuid>)> = mes
                 .iter()
                 .filter(|f| f.3 == "ajoute" && f.4 && !retires.contains(&f.1))
@@ -477,9 +549,16 @@ impl PgEnt {
                 continue;
             }
             // R-AP25 : un autre intervenant en saisie présent suffit, la séance n'est pas touchée.
-            let mut autres: Vec<Uuid> = ajoutes.iter().filter(|(ag, _)| *ag != agent_id).map(|(ag, _)| *ag).collect();
+            let mut autres: Vec<Uuid> = ajoutes
+                .iter()
+                .filter(|(ag, _)| *ag != agent_id)
+                .map(|(ag, _)| *ag)
+                .collect();
             if est_ajoute && !est_principal {
-                if let Some(p) = principal_agent(conn, etab, s.remplacant_user_id.unwrap_or(s.prof_user_id)).await? {
+                if let Some(p) =
+                    principal_agent(conn, etab, s.remplacant_user_id.unwrap_or(s.prof_user_id))
+                        .await?
+                {
                     autres.push(p);
                 }
             }
@@ -493,8 +572,11 @@ impl PgEnt {
             if quelqu_un_present {
                 continue;
             }
-            let exc = exceptions.iter().find(|e| e.0 == s.creneau_id && e.1 == s.jour);
-            let remplacant_distinct = s.remplacant_user_id.is_some_and(|r| r != user) && s.prof_user_id == user;
+            let exc = exceptions
+                .iter()
+                .find(|e| e.0 == s.creneau_id && e.1 == s.jour);
+            let remplacant_distinct =
+                s.remplacant_user_id.is_some_and(|r| r != user) && s.prof_user_id == user;
             let derive = etat_derive_de_la_seance(
                 &s.etat,
                 remplacant_distinct,
@@ -531,7 +613,10 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        let voulue = t.exception.as_ref().filter(|e| matches!(e.1.as_str(), "remplacement" | "annulation"));
+        let voulue = t
+            .exception
+            .as_ref()
+            .filter(|e| matches!(e.1.as_str(), "remplacement" | "annulation"));
         match (voulue, active) {
             (Some(e), Some((_, Some(reference)))) if reference == e.0 => {}
             (Some(e), ancienne) => {
@@ -583,7 +668,9 @@ impl PgEnt {
         absence_id: Uuid,
     ) -> Result<(u32, u32), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = self.recalculer_impact_tx(&mut tx, etab, absence_id, actor).await?;
+        let r = self
+            .recalculer_impact_tx(&mut tx, etab, absence_id, actor)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -593,9 +680,12 @@ impl PgEnt {
     /// échec n'arrête pas les autres.
     pub async fn recalculer_impacts_a_venir(&self) -> Result<BilanImpactDto, EntDbError> {
         let mut bilan = BilanImpactDto::default();
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("absences_personnels_impact"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("absences_personnels_impact"),
+        )
+        .await
+        .map_err(db)?
         {
             let ids: Vec<(Uuid, Uuid)> = sqlx::query_as(
                 "SELECT DISTINCT a.id, a.saisie_par_user_id FROM ent_absp_absence a
@@ -625,14 +715,35 @@ impl PgEnt {
 
     // ───────────────────────────── Lectures ─────────────────────────────
 
-    pub(super) async fn voit_renforcees(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<bool, EntDbError> {
+    pub(super) async fn voit_renforcees(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
         Ok(matches!(Role::parse(role), Some(Role::Direction))
-            || self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider).await?)
+            || self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
+                .await?)
     }
 
-    pub(super) async fn peut_lire_organisation(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<bool, EntDbError> {
-        Ok(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireOrganisation).await?
-            || self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireNature).await?)
+    pub(super) async fn peut_lire_organisation(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        Ok(self
+            .a_droit_abs(
+                etab,
+                actor,
+                role,
+                Action::PersonnelsAbsencesLireOrganisation,
+            )
+            .await?
+            || self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireNature)
+                .await?)
     }
 
     /// ABP-150 : l'impact d'une absence (séances), sans nature. L'agent voit le sien ; l'organisation (adjoint,
@@ -663,7 +774,8 @@ impl PgEnt {
         if !(suis_absent || (organisation && (!renforcee || voit_renforcees))) {
             return Err(introuvable());
         }
-        self.recalculer_impact_tx(&mut tx, etab, absence_id, actor).await?;
+        self.recalculer_impact_tx(&mut tx, etab, absence_id, actor)
+            .await?;
         let rows: Vec<ImpactLigne> = sqlx::query_as(&format!(
             "{IMPACT_SELECT} WHERE i.etablissement_id = $1 AND i.absence_id = $2 ORDER BY i.debut, i.id"
         ))
@@ -739,14 +851,27 @@ impl PgEnt {
             compteurs.ajouter(&r.etat);
             let heure = r.heure_debut.expect("séance jointe");
             let agent_label = if renforcee && !voit { None } else { label };
-            let item = ImpactTableauDto { impact: impact_dto(r), agent_label };
+            let item = ImpactTableauDto {
+                impact: impact_dto(r),
+                agent_label,
+            };
             match lignes.last_mut() {
                 Some(l) if l.heure_debut == heure => l.impacts.push(item),
-                _ => lignes.push(LigneTableauDto { heure_debut: heure, impacts: vec![item] }),
+                _ => lignes.push(LigneTableauDto {
+                    heure_debut: heure,
+                    impacts: vec![item],
+                }),
             }
         }
-        let absents = self.absences_organisation_for_actor(etab, actor, role, jour, jour).await?;
-        Ok(TableauJourDto { jour, absents, lignes, compteurs })
+        let absents = self
+            .absences_organisation_for_actor(etab, actor, role, jour, jour)
+            .await?;
+        Ok(TableauJourDto {
+            jour,
+            absents,
+            lignes,
+            compteurs,
+        })
     }
 
     /// ABP-174 : compteurs du tableau de bord (à valider, à traiter, séances à couvrir aujourd'hui), selon les
@@ -758,8 +883,12 @@ impl PgEnt {
         role: &str,
     ) -> Result<CompteursTableauDeBordDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        let valider = self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider).await?;
-        let instruire = self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire).await?;
+        let valider = self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
+            .await?;
+        let instruire = self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire)
+            .await?;
         let organisation = self.peut_lire_organisation(etab, actor, role).await?;
         if !(valider || instruire || organisation) {
             return Err(EntDbError::Forbidden);
@@ -831,7 +960,10 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<AbsenceDto>, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let employeur: Option<&str> = match r {
@@ -864,9 +996,14 @@ impl PgEnt {
         role: &str,
         absence_id: Uuid,
     ) -> Result<ProchaineEtapeDto, EntDbError> {
-        let fiche = self.absence_for_actor(etab, actor, role, absence_id).await?;
+        let fiche = self
+            .absence_for_actor(etab, actor, role, absence_id)
+            .await?;
         let (acteur, action) = prochaine_etape(&fiche.etat, fiche.decision == "externe");
-        Ok(ProchaineEtapeDto { acteur: acteur.to_string(), action: action.to_string() })
+        Ok(ProchaineEtapeDto {
+            acteur: acteur.to_string(),
+            action: action.to_string(),
+        })
     }
 
     /// ABP-159 (partiel) : au retour, l'agent voit ce que sont devenues ses séances pendant l'absence (état de
@@ -909,7 +1046,9 @@ impl PgEnt {
         impact_id: Uuid,
     ) -> Result<ImpactDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::EdtGerer).await?
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::EdtGerer)
+            .await?
             && self.peut_lire_organisation(etab, actor, role).await?)
         {
             return Err(EntDbError::Forbidden);
@@ -931,7 +1070,9 @@ impl PgEnt {
             return Err(introuvable());
         }
         if !matches!(etat.as_str(), "a_traiter" | "non_assure") {
-            return Err(conflit("seul un impact à traiter peut être marqué sans objet"));
+            return Err(conflit(
+                "seul un impact à traiter peut être marqué sans objet",
+            ));
         }
         sqlx::query("UPDATE ent_absp_impact SET etat = 'sans_objet', calcule_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -939,13 +1080,25 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal(&mut tx, etab, absence_id, "impact_sans_objet", Some("impact"), Some(&etat), Some("sans_objet"), actor).await?;
-        let r: ImpactLigne = sqlx::query_as(&format!("{IMPACT_SELECT} WHERE i.etablissement_id = $1 AND i.id = $2"))
-            .bind(etab)
-            .bind(impact_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "impact_sans_objet",
+            Some("impact"),
+            Some(&etat),
+            Some("sans_objet"),
+            actor,
+        )
+        .await?;
+        let r: ImpactLigne = sqlx::query_as(&format!(
+            "{IMPACT_SELECT} WHERE i.etablissement_id = $1 AND i.id = $2"
+        ))
+        .bind(etab)
+        .bind(impact_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(impact_dto(r))
     }
@@ -967,7 +1120,9 @@ impl PgEnt {
         let accueil = r == Role::Accueil;
         if !(accueil
             || self.peut_lire_organisation(etab, actor, role).await?
-            || self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSignaler).await?)
+            || self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSignaler)
+                .await?)
         {
             return Err(EntDbError::Forbidden);
         }
@@ -1021,7 +1176,10 @@ impl PgEnt {
             )
             .await?;
         }
-        Ok(PresenceDto { agent_id, statut: statut.to_string() })
+        Ok(PresenceDto {
+            agent_id,
+            statut: statut.to_string(),
+        })
     }
 
     // ───────────────────────────── ABP-272 : interrupteur « EDT de référence » ─────────────────────────────
@@ -1033,7 +1191,9 @@ impl PgEnt {
         role: &str,
     ) -> Result<EdtReferenceDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer).await?
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer)
+            .await?
             || self.peut_lire_organisation(etab, actor, role).await?)
         {
             return Err(EntDbError::Forbidden);
@@ -1047,7 +1207,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (actif, pose_le, pose_par_user_id) = row.unwrap_or((false, None, None));
-        Ok(EdtReferenceDto { actif, pose_le, pose_par_user_id })
+        Ok(EdtReferenceDto {
+            actif,
+            pose_le,
+            pose_par_user_id,
+        })
     }
 
     /// Pose ou retire l'interrupteur « EDT de référence » : conditionne tout effet vers les familles et les
@@ -1062,7 +1226,10 @@ impl PgEnt {
         actif: bool,
     ) -> Result<EdtReferenceDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1079,7 +1246,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if n == 0 {
-                return Err(conflit("emploi du temps non à jour : aucune séance prévue dans les 14 prochains jours"));
+                return Err(conflit(
+                    "emploi du temps non à jour : aucune séance prévue dans les 14 prochains jours",
+                ));
             }
         }
         sqlx::query(
@@ -1109,7 +1278,9 @@ impl PgEnt {
         role: &str,
     ) -> Result<ParametresAbsencesDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer).await?
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer)
+            .await?
             || self.peut_lire_organisation(etab, actor, role).await?)
         {
             return Err(EntDbError::Forbidden);
@@ -1148,11 +1319,16 @@ impl PgEnt {
         body: &ModifierParametresAbsencesBody,
     ) -> Result<ParametresAbsencesDto, EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesParametrer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if !(1..=20).contains(&body.seuil_sans_reponse_min) {
-            return Err(invalide("Le seuil va de 1 à 20 demandes restées sans réponse."));
+            return Err(invalide(
+                "Le seuil va de 1 à 20 demandes restées sans réponse.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avant = seuil_sans_reponse_tx(&mut tx, etab).await?;
@@ -1192,7 +1368,10 @@ impl PgEnt {
 pub const SEUIL_SANS_REPONSE_DEFAUT: i16 = 3;
 
 /// Seuil en vigueur pour l'établissement : sa valeur réglée, sinon celle d'origine.
-pub(crate) async fn seuil_sans_reponse_tx(conn: &mut PgConnection, etab: Uuid) -> Result<i64, EntDbError> {
+pub(crate) async fn seuil_sans_reponse_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<i64, EntDbError> {
     let (v,): (i16,) = sqlx::query_as(
         "SELECT COALESCE((SELECT seuil_sans_reponse_min FROM ent_absp_param WHERE etablissement_id = $1), $2)",
     )
@@ -1214,7 +1393,11 @@ async fn jour_du_jour(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, 
 }
 
 /// Agent (socle 6) d'un compte, s'il en a un.
-async fn principal_agent(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn principal_agent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     agent_du_user_tx(conn, etab, user).await
 }
 
@@ -1286,43 +1469,86 @@ mod tests_purs {
         assert!(!recoupe(a, b, h(9), h(10)));
         assert!(recoupe(a, b, h(14), h(15)));
         assert!(!recoupe(a, b, h(17), h(18)), "la fin est exclusive");
-        assert!(recoupe(a, b, h(13), h(14)), "une séance à cheval est touchée");
+        assert!(
+            recoupe(a, b, h(13), h(14)),
+            "une séance à cheval est touchée"
+        );
     }
 
     #[test]
     fn etat_derive_des_faits_du_socle_10() {
         // CAP-26 : séance neutralisée (sortie de toute la classe) → sans objet.
-        assert_eq!(etat_derive_de_la_seance("neutralisee", false, None, false), Some("sans_objet"));
-        assert_eq!(etat_derive_de_la_seance("annulee", false, None, false), Some("annule"));
-        assert_eq!(etat_derive_de_la_seance("prevue", false, Some("annulation"), false), Some("annule"));
-        assert_eq!(etat_derive_de_la_seance("modifiee", true, None, false), Some("remplace"));
-        assert_eq!(etat_derive_de_la_seance("prevue", false, Some("remplacement"), true), Some("remplace"));
+        assert_eq!(
+            etat_derive_de_la_seance("neutralisee", false, None, false),
+            Some("sans_objet")
+        );
+        assert_eq!(
+            etat_derive_de_la_seance("annulee", false, None, false),
+            Some("annule")
+        );
+        assert_eq!(
+            etat_derive_de_la_seance("prevue", false, Some("annulation"), false),
+            Some("annule")
+        );
+        assert_eq!(
+            etat_derive_de_la_seance("modifiee", true, None, false),
+            Some("remplace")
+        );
+        assert_eq!(
+            etat_derive_de_la_seance("prevue", false, Some("remplacement"), true),
+            Some("remplace")
+        );
         // Un « remplaçant » qui est l'absent lui-même ne couvre rien.
-        assert_eq!(etat_derive_de_la_seance("prevue", false, Some("remplacement"), false), None);
+        assert_eq!(
+            etat_derive_de_la_seance("prevue", false, Some("remplacement"), false),
+            None
+        );
         assert_eq!(etat_derive_de_la_seance("prevue", false, None, false), None);
     }
 
     #[test]
     fn etat_apres_calcul_conserve_les_reponses_et_applique_r_ap23() {
         // Rien d'affirmé par l'EDT : la réponse posée est conservée ; un état dérivé du 10 l'emporte.
-        assert_eq!(etat_apres_calcul(None, Some("sollicite"), false), "sollicite");
-        assert_eq!(etat_apres_calcul(None, Some("remplace"), false), "a_traiter", "le 10 ne dit plus remplacé");
-        assert_eq!(etat_apres_calcul(Some("remplace"), Some("a_traiter"), false), "remplace");
+        assert_eq!(
+            etat_apres_calcul(None, Some("sollicite"), false),
+            "sollicite"
+        );
+        assert_eq!(
+            etat_apres_calcul(None, Some("remplace"), false),
+            "a_traiter",
+            "le 10 ne dit plus remplacé"
+        );
+        assert_eq!(
+            etat_apres_calcul(Some("remplace"), Some("a_traiter"), false),
+            "remplace"
+        );
         assert_eq!(etat_apres_calcul(None, None, false), "a_traiter");
         // R-AP23 : l'heure de fin passée sans réponse → non assuré ; une séance remplacée le reste.
         assert_eq!(etat_apres_calcul(None, Some("propose"), true), "non_assure");
         assert_eq!(etat_apres_calcul(None, None, true), "non_assure");
         assert_eq!(etat_apres_calcul(Some("remplace"), None, true), "remplace");
-        assert_eq!(etat_apres_calcul(Some("sans_objet"), None, true), "sans_objet");
+        assert_eq!(
+            etat_apres_calcul(Some("sans_objet"), None, true),
+            "sans_objet"
+        );
     }
 
     #[test]
     fn prochaine_etape_par_etat() {
         assert_eq!(prochaine_etape("signalee", false), ("agent", "confirmer"));
         assert_eq!(prochaine_etape("declaree", false), ("valideur", "valider"));
-        assert_eq!(prochaine_etape("validee", false), ("instructeur", "traiter"));
-        assert_eq!(prochaine_etape("validee", true), ("employeur", "decision_externe"));
-        assert_eq!(prochaine_etape("prise_en_compte", true), ("employeur", "decision_externe"));
+        assert_eq!(
+            prochaine_etape("validee", false),
+            ("instructeur", "traiter")
+        );
+        assert_eq!(
+            prochaine_etape("validee", true),
+            ("employeur", "decision_externe")
+        );
+        assert_eq!(
+            prochaine_etape("prise_en_compte", true),
+            ("employeur", "decision_externe")
+        );
         assert_eq!(prochaine_etape("traitee", false), ("valideur", "clore"));
         assert_eq!(prochaine_etape("close", false), ("personne", "rien"));
         assert_eq!(prochaine_etape("annulee", false), ("personne", "rien"));
@@ -1332,7 +1558,10 @@ mod tests_purs {
     fn seule_une_absence_annulee_ne_touche_plus() {
         assert!(touche_l_organisation("signalee"));
         assert!(touche_l_organisation("validee"));
-        assert!(touche_l_organisation("refusee"), "l'agent n'était pas là (R-AP15)");
+        assert!(
+            touche_l_organisation("refusee"),
+            "l'agent n'était pas là (R-AP15)"
+        );
         assert!(!touche_l_organisation("annulee"));
     }
 }

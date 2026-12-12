@@ -28,22 +28,25 @@ use std::collections::{HashMap, HashSet};
 use ent_auth::Action;
 use ent_events::{types, AggregateKind};
 use ent_types::inscriptions_pieces::{
-    BilanPurgeInscriptionDto, ConditionPieceDto, ControlePieceBody, DepotPieceDto, PieceAttendueDto,
-    ReglePieceDto,
+    BilanPurgeInscriptionDto, ConditionPieceDto, ControlePieceBody, DepotPieceDto,
+    PieceAttendueDto, ReglePieceDto,
 };
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::documents_coffre::jour_etab;
+use crate::documents_pieces::{
+    decision, fin_de_validite, motif_interdit, preparer_depot, systeme, type_piece, DepotInsere,
+    PieceLue, PortePiece,
+};
 use crate::documents_pieces_dossier::{
     accepter_tx, rattacher_a_eleve_tx, refuser_tx, retirer_si_orphelin_tx,
 };
-use crate::documents_pieces::{
-    decision, fin_de_validite, motif_interdit, preparer_depot, systeme, type_piece, DepotInsere, PieceLue, PortePiece,
-};
 use crate::documents_repo::journaliser;
-use crate::inscriptions::{commit, conflit, dossier_tx, introuvable, invalide, publier, suivi_tx, DossierRow};
+use crate::inscriptions::{
+    commit, conflit, dossier_tx, introuvable, invalide, publier, suivi_tx, DossierRow,
+};
 use crate::inscriptions_etats::etat_effectif;
 use crate::ref_commun::{db, Acteur};
 use crate::service::{EntDbError, PgEnt};
@@ -128,7 +131,12 @@ fn depot_ouvert(nature: &str, etat: &str) -> bool {
         "affectes" => matches!(etat, "importe" | "a_completer" | "complete"),
         _ => matches!(
             etat,
-            "deposee" | "en_instruction" | "attente_famille" | "liste_attente" | "admis" | "confirme"
+            "deposee"
+                | "en_instruction"
+                | "attente_famille"
+                | "liste_attente"
+                | "admis"
+                | "confirme"
         ),
     }
 }
@@ -162,11 +170,16 @@ fn valider_regles(regles: &[ReglePieceDto]) -> Result<(), EntDbError> {
         if libelle.is_empty() || libelle.chars().count() > 160 {
             return Err(invalide("pièce : libellé de 1 à 160 caractères"));
         }
-        if r.consigne.as_deref().is_some_and(|c| c.chars().count() > 500) {
+        if r.consigne
+            .as_deref()
+            .is_some_and(|c| c.chars().count() > 500)
+        {
             return Err(invalide("consigne trop longue (500 caractères)"));
         }
         if !MOMENTS.contains(&r.moment.as_str()) {
-            return Err(invalide("moment : depot, admission, confirmation ou rentree"));
+            return Err(invalide(
+                "moment : depot, admission, confirmation ou rentree",
+            ));
         }
         if !matches!(r.portee.as_str(), "dossier" | "demarche") {
             return Err(invalide("portée : dossier ou demarche"));
@@ -191,7 +204,9 @@ fn valider_regles(regles: &[ReglePieceDto]) -> Result<(), EntDbError> {
                 // Code propre à la campagne : traité comme une « autre » pièce, motivée par son libellé ;
                 // jamais ce qu'aucun établissement ne peut demander (§11.2 du socle 7).
                 if motif_interdit(libelle) || r.consigne.as_deref().is_some_and(motif_interdit) {
-                    return Err(invalide("cette pièce ne peut être demandée par aucun établissement"));
+                    return Err(invalide(
+                        "cette pièce ne peut être demandée par aucun établissement",
+                    ));
                 }
                 if r.portee == "demarche" {
                     return Err(invalide("une pièce de famille est un type du catalogue"));
@@ -268,7 +283,11 @@ impl Faits {
     }
 }
 
-async fn faits_tx(conn: &mut PgConnection, etab: Uuid, d: &DossierRow) -> Result<Faits, EntDbError> {
+async fn faits_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    d: &DossierRow,
+) -> Result<Faits, EntDbError> {
     let decl: Vec<(String, String, bool)> = sqlx::query_as(
         "SELECT foyer_cle, lien_code, autorite_exclusive_declaree
            FROM ent_inscription_declaration_responsable
@@ -286,14 +305,26 @@ async fn faits_tx(conn: &mut PgConnection, etab: Uuid, d: &DossierRow) -> Result
         nature: d.nature.clone(),
         niveau: d.niveau_demande.clone(),
         regime: d.regime_demande.clone(),
-        autre_etablissement: d.etablissement_origine.as_deref().is_some_and(|e| !e.trim().is_empty()),
+        autre_etablissement: d
+            .etablissement_origine
+            .as_deref()
+            .is_some_and(|e| !e.trim().is_empty()),
         foyers_distincts: foyers.len() > 1,
         autorite_exclusive: decl.iter().any(|x| x.2),
         responsable_tuteur: decl.iter().any(|x| x.1 == "tuteur"),
     })
 }
 
-type LigneRegle = (Uuid, String, String, Option<String>, String, bool, String, i16);
+type LigneRegle = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    String,
+    bool,
+    String,
+    i16,
+);
 
 async fn regles_brutes_tx(
     conn: &mut PgConnection,
@@ -332,22 +363,24 @@ pub(crate) async fn regles_dto_tx(
     .map_err(db)?;
     Ok(regles
         .into_iter()
-        .map(|(id, code, libelle, consigne, moment, bloquante, portee, _)| ReglePieceDto {
-            code_type: code,
-            libelle,
-            consigne,
-            moment,
-            bloquante,
-            portee,
-            conditions: conds
-                .iter()
-                .filter(|c| c.0 == id)
-                .map(|(_, cle, b, t)| ConditionPieceDto {
-                    cle: cle.clone(),
-                    valeur: b.map_or_else(|| t.clone().unwrap_or_default(), |b| b.to_string()),
-                })
-                .collect(),
-        })
+        .map(
+            |(id, code, libelle, consigne, moment, bloquante, portee, _)| ReglePieceDto {
+                code_type: code,
+                libelle,
+                consigne,
+                moment,
+                bloquante,
+                portee,
+                conditions: conds
+                    .iter()
+                    .filter(|c| c.0 == id)
+                    .map(|(_, cle, b, t)| ConditionPieceDto {
+                        cle: cle.clone(),
+                        valeur: b.map_or_else(|| t.clone().unwrap_or_default(), |b| b.to_string()),
+                    })
+                    .collect(),
+            },
+        )
         .collect())
 }
 
@@ -376,12 +409,14 @@ pub(crate) async fn ecrire_regles_tx(
     for (id, code, moment, portee, a_conditions) in &existantes {
         let simple = !a_conditions && moment == "depot" && portee == "dossier";
         if !gardees.contains(code.as_str()) && (!simple_seulement || simple) {
-            sqlx::query("DELETE FROM ent_inscription_piece_regle WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .execute(&mut *conn)
-                .await
-                .map_err(db)?;
+            sqlx::query(
+                "DELETE FROM ent_inscription_piece_regle WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
         }
     }
     for (i, r) in regles.iter().enumerate() {
@@ -662,8 +697,21 @@ pub(crate) async fn pieces_dossier_tx(
     .await
     .map_err(db)?;
     let mut sortie = Vec::with_capacity(rows.len());
-    for (_id, code, libelle, consigne, moment, bloquante, portee, statut, fichier_etat, nb_pages, motif_refus, dispense_motif, _) in
-        rows
+    for (
+        _id,
+        code,
+        libelle,
+        consigne,
+        moment,
+        bloquante,
+        portee,
+        statut,
+        fichier_etat,
+        nb_pages,
+        motif_refus,
+        dispense_motif,
+        _,
+    ) in rows
     {
         let decl = type_piece(&code);
         // Réutilisation proposée : une pièce valable de foyer déjà fournie pour un autre enfant de la démarche.
@@ -757,7 +805,8 @@ pub(crate) async fn rattacher_pieces_tx(
         if rattachee.is_some() && eleve_rattache == Some(Some(eleve_id)) {
             continue;
         }
-        let Some(nouveau) = rattacher_a_eleve_tx(&mut *conn, etab, doc, eleve_id, actor).await? else {
+        let Some(nouveau) = rattacher_a_eleve_tx(&mut *conn, etab, doc, eleve_id, actor).await?
+        else {
             continue;
         };
         sqlx::query(
@@ -791,15 +840,17 @@ impl PgEnt {
         role: &str,
         campagne_id: Uuid,
     ) -> Result<Vec<ReglePieceDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(campagne_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let existe: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(campagne_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
@@ -818,7 +869,8 @@ impl PgEnt {
         campagne_id: Uuid,
         regles: &[ReglePieceDto],
     ) -> Result<Vec<ReglePieceDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         valider_regles(regles)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let statut: Option<(String,)> = sqlx::query_as(
@@ -833,10 +885,13 @@ impl PgEnt {
             return Err(introuvable());
         };
         if statut == "archivee" {
-            return Err(conflit("campagne archivée : ses pièces ne se modifient plus"));
+            return Err(conflit(
+                "campagne archivée : ses pièces ne se modifient plus",
+            ));
         }
         ecrire_regles_tx(&mut tx, etab, campagne_id, regles, false).await?;
-        self.reappliquer_regles_tx(&mut tx, etab, campagne_id, Some(actor)).await?;
+        self.reappliquer_regles_tx(&mut tx, etab, campagne_id, Some(actor))
+            .await?;
         let sortie = regles_dto_tx(&mut tx, etab, campagne_id).await?;
         commit(tx).await?;
         Ok(sortie)
@@ -877,7 +932,10 @@ impl PgEnt {
                 id,
                 "piece",
                 None,
-                Some(&format!("{} pièce(s) supplémentaire(s) demandée(s)", nouvelles.len())),
+                Some(&format!(
+                    "{} pièce(s) supplémentaire(s) demandée(s)",
+                    nouvelles.len()
+                )),
                 true,
                 actor,
             )
@@ -907,7 +965,8 @@ impl PgEnt {
         role: &str,
         dossier_id: Uuid,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         self.refuser_si_ecarte(etab, actor, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = pieces_dossier_tx(&mut tx, etab, dossier_id).await?;
@@ -944,8 +1003,16 @@ impl PgEnt {
         let (v, d) = self.dossier_du_deposant(etab, jeton, dossier_id).await?;
         // Règle 1 : l'état visible seul autorise l'action de la famille ; une décision non publiée ne se révèle pas.
         // Le contrôle se fait **sous le verrou du dossier**, dans la transaction du dépôt (D-069 F12), jamais avant.
-        self.deposer_core(etab, d.id, code, fichiers, (v.user_id.unwrap_or_default(), "famille"), None, true)
-            .await
+        self.deposer_core(
+            etab,
+            d.id,
+            code,
+            fichiers,
+            (v.user_id.unwrap_or_default(), "famille"),
+            None,
+            true,
+        )
+        .await
     }
 
     /// Le secrétariat dépose ce qu'une famille a apporté au guichet (scan, photo) : droit d'instruire.
@@ -958,10 +1025,19 @@ impl PgEnt {
         code: &str,
         fichiers: Vec<Vec<u8>>,
     ) -> Result<DepotPieceDto, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         self.refuser_si_ecarte(etab, actor, dossier_id).await?;
-        self.deposer_core(etab, dossier_id, code, fichiers, (actor, "guichet"), Some((actor, role)), false)
-            .await
+        self.deposer_core(
+            etab,
+            dossier_id,
+            code,
+            fichiers,
+            (actor, "guichet"),
+            Some((actor, role)),
+            false,
+        )
+        .await
     }
 
     async fn deposer_core(
@@ -979,11 +1055,16 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         if famille {
-            crate::inscriptions_decisions::exiger_dossier_stable_famille_tx(&mut tx, etab, dossier_id).await?;
+            crate::inscriptions_decisions::exiger_dossier_stable_famille_tx(
+                &mut tx, etab, dossier_id,
+            )
+            .await?;
         }
         let eff = etat_effectif(&d.etat, d.etat_avant_blocage.as_deref()).to_string();
         if !depot_ouvert(&d.nature, &eff) {
-            return Err(conflit("le dépôt de pièces n'est plus ouvert pour ce dossier"));
+            return Err(conflit(
+                "le dépôt de pièces n'est plus ouvert pour ce dossier",
+            ));
         }
         synchroniser_dossier_tx(&mut tx, etab, dossier_id).await?;
         let piece: Option<(Uuid, String, String, String, String, Option<Uuid>)> = sqlx::query_as(
@@ -1021,15 +1102,24 @@ impl PgEnt {
         // Type du socle 7 : le type du catalogue, ou « autre » (motif = libellé de la campagne).
         let (type_code, motif_autre) = match type_piece(code) {
             Some(t) if t.demandable => (t.code.to_string(), None),
-            _ => ("autre".to_string(), Some(libelle.trim().chars().take(300).collect::<String>())),
+            _ => (
+                "autre".to_string(),
+                Some(libelle.trim().chars().take(300).collect::<String>()),
+            ),
         };
         if let Some(m) = &motif_autre {
             if m.chars().count() < 3 || motif_interdit(m) {
-                return Err(conflit("cette pièce ne peut être demandée ni conservée par un établissement"));
+                return Err(conflit(
+                    "cette pièce ne peut être demandée ni conservée par un établissement",
+                ));
             }
         }
         if let (Some((u, r)), Some(t)) = (agent, type_piece(&type_code)) {
-            let a = Acteur { etablissement_id: etab, user_id: u, role: r };
+            let a = Acteur {
+                etablissement_id: etab,
+                user_id: u,
+                role: r,
+            };
             if !self.droit_du_type(&a, t, None).await? {
                 return Err(EntDbError::Forbidden);
             }
@@ -1132,8 +1222,15 @@ impl PgEnt {
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
         let (v, d) = self.dossier_du_deposant(etab, jeton, dossier_id).await?;
         // Contrôle de l'état visible sous le verrou du dossier, dans la transaction de la reprise (D-069 F12).
-        self.reutiliser_core(etab, d.id, code, source_dossier_id, v.user_id.unwrap_or_default(), true)
-            .await
+        self.reutiliser_core(
+            etab,
+            d.id,
+            code,
+            source_dossier_id,
+            v.user_id.unwrap_or_default(),
+            true,
+        )
+        .await
     }
 
     /// Même geste au guichet.
@@ -1146,10 +1243,13 @@ impl PgEnt {
         code: &str,
         source_dossier_id: Uuid,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, source_dossier_id).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        self.refuser_si_ecarte(etab, actor, source_dossier_id)
+            .await?;
         self.refuser_si_ecarte(etab, actor, dossier_id).await?;
-        self.reutiliser_core(etab, dossier_id, code, source_dossier_id, actor, false).await
+        self.reutiliser_core(etab, dossier_id, code, source_dossier_id, actor, false)
+            .await
     }
 
     async fn reutiliser_core(
@@ -1161,21 +1261,32 @@ impl PgEnt {
         acteur: Uuid,
         famille: bool,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
-        let decl = type_piece(code).filter(|t| t.portee == PortePiece::Foyer).ok_or_else(|| {
-            conflit("cette pièce est propre à chaque enfant : elle ne se réutilise pas")
-        })?;
+        let decl = type_piece(code)
+            .filter(|t| t.portee == PortePiece::Foyer)
+            .ok_or_else(|| {
+                conflit("cette pièce est propre à chaque enfant : elle ne se réutilise pas")
+            })?;
         if dossier_id == source_dossier_id {
             return Err(invalide("la pièce à reprendre est celle d'un autre enfant"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Deux dossiers : leurs offres, puis les dossiers dans l'ordre des UUID (deux réutilisations croisées ne
         // s'interbloquent pas), en un seul lot.
-        crate::inscriptions_attente::verrouiller_dossiers_tx(&mut tx, etab, None, &[dossier_id, source_dossier_id], &[])
-            .await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(
+            &mut tx,
+            etab,
+            None,
+            &[dossier_id, source_dossier_id],
+            &[],
+        )
+        .await?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         let src = dossier_tx(&mut tx, etab, source_dossier_id).await?;
         if famille {
-            crate::inscriptions_decisions::exiger_dossier_stable_famille_tx(&mut tx, etab, dossier_id).await?;
+            crate::inscriptions_decisions::exiger_dossier_stable_famille_tx(
+                &mut tx, etab, dossier_id,
+            )
+            .await?;
         }
         if d.demarche_id != src.demarche_id {
             // Aucun indice sur l'existence du dossier d'une autre démarche.
@@ -1183,7 +1294,9 @@ impl PgEnt {
         }
         let eff = etat_effectif(&d.etat, d.etat_avant_blocage.as_deref()).to_string();
         if !depot_ouvert(&d.nature, &eff) {
-            return Err(conflit("le dépôt de pièces n'est plus ouvert pour ce dossier"));
+            return Err(conflit(
+                "le dépôt de pièces n'est plus ouvert pour ce dossier",
+            ));
         }
         synchroniser_dossier_tx(&mut tx, etab, source_dossier_id).await?;
         let source: Option<(Uuid, Uuid, String)> = sqlx::query_as(
@@ -1230,15 +1343,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        decision(&mut tx, etab, doc, None, "reutilisee", None, Some("reprise pour un autre enfant de la démarche"), acteur)
-            .await?;
+        decision(
+            &mut tx,
+            etab,
+            doc,
+            None,
+            "reutilisee",
+            None,
+            Some("reprise pour un autre enfant de la démarche"),
+            acteur,
+        )
+        .await?;
         suivi_tx(
             &mut tx,
             etab,
             dossier_id,
             "piece",
             None,
-            Some(&texte_suivi(&libelle, "reprise d'un autre dossier de la démarche")),
+            Some(&texte_suivi(
+                &libelle,
+                "reprise d'un autre dossier de la démarche",
+            )),
             true,
             None,
         )
@@ -1261,10 +1386,15 @@ impl PgEnt {
         code: &str,
         b: &ControlePieceBody,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         self.refuser_si_ecarte(etab, actor, dossier_id).await?;
         let motif = b.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
-        let commentaire = b.commentaire.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        let commentaire = b
+            .commentaire
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty());
         if commentaire.is_some_and(|c| c.chars().count() > 500) {
             return Err(invalide("commentaire trop long (500 caractères)"));
         }
@@ -1277,12 +1407,16 @@ impl PgEnt {
                     ));
                 }
                 if motif == Some("autre") && commentaire.is_none() {
-                    return Err(invalide("un refus « autre motif » s'explique en commentaire"));
+                    return Err(invalide(
+                        "un refus « autre motif » s'explique en commentaire",
+                    ));
                 }
             }
             "dispenser" => {
                 if !motif.is_some_and(|m| (3..=500).contains(&m.chars().count())) {
-                    return Err(invalide("motif de la dispense obligatoire (3 à 500 caractères)"));
+                    return Err(invalide(
+                        "motif de la dispense obligatoire (3 à 500 caractères)",
+                    ));
                 }
             }
             _ => return Err(invalide("décision : accepter, refuser ou dispenser")),
@@ -1309,7 +1443,11 @@ impl PgEnt {
         let Some((ligne, libelle, statut, bloquante, doc, etat_doc)) = piece else {
             return Err(introuvable());
         };
-        let a = Acteur { etablissement_id: etab, user_id: actor, role };
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: actor,
+            role,
+        };
         let type_decl = type_piece(code);
         if let Some(t) = type_decl {
             if !self.droit_du_type(&a, t, None).await? {
@@ -1331,9 +1469,15 @@ impl PgEnt {
                     Some("recue") => {}
                     Some("acceptee") => {}
                     Some("en_quarantaine") => {
-                        return Err(conflit("le fichier est en cours d'analyse : réessayez dans un instant"))
+                        return Err(conflit(
+                            "le fichier est en cours d'analyse : réessayez dans un instant",
+                        ))
                     }
-                    _ => return Err(conflit("le fichier a été refusé à l'analyse : demandez un nouveau dépôt")),
+                    _ => {
+                        return Err(conflit(
+                            "le fichier a été refusé à l'analyse : demandez un nouveau dépôt",
+                        ))
+                    }
                 }
                 let fin = match type_decl {
                     Some(t) => fin_de_validite(t, jour, b.valable_jusqu_au)?,
@@ -1358,7 +1502,8 @@ impl PgEnt {
                 ("acceptee", texte_suivi(&libelle, "acceptée"))
             }
             "refuser" => {
-                let Some(doc) = doc.filter(|_| matches!(statut.as_str(), "deposee" | "reprise")) else {
+                let Some(doc) = doc.filter(|_| matches!(statut.as_str(), "deposee" | "reprise"))
+                else {
                     return Err(conflit("aucun fichier déposé à refuser"));
                 };
                 let motif = motif.unwrap_or("autre");
@@ -1381,12 +1526,16 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                ("refusee", format!("Pièce « {libelle} » refusée : {affiche}"))
+                (
+                    "refusee",
+                    format!("Pièce « {libelle} » refusée : {affiche}"),
+                )
             }
             _ => {
                 // Dispenser : une pièce bloquante ne se dispense que par la direction (exception motivée).
                 if bloquante {
-                    self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
+                    self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
+                        .await?;
                 }
                 if statut == "dispensee" {
                     return Err(conflit("cette pièce est déjà dispensée"));
@@ -1406,7 +1555,17 @@ impl PgEnt {
                 ("dispensee", texte_suivi(&libelle, "dispensée"))
             }
         };
-        suivi_tx(&mut tx, etab, dossier_id, "piece", None, Some(&texte), b.decision != "dispenser", Some(actor)).await?;
+        suivi_tx(
+            &mut tx,
+            etab,
+            dossier_id,
+            "piece",
+            None,
+            Some(&texte),
+            b.decision != "dispenser",
+            Some(actor),
+        )
+        .await?;
         publier(
             &mut tx,
             etab,
@@ -1433,7 +1592,8 @@ impl PgEnt {
         dossier_id: Uuid,
         code: &str,
     ) -> Result<PieceLue, EntDbError> {
-        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
         self.refuser_si_ecarte(etab, actor, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_tx(&mut tx, etab, dossier_id).await?;
@@ -1456,16 +1616,31 @@ impl PgEnt {
             return Err(introuvable());
         };
         if supprime.is_some() {
-            return Err(conflit("le fichier de cette pièce a été détruit (dossier non abouti)"));
+            return Err(conflit(
+                "le fichier de cette pièce a été détruit (dossier non abouti)",
+            ));
         }
-        let a = Acteur { etablissement_id: etab, user_id: actor, role };
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: actor,
+            role,
+        };
         if let Some(t) = type_piece(&type_code) {
             if !self.droit_du_type(&a, t, None).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
-        journaliser(&mut tx, &a, None, None, "piece_inscription_lue", (None, None), Some(&id.to_string()), None)
-            .await?;
+        journaliser(
+            &mut tx,
+            &a,
+            None,
+            None,
+            "piece_inscription_lue",
+            (None, None),
+            Some(&id.to_string()),
+            None,
+        )
+        .await?;
         commit(tx).await?;
         let octets = self.lire_objet_empreinte(etab, &cle, Some(&sha)).await?;
         Ok(PieceLue {
@@ -1630,15 +1805,30 @@ mod tests {
     #[test]
     fn conditions_validees() {
         let mut r = regle("decision_justice");
-        r.conditions = vec![ConditionPieceDto { cle: "foyers_distincts".into(), valeur: "true".into() }];
+        r.conditions = vec![ConditionPieceDto {
+            cle: "foyers_distincts".into(),
+            valeur: "true".into(),
+        }];
         assert!(valider_regles(std::slice::from_ref(&r)).is_ok());
-        r.conditions = vec![ConditionPieceDto { cle: "foyers_distincts".into(), valeur: "oui".into() }];
+        r.conditions = vec![ConditionPieceDto {
+            cle: "foyers_distincts".into(),
+            valeur: "oui".into(),
+        }];
         assert!(valider_regles(std::slice::from_ref(&r)).is_err());
-        r.conditions = vec![ConditionPieceDto { cle: "au_hasard".into(), valeur: "true".into() }];
+        r.conditions = vec![ConditionPieceDto {
+            cle: "au_hasard".into(),
+            valeur: "true".into(),
+        }];
         assert!(valider_regles(std::slice::from_ref(&r)).is_err());
         r.conditions = vec![
-            ConditionPieceDto { cle: "niveau".into(), valeur: "6EME".into() },
-            ConditionPieceDto { cle: "niveau".into(), valeur: "5EME".into() },
+            ConditionPieceDto {
+                cle: "niveau".into(),
+                valeur: "6EME".into(),
+            },
+            ConditionPieceDto {
+                cle: "niveau".into(),
+                valeur: "5EME".into(),
+            },
         ];
         assert!(valider_regles(std::slice::from_ref(&r)).is_ok());
     }
@@ -1658,16 +1848,27 @@ mod tests {
     #[test]
     fn conditions_evaluees_et_ou() {
         let f = faits();
-        let c = |cle: &str, b: Option<bool>, t: Option<&str>| (cle.to_string(), b, t.map(str::to_string));
+        let c = |cle: &str, b: Option<bool>, t: Option<&str>| {
+            (cle.to_string(), b, t.map(str::to_string))
+        };
         assert!(f.satisfait(&[]));
         assert!(f.satisfait(&[c("autre_etablissement", Some(true), None)]));
         assert!(!f.satisfait(&[c("foyers_distincts", Some(true), None)]));
         assert!(f.satisfait(&[c("foyers_distincts", Some(false), None)]));
         // OU entre les valeurs d'une même clé, ET entre les clés.
-        assert!(f.satisfait(&[c("niveau", None, Some("5eme")), c("niveau", None, Some("6eme"))]));
+        assert!(f.satisfait(&[
+            c("niveau", None, Some("5eme")),
+            c("niveau", None, Some("6eme"))
+        ]));
         assert!(!f.satisfait(&[c("niveau", None, Some("5eme"))]));
-        assert!(!f.satisfait(&[c("niveau", None, Some("6eme")), c("regime", None, Some("interne"))]));
-        assert!(f.satisfait(&[c("niveau", None, Some("6eme")), c("regime", None, Some("EXTERNE"))]));
+        assert!(!f.satisfait(&[
+            c("niveau", None, Some("6eme")),
+            c("regime", None, Some("interne"))
+        ]));
+        assert!(f.satisfait(&[
+            c("niveau", None, Some("6eme")),
+            c("regime", None, Some("EXTERNE"))
+        ]));
     }
 
     #[test]

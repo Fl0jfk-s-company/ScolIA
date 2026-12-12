@@ -104,7 +104,9 @@ pub fn heure_bascule_valide(h: NaiveTime) -> bool {
 /// Une disposition valide liste **chacun** des cinq panneaux **une seule fois** (le rang est la position).
 pub fn preference_valide(p: &[PreferencePanneau]) -> bool {
     p.len() == PANNEAUX_TABLEAU.len()
-        && PANNEAUX_TABLEAU.iter().all(|n| p.iter().filter(|x| x.panneau == *n).count() == 1)
+        && PANNEAUX_TABLEAU
+            .iter()
+            .all(|n| p.iter().filter(|x| x.panneau == *n).count() == 1)
 }
 
 impl PgEnt {
@@ -117,8 +119,10 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<ExclusDuJour, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let heure: NaiveTime = sqlx::query_scalar("SELECT ent_cdt_heure_locale($1, $2)")
@@ -174,15 +178,18 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<ConfigTableau, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let heure: Option<NaiveTime> =
-            sqlx::query_scalar("SELECT heure_bascule FROM ent_asd_tableau_reglage WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let heure: Option<NaiveTime> = sqlx::query_scalar(
+            "SELECT heure_bascule FROM ent_asd_tableau_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let lignes: Vec<LignePref> = sqlx::query_as(
             "SELECT panneau, replie, masque FROM ent_asd_tableau_pref
               WHERE etablissement_id = $1 AND user_id = $2 ORDER BY rang",
@@ -220,7 +227,8 @@ impl PgEnt {
         role: &str,
         heure: NaiveTime,
     ) -> Result<NaiveTime, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteRegleGerer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteRegleGerer)
+            .await?;
         if !heure_bascule_valide(heure) {
             return Err(invalide());
         }
@@ -252,18 +260,22 @@ impl PgEnt {
         role: &str,
         panneaux: Vec<PreferencePanneau>,
     ) -> Result<Vec<PreferencePanneau>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         if !preference_valide(&panneaux) {
             return Err(invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("DELETE FROM ent_asd_tableau_pref WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_asd_tableau_pref WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         for (i, p) in panneaux.iter().enumerate() {
             sqlx::query(
                 "INSERT INTO ent_asd_tableau_pref (id, etablissement_id, user_id, panneau, rang, replie, masque)
@@ -291,15 +303,19 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("DELETE FROM ent_asd_tableau_pref WHERE etablissement_id = $1 AND user_id = $2")
-            .bind(etab)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_asd_tableau_pref WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -321,7 +337,11 @@ mod tests {
     fn heure_bascule_bornee() {
         let h = |a, b| NaiveTime::from_hms_opt(a, b, 0).unwrap_or_default();
         assert_eq!(heure_bascule_defaut(), h(11, 0));
-        assert!(heure_bascule_valide(h(6, 0)) && heure_bascule_valide(h(18, 0)) && heure_bascule_valide(h(11, 30)));
+        assert!(
+            heure_bascule_valide(h(6, 0))
+                && heure_bascule_valide(h(18, 0))
+                && heure_bascule_valide(h(11, 30))
+        );
         assert!(!heure_bascule_valide(h(5, 59)) && !heure_bascule_valide(h(18, 1)));
     }
 
@@ -335,6 +355,9 @@ mod tests {
         assert!(!preference_valide(&doublon));
         let mut inconnu = tous;
         inconnu[0] = pref("urgent");
-        assert!(!preference_valide(&inconnu), "le bandeau Urgent n'est pas un panneau et ne se range pas");
+        assert!(
+            !preference_valide(&inconnu),
+            "le bandeau Urgent n'est pas un panneau et ne se range pas"
+        );
     }
 }

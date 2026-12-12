@@ -53,7 +53,11 @@ const MOTIFS_PURGE: &[&str] = &["demande_agent", "erreur_depot", "contentieux_cl
 /// Fin de l'année scolaire (31 août) qui contient `jour`, à défaut d'une année déclarée à l'établissement.
 pub fn fin_annee_scolaire_par_defaut(jour: NaiveDate) -> NaiveDate {
     use chrono::Datelike;
-    let annee = if jour.month() >= 9 { jour.year() + 1 } else { jour.year() };
+    let annee = if jour.month() >= 9 {
+        jour.year() + 1
+    } else {
+        jour.year()
+    };
     NaiveDate::from_ymd_opt(annee, 8, 31).expect("31 août existe")
 }
 
@@ -257,7 +261,17 @@ async fn purger_piece_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    journal(conn, etab, p.absence_id, "piece_purgee", Some("cause"), Some(&p.type_piece), Some(cause), actor).await
+    journal(
+        conn,
+        etab,
+        p.absence_id,
+        "piece_purgee",
+        Some("cause"),
+        Some(&p.type_piece),
+        Some(cause),
+        actor,
+    )
+    .await
 }
 
 impl PgEnt {
@@ -293,9 +307,19 @@ impl PgEnt {
             }
             None => false,
         };
-        let instructeur = self.peut_instruire_abs(&mut tx, etab, actor, role, &a).await?;
-        let lecteur_nature = lire_nature && (matches!(r, Role::Direction) || instruit(r, &a.employeur));
-        let acces = Acces { absence: a, direction: r == Role::Direction, suis_absent, valideur, instructeur, lecteur_nature };
+        let instructeur = self
+            .peut_instruire_abs(&mut tx, etab, actor, role, &a)
+            .await?;
+        let lecteur_nature =
+            lire_nature && (matches!(r, Role::Direction) || instruit(r, &a.employeur));
+        let acces = Acces {
+            absence: a,
+            direction: r == Role::Direction,
+            suis_absent,
+            valideur,
+            instructeur,
+            lecteur_nature,
+        };
         if !acces.cercle() {
             return Err(introuvable());
         }
@@ -351,7 +375,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if acces.absence.etat == "annulee" {
-            return Err(conflit("absence annulée : aucune pièce ne peut être déposée"));
+            return Err(conflit(
+                "absence annulée : aucune pièce ne peut être déposée",
+            ));
         }
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_absp_piece WHERE etablissement_id = $1 AND absence_id = $2",
@@ -362,11 +388,18 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= MAX_PIECES_ABSENCE {
-            return Err(conflit("nombre maximal de pièces atteint pour cette absence"));
+            return Err(conflit(
+                "nombre maximal de pièces atteint pour cette absence",
+            ));
         }
         let valide = self
             .politique_fichiers()
-            .valider(UsageFichier::Document, &fichier.nom, Some(&fichier.mime_type), &fichier.contenu)
+            .valider(
+                UsageFichier::Document,
+                &fichier.nom,
+                Some(&fichier.mime_type),
+                &fichier.contenu,
+            )
             .map_err(EntDbError::Fichier)?;
         let id = Uuid::new_v4();
         let cle = ObjectStore::key_for(etab, "absence_personnel", id, valide.extension);
@@ -392,7 +425,17 @@ impl PgEnt {
         .map_err(db)?;
         let info = self.objet_put(&cle, &fichier.contenu).await?;
         crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(valide.mime)).await?;
-        journal(&mut tx, etab, absence_id, "piece_deposee", Some("type_piece"), None, Some(type_piece), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "piece_deposee",
+            Some("type_piece"),
+            None,
+            Some(type_piece),
+            actor,
+        )
+        .await?;
         let r = Self::piece_de_absence(&mut tx, etab, absence_id, id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(piece_dto(r))
@@ -453,7 +496,12 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let (ext,) = (p.cle_objet.rsplit_once('.').map(|(_, e)| e).unwrap_or("bin").to_string(),);
+        let (ext,) = (p
+            .cle_objet
+            .rsplit_once('.')
+            .map(|(_, e)| e)
+            .unwrap_or("bin")
+            .to_string(),);
         let link = self
             .presigner()
             .issue(
@@ -476,7 +524,10 @@ impl PgEnt {
             return Err(EntDbError::FichierAbsent);
         }
         tx.commit().await.map_err(db)?;
-        Ok(LienPieceDto { url: link.url, expires_at: link.expires_at })
+        Ok(LienPieceDto {
+            url: link.url,
+            expires_at: link.expires_at,
+        })
     }
 
     // ───────────────────────────── ABP-143 : retirer une pièce ─────────────────────────────
@@ -493,7 +544,8 @@ impl PgEnt {
         piece_id: Uuid,
     ) -> Result<PieceAbsenceDto, EntDbError> {
         let (mut tx, acces) = self.ouvrir_acces_rh(etab, actor, role, absence_id).await?;
-        let avant_traitement = !matches!(acces.absence.etat.as_str(), "traitee" | "close" | "annulee");
+        let avant_traitement =
+            !matches!(acces.absence.etat.as_str(), "traitee" | "close" | "annulee");
         if !(acces.instructeur || (acces.suis_absent && avant_traitement)) {
             return Err(EntDbError::Forbidden);
         }
@@ -514,7 +566,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal(&mut tx, etab, absence_id, "piece_retiree", Some("type_piece"), Some(&p.type_piece), None, actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "piece_retiree",
+            Some("type_piece"),
+            Some(&p.type_piece),
+            None,
+            actor,
+        )
+        .await?;
         let r = Self::piece_de_absence(&mut tx, etab, absence_id, piece_id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(piece_dto(r))
@@ -541,14 +603,16 @@ impl PgEnt {
                 "SELECT piece_attendue FROM ent_absp_nature
                   WHERE id = $1 AND (etablissement_id IS NULL OR etablissement_id = $2)",
             )
-                .bind(n)
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?,
+            .bind(n)
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?,
             None => None,
         };
-        let attendue = attendue.filter(|t| t != "aucune").ok_or_else(|| conflit("aucune pièce n'est attendue pour cette absence"))?;
+        let attendue = attendue
+            .filter(|t| t != "aucune")
+            .ok_or_else(|| conflit("aucune pièce n'est attendue pour cette absence"))?;
         let (deposee,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_absp_piece WHERE etablissement_id = $1 AND absence_id = $2 AND etat = 'deposee')",
         )
@@ -579,7 +643,17 @@ impl PgEnt {
         if deja >= max as i64 {
             return Err(conflit("plafond de relances atteint"));
         }
-        journal(&mut tx, etab, absence_id, "piece_relancee", Some("type_piece"), None, Some(&attendue), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "piece_relancee",
+            Some("type_piece"),
+            None,
+            Some(&attendue),
+            actor,
+        )
+        .await?;
         let ev = evenement(
             &mut tx,
             etab,
@@ -622,7 +696,11 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(piece_id, lecteur_user_id, le)| LecturePieceDto { piece_id, lecteur_user_id, le })
+            .map(|(piece_id, lecteur_user_id, le)| LecturePieceDto {
+                piece_id,
+                lecteur_user_id,
+                le,
+            })
             .collect())
     }
 
@@ -673,7 +751,17 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journal(&mut tx, etab, absence_id, "message_poste", Some("role"), None, Some(acces.role_affiche()), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "message_poste",
+            Some("role"),
+            None,
+            Some(acces.role_affiche()),
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(MessageAbsenceDto {
             id,
@@ -703,13 +791,15 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, auteur_user_id, role_affiche, texte, le)| MessageAbsenceDto {
-                id,
-                auteur_user_id,
-                role_affiche,
-                texte,
-                le,
-            })
+            .map(
+                |(id, auteur_user_id, role_affiche, texte, le)| MessageAbsenceDto {
+                    id,
+                    auteur_user_id,
+                    role_affiche,
+                    texte,
+                    le,
+                },
+            )
             .collect())
     }
 
@@ -725,7 +815,10 @@ impl PgEnt {
         role: &str,
     ) -> Result<Vec<EcheanceAbsenceDto>, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let employeur: Option<&str> = match r {
@@ -749,7 +842,12 @@ impl PgEnt {
         .map_err(db)?;
         for (absence_id, echeance_le) in arrets {
             let relances = relances_de(&mut tx, etab, absence_id).await?;
-            sortie.push(EcheanceAbsenceDto { absence_id, genre: "arret_a_recevoir".into(), echeance_le, relances });
+            sortie.push(EcheanceAbsenceDto {
+                absence_id,
+                genre: "arret_a_recevoir".into(),
+                echeance_le,
+                relances,
+            });
         }
         let manquantes: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT x.id, x.cree_le + make_interval(hours => n.delai_piece_heures)
@@ -769,7 +867,12 @@ impl PgEnt {
         .map_err(db)?;
         for (absence_id, echeance_le) in manquantes {
             let relances = relances_de(&mut tx, etab, absence_id).await?;
-            sortie.push(EcheanceAbsenceDto { absence_id, genre: "piece_manquante".into(), echeance_le, relances });
+            sortie.push(EcheanceAbsenceDto {
+                absence_id,
+                genre: "piece_manquante".into(),
+                echeance_le,
+                relances,
+            });
         }
         sortie.sort_by_key(|e| e.echeance_le);
         Ok(sortie)
@@ -777,9 +880,17 @@ impl PgEnt {
 
     // ───────────────────────────── ABP-163 : gel de conservation ─────────────────────────────
 
-    async fn exiger_conserver(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_conserver(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesConserver).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesConserver)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -827,8 +938,27 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journal(&mut tx, etab, absence_id, "gel_pose", Some("du"), None, Some(&du.to_string()), actor).await?;
-        let ev = evenement(&mut tx, etab, "absence_personnel.gel_pose", absence_id, a.agent_id, json!({ "gel_id": id }), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "gel_pose",
+            Some("du"),
+            None,
+            Some(&du.to_string()),
+            actor,
+        )
+        .await?;
+        let ev = evenement(
+            &mut tx,
+            etab,
+            "absence_personnel.gel_pose",
+            absence_id,
+            a.agent_id,
+            json!({ "gel_id": id }),
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(GelDto {
@@ -868,7 +998,10 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journal(&mut tx, etab, absence_id, "gel_leve", None, None, None, actor).await?;
+        journal(
+            &mut tx, etab, absence_id, "gel_leve", None, None, None, actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -882,28 +1015,37 @@ impl PgEnt {
     ) -> Result<Vec<GelDto>, EntDbError> {
         self.exiger_conserver(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<(Uuid, String, NaiveDate, Option<NaiveDate>, Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> =
-            sqlx::query_as(
-                "SELECT id, motif, du, au, pose_par_user_id, pose_le, leve_le FROM ent_absp_gel
+        let rows: Vec<(
+            Uuid,
+            String,
+            NaiveDate,
+            Option<NaiveDate>,
+            Uuid,
+            DateTime<Utc>,
+            Option<DateTime<Utc>>,
+        )> = sqlx::query_as(
+            "SELECT id, motif, du, au, pose_par_user_id, pose_le, leve_le FROM ent_absp_gel
                   WHERE etablissement_id = $1 AND absence_id = $2 ORDER BY pose_le, id",
-            )
-            .bind(etab)
-            .bind(absence_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        )
+        .bind(etab)
+        .bind(absence_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, motif, du, au, pose_par_user_id, pose_le, leve_le)| GelDto {
-                id,
-                absence_id,
-                motif,
-                du,
-                au,
-                pose_par_user_id,
-                pose_le,
-                leve_le,
-            })
+            .map(
+                |(id, motif, du, au, pose_par_user_id, pose_le, leve_le)| GelDto {
+                    id,
+                    absence_id,
+                    motif,
+                    du,
+                    au,
+                    pose_par_user_id,
+                    pose_le,
+                    leve_le,
+                },
+            )
             .collect())
     }
 
@@ -939,14 +1081,16 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(absence_id, piece_id, type_piece, etat, purge_prevue_le, gelee)| PurgeAVenirDto {
-                absence_id,
-                piece_id,
-                type_piece,
-                etat,
-                purge_prevue_le,
-                gelee,
-            })
+            .map(
+                |(absence_id, piece_id, type_piece, etat, purge_prevue_le, gelee)| PurgeAVenirDto {
+                    absence_id,
+                    piece_id,
+                    type_piece,
+                    etat,
+                    purge_prevue_le,
+                    gelee,
+                },
+            )
             .collect())
     }
 
@@ -972,10 +1116,22 @@ impl PgEnt {
         }
         let jour = jour_etab(&mut tx, etab).await?;
         if gel_actif(&mut tx, etab, absence_id, jour).await? {
-            return Err(conflit("gel de conservation actif : la purge est suspendue"));
+            return Err(conflit(
+                "gel de conservation actif : la purge est suspendue",
+            ));
         }
         purger_piece_tx(&mut tx, etab, &p, "demande", actor).await?;
-        journal(&mut tx, etab, absence_id, "purge_demandee", Some("motif"), None, Some(motif_code), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "purge_demandee",
+            Some("motif"),
+            None,
+            Some(motif_code),
+            actor,
+        )
+        .await?;
         let r = Self::piece_de_absence(&mut tx, etab, absence_id, piece_id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(piece_dto(r))
@@ -987,7 +1143,10 @@ impl PgEnt {
     /// purge manquantes, purge les pièces échues (jamais sous gel) puis supprime le fil des absences dont
     /// toutes les pièces sont purgées. `jour` force la date (tests d'horloge) ; sinon le jour de chaque
     /// établissement.
-    pub async fn purger_echeances(&self, jour: Option<NaiveDate>) -> Result<BilanPurgeDto, EntDbError> {
+    pub async fn purger_echeances(
+        &self,
+        jour: Option<NaiveDate>,
+    ) -> Result<BilanPurgeDto, EntDbError> {
         let mut total = BilanPurgeDto::default();
         for etab in etablissements_systeme(
             self.pool(),
@@ -1079,19 +1238,31 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            let n = sqlx::query("DELETE FROM ent_absp_message WHERE etablissement_id = $1 AND absence_id = $2")
-                .bind(etab)
-                .bind(absence_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?
-                .rows_affected();
+            let n = sqlx::query(
+                "DELETE FROM ent_absp_message WHERE etablissement_id = $1 AND absence_id = $2",
+            )
+            .bind(etab)
+            .bind(absence_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
             sqlx::query("SELECT set_config('ent.absp_purge', 'off', true)")
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
             if n > 0 {
-                journal(&mut tx, etab, absence_id, "fil_purge", Some("messages"), None, Some(&n.to_string()), auteur).await?;
+                journal(
+                    &mut tx,
+                    etab,
+                    absence_id,
+                    "fil_purge",
+                    Some("messages"),
+                    None,
+                    Some(&n.to_string()),
+                    auteur,
+                )
+                .await?;
                 bilan.messages_supprimes += n as u32;
             }
         }
@@ -1128,7 +1299,11 @@ impl PgEnt {
             &mut tx,
             etab,
             absence_id,
-            if renforcee { "confidentialite_renforcee" } else { "confidentialite_normale" },
+            if renforcee {
+                "confidentialite_renforcee"
+            } else {
+                "confidentialite_normale"
+            },
             None,
             None,
             None,
@@ -1140,7 +1315,11 @@ impl PgEnt {
     }
 }
 
-async fn relances_de(conn: &mut PgConnection, etab: Uuid, absence_id: Uuid) -> Result<u32, EntDbError> {
+async fn relances_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    absence_id: Uuid,
+) -> Result<u32, EntDbError> {
     let (n,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_absp_journal WHERE etablissement_id = $1 AND objet = 'absence'
             AND objet_id = $2 AND action = 'piece_relancee'",
@@ -1164,8 +1343,14 @@ mod tests_purs {
     #[test]
     fn fin_d_annee_scolaire_par_defaut() {
         assert_eq!(fin_annee_scolaire_par_defaut(d(2026, 9, 1)), d(2027, 8, 31));
-        assert_eq!(fin_annee_scolaire_par_defaut(d(2026, 11, 13)), d(2027, 8, 31));
-        assert_eq!(fin_annee_scolaire_par_defaut(d(2027, 8, 31)), d(2027, 8, 31));
+        assert_eq!(
+            fin_annee_scolaire_par_defaut(d(2026, 11, 13)),
+            d(2027, 8, 31)
+        );
+        assert_eq!(
+            fin_annee_scolaire_par_defaut(d(2027, 8, 31)),
+            d(2027, 8, 31)
+        );
         assert_eq!(fin_annee_scolaire_par_defaut(d(2027, 1, 5)), d(2027, 8, 31));
     }
 
@@ -1178,9 +1363,15 @@ mod tests_purs {
     #[test]
     fn purge_d_une_piece_selon_l_employeur() {
         // État : 30 jours après la transmission ; inconnue tant qu'elle n'a pas eu lieu.
-        assert_eq!(date_purge_piece("etat", Some(d(2026, 11, 10)), d(2027, 8, 31), 30, 3), Some(d(2026, 12, 10)));
+        assert_eq!(
+            date_purge_piece("etat", Some(d(2026, 11, 10)), d(2027, 8, 31), 30, 3),
+            Some(d(2026, 12, 10))
+        );
         assert_eq!(date_purge_piece("etat", None, d(2027, 8, 31), 30, 3), None);
         // OGEC : fin de l'année scolaire + 3 ans, indépendamment de toute transmission.
-        assert_eq!(date_purge_piece("ogec", None, d(2027, 8, 31), 30, 3), Some(d(2030, 8, 31)));
+        assert_eq!(
+            date_purge_piece("ogec", None, d(2027, 8, 31), 30, 3),
+            Some(d(2030, 8, 31))
+        );
     }
 }

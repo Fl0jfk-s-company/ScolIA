@@ -72,12 +72,42 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
 /// Lignes de code où le pool est employé comme exécuteur sans passer par `TenantTx`, `lire_par_etablissement`
 /// ou `etablissements_systeme`. Les commentaires, signatures, constructeurs et clones sont ignorés.
 fn acces_directs_au_pool(src: &str) -> Vec<(usize, String)> {
-    let motifs = ["&self.pool", "self.pool()", "self.pool.", "&pool", "(pool)", "(pool,", "(&*pool", "pool.begin(", "pool.acquire("];
-    let ok = [
-        "TenantTx::begin(", "TenantTx::begin_lecture_coherente(", "tenant(", "lire_par_etablissement(", "etablissements_systeme(", "::new(",
-        "pool.clone()", "pool().clone()", "pool: ", "{ pool }", "fn ", "from_pool(", "pool_verif", "pool.size()", "pool.num_idle()", "pool.options()",
+    let motifs = [
+        "&self.pool",
+        "self.pool()",
+        "self.pool.",
+        "&pool",
+        "(pool)",
+        "(pool,",
+        "(&*pool",
+        "pool.begin(",
+        "pool.acquire(",
     ];
-    let appelants = ["lire_par_etablissement(", "appeler_par_etablissement(", "etablissements_systeme(", "TenantTx::begin(", "tenant("];
+    let ok = [
+        "TenantTx::begin(",
+        "TenantTx::begin_lecture_coherente(",
+        "tenant(",
+        "lire_par_etablissement(",
+        "etablissements_systeme(",
+        "::new(",
+        "pool.clone()",
+        "pool().clone()",
+        "pool: ",
+        "{ pool }",
+        "fn ",
+        "from_pool(",
+        "pool_verif",
+        "pool.size()",
+        "pool.num_idle()",
+        "pool.options()",
+    ];
+    let appelants = [
+        "lire_par_etablissement(",
+        "appeler_par_etablissement(",
+        "etablissements_systeme(",
+        "TenantTx::begin(",
+        "tenant(",
+    ];
     // Le code de test commence au premier `#[cfg(test)]` suivi d'un `mod` (d'autres attributs `cfg(test)`
     // isolés, comme un champ réservé aux tests, ne doivent pas tronquer l'analyse du fichier).
     let fin = src
@@ -93,7 +123,7 @@ fn acces_directs_au_pool(src: &str) -> Vec<(usize, String)> {
         let prec = if i > 0 { lignes[i - 1].trim_end() } else { "" };
         let drapeau = if t == "pool," || t == "pool);" || t == "pool)" || t == "self.pool()," {
             // argument nu d'un appel : valide si l'appel ouvre un contexte (ligne précédente).
-            prec.ends_with('(') && !appelants.iter().any(|m| prec.ends_with(&m.to_string()) )
+            prec.ends_with('(') && !appelants.iter().any(|m| prec.ends_with(&m.to_string()))
         } else {
             motifs.iter().any(|m| code.contains(m)) && !ok.iter().any(|m| code.contains(m))
         };
@@ -120,11 +150,18 @@ const OCCURRENCES_EXACTES: &[(&str, &str, usize)] = &[
 fn aucun_acces_direct_au_pool_hors_exception() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut utilisees = std::collections::BTreeSet::new();
-    let mut occurrences: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut occurrences: std::collections::BTreeMap<usize, usize> =
+        std::collections::BTreeMap::new();
     let mut violations = Vec::new();
     for entree in std::fs::read_dir(&dir).unwrap() {
         let chemin = entree.unwrap().path();
-        let Some(nom) = chemin.file_stem().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+        let Some(nom) = chemin
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
         if chemin.extension().and_then(|e| e.to_str()) != Some("rs")
             || nom.starts_with("tests_")
             || FICHIERS_SANS_CONTEXTE.iter().any(|(f, _)| *f == nom)
@@ -156,7 +193,11 @@ fn aucun_acces_direct_au_pool_hors_exception() {
         .filter(|(k, _)| !utilisees.contains(k))
         .map(|(_, (f, e, _))| format!("{f} : {e}"))
         .collect();
-    assert!(inutiles.is_empty(), "exceptions devenues inutiles (à retirer) :\n{}", inutiles.join("\n"));
+    assert!(
+        inutiles.is_empty(),
+        "exceptions devenues inutiles (à retirer) :\n{}",
+        inutiles.join("\n")
+    );
     for (f, extrait, attendu) in OCCURRENCES_EXACTES {
         let k = EXCEPTIONS_ACCES_DIRECTS
             .iter()

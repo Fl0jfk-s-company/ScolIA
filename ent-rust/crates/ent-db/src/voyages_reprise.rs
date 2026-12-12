@@ -146,12 +146,20 @@ pub fn controles(f: &FaitsBascule) -> Vec<Controle> {
         Controle {
             code: "proprietaire_nextjs",
             ok: !f.proprietaire_scolia,
-            detail: if f.proprietaire_scolia { "déjà basculé".into() } else { String::new() },
+            detail: if f.proprietaire_scolia {
+                "déjà basculé".into()
+            } else {
+                String::new()
+            },
         },
         Controle {
             code: "hors_vol",
             ok: f.regime != "en_vol",
-            detail: if f.regime == "en_vol" { "séjour en vol : fini dans Next.js".into() } else { String::new() },
+            detail: if f.regime == "en_vol" {
+                "séjour en vol : fini dans Next.js".into()
+            } else {
+                String::new()
+            },
         },
         Controle {
             code: "participants_rapproches",
@@ -161,7 +169,11 @@ pub fn controles(f: &FaitsBascule) -> Vec<Controle> {
         Controle {
             code: "porteur_designe",
             ok: f.porteur_designe,
-            detail: if f.porteur_designe { String::new() } else { "porteur à désigner".into() },
+            detail: if f.porteur_designe {
+                String::new()
+            } else {
+                "porteur à désigner".into()
+            },
         },
         Controle {
             code: "ecarts_traites",
@@ -178,12 +190,16 @@ pub fn controles(f: &FaitsBascule) -> Vec<Controle> {
 
 /// Contrôles que la dérogation ne peut jamais lever.
 pub fn non_derogeable(code: &str) -> bool {
-    matches!(code, "proprietaire_nextjs" | "hors_vol" | "participants_rapproches" | "porteur_designe")
+    matches!(
+        code,
+        "proprietaire_nextjs" | "hors_vol" | "participants_rapproches" | "porteur_designe"
+    )
 }
 
 /// Basculable : tout vert, ou seuls des contrôles dérogeables sont rouges et une dérogation motivée existe.
 pub fn basculable(c: &[Controle], derogation: bool) -> bool {
-    c.iter().all(|x| x.ok || (derogation && !non_derogeable(x.code)))
+    c.iter()
+        .all(|x| x.ok || (derogation && !non_derogeable(x.code)))
 }
 
 #[cfg(test)]
@@ -198,18 +214,59 @@ mod tests {
     fn correspondance_des_statuts_du_32_3() {
         // Chaque statut connu a un état cible ; un statut inconnu est refusé (jamais deviné).
         for s in STATUTS_SOURCE {
-            assert!(etat_cible(s, Some("PROF_LOGISTICS"), d(6, 1), d(4, 1)).is_some(), "{s}");
+            assert!(
+                etat_cible(s, Some("PROF_LOGISTICS"), d(6, 1), d(4, 1)).is_some(),
+                "{s}"
+            );
         }
         assert!(etat_cible("INCONNU", None, d(6, 1), d(4, 1)).is_none());
-        assert_eq!(etat_cible("VALIDE", None, d(6, 1), d(4, 1)).unwrap().0, "ouverte");
-        assert_eq!(etat_cible("VALIDE", None, d(3, 1), d(4, 1)).unwrap().0, "close");
-        assert_eq!(etat_cible("EN_ATTENTE_DIR_INITIAL", None, d(6, 1), d(4, 1)).unwrap().0, "soumise");
-        assert_eq!(etat_cible("EN_ATTENTE_COMPTA", None, d(6, 1), d(4, 1)).unwrap().0, "budget_a_valider");
-        let (e, retour, _) = etat_cible("BESOIN_MODIFICATION", Some("EN_ATTENTE_COMPTA"), d(6, 1), d(4, 1)).unwrap();
+        assert_eq!(
+            etat_cible("VALIDE", None, d(6, 1), d(4, 1)).unwrap().0,
+            "ouverte"
+        );
+        assert_eq!(
+            etat_cible("VALIDE", None, d(3, 1), d(4, 1)).unwrap().0,
+            "close"
+        );
+        assert_eq!(
+            etat_cible("EN_ATTENTE_DIR_INITIAL", None, d(6, 1), d(4, 1))
+                .unwrap()
+                .0,
+            "soumise"
+        );
+        assert_eq!(
+            etat_cible("EN_ATTENTE_COMPTA", None, d(6, 1), d(4, 1))
+                .unwrap()
+                .0,
+            "budget_a_valider"
+        );
+        let (e, retour, _) = etat_cible(
+            "BESOIN_MODIFICATION",
+            Some("EN_ATTENTE_COMPTA"),
+            d(6, 1),
+            d(4, 1),
+        )
+        .unwrap();
         assert_eq!((e, retour), ("a_completer", Some("budget_a_valider")));
-        assert_eq!(etat_cible("BESOIN_MODIFICATION", None, d(6, 1), d(4, 1)).unwrap().1, Some("soumise"));
-        assert_eq!(etat_cible("SEANCE_ANNULEE", None, d(6, 1), d(4, 1)).unwrap().0, "annulee");
-        assert!(etat_cible("BROUILLON", None, d(6, 1), d(4, 1)).unwrap().2.is_some(), "hérité signalé");
+        assert_eq!(
+            etat_cible("BESOIN_MODIFICATION", None, d(6, 1), d(4, 1))
+                .unwrap()
+                .1,
+            Some("soumise")
+        );
+        assert_eq!(
+            etat_cible("SEANCE_ANNULEE", None, d(6, 1), d(4, 1))
+                .unwrap()
+                .0,
+            "annulee"
+        );
+        assert!(
+            etat_cible("BROUILLON", None, d(6, 1), d(4, 1))
+                .unwrap()
+                .2
+                .is_some(),
+            "hérité signalé"
+        );
     }
 
     #[test]
@@ -218,7 +275,10 @@ mod tests {
         let (gel, fin_vol) = (d(4, 16), d(5, 5));
         assert_eq!(regime(d(4, 19), d(4, 23), gel, fin_vol, d(4, 17)), "en_vol");
         // Revenu : repris en archive par la reprise différentielle.
-        assert_eq!(regime(d(4, 19), d(4, 23), gel, fin_vol, d(4, 24)), "archive");
+        assert_eq!(
+            regime(d(4, 19), d(4, 23), gel, fin_vol, d(4, 24)),
+            "archive"
+        );
         // Déjà terminé au gel.
         assert_eq!(regime(d(3, 1), d(3, 4), gel, fin_vol, d(4, 17)), "archive");
         // En cours au gel.
@@ -231,9 +291,17 @@ mod tests {
     fn rapprochement_jamais_approximatif() {
         assert_eq!(rapprocher(true, true, 5), Rapprochement::EleveId);
         assert_eq!(rapprocher(false, true, 1), Rapprochement::Ine);
-        assert_eq!(rapprocher(false, true, 2), Rapprochement::ARapprocher, "INE partagé : file humaine");
+        assert_eq!(
+            rapprocher(false, true, 2),
+            Rapprochement::ARapprocher,
+            "INE partagé : file humaine"
+        );
         assert_eq!(rapprocher(false, true, 0), Rapprochement::ARapprocher);
-        assert_eq!(rapprocher(false, false, 1), Rapprochement::ARapprocher, "INE invalide jamais utilisé");
+        assert_eq!(
+            rapprocher(false, false, 1),
+            Rapprochement::ARapprocher,
+            "INE invalide jamais utilisé"
+        );
         assert_eq!(ine_normalise(" 12345678abc "), Some("12345678ABC".into()));
         assert_eq!(ine_normalise("123"), None);
         assert_eq!(ine_normalise("1234567890é"), None);
@@ -255,9 +323,15 @@ mod tests {
         assert!(!basculable(&c, false));
         assert!(basculable(&c, true), "écarts et pièces se dérogent");
         f.participants_a_rapprocher = 1;
-        assert!(!basculable(&controles(&f), true), "un participant non rapproché ne se déroge pas");
+        assert!(
+            !basculable(&controles(&f), true),
+            "un participant non rapproché ne se déroge pas"
+        );
         f.participants_a_rapprocher = 0;
         f.regime = "en_vol".into();
-        assert!(!basculable(&controles(&f), true), "un séjour en vol ne bascule pas");
+        assert!(
+            !basculable(&controles(&f), true),
+            "un séjour en vol ne bascule pas"
+        );
     }
 }

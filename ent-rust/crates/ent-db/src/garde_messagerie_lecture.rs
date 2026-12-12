@@ -90,8 +90,7 @@ const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
 
 /// Fonctions du service qui appellent une lecture par identifiant **sans** appeler le contrôle de
 /// lecture, avec la raison.
-const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[
-    (
+const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[(
     "count_msg_non_lus_par_fils",
     "compteur sur des identifiants issus d'une liste déjà filtrée (`enrich_msg_fils`)",
 )];
@@ -290,7 +289,9 @@ fn chaque_lecture_du_depot_de_messagerie_est_classee() {
     let mut non_classees = Vec::new();
     let mut lues = Vec::new();
     for (n, corps) in fonctions(src) {
-        if !(corps.contains("pub async fn") || corps.contains("pub(crate) async fn")) || !lit_une_table_msg(&corps) {
+        if !(corps.contains("pub async fn") || corps.contains("pub(crate) async fn"))
+            || !lit_une_table_msg(&corps)
+        {
             continue;
         }
         lues.push(n.clone());
@@ -342,7 +343,10 @@ fn toute_lecture_par_identifiant_passe_par_le_controle_de_lecture() {
         let src = std::fs::read_to_string(&f).unwrap();
         let src = src.split("\n#[cfg(test)]").next().unwrap_or("");
         for (nom_fn, corps) in fonctions(src) {
-            let compact: String = sans_commentaires(&corps).chars().filter(|c| !c.is_whitespace()).collect();
+            let compact: String = sans_commentaires(&corps)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
             let lit_par_id = PAR_IDENTIFIANT
                 .iter()
                 // « peut_ecrire_fil » et « personnels_a_prevenir » sont eux-mêmes des contrôles ou des
@@ -387,9 +391,13 @@ mod outils {
 
     #[test]
     fn le_detecteur_de_tables_distingue_lecture_et_fonctions() {
-        assert!(touche_table_msg("SELECT 1 FROM ent_msg m WHERE m.etablissement_id = 1"));
+        assert!(touche_table_msg(
+            "SELECT 1 FROM ent_msg m WHERE m.etablissement_id = 1"
+        ));
         assert!(touche_table_msg("INSERT INTO ent_msg_participant (a)"));
-        assert!(touche_table_msg("UPDATE ent_msg_fil SET a = 1 -- etablissement_id"));
+        assert!(touche_table_msg(
+            "UPDATE ent_msg_fil SET a = 1 -- etablissement_id"
+        ));
         assert!(!touche_table_msg("SELECT ent_msg_ajouter_participant($1)"));
         assert!(!touche_table_msg("SELECT ent_msg_remise_calme($1, $2)"));
         assert!(!touche_table_msg("SELECT 1 FROM ent_message_autre"));

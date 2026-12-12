@@ -1,7 +1,7 @@
+use crate::tenant_tx::TenantTx;
 use domain_eleve::DomainError;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone)]
 pub struct Matiere {
@@ -30,7 +30,9 @@ impl PgMatiereRepo {
     }
 
     pub async fn insert(&self, m: &Matiere) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_matiere (id, etablissement_id, code, libelle, source_nomenclature)
@@ -68,7 +70,11 @@ impl PgMatiereRepo {
         )
         .bind(etablissement_id)
         .bind(matiere_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(MatiereRow::into_matiere))
@@ -80,7 +86,9 @@ impl PgMatiereRepo {
         matiere_id: Uuid,
         libelle: &str,
     ) -> Result<Option<Matiere>, DomainError> {
-        let mut txw = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, MatiereRow>(
             r#"
             UPDATE ent_matiere
@@ -109,7 +117,11 @@ impl PgMatiereRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(MatiereRow::into_matiere).collect())

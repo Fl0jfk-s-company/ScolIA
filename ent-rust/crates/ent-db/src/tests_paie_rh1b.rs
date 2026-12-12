@@ -289,7 +289,9 @@ async fn mon_dossier_sans_identifiant() {
     let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
     let s = salarie(&ent, &c, agent).await;
     droits_contrat(&ent, &cast).await;
-    ent.rh_preparer_contrat_a(c.etab, c.gest, SEC, s.id, &cdi(jour(9, 1)), t(7, 9)).await.unwrap();
+    ent.rh_preparer_contrat_a(c.etab, c.gest, SEC, s.id, &cdi(jour(9, 1)), t(7, 9))
+        .await
+        .unwrap();
     let mien = ent
         .rh_mon_dossier_a(c.etab, cast.prof.user_id, jour(12, 7))
         .await

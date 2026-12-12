@@ -77,12 +77,14 @@ async fn second_parent(ent: &PgEnt, etab: Uuid, eleve: Uuid, autorite: bool) -> 
         .await
         .unwrap();
     let foyer = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Autre foyer P3')")
-        .bind(foyer)
-        .bind(etab)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Autre foyer P3')",
+    )
+    .bind(foyer)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let _ = p;
     sqlx::query(
         "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, autorite_parentale)
@@ -136,7 +138,10 @@ fn p3_declarations_des_natures_famille() {
         let n = NATURES.iter().find(|n| n.code == code).expect(code);
         assert_eq!(n.cardinalite, Cardinalite::ParAutorite, "{code}");
         assert!(n.public_famille && !n.urgente, "{code}");
-        assert!(n.derivee, "{code} : le rapprochement doit pouvoir la rebâtir");
+        assert!(
+            n.derivee,
+            "{code} : le rapprochement doit pouvoir la rebâtir"
+        );
     }
     crate::afaire::verifier_declarations(NATURES).expect("déclarations valides");
 }
@@ -162,9 +167,16 @@ async fn p3_carte_autorisation_neutralite_et_sans_exercice() {
         de_nature(&a, "form.repondre", harry.id),
         de_nature(&b, "form.repondre", harry.id),
     );
-    assert_eq!((ta.len(), tb.len()), (1, 1), "un seul titulaire suffit : la même tâche, deux portes");
+    assert_eq!(
+        (ta.len(), tb.len()),
+        (1, 1),
+        "un seul titulaire suffit : la même tâche, deux portes"
+    );
     assert_eq!(ta[0].id, tb[0].id);
-    assert!(ta[0].titre.contains("Harry") && !ta[0].titre.contains(&titre), "titre neutre");
+    assert!(
+        ta[0].titre.contains("Harry") && !ta[0].titre.contains(&titre),
+        "titre neutre"
+    );
     let tache = ta[0].id;
     let s = liste(&ent, etab, sans_exercice).await;
     assert!(
@@ -193,22 +205,41 @@ async fn p3_carte_autorisation_neutralite_et_sans_exercice() {
     assert_eq!(ecrites(&ent).await, 0, "l'aperçu n'écrit rien");
 
     // Sans confirmation, sans réponse, ou avec une réponse hors liste : refus, toujours rien d'écrit.
-    for (confirme, decision) in [(false, Some("accepte")), (true, None), (true, Some("retire"))] {
+    for (confirme, decision) in [
+        (false, Some("accepte")),
+        (true, None),
+        (true, Some("retire")),
+    ] {
         let r = ent
             .afaire_executer_avec(
-                etab, harry.parent.user_id, "parent", tache, confirme, None,
-                decision.map(String::from), Utc::now(),
+                etab,
+                harry.parent.user_id,
+                "parent",
+                tache,
+                confirme,
+                None,
+                decision.map(String::from),
+                Utc::now(),
             )
             .await;
-        assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{confirme} {decision:?}");
+        assert!(
+            matches!(r, Err(EntDbError::SaisieInvalide(_))),
+            "{confirme} {decision:?}"
+        );
     }
     assert_eq!(ecrites(&ent).await, 0);
 
     // Le responsable répond : la commande du propriétaire écrit (qualité « responsable »).
     let r = ent
         .afaire_executer_avec(
-            etab, harry.parent.user_id, "parent", tache, true, None,
-            Some("accepte".into()), Utc::now(),
+            etab,
+            harry.parent.user_id,
+            "parent",
+            tache,
+            true,
+            None,
+            Some("accepte".into()),
+            Utc::now(),
         )
         .await
         .unwrap();
@@ -222,7 +253,10 @@ async fn p3_carte_autorisation_neutralite_et_sans_exercice() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((qualite.as_str(), decision.as_str()), ("responsable", "accepte"));
+    assert_eq!(
+        (qualite.as_str(), decision.as_str()),
+        ("responsable", "accepte")
+    );
 
     // L'autre foyer : plus rien « à faire », la carte reste affichée sans nom ni date (R-PO38),
     // et toute action répond « déjà traitée » (même erreur qu'une clôture par l'établissement).
@@ -233,12 +267,20 @@ async fn p3_carte_autorisation_neutralite_et_sans_exercice() {
     assert!(!format!("{b:?}").contains(&harry.parent.user_id.to_string()));
     let r = ent
         .afaire_executer_avec(
-            etab, autre, "parent", tache, true, None, Some("refuse".into()), Utc::now(),
+            etab,
+            autre,
+            "parent",
+            tache,
+            true,
+            None,
+            Some("refuse".into()),
+            Utc::now(),
         )
         .await;
     assert!(est_deja_traitee(r));
     assert!(est_deja_traitee(
-        ent.afaire_apercu(etab, autre, "parent", tache, Utc::now()).await
+        ent.afaire_apercu(etab, autre, "parent", tache, Utc::now())
+            .await
     ));
     assert_eq!(ecrites(&ent).await, 1, "la seconde tentative n'écrit rien");
     // Au prochain point neutre, la carte disparaît chez l'autre foyer.
@@ -255,7 +297,10 @@ async fn p3_carte_autorisation_neutralite_et_sans_exercice() {
     let r = ent
         .afaire_apercu(etab, hermione.parent.user_id, "parent", tache, Utc::now())
         .await;
-    assert!(matches!(r, Err(EntDbError::Domain(_))), "introuvable, pas « déjà traitée » : {r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Domain(_))),
+        "introuvable, pas « déjà traitée » : {r:?}"
+    );
 }
 
 /// Majorité (§8.8) : la décision bascule vers l'élève, qui répond en son nom (qualité « eleve_majeur ») ;
@@ -287,7 +332,10 @@ async fn p3_carte_autorisation_majeur_bascule_vers_l_eleve() {
     formulaire_publie(&ent, &c, &format!("Majeur {}", Uuid::new_v4().simple())).await;
     rapprocher(&ent, etab).await;
     let parent = liste(&ent, etab, ron.parent.user_id).await;
-    assert!(de_nature(&parent, "form.repondre", ron.id).is_empty(), "le parent n'a plus la décision");
+    assert!(
+        de_nature(&parent, "form.repondre", ron.id).is_empty(),
+        "le parent n'a plus la décision"
+    );
     let lui = ent
         .a_faire_de(etab, compte.user_id, "eleve", Utc::now())
         .await
@@ -295,7 +343,14 @@ async fn p3_carte_autorisation_majeur_bascule_vers_l_eleve() {
     let t = de_nature(&lui, "form.repondre", ron.id);
     assert_eq!(t.len(), 1, "l'élève majeur a la tâche");
     ent.afaire_executer_avec(
-        etab, compte.user_id, "eleve", t[0].id, true, None, Some("refuse".into()), Utc::now(),
+        etab,
+        compte.user_id,
+        "eleve",
+        t[0].id,
+        true,
+        None,
+        Some("refuse".into()),
+        Utc::now(),
     )
     .await
     .unwrap();
@@ -355,7 +410,9 @@ async fn p3_rendez_vous_et_reinscription_par_lien_du_proprietaire() {
     let (d, r) = crate::tests_inscriptions::dir(&c);
     let camp = ent
         .creer_campagne_for_actor(
-            etab, d, r,
+            etab,
+            d,
+            r,
             &ent_types::inscriptions::CampagneBody {
                 annee_cible: "2073-2074".into(),
                 ..crate::tests_inscriptions::campagne("reinscription", None)
@@ -363,14 +420,26 @@ async fn p3_rendez_vous_et_reinscription_par_lien_du_proprietaire() {
         )
         .await
         .unwrap();
-    ent.ouvrir_campagne_for_actor(etab, d, r, camp.id).await.unwrap();
+    ent.ouvrir_campagne_for_actor(etab, d, r, camp.id)
+        .await
+        .unwrap();
     rapprocher(&ent, etab).await;
 
     let a = liste(&ent, etab, harry.parent.user_id).await;
     let b = liste(&ent, etab, autre).await;
-    for (nature, lien) in [("rdv.reserver", "/web/rencontres"), ("insc.reinscrire", "/web/reinscription")] {
-        let (ta, tb) = (de_nature(&a, nature, harry.id), de_nature(&b, nature, harry.id));
-        assert_eq!((ta.len(), tb.len()), (1, 1), "{nature} : un seul titulaire suffit");
+    for (nature, lien) in [
+        ("rdv.reserver", "/web/rencontres"),
+        ("insc.reinscrire", "/web/reinscription"),
+    ] {
+        let (ta, tb) = (
+            de_nature(&a, nature, harry.id),
+            de_nature(&b, nature, harry.id),
+        );
+        assert_eq!(
+            (ta.len(), tb.len()),
+            (1, 1),
+            "{nature} : un seul titulaire suffit"
+        );
         assert_eq!(ta[0].id, tb[0].id, "{nature}");
         match ta[0].action.as_ref().unwrap() {
             ent_types::afaire::ActionTache::Lien { lien: l, .. } => assert_eq!(l, lien),
@@ -378,11 +447,26 @@ async fn p3_rendez_vous_et_reinscription_par_lien_du_proprietaire() {
         }
         // Le 29 n'exécute rien lui-même : pas de carte à confirmer, pas de raccourci (R-PO1).
         let r = ent
-            .afaire_executer_avec(etab, harry.parent.user_id, "parent", ta[0].id, true, None, None, Utc::now())
+            .afaire_executer_avec(
+                etab,
+                harry.parent.user_id,
+                "parent",
+                ta[0].id,
+                true,
+                None,
+                None,
+                Utc::now(),
+            )
             .await;
-        assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{nature} : {r:?}");
+        assert!(
+            matches!(r, Err(EntDbError::SaisieInvalide(_))),
+            "{nature} : {r:?}"
+        );
         let s = liste(&ent, etab, sans_exercice).await;
-        assert!(de_nature(&s, nature, harry.id).is_empty(), "{nature} : R-PO8");
+        assert!(
+            de_nature(&s, nature, harry.id).is_empty(),
+            "{nature} : R-PO8"
+        );
     }
 
     // Le propriétaire dit « fait » : réservation d'un créneau (commande du socle 19) puis confirmation
@@ -417,7 +501,9 @@ async fn p3_rendez_vous_et_reinscription_par_lien_du_proprietaire() {
     let b = liste(&ent, etab, autre).await;
     for nature in ["rdv.reserver", "insc.reinscrire"] {
         assert!(
-            de_nature(&b, nature, harry.id).iter().all(|t| !t.etat.est_ouvert()),
+            de_nature(&b, nature, harry.id)
+                .iter()
+                .all(|t| !t.etat.est_ouvert()),
             "{nature} : plus rien à faire chez l'autre foyer"
         );
     }

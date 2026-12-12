@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{CarnetCategorie, CarnetEntree, DomainError};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgCarnetRepo {
     pool: PgPool,
@@ -14,7 +14,9 @@ impl PgCarnetRepo {
     }
 
     pub async fn insert(&self, e: &CarnetEntree) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_carnet_entree (
@@ -48,7 +50,9 @@ impl PgCarnetRepo {
         entree_id: Uuid,
         fil_id: Uuid,
     ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_carnet_entree
@@ -68,7 +72,9 @@ impl PgCarnetRepo {
     }
 
     pub async fn update_signature(&self, e: &CarnetEntree) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let result = sqlx::query(
             r#"
             UPDATE ent_carnet_entree
@@ -105,7 +111,11 @@ impl PgCarnetRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(EntreeRow::into_entree))
@@ -117,7 +127,9 @@ impl PgCarnetRepo {
         eleve_id: Uuid,
         famille_only: bool,
     ) -> Result<Vec<CarnetEntree>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if famille_only {
             sqlx::query_as::<_, EntreeRow>(
                 r#"

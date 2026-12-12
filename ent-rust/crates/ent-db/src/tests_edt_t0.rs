@@ -337,7 +337,10 @@ async fn d3_motifs_internes_reserves_a_la_direction() {
         .await
         .unwrap();
     assert!(l.iter().all(|a| a.id != absence), "{l:?}");
-    assert!(l.iter().all(|a| a.motif.is_empty() || a.motif == "Absence"), "{l:?}");
+    assert!(
+        l.iter().all(|a| a.motif.is_empty() || a.motif == "Absence"),
+        "{l:?}"
+    );
     let l = ent
         .list_absences_rh_for_actor(e, cast.direction.user_id, "direction", jour, jour)
         .await

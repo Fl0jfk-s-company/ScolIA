@@ -89,16 +89,22 @@ impl Monde {
     /// Le fournisseur de A affirme l'adresse `email`, vérifiée, pour un `sub` neuf.
     async fn sso_affirme(&self, email: &str) -> Result<LoginOutcome, EntDbError> {
         self.transport.set_email(email);
-        self.transport.set_subject(&format!("sub-{}", Uuid::new_v4()));
+        self.transport
+            .set_subject(&format!("sub-{}", Uuid::new_v4()));
         self.transport.set_email_verified(Some(true));
         self.sso_courant().await
     }
 
     /// Parcours SSO complet avec l'identité actuellement armée sur le faux IdP.
     async fn sso_courant(&self) -> Result<LoginOutcome, EntDbError> {
-        let (url, lien) = self.ent.oidc_start(self.a, &self.slug).await.expect("start");
+        let (url, lien) = self
+            .ent
+            .oidc_start(self.a, &self.slug)
+            .await
+            .expect("start");
         self.transport.arm_nonce(&param(&url, "nonce"));
-        self.transport.arm_code_challenge(&param(&url, "code_challenge"));
+        self.transport
+            .arm_code_challenge(&param(&url, "code_challenge"));
         self.ent
             .oidc_complete("code", &param(&url, "state"), &lien)
             .await
@@ -211,7 +217,11 @@ fn origine() -> url::Url {
 fn session_enrolement(r: Result<LoginOutcome, EntDbError>) -> crate::auth_repo::SessionInfo {
     match r.expect("connexion SSO") {
         LoginOutcome::Session(s) => {
-            assert_eq!(s.portee, PorteeSession::Enrolement, "session d'enrôlement attendue");
+            assert_eq!(
+                s.portee,
+                PorteeSession::Enrolement,
+                "session d'enrôlement attendue"
+            );
             assert_eq!(s.assurance, AssuranceSession::Sso);
             s
         }
@@ -233,20 +243,31 @@ async fn s01_fournisseur_de_a_ne_rattache_pas_une_identite_aussi_dans_b() {
 
     let r = m.sso_affirme(&email).await;
     assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "{r:?}");
-    assert_eq!(m.rattachements(victime).await, 0, "aucun rattachement écrit");
+    assert_eq!(
+        m.rattachements(victime).await,
+        0,
+        "aucun rattachement écrit"
+    );
     assert_eq!(m.sessions(victime).await, 0, "aucune session ouverte");
     // La victime n'a toujours aucune passkey : rien n'ouvre B à l'attaquant.
-    assert!(m.ent.passkey_login_start(m.b, &email).await.unwrap().is_none());
+    assert!(m
+        .ent
+        .passkey_login_start(m.b, &email)
+        .await
+        .unwrap()
+        .is_none());
 
     // Appartenance fermée dans B : compte aussi (prudence).
     let (fermee, email_f) = m.compte(m.b, Role::Prof).await;
     m.ajouter_appartenance(fermee, m.a, Role::Prof).await;
-    sqlx::query("UPDATE ent_membership SET etat = 'ferme' WHERE user_id = $1 AND etablissement_id = $2")
-        .bind(fermee)
-        .bind(m.b)
-        .execute(m.ent.pool())
-        .await
-        .ok();
+    sqlx::query(
+        "UPDATE ent_membership SET etat = 'ferme' WHERE user_id = $1 AND etablissement_id = $2",
+    )
+    .bind(fermee)
+    .bind(m.b)
+    .execute(m.ent.pool())
+    .await
+    .ok();
     assert!(matches!(
         m.sso_affirme(&email_f).await,
         Err(EntDbError::OidcCompteInconnu)
@@ -278,7 +299,11 @@ async fn s01_non_membre_de_a_jamais_rattache() {
     let (victime, email) = m.compte(m.b, Role::Prof).await;
     let r = m.sso_affirme(&email).await;
     assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "{r:?}");
-    assert_eq!(m.rattachements(victime).await, 0, "aucun rattachement fantôme");
+    assert_eq!(
+        m.rattachements(victime).await,
+        0,
+        "aucun rattachement fantôme"
+    );
 }
 
 /// Non-régression : un professeur créé par A, seulement dans A, sans passkey, se
@@ -329,10 +354,17 @@ async fn s01_rattachement_existant_n_enrole_pas_de_passkey_sans_mot_de_passe() {
     assert_eq!(session.etablissement_id, m.a, "session dans A seulement");
 
     let r = m.enroler_depuis_session(&session, "").await;
-    assert!(matches!(r, Err(EntDbError::MotDePasseActuelInvalide)), "{r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::MotDePasseActuelInvalide)),
+        "{r:?}"
+    );
     assert_eq!(m.ent.count_passkeys_for_user(victime).await.unwrap(), 0);
     assert!(
-        m.ent.passkey_login_start(m.b, &email).await.unwrap().is_none(),
+        m.ent
+            .passkey_login_start(m.b, &email)
+            .await
+            .unwrap()
+            .is_none(),
         "aucune passkey utilisable dans B"
     );
 

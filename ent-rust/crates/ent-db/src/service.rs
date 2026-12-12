@@ -1,224 +1,213 @@
 use crate::absence_repo::PgAbsenceRepo;
-use crate::appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat, PgAppelRepo};
 use crate::annonce_repo::PgAnnonceRepo;
-use crate::retard_repo::PgRetardRepo;
-use crate::competence_repo::{EvaluationLue, PgCompetenceRepo};
+use crate::appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat, PgAppelRepo};
 use crate::auth_repo::{
     AssuranceSession, AuthUser, ClientSession, OptionsSession, PgAuthRepo, PorteeSession,
     SessionInfo, StaffMember,
 };
-use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow, PgPasskeyRepo};
-use crate::oidc_repo::{
-    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, PgOidcRepo,
-};
-use crate::carnet_repo::PgCarnetRepo;
+use crate::bank_repo::{BankRapprochementRow, BankRepo};
 use crate::cahier_texte_repo::PgCahierTexteRepo;
+use crate::carnet_repo::PgCarnetRepo;
+use crate::competence_repo::{EvaluationLue, PgCompetenceRepo};
+use crate::continuum_repo::PgContinuumRepo;
+use crate::document_repo::PgDocumentRepo;
 use crate::edt_repo::{jour_semaine_iso, EdtCreneau, PgEdtRepo};
 use crate::eleve_compte_repo::{EleveCompte, PgEleveCompteRepo};
 use crate::eleve_repo::PgEleveRepo;
-use crate::tenant_tx::{RlsMode, TenantTx};
-use std::time::Duration;
 use crate::event_store::PgEventStore;
-use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, PgFoyerRepo, UpdateLien};
-use crate::mail_repo::{InsertMailOutbox, MailOutboxRow, PgMailRepo};
-use crate::sms_repo::{InsertSmsOutbox, PgSmsRepo};
-use crate::push_repo::{InsertPushOutbox, PgPushRepo, PushDevice, RegisterPushDevice};
-use crate::bank_repo::{BankRapprochementRow, BankRepo};
-use crate::matiere_repo::{CreateMatiere, Matiere, PgMatiereRepo};
-use crate::migrate::apply_socle_migrations;
-use crate::continuum_repo::PgContinuumRepo;
-use crate::document_repo::PgDocumentRepo;
-use crate::motif_repo::{AbsenceMotif, PgMotifRepo};
 use crate::fac_repo::PgFacRepo;
 use crate::facturation_service::{Acte, Chemin};
+use crate::foyer_repo::{
+    CreateLien, DroitLien, EleveLien, LienDossierFoyer, PgFoyerRepo, UpdateLien,
+};
 use crate::infirmerie_repo::PgInfirmerieRepo;
-use crate::psy_repo::PgPsyRepo;
-use crate::msg_repo::{PgMsgRepo, PorteeFil};
+use crate::mail_repo::{InsertMailOutbox, MailOutboxRow, PgMailRepo};
+use crate::matiere_repo::{CreateMatiere, Matiere, PgMatiereRepo};
 use crate::messagerie_m0b::{
     FilOuvert, MessageEnvoye, OptionsEnvoiMessage, PageFils, ParamsListeFils,
 };
+use crate::migrate::apply_socle_migrations;
+use crate::motif_repo::{AbsenceMotif, PgMotifRepo};
+use crate::msg_repo::{PgMsgRepo, PorteeFil};
+use crate::oidc_repo::{
+    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, PgOidcRepo,
+};
+use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow, PgPasskeyRepo};
+use crate::psy_repo::PgPsyRepo;
+use crate::push_repo::{InsertPushOutbox, PgPushRepo, PushDevice, RegisterPushDevice};
+use crate::retard_repo::PgRetardRepo;
+use crate::sms_repo::{InsertSmsOutbox, PgSmsRepo};
+use crate::tenant_tx::{RlsMode, TenantTx};
+use std::time::Duration;
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
 const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
-use crate::note_repo::{Note, PgNoteRepo, SaisirNote};
-use crate::option_repo::PgOptionRepo;
-use crate::periode_repo::PgPeriodeRepo;
-use crate::repas_repo::PgRepasRepo;
-use crate::sortie_repo::PgSortieRepo;
-use crate::internat_repo::PgInternatRepo;
-use crate::dispense_vs_repo::PgDispenseVsRepo;
-use crate::journal_repo::PgJournalRepo;
-use crate::doc_signer_repo::PgDocSignerRepo;
-use crate::conseil_classe_repo::PgConseilClasseRepo;
-use crate::info_comp_repo::PgInfoCompRepo;
-use crate::vacances_repo::PgVacancesRepo;
-use crate::menu_cantine_repo::PgMenuCantineRepo;
-use crate::quotient_repo::PgQuotientRepo;
-use crate::tva_repo::PgTvaRepo;
-use crate::param_etab_repo::PgParamEtabRepo;
-use crate::salle_repo::PgSalleRepo;
-use crate::filiere_repo::PgFiliereRepo;
-use crate::inscription_repo::PgInscriptionRepo;
-use crate::iban_histo_repo::{IbanHisto, PgIbanHistoRepo};
-use crate::tarif_conso_repo::PgTarifConsoRepo;
 use crate::absence_rh_repo::PgAbsenceRhRepo;
-use crate::stage_repo::PgStageRepo;
+use crate::conseil_classe_repo::PgConseilClasseRepo;
+use crate::copilote::{self, ReponseCopilote};
+use crate::dispense_vs_repo::PgDispenseVsRepo;
+use crate::doc_signer_repo::PgDocSignerRepo;
 use crate::edt_contrainte_repo::PgEdtContrainteRepo;
-use crate::signal_repo::PgSignalRepo;
-use crate::url_guard::{assert_local_postgres_url, UrlGuardError};
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
+use crate::filiere_repo::PgFiliereRepo;
+use crate::iban_histo_repo::{IbanHisto, PgIbanHistoRepo};
+use crate::info_comp_repo::PgInfoCompRepo;
+use crate::inscription_repo::PgInscriptionRepo;
+use crate::internat_repo::PgInternatRepo;
+use crate::journal_repo::PgJournalRepo;
+use crate::menu_cantine_repo::PgMenuCantineRepo;
+use crate::note_repo::{Note, PgNoteRepo, SaisirNote};
+use crate::objets::cle_reprise;
+use crate::option_repo::PgOptionRepo;
+use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
+use crate::param_etab_repo::PgParamEtabRepo;
+use crate::periode_repo::PgPeriodeRepo;
+use crate::quotient_repo::PgQuotientRepo;
+use crate::reactions::{consommateurs_standard, NotificationInterne};
+use crate::repas_repo::PgRepasRepo;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
-use domain_eleve::{
-    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, CausePassage,
-    RefusRepas, SaisiePosteriori,
-};
-use domain_eleve::{
-    age_ans_au, annee_relative, annee_scolaire_de, annees_continuum, bourse_deductible_facture,
-    assert_vanne_acompte, assert_vannes_documents, candidats_lot_montee,
-    agreger_volumes_repas, codes_documents_manquants, compter_jours_facturables,
-    debut_annee_scolaire, inscrit_activite_kind_au_jour_avec_dispenses,
-    niveau_depuis_classe_ou_mef, normalize_niveau, plan_exporter_volumes_repas,
-    render_volumes_cuisine_csv,
-    plan_accepter_justificatif, plan_affecter_bourse, plan_ajouter_dispositif, plan_ajouter_option,
-    plan_annuler_dispense_repas, plan_annuler_vers_present, plan_change_status,
-    plan_clore_signal_absence, plan_prendre_en_charge_signal,
-    plan_choisir_option_n1, plan_configurer_acompte_campagne, plan_create, plan_creer_bourse_type,
-    plan_creer_repas_activite, plan_cutover,     plan_decider_bourse, plan_decider_grant, plan_enregistrer_passage_badge,
-    plan_declare_absence, plan_demander_grant, plan_deposer_document,
-    plan_annuler_soumission_justificatif, plan_confirmer_reinscription_parent,
-    plan_enregistrer_scolarite_annee, plan_justifier_absence,
-    plan_montee_rapide, plan_ouvrir_campagne, plan_poser_dispense_repas, plan_poser_exigence_doc,
-    plan_poser_grille_repas, plan_refuser_justificatif, plan_sortir, plan_update_identite,
-    today_utc, Absence, AbsenceStatut,
-    AffecterBourse, AjouterDispositif, AjouterOption, AttributKind, BourseType, ChangeAttribut,
-    ChangeClasse, ChangeMef, ChangeRegime, ChangeSite, ChangeStatus, ChoisirOptionN1,
-    ConfigurerAcompteCampagne, CreateEleve, CreerBourseType, CreerRepasActivite,
-    ConfirmerReinscription, DeciderBourse, DeciderGrant, DecisionAbsence, DeclareAbsence,
-    DemanderGrant, DeposerDocument, DocConfidentialite, DocTiroir, DocumentGrant, DomainError,
-    DispenseSource, DossierEleve, DossierSections, Eleve, EleveBourse, EleveDispenseRepas,
-    EleveDispositif, EleveDocument, EleveGrilleRepas, EleveOption, ElevePeriode, EleveStatus,
-    EnregistrerScolariteAnnee, ExigenceDocReinscription, ExporterVolumesRepas, JustifierAbsence,
-    LotMonteeIgnore, LotMonteeResultat, MonteeLot, MonteeRapide, OptionAnnee, OptionNature,
-    CloreSignalAbsence, EnregistrerPassageBadge, OuvrirCampagneReinscription, PassageRepas,
-    PassageSource, PoserDispenseRepas, PoserExigenceDoc, PoserGrilleRepas, PrendreEnChargeSignal,
-    SignalAbsence, SignalAbsenceStatut, VolumeRepasJour,
-    ReinscriptionCampagne, RepasActivite, RepasActiviteKind, ScolariteAnnee, ScolariteAnneeStatut,
-    ScolariteSource, SortirEleve, UpdateIdentite, SEUIL_ABSENCES_DEFAUT,
-    CarnetEntree, CreerCarnetEntree, SignerCarnetEntree, plan_creer_carnet_entree, plan_signer_carnet_entree,
-    plan_creer_devoir, plan_creer_note_periode, plan_saisir_appreciation,
-    plan_bulletin_eleve, render_bulletin_pdf,
-    Appreciation, CreerDevoir, CreerNotePeriode, Devoir, MoyenneMatiere, NoteLue, NotePeriode,
-    NotePeriodeStatut, SaisirAppreciation,
-    couvrir_echeances, plan_creer_facture, plan_creer_mandat_sepa, plan_echeancier_parts_egales,
-    plan_ligne_cantine_depuis_passages,
-    plan_emettre_facture,
-    plan_candidats_rappel, plan_creer_rappel, plan_exporter_ogec, plan_marquer_exporte,
-    enrichir_messages_lues, plan_accuser_lecture, plan_attacher_piece, plan_inviter_compte_eleve,
-    plan_ouvrir_fil, plan_planifier_prelevement, plan_poser_echeancier, plan_rejeter_prelevement,
-    plan_repondre_fil, plan_revoquer_mandat, render_ogec_csv, render_sepa_csv, render_sepa_pain008, corps_notif_carnet, reste_a_payer,
-    sujet_notif_carnet, sujet_rappel, total_deductions_lignes, ventiler_bourse_sur_echeances,
-    AccuserLecture, AttacherPiece, ArchiverFil, CahierTexteEntree, ChangerStatutRdvPsy, ClasserFil,
-    ConfigurerEdtCalendrierAb, ContexteModele, CreerCahierTexte, CreerEntretienPsy, CreerFacture,
-    CreerMandatSepa, CreerMsgModele, CreerPassageInfirmerie, CreerRdvPsy, DossierPsy, Echeance,
-    EcheanceVue, EdtCalendrierAb, EdtException, EdtExceptionKind, EdtSemaineAb, EleveInvitation,
-    FicheSante, Encaissement, EncaisserFacture, EntretienPsy, ExporterOgec, Facture, FactureLigne,
-    FactureStatut, InviterCompteEleve, MandatSepa, Message, MessageLue, MsgFil, MsgModele,
-    MsgPieceMeta, OuvrirFil, PassageInfirmerie, PlanifierPrelevement,
-    PoserEcheancier, PoserEdtException, PrelevementSepa, Quittance, RappelCanal, RappelFacture,
-    RdvPsy, RepondreFil, UpsertDossierPsy, UpsertFicheSante, NATURE_CANTINE_BADGE,
-    appliquer_modele, creneau_actif_semaine, plan_archiver_fil, plan_changer_statut_rdv_psy,
-    plan_classer_fil, plan_configurer_edt_calendrier_ab, plan_courrier_orientation_psy,
-    plan_creer_cahier_texte, plan_creer_entretien_psy, plan_creer_msg_modele,
-    plan_creer_passage_infirmerie, plan_creer_rdv_psy, plan_poser_edt_exception,
-    detect_conflits_edt, grille_edt_defaut, parse_edt_import_csv, parse_edt_pronote_csv,
-    solve_edt_greedy_soft, EdtContrainteSoft, EdtDemande, EdtImportLigne, EdtImportParseError,
-    EdtImportReport, EdtSolveReport,
-    plan_attacher_ordonnance_pai, plan_resume_fiche_sante,
-    plan_upsert_dossier_psy, plan_upsert_fiche_sante,
-    render_courrier_orientation_pdf, render_resume_fiche_sante_pdf, semaine_ab_au_jour,
-    vue_dossier_famille, vue_entretien_psy_famille, vue_fiche_sante_famille, vue_pai_famille,
-    vue_rdv_famille, AttacherOrdonnancePai,
-    GenererCourrierOrientationPsy, GenererResumeFicheSante, Pai, PaiPiece, PaiPieceMeta,
-    SignerPaiFamille, UpsertPai,
-    appliquer_regle_niveau_parent, appliquer_regle_regime_parent, normalize_sortie_regime,
-    plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
-    plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
-    plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
-    ControleSortie, ControleSortieContexteSite, DeciderDemandeSortie,
-    DemandeSortieExceptionnelle, DemanderSortieExceptionnelle, RecapSortieEleve, SortieCreneau,
-    SortieEdtApercu, SortieParamEtab, SortieRegleNiveau, SortieRegleRegime,
-    UpsertAutorisationSortie, UpsertSortieParamEtab, UpsertSortieRegleNiveau,
-    UpsertSortieRegleRegime,
-    plan_clore_affectation_internat, plan_creer_chambre_internat,
-    plan_creer_suivi_internat, plan_pointer_presence_internat, AffectationInternat,
-    AffecterEleveInternat, ChambreInternat, CreerChambreInternat, CreerSuiviInternat,
-    PointerPresenceInternat, PresenceInternat, RecapInternatEleve, SuiviInternat,
-    dispense_vs_couvre, plan_clore_dispense_vs, plan_poser_dispense_vs, DispenseVs, PoserDispenseVs,
-    plan_enregistrer_journal, EnregistrerJournal, JournalEntree,
-    plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
-    PublierDocASigner, SignerDocASigner,
-    plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
-    CreerConseilClasse, DeciderDossierConseil,
-    plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
-    InfoCompValeur, UpsertInfoCompValeur,
-    jour_est_ferme, plan_creer_periode_vacances, CreerPeriodeVacances, PeriodeVacances,
-    plan_rechercher_homonymes, score_homonyme, HomonymeCandidat, RechercherHomonymes,
-    plan_upsert_menu_cantine, MenuCantineJour, UpsertMenuCantine,
-    plan_upsert_quotient_foyer, QuotientFoyer, UpsertQuotientFoyer,
-    plan_creer_taux_tva, ttc_depuis_ht, CreerTauxTva, TauxTva,
-    TrombiEntree,
-    plan_upsert_param_etab, ParamEtab, UpsertParamEtab,
-    plan_creer_salle, CreerSalle, Salle,
-    plan_creer_filiere, plan_poser_voeu, CreerFiliere, Filiere, PoserVoeu, VoeuInscription,
-    plan_upsert_inscription_suivi, InscriptionSuivi, UpsertInscriptionSuivi,
-    plan_exporter_lsl, render_lsl_csv, ExporterLsl, LigneLsl,
-    plan_exporter_onde, render_onde_csv, ExporterOnde, LigneOnde,
-    plan_creer_tarif_conso, CreerTarifConso, TarifConso,
-    plan_exporter_notanet, render_notanet_csv, ExporterNotanet, LigneNotanet,
-    plan_exporter_parcoursup, render_parcoursup_csv, ExporterParcoursup, LigneParcoursup,
-    plan_affecter_edt_creneau, AffecterEdtCreneau,
-    plan_exporter_lsun, render_lsun_csv, ExporterLsun, LigneLsun,
-    plan_creer_convention_stage, plan_creer_entreprise, ConventionStage, CreerConventionStage,
-    CreerEntreprise, Entreprise,
-    plan_creer_edt_contrainte, CreerEdtContrainte, EdtContrainte,
-};
+use crate::salle_repo::PgSalleRepo;
+use crate::signal_repo::PgSignalRepo;
+use crate::sortie_repo::PgSortieRepo;
+use crate::stage_repo::PgStageRepo;
+use crate::tarif_conso_repo::PgTarifConsoRepo;
+use crate::tva_repo::PgTvaRepo;
+use crate::url_guard::{assert_local_postgres_url, UrlGuardError};
+use crate::vacances_repo::PgVacancesRepo;
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use domain_eleve::Annonce;
-use domain_eleve::{MSG_PIECES_MAX_PAR_MESSAGE, MSG_PIECE_MAX_OCTETS};
-use domain_eleve::{plan_declarer_retard, DeclarerRetard, NiveauIdentite, Retard};
+use domain_eleve::{
+    age_ans_au, agreger_volumes_repas, annee_relative, annee_scolaire_de, annees_continuum,
+    appliquer_modele, appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
+    assert_vanne_acompte, assert_vannes_documents, bourse_deductible_facture, candidats_lot_montee,
+    codes_documents_manquants, compter_jours_facturables, corps_notif_carnet, couvrir_echeances,
+    creneau_actif_semaine, debut_annee_scolaire, detect_conflits_edt, dispense_vs_couvre,
+    enrichir_messages_lues, grille_edt_defaut, inscrit_activite_kind_au_jour_avec_dispenses,
+    jour_est_ferme, niveau_depuis_classe_ou_mef, normalize_niveau, normalize_sortie_regime,
+    parse_edt_import_csv, parse_edt_pronote_csv, plan_accepter_justificatif, plan_accuser_lecture,
+    plan_affecter_bourse, plan_affecter_edt_creneau, plan_ajouter_dispositif,
+    plan_ajouter_dossier_conseil, plan_ajouter_option, plan_annuler_dispense_repas,
+    plan_annuler_doc_a_signer, plan_annuler_soumission_justificatif, plan_annuler_vers_present,
+    plan_archiver_fil, plan_attacher_ordonnance_pai, plan_attacher_piece, plan_bulletin_eleve,
+    plan_candidats_rappel, plan_change_status, plan_changer_statut_rdv_psy, plan_choisir_option_n1,
+    plan_classer_fil, plan_clore_affectation_internat, plan_clore_dispense_vs,
+    plan_clore_signal_absence, plan_configurer_acompte_campagne, plan_configurer_edt_calendrier_ab,
+    plan_confirmer_reinscription_parent, plan_controle_sortie_avec_contexte,
+    plan_courrier_orientation_psy, plan_create, plan_creer_bourse_type, plan_creer_cahier_texte,
+    plan_creer_carnet_entree, plan_creer_chambre_internat, plan_creer_conseil_classe,
+    plan_creer_convention_stage, plan_creer_devoir, plan_creer_edt_contrainte,
+    plan_creer_entreprise, plan_creer_entretien_psy, plan_creer_facture, plan_creer_filiere,
+    plan_creer_info_comp_champ, plan_creer_mandat_sepa, plan_creer_msg_modele,
+    plan_creer_note_periode, plan_creer_passage_infirmerie, plan_creer_periode_vacances,
+    plan_creer_rappel, plan_creer_rdv_psy, plan_creer_repas_activite, plan_creer_salle,
+    plan_creer_suivi_internat, plan_creer_tarif_conso, plan_creer_taux_tva, plan_cutover,
+    plan_decider_bourse, plan_decider_demande_sortie, plan_decider_dossier_conseil,
+    plan_decider_grant, plan_declare_absence, plan_demander_grant,
+    plan_demander_sortie_exceptionnelle, plan_deposer_document, plan_echeancier_parts_egales,
+    plan_emettre_facture, plan_enregistrer_journal, plan_enregistrer_passage_badge,
+    plan_enregistrer_scolarite_annee, plan_exporter_lsl, plan_exporter_lsun, plan_exporter_notanet,
+    plan_exporter_ogec, plan_exporter_onde, plan_exporter_parcoursup, plan_exporter_volumes_repas,
+    plan_inviter_compte_eleve, plan_justifier_absence, plan_ligne_cantine_depuis_passages,
+    plan_marquer_exporte, plan_montee_rapide, plan_ouvrir_campagne, plan_ouvrir_fil,
+    plan_planifier_prelevement, plan_pointer_presence_internat, plan_poser_dispense_repas,
+    plan_poser_dispense_vs, plan_poser_echeancier, plan_poser_edt_exception,
+    plan_poser_exigence_doc, plan_poser_grille_repas, plan_poser_voeu,
+    plan_prendre_en_charge_signal, plan_publier_doc_a_signer, plan_rechercher_homonymes,
+    plan_refuser_justificatif, plan_rejeter_prelevement, plan_repondre_fil,
+    plan_resume_fiche_sante, plan_revoquer_mandat, plan_saisir_appreciation,
+    plan_signer_carnet_entree, plan_signer_doc_a_signer, plan_sortir, plan_tenir_conseil,
+    plan_update_identite, plan_upsert_autorisation_sortie, plan_upsert_dossier_psy,
+    plan_upsert_fiche_sante, plan_upsert_info_comp_valeur, plan_upsert_inscription_suivi,
+    plan_upsert_menu_cantine, plan_upsert_param_etab, plan_upsert_quotient_foyer,
+    plan_upsert_sortie_param, plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime,
+    render_bulletin_pdf, render_courrier_orientation_pdf, render_lsl_csv, render_lsun_csv,
+    render_notanet_csv, render_ogec_csv, render_onde_csv, render_parcoursup_csv,
+    render_resume_fiche_sante_pdf, render_sepa_csv, render_sepa_pain008,
+    render_volumes_cuisine_csv, reste_a_payer, score_homonyme, semaine_ab_au_jour,
+    solve_edt_greedy_soft, sujet_notif_carnet, sujet_rappel, today_utc, total_deductions_lignes,
+    ttc_depuis_ht, ventiler_bourse_sur_echeances, vue_dossier_famille, vue_entretien_psy_famille,
+    vue_fiche_sante_famille, vue_pai_famille, vue_rdv_famille, Absence, AbsenceStatut,
+    AccuserLecture, AffectationInternat, AffecterBourse, AffecterEdtCreneau, AffecterEleveInternat,
+    AjouterDispositif, AjouterDossierConseil, AjouterOption, Appreciation, ArchiverFil,
+    AttacherOrdonnancePai, AttacherPiece, AttributKind, AutorisationSortie, BourseType,
+    CahierTexteEntree, CarnetEntree, ChambreInternat, ChangeAttribut, ChangeClasse, ChangeMef,
+    ChangeRegime, ChangeSite, ChangeStatus, ChangerStatutRdvPsy, ChoisirOptionN1, ClasserFil,
+    CloreSignalAbsence, ConfigurerAcompteCampagne, ConfigurerEdtCalendrierAb,
+    ConfirmerReinscription, ConseilClasse, ConseilClasseDossier, ContexteModele, ControleSortie,
+    ControleSortieContexteSite, ConventionStage, CreateEleve, CreerBourseType, CreerCahierTexte,
+    CreerCarnetEntree, CreerChambreInternat, CreerConseilClasse, CreerConventionStage, CreerDevoir,
+    CreerEdtContrainte, CreerEntreprise, CreerEntretienPsy, CreerFacture, CreerFiliere,
+    CreerInfoCompChamp, CreerMandatSepa, CreerMsgModele, CreerNotePeriode, CreerPassageInfirmerie,
+    CreerPeriodeVacances, CreerRdvPsy, CreerRepasActivite, CreerSalle, CreerSuiviInternat,
+    CreerTarifConso, CreerTauxTva, DeciderBourse, DeciderDemandeSortie, DeciderDossierConseil,
+    DeciderGrant, DecisionAbsence, DeclareAbsence, DemandeSortieExceptionnelle, DemanderGrant,
+    DemanderSortieExceptionnelle, DeposerDocument, Devoir, DispenseSource, DispenseVs, DocASigner,
+    DocConfidentialite, DocTiroir, DocumentGrant, DomainError, DossierEleve, DossierPsy,
+    DossierSections, Echeance, EcheanceVue, EdtCalendrierAb, EdtContrainte, EdtContrainteSoft,
+    EdtDemande, EdtException, EdtExceptionKind, EdtImportLigne, EdtImportParseError,
+    EdtImportReport, EdtSemaineAb, EdtSolveReport, Eleve, EleveBourse, EleveDispenseRepas,
+    EleveDispositif, EleveDocument, EleveGrilleRepas, EleveInvitation, EleveOption, ElevePeriode,
+    EleveStatus, Encaissement, EncaisserFacture, EnregistrerJournal, EnregistrerPassageBadge,
+    EnregistrerScolariteAnnee, Entreprise, EntretienPsy, ExigenceDocReinscription, ExporterLsl,
+    ExporterLsun, ExporterNotanet, ExporterOgec, ExporterOnde, ExporterParcoursup,
+    ExporterVolumesRepas, Facture, FactureLigne, FactureStatut, FicheSante, Filiere,
+    GenererCourrierOrientationPsy, GenererResumeFicheSante, HomonymeCandidat, InfoCompChamp,
+    InfoCompValeur, InscriptionSuivi, InviterCompteEleve, JournalEntree, JustifierAbsence,
+    LigneLsl, LigneLsun, LigneNotanet, LigneOnde, LigneParcoursup, LotMonteeIgnore,
+    LotMonteeResultat, MandatSepa, MenuCantineJour, Message, MessageLue, MonteeLot, MonteeRapide,
+    MoyenneMatiere, MsgFil, MsgModele, MsgPieceMeta, NoteLue, NotePeriode, NotePeriodeStatut,
+    OptionAnnee, OptionNature, OuvrirCampagneReinscription, OuvrirFil, Pai, PaiPiece, PaiPieceMeta,
+    ParamEtab, PassageInfirmerie, PassageRepas, PassageSource, PeriodeVacances,
+    PlanifierPrelevement, PointerPresenceInternat, PoserDispenseRepas, PoserDispenseVs,
+    PoserEcheancier, PoserEdtException, PoserExigenceDoc, PoserGrilleRepas, PoserVoeu,
+    PrelevementSepa, PrendreEnChargeSignal, PresenceInternat, PublierDocASigner, Quittance,
+    QuotientFoyer, RappelCanal, RappelFacture, RdvPsy, RecapInternatEleve, RecapSortieEleve,
+    RechercherHomonymes, ReinscriptionCampagne, RepasActivite, RepasActiviteKind, RepondreFil,
+    SaisirAppreciation, Salle, ScolariteAnnee, ScolariteAnneeStatut, ScolariteSource,
+    SignalAbsence, SignalAbsenceStatut, SignerCarnetEntree, SignerDocASigner, SignerPaiFamille,
+    SortieCreneau, SortieEdtApercu, SortieParamEtab, SortieRegleNiveau, SortieRegleRegime,
+    SortirEleve, SuiviInternat, TarifConso, TauxTva, TrombiEntree, UpdateIdentite,
+    UpsertAutorisationSortie, UpsertDossierPsy, UpsertFicheSante, UpsertInfoCompValeur,
+    UpsertInscriptionSuivi, UpsertMenuCantine, UpsertPai, UpsertParamEtab, UpsertQuotientFoyer,
+    UpsertSortieParamEtab, UpsertSortieRegleNiveau, UpsertSortieRegleRegime, VoeuInscription,
+    VolumeRepasJour, NATURE_CANTINE_BADGE, SEUIL_ABSENCES_DEFAUT,
+};
+use domain_eleve::{
+    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut,
+    CausePassage, RefusRepas, SaisiePosteriori,
+};
 use domain_eleve::{
     plan_creer_competence_item, plan_evaluer_competence, render_livret_competences_pdf,
-    CompetenceItem, CreerCompetenceItem, EvaluerCompetence, EvaluationCompetence,
+    CompetenceItem, CreerCompetenceItem, EvaluationCompetence, EvaluerCompetence,
     LigneLivretCompetence, LivretCompetences,
 };
+use domain_eleve::{plan_declarer_retard, DeclarerRetard, NiveauIdentite, Retard};
+use domain_eleve::{MSG_PIECES_MAX_PAR_MESSAGE, MSG_PIECE_MAX_OCTETS};
 use ent_auth::{
-    generate_challenge_token, Action, Portee, generate_reset_token, generate_temp_password, hash_token, AuthError,
-    Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
-    PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
+    generate_challenge_token, generate_reset_token, generate_temp_password, hash_token, Action,
+    AuthError, Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
+    Portee, PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
 };
-use ent_brain::BrainP0;
-use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
-use crate::reactions::{consommateurs_standard, NotificationInterne};
-use ent_events::{types, AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
-use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, MailService, OutgoingMail};
-use ent_sms::{OutgoingSms, SmsService};
-use ent_push::{OutgoingPush, PushPlatform, PushService};
 use ent_bank::{plan_action_ligne, BankConnector, BankMatchAction, BankParseError};
+use ent_brain::BrainP0;
+use ent_events::{
+    types, AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft,
+};
+use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, MailService, OutgoingMail};
 use ent_object::presign::{Disposition, LinkSpec, PresignError, Presigner};
 use ent_object::upload::{ErreurFichier, PolitiqueFichiers, UsageFichier};
 use ent_object::{ObjectStore, ObjectStoreError};
-use crate::objets::cle_reprise;
 use ent_oidc::{
     build_authorization_url, discover, exchange_authorization_code, generate_pkce, random_token,
     valider_url, HttpOidcTransport, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
     UrlPolicy,
 };
-use std::sync::{Arc, RwLock};
+use ent_push::{OutgoingPush, PushPlatform, PushService};
+use ent_sms::{OutgoingSms, SmsService};
 use serde_json::json;
-use crate::copilote::{self, ReponseCopilote};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
+use std::sync::{Arc, RwLock};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -283,7 +272,6 @@ fn nettoyer_nom_passkey(name: Option<String>) -> Result<Option<String>, EntDbErr
     }
     Ok(Some(n.to_string()))
 }
-
 
 /// Résultat d'un provisionnement staff. Aucun secret : la personne reçoit une invitation par
 /// e-mail (lien à usage unique) et choisit elle-même son mot de passe / enrôle sa passkey.
@@ -443,7 +431,9 @@ pub enum EntDbError {
     Secrets(#[from] SecretBoxError),
     #[error("parcours SSO inconnu, expiré ou déjà utilisé")]
     OidcStateInvalide,
-    #[error("aucun compte local rattaché à cette identité SSO (création par un administrateur requise)")]
+    #[error(
+        "aucun compte local rattaché à cette identité SSO (création par un administrateur requise)"
+    )]
     OidcCompteInconnu,
     #[error("fournisseur SSO introuvable ou désactivé")]
     OidcProviderInconnu,
@@ -571,7 +561,8 @@ pub struct OidcProviderParams {
 
 /// Résumé d'un ingest relevé bancaire (rapprochement SEPA).
 #[derive(Debug, Clone, Default)]
-pub struct BankRapprochementSummary {    pub lines: usize,
+pub struct BankRapprochementSummary {
+    pub lines: usize,
     pub executed: usize,
     pub rejected: usize,
     pub unmatched: usize,
@@ -591,7 +582,9 @@ pub struct EnfantFamille {
 
 /// Vrai si `key` est un segment « simple » (alphanumérique, `-`, `_`), non vide.
 fn is_simple_segment(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Clé objet d'une pièce de la forme `{etab}/{ns}/{id}.{ext}` appartenant bien à (etab, id).
@@ -603,10 +596,7 @@ pub(crate) fn object_key_is_owned(etab: Uuid, ns: &str, id: Uuid, key: &str) -> 
     let Some((fid, ext)) = file.split_once('.') else {
         return false;
     };
-    *e == etab.to_string()
-        && *n == ns
-        && fid == id.to_string()
-        && is_simple_segment(ext)
+    *e == etab.to_string() && *n == ns && fid == id.to_string() && is_simple_segment(ext)
 }
 
 /// Photo d'élève : `{etab}/trombi/{eleve_id}[/{uuid}].{ext}` uniquement.
@@ -629,19 +619,27 @@ pub fn photo_storage_key_is_owned(eleve: &Eleve, key: &str) -> bool {
         && is_simple_segment(ext)
 }
 
-
 /// Pièce PAI : `{etab}/pai/{piece.id}.{ext}` uniquement.
 pub fn pai_storage_key_is_owned(piece: &PaiPiece, key: &str) -> bool {
     object_key_is_owned(piece.etablissement_id, "pai", piece.id, key)
 }
 
-
 /// Extension canonique d'un dépôt : alignée sur `TypeFichier::extension` (source unique).
 fn extension_depot_connue(ext: &str) -> bool {
     use ent_object::upload::TypeFichier as T;
     [
-        T::Pdf, T::Png, T::Jpeg, T::Gif, T::Webp, T::Texte, T::Docx, T::Xlsx, T::Pptx, T::Odt,
-        T::Ods, T::Odp,
+        T::Pdf,
+        T::Png,
+        T::Jpeg,
+        T::Gif,
+        T::Webp,
+        T::Texte,
+        T::Docx,
+        T::Xlsx,
+        T::Pptx,
+        T::Odt,
+        T::Ods,
+        T::Odp,
     ]
     .iter()
     .any(|t| t.extension() == ext)
@@ -821,7 +819,10 @@ impl ReglagePool {
             min: u64,
             max: u64,
         ) -> Result<u64, EntDbError> {
-            let Some(v) = lire(nom).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) else {
+            let Some(v) = lire(nom)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+            else {
                 return Ok(defaut);
             };
             v.parse::<u64>()
@@ -834,7 +835,8 @@ impl ReglagePool {
                 })
         }
         Ok(Self {
-            max_connexions: nombre(&lire, "ENT_DB_POOL_MAX", Self::MAX_DEFAUT as u64, 1, 200)? as u32,
+            max_connexions: nombre(&lire, "ENT_DB_POOL_MAX", Self::MAX_DEFAUT as u64, 1, 200)?
+                as u32,
             delai_acquisition: Duration::from_secs(nombre(
                 &lire,
                 "ENT_DB_ACQUIRE_TIMEOUT_SECS",
@@ -883,7 +885,8 @@ impl PgEnt {
         );
         let mut options: sqlx::postgres::PgConnectOptions = database_url.parse()?;
         if reglage.delai_requete_ms > 0 {
-            options = options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
+            options =
+                options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
         }
         let pool = PgPoolOptions::new()
             .max_connections(reglage.max_connexions)
@@ -990,8 +993,12 @@ impl PgEnt {
         // Labo : respecte ENT_OBJECT_BACKEND (disk | memory | s3) / ENT_OBJECT_DIR / ENT_OBJECT_MEMORY ;
         // sans choix explicite, la mémoire (aucun fichier laissé sur disque).
         self.objects = ObjectStore::from_env();
-        let choix_explicite = std::env::var("ENT_OBJECT_BACKEND").is_ok_and(|v| !v.trim().is_empty());
-        if !(self.objects.is_memory() || self.objects.is_s3() || (self.objects.is_disk() && choix_explicite)) {
+        let choix_explicite =
+            std::env::var("ENT_OBJECT_BACKEND").is_ok_and(|v| !v.trim().is_empty());
+        if !(self.objects.is_memory()
+            || self.objects.is_s3()
+            || (self.objects.is_disk() && choix_explicite))
+        {
             self.objects = ObjectStore::memory_only();
         }
     }
@@ -1081,11 +1088,7 @@ impl PgEnt {
         Ok(self.auth.set_telephone(user_id, telephone).await?)
     }
 
-    pub async fn set_user_email(
-        &self,
-        user_id: Uuid,
-        email: &str,
-    ) -> Result<(), EntDbError> {
+    pub async fn set_user_email(&self, user_id: Uuid, email: &str) -> Result<(), EntDbError> {
         Ok(self.auth.set_email(user_id, email).await?)
     }
 
@@ -1103,7 +1106,10 @@ impl PgEnt {
         match migration_url_from_env() {
             Some(url) => {
                 assert_local_postgres_url(&url)?;
-                let owner_pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;
+                let owner_pool = PgPoolOptions::new()
+                    .max_connections(2)
+                    .connect(&url)
+                    .await?;
                 let r = apply_socle_migrations(&owner_pool).await;
                 owner_pool.close().await;
                 r?;
@@ -1114,7 +1120,10 @@ impl PgEnt {
                 let options = (*self.pool.connect_options())
                     .clone()
                     .options([("statement_timeout", "0")]);
-                let mig = PgPoolOptions::new().max_connections(2).connect_with(options).await?;
+                let mig = PgPoolOptions::new()
+                    .max_connections(2)
+                    .connect_with(options)
+                    .await?;
                 let r = apply_socle_migrations(&mig).await;
                 mig.close().await;
                 r?;
@@ -1191,11 +1200,10 @@ impl PgEnt {
         .get::<i64, _>("n");
         sondes.push(SondeMetrique::jauge("ent_sessions_actives", &[], sessions));
 
-        let passkeys =
-            sqlx::query("SELECT count(*)::bigint AS n FROM ent_passkey_credential")
-                .fetch_one(&self.pool)
-                .await?
-                .get::<i64, _>("n");
+        let passkeys = sqlx::query("SELECT count(*)::bigint AS n FROM ent_passkey_credential")
+            .fetch_one(&self.pool)
+            .await?
+            .get::<i64, _>("n");
         sondes.push(SondeMetrique::jauge("ent_passkeys_total", &[], passkeys));
 
         // Comptes de plateforme sur des tables sous RLS : un établissement à la fois, dans son contexte
@@ -1207,11 +1215,13 @@ impl PgEnt {
         .await?;
         let mut eleves = 0i64;
         for e in &etabs_sondes {
-            eleves += sqlx::query("SELECT count(*)::bigint AS n FROM ent_eleve WHERE etablissement_id = $1")
-                .bind(e)
-                .fetch_one(&mut *TenantTx::begin(&self.pool, *e).await?)
-                .await?
-                .get::<i64, _>("n");
+            eleves += sqlx::query(
+                "SELECT count(*)::bigint AS n FROM ent_eleve WHERE etablissement_id = $1",
+            )
+            .bind(e)
+            .fetch_one(&mut *TenantTx::begin(&self.pool, *e).await?)
+            .await?
+            .get::<i64, _>("n");
         }
         sondes.push(SondeMetrique::jauge("ent_eleves_total", &[], eleves));
 
@@ -1242,7 +1252,11 @@ impl PgEnt {
             }
         }
         for (statut, n) in &par_statut {
-            sondes.push(SondeMetrique::jauge("ent_mails_outbox", &[("statut", statut.as_str())], *n));
+            sondes.push(SondeMetrique::jauge(
+                "ent_mails_outbox",
+                &[("statut", statut.as_str())],
+                *n,
+            ));
         }
 
         Ok(sondes)
@@ -1264,30 +1278,36 @@ impl PgEnt {
     pub fn distributeur(&self, config: ConfigDistribution) -> Distributeur {
         let mut d = Distributeur::new(self.pool.clone(), config);
         for c in consommateurs_standard() {
-            d.enregistrer(c).expect("consommateurs standard aux noms uniques");
+            d.enregistrer(c)
+                .expect("consommateurs standard aux noms uniques");
         }
         // S2-3 : réactions à `inscription.validee` (envois par la messagerie de l'ENT).
         for c in crate::inscriptions_reactions::consommateurs_inscriptions(
             self.mailer.clone(),
             self.mail_dry_run_accepte,
         ) {
-            d.enregistrer(c).expect("consommateurs d'inscription aux noms uniques");
+            d.enregistrer(c)
+                .expect("consommateurs d'inscription aux noms uniques");
         }
         // S2-9 : facturation par événements (inscription, régime, sortie, absence).
         for c in crate::finances_reactions::consommateurs_finances() {
-            d.enregistrer(c).expect("consommateur de facturation au nom unique");
+            d.enregistrer(c)
+                .expect("consommateur de facturation au nom unique");
         }
         // Socle 41 : séjours d'internat et affectations suivent le régime (R-IT1, RI-05).
         for c in crate::internat_reactions::consommateurs_internat() {
-            d.enregistrer(c).expect("consommateur d'internat au nom unique");
+            d.enregistrer(c)
+                .expect("consommateur d'internat au nom unique");
         }
         // Socle 14, lot AC1 : avis à la personne visitée.
         for c in crate::accueil_ac1::consommateurs_accueil() {
-            d.enregistrer(c).expect("consommateur d'accueil au nom unique");
+            d.enregistrer(c)
+                .expect("consommateur d'accueil au nom unique");
         }
         // Socle 2, lot E8 : projection des pastilles de l'élève (consommateur D0).
         for c in crate::eleve_indicateurs::consommateurs_indicateurs() {
-            d.enregistrer(c).expect("consommateur d'indicateurs au nom unique");
+            d.enregistrer(c)
+                .expect("consommateur d'indicateurs au nom unique");
         }
         d
     }
@@ -1300,7 +1320,10 @@ impl PgEnt {
         user_id: Uuid,
         limite: i64,
     ) -> Result<Vec<NotificationInterne>, EntDbError> {
-        Ok(crate::reactions::notifications_de(&self.pool, etablissement_id, user_id, limite).await?)
+        Ok(
+            crate::reactions::notifications_de(&self.pool, etablissement_id, user_id, limite)
+                .await?,
+        )
     }
 
     pub fn register_handler(&self, handler: Arc<dyn EventHandler>) {
@@ -1485,7 +1508,10 @@ impl PgEnt {
         etablissement_id: Uuid,
         kind: &str,
     ) -> Result<i64, EntDbError> {
-        Ok(self.mail_outbox.count_by_kind(etablissement_id, kind).await?)
+        Ok(self
+            .mail_outbox
+            .count_by_kind(etablissement_id, kind)
+            .await?)
     }
 
     pub async fn list_mails_recents(
@@ -1493,7 +1519,10 @@ impl PgEnt {
         etablissement_id: Uuid,
         limit: i64,
     ) -> Result<Vec<MailOutboxRow>, EntDbError> {
-        Ok(self.mail_outbox.list_recent(etablissement_id, limit).await?)
+        Ok(self
+            .mail_outbox
+            .list_recent(etablissement_id, limit)
+            .await?)
     }
 
     pub async fn list_mails_recents_for_actor(
@@ -1613,7 +1642,10 @@ impl PgEnt {
         etablissement_id: Uuid,
         kind: &str,
     ) -> Result<i64, EntDbError> {
-        Ok(self.sms_outbox.count_by_kind(etablissement_id, kind).await?)
+        Ok(self
+            .sms_outbox
+            .count_by_kind(etablissement_id, kind)
+            .await?)
     }
 
     /// Inscription d'un appareil : la session qui inscrit est **obligatoire** (DS1) ; elle doit être
@@ -1627,7 +1659,15 @@ impl PgEnt {
         app_id: Option<String>,
         session_id: Uuid,
     ) -> Result<PushDevice, EntDbError> {
-        self.inscrire_push_device(etablissement_id, user_id, platform, token, app_id, Some(session_id)).await
+        self.inscrire_push_device(
+            etablissement_id,
+            user_id,
+            platform,
+            token,
+            app_id,
+            Some(session_id),
+        )
+        .await
     }
 
     /// Variante explicite **labo et tests** : inscription sans session (l'appareil n'est alors
@@ -1642,7 +1682,8 @@ impl PgEnt {
         token: &str,
         app_id: Option<String>,
     ) -> Result<PushDevice, EntDbError> {
-        self.inscrire_push_device(etablissement_id, user_id, platform, token, app_id, None).await
+        self.inscrire_push_device(etablissement_id, user_id, platform, token, app_id, None)
+            .await
     }
 
     async fn inscrire_push_device(
@@ -1704,7 +1745,10 @@ impl PgEnt {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<bool, EntDbError> {
-        Ok(self.push_devices.desinscrire_device(etablissement_id, user_id, id).await?)
+        Ok(self
+            .push_devices
+            .desinscrire_device(etablissement_id, user_id, id)
+            .await?)
     }
 
     /// Push aux parents liés qui ont un device enregistré. Best-effort.
@@ -1860,7 +1904,11 @@ impl PgEnt {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
-            let Some(token) = self.push_devices.relire_jeton(etablissement_id, device.id).await? else {
+            let Some(token) = self
+                .push_devices
+                .relire_jeton(etablissement_id, device.id)
+                .await?
+            else {
                 continue;
             };
             let platform = PushPlatform::parse(&device.platform).unwrap_or(PushPlatform::Ios);
@@ -1991,14 +2039,16 @@ impl PgEnt {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
-            let Some(token) = self.push_devices.relire_jeton(etablissement_id, device.id).await? else {
+            let Some(token) = self
+                .push_devices
+                .relire_jeton(etablissement_id, device.id)
+                .await?
+            else {
                 continue;
             };
             let platform = PushPlatform::parse(&device.platform).unwrap_or(PushPlatform::Ios);
             let data_json = match eleve_id {
-                Some(eid) => Some(format!(
-                    "{{\"kind\":\"{kind}\",\"eleve_id\":\"{eid}\"}}"
-                )),
+                Some(eid) => Some(format!("{{\"kind\":\"{kind}\",\"eleve_id\":\"{eid}\"}}")),
                 None => Some(format!("{{\"kind\":\"{kind}\"}}")),
             };
             let receipt = match self
@@ -2172,10 +2222,7 @@ impl PgEnt {
                 return Err(e.into());
             }
         };
-        let passkeys = self
-            .passkeys
-            .list_passkeys(identity.user_id)
-            .await?;
+        let passkeys = self.passkeys.list_passkeys(identity.user_id).await?;
         if passkeys.is_empty() {
             let portee = if self
                 .passkey_obligatoire_compte(etablissement_id, identity.user_id, &identity.role)
@@ -2271,8 +2318,7 @@ impl PgEnt {
             .map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
         let options = serde_json::to_value(&rcr).unwrap_or(serde_json::Value::Null);
         let (raw_token, token_hash) = generate_challenge_token();
-        let expires_at =
-            Utc::now() + chrono::Duration::minutes(passkey_challenge_minutes());
+        let expires_at = Utc::now() + chrono::Duration::minutes(passkey_challenge_minutes());
         self.passkeys.prune_expired_challenges().await?;
         self.passkeys
             .insert_challenge(
@@ -2307,18 +2353,14 @@ impl PgEnt {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| email.clone());
         self.verifier_plafond_passkeys(user_id).await?;
-        let exclude = self
-            .passkeys
-            .list_credential_ids(user_id)
-            .await?;
+        let exclude = self.passkeys.list_credential_ids(user_id).await?;
         let engine = self.passkey_engine()?;
         let (ccr, state) = engine.start_registration(user_id, &email, &display, exclude)?;
         let state_json = serde_json::to_value(&state)
             .map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
         let options = serde_json::to_value(&ccr).unwrap_or(serde_json::Value::Null);
         let (raw_token, token_hash) = generate_challenge_token();
-        let expires_at =
-            Utc::now() + chrono::Duration::minutes(passkey_challenge_minutes());
+        let expires_at = Utc::now() + chrono::Duration::minutes(passkey_challenge_minutes());
         self.passkeys.prune_expired_challenges().await?;
         self.passkeys
             .insert_challenge(
@@ -2373,9 +2415,7 @@ impl PgEnt {
         {
             InsertPasskey::Stored => {}
             // Plafond vérifié sous verrou : les enrôlements concurrents ne le dépassent pas.
-            InsertPasskey::Plafond => {
-                return Err(EntDbError::PasskeyPlafond(Self::PASSKEYS_MAX))
-            }
+            InsertPasskey::Plafond => return Err(EntDbError::PasskeyPlafond(Self::PASSKEYS_MAX)),
             // Même appareil déjà enrôlé (identifiant de credential connu).
             InsertPasskey::Duplicate => {
                 return Err(EntDbError::Passkey(PasskeyError::RegisterFinish))
@@ -2408,10 +2448,7 @@ impl PgEnt {
                 })
                 .await;
         }
-        let rows = self
-            .passkeys
-            .list_rows(user_id)
-            .await?;
+        let rows = self.passkeys.list_rows(user_id).await?;
         rows.into_iter()
             .last()
             .ok_or(EntDbError::Passkey(PasskeyError::RegisterFinish))
@@ -2563,10 +2600,7 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         self.verifier_mot_de_passe_actuel(etablissement_id, user_id, current_password)
             .await?;
-        let removed = self
-            .passkeys
-            .delete_credential(user_id, passkey_id)
-            .await?;
+        let removed = self.passkeys.delete_credential(user_id, passkey_id).await?;
         if removed {
             let _ = self
                 .auth
@@ -2632,13 +2666,19 @@ impl PgEnt {
     /// HTTP est ainsi indiscernable (anti-énumération). Rien n'est persisté : le
     /// jeton renvoyé est refusé comme n'importe quel jeton inconnu à l'étape
     /// `finish`.
-    pub fn passkey_challenge_factice(&self, email: &str) -> (String, serde_json::Value, DateTime<Utc>) {
+    pub fn passkey_challenge_factice(
+        &self,
+        email: &str,
+    ) -> (String, serde_json::Value, DateTime<Utc>) {
         fn b64url(octets: &[u8]) -> String {
             const A: &[u8; 64] =
                 b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
             let mut s = String::with_capacity(octets.len() * 4 / 3 + 2);
             for bloc in octets.chunks(3) {
-                let n = bloc.iter().enumerate().fold(0u32, |a, (i, b)| a | (u32::from(*b) << (16 - 8 * i)));
+                let n = bloc
+                    .iter()
+                    .enumerate()
+                    .fold(0u32, |a, (i, b)| a | (u32::from(*b) << (16 - 8 * i)));
                 for i in 0..=bloc.len() {
                     s.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
                 }
@@ -2703,10 +2743,7 @@ impl PgEnt {
             .ok_or(EntDbError::Passkey(PasskeyError::AuthStart))?;
         let state: PasskeyAuthentication = serde_json::from_value(challenge.state.clone())
             .map_err(|_| EntDbError::Passkey(PasskeyError::BadState))?;
-        let passkeys = self
-            .passkeys
-            .list_passkeys(challenge.user_id)
-            .await?;
+        let passkeys = self.passkeys.list_passkeys(challenge.user_id).await?;
         if passkeys.is_empty() {
             return Err(EntDbError::Passkey(PasskeyError::AuthFinish));
         }
@@ -2773,8 +2810,12 @@ impl PgEnt {
         .await;
         // D-018 : une connexion réussie par passkey pendant le délai de
         // sécurité annule toute récupération en cours.
-        self.annuler_recuperation_passkey_si_active(challenge.user_id, &identity.0, "connexion_passkey")
-            .await;
+        self.annuler_recuperation_passkey_si_active(
+            challenge.user_id,
+            &identity.0,
+            "connexion_passkey",
+        )
+        .await;
         Ok(session)
     }
 
@@ -2835,10 +2876,7 @@ impl PgEnt {
                 OperationCompte::Identifiants,
             )
             .await?;
-        let removed = self
-            .passkeys
-            .delete_all_for_user(target_user_id)
-            .await?;
+        let removed = self.passkeys.delete_all_for_user(target_user_id).await?;
         let sessions = self.auth.revoke_all_for_user(target_user_id).await?;
         self.auth.invalidate_pending_resets(target_user_id).await?;
         self.audit_compte(
@@ -2925,7 +2963,11 @@ impl PgEnt {
         let Ok(Some(user_id)) = self.auth.find_user_id_by_email(email).await else {
             return Ok(false);
         };
-        if !self.auth.is_member(etablissement_id, user_id).await.unwrap_or(false)
+        if !self
+            .auth
+            .is_member(etablissement_id, user_id)
+            .await
+            .unwrap_or(false)
             || self.passkeys.count_for_user(user_id).await? == 0
             || self.email_change.est_gele(user_id).await?
         {
@@ -3031,7 +3073,11 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .annuler_par_jeton(&hash_token(token.trim()))
             .await?
             .ok_or(EntDbError::RecuperationLienInvalide)?;
-        let email = self.auth.resolve_user_email(user_id).await.unwrap_or_default();
+        let email = self
+            .auth
+            .resolve_user_email(user_id)
+            .await
+            .unwrap_or_default();
         self.audit_recuperation_passkey(
             user_id,
             &email,
@@ -3059,7 +3105,11 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 passkeys,
                 sessions,
             } => {
-                let email = self.auth.resolve_user_email(user_id).await.unwrap_or_default();
+                let email = self
+                    .auth
+                    .resolve_user_email(user_id)
+                    .await
+                    .unwrap_or_default();
                 self.audit_recuperation_passkey(
                     user_id,
                     &email,
@@ -3115,10 +3165,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if op != OperationCompte::Email && target_user_id == actor_user_id {
             return Err(EntDbError::Forbidden);
         }
-        let memberships = self
-            .auth
-            .list_memberships_for_user(target_user_id)
-            .await?;
+        let memberships = self.auth.list_memberships_for_user(target_user_id).await?;
         // 403 uniforme (jamais de 404 : on ne révèle pas l'appartenance).
         let Some(role_ici) = memberships
             .iter()
@@ -3138,7 +3185,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             if !target.is_staff() {
                 return Err(EntDbError::Forbidden);
             }
-        } else if memberships.iter().any(|(etab, _)| *etab != etablissement_id) {
+        } else if memberships
+            .iter()
+            .any(|(etab, _)| *etab != etablissement_id)
+        {
             return Err(EntDbError::Forbidden);
         }
         let ok = match (op, actor) {
@@ -3210,7 +3260,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     ) -> Result<bool, EntDbError> {
         let appartenances = self.auth.list_memberships_for_user(user_id).await?;
         Ok(!appartenances.is_empty()
-            && appartenances.iter().all(|(etab, _)| *etab == etablissement_id))
+            && appartenances
+                .iter()
+                .all(|(etab, _)| *etab == etablissement_id))
     }
 
     /// Audit Fable 1, S-01 (`docs/audits/CORRECTIF_S01_B02.md`, règle T2) :
@@ -3304,7 +3356,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 "redirect_uri : https obligatoire hors labo/test".into(),
             )));
         }
-        let secret_chiffre = self.secrets()?.seal(&params.client_secret, OIDC_SECRET_AAD)?;
+        let secret_chiffre = self
+            .secrets()?
+            .seal(&params.client_secret, OIDC_SECRET_AAD)?;
         let scopes = params
             .scopes
             .map(|s| s.trim().to_string())
@@ -3481,13 +3535,8 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let binding_secret = random_token();
         let (code_verifier, code_challenge) = generate_pkce();
         let nonce = random_token();
-        let url = build_authorization_url(
-            &discovery,
-            &config,
-            &state_token,
-            &nonce,
-            &code_challenge,
-        );
+        let url =
+            build_authorization_url(&discovery, &config, &state_token, &nonce, &code_challenge);
 
         let expires_at = Utc::now() + chrono::Duration::minutes(oidc_state_minutes());
         self.oidc.prune_expired_states().await?;
@@ -3647,10 +3696,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
 
         // Un 2ᵉ facteur déjà enrôlé reste obligatoire après le SSO : on ne
         // laisse pas un compte à passkey esquiver sa clé en passant par l'IdP.
-        let passkeys = self
-            .passkeys
-            .list_passkeys(user_id)
-            .await?;
+        let passkeys = self.passkeys.list_passkeys(user_id).await?;
         if !passkeys.is_empty() {
             let (token, options, expires_at) = self
                 .open_authentication_challenge(
@@ -3734,7 +3780,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // Socle 6 : l'ancien contrôle de profil (Admin, Direction) est l'action `personnels.gerer`
         // (même modèle par défaut, test d'oracle) : un rôle paramétré peut l'accorder à d'autres.
         if !self
-            .a_action_etablissement(etablissement_id, actor_user_id, actor_role, Action::PersonnelsGerer)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                actor_role,
+                Action::PersonnelsGerer,
+            )
             .await?
         {
             return Err(EntDbError::Forbidden);
@@ -4262,7 +4313,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     ) {
         use sha2::{Digest, Sha256};
         let (action, libelle) = match err {
-            AuthError::TooManyAttempts => ("connexion_verrou", "Connexion refusée : compte ou IP verrouillé"),
+            AuthError::TooManyAttempts => (
+                "connexion_verrou",
+                "Connexion refusée : compte ou IP verrouillé",
+            ),
             AuthError::InvalidCredentials | AuthError::NotMember => {
                 ("connexion_echec", "Échec de connexion")
             }
@@ -4338,7 +4392,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let r = self
             .get_fiche_sante_for_actor_sans_trace(etablissement_id, actor_user_id, role, eleve_id)
             .await?;
-        self.tracer_acces_sante(etablissement_id, actor_user_id, role, Some(eleve_id), "fiche")
+        self.tracer_acces_sante(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Some(eleve_id),
+            "fiche",
+        )
         .await?;
         Ok(r)
     }
@@ -4354,7 +4414,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get_pai_for_actor_sans_trace(etablissement_id, actor_user_id, role, eleve_id)
             .await?;
         self.tracer_acces_sante(etablissement_id, actor_user_id, role, Some(eleve_id), "pai")
-        .await?;
+            .await?;
         Ok(r)
     }
 
@@ -4373,7 +4433,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 piece_id,
             )
             .await?;
-        self.tracer_acces_sante(etablissement_id, actor_user_id, role, Some(piece.eleve_id), "pai_piece")
+        self.tracer_acces_sante(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Some(piece.eleve_id),
+            "pai_piece",
+        )
         .await?;
         Ok(piece)
     }
@@ -4396,7 +4462,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             )
             .await?;
         self.tracer_acces_sante(etablissement_id, actor_user_id, role, eleve_id, "passages")
-        .await?;
+            .await?;
         Ok(r)
     }
 
@@ -4485,9 +4551,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if let Some(event) = planned.event {
             tx.publier(event).await?;
         }
-        tx.commit()
-            .await
-            ?;
+        tx.commit().await?;
         Ok(planned.eleve)
     }
 
@@ -4598,9 +4662,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             )
             .await?;
         }
-        tx.commit()
-            .await
-            ?;
+        tx.commit().await?;
         Ok(eleve)
     }
 
@@ -4672,7 +4734,11 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 ids.retain(|i| ok.contains(i));
             }
         }
-        Ok(self.eleve_labels(etablissement_id, &ids).await?.into_iter().collect())
+        Ok(self
+            .eleve_labels(etablissement_id, &ids)
+            .await?
+            .into_iter()
+            .collect())
     }
 
     /// D-022 : pour un professeur, ne garde que les élèves qu'il suit (groupes compris).
@@ -4709,7 +4775,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<StaffMember>, EntDbError> {
-        Ok(self.auth.get_staff_member(etablissement_id, user_id).await?)
+        Ok(self
+            .auth
+            .get_staff_member(etablissement_id, user_id)
+            .await?)
     }
 
     /// Libellés des utilisateurs **membres de l'établissement** (D-013) : un
@@ -4788,7 +4857,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             Vec::new()
         };
         let options = if sections.options {
-            self.options.list_for_eleve(etablissement_id, eleve_id).await?
+            self.options
+                .list_for_eleve(etablissement_id, eleve_id)
+                .await?
         } else {
             Vec::new()
         };
@@ -4806,13 +4877,8 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             Vec::new()
         };
         let documents = if sections.documents {
-            self.documents_visibles_for_actor(
-                etablissement_id,
-                actor_user_id,
-                role,
-                eleve_id,
-            )
-            .await?
+            self.documents_visibles_for_actor(etablissement_id, actor_user_id, role, eleve_id)
+                .await?
         } else {
             Vec::new()
         };
@@ -4948,9 +5014,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let Some(parsed) = Role::parse(role) else {
             return Ok(none);
         };
-        if Self::role_can_manage_eleves(role)
-            || parsed == Role::Admin
-            || parsed == Role::Direction
+        if Self::role_can_manage_eleves(role) || parsed == Role::Admin || parsed == Role::Direction
         {
             return Ok(DossierSections {
                 identite: true,
@@ -4990,7 +5054,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // D-017 : le droit « dossier.lire » (et sa portée) décide pour tout personnel.
         if parsed.is_staff()
             && !self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::DossierLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::DossierLire,
+                    eleve_id,
+                )
                 .await?
         {
             return Ok(DossierSections {
@@ -5009,10 +5079,22 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         }
         if parsed.can_read_all_eleves() {
             let notes = self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::NotesLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::NotesLire,
+                    eleve_id,
+                )
                 .await?;
             let vs = self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::AbsencesLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::AbsencesLire,
+                    eleve_id,
+                )
                 .await?;
             // Prof / CPE / infirmière : docs filtrés (grants) ; bourses = finance → non.
             return Ok(DossierSections {
@@ -5246,7 +5328,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?;
 
         // Cantine : plus de consommable après la veille de la sortie.
-        let grilles_closes = self.repas.close_grilles_eleve(etab, eleve_id, veille).await?;
+        let grilles_closes = self
+            .repas
+            .close_grilles_eleve(etab, eleve_id, veille)
+            .await?;
         if grilles_closes > 0 {
             self.events
                 .publish(MetierEventDraft {
@@ -5291,7 +5376,8 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .await?;
         }
         // Séjours d'hébergement : fin datée à la sortie (R-IT3, jamais de suppression).
-        self.clore_sejours_internat_depart(etab, eleve_id, veille).await?;
+        self.clore_sejours_internat_depart(etab, eleve_id, veille)
+            .await?;
 
         // Accès applicatif élève : délien + sessions révoquées.
         if let Some(user_id) = self.eleve_comptes.unlink_eleve(etab, eleve_id).await? {
@@ -5313,7 +5399,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         }
 
         // Documents à signer en attente : plus de sens une fois l'élève parti.
-        let docs_annules = self.docs_signer.annuler_pending_eleve(etab, eleve_id).await?;
+        let docs_annules = self
+            .docs_signer
+            .annuler_pending_eleve(etab, eleve_id)
+            .await?;
         if docs_annules > 0 {
             self.events
                 .publish(MetierEventDraft {
@@ -5389,10 +5478,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         Ok(planned.absence)
     }
 
-    pub async fn justifier_absence(
-        &self,
-        cmd: JustifierAbsence,
-    ) -> Result<Absence, EntDbError> {
+    pub async fn justifier_absence(&self, cmd: JustifierAbsence) -> Result<Absence, EntDbError> {
         let current = self
             .absences
             .get(cmd.etablissement_id, cmd.absence_id)
@@ -5468,19 +5554,19 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?
             .ok_or(DomainError::NotFound)?;
         let allowed = self
-            .actor_can_justifier_absence(
-                etablissement_id,
-                actor_user_id,
-                role,
-                current.eleve_id,
-            )
+            .actor_can_justifier_absence(etablissement_id, actor_user_id, role, current.eleve_id)
             .await?;
         if !allowed {
             // Constat PM-01 (socle 11, parité MB2) : l'absence d'un enfant d'une autre famille, ou d'un camarade, est
             // hors de la portée de la personne : même réponse qu'un identifiant inexistant (pas d'oracle d'existence).
             // Le refus reste un 403 quand l'élève est le sien (lien sans droit de justifier, élève mineur).
             if self
-                .absence_hors_portee_famille(etablissement_id, actor_user_id, role, current.eleve_id)
+                .absence_hors_portee_famille(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    current.eleve_id,
+                )
                 .await?
             {
                 return Err(DomainError::NotFound.into());
@@ -5509,12 +5595,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?
             .ok_or(DomainError::NotFound)?;
         let allowed = self
-            .actor_can_justifier_absence(
-                etablissement_id,
-                actor_user_id,
-                role,
-                current.eleve_id,
-            )
+            .actor_can_justifier_absence(etablissement_id, actor_user_id, role, current.eleve_id)
             .await?;
         if !allowed {
             return Err(EntDbError::Forbidden);
@@ -5622,7 +5703,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // D-017 : « absences.lire » et sa portée (professeur : ses classes par défaut).
         if parsed.is_staff() {
             return self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::AbsencesLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::AbsencesLire,
+                    eleve_id,
+                )
                 .await;
         }
         if parsed == Role::Parent {
@@ -5653,7 +5740,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     ) -> Result<(), EntDbError> {
         if Role::parse(role).is_some_and(|r| r.is_staff())
             && !self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::SuiviEleve, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::SuiviEleve,
+                    eleve_id,
+                )
                 .await?
         {
             return Err(EntDbError::Forbidden);
@@ -5671,7 +5764,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         role: &str,
     ) -> Result<(), EntDbError> {
         if self
-            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ExportsOfficiels)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::ExportsOfficiels,
+            )
             .await?
         {
             Ok(())
@@ -5760,7 +5858,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         };
         if parsed == Role::Prof {
             return self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::AbsencesLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::AbsencesLire,
+                    eleve_id,
+                )
                 .await;
         }
         if parsed.is_staff() {
@@ -5956,7 +6060,9 @@ Sans confirmation, rien ne sera modifié. Si vous n'êtes pas concerné(e), igno
         }
         if tiers {
             // Dès la demande : plus aucune récupération en cours ni lien de mot de passe actif.
-            self.email_change.geler_et_annuler_recuperations(user_id).await?;
+            self.email_change
+                .geler_et_annuler_recuperations(user_id)
+                .await?;
         }
         // Alerte de l'ancienne adresse avec lien d'annulation (best-effort).
         if ancien != nouveau {
@@ -6044,7 +6150,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             c.etablissement_id,
             c.actor_user_id,
             "",
-            if c.retabli { "email_retabli" } else { "email_changement_annule" },
+            if c.retabli {
+                "email_retabli"
+            } else {
+                "email_changement_annule"
+            },
             "Changement d'adresse e-mail annulé par l'ancienne adresse",
             json!({
                 "cible_user_id": c.user_id.to_string(),
@@ -6213,7 +6323,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let Some((id, libelle)) = self.foyers.get_foyer(etablissement_id, foyer_id).await? else {
             return Ok(None);
         };
-        let liens = self.foyers.list_liens_foyer(etablissement_id, foyer_id).await?;
+        let liens = self
+            .foyers
+            .list_liens_foyer(etablissement_id, foyer_id)
+            .await?;
         Ok(Some((id, libelle, liens)))
     }
 
@@ -6337,9 +6450,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 return Err(DomainError::NotFound.into());
             }
         }
-        self.foyers
-            .delete_lien(etablissement_id, lien_id)
-            .await?;
+        self.foyers.delete_lien(etablissement_id, lien_id).await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -6625,7 +6736,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // D-017 : « notes.lire » et sa portée (professeur : ses classes par défaut).
         if parsed.is_staff() {
             return self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::NotesLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::NotesLire,
+                    eleve_id,
+                )
                 .await;
         }
         if parsed == Role::Parent {
@@ -6714,10 +6831,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(matiere)
     }
 
-    pub async fn list_matieres(
-        &self,
-        etablissement_id: Uuid,
-    ) -> Result<Vec<Matiere>, EntDbError> {
+    pub async fn list_matieres(&self, etablissement_id: Uuid) -> Result<Vec<Matiere>, EntDbError> {
         Ok(self.matieres.list(etablissement_id).await?)
     }
 
@@ -6900,7 +7014,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // V0 (D3a, R-V7/R-V8) : la famille et l'élève ne lisent une appréciation qu'avec le
         // bulletin publié de la période ; avant, seul le personnel habilité la voit.
         if Self::role_famille_ou_eleve(role) {
-            let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
+            let publiees = self
+                .periodes_publiees_famille(etablissement_id, eleve_id)
+                .await?;
             list.retain(|a| publiees.contains(&a.periode_id));
         }
         Ok(list)
@@ -6916,7 +7032,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
     ) -> Result<EleveDocument, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if !(Self::role_can_manage_eleves(role) || parsed.can_saisir_notes() || parsed == Role::Cpe) {
+        if !(Self::role_can_manage_eleves(role) || parsed.can_saisir_notes() || parsed == Role::Cpe)
+        {
             return Err(EntDbError::Forbidden);
         }
         // RF-04 (e) : un professeur ne publie que le bulletin d'un élève qu'il suit.
@@ -6936,10 +7053,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .moyennes_eleve_periode(etablissement_id, eleve_id, periode_id)
             .await?;
         let matieres = self.list_matieres(etablissement_id).await?;
-        let labels: std::collections::HashMap<Uuid, String> = matieres
-            .into_iter()
-            .map(|m| (m.id, m.libelle))
-            .collect();
+        let labels: std::collections::HashMap<Uuid, String> =
+            matieres.into_iter().map(|m| (m.id, m.libelle)).collect();
         let moyennes_l: Vec<(MoyenneMatiere, String)> = moyennes
             .into_iter()
             .map(|m| {
@@ -7059,8 +7174,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             ("D1", "D1.2", "Comprendre et s'exprimer à l'écrit"),
             ("D2", "D2.1", "Organiser son travail personnel"),
             ("D2", "D2.2", "Chercher et traiter l'information"),
-            ("D3", "D3.1", "Faire preuve de responsabilité et d'initiative"),
-            ("D3", "D3.2", "Respecter autrui et les règles de la vie commune"),
+            (
+                "D3",
+                "D3.1",
+                "Faire preuve de responsabilité et d'initiative",
+            ),
+            (
+                "D3",
+                "D3.2",
+                "Respecter autrui et les règles de la vie commune",
+            ),
             ("D4", "D4.1", "Démarrer une démarche scientifique"),
             ("D4", "D4.2", "Comprendre les systèmes techniques"),
             ("D5", "D5.1", "Se repérer dans le temps et l'espace"),
@@ -7217,7 +7340,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // V0 (D3b) : compétences visibles de la famille et de l'élève après publication seulement.
         if Self::role_famille_ou_eleve(role) {
-            let publiees = self.periodes_publiees_famille(etablissement_id, eleve_id).await?;
+            let publiees = self
+                .periodes_publiees_famille(etablissement_id, eleve_id)
+                .await?;
             list.retain(|(p, _)| publiees.contains(p));
         }
         Ok(list.into_iter().map(|(_, e)| e).collect())
@@ -7292,7 +7417,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let bytes = render_livret_competences_pdf(&livret);
         let key = format!(
             "{}-{eleve_id}",
-            ObjectStore::key_for(etablissement_id, "livret-competences", Uuid::new_v4(), "pdf")
+            ObjectStore::key_for(
+                etablissement_id,
+                "livret-competences",
+                Uuid::new_v4(),
+                "pdf"
+            )
         );
         self.stocker_objet(etablissement_id, &key, Some("application/pdf"), &bytes)
             .await?;
@@ -7370,8 +7500,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !parsed.can_saisir_notes() {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_classe_dans_perimetre(cmd.etablissement_id, cmd.actor_user_id, role, &cmd.classe)
-            .await?;
+        self.exiger_classe_dans_perimetre(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            &cmd.classe,
+        )
+        .await?;
         self.creer_devoir(cmd).await
     }
 
@@ -7566,7 +7701,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .fetch_one(&mut *TenantTx::begin(&self.pool, cmd.etablissement_id).await?)
             .await?;
             if grille {
-                return Err(EntDbError::ConflitDossier("devoir de grille : saisir depuis la grille"));
+                return Err(EntDbError::ConflitDossier(
+                    "devoir de grille : saisir depuis la grille",
+                ));
             }
             periode_id = Some(devoir.periode_id);
             matiere_id = devoir.matiere_id;
@@ -7598,7 +7735,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .fetch_optional(&mut *TenantTx::begin(&self.pool, cmd.etablissement_id).await?)
             .await?
             .flatten();
-            if let (Some(classe), Some(pid)) = (classe.filter(|c| !c.trim().is_empty()), periode_id) {
+            if let (Some(classe), Some(pid)) = (classe.filter(|c| !c.trim().is_empty()), periode_id)
+            {
                 let libre = Devoir {
                     id: Uuid::new_v4(),
                     etablissement_id: cmd.etablissement_id,
@@ -7654,7 +7792,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Vec<Note>, EntDbError> {
-        Ok(self.notes.list_for_eleve(etablissement_id, eleve_id).await?)
+        Ok(self
+            .notes
+            .list_for_eleve(etablissement_id, eleve_id)
+            .await?)
     }
 
     /// Moyenne d'une matière pour un élève sur une période de notes : **moteur unique** (V2), évaluations
@@ -7684,19 +7825,33 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let periode = self.eva_periode(etablissement_id, periode_id).await?;
         // La période du référentiel est celle de la périodisation de la classe de l'élève.
         let Some(classe) = self
-            .eva_classe_eleve(etablissement_id, eleve_id, periode.date_debut, periode.date_fin)
+            .eva_classe_eleve(
+                etablissement_id,
+                eleve_id,
+                periode.date_debut,
+                periode.date_fin,
+            )
             .await?
         else {
             return Ok(Vec::new());
         };
-        let Some(periode_eva) = self.eva_periode_pour_classe(etablissement_id, periode_id, classe).await? else {
+        let Some(periode_eva) = self
+            .eva_periode_pour_classe(etablissement_id, periode_id, classe)
+            .await?
+        else {
             return Ok(Vec::new());
         };
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
-        let r = crate::evaluations_v1::moyennes_tx(&mut tx, etablissement_id, eleve_id, periode_eva, true).await?;
+        let r = crate::evaluations_v1::moyennes_tx(
+            &mut tx,
+            etablissement_id,
+            eleve_id,
+            periode_eva,
+            true,
+        )
+        .await?;
         tx.commit().await?;
-        Ok(r
-            .matieres
+        Ok(r.matieres
             .iter()
             .filter(|m| m.matiere_id != Uuid::nil())
             .filter_map(|m| {
@@ -7737,7 +7892,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         acteur: Uuid,
         role: &str,
     ) -> Result<DroitsAppel, EntDbError> {
-        let droits = self.droits_effectifs(etablissement_id, acteur, role).await?;
+        let droits = self
+            .droits_effectifs(etablissement_id, acteur, role)
+            .await?;
         let a = |x: Action| {
             droits
                 .iter()
@@ -8004,8 +8161,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         }
         // Valide la forme (type, remplaçant requis, salle) comme avant.
-        let (etab, creneau_id, jour, actor) =
-            (cmd.etablissement_id, cmd.creneau_id, cmd.jour, cmd.actor_user_id);
+        let (etab, creneau_id, jour, actor) = (
+            cmd.etablissement_id,
+            cmd.creneau_id,
+            cmd.jour,
+            cmd.actor_user_id,
+        );
         let ex = plan_poser_edt_exception(cmd)?;
         let acteur = crate::ref_commun::Acteur {
             etablissement_id: etab,
@@ -8030,11 +8191,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await?;
             }
             EdtExceptionKind::Annulation => {
-                self.edt_annuler_seance(&acteur, creneau_id, jour, None).await?;
+                self.edt_annuler_seance(&acteur, creneau_id, jour, None)
+                    .await?;
             }
             EdtExceptionKind::ChangementSalle => {
                 let salle = ex.nouvelle_salle.clone().unwrap_or_default();
-                self.edt_changer_salle(&acteur, creneau_id, jour, &salle).await?;
+                self.edt_changer_salle(&acteur, creneau_id, jour, &salle)
+                    .await?;
             }
         }
         let mut pose = self
@@ -8046,7 +8209,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 12 (DA-09, R-AS12) : une séance annulée APRÈS son appel neutralise les constats
         // (absences retirées, démenti), au lieu de continuer à compter.
         if ex.kind == EdtExceptionKind::Annulation {
-            self.neutraliser_appel_seance(etab, creneau_id, jour, "annulation_seance", Some(actor)).await?;
+            self.neutraliser_appel_seance(etab, creneau_id, jour, "annulation_seance", Some(actor))
+                .await?;
         }
         Ok(pose)
     }
@@ -8113,7 +8277,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         let format = format.trim().to_ascii_lowercase();
-        let lines = if matches!(format.as_str(), "pronote" | "pronote_csv" | "export_pronote") {
+        let lines = if matches!(
+            format.as_str(),
+            "pronote" | "pronote_csv" | "export_pronote"
+        ) {
             let raw = parse_edt_pronote_csv(csv)?;
             let mut cache: std::collections::HashMap<String, Option<Uuid>> =
                 std::collections::HashMap::new();
@@ -8247,10 +8414,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(out)
     }
 
-    pub async fn count_edt_imports(
-        &self,
-        etablissement_id: Uuid,
-    ) -> Result<i64, EntDbError> {
+    pub async fn count_edt_imports(&self, etablissement_id: Uuid) -> Result<i64, EntDbError> {
         Ok(self.edt.count_imports(etablissement_id).await?)
     }
 
@@ -8340,7 +8504,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 etablissement_id,
                 dry_run,
                 demandes.len() as i32,
-                if dry_run { 0 } else { report.placed.len() as i32 },
+                if dry_run {
+                    0
+                } else {
+                    report.placed.len() as i32
+                },
                 report.unplaced.len() as i32,
                 report_json,
                 actor_user_id,
@@ -8375,7 +8543,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !gere && !Self::role_can_faire_appel(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut liste = self.edt.list_exceptions_jour(etablissement_id, jour).await?;
+        let mut liste = self
+            .edt
+            .list_exceptions_jour(etablissement_id, jour)
+            .await?;
         // AR-02 / D3 (socle 10) : le motif libre d'une exception (« maladie »…) est interne ; il n'est lu
         // que par le cercle habilité (direction, administrateur). Un professeur qui fait l'appel, un CPE ou
         // le secrétariat apprennent l'exception, jamais son motif. Une seule règle pour les deux défauts.
@@ -8401,19 +8572,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 return Err(EntDbError::Forbidden);
             };
             return self
-                .list_edt_eleve_jour_for_actor(
-                    etablissement_id,
-                    role,
-                    user_id,
-                    eleve_id,
-                    jour,
-                )
+                .list_edt_eleve_jour_for_actor(etablissement_id, role, user_id, eleve_id, jour)
                 .await;
         }
         if !Self::role_can_faire_appel(role) {
             return Err(EntDbError::Forbidden);
         }
-        let exceptions = self.edt.list_exceptions_jour(etablissement_id, jour).await?;
+        let exceptions = self
+            .edt
+            .list_exceptions_jour(etablissement_id, jour)
+            .await?;
         let annules: std::collections::HashSet<Uuid> = exceptions
             .iter()
             .filter(|e| e.kind == EdtExceptionKind::Annulation)
@@ -8436,8 +8604,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // Remplaçant nominatif → créneau ajouté.
             let tous = self.edt.list_pour_jour(etablissement_id, jour).await?;
             for c in tous {
-                if remplacements.get(&c.id) == Some(&user_id) && !own.iter().any(|x| x.id == c.id)
-                {
+                if remplacements.get(&c.id) == Some(&user_id) && !own.iter().any(|x| x.id == c.id) {
                     own.push(c);
                 }
             }
@@ -8448,9 +8615,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         list.retain(|c| !annules.contains(&c.id));
         // Appliquer salle effective
         for c in &mut list {
-            if let Some(ex) = exceptions.iter().find(|e| {
-                e.creneau_id == c.id && e.kind == EdtExceptionKind::ChangementSalle
-            }) {
+            if let Some(ex) = exceptions
+                .iter()
+                .find(|e| e.creneau_id == c.id && e.kind == EdtExceptionKind::ChangementSalle)
+            {
                 if let Some(ref s) = ex.nouvelle_salle {
                     c.salle = Some(s.clone());
                 }
@@ -8495,7 +8663,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .bind(jour)
             .fetch_all(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
             .await?;
-            let membres: std::collections::HashSet<Uuid> = membres.into_iter().map(|(i,)| i).collect();
+            let membres: std::collections::HashSet<Uuid> =
+                membres.into_iter().map(|(i,)| i).collect();
             effectif.retain(|e| membres.contains(&e.id));
         }
         if !supervision {
@@ -8603,7 +8772,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         auteur_user_id: Uuid,
         role: &str,
     ) -> Result<(Appel, Vec<AppelLigne>), EntDbError> {
-        let d = self.droits_appel(etablissement_id, auteur_user_id, role).await?;
+        let d = self
+            .droits_appel(etablissement_id, auteur_user_id, role)
+            .await?;
         if !d.faire {
             return Err(EntDbError::Forbidden);
         }
@@ -8639,7 +8810,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get_by_creneau_jour(etablissement_id, creneau_id, jour)
             .await?
         {
-            let lignes = self.appels.list_lignes(etablissement_id, existing.id).await?;
+            let lignes = self
+                .appels
+                .list_lignes(etablissement_id, existing.id)
+                .await?;
             return Ok((existing, lignes));
         }
 
@@ -8660,7 +8834,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .iter()
             .map(|e| AppelLigne::nouvelle(etablissement_id, appel.id, e.id, LigneEtat::Present))
             .collect();
-        let ext = crate::appel_repo::AppelExt::cours(creneau.heure_debut, creneau.heure_fin, d.tout);
+        let ext =
+            crate::appel_repo::AppelExt::cours(creneau.heure_debut, creneau.heure_fin, d.tout);
 
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
         let cree = self
@@ -8675,7 +8850,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .get_by_creneau_jour(etablissement_id, creneau_id, jour)
                 .await?
                 .ok_or(EntDbError::AppelInvalide)?;
-            let lignes = self.appels.list_lignes(etablissement_id, existing.id).await?;
+            let lignes = self
+                .appels
+                .list_lignes(etablissement_id, existing.id)
+                .await?;
             return Ok((existing, lignes));
         }
         let ev = tx
@@ -8695,7 +8873,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 actor_user_id: Some(auteur_user_id.to_string()),
             })
             .await?;
-        self.preremplir_appel_tx(&mut tx, etablissement_id, appel.id).await?;
+        self.preremplir_appel_tx(&mut tx, etablissement_id, appel.id)
+            .await?;
         tx.commit().await?;
         self.events.diffuser_locaux(&[ev]);
         let lignes = self.appels.list_lignes(etablissement_id, appel.id).await?;
@@ -8772,8 +8951,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         actor_user_id: Option<String>,
     ) -> Result<Appel, EntDbError> {
-        self.clore_appel_canal(etablissement_id, appel_id, acteur_user_id, role, actor_user_id, "web")
-            .await
+        self.clore_appel_canal(
+            etablissement_id,
+            appel_id,
+            acteur_user_id,
+            role,
+            actor_user_id,
+            "web",
+        )
+        .await
     }
 
     /// Effets d'un élève **absent** dans la transaction de l'appelant (validation ou correction) :
@@ -8915,7 +9101,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             minutes,
             motif: None,
             source_appel_id: Some(appel.id),
-            actor_user_id: actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok()),
+            actor_user_id: actor_user_id
+                .as_deref()
+                .and_then(|s| Uuid::parse_str(s).ok()),
         })?;
         self.retards.insert_tx(tx, &r).await?;
         publies.push(
@@ -9007,12 +9195,27 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Intra-domaine (D5) : les absents deviennent des absences canoniques
         // (`ent_absence`, une vérité pour VS / cantine / famille).
         for &eleve_id in &absents {
-            self.appliquer_absent_tx(&mut tx, &appel, eleve_id, &actor_user_id, suite, &mut publies)
-                .await?;
+            self.appliquer_absent_tx(
+                &mut tx,
+                &appel,
+                eleve_id,
+                &actor_user_id,
+                suite,
+                &mut publies,
+            )
+            .await?;
         }
         for (eleve_id, minutes) in retards {
-            self.appliquer_retard_tx(&mut tx, &appel, eleve_id, minutes, &actor_user_id, suite, &mut publies)
-                .await?;
+            self.appliquer_retard_tx(
+                &mut tx,
+                &appel,
+                eleve_id,
+                minutes,
+                &actor_user_id,
+                suite,
+                &mut publies,
+            )
+            .await?;
         }
         tx.commit().await?;
         self.events.diffuser_locaux(&publies);
@@ -9055,7 +9258,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Eleve, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = parsed.can_read_all_eleves() || Self::role_can_publier_annonces(role);
         let parent = matches!(parsed, Role::Parent);
@@ -9193,13 +9397,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let signal = self
             .signaux
-            .upsert_ouvert(
-                etablissement_id,
-                eleve_id,
-                &annee,
-                seuil as i32,
-                n as i32,
-            )
+            .upsert_ouvert(etablissement_id, eleve_id, &annee, seuil as i32, n as i32)
             .await?;
         if !signal.statut.est_actif() {
             return Ok(());
@@ -9243,10 +9441,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .unwrap_or(false)
     }
 
-    pub async fn accepter_justificatif(
-        &self,
-        cmd: DecisionAbsence,
-    ) -> Result<Absence, EntDbError> {
+    pub async fn accepter_justificatif(&self, cmd: DecisionAbsence) -> Result<Absence, EntDbError> {
         let current = self
             .absences
             .get(cmd.etablissement_id, cmd.absence_id)
@@ -9265,10 +9460,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(planned.absence)
     }
 
-    pub async fn refuser_justificatif(
-        &self,
-        cmd: DecisionAbsence,
-    ) -> Result<Absence, EntDbError> {
+    pub async fn refuser_justificatif(&self, cmd: DecisionAbsence) -> Result<Absence, EntDbError> {
         let current = self
             .absences
             .get(cmd.etablissement_id, cmd.absence_id)
@@ -9550,7 +9742,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<AbsenceMotif, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         if !Self::role_can_manage_eleves(role)
-            && !matches!(parsed, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe)
+            && !matches!(
+                parsed,
+                Role::Admin | Role::Direction | Role::Administratif | Role::Cpe
+            )
         {
             return Err(EntDbError::Forbidden);
         }
@@ -9604,8 +9799,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         cmd: InviterCompteEleve,
         public_base_url: &str,
     ) -> Result<CompteEleveProvisionne, EntDbError> {
-        if !Self::role_can_manage_eleves(role)
-        {
+        if !Self::role_can_manage_eleves(role) {
             return Err(EntDbError::Forbidden);
         }
         // E7 : l'invitation d'un élève protégé n'existe pas pour un tiers (aucun e-mail n'part).
@@ -9623,8 +9817,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .eleve_comptes
             .has_compte(cmd.etablissement_id, cmd.eleve_id)
             .await?;
-        let mut plan =
-            plan_inviter_compte_eleve(&eleve, deja, cmd, ent_auth::env_non_prod())?;
+        let mut plan = plan_inviter_compte_eleve(&eleve, deja, cmd, ent_auth::env_non_prod())?;
         let user = self
             .register_user(
                 &plan.email,
@@ -9684,11 +9877,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<Vec<Eleve>, EntDbError> {
-        if !Self::role_can_manage_eleves(role)
-        {
+        if !Self::role_can_manage_eleves(role) {
             return Err(EntDbError::Forbidden);
         }
-        let profil = self.profil_champs(etablissement_id, actor_user_id, role).await?;
+        let profil = self
+            .profil_champs(etablissement_id, actor_user_id, role)
+            .await?;
         Ok(self
             .eleve_comptes
             .list_eleves_sans_compte(
@@ -9734,8 +9928,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         role: &str,
     ) -> Result<Vec<EleveInvitation>, EntDbError> {
-        if !Self::role_can_manage_eleves(role)
-        {
+        if !Self::role_can_manage_eleves(role) {
             return Err(EntDbError::Forbidden);
         }
         Ok(self
@@ -10154,7 +10347,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // RF-15 (D-017) : le droit « dossier.lire » et sa portée décident ;
             // un professeur ne liste que les documents de ses élèves.
             if !self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::DossierLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::DossierLire,
+                    eleve_id,
+                )
                 .await?
             {
                 return Err(EntDbError::Forbidden);
@@ -10193,7 +10392,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 && matches!(parsed, Role::Parent | Role::Eleve)
                 && Self::document_de_notes(&doc)
                 && self
-                    .v15_bulletins_fermes_a_la_famille(etablissement_id, actor_user_id, parsed, doc.eleve_id)
+                    .v15_bulletins_fermes_a_la_famille(
+                        etablissement_id,
+                        actor_user_id,
+                        parsed,
+                        doc.eleve_id,
+                    )
                     .await?
             {
                 continue;
@@ -10219,8 +10423,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // exception voulue (V0 D3c) : un document standard du tiroir famille (typiquement un
             // bulletin, verrouillé pour un responsable privé de l'accès aux notes) reste listé,
             // verrouillé.
-            let verrou_famille =
-                doc.tiroir == DocTiroir::Famille && doc.confidentialite == DocConfidentialite::Standard;
+            let verrou_famille = doc.tiroir == DocTiroir::Famille
+                && doc.confidentialite == DocConfidentialite::Standard;
             if !accessible && matches!(parsed, Role::Parent | Role::Eleve) && !verrou_famille {
                 continue;
             }
@@ -10333,10 +10537,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let d = plan_ajouter_dispositif(cmd)?;
         // Socle 35, IN0 (MIG-2) : le libellé libre est scellé au repos.
         let mut scelle = d.clone();
-        scelle.libelle = self
-            .infirmerie
-            .champs()
-            .sceller_opt("ent_eleve_dispositif", "libelle", d.id, d.libelle.as_deref())?;
+        scelle.libelle = self.infirmerie.champs().sceller_opt(
+            "ent_eleve_dispositif",
+            "libelle",
+            d.id,
+            d.libelle.as_deref(),
+        )?;
         self.documents.upsert_dispositif(&scelle).await?;
         self.events
             .publish(MetierEventDraft {
@@ -10382,7 +10588,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // (admin, direction, administratif) cumulent les deux droits : rien ne change pour eux.
             // Un droit dédié `documents.lire_restreint` reste une évolution possible (D-017).
             if self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::DocumentsLire, doc.eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::DocumentsLire,
+                    doc.eleve_id,
+                )
                 .await?
             {
                 match doc.confidentialite {
@@ -10454,7 +10666,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // `/bulletins/*` ni par le dossier documentaire (même PDF au tiroir famille).
             if Self::document_de_notes(doc)
                 && self
-                    .v15_bulletins_fermes_a_la_famille(etablissement_id, actor_user_id, parsed, doc.eleve_id)
+                    .v15_bulletins_fermes_a_la_famille(
+                        etablissement_id,
+                        actor_user_id,
+                        parsed,
+                        doc.eleve_id,
+                    )
                     .await?
             {
                 return Ok(false);
@@ -10485,18 +10702,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // V15 (Q-EV22) : un ancien élève lit ses bulletins un an après son départ, pas au-delà.
             return Ok(!(Self::document_de_notes(doc)
                 && self
-                    .v15_bulletins_fermes_a_la_famille(etablissement_id, actor_user_id, parsed, doc.eleve_id)
+                    .v15_bulletins_fermes_a_la_famille(
+                        etablissement_id,
+                        actor_user_id,
+                        parsed,
+                        doc.eleve_id,
+                    )
                     .await?));
         }
         // Sinon : grant actif obligatoire (prof / CPE / etc. — circuit PAP).
         let actifs = self
             .documents
-            .list_grants_actifs_user_doc(
-                etablissement_id,
-                doc.id,
-                actor_user_id,
-                Utc::now(),
-            )
+            .list_grants_actifs_user_doc(etablissement_id, doc.id, actor_user_id, Utc::now())
             .await?;
         Ok(!actifs.is_empty())
     }
@@ -10643,7 +10860,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         ) {
             return Ok(false);
         }
-        let absent = self.eleve_est_absent(etablissement_id, eleve_id, jour).await?;
+        let absent = self
+            .eleve_est_absent(etablissement_id, eleve_id, jour)
+            .await?;
         Ok(!absent)
     }
 
@@ -10672,8 +10891,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .list_grilles_eleve(cmd.etablissement_id, cmd.eleve_id)
             .await?;
         let covered = grilles.iter().any(|g| {
-            g.activite_id == cmd.activite_id
-                && domain_eleve::grille_couvre_jour(g, cmd.jour)
+            g.activite_id == cmd.activite_id && domain_eleve::grille_couvre_jour(g, cmd.jour)
         });
         if !covered {
             return Err(DomainError::DispenseRepasInvalide.into());
@@ -10797,8 +11015,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         } else {
             DispenseSource::Staff
         };
-        controle_jour_dispense(source_agissante, current.jour, maintenant, heure_limite_defaut())
-            .map_err(refus_repas)?;
+        controle_jour_dispense(
+            source_agissante,
+            current.jour,
+            maintenant,
+            heure_limite_defaut(),
+        )
+        .map_err(refus_repas)?;
         let annulee = plan_annuler_dispense_repas(&current, etablissement_id, dispense_id)?;
         self.repas
             .update_dispense_annulee(&annulee, Some(actor_user_id))
@@ -10867,12 +11090,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .list_dispenses_etab_periode(cmd.etablissement_id, cmd.debut, cmd.fin)
             .await?;
         Ok(agreger_volumes_repas(
-            &grilles,
-            &activites,
-            &dispenses,
-            cmd.debut,
-            cmd.fin,
-            cmd.kind,
+            &grilles, &activites, &dispenses, cmd.debut, cmd.fin, cmd.kind,
         )?)
     }
 
@@ -10924,7 +11142,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .map_err(refus_repas)?;
         // La cause « a posteriori » ne se grave que sur un jour réellement passé.
-        let a_posteriori = a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant));
+        let a_posteriori =
+            a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant));
         let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
             BadgeResolu::Eleve(e) => *e,
             BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
@@ -10968,7 +11187,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &dispenses,
             deja,
         )?;
-        self.repas.insert_passage(&passage, Some(actor_user_id)).await?;
+        self.repas
+            .insert_passage(&passage, Some(actor_user_id))
+            .await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -11000,7 +11221,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.repas.list_passages_jour(etablissement_id, jour).await?)
+        Ok(self
+            .repas
+            .list_passages_jour(etablissement_id, jour)
+            .await?)
     }
 
     /// Historique passages badge d'un élève (staff cantine / parent lié).
@@ -11160,10 +11384,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.list_bourse_types(etablissement_id).await
     }
 
-    pub async fn creer_bourse_type(
-        &self,
-        cmd: CreerBourseType,
-    ) -> Result<BourseType, EntDbError> {
+    pub async fn creer_bourse_type(&self, cmd: CreerBourseType) -> Result<BourseType, EntDbError> {
         let actor = cmd.actor_user_id.clone();
         let t = plan_creer_bourse_type(cmd)?;
         self.repas.upsert_bourse_type(&t).await?;
@@ -11321,7 +11542,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<EleveBourse>, EntDbError> {
-        let all = self.repas.list_bourses_eleve(etablissement_id, eleve_id).await?;
+        let all = self
+            .repas
+            .list_bourses_eleve(etablissement_id, eleve_id)
+            .await?;
         Ok(all
             .into_iter()
             .filter(|b| bourse_deductible_facture(b, jour))
@@ -11440,7 +11664,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Option<Uuid>, EntDbError> {
-        let liens = self.foyers.list_liens_eleve(etablissement_id, eleve_id).await?;
+        let liens = self
+            .foyers
+            .list_liens_eleve(etablissement_id, eleve_id)
+            .await?;
         Ok(liens.into_iter().find_map(|l| l.foyer_id))
     }
 
@@ -12090,10 +12317,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
 
         // Accusé SMTP famille (confirmation reçue).
-        let eleve = self
-            .eleves
-            .get(etablissement_id, saved.eleve_id)
-            .await?;
+        let eleve = self.eleves.get(etablissement_id, saved.eleve_id).await?;
         let (prenom, nom) = eleve
             .as_ref()
             .map(|e| (e.prenom.as_str(), e.nom.as_str()))
@@ -12112,9 +12336,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
              Cordialement,\nL'établissement",
             saved.annee_scolaire
         );
-        let actor_uuid = actor
-            .as_deref()
-            .and_then(|s| Uuid::parse_str(s).ok());
+        let actor_uuid = actor.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         let _ = self
             .notify_parents_mail(
                 etablissement_id,
@@ -12169,8 +12391,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .map(|r| r.can_manage_vs_referentiels())
             .unwrap_or(false)
     }
-
-
 
     pub fn role_can_gerer_sorties(role: &str) -> bool {
         Self::peut_etablissement(role, Action::SortiesGerer)
@@ -12365,7 +12585,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<RecapSortieEleve, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, actor_user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, actor_user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         match parsed {
             Role::Parent => {
@@ -12628,7 +12849,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_controle_sortie(role) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.sorties.list_controles_jour(etablissement_id, jour).await?)
+        Ok(self
+            .sorties
+            .list_controles_jour(etablissement_id, jour)
+            .await?)
     }
 
     /// Ferme les séjours d'internat d'un élève à son départ de l'établissement.
@@ -12708,8 +12932,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_gerer_internat(role) {
             return Err(EntDbError::Forbidden);
         }
-        self.affecter_internat(crate::internat_hebergement::DemandeAffectation::depuis_cmd(cmd))
-            .await
+        self.affecter_internat(crate::internat_hebergement::DemandeAffectation::depuis_cmd(
+            cmd,
+        ))
+        .await
     }
 
     pub async fn clore_affectation_internat_for_actor(
@@ -12822,7 +13048,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_gerer_internat(role) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.internat.list_presences_jour(etablissement_id, jour).await?)
+        Ok(self
+            .internat
+            .list_presences_jour(etablissement_id, jour)
+            .await?)
     }
 
     pub async fn list_affectations_internat_jour_for_actor(
@@ -12904,7 +13133,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if staff {
-            self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+            self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+                .await?;
         }
         if parent
             && self
@@ -13128,13 +13358,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parsed.is_staff() {
             if !self
-                .autoriser_eleve(etablissement_id, user_id, role, Action::JournalLire, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    user_id,
+                    role,
+                    Action::JournalLire,
+                    eleve_id,
+                )
                 .await?
             {
                 return Err(EntDbError::Forbidden);
             }
             // E7 : un élève protégé est invisible d'un tiers, journal compris.
-            self.exiger_eleve_visible(etablissement_id, user_id, role, eleve_id).await?;
+            self.exiger_eleve_visible(etablissement_id, user_id, role, eleve_id)
+                .await?;
         }
         if parent
             && !self
@@ -13166,7 +13403,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // (ils décrivent des données F3/F4) ; la direction les voit dans ses tableaux dédiés.
         if !famille_only
             && !self
-                .a_action_etablissement(etablissement_id, user_id, role, Action::ResponsablesProtegeLire)
+                .a_action_etablissement(
+                    etablissement_id,
+                    user_id,
+                    role,
+                    Action::ResponsablesProtegeLire,
+                )
                 .await?
         {
             entrees.retain(|e| {
@@ -13187,14 +13429,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         // Socle 34 S0 (contre-revue M3) : les consultations de santé et du psychologue ne se lisent que du cercle concerné.
         if parsed.is_staff() {
-            let lecteur = self.lecteur_traces_sante(etablissement_id, user_id, role).await?;
-            entrees.retain(|e| !crate::sante_acc::trace_sante_cachee(&e.domaine, &e.action, lecteur));
+            let lecteur = self
+                .lecteur_traces_sante(etablissement_id, user_id, role)
+                .await?;
+            entrees
+                .retain(|e| !crate::sante_acc::trace_sante_cachee(&e.domaine, &e.action, lecteur));
         }
         // E7 : les faits de confidentialité, de photo et de coordonnées (`eleve_*`) ne se lisent
         // qu'avec G6 (mesure posée ou levée, dates, auteur : autant de données sensibles).
         if parsed.is_staff()
             && !self
-                .autoriser_eleve(etablissement_id, user_id, role, Action::ElevesConfidentielGerer, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    user_id,
+                    role,
+                    Action::ElevesConfidentielGerer,
+                    eleve_id,
+                )
                 .await?
         {
             entrees.retain(|e| !e.domaine.starts_with("eleve_"));
@@ -13224,18 +13475,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .list_domaine(etablissement_id, domaine, lim)
             .await?;
         // E7 : les lignes qui visent un élève protégé, et les faits `eleve_*`, ne se lisent qu'avec G6.
-        let profil = self.profil_champs(etablissement_id, actor_user_id, role).await?;
+        let profil = self
+            .profil_champs(etablissement_id, actor_user_id, role)
+            .await?;
         if !profil.ouvert_partout(domain_eleve::GroupeChamps::Sensible) {
             let ids: Vec<Uuid> = entrees.iter().filter_map(|e| e.eleve_id).collect();
-            let caches = self.proteges_caches(etablissement_id, role, &profil, &ids).await?;
+            let caches = self
+                .proteges_caches(etablissement_id, role, &profil, &ids)
+                .await?;
             let proteges = self.eleves_proteges_parmi(etablissement_id, &ids).await?;
             entrees.retain(|e| {
                 !e.domaine.starts_with("eleve_")
-                    && e.eleve_id.is_none_or(|i| !caches.contains(&i) && !proteges.contains(&i))
+                    && e.eleve_id
+                        .is_none_or(|i| !caches.contains(&i) && !proteges.contains(&i))
             });
         }
         // Socle 34 S0 (contre-revue M3) : les consultations de santé et du psychologue ne se lisent que du cercle concerné.
-        let lecteur = self.lecteur_traces_sante(etablissement_id, actor_user_id, role).await?;
+        let lecteur = self
+            .lecteur_traces_sante(etablissement_id, actor_user_id, role)
+            .await?;
         entrees.retain(|e| !crate::sante_acc::trace_sante_cachee(&e.domaine, &e.action, lecteur));
         Ok(entrees)
     }
@@ -13264,13 +13522,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
     ) -> Result<Vec<EleveGrilleRepas>, EntDbError> {
         let dossier = self
-            .get_dossier_for_actor(
-                etablissement_id,
-                actor_user_id,
-                role,
-                eleve_id,
-                today_utc(),
-            )
+            .get_dossier_for_actor(etablissement_id, actor_user_id, role, eleve_id, today_utc())
             .await?
             .ok_or(EntDbError::Forbidden)?;
         if !dossier.sections.repas {
@@ -13481,7 +13733,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
         a_signer_seulement: bool,
     ) -> Result<Vec<DocASigner>, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_publier_docs_a_signer(role) || parsed.can_read_all_eleves();
         let parent = matches!(parsed, Role::Parent);
@@ -13520,7 +13773,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_publier_docs_a_signer(role) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.docs_signer.list_a_signer_etab(etablissement_id).await?)
+        Ok(self
+            .docs_signer
+            .list_a_signer_etab(etablissement_id)
+            .await?)
     }
 
     pub fn role_can_gerer_conseil_classe(role: &str) -> bool {
@@ -13536,8 +13792,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         // RF-04 (f) : un professeur n'agit que sur les classes qu'il enseigne.
-        self.exiger_classe_dans_perimetre(cmd.etablissement_id, cmd.actor_user_id, role, &cmd.classe)
-            .await?;
+        self.exiger_classe_dans_perimetre(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            &cmd.classe,
+        )
+        .await?;
         let planned = plan_creer_conseil_classe(cmd)?;
         self.conseils.insert_conseil(&planned).await?;
         self.events
@@ -13626,8 +13887,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         // RF-04 (f) : mention et envoi aux familles seulement pour un élève suivi.
-        self.exiger_perimetre_prof(cmd.etablissement_id, cmd.actor_user_id, role, current.eleve_id)
-            .await?;
+        self.exiger_perimetre_prof(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            current.eleve_id,
+        )
+        .await?;
         let decided = plan_decider_dossier_conseil(current, cmd)?;
         self.conseils.update_dossier(&decided).await?;
         self.events
@@ -13653,10 +13919,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     action: "conseil_decision".into(),
                     libelle: format!(
                         "Conseil de classe — mention {}",
-                        decided
-                            .mention
-                            .map(|m| m.as_str())
-                            .unwrap_or("aucune")
+                        decided.mention.map(|m| m.as_str()).unwrap_or("aucune")
                     ),
                     payload: json!({ "dossier_id": decided.id }),
                     visible_famille: true,
@@ -13718,7 +13981,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !Self::role_can_gerer_conseil_classe(role) {
             return Err(EntDbError::Forbidden);
         }
-        let mut conseils = self.conseils.list_conseils(etablissement_id, classe).await?;
+        let mut conseils = self
+            .conseils
+            .list_conseils(etablissement_id, classe)
+            .await?;
         if let Some(cl) = self
             .classes_dans_perimetre(etablissement_id, actor_user_id, role)
             .await?
@@ -13755,7 +14021,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .eleves_autorises(etablissement_id, actor_user_id, role, Action::SuiviEleve)
             .await?
         {
-            return Ok(dossiers.into_iter().filter(|d| ok.contains(&d.eleve_id)).collect());
+            return Ok(dossiers
+                .into_iter()
+                .filter(|d| ok.contains(&d.eleve_id))
+                .collect());
         }
         Ok(dossiers)
     }
@@ -13767,7 +14036,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<ConseilClasseDossier>, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_gerer_conseil_classe(role) || parsed.can_read_all_eleves();
         let parent = matches!(parsed, Role::Parent);
@@ -13777,7 +14047,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parent {
             // V0 (D3d) : les décisions du conseil sont des données de notes (droit du lien).
-            let lien = self.lien_parent_eleve(etablissement_id, user_id, eleve_id).await?;
+            let lien = self
+                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+                .await?;
             if !lien.is_some_and(|l| l.peut_voir_notes) {
                 return Err(EntDbError::Forbidden);
             }
@@ -13851,10 +14123,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get_champ(cmd.etablissement_id, cmd.champ_id)
             .await?
             .ok_or(DomainError::InfoCompInvalide)?;
-        if (parent || eleve)
-            && !champ.visible_famille {
-                return Err(EntDbError::Forbidden);
-            }
+        if (parent || eleve) && !champ.visible_famille {
+            return Err(EntDbError::Forbidden);
+        }
         if parent
             && self
                 .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
@@ -13899,7 +14170,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<(Vec<InfoCompChamp>, Vec<InfoCompValeur>), EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_read_all_eleves();
         let parent = matches!(parsed, Role::Parent);
@@ -14032,7 +14304,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let profil = self
             .profil_champs(etablissement_id, actor_user_id, role)
             .await?;
-        let voit_naissance = |id: Uuid| profil.pour(id).ouvert(domain_eleve::GroupeChamps::EtatCivil);
+        let voit_naissance = |id: Uuid| {
+            profil
+                .pour(id)
+                .ouvert(domain_eleve::GroupeChamps::EtatCivil)
+        };
         let date_naissance = cmd.date_naissance;
         let (nom, prenom) = plan_rechercher_homonymes(RechercherHomonymes {
             etablissement_id,
@@ -14170,8 +14446,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         annee_scolaire: &str,
     ) -> Result<Option<QuotientFoyer>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let staff =
-            Self::role_can_lire_facturation(role) || Self::role_can_manage_bourses(role);
+        let staff = Self::role_can_lire_facturation(role) || Self::role_can_manage_bourses(role);
         let parent = matches!(parsed, Role::Parent);
         if !staff && !parent {
             return Err(EntDbError::Forbidden);
@@ -14305,10 +14580,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // E7 : un élève protégé n'apparaît pas pour un tiers ; un refus de la photo administrative
         // (ELV-42) donne la silhouette.
-        let profil = self.profil_champs(etablissement_id, actor_user_id, role).await?;
+        let profil = self
+            .profil_champs(etablissement_id, actor_user_id, role)
+            .await?;
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.id).collect();
-        let caches = self.proteges_caches(etablissement_id, role, &profil, &ids).await?;
-        let eleves: Vec<Eleve> = eleves.into_iter().filter(|e| !caches.contains(&e.id)).collect();
+        let caches = self
+            .proteges_caches(etablissement_id, role, &profil, &ids)
+            .await?;
+        let eleves: Vec<Eleve> = eleves
+            .into_iter()
+            .filter(|e| !caches.contains(&e.id))
+            .collect();
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.id).collect();
         let mut masques = self
             .eleves_ayant_refuse(
@@ -14382,12 +14664,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .profil_champs(etablissement_id, user_id, role)
                 .await?
                 .ouvert_partout(domain_eleve::GroupeChamps::Sensible)
-            && !self.eleves_proteges_parmi(etablissement_id, &[eleve.id]).await?.is_empty()
+            && !self
+                .eleves_proteges_parmi(etablissement_id, &[eleve.id])
+                .await?
+                .is_empty()
         {
             return Ok(None);
         }
         // E7 (ELV-42) : refus de la photo administrative = silhouette, jamais de fichier servi.
-        if !self.eleves_refus_photo(etablissement_id, &[eleve.id]).await?.is_empty() {
+        if !self
+            .eleves_refus_photo(etablissement_id, &[eleve.id])
+            .await?
+            .is_empty()
+        {
             return Ok(None);
         }
         // S2-8 (D24) : photo masquée si le droit à l'image est refusé.
@@ -14610,7 +14899,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
         annee_scolaire: &str,
     ) -> Result<Vec<VoeuInscription>, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_read_all_eleves();
         let parent = matches!(parsed, Role::Parent);
@@ -14728,7 +15018,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
         annee_scolaire: &str,
     ) -> Result<Option<InscriptionSuivi>, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_read_all_eleves();
         let parent = matches!(parsed, Role::Parent);
@@ -14863,10 +15154,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 ine: e.ine.unwrap_or_default(),
                 nom: e.nom,
                 prenom: e.prenom,
-                date_naissance: e
-                    .date_naissance
-                    .map(|d| d.to_string())
-                    .unwrap_or_default(),
+                date_naissance: e.date_naissance.map(|d| d.to_string()).unwrap_or_default(),
                 sexe: e.sexe.unwrap_or_default(),
                 classe: e.classe.unwrap_or_default(),
                 mef: e.mef.unwrap_or_default(),
@@ -15071,11 +15359,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .filter(|s| !s.is_empty())
         {
             // Si le code existe au référentiel, normaliser (casse / libellé code).
-            if let Some(salle) = self
-                .salles
-                .get_by_code(cmd.etablissement_id, &code)
-                .await?
-            {
+            if let Some(salle) = self.salles.get_by_code(cmd.etablissement_id, &code).await? {
                 if !salle.actif {
                     return Err(DomainError::SalleInvalide.into());
                 }
@@ -15195,9 +15479,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         role: &str,
     ) -> Result<Vec<EdtContrainte>, EntDbError> {
-        if !Self::role_can_manage_edt(role)
-            && !Role::parse(role).is_some_and(|r| r.is_staff())
-        {
+        if !Self::role_can_manage_edt(role) && !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
         Ok(self.edt_contraintes.list(etablissement_id).await?)
@@ -15241,7 +15523,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
     ) -> Result<Vec<Entreprise>, EntDbError> {
         let peut = self
-            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::StagesOrganismesGerer)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::StagesOrganismesGerer,
+            )
             .await?
             || self
                 .a_action_etablissement(etablissement_id, actor_user_id, role, Action::StagesLire)
@@ -15333,8 +15620,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<Vec<ConventionStage>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let autorise = if parsed.is_staff() {
-            self.autoriser_eleve(etablissement_id, actor_user_id, role, Action::StagesLire, eleve_id)
-                .await?
+            self.autoriser_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::StagesLire,
+                eleve_id,
+            )
+            .await?
         } else if parsed == Role::Parent {
             self.parent_peut_lire_stages(etablissement_id, actor_user_id, eleve_id)
                 .await?
@@ -15389,9 +15682,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(parent_user_id)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(|e| {
-            EntDbError::Domain(crate::pg_err::map_sqlx("stage", e))
-        })?)
+        .fetch_one(
+            &mut *TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("stage", e)))?,
+        )
         .await
         .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("stage", e)))?;
         Ok(ok)
@@ -15476,7 +15771,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
         actives_seulement: bool,
     ) -> Result<Vec<DispenseVs>, EntDbError> {
-        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_gerer_dispenses_vs(role)
             || parsed.can_read_all_eleves()
@@ -15506,8 +15802,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 34 S0 (contre-revue M2) : le commentaire et le motif « médical » d'une dispense sont des données de
         // santé ; un responsable qui n'a pas accès à la santé de l'élève (sans autorité, visé par une interdiction,
         // parent d'un majeur) voit la dispense comme le personnel non soignant.
-        let masquer_famille =
-            parent && !self.famille_sante_autorisee(etablissement_id, user_id, eleve_id).await?;
+        let masquer_famille = parent
+            && !self
+                .famille_sante_autorisee(etablissement_id, user_id, eleve_id)
+                .await?;
         Ok(self
             .dispenses_vs
             .list_eleve(etablissement_id, eleve_id, actives_seulement)
@@ -15551,7 +15849,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
         {
             None => toutes,
-            Some(ids) => toutes.into_iter().filter(|d| ids.contains(&d.eleve_id)).collect(),
+            Some(ids) => toutes
+                .into_iter()
+                .filter(|d| ids.contains(&d.eleve_id))
+                .collect(),
         };
         // Socle 34 S0 (SD-04) : la liste du jour suit la même minimisation que la liste par élève.
         crate::sante_acc::masquer_dispenses_vs(parsed, &mut l);
@@ -15642,8 +15943,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff_saisie = match eleve_id {
             Some(eid) => {
-                self.staff_eleve(etablissement_id, actor_user_id, role, Action::SanteLire, eid)
-                    .await?
+                self.staff_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::SanteLire,
+                    eid,
+                )
+                .await?
             }
             None => {
                 self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::SanteLire)
@@ -15657,7 +15964,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_saisie {
                 // ok
             } else if is_parent {
-                if !self.famille_sante_autorisee(etablissement_id, actor_user_id, eid).await? {
+                if !self
+                    .famille_sante_autorisee(etablissement_id, actor_user_id, eid)
+                    .await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
             } else if is_eleve {
@@ -15725,10 +16035,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if parent
-            && !self.famille_sante_autorisee(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id).await?
-            {
-                return Err(EntDbError::Forbidden);
-            }
+            && !self
+                .famille_sante_autorisee(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
+                .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
@@ -15781,13 +16093,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.exiger_module_sante(etablissement_id).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::SanteLire, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::SanteLire,
+                eleve_id,
+            )
             .await?;
         if staff {
-            return Ok(self.infirmerie.get_fiche(etablissement_id, eleve_id).await?);
+            return Ok(self
+                .infirmerie
+                .get_fiche(etablissement_id, eleve_id)
+                .await?);
         }
         if parsed == Role::Parent {
-            if !self.famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id).await? {
+            if !self
+                .famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -15833,13 +16157,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.exiger_module_sante(etablissement_id).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::SanteLire, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::SanteLire,
+                eleve_id,
+            )
             .await?;
         if staff {
             return Ok(self.infirmerie.get_pai(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            if !self.famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id).await? {
+            if !self
+                .famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -15907,7 +16240,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if parent
-            && !self.famille_sante_autorisee(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id).await?
+            && !self
+                .famille_sante_autorisee(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
+                .await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -15921,7 +16256,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let mut cmd = cmd;
         let valide = self
             .uploads
-            .valider(UsageFichier::PiecePai, &cmd.nom, Some(&cmd.mime_type), &cmd.contenu)
+            .valider(
+                UsageFichier::PiecePai,
+                &cmd.nom,
+                Some(&cmd.mime_type),
+                &cmd.contenu,
+            )
             .map_err(EntDbError::Fichier)?;
         cmd.nom = valide.nom.clone();
         cmd.mime_type = valide.mime.to_string();
@@ -15929,7 +16269,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let ext = valide.extension;
         let key = ObjectStore::key_for(piece.etablissement_id, "pai", piece.id, ext);
         let info = self
-            .stocker_objet(piece.etablissement_id, &key, Some(valide.mime), &piece.contenu)
+            .stocker_objet(
+                piece.etablissement_id,
+                &key,
+                Some(valide.mime),
+                &piece.contenu,
+            )
             .await?;
         piece.storage_key = Some(key.clone());
         piece.sha256 = Some(info.sha256);
@@ -16044,7 +16389,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.exiger_module_sante(etablissement_id).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::SanteLire, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::SanteLire,
+                eleve_id,
+            )
             .await?;
         if !staff {
             if parsed == Role::Eleve {
@@ -16056,7 +16407,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     return Err(EntDbError::Forbidden);
                 }
             } else if parsed == Role::Parent {
-                if !self.famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id).await? {
+                if !self
+                    .famille_sante_autorisee(etablissement_id, actor_user_id, eleve_id)
+                    .await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16096,7 +16450,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
-        self.tracer_acces_sante(etablissement_id, actor_user_id, role, Some(eleve_id), "fiche_pdf")
+        self.tracer_acces_sante(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Some(eleve_id),
+            "fiche_pdf",
+        )
         .await?;
         Ok(bytes)
     }
@@ -16266,7 +16626,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.exiger_module_sante(etablissement_id).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         if self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsyLire, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::PsyLire,
+                eleve_id,
+            )
             .await?
         {
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
@@ -16313,10 +16679,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             },
         )?;
         let bytes = render_courrier_orientation_pdf(&courrier);
-        let sujet = format!(
-            "Courrier d'orientation — {} {}",
-            eleve.prenom, eleve.nom
-        );
+        let sujet = format!("Courrier d'orientation — {} {}", eleve.prenom, eleve.nom);
         let corps = format!(
             "Bonjour,\n\nUn courrier d'orientation concernant {} {} ({}) est disponible. \
              Pour des raisons de confidentialité il n'est pas joint à ce message : connectez-vous à \
@@ -16338,7 +16701,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.exiger_module_sante(etablissement_id).await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff_psy = self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsyLire, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::PsyLire,
+                eleve_id,
+            )
             .await?;
         if !staff_psy {
             if parsed != Role::Parent {
@@ -16390,7 +16759,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<usize, EntDbError> {
         self.exiger_module_sante(etablissement_id).await?;
         if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
+            .staff_eleve(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::PsySaisir,
+                eleve_id,
+            )
             .await?
         {
             return Err(EntDbError::Forbidden);
@@ -16750,7 +17125,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             user_id: cmd.actor_user_id,
             role,
         };
-        self.exiger_classe_texte(&acteur, &cmd.classe, Action::CahierEcrire).await?;
+        self.exiger_classe_texte(&acteur, &cmd.classe, Action::CahierEcrire)
+            .await?;
         let entree = plan_creer_cahier_texte(cmd)?;
         self.cahier_texte.insert(&entree).await?;
         self.events
@@ -16797,7 +17173,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 user_id: actor_user_id,
                 role,
             };
-            self.exiger_classe_texte(&acteur, &classe, Action::CahierLire).await?;
+            self.exiger_classe_texte(&acteur, &classe, Action::CahierLire)
+                .await?;
             classe
         } else if parsed == Role::Parent || parsed == Role::Eleve {
             let eid = if let Some(eid) = eleve_id {
@@ -16903,14 +17280,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let can = self
-            .actor_can_read_absences(
-                etablissement_id,
-                actor_user_id,
-                role,
-                current.eleve_id,
-            )
+            .actor_can_read_absences(etablissement_id, actor_user_id, role, current.eleve_id)
             .await?;
-        if !can || !Role::parse(role).map(|r| r == Role::Parent).unwrap_or(false) {
+        if !can
+            || !Role::parse(role)
+                .map(|r| r == Role::Parent)
+                .unwrap_or(false)
+        {
             return Err(EntDbError::Forbidden);
         }
         // M0a (D1, D7) : seul un titulaire de l'autorité parentale non visé par une interdiction
@@ -16956,7 +17332,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         if staff
             && self
-                .a_action_quelconque(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+                .a_action_quelconque(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                )
                 .await?
         {
             Ok(())
@@ -16990,11 +17371,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if parsed.is_staff() {
             // E7 (F4) : un élève protégé est absent pour un personnel tiers (ni G6 ni lien direct) : ni fil, ni pièce,
             // ni carte, ni état de lecture.
-            if self.eleve_cache_au_tiers(etablissement_id, actor_user_id, role, eleve_id).await? {
+            if self
+                .eleve_cache_au_tiers(etablissement_id, actor_user_id, role, eleve_id)
+                .await?
+            {
                 return Ok(false);
             }
             return self
-                .autoriser_eleve(etablissement_id, actor_user_id, role, Action::MessagerieEleve, eleve_id)
+                .autoriser_eleve(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                    eleve_id,
+                )
                 .await;
         }
         if parsed == Role::Parent {
@@ -17031,7 +17421,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
     ) -> Result<(bool, bool), EntDbError> {
         let reserve = self
-            .a_action_etablissement(etablissement_id, user_id, role, Action::MessagerieFilsReserves)
+            .a_action_etablissement(
+                etablissement_id,
+                user_id,
+                role,
+                Action::MessagerieFilsReserves,
+            )
             .await?;
         let foyer = matches!(
             Role::parse(role),
@@ -17087,7 +17482,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         Ok(self
             .messages
-            .fils_lisibles_personnel(etablissement_id, actor_user_id, reserve_ok, foyer_ok, &[fil.id])
+            .fils_lisibles_personnel(
+                etablissement_id,
+                actor_user_id,
+                reserve_ok,
+                foyer_ok,
+                &[fil.id],
+            )
             .await?
             .contains(&fil.id))
     }
@@ -17140,10 +17541,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         };
         let mut eleve_ok: HashMap<Uuid, bool> = HashMap::new();
         if parsed.is_staff() {
-            let profil = self.profil_champs(etablissement_id, actor_user_id, role).await?;
-            let caches = self.proteges_caches(etablissement_id, role, &profil, &eleves).await?;
+            let profil = self
+                .profil_champs(etablissement_id, actor_user_id, role)
+                .await?;
+            let caches = self
+                .proteges_caches(etablissement_id, role, &profil, &eleves)
+                .await?;
             let perimetre = self
-                .eleves_autorises(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+                .eleves_autorises(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                )
                 .await?;
             for e in &eleves {
                 let dans = perimetre.as_ref().is_none_or(|s| s.contains(e));
@@ -17151,7 +17561,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         } else {
             for e in &eleves {
-                let r = self.actor_can_access_msg_fil(etablissement_id, actor_user_id, role, *e).await?;
+                let r = self
+                    .actor_can_access_msg_fil(etablissement_id, actor_user_id, role, *e)
+                    .await?;
                 eleve_ok.insert(*e, r);
             }
         }
@@ -17162,12 +17574,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let ids: Vec<Uuid> = restants.iter().map(|f| f.id).collect();
         let lisibles = if matches!(parsed, Role::Parent | Role::Eleve) {
             self.messages
-                .fils_lisibles_famille(etablissement_id, actor_user_id, parsed == Role::Parent, &ids)
+                .fils_lisibles_famille(
+                    etablissement_id,
+                    actor_user_id,
+                    parsed == Role::Parent,
+                    &ids,
+                )
                 .await?
         } else {
-            let (reserve_ok, foyer_ok) = self.lit_fils_reserves(etablissement_id, actor_user_id, role).await?;
+            let (reserve_ok, foyer_ok) = self
+                .lit_fils_reserves(etablissement_id, actor_user_id, role)
+                .await?;
             self.messages
-                .fils_lisibles_personnel(etablissement_id, actor_user_id, reserve_ok, foyer_ok, &ids)
+                .fils_lisibles_personnel(
+                    etablissement_id,
+                    actor_user_id,
+                    reserve_ok,
+                    foyer_ok,
+                    &ids,
+                )
                 .await?
         };
         ok.extend(lisibles);
@@ -17217,7 +17642,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         cmd: OuvrirFil,
         options: OptionsEnvoiMessage,
     ) -> Result<Vec<FilOuvert>, EntDbError> {
-        self.ouvrir_fils_a(role, cmd, options, None, Utc::now()).await
+        self.ouvrir_fils_a(role, cmd, options, None, Utc::now())
+            .await
     }
 
     pub(crate) async fn ouvrir_fils_a(
@@ -17229,12 +17655,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<FilOuvert>, EntDbError> {
         let can = self
-            .actor_can_access_msg_fil(
-                cmd.etablissement_id,
-                cmd.actor_user_id,
-                role,
-                cmd.eleve_id,
-            )
+            .actor_can_access_msg_fil(cmd.etablissement_id, cmd.actor_user_id, role, cmd.eleve_id)
             .await?;
         // Parent peut aussi ouvrir un fil (écrit à l'école).
         if !can {
@@ -17309,7 +17730,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .await?;
             }
             if auteur_famille {
-                self.prevenir_personnels_famille(&fil, &msg, maintenant).await;
+                self.prevenir_personnels_famille(&fil, &msg, maintenant)
+                    .await;
             } else {
                 self.avertir_famille_message(
                     &fil,
@@ -17321,7 +17743,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 )
                 .await;
             }
-            ouverts.push(FilOuvert { fil, message: msg, remise_prevue_le: remise });
+            ouverts.push(FilOuvert {
+                fil,
+                message: msg,
+                remise_prevue_le: remise,
+            });
         }
         Ok(ouverts)
     }
@@ -17404,7 +17830,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok((None, None));
         }
         let (remise, derogation) = self
-            .remise_calme_et_derogation(etablissement_id, actor_user_id, role, urgence_motif, maintenant)
+            .remise_calme_et_derogation(
+                etablissement_id,
+                actor_user_id,
+                role,
+                urgence_motif,
+                maintenant,
+            )
             .await?;
         // M4 : la programmation ne raccourcit jamais la plage calme ; elle ne fait que retarder.
         let remise = match (remise, programme_le.filter(|p| *p > maintenant)) {
@@ -17447,7 +17879,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
-        let motif: String = motif.chars().filter(|c| !c.is_control()).take(300).collect();
+        let motif: String = motif
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(300)
+            .collect();
         Ok((None, Some((motif, actor_user_id))))
     }
 
@@ -17613,7 +18049,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         fil: &MsgFil,
     ) -> Result<bool, EntDbError> {
-        self.actor_can_access_fil(etablissement_id, actor_user_id, role, fil).await
+        self.actor_can_access_fil(etablissement_id, actor_user_id, role, fil)
+            .await
     }
 
     /// `peut_ecrire_fil` (R-M2) : lecture permise, fil ouvert, participation qui autorise l'écriture.
@@ -17624,13 +18061,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         fil: &MsgFil,
     ) -> Result<bool, EntDbError> {
-        Ok(self.peut_lire_fil(etablissement_id, actor_user_id, role, fil).await?
-            && self.messages.peut_ecrire_fil(etablissement_id, actor_user_id, fil.id).await?)
+        Ok(self
+            .peut_lire_fil(etablissement_id, actor_user_id, role, fil)
+            .await?
+            && self
+                .messages
+                .peut_ecrire_fil(etablissement_id, actor_user_id, fil.id)
+                .await?)
     }
 
     /// Événements `messagerie.*` de l'ouverture d'un fil (R-M14) : jamais de sujet, de corps ni de
     /// nom, que des identifiants, la nature, la sensibilité et le nombre de participants par côté.
-    async fn publier_ouverture_fil(&self, fil: &MsgFil, message_id: Uuid) -> Result<(), EntDbError> {
+    async fn publier_ouverture_fil(
+        &self,
+        fil: &MsgFil,
+        message_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let (famille, personnel, eleve) = self
             .messages
             .compter_participants(fil.etablissement_id, fil.id)
@@ -17725,7 +18171,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         options: OptionsEnvoiMessage,
         maintenant: DateTime<Utc>,
     ) -> Result<MessageEnvoye, EntDbError> {
-        self.repondre_fil_programme_a(role, cmd, options, maintenant, None).await
+        self.repondre_fil_programme_a(role, cmd, options, maintenant, None)
+            .await
     }
 
     /// Réponse avec une programmation éventuelle (M4) : la remise est le plus tardif de la programmation et
@@ -17780,7 +18227,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.messages
             .touch_fil_last(msg.etablissement_id, msg.fil_id, at)
             .await?;
-        self.publier_message_envoye(&fil, &msg, participant_ajoute, role).await?;
+        self.publier_message_envoye(&fil, &msg, participant_ajoute, role)
+            .await?;
         if fil.archive {
             // D11 : la réponse d'un parent ne disparaît plus dans l'archive du personnel.
             self.messages
@@ -17827,8 +18275,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
             // M3 : la réponse d'une famille rouvre le traitement d'une boîte (« nouveau »).
-            self.rouvrir_traitement_apres_reponse(msg.etablissement_id, fil.id).await;
-            self.prevenir_personnels_famille(&fil, &msg, maintenant).await;
+            self.rouvrir_traitement_apres_reponse(msg.etablissement_id, fil.id)
+                .await;
+            self.prevenir_personnels_famille(&fil, &msg, maintenant)
+                .await;
         } else {
             // Push famille si le personnel répond (pas si le parent se répond à lui-même).
             self.avertir_famille_message(
@@ -17841,7 +18291,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             )
             .await;
         }
-        Ok(MessageEnvoye { message: msg, remise_prevue_le: remise })
+        Ok(MessageEnvoye {
+            message: msg,
+            remise_prevue_le: remise,
+        })
     }
 
     /// Rouvre un fil archivé (D11) : route de désarchivage du personnel.
@@ -17879,7 +18332,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 })
                 .await?;
         }
-        Ok(MsgFil { archive: false, ..fil })
+        Ok(MsgFil {
+            archive: false,
+            ..fil
+        })
     }
 
     /// Annule un message différé par la plage calme, avant sa remise (R-M48) : son auteur seul.
@@ -17936,7 +18392,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         };
         // Les pièces d'un message jamais remis n'ont plus d'objet à garder : on détruit l'original et le fichier servi.
-        self.detruire_objets_messagerie(etablissement_id, &cles).await;
+        self.detruire_objets_messagerie(etablissement_id, &cles)
+            .await;
         // L'avis différé (planifié ou déjà pris) a été annulé dans la transaction de l'annulation (M-1).
         Ok(())
     }
@@ -17991,13 +18448,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // un professeur ne voit que les fils de ses élèves (revue E6), jamais toute la boîte.
         if parsed.is_staff() {
             if !self
-                .a_action_quelconque(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+                .a_action_quelconque(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                )
                 .await?
             {
                 return Err(EntDbError::Forbidden);
             }
             let perimetre: Option<Vec<Uuid>> = self
-                .eleves_autorises(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+                .eleves_autorises(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                )
                 .await?
                 .map(|s| s.into_iter().collect());
             if let (Some(suivis), Some(eid)) = (&perimetre, eleve_id) {
@@ -18036,7 +18503,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await?;
             let suivant = if fils.len() as i64 > limite {
                 fils.truncate(limite as usize);
-                fils.last().map(|f| crate::msg_repo::CurseurFils::de_fil(f).encoder())
+                fils.last()
+                    .map(|f| crate::msg_repo::CurseurFils::de_fil(f).encoder())
             } else {
                 None
             };
@@ -18107,13 +18575,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         if !reserve_ok
             || !self
-                .a_action_quelconque(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+                .a_action_quelconque(
+                    etablissement_id,
+                    actor_user_id,
+                    role,
+                    Action::MessagerieEleve,
+                )
                 .await?
         {
             return Err(EntDbError::Forbidden);
         }
         let perimetre: Option<Vec<Uuid>> = self
-            .eleves_autorises(etablissement_id, actor_user_id, role, Action::MessagerieEleve)
+            .eleves_autorises(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::MessagerieEleve,
+            )
             .await?
             .map(|s| s.into_iter().collect());
         Ok(self
@@ -18214,7 +18692,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     aggregate_id: fil_id,
                     eleve_id: if c3 { None } else { Some(fil.eleve_id) },
                     payload: json!({ "nb_nouveaux": inserted }),
-                    actor_user_id: if c3 { None } else { Some(actor_user_id.to_string()) },
+                    actor_user_id: if c3 {
+                        None
+                    } else {
+                        Some(actor_user_id.to_string())
+                    },
                 })
                 .await?;
         }
@@ -18275,7 +18757,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // M5 : 404 uniforme, comme pour un message inexistant (aucun indice sur le fil d'un autre).
             return Err(DomainError::NotFound.into());
         }
-        if nature_declaree.is_some_and(|n| !n.trim().is_empty()) && crate::msg_m5::est_personnel(role) {
+        if nature_declaree.is_some_and(|n| !n.trim().is_empty())
+            && crate::msg_m5::est_personnel(role)
+        {
             return Err(EntDbError::Refus(
                 RefusMetier::Interdit,
                 "un document du coffre se joint par carte document, jamais par fichier",
@@ -18283,7 +18767,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         // M2 (§8.3) : l'établissement peut fermer les pièces jointes des familles et des élèves.
         if matches!(Role::parse(role), Some(Role::Parent | Role::Eleve))
-            && !self.reglages_matrice(cmd.etablissement_id).await?.pieces_familles
+            && !self
+                .reglages_matrice(cmd.etablissement_id)
+                .await?
+                .pieces_familles
         {
             return Err(EntDbError::Forbidden);
         }
@@ -18299,40 +18786,63 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             >= MSG_PIECES_MAX_PAR_MESSAGE
         {
-            return Err(EntDbError::SaisieInvalide("5 pièces jointes au plus par message"));
+            return Err(EntDbError::SaisieInvalide(
+                "5 pièces jointes au plus par message",
+            ));
         }
         // D2 : signature binaire + liste blanche + nom assaini (exécutables, archives, macros, SVG actif : refusés).
         let mut cmd = cmd;
         let valide = self
             .uploads
-            .valider(UsageFichier::PieceMessage, &cmd.nom, Some(&cmd.mime_type), &cmd.contenu)
+            .valider(
+                UsageFichier::PieceMessage,
+                &cmd.nom,
+                Some(&cmd.mime_type),
+                &cmd.contenu,
+            )
             .map_err(EntDbError::Fichier)?;
         cmd.nom = valide.nom;
         cmd.mime_type = valide.mime.to_string();
         let mut piece = plan_attacher_piece(&msg, cmd)?;
         // L'original va dans le magasin d'objets (clé opaque, empreinte vérifiée), jamais en BYTEA : un échec de
         // stockage remonte et aucune ligne n'est créée. La ligne naît `en_quarantaine` (R-M31).
-        let key = ObjectStore::key_for(piece.etablissement_id, "messages", piece.id, valide.extension);
+        let key = ObjectStore::key_for(
+            piece.etablissement_id,
+            "messages",
+            piece.id,
+            valide.extension,
+        );
         let info = self
-            .stocker_objet(piece.etablissement_id, &key, Some(valide.mime), &piece.contenu)
+            .stocker_objet(
+                piece.etablissement_id,
+                &key,
+                Some(valide.mime),
+                &piece.contenu,
+            )
             .await?;
         piece.storage_key = Some(key);
         piece.sha256 = Some(info.sha256);
         piece.contenu = Vec::new();
-        match self.messages.insert_piece(&piece, MSG_PIECES_MAX_PAR_MESSAGE).await {
+        match self
+            .messages
+            .insert_piece(&piece, MSG_PIECES_MAX_PAR_MESSAGE)
+            .await
+        {
             Ok(crate::msg_repo::InsertionPiece::Inseree) => {}
             refus => {
                 // Rien n'est gardé : l'objet déjà écrit est détruit (pas d'orphelin).
                 if let Some(k) = piece.storage_key.clone() {
-                    self.detruire_objets_messagerie(piece.etablissement_id, &[k]).await;
+                    self.detruire_objets_messagerie(piece.etablissement_id, &[k])
+                        .await;
                 }
                 return Err(match refus? {
                     crate::msg_repo::InsertionPiece::Plein => {
                         EntDbError::SaisieInvalide("5 pièces jointes au plus par message")
                     }
-                    crate::msg_repo::InsertionPiece::MessageRetire => {
-                        EntDbError::Refus(RefusMetier::Conflit, "message retiré : aucune pièce ne peut y être jointe")
-                    }
+                    crate::msg_repo::InsertionPiece::MessageRetire => EntDbError::Refus(
+                        RefusMetier::Conflit,
+                        "message retiré : aucune pièce ne peut y être jointe",
+                    ),
                     _ => EntDbError::Refus(
                         RefusMetier::Conflit,
                         "message différé : aucune pièce ne peut y être jointe avant sa remise",
@@ -18340,7 +18850,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 });
             }
         }
-        let c3 = self.fil_est_c3(piece.etablissement_id, piece.fil_id).await?;
+        let c3 = self
+            .fil_est_c3(piece.etablissement_id, piece.fil_id)
+            .await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: piece.etablissement_id,
@@ -18359,7 +18871,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         Ok(MsgPieceMeta::from(&piece))
     }
-
 
     // ───────────── Liens courts d'accès aux fichiers (URL pré-signées) ─────────────
     //
@@ -18430,7 +18941,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 PresignError::Disabled => EntDbError::LiensIndisponibles,
                 _ => EntDbError::FichierAbsent,
             })?;
-        Ok(LienFichier { url: link.url, expires_at: link.expires_at })
+        Ok(LienFichier {
+            url: link.url,
+            expires_at: link.expires_at,
+        })
     }
 
     /// Copie dans le magasin d'objets un contenu stocké en base (pièces de messagerie,
@@ -18541,8 +19055,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // Pièce historique stockée en base : recopiée sous une clé conforme.
             _ if !piece.contenu.is_empty() => {
                 let k = cle_reprise(piece.etablissement_id, "pai", piece.id, &piece.nom);
-                self.refleter_dans_magasin(piece.etablissement_id, &k, &piece.mime_type, &piece.contenu)
-                    .await?;
+                self.refleter_dans_magasin(
+                    piece.etablissement_id,
+                    &k,
+                    &piece.mime_type,
+                    &piece.contenu,
+                )
+                .await?;
                 k
             }
             _ => return Err(EntDbError::FichierAbsent),
@@ -18558,7 +19077,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &piece.nom,
             &piece.mime_type,
         )?;
-        self.tracer_acces_sante(etablissement_id, actor_user_id, role, Some(piece.eleve_id), "pai_piece")
+        self.tracer_acces_sante(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Some(piece.eleve_id),
+            "pai_piece",
+        )
         .await?;
         Ok(lien)
     }
@@ -18786,8 +19311,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await
                 .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("service", e)))?;
             ids.extend(
-                crate::facturation_comptes::foyers_eleve_majeur_payeur(&mut tx, etablissement_id, parent_user_id)
-                    .await?,
+                crate::facturation_comptes::foyers_eleve_majeur_payeur(
+                    &mut tx,
+                    etablissement_id,
+                    parent_user_id,
+                )
+                .await?,
             );
         }
         ids.sort();
@@ -18813,7 +19342,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if facture.statut == FactureStatut::Brouillon {
                 return Ok(false);
             }
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self
+                .foyer_ids_parent(etablissement_id, actor_user_id)
+                .await?;
             return Ok(foyers.contains(&facture.foyer_id));
         }
         Ok(false)
@@ -18824,8 +19355,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         cmd: CreerFacture,
     ) -> Result<(Facture, Vec<FactureLigne>), EntDbError> {
-        self.fin_exiger(cmd.etablissement_id, cmd.actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         if !self
             .facturation
             .foyer_exists(cmd.etablissement_id, cmd.foyer_id)
@@ -18866,12 +19402,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: facture.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_FACTURE_CREEE, json!({
-                    "foyer_id": facture.foyer_id,
-                    "numero": facture.numero,
-                    "total_centimes": facture.total_centimes,
-                    "lignes": lignes.len(),
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_FACTURE_CREEE,
+                    json!({
+                        "foyer_id": facture.foyer_id,
+                        "numero": facture.numero,
+                        "total_centimes": facture.total_centimes,
+                        "lignes": lignes.len(),
+                    }),
+                ),
                 actor_user_id: facture.created_by_user_id.map(|u| u.to_string()),
             })
             .await?;
@@ -18885,8 +19424,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<Facture, EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationEmettre)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationEmettre,
+        )
+        .await?;
         let current = self
             .facturation
             .get_facture(etablissement_id, facture_id)
@@ -18906,10 +19450,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .objet(emise.id)
         .foyer(emise.foyer_id)
         .montant(emise.total_centimes);
-        emise.numero = self
-            .facturation
-            .update_facture_emise(&emise, &acte)
-            .await?;
+        emise.numero = self.facturation.update_facture_emise(&emise, &acte).await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: emise.etablissement_id,
@@ -18917,11 +19458,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: emise.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_FACTURE_EMISE, json!({
-                    "foyer_id": emise.foyer_id,
-                    "numero": emise.numero,
-                    "total_centimes": emise.total_centimes,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_FACTURE_EMISE,
+                    json!({
+                        "foyer_id": emise.foyer_id,
+                        "numero": emise.numero,
+                        "total_centimes": emise.total_centimes,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -18970,7 +19514,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await?);
         }
         if matches!(parsed, Role::Parent | Role::Eleve) {
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self
+                .foyer_ids_parent(etablissement_id, actor_user_id)
+                .await?;
             if parsed == Role::Eleve && foyers.is_empty() {
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
@@ -19086,7 +19632,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if matches!(parsed, Role::Parent | Role::Eleve) {
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self
+                .foyer_ids_parent(etablissement_id, actor_user_id)
+                .await?;
             if parsed == Role::Eleve && foyers.is_empty() {
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
@@ -19131,8 +19679,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         cmd: PoserEcheancier,
     ) -> Result<Vec<Echeance>, EntDbError> {
-        self.fin_exiger(cmd.etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            cmd.etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let facture = self
             .facturation
             .get_facture(cmd.etablissement_id, cmd.facture_id)
@@ -19163,22 +19716,24 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .objet(facture.id)
         .foyer(facture.foyer_id)
         .detail(&format!("{} échéances (libre)", echeances.len()));
-        self.facturation
-            .insert_echeances(&echeances, &acte)
-            .await?;
+        self.facturation.insert_echeances(&echeances, &acte).await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: facture.etablissement_id,
-                type_name: ent_events::canonique_facturation(types::FAC_ECHEANCIER_POSE).to_string(),
+                type_name: ent_events::canonique_facturation(types::FAC_ECHEANCIER_POSE)
+                    .to_string(),
                 aggregate: AggregateKind::Facture,
                 aggregate_id: facture.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_ECHEANCIER_POSE, json!({
-                    "numero": facture.numero,
-                    "nb": echeances.len(),
-                    "total_centimes": facture.total_centimes,
-                    "bourse_ventilee_centimes": bourse,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_ECHEANCIER_POSE,
+                    json!({
+                        "numero": facture.numero,
+                        "nb": echeances.len(),
+                        "total_centimes": facture.total_centimes,
+                        "bourse_ventilee_centimes": bourse,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -19193,8 +19748,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         dates: Vec<NaiveDate>,
     ) -> Result<Vec<Echeance>, EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let facture = self
             .facturation
             .get_facture(etablissement_id, facture_id)
@@ -19225,22 +19785,24 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .objet(facture.id)
         .foyer(facture.foyer_id)
         .detail(&format!("{} échéances (parts égales)", echeances.len()));
-        self.facturation
-            .insert_echeances(&echeances, &acte)
-            .await?;
+        self.facturation.insert_echeances(&echeances, &acte).await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: facture.etablissement_id,
-                type_name: ent_events::canonique_facturation(types::FAC_ECHEANCIER_POSE).to_string(),
+                type_name: ent_events::canonique_facturation(types::FAC_ECHEANCIER_POSE)
+                    .to_string(),
                 aggregate: AggregateKind::Facture,
                 aggregate_id: facture.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_ECHEANCIER_POSE, json!({
-                    "numero": facture.numero,
-                    "nb": echeances.len(),
-                    "mode": "parts_egales",
-                    "bourse_ventilee_centimes": bourse,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_ECHEANCIER_POSE,
+                    json!({
+                        "numero": facture.numero,
+                        "nb": echeances.len(),
+                        "mode": "parts_egales",
+                        "bourse_ventilee_centimes": bourse,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -19252,8 +19814,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         cmd: EncaisserFacture,
     ) -> Result<(Encaissement, Facture, Quittance), EntDbError> {
-        self.fin_exiger(cmd.etablissement_id, cmd.actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         // F0 (FD-04/06/07) : un seul chemin d'encaissement, atomique et verrouillé
         // (foyer + facture), qui compte l'encaissé réel et les avoirs, pas les
         // prélèvements ouverts ; encaissement, imputation et quittance ensemble.
@@ -19267,7 +19834,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .objet(cmd.facture_id)
         .montant(cmd.montant_centimes);
-        let (enc, facture, quittance, deja) = self.facturation.encaisser_atomique(cmd, &acte).await?;
+        let (enc, facture, quittance, deja) =
+            self.facturation.encaisser_atomique(cmd, &acte).await?;
         self.effets_encaissement(&enc, &facture, &quittance, deja)
             .await?;
         Ok((enc, facture, quittance))
@@ -19289,34 +19857,41 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: enc.facture_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_ENCAISSEMENT, json!({
-                    "encaissement_id": enc.id,
-                    "montant_centimes": enc.montant_centimes,
-                    "moyen": enc.moyen.as_str(),
-                    "deja_plus_ce": deja.saturating_add(enc.montant_centimes),
-                    "reste": reste_a_payer(
-                        facture.total_centimes,
-                        deja.saturating_add(enc.montant_centimes)
-                    ),
-                    "quittance_id": quittance.id,
-                    "quittance_numero": quittance.numero,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_ENCAISSEMENT,
+                    json!({
+                        "encaissement_id": enc.id,
+                        "montant_centimes": enc.montant_centimes,
+                        "moyen": enc.moyen.as_str(),
+                        "deja_plus_ce": deja.saturating_add(enc.montant_centimes),
+                        "reste": reste_a_payer(
+                            facture.total_centimes,
+                            deja.saturating_add(enc.montant_centimes)
+                        ),
+                        "quittance_id": quittance.id,
+                        "quittance_numero": quittance.numero,
+                    }),
+                ),
                 actor_user_id: enc.created_by_user_id.map(|u| u.to_string()),
             })
             .await?;
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: quittance.etablissement_id,
-                type_name: ent_events::canonique_facturation(types::FAC_QUITTANCE_EMISE).to_string(),
+                type_name: ent_events::canonique_facturation(types::FAC_QUITTANCE_EMISE)
+                    .to_string(),
                 aggregate: AggregateKind::Facture,
                 aggregate_id: quittance.facture_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_QUITTANCE_EMISE, json!({
-                    "quittance_id": quittance.id,
-                    "numero": quittance.numero,
-                    "montant_centimes": quittance.montant_centimes,
-                    "encaissement_id": quittance.encaissement_id,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_QUITTANCE_EMISE,
+                    json!({
+                        "quittance_id": quittance.id,
+                        "numero": quittance.numero,
+                        "montant_centimes": quittance.montant_centimes,
+                        "encaissement_id": quittance.encaissement_id,
+                    }),
+                ),
                 actor_user_id: quittance.created_by_user_id.map(|u| u.to_string()),
             })
             .await?;
@@ -19324,14 +19899,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             self.events
                 .publish(MetierEventDraft {
                     etablissement_id: facture.etablissement_id,
-                    type_name: ent_events::canonique_facturation(types::FAC_FACTURE_SOLDEE).to_string(),
+                    type_name: ent_events::canonique_facturation(types::FAC_FACTURE_SOLDEE)
+                        .to_string(),
                     aggregate: AggregateKind::Facture,
                     aggregate_id: facture.id,
                     eleve_id: None,
-                    payload: crate::facturation_service::payload_neutre_pour(types::FAC_FACTURE_SOLDEE, json!({
-                        "numero": facture.numero,
-                        "total_centimes": facture.total_centimes,
-                    })),
+                    payload: crate::facturation_service::payload_neutre_pour(
+                        types::FAC_FACTURE_SOLDEE,
+                        json!({
+                            "numero": facture.numero,
+                            "total_centimes": facture.total_centimes,
+                        }),
+                    ),
                     actor_user_id: enc.created_by_user_id.map(|u| u.to_string()),
                 })
                 .await?;
@@ -19384,8 +19963,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .as_deref()
             .and_then(|a| Uuid::parse_str(a).ok())
             .ok_or(EntDbError::Forbidden)?;
-        self.fin_exiger(cmd.etablissement_id, actor, role, Action::FacturationExporter)
-            .await?;
+        self.fin_exiger(
+            cmd.etablissement_id,
+            actor,
+            role,
+            Action::FacturationExporter,
+        )
+        .await?;
         plan_exporter_ogec(&cmd)?;
         let lignes = self
             .facturation
@@ -19471,11 +20055,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: mandat.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_MANDAT, json!({
-                    "foyer_id": mandat.foyer_id,
-                    "rum": mandat.rum,
-                    "statut": mandat.statut.as_str(),
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_MANDAT,
+                    json!({
+                        "foyer_id": mandat.foyer_id,
+                        "rum": mandat.rum,
+                        "statut": mandat.statut.as_str(),
+                    }),
+                ),
                 actor_user_id: mandat.created_by_user_id.map(|u| u.to_string()),
             })
             .await?;
@@ -19622,13 +20209,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: revoke.id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_MANDAT, json!({
-                    "foyer_id": revoke.foyer_id,
-                    "rum": revoke.rum,
-                    "statut": revoke.statut.as_str(),
-                    "prelevements_annules": annules,
-                    "prelevements_deja_exportes": deja_exportes,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_MANDAT,
+                    json!({
+                        "foyer_id": revoke.foyer_id,
+                        "rum": revoke.rum,
+                        "statut": revoke.statut.as_str(),
+                        "prelevements_annules": annules,
+                        "prelevements_deja_exportes": deja_exportes,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -19640,8 +20230,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         cmd: PlanifierPrelevement,
     ) -> Result<PrelevementSepa, EntDbError> {
-        self.fin_exiger(cmd.etablissement_id, cmd.actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            cmd.etablissement_id,
+            cmd.actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let facture = self
             .facturation
             .get_facture(cmd.etablissement_id, cmd.facture_id)
@@ -19699,7 +20294,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .objet(prev.id)
         .foyer(facture.foyer_id)
         .montant(prev.montant_centimes)
-        .detail(&format!("prélèvement par pièce, exécution le {}", prev.date_execution));
+        .detail(&format!(
+            "prélèvement par pièce, exécution le {}",
+            prev.date_execution
+        ));
         self.facturation
             .insert_sepa_prelevement(&prev, &acte)
             .await?;
@@ -19727,16 +20325,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         self.events
             .publish(MetierEventDraft {
                 etablissement_id: prev.etablissement_id,
-                type_name: ent_events::canonique_facturation(types::FAC_SEPA_PRELEVEMENT).to_string(),
+                type_name: ent_events::canonique_facturation(types::FAC_SEPA_PRELEVEMENT)
+                    .to_string(),
                 aggregate: AggregateKind::Facture,
                 aggregate_id: prev.facture_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_PRELEVEMENT, json!({
-                    "prelevement_id": prev.id,
-                    "montant_centimes": prev.montant_centimes,
-                    "date_execution": prev.date_execution,
-                    "end_to_end_id": prev.end_to_end_id,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_PRELEVEMENT,
+                    json!({
+                        "prelevement_id": prev.id,
+                        "montant_centimes": prev.montant_centimes,
+                        "date_execution": prev.date_execution,
+                        "end_to_end_id": prev.end_to_end_id,
+                    }),
+                ),
                 actor_user_id: prev.created_by_user_id.map(|u| u.to_string()),
             })
             .await?;
@@ -19759,8 +20361,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         format: &str,
     ) -> Result<(Vec<u8>, &'static str), EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         if fin < debut || (fin - debut).num_days() > 366 {
             return Err(DomainError::SepaPrelevementInvalide.into());
         }
@@ -19787,10 +20394,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
                 let hist = self
                     .facturation
-                    .count_sepa_historique_mandat(
-                        etablissement_id,
-                        l.prelevement.mandat_id,
-                    )
+                    .count_sepa_historique_mandat(etablissement_id, l.prelevement.mandat_id)
                     .await?;
                 seq_map.insert(
                     l.prelevement.mandat_id,
@@ -19800,10 +20404,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
 
         let (bytes, content_kind) = if let Some(cdtr) = crediteur {
-            let msg_id = format!(
-                "SDD-{}",
-                &Uuid::new_v4().simple().to_string()[..16]
-            );
+            let msg_id = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..16]);
             let xml = render_sepa_pain008(&cdtr, &lignes, &msg_id, Utc::now(), &seq_map)?;
             (xml, "pain008")
         } else {
@@ -19836,12 +20437,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: etablissement_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_EXPORT, json!({
-                    "debut": debut,
-                    "fin": fin,
-                    "nb": lignes.len(),
-                    "format": content_kind,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_EXPORT,
+                    json!({
+                        "debut": debut,
+                        "fin": fin,
+                        "nb": lignes.len(),
+                        "format": content_kind,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -19856,8 +20460,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         motif: &str,
         actor_user_id: Uuid,
     ) -> Result<PrelevementSepa, EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let current = self
             .facturation
             .get_sepa_prelevement(etablissement_id, prelevement_id)
@@ -19886,11 +20495,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: rejected.facture_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_REJET, json!({
-                    "prelevement_id": rejected.id,
-                    "statut": rejected.statut.as_str(),
-                    "motif_rejet": rejected.motif_rejet,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_REJET,
+                    json!({
+                        "prelevement_id": rejected.id,
+                        "statut": rejected.statut.as_str(),
+                        "motif_rejet": rejected.motif_rejet,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -19906,13 +20518,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         csv: &str,
     ) -> Result<BankRapprochementSummary, EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         if !self.bank.is_ready() {
             return Err(EntDbError::Forbidden);
         }
         let lines = self.bank.ingest_csv(csv)?;
-        let mut summary = BankRapprochementSummary { lines: lines.len(), ..Default::default() };
+        let mut summary = BankRapprochementSummary {
+            lines: lines.len(),
+            ..Default::default()
+        };
         for line in &lines {
             let planned = plan_action_ligne(line);
             let prev = self
@@ -19974,10 +20594,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     })
                 }
                 BankMatchAction::Reject => {
-                    let motif = line
-                        .motif
-                        .clone()
-                        .unwrap_or_else(|| "REJET_BANQUE".into());
+                    let motif = line.motif.clone().unwrap_or_else(|| "REJET_BANQUE".into());
                     self.rejeter_prelevement_for_actor(
                         etablissement_id,
                         prev.id,
@@ -20060,7 +20677,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         &self,
         etablissement_id: Uuid,
     ) -> Result<i64, EntDbError> {
-        Ok(self.bank_repo.count_rapprochements(etablissement_id).await?)
+        Ok(self
+            .bank_repo
+            .count_rapprochements(etablissement_id)
+            .await?)
     }
 
     pub async fn count_bank_rapprochements_status(
@@ -20084,15 +20704,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         prelevement_id: Uuid,
         role: &str,
         actor_user_id: Uuid,
-    ) -> Result<
-        (
-            PrelevementSepa,
-            Option<(Encaissement, Facture, Quittance)>,
-        ),
-        EntDbError,
-    > {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+    ) -> Result<(PrelevementSepa, Option<(Encaissement, Facture, Quittance)>), EntDbError> {
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let (executed, effet) = self
             .facturation
             .executer_sepa_atomique(
@@ -20128,12 +20747,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Facture,
                 aggregate_id: executed.facture_id,
                 eleve_id: None,
-                payload: crate::facturation_service::payload_neutre_pour(types::FAC_SEPA_EXECUTE, json!({
-                    "prelevement_id": executed.id,
-                    "encaissement_id": enc.id,
-                    "quittance_id": quittance.id,
-                    "montant_centimes": executed.montant_centimes,
-                })),
+                payload: crate::facturation_service::payload_neutre_pour(
+                    types::FAC_SEPA_EXECUTE,
+                    json!({
+                        "prelevement_id": executed.id,
+                        "encaissement_id": enc.id,
+                        "quittance_id": quittance.id,
+                        "montant_centimes": executed.montant_centimes,
+                    }),
+                ),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
@@ -20148,8 +20770,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         today: NaiveDate,
     ) -> Result<Vec<RappelFacture>, EntDbError> {
-        self.fin_exiger(etablissement_id, actor_user_id, role, Action::FacturationGerer)
-            .await?;
+        self.fin_exiger(
+            etablissement_id,
+            actor_user_id,
+            role,
+            Action::FacturationGerer,
+        )
+        .await?;
         let factures = self
             .facturation
             .list_factures_emises(etablissement_id, 200)
@@ -20231,17 +20858,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 self.events
                     .publish(MetierEventDraft {
                         etablissement_id,
-                        type_name: ent_events::canonique_facturation(types::FAC_RAPPEL_ENVOYE).to_string(),
+                        type_name: ent_events::canonique_facturation(types::FAC_RAPPEL_ENVOYE)
+                            .to_string(),
                         aggregate: AggregateKind::Facture,
                         aggregate_id: rappel.facture_id,
                         eleve_id,
-                        payload: crate::facturation_service::payload_neutre_pour(types::FAC_RAPPEL_ENVOYE, json!({
-                            "rappel_id": rappel.id,
-                            "echeance_id": rappel.echeance_id,
-                            "kind": rappel.kind.as_str(),
-                            "canal": rappel.canal.as_str(),
-                            "fil_id": rappel.fil_id,
-                        })),
+                        payload: crate::facturation_service::payload_neutre_pour(
+                            types::FAC_RAPPEL_ENVOYE,
+                            json!({
+                                "rappel_id": rappel.id,
+                                "echeance_id": rappel.echeance_id,
+                                "kind": rappel.kind.as_str(),
+                                "canal": rappel.canal.as_str(),
+                                "fil_id": rappel.fil_id,
+                            }),
+                        ),
                         actor_user_id: Some(actor_user_id.to_string()),
                     })
                     .await?;
@@ -20300,7 +20931,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 json!({ "capacites": copilote::CAPACITES }),
             ),
             copilote::Intention::Effectif { classe } => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await? {
+                if !self
+                    .a_action_etablissement(
+                        etablissement_id,
+                        actor_user_id,
+                        role,
+                        Action::ElevesLire,
+                    )
+                    .await?
+                {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
@@ -20329,7 +20968,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await? {
+                if !self
+                    .a_action_quelconque(
+                        etablissement_id,
+                        actor_user_id,
+                        role,
+                        Action::AbsencesLire,
+                    )
+                    .await?
+                {
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
                     let depuis = jour - chrono::Duration::days(i64::from(jours));
@@ -20345,7 +20992,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     // Revue finale socle 1 : même portée que `absences.lire` (professeur :
                     // ses élèves) ; avant, le copilote listait tout l'établissement.
                     let rows = match self
-                        .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
+                        .eleves_autorises(
+                            etablissement_id,
+                            actor_user_id,
+                            role,
+                            Action::AbsencesLire,
+                        )
                         .await?
                     {
                         None => rows,
@@ -20390,7 +21042,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::Impayes => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire).await? {
+                if !self
+                    .a_action_etablissement(
+                        etablissement_id,
+                        actor_user_id,
+                        role,
+                        Action::FacturationLire,
+                    )
+                    .await?
+                {
                     ReponseCopilote::refus("impayes", question)
                 } else {
                     let list = self
@@ -20416,7 +21076,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::SansCompte => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer).await? {
+                if !self
+                    .a_action_etablissement(
+                        etablissement_id,
+                        actor_user_id,
+                        role,
+                        Action::ElevesGerer,
+                    )
+                    .await?
+                {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
@@ -20435,7 +21103,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // non closes (lot D10, `discipline.alertes.lire`), avec les droits de l'acteur.
             copilote::Intention::AlertesCpe => {
                 match self
-                    .discipline_alertes_for_actor(etablissement_id, actor_user_id, role, false, None)
+                    .discipline_alertes_for_actor(
+                        etablissement_id,
+                        actor_user_id,
+                        role,
+                        false,
+                        None,
+                    )
                     .await
                 {
                     Err(EntDbError::Forbidden) => ReponseCopilote::refus("alertes_cpe", question),
@@ -20453,8 +21127,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         };
         // Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
-        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        let nb_nommes = reponse
+            .donnees
+            .get("eleves")
+            .and_then(|e| e.as_array())
+            .map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(crate::internat_nuit::db)?;
         sqlx::query(
             "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
         )
@@ -20543,7 +21223,10 @@ mod tests_cles_objet_photo_pai {
     fn photo_cle_conforme_seulement() {
         let (etab, id) = (Uuid::new_v4(), Uuid::new_v4());
         let e = eleve(etab, id);
-        assert!(photo_storage_key_is_owned(&e, &format!("{etab}/trombi/{id}.jpg")));
+        assert!(photo_storage_key_is_owned(
+            &e,
+            &format!("{etab}/trombi/{id}.jpg")
+        ));
         assert!(!photo_storage_key_is_owned(
             &e,
             &format!("{etab}/trombi/{}.jpg", Uuid::new_v4())
@@ -20552,8 +21235,14 @@ mod tests_cles_objet_photo_pai {
             &e,
             &format!("{}/trombi/{id}.jpg", Uuid::new_v4())
         ));
-        assert!(!photo_storage_key_is_owned(&e, &format!("{etab}/documents/{id}.jpg")));
-        assert!(!photo_storage_key_is_owned(&e, &format!("{etab}/trombi/../{id}.jpg")));
+        assert!(!photo_storage_key_is_owned(
+            &e,
+            &format!("{etab}/documents/{id}.jpg")
+        ));
+        assert!(!photo_storage_key_is_owned(
+            &e,
+            &format!("{etab}/trombi/../{id}.jpg")
+        ));
         assert!(!photo_storage_key_is_owned(&e, "autre/secret.pdf"));
     }
 
@@ -20574,16 +21263,21 @@ mod tests_cles_objet_photo_pai {
             created_by_user_id: Uuid::new_v4(),
             created_at: Utc::now(),
         };
-        assert!(pai_storage_key_is_owned(&piece, &format!("{etab}/pai/{id}.pdf")));
+        assert!(pai_storage_key_is_owned(
+            &piece,
+            &format!("{etab}/pai/{id}.pdf")
+        ));
         assert!(!pai_storage_key_is_owned(
             &piece,
             &format!("{etab}/pai/{}.pdf", Uuid::new_v4())
         ));
-        assert!(!pai_storage_key_is_owned(&piece, &format!("{etab}/documents/{id}.pdf")));
+        assert!(!pai_storage_key_is_owned(
+            &piece,
+            &format!("{etab}/documents/{id}.pdf")
+        ));
         assert!(!pai_storage_key_is_owned(&piece, "lab/abcd1234/x.pdf"));
     }
 }
-
 
 /// Noms (jamais les valeurs) des champs d'identité qui diffèrent.
 fn champs_identite_modifies(avant: &Eleve, apres: &Eleve) -> Vec<&'static str> {
@@ -20652,7 +21346,12 @@ mod tests_reglage_pool {
     use super::*;
 
     fn env(paires: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |n| paires.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
+        move |n| {
+            paires
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map(|(_, v)| v.to_string())
+        }
     }
 
     #[test]
@@ -20661,11 +21360,14 @@ mod tests_reglage_pool {
         assert_eq!(d.max_connexions, 20, "plus le pool figé à 5");
         assert_eq!(d.delai_acquisition, Duration::from_secs(5));
         assert_eq!(d.delai_requete_ms, 30_000);
-        let r = ReglagePool::depuis(env(&[("ENT_DB_POOL_MAX", "50"), ("ENT_DB_STATEMENT_TIMEOUT_MS", "0")])).unwrap();
+        let r = ReglagePool::depuis(env(&[
+            ("ENT_DB_POOL_MAX", "50"),
+            ("ENT_DB_STATEMENT_TIMEOUT_MS", "0"),
+        ]))
+        .unwrap();
         assert_eq!((r.max_connexions, r.delai_requete_ms), (50, 0));
         assert!(ReglagePool::depuis(env(&[("ENT_DB_POOL_MAX", "0")])).is_err());
         assert!(ReglagePool::depuis(env(&[("ENT_DB_POOL_MAX", "beaucoup")])).is_err());
         assert!(ReglagePool::depuis(env(&[("ENT_DB_ACQUIRE_TIMEOUT_SECS", "0")])).is_err());
     }
 }
-

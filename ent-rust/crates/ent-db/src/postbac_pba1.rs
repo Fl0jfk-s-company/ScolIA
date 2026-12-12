@@ -66,7 +66,9 @@ fn introuvable() -> EntDbError {
 
 fn controler_motif(m: &Option<String>) -> Result<(), EntDbError> {
     match m {
-        Some(t) if t.trim().is_empty() || t.chars().count() > 500 => Err(refus("motif vide ou trop long (500 caractères)")),
+        Some(t) if t.trim().is_empty() || t.chars().count() > 500 => {
+            Err(refus("motif vide ou trop long (500 caractères)"))
+        }
         _ => Ok(()),
     }
 }
@@ -76,7 +78,9 @@ fn controler_source(source: &str, source_ref: Option<Uuid>) -> Result<(), EntDbE
         return Err(refus("source de statut inconnue"));
     }
     if source_ref.is_some() && !matches!(source, "contrat" | "rupture" | "decision") {
-        return Err(refus("seule une source contrat, rupture ou décision cite une pièce"));
+        return Err(refus(
+            "seule une source contrat, rupture ou décision cite une pièce",
+        ));
     }
     Ok(())
 }
@@ -114,7 +118,12 @@ async fn journaliser(
 }
 
 /// Statut au jour `jour` (R-PBA3 : les règles se déduisent du statut À LA DATE DU FAIT).
-async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
+async fn statut_au(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<Option<String>, EntDbError> {
     let r: Option<(String,)> = sqlx::query_as(
         "SELECT statut FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 \
            AND du <= $3 AND (au IS NULL OR au > $3)",
@@ -129,7 +138,12 @@ async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: Naive
 }
 
 /// La scolarisation qui couvre `jour` ; sans elle, pas de statut (l'élève n'est pas dans l'établissement).
-async fn scolarisation_couvrant(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Uuid, EntDbError> {
+async fn scolarisation_couvrant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<Uuid, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2 \
            AND date_entree <= $3 AND (date_sortie IS NULL OR date_sortie > $3) ORDER BY date_entree DESC LIMIT 1",
@@ -140,7 +154,8 @@ async fn scolarisation_couvrant(conn: &mut PgConnection, etab: Uuid, eleve: Uuid
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    r.map(|(i,)| i).ok_or_else(|| conflit("l'élève n'est pas scolarisé à cette date"))
+    r.map(|(i,)| i)
+        .ok_or_else(|| conflit("l'élève n'est pas scolarisé à cette date"))
 }
 
 /// Projection : la colonne annuelle suit les périodes (statut au jour de rentrée avant la rentrée, courant ensuite).
@@ -157,9 +172,14 @@ async fn projeter(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<()
     .await
     .map_err(db)?;
     for (id, actuel, ref_jour) in lignes {
-        let Some(s) = statut_au(conn, etab, eleve, ref_jour).await? else { continue };
+        let Some(s) = statut_au(conn, etab, eleve, ref_jour).await? else {
+            continue;
+        };
         if s != actuel {
-            sqlx::query("SELECT set_config('ent.statut_projection', 'on', true)").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("SELECT set_config('ent.statut_projection', 'on', true)")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
             sqlx::query("UPDATE ent_eleve_inscription SET statut_apprenant = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
@@ -167,22 +187,42 @@ async fn projeter(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<()
                 .execute(&mut *conn)
                 .await
                 .map_err(db)?;
-            sqlx::query("SELECT set_config('ent.statut_projection', 'off', true)").execute(&mut *conn).await.map_err(db)?;
+            sqlx::query("SELECT set_config('ent.statut_projection', 'off', true)")
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
         }
     }
     Ok(())
 }
 
-async fn derniere(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Option<PeriodeStatut>, EntDbError> {
+async fn derniere(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Option<PeriodeStatut>, EntDbError> {
     let sql = format!(
         "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY du DESC LIMIT 1 FOR UPDATE"
     );
-    sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_optional(conn).await.map_err(db)
+    sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(eleve)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)
 }
 
 impl PgEnt {
-    async fn statut_exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer).await? {
+    async fn statut_exiger_gestion(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesScolariteGerer)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -196,13 +236,16 @@ impl PgEnt {
         role: &str,
         cmd: ChangementStatut,
     ) -> Result<PeriodeStatut, EntDbError> {
-        self.statut_exiger_gestion(cmd.etablissement_id, acteur, role).await?;
+        self.statut_exiger_gestion(cmd.etablissement_id, acteur, role)
+            .await?;
         controler_source(&cmd.source, cmd.source_ref)?;
         controler_motif(&cmd.motif)?;
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         if derniere(&mut tx, etab, eleve).await?.is_some() {
-            return Err(conflit("l'élève a déjà un statut daté : utiliser un changement de statut"));
+            return Err(conflit(
+                "l'élève a déjà un statut daté : utiliser un changement de statut",
+            ));
         }
         let scol = scolarisation_couvrant(&mut tx, etab, eleve, cmd.date_effet).await?;
         let id = Uuid::new_v4();
@@ -222,10 +265,29 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, eleve, id, Some(acteur), "ouvert", None, Some(cmd.statut.code()), Some(cmd.date_effet), cmd.motif.as_deref()).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            eleve,
+            id,
+            Some(acteur),
+            "ouvert",
+            None,
+            Some(cmd.statut.code()),
+            Some(cmd.date_effet),
+            cmd.motif.as_deref(),
+        )
+        .await?;
         projeter(&mut tx, etab, eleve).await?;
-        let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
-        let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let sql = format!(
+            "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2"
+        );
+        let p: PeriodeStatut = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }
@@ -238,15 +300,20 @@ impl PgEnt {
         role: &str,
         cmd: ChangementStatut,
     ) -> Result<PeriodeStatut, EntDbError> {
-        self.statut_exiger_gestion(cmd.etablissement_id, acteur, role).await?;
+        self.statut_exiger_gestion(cmd.etablissement_id, acteur, role)
+            .await?;
         controler_source(&cmd.source, cmd.source_ref)?;
         controler_motif(&cmd.motif)?;
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
-        let der = derniere(&mut tx, etab, eleve).await?.ok_or_else(|| conflit("aucun statut daté : ouvrir d'abord la période"))?;
+        let der = derniere(&mut tx, etab, eleve)
+            .await?
+            .ok_or_else(|| conflit("aucun statut daté : ouvrir d'abord la période"))?;
         if der.au.is_none() {
             if cmd.date_effet <= der.du {
-                return Err(conflit("la date d'effet doit suivre le début du statut en cours"));
+                return Err(conflit(
+                    "la date d'effet doit suivre le début du statut en cours",
+                ));
             }
             if der.statut == cmd.statut.code() {
                 return Err(conflit("le statut est déjà celui en cours"));
@@ -256,14 +323,28 @@ impl PgEnt {
         }
         let scol = scolarisation_couvrant(&mut tx, etab, eleve, cmd.date_effet).await?;
         if der.au.is_none() {
-            sqlx::query("UPDATE ent_eleve_statut SET au = $3 WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(der.id)
-                .bind(cmd.date_effet)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-            journaliser(&mut tx, etab, eleve, der.id, Some(acteur), "ferme", Some(&der.statut), None, Some(cmd.date_effet), None).await?;
+            sqlx::query(
+                "UPDATE ent_eleve_statut SET au = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(der.id)
+            .bind(cmd.date_effet)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            journaliser(
+                &mut tx,
+                etab,
+                eleve,
+                der.id,
+                Some(acteur),
+                "ferme",
+                Some(&der.statut),
+                None,
+                Some(cmd.date_effet),
+                None,
+            )
+            .await?;
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -282,10 +363,29 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, eleve, id, Some(acteur), "change", Some(&der.statut), Some(cmd.statut.code()), Some(cmd.date_effet), cmd.motif.as_deref()).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            eleve,
+            id,
+            Some(acteur),
+            "change",
+            Some(&der.statut),
+            Some(cmd.statut.code()),
+            Some(cmd.date_effet),
+            cmd.motif.as_deref(),
+        )
+        .await?;
         projeter(&mut tx, etab, eleve).await?;
-        let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
-        let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let sql = format!(
+            "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2"
+        );
+        let p: PeriodeStatut = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }
@@ -304,14 +404,21 @@ impl PgEnt {
         self.statut_exiger_gestion(etab, acteur, role).await?;
         controler_motif(&motif)?;
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
-        let der = derniere(&mut tx, etab, eleve).await?.ok_or_else(introuvable)?;
+        let der = derniere(&mut tx, etab, eleve)
+            .await?
+            .ok_or_else(introuvable)?;
         if der.id != statut_id {
             return Err(conflit("seul le dernier statut peut être annulé"));
         }
-        let (jour,): (NaiveDate,) =
-            sqlx::query_as("SELECT ent_jour_etablissement($1)").bind(etab).fetch_one(&mut *tx).await.map_err(db)?;
+        let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)")
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         if der.du <= jour {
-            return Err(conflit("ce statut est déjà en vigueur : il ne s'annule pas, il se change (R-PBA2)"));
+            return Err(conflit(
+                "ce statut est déjà en vigueur : il ne s'annule pas, il se change (R-PBA2)",
+            ));
         }
         sqlx::query("DELETE FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -319,7 +426,10 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        sqlx::query("SELECT set_config('ent.statut_annulation', 'on', true)").execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT set_config('ent.statut_annulation', 'on', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("UPDATE ent_eleve_statut SET au = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND au = $3")
             .bind(etab)
             .bind(eleve)
@@ -327,8 +437,23 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        sqlx::query("SELECT set_config('ent.statut_annulation', 'off', true)").execute(&mut *tx).await.map_err(db)?;
-        journaliser(&mut tx, etab, eleve, der.id, Some(acteur), "annule", Some(&der.statut), None, Some(der.du), motif.as_deref()).await?;
+        sqlx::query("SELECT set_config('ent.statut_annulation', 'off', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        journaliser(
+            &mut tx,
+            etab,
+            eleve,
+            der.id,
+            Some(acteur),
+            "annule",
+            Some(&der.statut),
+            None,
+            Some(der.du),
+            motif.as_deref(),
+        )
+        .await?;
         projeter(&mut tx, etab, eleve).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -342,17 +467,30 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<Vec<PeriodeStatut>, EntDbError> {
-        if !self.autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve).await? {
+        if !self
+            .autoriser_eleve(etab, acteur, role, Action::ElevesLire, eleve)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY du");
-        sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)
+        sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)
     }
 
     /// Statut d'un élève à un jour (usage interne : assiduité, avis, facturation déduisent leurs règles de lui, R-PBA3).
-    pub async fn statut_apprenant_a(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
+    pub async fn statut_apprenant_a(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Option<String>, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         statut_au(&mut conn, etab, eleve, jour).await
     }
@@ -380,15 +518,16 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        Ok(l
-            .into_iter()
-            .map(|(eleve_id, inscription_id, statut_colonne, du)| PropositionReprise {
-                eleve_id,
-                inscription_id,
-                statut_propose: (statut_colonne != "autre").then(|| statut_colonne.clone()),
-                statut_colonne,
-                du,
-            })
+        Ok(l.into_iter()
+            .map(
+                |(eleve_id, inscription_id, statut_colonne, du)| PropositionReprise {
+                    eleve_id,
+                    inscription_id,
+                    statut_propose: (statut_colonne != "autre").then(|| statut_colonne.clone()),
+                    statut_colonne,
+                    du,
+                },
+            )
             .collect())
     }
 
@@ -420,15 +559,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (eleve, colonne, debut) = insc.ok_or_else(introuvable)?;
-        let debut = debut.ok_or_else(|| conflit("inscription sans date de début ni scolarisation"))?;
+        let debut =
+            debut.ok_or_else(|| conflit("inscription sans date de début ni scolarisation"))?;
         drop(conn);
         let statut = if colonne == "autre" {
             if motif.is_none() {
-                return Err(refus("« autre » n'est jamais converti seul : un motif est requis"));
+                return Err(refus(
+                    "« autre » n'est jamais converti seul : un motif est requis",
+                ));
             }
-            choix.ok_or_else(|| refus("« autre » n'est jamais converti seul : choisir un statut"))?
+            choix
+                .ok_or_else(|| refus("« autre » n'est jamais converti seul : choisir un statut"))?
         } else {
-            let attendu = StatutApprenant::parse(&colonne).ok_or_else(|| refus("statut de l'inscription inconnu"))?;
+            let attendu = StatutApprenant::parse(&colonne)
+                .ok_or_else(|| refus("statut de l'inscription inconnu"))?;
             if choix.is_some_and(|c| c != attendu) {
                 return Err(refus("la reprise reprend le statut de l'inscription ; un autre statut se saisit par un changement daté"));
             }
@@ -454,10 +598,29 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, eleve, id, Some(acteur), "reprise", Some(&colonne), Some(statut.code()), Some(debut), motif.as_deref()).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            eleve,
+            id,
+            Some(acteur),
+            "reprise",
+            Some(&colonne),
+            Some(statut.code()),
+            Some(debut),
+            motif.as_deref(),
+        )
+        .await?;
         projeter(&mut tx, etab, eleve).await?;
-        let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
-        let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let sql = format!(
+            "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2"
+        );
+        let p: PeriodeStatut = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }

@@ -33,8 +33,14 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c6/reports", get(reports))
         .route("/cahier/c6/reports/lot", post(reports_lot))
         .route("/cahier/c6/reports/{id}/decision", post(report_decision))
-        .route("/cahier/c6/continuites", get(continuites).post(continuite_ouvrir))
-        .route("/cahier/c6/continuites/{id}/cloture", post(continuite_clore))
+        .route(
+            "/cahier/c6/continuites",
+            get(continuites).post(continuite_ouvrir),
+        )
+        .route(
+            "/cahier/c6/continuites/{id}/cloture",
+            post(continuite_clore),
+        )
         .route("/cahier/c6/cours/{id}/bandeau", get(bandeau))
         .route("/cahier/c6/cours/{id}/suppleance", get(suppleance))
         .route("/cahier/c6/cours/{id}/copies", post(copies_decider))
@@ -46,58 +52,185 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn reports(State(s): State<AppState>, session: EntSession) -> Res<Json<ReportsDto>> {
-    Ok(Json(s.ent.cdt_reports_lister(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_reports_lister(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn reports_lot(State(s): State<AppState>, session: EntSession, Json(b): Json<ReportsLotBody>) -> Res<Json<ReportsLotDto>> {
-    Ok(Json(s.ent.cdt_reports_lot(&acteur(&session), b).await.map_err(map_db)?))
+async fn reports_lot(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReportsLotBody>,
+) -> Res<Json<ReportsLotDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_reports_lot(&acteur(&session), b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn report_decision(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<ReportDecisionBody>) -> Res<Json<ReportDto>> {
-    Ok(Json(s.ent.cdt_report_traiter(&acteur(&session), id, b).await.map_err(map_db)?))
+async fn report_decision(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReportDecisionBody>,
+) -> Res<Json<ReportDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_report_traiter(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn continuites(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ContinuiteDto>>> {
-    Ok(Json(s.ent.cdt_continuites_lister(&acteur(&session)).await.map_err(map_db)?))
+async fn continuites(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ContinuiteDto>>> {
+    Ok(Json(
+        s.ent
+            .cdt_continuites_lister(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn continuite_ouvrir(State(s): State<AppState>, session: EntSession, Json(b): Json<ContinuiteBody>) -> Res<(StatusCode, Json<ContinuiteDto>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.cdt_continuite_ouvrir(&acteur(&session), b).await.map_err(map_db)?)))
+async fn continuite_ouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ContinuiteBody>,
+) -> Res<(StatusCode, Json<ContinuiteDto>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .cdt_continuite_ouvrir(&acteur(&session), b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn continuite_clore(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<ContinuiteCloreBody>) -> Res<StatusCode> {
-    s.ent.cdt_continuite_clore(&acteur(&session), id, b).await.map_err(map_db)?;
+async fn continuite_clore(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ContinuiteCloreBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .cdt_continuite_clore(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn bandeau(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<BandeauCoursDto>> {
-    Ok(Json(s.ent.cdt_cours_bandeau(&acteur(&session), id).await.map_err(map_db)?))
+async fn bandeau(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BandeauCoursDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_cours_bandeau(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn suppleance(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<SuppleanceAccueilDto>> {
-    Ok(Json(s.ent.cdt_suppleance_accueil(&acteur(&session), id).await.map_err(map_db)?))
+async fn suppleance(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SuppleanceAccueilDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_suppleance_accueil(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn copies_decider(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<CopiesDecisionBody>) -> Res<Json<CopiesDecisionDto>> {
-    Ok(Json(s.ent.cdt_copies_decider(&acteur(&session), id, b).await.map_err(map_db)?))
+async fn copies_decider(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CopiesDecisionBody>,
+) -> Res<Json<CopiesDecisionDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_copies_decider(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn vacants(State(s): State<AppState>, session: EntSession) -> Res<Json<VacantsDto>> {
-    Ok(Json(s.ent.cdt_vacants_lister(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_vacants_lister(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn vacant_publier(State(s): State<AppState>, session: EntSession, Json(b): Json<TravailC2Body>) -> Res<(StatusCode, Json<Vec<Uuid>>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.cdt_vacant_publier(&acteur(&session), b).await.map_err(map_db)?)))
+async fn vacant_publier(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<TravailC2Body>,
+) -> Res<(StatusCode, Json<Vec<Uuid>>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .cdt_vacant_publier(&acteur(&session), b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn travail_seance(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<TravailSeanceBody>) -> Res<(StatusCode, Json<TravailSeanceDto>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.cdt_travail_seance(&acteur(&session), id, b).await.map_err(map_db)?)))
+async fn travail_seance(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TravailSeanceBody>,
+) -> Res<(StatusCode, Json<TravailSeanceDto>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .cdt_travail_seance(&acteur(&session), id, b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn remplacement(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RemplacementVueDto>> {
-    Ok(Json(s.ent.cdt_remplacement_vue(&acteur(&session), id).await.map_err(map_db)?))
+async fn remplacement(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RemplacementVueDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_remplacement_vue(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn travaux_remplacants(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<TravailDeRemplacantDto>>> {
-    Ok(Json(s.ent.cdt_travaux_de_remplacants(&acteur(&session)).await.map_err(map_db)?))
+async fn travaux_remplacants(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<TravailDeRemplacantDto>>> {
+    Ok(Json(
+        s.ent
+            .cdt_travaux_de_remplacants(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }

@@ -51,8 +51,18 @@ async fn service_et_grille(ent: &PgEnt, etab: Uuid, eleve: Uuid, debut: NaiveDat
     id
 }
 
-async fn statut(ent: &PgEnt, etab: Uuid, eleve: Uuid, act: Uuid, j: NaiveDate) -> (String, Option<String>) {
-    let l = ent.droit_repas(etab, eleve, act, j).await.unwrap().expect("ligne de droit");
+async fn statut(
+    ent: &PgEnt,
+    etab: Uuid,
+    eleve: Uuid,
+    act: Uuid,
+    j: NaiveDate,
+) -> (String, Option<String>) {
+    let l = ent
+        .droit_repas(etab, eleve, act, j)
+        .await
+        .unwrap()
+        .expect("ligne de droit");
     (l.statut.to_string(), l.cause.map(str::to_string))
 }
 
@@ -66,28 +76,62 @@ async fn le_droit_unique_et_dc07_le_voyage_retire_le_repas_une_seule_fois() {
     let act = service_et_grille(&ent, etab, lea, lundi).await;
     let sortie = Uuid::new_v4();
 
-    assert_eq!(statut(&ent, etab, lea, act, lundi).await, ("du".into(), None));
+    assert_eq!(
+        statut(&ent, etab, lea, act, lundi).await,
+        ("du".into(), None)
+    );
     // Le week-end n'est pas servi : aucune ligne.
-    assert!(ent.droit_repas(etab, lea, act, lundi + Duration::days(5)).await.unwrap().is_none());
+    assert!(ent
+        .droit_repas(etab, lea, act, lundi + Duration::days(5))
+        .await
+        .unwrap()
+        .is_none());
 
     // La sortie retire lundi et mardi ; la même fonction de droit le dit pour tous les usages.
     let n = ent
-        .retirer_repas(etab, lea, lundi, lundi + Duration::days(1), CauseNonRepas::SortieScolaire, SourceNonRepas::Sortie, Some(sortie))
+        .retirer_repas(
+            etab,
+            lea,
+            lundi,
+            lundi + Duration::days(1),
+            CauseNonRepas::SortieScolaire,
+            SourceNonRepas::Sortie,
+            Some(sortie),
+        )
         .await
         .unwrap();
     assert!(n >= 2, "une ligne par service actif et par jour : {n}");
-    assert_eq!(statut(&ent, etab, lea, act, lundi).await, ("non_du".into(), Some("sortie_scolaire".into())));
-    assert_eq!(statut(&ent, etab, lea, act, lundi + Duration::days(2)).await.0, "du");
+    assert_eq!(
+        statut(&ent, etab, lea, act, lundi).await,
+        ("non_du".into(), Some("sortie_scolaire".into()))
+    );
+    assert_eq!(
+        statut(&ent, etab, lea, act, lundi + Duration::days(2))
+            .await
+            .0,
+        "du"
+    );
 
     // Idempotent : rejouer le même fait ne crée rien.
     let encore = ent
-        .retirer_repas(etab, lea, lundi, lundi + Duration::days(1), CauseNonRepas::SortieScolaire, SourceNonRepas::Sortie, Some(sortie))
+        .retirer_repas(
+            etab,
+            lea,
+            lundi,
+            lundi + Duration::days(1),
+            CauseNonRepas::SortieScolaire,
+            SourceNonRepas::Sortie,
+            Some(sortie),
+        )
         .await
         .unwrap();
     assert_eq!(encore, 0);
 
     // Le fait source disparaît : le repas revient, la trace reste (annulée, jamais supprimée).
-    let rendu = ent.rendre_repas(etab, SourceNonRepas::Sortie, sortie, Some(lea)).await.unwrap();
+    let rendu = ent
+        .rendre_repas(etab, SourceNonRepas::Sortie, sortie, Some(lea))
+        .await
+        .unwrap();
     assert!(rendu >= 2);
     assert_eq!(statut(&ent, etab, lea, act, lundi).await.0, "du");
     let restantes: i64 = sqlx::query_scalar(
@@ -105,7 +149,10 @@ async fn le_droit_unique_et_dc07_le_voyage_retire_le_repas_une_seule_fois() {
         "UPDATE ent_repas_non_repas SET cause = 'autre' WHERE source_id = $1",
         "UPDATE ent_repas_non_repas SET annule_le = NULL, annule_par = NULL WHERE source_id = $1",
     ] {
-        let r = sqlx::query(sql).bind(sortie).execute(ent.pool_verif()).await;
+        let r = sqlx::query(sql)
+            .bind(sortie)
+            .execute(ent.pool_verif())
+            .await;
         assert!(r.is_err(), "{sql}");
     }
 }
@@ -132,12 +179,27 @@ async fn la_cause_la_plus_forte_l_emporte_et_les_dispenses_de_r0_sont_lues() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(statut(&ent, etab, lea, act, mardi).await, ("non_du".into(), Some("panier_famille".into())));
+    assert_eq!(
+        statut(&ent, etab, lea, act, mardi).await,
+        ("non_du".into(), Some("panier_famille".into()))
+    );
     // ... et une exclusion de la discipline : la plus forte gagne, toutes sont gardées pour l'explication.
-    ent.retirer_repas(etab, lea, mardi, mardi, CauseNonRepas::Exclusion, SourceNonRepas::Discipline, Some(Uuid::new_v4()))
+    ent.retirer_repas(
+        etab,
+        lea,
+        mardi,
+        mardi,
+        CauseNonRepas::Exclusion,
+        SourceNonRepas::Discipline,
+        Some(Uuid::new_v4()),
+    )
+    .await
+    .unwrap();
+    let l = ent
+        .droit_repas(etab, lea, act, mardi)
         .await
+        .unwrap()
         .unwrap();
-    let l = ent.droit_repas(etab, lea, act, mardi).await.unwrap().unwrap();
     assert_eq!(l.cause, Some("exclusion"));
     assert_eq!(l.causes, vec!["exclusion", "panier_famille"]);
     assert!(l.explication.contains("exclusion") && l.explication.contains("1 autre"));
@@ -165,7 +227,11 @@ async fn le_calendrier_ferme_le_service_et_un_passage_sans_droit_est_hors_droit(
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    let l = ent.droit_repas(etab, lea, act, mercredi).await.unwrap().expect("jour inscrit fermé : une ligne");
+    let l = ent
+        .droit_repas(etab, lea, act, mercredi)
+        .await
+        .unwrap()
+        .expect("jour inscrit fermé : une ligne");
     assert_eq!((l.statut, l.cause), ("rien", Some("fermeture")));
     assert_eq!(l.explication, "Pas de service ce jour-là.");
 
@@ -195,25 +261,69 @@ async fn non_repas_du_personnel_cause_codee_delai_droits_et_annulation() {
     let act = service_et_grille(&ent, etab, lea, lundi).await;
     let (secr, role) = (cast.administratif.user_id, Role::Administratif.as_str());
     let now = instant(lundi - Duration::days(3));
-    let saisi = |jour, cause| NonRepasSaisi { eleve_id: lea, activite_id: act, jour, cause };
+    let saisi = |jour, cause| NonRepasSaisi {
+        eleve_id: lea,
+        activite_id: act,
+        jour,
+        cause,
+    };
 
     // Une famille ne pose pas de non-repas du personnel.
     let r = ent
-        .non_repas_poser_for_actor(etab, Role::Parent.as_str(), cast.parent_lea.user_id, saisi(lundi, CauseNonRepas::RendezVous), now)
+        .non_repas_poser_for_actor(
+            etab,
+            Role::Parent.as_str(),
+            cast.parent_lea.user_id,
+            saisi(lundi, CauseNonRepas::RendezVous),
+            now,
+        )
         .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     // La fermeture vient du calendrier : elle ne se pose pas à la main.
-    let r = ent.non_repas_poser_for_actor(etab, role, secr, saisi(lundi, CauseNonRepas::Fermeture), now).await;
-    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))), "{r:?}");
+    let r = ent
+        .non_repas_poser_for_actor(
+            etab,
+            role,
+            secr,
+            saisi(lundi, CauseNonRepas::Fermeture),
+            now,
+        )
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))),
+        "{r:?}"
+    );
     // Au-delà du délai a posteriori (7 jours) : refusé.
     let r = ent
-        .non_repas_poser_for_actor(etab, role, secr, saisi(lundi - Duration::days(20), CauseNonRepas::RendezVous), now)
+        .non_repas_poser_for_actor(
+            etab,
+            role,
+            secr,
+            saisi(lundi - Duration::days(20), CauseNonRepas::RendezVous),
+            now,
+        )
         .await;
     assert!(matches!(r, Err(EntDbError::Refus(_, _))), "{r:?}");
 
     // Pose valide, rejouée sans doublon.
-    ent.non_repas_poser_for_actor(etab, role, secr, saisi(lundi, CauseNonRepas::DecisionEtablissement), now).await.unwrap();
-    ent.non_repas_poser_for_actor(etab, role, secr, saisi(lundi, CauseNonRepas::DecisionEtablissement), now).await.unwrap();
+    ent.non_repas_poser_for_actor(
+        etab,
+        role,
+        secr,
+        saisi(lundi, CauseNonRepas::DecisionEtablissement),
+        now,
+    )
+    .await
+    .unwrap();
+    ent.non_repas_poser_for_actor(
+        etab,
+        role,
+        secr,
+        saisi(lundi, CauseNonRepas::DecisionEtablissement),
+        now,
+    )
+    .await
+    .unwrap();
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_repas_non_repas WHERE etablissement_id = $1 AND activite_id = $2 AND annule_le IS NULL",
     )
@@ -223,11 +333,24 @@ async fn non_repas_du_personnel_cause_codee_delai_droits_et_annulation() {
     .await
     .unwrap();
     assert_eq!(n, 1);
-    assert_eq!(statut(&ent, etab, lea, act, lundi).await, ("non_du".into(), Some("decision_etablissement".into())));
+    assert_eq!(
+        statut(&ent, etab, lea, act, lundi).await,
+        ("non_du".into(), Some("decision_etablissement".into()))
+    );
 
     // Un non-repas venu d'un autre module ne s'annule pas ici ; celui du secrétariat, si.
     let mardi = lundi + Duration::days(1);
-    ent.retirer_repas(etab, lea, mardi, mardi, CauseNonRepas::Stage, SourceNonRepas::Stage, Some(Uuid::new_v4())).await.unwrap();
+    ent.retirer_repas(
+        etab,
+        lea,
+        mardi,
+        mardi,
+        CauseNonRepas::Stage,
+        SourceNonRepas::Stage,
+        Some(Uuid::new_v4()),
+    )
+    .await
+    .unwrap();
     let id_auto: Uuid = sqlx::query_scalar(
         "SELECT id FROM ent_repas_non_repas WHERE etablissement_id = $1 AND activite_id = $2 AND source_socle = 'stage'",
     )
@@ -236,8 +359,13 @@ async fn non_repas_du_personnel_cause_codee_delai_droits_et_annulation() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    let r = ent.non_repas_annuler_for_actor(etab, role, secr, id_auto, now).await;
-    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))), "{r:?}");
+    let r = ent
+        .non_repas_annuler_for_actor(etab, role, secr, id_auto, now)
+        .await;
+    assert!(
+        matches!(r, Err(EntDbError::Refus(RefusMetier::Interdit, _))),
+        "{r:?}"
+    );
     let id_staff: Uuid = sqlx::query_scalar(
         "SELECT id FROM ent_repas_non_repas WHERE etablissement_id = $1 AND activite_id = $2 AND source_socle = 'etablissement'",
     )
@@ -246,7 +374,9 @@ async fn non_repas_du_personnel_cause_codee_delai_droits_et_annulation() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    ent.non_repas_annuler_for_actor(etab, role, secr, id_staff, now).await.unwrap();
+    ent.non_repas_annuler_for_actor(etab, role, secr, id_staff, now)
+        .await
+        .unwrap();
     assert_eq!(statut(&ent, etab, lea, act, lundi).await.0, "du");
     // Les causes sont codées : la base refuse tout texte libre.
     let r = sqlx::query(
@@ -262,12 +392,33 @@ async fn non_repas_du_personnel_cause_codee_delai_droits_et_annulation() {
     assert!(r.is_err());
     // Un élève inconnu (autre établissement) : la clé composite refuse.
     let r = ent
-        .retirer_repas(etab, Uuid::new_v4(), lundi, lundi, CauseNonRepas::Voyage, SourceNonRepas::Sortie, None)
+        .retirer_repas(
+            etab,
+            Uuid::new_v4(),
+            lundi,
+            lundi,
+            CauseNonRepas::Voyage,
+            SourceNonRepas::Sortie,
+            None,
+        )
         .await;
     assert!(r.is_err());
     // Les saisies de la famille et du personnel ne passent pas par le port automatique.
-    let r = ent.retirer_repas(etab, lea, lundi, lundi, CauseNonRepas::Autre, SourceNonRepas::Famille, None).await;
-    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    let r = ent
+        .retirer_repas(
+            etab,
+            lea,
+            lundi,
+            lundi,
+            CauseNonRepas::Autre,
+            SourceNonRepas::Famille,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        r,
+        Err(EntDbError::Refus(RefusMetier::Invalide, _))
+    ));
 }
 
 #[tokio::test]
@@ -282,34 +433,72 @@ async fn services_horaires_formules_et_points_de_service() {
     let h = |a, b| NaiveTime::from_hms_opt(a, b, 0).unwrap();
 
     // Réservé à la gestion du repas.
-    let r = ent.point_service_poser_for_actor(etab, Role::Parent.as_str(), None, "Self", true).await;
+    let r = ent
+        .point_service_poser_for_actor(etab, Role::Parent.as_str(), None, "Self", true)
+        .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
-    let p = ent.point_service_poser_for_actor(etab, role, None, "  Self principal R1 ", true).await.unwrap();
+    let p = ent
+        .point_service_poser_for_actor(etab, role, None, "  Self principal R1 ", true)
+        .await
+        .unwrap();
     assert_eq!(p.libelle, "Self principal R1");
-    let doublon = ent.point_service_poser_for_actor(etab, role, None, "Self principal R1", true).await;
-    assert!(matches!(doublon, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    let doublon = ent
+        .point_service_poser_for_actor(etab, role, None, "Self principal R1", true)
+        .await;
     assert!(matches!(
-        ent.point_service_poser_for_actor(etab, role, None, "   ", true).await,
+        doublon,
+        Err(EntDbError::Refus(RefusMetier::Conflit, _))
+    ));
+    assert!(matches!(
+        ent.point_service_poser_for_actor(etab, role, None, "   ", true)
+            .await,
         Err(EntDbError::Refus(RefusMetier::Invalide, _))
     ));
-    let p = ent.point_service_poser_for_actor(etab, role, Some(p.id), "Self principal R1", false).await.unwrap();
+    let p = ent
+        .point_service_poser_for_actor(etab, role, Some(p.id), "Self principal R1", false)
+        .await
+        .unwrap();
     assert!(!p.actif);
-    assert!(ent.points_service_lister(etab).await.unwrap().iter().any(|x| x.id == p.id));
+    assert!(ent
+        .points_service_lister(etab)
+        .await
+        .unwrap()
+        .iter()
+        .any(|x| x.id == p.id));
 
     // Horaires et jours d'ouverture : le lundi fermé, le jeudi ouvert ; un service fermé tous les jours est refusé.
     let mut jours = JoursMasque::lun_ven();
     jours.lun = false;
-    ent.service_horaires_poser_for_actor(etab, role, act, Some((h(11, 30), h(13, 30))), jours).await.unwrap();
+    ent.service_horaires_poser_for_actor(etab, role, act, Some((h(11, 30), h(13, 30))), jours)
+        .await
+        .unwrap();
     let lundi = lundi_futur();
-    let l = ent.droit_repas(etab, lea, act, lundi).await.unwrap().unwrap();
-    assert_eq!((l.statut, l.cause), ("rien", Some("fermeture")), "lundi fermé par le réglage du service");
-    assert_eq!(ent.droit_repas(etab, lea, act, lundi + Duration::days(3)).await.unwrap().unwrap().statut, "du");
+    let l = ent
+        .droit_repas(etab, lea, act, lundi)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (l.statut, l.cause),
+        ("rien", Some("fermeture")),
+        "lundi fermé par le réglage du service"
+    );
+    assert_eq!(
+        ent.droit_repas(etab, lea, act, lundi + Duration::days(3))
+            .await
+            .unwrap()
+            .unwrap()
+            .statut,
+        "du"
+    );
     assert!(matches!(
-        ent.service_horaires_poser_for_actor(etab, role, act, None, JoursMasque::default()).await,
+        ent.service_horaires_poser_for_actor(etab, role, act, None, JoursMasque::default())
+            .await,
         Err(EntDbError::Refus(RefusMetier::Invalide, _))
     ));
     assert!(matches!(
-        ent.service_horaires_poser_for_actor(etab, role, act, Some((h(13, 0), h(12, 0))), jours).await,
+        ent.service_horaires_poser_for_actor(etab, role, act, Some((h(13, 0), h(12, 0))), jours)
+            .await,
         Err(EntDbError::Refus(RefusMetier::Invalide, _))
     ));
 
@@ -326,19 +515,56 @@ async fn services_horaires_formules_et_points_de_service() {
         heure_limite_annulation: None,
         annulation_forfait_permise: false,
     };
-    let f1 = ent.formule_poser_for_actor(etab, role, saisie.clone()).await.unwrap();
+    let f1 = ent
+        .formule_poser_for_actor(etab, role, saisie.clone())
+        .await
+        .unwrap();
     let f2 = ent
-        .formule_poser_for_actor(etab, role, FormuleSaisie { ouverte_externes: true, ..saisie.clone() })
+        .formule_poser_for_actor(
+            etab,
+            role,
+            FormuleSaisie {
+                ouverte_externes: true,
+                ..saisie.clone()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(f1.id, f2.id, "une seule ligne par service et par code");
     let liste = ent.formules_lister(etab).await.unwrap();
     assert_eq!(liste.iter().filter(|f| f.activite_id == act).count(), 1);
-    assert!(liste.iter().find(|f| f.activite_id == act).unwrap().ouverte_externes);
+    assert!(
+        liste
+            .iter()
+            .find(|f| f.activite_id == act)
+            .unwrap()
+            .ouverte_externes
+    );
     // Heure limite de réservation : seulement pour la formule « réservation ».
-    let r = ent.formule_poser_for_actor(etab, role, FormuleSaisie { code: FormuleCode::Forfait, ..saisie.clone() }).await;
-    assert!(matches!(r, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
+    let r = ent
+        .formule_poser_for_actor(
+            etab,
+            role,
+            FormuleSaisie {
+                code: FormuleCode::Forfait,
+                ..saisie.clone()
+            },
+        )
+        .await;
+    assert!(matches!(
+        r,
+        Err(EntDbError::Refus(RefusMetier::Invalide, _))
+    ));
     // Service inconnu.
-    let r = ent.formule_poser_for_actor(etab, role, FormuleSaisie { activite_id: Uuid::new_v4(), ..saisie }).await;
+    let r = ent
+        .formule_poser_for_actor(
+            etab,
+            role,
+            FormuleSaisie {
+                activite_id: Uuid::new_v4(),
+                ..saisie
+            },
+        )
+        .await;
     assert!(r.is_err());
 }

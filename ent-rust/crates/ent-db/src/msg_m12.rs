@@ -34,7 +34,10 @@ pub struct ReglagesFlux {
 
 impl Default for ReglagesFlux {
     fn default() -> Self {
-        Self { seconde: Duration::from_secs(1), fils_max: FLUX_FILS_MAX }
+        Self {
+            seconde: Duration::from_secs(1),
+            fils_max: FLUX_FILS_MAX,
+        }
     }
 }
 
@@ -73,8 +76,15 @@ impl PgEnt {
         apres: Option<&str>,
         attente_s: u64,
     ) -> Result<FluxMessagerie, EntDbError> {
-        self.flux_messagerie_reglages(etablissement_id, user_id, role, apres, attente_s, ReglagesFlux::default())
-            .await
+        self.flux_messagerie_reglages(
+            etablissement_id,
+            user_id,
+            role,
+            apres,
+            attente_s,
+            ReglagesFlux::default(),
+        )
+        .await
     }
 
     pub async fn flux_messagerie_reglages(
@@ -88,36 +98,66 @@ impl PgEnt {
     ) -> Result<FluxMessagerie, EntDbError> {
         let Some(texte) = apres else {
             let depart = self.messages.position_depart_flux(etablissement_id).await?;
-            return Ok(FluxMessagerie { curseur: depart.encoder(), tronque: false, resynchro: false, fils: Vec::new() });
+            return Ok(FluxMessagerie {
+                curseur: depart.encoder(),
+                tronque: false,
+                resynchro: false,
+                fils: Vec::new(),
+            });
         };
         let Some(mut depuis) = PositionFlux::decoder(texte) else {
             // Ancien format ou valeur fabriquée : rien n'est rendu, le client recharge tout et repart d'ici.
             let depart = self.messages.position_depart_flux(etablissement_id).await?;
-            return Ok(FluxMessagerie { curseur: depart.encoder(), tronque: false, resynchro: true, fils: Vec::new() });
+            return Ok(FluxMessagerie {
+                curseur: depart.encoder(),
+                tronque: false,
+                resynchro: true,
+                fils: Vec::new(),
+            });
         };
         let attente = reglages.seconde * (attente_s.min(FLUX_ATTENTE_MAX_SECONDES) as u32);
         let pas = reglages.seconde * FLUX_PAS_SECONDES;
         let fin = tokio::time::Instant::now() + attente;
         loop {
-            let r = self.messages.evenements_depuis(etablissement_id, user_id, &depuis, reglages.fils_max).await?;
+            let r = self
+                .messages
+                .evenements_depuis(etablissement_id, user_id, &depuis, reglages.fils_max)
+                .await?;
             // Jugement de lecture groupé (une série de requêtes pour tous les candidats, pas une par fil).
             let ids: Vec<Uuid> = r.evenements.iter().map(|(f, _, _)| *f).collect();
             let candidats = self.messages.get_fils_lot(etablissement_id, &ids).await?;
-            let lisibles = self.actor_can_access_fils_lot(etablissement_id, user_id, role, &candidats).await?;
+            let lisibles = self
+                .actor_can_access_fils_lot(etablissement_id, user_id, role, &candidats)
+                .await?;
             let fils: Vec<FilActif> = r
                 .evenements
                 .iter()
                 .filter(|(f, _, _)| lisibles.contains(f))
-                .map(|(fil_id, instant, genre)| FilActif { fil_id: *fil_id, instant: *instant, genre: genre.clone() })
+                .map(|(fil_id, instant, genre)| FilActif {
+                    fil_id: *fil_id,
+                    instant: *instant,
+                    genre: genre.clone(),
+                })
                 .collect();
             if !fils.is_empty() || r.resynchro || r.tronque || tokio::time::Instant::now() >= fin {
-                return Ok(FluxMessagerie { curseur: r.position.encoder(), tronque: r.tronque, resynchro: r.resynchro, fils });
+                return Ok(FluxMessagerie {
+                    curseur: r.position.encoder(),
+                    tronque: r.tronque,
+                    resynchro: r.resynchro,
+                    fils,
+                });
             }
             // M3 : candidats tous écartés par le jugement de lecture, ou rien de nouveau. On repart de la position
             // rendue : un événement n'est jamais servi deux fois, et rien ne rend l'appel suivant immédiat. Le temps
             // restant est borné par `fin` : jamais de boucle serrée.
             depuis = r.position;
-            tokio::time::sleep(pas.min(fin.saturating_duration_since(tokio::time::Instant::now()).max(Duration::from_millis(1)))).await;
+            tokio::time::sleep(
+                pas.min(
+                    fin.saturating_duration_since(tokio::time::Instant::now())
+                        .max(Duration::from_millis(1)),
+                ),
+            )
+            .await;
         }
     }
 }

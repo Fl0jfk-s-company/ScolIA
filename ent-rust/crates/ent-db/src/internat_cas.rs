@@ -16,7 +16,8 @@
 use crate::finances::publier;
 use crate::internat_hebergement::parametres_tx;
 use crate::internat_nuit::{
-    attendu_fige_tx, conflit, db, evoque_la_sante, journaliser_lecture_tx, marques_courantes_tx, nuit_a_tx, refus,
+    attendu_fige_tx, conflit, db, evoque_la_sante, journaliser_lecture_tx, marques_courantes_tx,
+    nuit_a_tx, refus,
 };
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -39,7 +40,12 @@ const LIEUX: [&str; 6] = [
     "autre_zone",
     "exterieur",
 ];
-const ISSUES: [&str; 4] = ["retrouve", "rentre_famille", "autorite_saisie", "annule_erreur"];
+const ISSUES: [&str; 4] = [
+    "retrouve",
+    "rentre_famille",
+    "autorite_saisie",
+    "annule_erreur",
+];
 const APPELLE: [&str; 5] = ["astreinte", "titulaires", "direction", "secours", "aucun"];
 /// Délai entre l'avis au surveillant et l'avis au CPE d'astreinte (NI-22).
 pub const DELAI_RAPPEL_CPE_MINUTES: i64 = 15;
@@ -171,7 +177,9 @@ fn valider_procedure(etapes: &[ProcedureEtapeSaisieDto]) -> Result<(), EntDbErro
             return Err(refus("étape de procédure invalide (code ou libellé)"));
         }
         if !(0..=720).contains(&e.delai_minutes) || e.delai_minutes < dernier {
-            return Err(refus("les délais des étapes doivent être croissants, de 0 à 720 minutes"));
+            return Err(refus(
+                "les délais des étapes doivent être croissants, de 0 à 720 minutes",
+            ));
         }
         if !APPELLE.contains(&e.appelle.as_str()) {
             return Err(refus("personne à appeler inconnue"));
@@ -194,8 +202,17 @@ impl PgEnt {
         role: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<ProcedureDto, EntDbError> {
-        self.nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel, Action::InternatGerer])
-            .await?;
+        self.nuit_portee(
+            etab,
+            actor,
+            role,
+            &[
+                Action::InternatLire,
+                Action::InternatAppel,
+                Action::InternatGerer,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = procedure_active_tx(&mut tx, etab, maintenant).await?;
         let r = procedure_tx(&mut tx, etab, id).await?;
@@ -231,7 +248,8 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let id = inserer_procedure_tx(&mut tx, etab, version, &b.etapes, Some(actor), maintenant).await?;
+        let id = inserer_procedure_tx(&mut tx, etab, version, &b.etapes, Some(actor), maintenant)
+            .await?;
         let r = procedure_tx(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -375,7 +393,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<CasDto>, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatAppel],
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut cas = cas_nuit_tx(&mut tx, etab, nuit).await?;
@@ -427,7 +450,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<CasVueDto, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatLire, Action::InternatAppel])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatLire, Action::InternatAppel],
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ligne = cas_tx(&mut tx, etab, cas_id).await?;
@@ -505,10 +533,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let (numeros, numeros_masques) = numeros_titulaires_tx(&mut tx, etab, ligne.0, ligne.4).await?;
-        journaliser_lecture_tx(&mut tx, etab, actor, "cas", Some(ligne.0), None, maintenant).await?;
+        let (numeros, numeros_masques) =
+            numeros_titulaires_tx(&mut tx, etab, ligne.0, ligne.4).await?;
+        journaliser_lecture_tx(&mut tx, etab, actor, "cas", Some(ligne.0), None, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
-        let cas = self.cas_vers_dto(etab, actor, role, vec![ligne]).await?.remove(0);
+        let cas = self
+            .cas_vers_dto(etab, actor, role, vec![ligne])
+            .await?
+            .remove(0);
         Ok(CasVueDto {
             procedure_version: proc.version,
             etapes: etapes
@@ -549,7 +582,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatAppel, Action::InternatAppelValider])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatAppel, Action::InternatAppelValider],
+            )
             .await?;
         if b.etape_id.is_some() == b.lieu_code.is_some() {
             return Err(refus("indiquer une étape OU un lieu vérifié"));
@@ -564,7 +602,9 @@ impl PgEnt {
             return Err(refus("note trop longue (300 caractères au plus)"));
         }
         if note.is_some_and(evoque_la_sante) {
-            return Err(refus("pas de donnée de santé dans un cas : renvoyer vers l'infirmerie"));
+            return Err(refus(
+                "pas de donnée de santé dans un cas : renvoyer vers l'infirmerie",
+            ));
         }
         let fait_le = b.fait_le.unwrap_or(maintenant);
         if fait_le > maintenant + Duration::minutes(5) {
@@ -652,7 +692,12 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<CasDto, EntDbError> {
         let portee = self
-            .nuit_portee(etab, actor, role, &[Action::InternatAppel, Action::InternatAppelValider])
+            .nuit_portee(
+                etab,
+                actor,
+                role,
+                &[Action::InternatAppel, Action::InternatAppelValider],
+            )
             .await?;
         if !ISSUES.contains(&b.issue.as_str()) {
             return Err(refus("issue inconnue"));
@@ -660,34 +705,56 @@ impl PgEnt {
         // Seule la validation peut déclarer une erreur d'ouverture ; sa portée s'applique à l'élève du cas
         // (un valideur restreint hors portée est refusé plus bas).
         let portee_valider = if b.issue == "annule_erreur" {
-            Some(self.nuit_portee(etab, actor, role, &[Action::InternatAppelValider]).await?)
+            Some(
+                self.nuit_portee(etab, actor, role, &[Action::InternatAppelValider])
+                    .await?,
+            )
         } else {
             None
         };
         match b.issue.as_str() {
             "retrouve" => match b.lieu_code.as_deref() {
                 Some(l) if LIEUX.contains(&l) => {}
-                _ => return Err(refus("« retrouvé » exige le lieu où l'élève a été retrouvé")),
+                _ => {
+                    return Err(refus(
+                        "« retrouvé » exige le lieu où l'élève a été retrouvé",
+                    ))
+                }
             },
             "rentre_famille" if b.confirme_par_personne_id.is_none() => {
-                return Err(refus("« rentré en famille » exige la personne qui l'a confirmé"));
+                return Err(refus(
+                    "« rentré en famille » exige la personne qui l'a confirmé",
+                ));
             }
             "autorite_saisie"
-                if b.numero_intervention.as_deref().map(str::trim).unwrap_or("").is_empty() =>
+                if b.numero_intervention
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty() =>
             {
                 return Err(refus("« autorité saisie » exige le numéro d'intervention"));
             }
             _ => {}
         }
-        if b.numero_intervention.as_deref().is_some_and(|n| n.chars().count() > 40) {
-            return Err(refus("numéro d'intervention trop long (40 caractères au plus)"));
+        if b.numero_intervention
+            .as_deref()
+            .is_some_and(|n| n.chars().count() > 40)
+        {
+            return Err(refus(
+                "numéro d'intervention trop long (40 caractères au plus)",
+            ));
         }
         let note = b.note.as_deref().map(str::trim).filter(|n| !n.is_empty());
         if note.is_some_and(|n| n.chars().count() > 300 || evoque_la_sante(n)) {
-            return Err(refus("note invalide (300 caractères, aucune donnée de santé)"));
+            return Err(refus(
+                "note invalide (300 caractères, aucune donnée de santé)",
+            ));
         }
         if b.issue == "annule_erreur" && note.is_none() {
-            return Err(refus("« annulé : erreur d'ouverture » exige un motif écrit"));
+            return Err(refus(
+                "« annulé : erreur d'ouverture » exige un motif écrit",
+            ));
         }
         let a = b.a.unwrap_or(maintenant);
         if a > maintenant + Duration::minutes(5) {
@@ -698,7 +765,10 @@ impl PgEnt {
         if portee.as_ref().is_some_and(|s| !s.contains(&ligne.0)) {
             return Err(EntDbError::Forbidden);
         }
-        if portee_valider.as_ref().is_some_and(|p| p.as_ref().is_some_and(|s| !s.contains(&ligne.0))) {
+        if portee_valider
+            .as_ref()
+            .is_some_and(|p| p.as_ref().is_some_and(|s| !s.contains(&ligne.0)))
+        {
             return Err(EntDbError::Forbidden);
         }
         if ligne.7.is_some() {
@@ -790,7 +860,10 @@ impl PgEnt {
         .await?;
         let cas = cas_tx(&mut tx, etab, cas_id).await?;
         tx.commit().await.map_err(db)?;
-        Ok(self.cas_vers_dto(etab, actor, role, vec![cas]).await?.remove(0))
+        Ok(self
+            .cas_vers_dto(etab, actor, role, vec![cas])
+            .await?
+            .remove(0))
     }
 
     // ───────────────────────── Transmission du matin, effectif ─────────────────────────
@@ -901,7 +974,9 @@ impl PgEnt {
         let hors: HashSet<&Uuid> = c.absents.iter().chain(c.partis.iter()).collect();
         // M-1 : sur une nuit transmise, les attendus qu'aucun soir validé n'a couverts sont comptés à part.
         let non_couverts = if figee {
-            Self::eleves_non_couverts_ids_tx(conn, etab, nuit).await?.len() as i32
+            Self::eleves_non_couverts_ids_tx(conn, etab, nuit)
+                .await?
+                .len() as i32
         } else {
             0
         };
@@ -983,22 +1058,27 @@ impl PgEnt {
         }
         let motif = motif_rectification.map(str::trim).filter(|m| !m.is_empty());
         if motif.is_some_and(|m| m.chars().count() > 300 || evoque_la_sante(m)) {
-            return Err(refus("motif de rectification invalide (300 caractères, aucune donnée de santé)"));
+            return Err(refus(
+                "motif de rectification invalide (300 caractères, aucune donnée de santé)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let courante = nuit_a_tx(&mut tx, etab, maintenant).await?;
         if nuit > courante {
             return Err(DomainError::InternatNuitFuture.into());
         }
-        let jour_local: NaiveDate =
-            sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date")
-                .bind(maintenant)
-                .bind(etab)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let jour_local: NaiveDate = sqlx::query_scalar(
+            "SELECT ($1::timestamptz AT TIME ZONE ent_internat_fuseau($2))::date",
+        )
+        .bind(maintenant)
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if nuit >= jour_local {
-            return Err(conflit("la nuit n'est pas terminée : la transmission du matin se fait le lendemain"));
+            return Err(conflit(
+                "la nuit n'est pas terminée : la transmission du matin se fait le lendemain",
+            ));
         }
         // M-1 : un appel « soir » COMPLÉMENTAIRE laissé ouvert ne bloque pas la transmission d'une nuit passée (il aurait
         // bloqué pour toujours) : la nuit est terminée, il est ignoré avec mention (compteur sur la transmission) et
@@ -1016,10 +1096,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouverts > 0 {
-            return Err(conflit("un appel de la nuit est encore ouvert : le clore avant de transmettre"));
+            return Err(conflit(
+                "un appel de la nuit est encore ouvert : le clore avant de transmettre",
+            ));
         }
         if !soir_valide {
-            return Err(conflit("l'appel du soir n'est pas validé : le valider avant de transmettre"));
+            return Err(conflit(
+                "l'appel du soir n'est pas validé : le valider avant de transmettre",
+            ));
         }
         // M3 / M-1, couverture : un élève attendu qui ne figure dans la liste figée d'aucun appel « soir »
         // validé n'a jamais été vu (nuit exceptionnelle ou séjour posé après la validation du soir, zone jamais
@@ -1041,16 +1125,30 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !existe {
-                self.ouvrir_cas_tx(&mut tx, etab, Some(actor), None, *eleve, nuit, "non_couvert", maintenant).await?;
+                self.ouvrir_cas_tx(
+                    &mut tx,
+                    etab,
+                    Some(actor),
+                    None,
+                    *eleve,
+                    nuit,
+                    "non_couvert",
+                    maintenant,
+                )
+                .await?;
             }
         }
         let c = self.chiffres_nuit_tx(&mut tx, etab, nuit).await?;
         if c.nb_appels == 0 {
-            return Err(conflit("aucun appel clos ou validé pour cette nuit : rien à transmettre"));
+            return Err(conflit(
+                "aucun appel clos ou validé pour cette nuit : rien à transmettre",
+            ));
         }
         // Effectif sur les listes figées (nuit transmise, première version comprise : la rectificative et les
         // lectures suivantes comptent de la même façon, aucune différence artificielle).
-        let repas = self.effectif_repas_tx(&mut tx, etab, nuit, &c, true).await?;
+        let repas = self
+            .effectif_repas_tx(&mut tx, etab, nuit, &c, true)
+            .await?;
         #[allow(clippy::type_complexity)]
         let derniere: Option<(i32, DateTime<Utc>, i32, i32, i32, i32, Vec<Uuid>, Vec<Uuid>, bool, Vec<Uuid>)> =
             sqlx::query_as(
@@ -1069,7 +1167,18 @@ impl PgEnt {
         absents.sort();
         let version = match &derniere {
             None => 1,
-            Some((v, transmis_le, att, pre, abs, cas, anciens_absents, anciens_partis, connus, anciens_non_couverts)) => {
+            Some((
+                v,
+                transmis_le,
+                att,
+                pre,
+                abs,
+                cas,
+                anciens_absents,
+                anciens_partis,
+                connus,
+                anciens_non_couverts,
+            )) => {
                 // Repas de la version précédente (dîner, petit-déjeuner), lus sur sa ligne de restauration.
                 let anciens_repas: Option<(i32, i32)> = sqlx::query_as(
                     "SELECT nb_attendus, nb_presents FROM ent_internat_transmission \
@@ -1097,9 +1206,11 @@ impl PgEnt {
                     (Some((d, _)), false) => *d == repas.diner,
                     (r, _) => *r == Some((repas.diner, repas.petit_dejeuner)),
                 };
-                let identique = (*att, *pre, *abs, *cas) == (c.attendus, c.presents, nb_abs, c.nb_cas)
+                let identique = (*att, *pre, *abs, *cas)
+                    == (c.attendus, c.presents, nb_abs, c.nb_cas)
                     && anciens_absents == absents
-                    && (!*connus || (anciens_partis == c.partis && anciens_non_couverts == non_couverts))
+                    && (!*connus
+                        || (anciens_partis == c.partis && anciens_non_couverts == non_couverts))
                     && repas_identiques;
                 if identique {
                     // Mêmes chiffres : rien de nouveau à transmettre.
@@ -1127,8 +1238,22 @@ impl PgEnt {
         };
         let precedents: Vec<Uuid> = derniere.map(|d| d.6).unwrap_or_default();
         for (nature, att, pre, abs, absents_v, partis_v) in [
-            ("matin_vie_scolaire", c.attendus, c.presents, nb_abs, absents.clone(), c.partis.clone()),
-            ("effectif_restauration", repas.diner, repas.petit_dejeuner, nb_abs, Vec::new(), Vec::new()),
+            (
+                "matin_vie_scolaire",
+                c.attendus,
+                c.presents,
+                nb_abs,
+                absents.clone(),
+                c.partis.clone(),
+            ),
+            (
+                "effectif_restauration",
+                repas.diner,
+                repas.petit_dejeuner,
+                nb_abs,
+                Vec::new(),
+                Vec::new(),
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO ent_internat_transmission \
@@ -1280,8 +1405,19 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let r = self.effectif_repas_tx(&mut tx, etab, nuit, &c, transmise).await?;
-        journaliser_lecture_tx(&mut tx, etab, actor, "effectif_repas", None, None, maintenant).await?;
+        let r = self
+            .effectif_repas_tx(&mut tx, etab, nuit, &c, transmise)
+            .await?;
+        journaliser_lecture_tx(
+            &mut tx,
+            etab,
+            actor,
+            "effectif_repas",
+            None,
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -1393,7 +1529,9 @@ impl PgEnt {
         {
             match self.emettre_rappels_appels_a(etab, Utc::now()).await {
                 Ok(r) => total += r.surveillant.len() + r.cpe.len(),
-                Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "rappels d'appel de nuit non émis pour un établissement"),
+                Err(e) => {
+                    tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "rappels d'appel de nuit non émis pour un établissement")
+                }
             }
         }
         Ok(total)
@@ -1411,9 +1549,20 @@ impl PgEnt {
         appel_id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<u8>, EntDbError> {
-        let vue = self.vue_appel_a(etab, actor, role, appel_id, maintenant).await?;
+        let vue = self
+            .vue_appel_a(etab, actor, role, appel_id, maintenant)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        journaliser_lecture_tx(&mut tx, etab, actor, "appel_pdf", None, Some(appel_id), maintenant).await?;
+        journaliser_lecture_tx(
+            &mut tx,
+            etab,
+            actor,
+            "appel_pdf",
+            None,
+            Some(appel_id),
+            maintenant,
+        )
+        .await?;
         let nb_corrections: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_internat_presence_fait WHERE etablissement_id = $1 AND appel_id = $2 \
                AND motif_correction_code IS NOT NULL",
@@ -1424,12 +1573,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Heure murale de l'établissement (date de création du document : aucune règle n'en dépend).
-        let local: NaiveDateTime = sqlx::query_scalar("SELECT $1::timestamptz AT TIME ZONE ent_internat_fuseau($2)")
-            .bind(maintenant)
-            .bind(etab)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let local: NaiveDateTime =
+            sqlx::query_scalar("SELECT $1::timestamptz AT TIME ZONE ent_internat_fuseau($2)")
+                .bind(maintenant)
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rendre_pdf_appel(&vue, nb_corrections, local))
     }
@@ -1516,7 +1666,9 @@ pub(crate) fn contenu_pdf_appel(vue: &AppelVueDto, nb_corrections: i64) -> Conte
             };
             let mut ligne = vec![
                 l.chambre_code.clone().unwrap_or_else(|| "—".into()),
-                l.lit_numero.map(|n| n.to_string()).unwrap_or_else(|| "—".into()),
+                l.lit_numero
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "—".into()),
                 nom,
                 libelle_statut(&l.statut, l.motif_code.as_deref()),
                 marque,
@@ -1527,7 +1679,8 @@ pub(crate) fn contenu_pdf_appel(vue: &AppelVueDto, nb_corrections: i64) -> Conte
             if l.corrige {
                 ligne[4].push_str(" (corrigé)");
             }
-            let grasse = matches!(l.marque.as_deref(), Some("absent" | "non_attendu_present")) || l.conflit;
+            let grasse =
+                matches!(l.marque.as_deref(), Some("absent" | "non_attendu_present")) || l.conflit;
             (ligne, grasse)
         })
         .collect();
@@ -1554,13 +1707,21 @@ pub(crate) fn rendre_pdf_appel(
     nb_corrections: i64,
     local: NaiveDateTime,
 ) -> Vec<u8> {
-    rendre_pdf_depuis_contenu(&contenu_pdf_appel(vue, nb_corrections), vue.appel.nuit, local)
+    rendre_pdf_depuis_contenu(
+        &contenu_pdf_appel(vue, nb_corrections),
+        vue.appel.nuit,
+        local,
+    )
 }
 
 /// Rendu d'un contenu déjà établi (F-5) : le PDF ne lit RIEN d'autre que ce contenu et la nuit (titre du
 /// document) ; `rendre_pdf_appel` n'est que `contenu_pdf_appel` suivi de ce rendu. Les tests de la règle R-IT6
 /// (aucune donnée de santé) portent sur le contenu ; celui-ci prouve que le PDF en part.
-pub(crate) fn rendre_pdf_depuis_contenu(contenu: &ContenuPdfAppel, nuit: NaiveDate, local: NaiveDateTime) -> Vec<u8> {
+pub(crate) fn rendre_pdf_depuis_contenu(
+    contenu: &ContenuPdfAppel,
+    nuit: NaiveDate,
+    local: NaiveDateTime,
+) -> Vec<u8> {
     use ent_pdf::{Align, Colonne, Document, Ligne, Meta, Tableau};
     let meta = Meta {
         titre: format!("Appel de nuit — {nuit}"),
@@ -1579,7 +1740,13 @@ pub(crate) fn rendre_pdf_depuis_contenu(contenu: &ContenuPdfAppel, nuit: NaiveDa
     for p in &contenu.intro {
         d.paragraphe(p);
     }
-    let alignements = [Align::Gauche, Align::Centre, Align::Gauche, Align::Gauche, Align::Gauche];
+    let alignements = [
+        Align::Gauche,
+        Align::Centre,
+        Align::Gauche,
+        Align::Gauche,
+        Align::Gauche,
+    ];
     let largeurs = [1.0, 0.5, 3.0, 2.2, 2.0];
     let mut t = Tableau::new(
         contenu
@@ -1591,7 +1758,11 @@ pub(crate) fn rendre_pdf_depuis_contenu(contenu: &ContenuPdfAppel, nuit: NaiveDa
             .collect(),
     );
     for (ligne, grasse) in &contenu.lignes {
-        t.lignes.push(if *grasse { Ligne::grasse(ligne.clone()) } else { Ligne::new(ligne.clone()) });
+        t.lignes.push(if *grasse {
+            Ligne::grasse(ligne.clone())
+        } else {
+            Ligne::new(ligne.clone())
+        });
     }
     d.tableau(&t);
     d.paragraphe(&contenu.conclusion);
@@ -1656,7 +1827,11 @@ async fn cas_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CasLign
 }
 
 /// Cas verrouillé ; renvoie la ligne puis (index 7) l'issue.
-async fn cas_verrou_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CasLigne, EntDbError> {
+async fn cas_verrou_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<CasLigne, EntDbError> {
     let r: Option<CasLigne> = sqlx::query_as(&format!(
         "{SELECT_CAS} WHERE c.etablissement_id = $1 AND c.id = $2 FOR UPDATE OF c"
     ))
@@ -1668,7 +1843,11 @@ async fn cas_verrou_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<
     r.ok_or(DomainError::NotFound.into())
 }
 
-async fn procedure_tx(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<ProcedureDto, EntDbError> {
+async fn procedure_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version_id: Uuid,
+) -> Result<ProcedureDto, EntDbError> {
     let version: i32 = sqlx::query_scalar(
         "SELECT version FROM ent_internat_procedure_version WHERE etablissement_id = $1 AND id = $2",
     )
@@ -1690,12 +1869,14 @@ async fn procedure_tx(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> 
         version,
         etapes: etapes
             .into_iter()
-            .map(|(code, libelle, delai_minutes, appelle)| ProcedureEtapeSaisieDto {
-                code,
-                libelle,
-                delai_minutes,
-                appelle,
-            })
+            .map(
+                |(code, libelle, delai_minutes, appelle)| ProcedureEtapeSaisieDto {
+                    code,
+                    libelle,
+                    delai_minutes,
+                    appelle,
+                },
+            )
             .collect(),
     })
 }
@@ -1844,7 +2025,8 @@ impl PgEnt {
         limite: i64,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<LectureSensibleDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::AuditLire).await?;
+        self.fin_exiger(etab, actor, role, Action::AuditLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
         let rows: Vec<(Uuid, String, Option<Uuid>, Option<Uuid>, Option<Vec<Uuid>>, DateTime<Utc>)> = sqlx::query_as(
@@ -1860,14 +2042,16 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(user_id, objet, eleve_id, appel_id, eleve_ids, a)| LectureSensibleDto {
-                user_id,
-                objet,
-                eleve_id,
-                appel_id,
-                eleve_ids: eleve_ids.unwrap_or_default(),
-                a,
-            })
+            .map(
+                |(user_id, objet, eleve_id, appel_id, eleve_ids, a)| LectureSensibleDto {
+                    user_id,
+                    objet,
+                    eleve_id,
+                    appel_id,
+                    eleve_ids: eleve_ids.unwrap_or_default(),
+                    a,
+                },
+            )
             .collect())
     }
 }
@@ -1926,20 +2110,46 @@ mod tests_pdf {
     /// changer la vue change le contenu et donc le PDF.
     #[test]
     fn le_pdf_part_du_contenu_pdf_appel() {
-        let local = NaiveDate::from_ymd_opt(2026, 3, 29).unwrap().and_hms_opt(8, 15, 0).unwrap();
+        let local = NaiveDate::from_ymd_opt(2026, 3, 29)
+            .unwrap()
+            .and_hms_opt(8, 15, 0)
+            .unwrap();
         let v = vue("Durand");
         let direct = rendre_pdf_appel(&v, 2, local);
         assert!(direct.starts_with(b"%PDF"), "un vrai PDF");
         let contenu = contenu_pdf_appel(&v, 2);
-        assert_eq!(direct, rendre_pdf_depuis_contenu(&contenu, v.appel.nuit, local), "le PDF = rendu du contenu");
-        assert_eq!(direct, rendre_pdf_appel(&v, 2, local), "déterministe : mêmes entrées, mêmes octets");
+        assert_eq!(
+            direct,
+            rendre_pdf_depuis_contenu(&contenu, v.appel.nuit, local),
+            "le PDF = rendu du contenu"
+        );
+        assert_eq!(
+            direct,
+            rendre_pdf_appel(&v, 2, local),
+            "déterministe : mêmes entrées, mêmes octets"
+        );
         let mut modifie = contenu_pdf_appel(&v, 2);
         modifie.lignes[0].0[2] = "Autre Nom".into();
-        assert_ne!(rendre_pdf_depuis_contenu(&modifie, v.appel.nuit, local), direct, "le contenu pilote le PDF");
+        assert_ne!(
+            rendre_pdf_depuis_contenu(&modifie, v.appel.nuit, local),
+            direct,
+            "le contenu pilote le PDF"
+        );
         let mut conclusion = contenu_pdf_appel(&v, 2);
         conclusion.conclusion.push_str(" Ajout.");
-        assert_ne!(rendre_pdf_depuis_contenu(&conclusion, v.appel.nuit, local), direct);
-        assert_ne!(rendre_pdf_appel(&vue("Martin"), 2, local), direct, "la vue pilote le contenu, donc le PDF");
-        assert_ne!(rendre_pdf_appel(&v, 3, local), direct, "le nombre de corrections figure dans le contenu");
+        assert_ne!(
+            rendre_pdf_depuis_contenu(&conclusion, v.appel.nuit, local),
+            direct
+        );
+        assert_ne!(
+            rendre_pdf_appel(&vue("Martin"), 2, local),
+            direct,
+            "la vue pilote le contenu, donc le PDF"
+        );
+        assert_ne!(
+            rendre_pdf_appel(&v, 3, local),
+            direct,
+            "le nombre de corrections figure dans le contenu"
+        );
     }
 }

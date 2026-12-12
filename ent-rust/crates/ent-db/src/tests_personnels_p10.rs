@@ -102,7 +102,11 @@ fn est_conflit(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Refus(RefusMetier::Conflit, _))
 }
 fn est_invalide(e: &EntDbError) -> bool {
-    matches!(e, EntDbError::Refus(RefusMetier::Invalide, _) | EntDbError::Domain(DomainError::ValeurInvalide))
+    matches!(
+        e,
+        EntDbError::Refus(RefusMetier::Invalide, _)
+            | EntDbError::Domain(DomainError::ValeurInvalide)
+    )
 }
 fn est_introuvable(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Domain(DomainError::NotFound))
@@ -112,11 +116,16 @@ fn est_interdit(e: &EntDbError) -> bool {
 }
 
 fn ligne(r: &RevueAccesDto, user: Uuid) -> &LigneRevueDto {
-    r.lignes.iter().find(|l| l.user_id == user).expect("ligne de l'utilisateur")
+    r.lignes
+        .iter()
+        .find(|l| l.user_id == user)
+        .expect("ligne de l'utilisateur")
 }
 
 fn decision(d: &str) -> DeciderLigneBody {
-    DeciderLigneBody { decision: d.to_string() }
+    DeciderLigneBody {
+        decision: d.to_string(),
+    }
 }
 
 /// Établissement : un administrateur, une direction (acteur), un professeur « propre » (engagement en cours,
@@ -151,31 +160,75 @@ impl Cadre {
         passkey(&ent, etab, propre).await;
         session(&ent, etab, propre).await;
         let a_parti = agent_de(&ent, etab, parti).await;
-        engagement(&ent, etab, a_parti, jour - Duration::days(200), Some(jour - Duration::days(10))).await;
-        Some(Cadre { ent, etab, jour, admin, direction, propre, parti, sans })
+        engagement(
+            &ent,
+            etab,
+            a_parti,
+            jour - Duration::days(200),
+            Some(jour - Duration::days(10)),
+        )
+        .await;
+        Some(Cadre {
+            ent,
+            etab,
+            jour,
+            admin,
+            direction,
+            propre,
+            parti,
+            sans,
+        })
     }
 
     async fn ouvrir(&self) -> RevueAccesDto {
-        self.ent.ouvrir_revue_acces_for_actor(self.etab, self.direction, "direction").await.expect("ouvrir")
+        self.ent
+            .ouvrir_revue_acces_for_actor(self.etab, self.direction, "direction")
+            .await
+            .expect("ouvrir")
     }
 
-    async fn decider(&self, r: &RevueAccesDto, user: Uuid, d: &str) -> Result<RevueAccesDto, EntDbError> {
+    async fn decider(
+        &self,
+        r: &RevueAccesDto,
+        user: Uuid,
+        d: &str,
+    ) -> Result<RevueAccesDto, EntDbError> {
         self.ent
-            .decider_ligne_revue_for_actor(self.etab, self.direction, "direction", r.id, ligne(r, user).id, &decision(d))
+            .decider_ligne_revue_for_actor(
+                self.etab,
+                self.direction,
+                "direction",
+                r.id,
+                ligne(r, user).id,
+                &decision(d),
+            )
             .await
     }
 }
 
 #[tokio::test]
 async fn revue_constats_figes_decisions_et_cloture() {
-    let Some(c) = Cadre::nouveau().await else { return };
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
     let ent = &c.ent;
 
     // Droit : seul `acces.revue` ; un professeur est refusé (403), pas un 404.
-    let e = ent.ouvrir_revue_acces_for_actor(c.etab, c.propre, "prof").await.unwrap_err();
+    let e = ent
+        .ouvrir_revue_acces_for_actor(c.etab, c.propre, "prof")
+        .await
+        .unwrap_err();
     assert!(est_interdit(&e), "{e:?}");
-    assert!(est_interdit(&ent.revues_acces_for_actor(c.etab, c.propre, "prof").await.unwrap_err()));
-    assert!(est_interdit(&ent.qualite_personnels_for_actor(c.etab, c.propre, "prof").await.unwrap_err()));
+    assert!(est_interdit(
+        &ent.revues_acces_for_actor(c.etab, c.propre, "prof")
+            .await
+            .unwrap_err()
+    ));
+    assert!(est_interdit(
+        &ent.qualite_personnels_for_actor(c.etab, c.propre, "prof")
+            .await
+            .unwrap_err()
+    ));
 
     // Ouverture : une ligne par accès de personnel, constats calculés.
     let r = c.ouvrir().await;
@@ -183,28 +236,57 @@ async fn revue_constats_figes_decisions_et_cloture() {
     assert_eq!(r.decidees, 0);
     assert_eq!(r.ouverte_le, c.jour);
     let l = ligne(&r, c.propre);
-    assert!(l.constats.is_empty(), "le professeur propre n'a aucun constat : {:?}", l.constats);
-    assert_eq!(ligne(&r, c.parti).constats, vec!["engagement_termine", "inactif_90_jours", "sans_passkey"]);
+    assert!(
+        l.constats.is_empty(),
+        "le professeur propre n'a aucun constat : {:?}",
+        l.constats
+    );
+    assert_eq!(
+        ligne(&r, c.parti).constats,
+        vec!["engagement_termine", "inactif_90_jours", "sans_passkey"]
+    );
     let mut sans = ligne(&r, c.sans).constats.clone();
     sans.sort();
-    assert_eq!(sans, vec!["inactif_90_jours", "sans_engagement", "sans_passkey"]);
-    assert!(ligne(&r, c.admin).constats.contains(&"profil_admin".to_string()));
+    assert_eq!(
+        sans,
+        vec!["inactif_90_jours", "sans_engagement", "sans_passkey"]
+    );
+    assert!(ligne(&r, c.admin)
+        .constats
+        .contains(&"profil_admin".to_string()));
     // À traiter d'abord : la ligne propre (sans constat) est la dernière.
     assert_eq!(r.lignes.last().unwrap().user_id, c.propre);
 
     // Une seule revue ouverte à la fois.
-    let e = ent.ouvrir_revue_acces_for_actor(c.etab, c.direction, "direction").await.unwrap_err();
+    let e = ent
+        .ouvrir_revue_acces_for_actor(c.etab, c.direction, "direction")
+        .await
+        .unwrap_err();
     assert!(est_conflit(&e), "{e:?}");
 
     // Les constats sont FIGÉS : l'état change après l'ouverture, pas la revue.
     passkey(ent, c.etab, c.sans).await;
-    let relue = ent.revue_acces_for_actor(c.etab, c.direction, "direction", r.id).await.unwrap();
-    assert!(ligne(&relue, c.sans).constats.contains(&"sans_passkey".to_string()));
+    let relue = ent
+        .revue_acces_for_actor(c.etab, c.direction, "direction", r.id)
+        .await
+        .unwrap();
+    assert!(ligne(&relue, c.sans)
+        .constats
+        .contains(&"sans_passkey".to_string()));
 
     // Décision inconnue : refusée. Ligne inconnue : introuvable.
-    assert!(est_invalide(&c.decider(&r, c.parti, "supprime").await.unwrap_err()));
+    assert!(est_invalide(
+        &c.decider(&r, c.parti, "supprime").await.unwrap_err()
+    ));
     let e = ent
-        .decider_ligne_revue_for_actor(c.etab, c.direction, "direction", r.id, Uuid::new_v4(), &decision("conserve"))
+        .decider_ligne_revue_for_actor(
+            c.etab,
+            c.direction,
+            "direction",
+            r.id,
+            Uuid::new_v4(),
+            &decision("conserve"),
+        )
         .await
         .unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
@@ -220,30 +302,52 @@ async fn revue_constats_figes_decisions_et_cloture() {
     assert_eq!(ligne(&r2, c.sans).decide_le, Some(c.jour));
     assert_eq!(r2.decidees, 1);
     // Une ligne ne se décide qu'une fois.
-    assert!(est_conflit(&c.decider(&r, c.sans, "conserve").await.unwrap_err()));
+    assert!(est_conflit(
+        &c.decider(&r, c.sans, "conserve").await.unwrap_err()
+    ));
 
     // `ferme` : l'accès se ferme réellement (commande du lot P0) ; la hiérarchie vaut : la direction ne ferme pas un
     // administrateur, et le refus ne décide pas la ligne.
     let e = c.decider(&r, c.admin, "ferme").await.unwrap_err();
     assert!(est_interdit(&e), "{e:?}");
-    assert!(ent.revue_acces_for_actor(c.etab, c.direction, "direction", r.id).await.unwrap()
-        .lignes.iter().find(|l| l.user_id == c.admin).unwrap().decision.is_none());
+    assert!(ent
+        .revue_acces_for_actor(c.etab, c.direction, "direction", r.id)
+        .await
+        .unwrap()
+        .lignes
+        .iter()
+        .find(|l| l.user_id == c.admin)
+        .unwrap()
+        .decision
+        .is_none());
     c.decider(&r, c.parti, "ferme").await.expect("ferme");
     let etat = ent.acces_etat(c.etab, c.parti).await.unwrap().unwrap();
     assert_eq!(etat.etat.as_str(), "ferme");
 
     // Clôture refusée tant que des lignes ne sont pas décidées.
-    let e = ent.clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id).await.unwrap_err();
+    let e = ent
+        .clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id)
+        .await
+        .unwrap_err();
     assert!(est_conflit(&e), "{e:?}");
     for u in [c.propre, c.direction] {
         c.decider(&r, u, "conserve").await.expect("conserve");
     }
     // L'administrateur : conservé (la direction ne le ferme pas).
-    c.decider(&r, c.admin, "conserve").await.expect("conserve admin");
-    let close = ent.clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id).await.expect("clore");
+    c.decider(&r, c.admin, "conserve")
+        .await
+        .expect("conserve admin");
+    let close = ent
+        .clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id)
+        .await
+        .expect("clore");
     assert_eq!(close.close_le, Some(c.jour));
     assert_eq!(close.decidees, close.total);
-    assert!(est_conflit(&ent.clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id).await.unwrap_err()));
+    assert!(est_conflit(
+        &ent.clore_revue_acces_for_actor(c.etab, c.direction, "direction", r.id)
+            .await
+            .unwrap_err()
+    ));
 
     // Revue close : figée, y compris par SQL direct.
     for sql in [
@@ -254,13 +358,23 @@ async fn revue_constats_figes_decisions_et_cloture() {
         "UPDATE ent_revue_acces_constat SET code = 'profil_admin' WHERE etablissement_id = $1",
         "DELETE FROM ent_revue_acces_constat WHERE etablissement_id = $1",
     ] {
-        assert!(sqlx::query(sql).bind(c.etab).execute(ent.pool()).await.is_err(), "{sql}");
+        assert!(
+            sqlx::query(sql)
+                .bind(c.etab)
+                .execute(ent.pool())
+                .await
+                .is_err(),
+            "{sql}"
+        );
     }
 
     // Une nouvelle revue peut s'ouvrir après la clôture ; la liste les range de la plus récente à la plus ancienne.
     let r3 = c.ouvrir().await;
     assert_ne!(r3.id, r.id);
-    let l = ent.revues_acces_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    let l = ent
+        .revues_acces_for_actor(c.etab, c.direction, "direction")
+        .await
+        .unwrap();
     assert_eq!(l.len(), 2);
     assert!(l.iter().any(|x| x.id == r.id && x.close_le.is_some()));
     // Le compte fermé n'est plus un accès à revoir.
@@ -269,33 +383,80 @@ async fn revue_constats_figes_decisions_et_cloture() {
 
 #[tokio::test]
 async fn revue_cloisonnee_et_garde_sql() {
-    let Some(c) = Cadre::nouveau().await else { return };
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
     let ent = &c.ent;
     let r = c.ouvrir().await;
 
     // Un autre établissement ne lit ni ne décide cette revue (404 uniforme).
     let autre = Uuid::new_v4();
     let autre_dir = compte(ent, autre, "direction").await;
-    let e = ent.revue_acces_for_actor(autre, autre_dir, "direction", r.id).await.unwrap_err();
+    let e = ent
+        .revue_acces_for_actor(autre, autre_dir, "direction", r.id)
+        .await
+        .unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
     let e = ent
-        .decider_ligne_revue_for_actor(autre, autre_dir, "direction", r.id, ligne(&r, c.propre).id, &decision("conserve"))
+        .decider_ligne_revue_for_actor(
+            autre,
+            autre_dir,
+            "direction",
+            r.id,
+            ligne(&r, c.propre).id,
+            &decision("conserve"),
+        )
         .await
         .unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
     // Sa propre liste ne contient pas la nôtre.
-    assert!(ent.revues_acces_for_actor(autre, autre_dir, "direction").await.unwrap().is_empty());
+    assert!(ent
+        .revues_acces_for_actor(autre, autre_dir, "direction")
+        .await
+        .unwrap()
+        .is_empty());
 
     // Gardes SQL sur une revue ouverte : la décision s'écrit une fois, le reste est figé.
     let id = ligne(&r, c.propre).id;
-    assert!(sqlx::query("UPDATE ent_revue_acces_ligne SET role = 'admin' WHERE id = $1").bind(id).execute(ent.pool()).await.is_err());
-    assert!(sqlx::query("UPDATE ent_revue_acces_ligne SET decision = 'conserve' WHERE id = $1").bind(id).execute(ent.pool()).await.is_err(),
-        "décision sans date ni auteur : refusée par la contrainte");
-    assert!(sqlx::query("DELETE FROM ent_revue_acces_ligne WHERE id = $1").bind(id).execute(ent.pool()).await.is_err());
-    assert!(sqlx::query("UPDATE ent_revue_acces_constat SET code = 'profil_admin'").execute(ent.pool()).await.is_err() || true);
+    assert!(
+        sqlx::query("UPDATE ent_revue_acces_ligne SET role = 'admin' WHERE id = $1")
+            .bind(id)
+            .execute(ent.pool())
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE ent_revue_acces_ligne SET decision = 'conserve' WHERE id = $1")
+            .bind(id)
+            .execute(ent.pool())
+            .await
+            .is_err(),
+        "décision sans date ni auteur : refusée par la contrainte"
+    );
+    assert!(
+        sqlx::query("DELETE FROM ent_revue_acces_ligne WHERE id = $1")
+            .bind(id)
+            .execute(ent.pool())
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE ent_revue_acces_constat SET code = 'profil_admin'")
+            .execute(ent.pool())
+            .await
+            .is_err()
+            || true
+    );
     // Clôture par SQL direct avec des lignes non décidées : refusée.
-    assert!(sqlx::query("UPDATE ent_revue_acces SET close_le = $2, close_par = $3 WHERE id = $1")
-        .bind(r.id).bind(c.jour).bind(c.direction).execute(ent.pool()).await.is_err());
+    assert!(
+        sqlx::query("UPDATE ent_revue_acces SET close_le = $2, close_par = $3 WHERE id = $1")
+            .bind(r.id)
+            .bind(c.jour)
+            .bind(c.direction)
+            .execute(ent.pool())
+            .await
+            .is_err()
+    );
     // Une ligne ne s'insère pas sur une revue close, ni avec une décision déjà posée.
     assert!(sqlx::query(
         "INSERT INTO ent_revue_acces_ligne (id, etablissement_id, revue_id, user_id, role, decision, decide_le, decide_par)
@@ -306,7 +467,9 @@ async fn revue_cloisonnee_et_garde_sql() {
 
 #[tokio::test]
 async fn qualite_des_personnels_sans_nom() {
-    let Some(c) = Cadre::nouveau().await else { return };
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
     let ent = &c.ent;
     // Un engagement limité (contractuel) sans fin et une délégation ouverte depuis plus de 60 jours.
     let a = agent_de(ent, c.etab, c.sans).await;
@@ -336,16 +499,27 @@ async fn qualite_des_personnels_sans_nom() {
     .await
     .expect("délégation");
 
-    let q = ent.qualite_personnels_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    let q = ent
+        .qualite_personnels_for_actor(c.etab, c.direction, "direction")
+        .await
+        .unwrap();
     assert_eq!(q.jour, c.jour);
-    assert_eq!(q.partis_avec_acces_ouvert, 1, "le professeur parti garde un accès ouvert");
+    assert_eq!(
+        q.partis_avec_acces_ouvert, 1,
+        "le professeur parti garde un accès ouvert"
+    );
     // Administrateur et direction n'ont pas d'engagement ; le professeur « sans » en a maintenant un (contractuel).
     assert_eq!(q.sans_engagement, 2);
     assert_eq!(q.sans_passkey, 4);
     assert_eq!(q.engagements_limites_sans_fin, 1);
     assert_eq!(q.delegations_ouvertes_60_jours, 1);
     // Fermer l'accès du parti remet sa tuile à zéro.
-    ent.acces_fermer_for_actor(c.etab, c.direction, "direction", c.parti, "depart").await.unwrap();
-    let q = ent.qualite_personnels_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    ent.acces_fermer_for_actor(c.etab, c.direction, "direction", c.parti, "depart")
+        .await
+        .unwrap();
+    let q = ent
+        .qualite_personnels_for_actor(c.etab, c.direction, "direction")
+        .await
+        .unwrap();
     assert_eq!(q.partis_avec_acces_ouvert, 0);
 }

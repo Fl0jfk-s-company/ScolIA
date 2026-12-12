@@ -42,13 +42,24 @@ struct EleveLigne {
 fn nom_archive(nom: &str, prenom: &str, titre: &str, rang: usize, ext: &str) -> String {
     let net = |s: &str| {
         s.chars()
-            .map(|c| if "/\\:*?\"<>|\n\r\t".contains(c) || c.is_control() { ' ' } else { c })
+            .map(|c| {
+                if "/\\:*?\"<>|\n\r\t".contains(c) || c.is_control() {
+                    ' '
+                } else {
+                    c
+                }
+            })
             .collect::<String>()
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
     };
-    let base = format!("{} {} – {}", net(nom).to_uppercase(), net(prenom), net(titre));
+    let base = format!(
+        "{} {} – {}",
+        net(nom).to_uppercase(),
+        net(prenom),
+        net(titre)
+    );
     let base: String = base.chars().take(120).collect();
     if rang <= 1 {
         format!("{base}.{ext}")
@@ -59,7 +70,11 @@ fn nom_archive(nom: &str, prenom: &str, titre: &str, rang: usize, ext: &str) -> 
 
 impl PgEnt {
     /// Travail du professeur : charge et contrôle le droit de saisie à la date sur son cours.
-    async fn travail_du_prof(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<TravailC5, EntDbError> {
+    async fn travail_du_prof(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<TravailC5, EntDbError> {
         let etab = a.etablissement_id;
         let t = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -71,7 +86,13 @@ impl PgEnt {
 
     /// Élèves concernés par un travail : le public à la date (ou la liste restreinte), plus quiconque porte déjà une
     /// remise (un élève parti ne fait pas disparaître sa copie).
-    async fn eleves_du_travail(&self, tx: &mut PgConnection, etab: Uuid, t: &TravailC5, jour: NaiveDate) -> Result<Vec<EleveLigne>, EntDbError> {
+    async fn eleves_du_travail(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        t: &TravailC5,
+        jour: NaiveDate,
+    ) -> Result<Vec<EleveLigne>, EntDbError> {
         sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom FROM ent_eleve e
               WHERE e.etablissement_id = $1
@@ -95,7 +116,11 @@ impl PgEnt {
     }
 
     /// CDT-184 : le tableau de suivi d'un travail à rendre (une requête par nature de donnée, jamais une par élève).
-    pub async fn cdt_suivi(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<SuiviC5Dto, EntDbError> {
+    pub async fn cdt_suivi(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<SuiviC5Dto, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         if t.rendu == "aucun" {
             return Err(conflit("ce travail n'est pas à rendre"));
@@ -125,7 +150,9 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let cloture = t.cloture_ramassage_le.unwrap_or(t.echeance_le + Duration::days(i64::from(jours_cloture)));
+        let cloture = t
+            .cloture_ramassage_le
+            .unwrap_or(t.echeance_le + Duration::days(i64::from(jours_cloture)));
         let cloture_atteinte = Utc::now() > cloture;
 
         // Groupes et appartenances actives.
@@ -149,14 +176,21 @@ impl PgEnt {
         let libelle_groupe: HashMap<Uuid, String> = groupes_lignes.iter().cloned().collect();
 
         // Remises, dépôts, retours, constats, demandes, signalements.
-        let remises: Vec<RemiseRowC5> = sqlx::query_as(&format!("{SELECT_REMISE_C5} AND travail_id = $2"))
-            .bind(etab)
-            .bind(t.id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-        let remise_eleve: HashMap<Uuid, &RemiseRowC5> = remises.iter().filter_map(|r| r.eleve_id.map(|e| (e, r))).collect();
-        let remise_groupe: HashMap<Uuid, &RemiseRowC5> = remises.iter().filter_map(|r| r.groupe_id.map(|g| (g, r))).collect();
+        let remises: Vec<RemiseRowC5> =
+            sqlx::query_as(&format!("{SELECT_REMISE_C5} AND travail_id = $2"))
+                .bind(etab)
+                .bind(t.id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+        let remise_eleve: HashMap<Uuid, &RemiseRowC5> = remises
+            .iter()
+            .filter_map(|r| r.eleve_id.map(|e| (e, r)))
+            .collect();
+        let remise_groupe: HashMap<Uuid, &RemiseRowC5> = remises
+            .iter()
+            .filter_map(|r| r.groupe_id.map(|g| (g, r)))
+            .collect();
         let remise_ids: Vec<Uuid> = remises.iter().map(|r| r.id).collect();
         let depots: HashMap<Uuid, (i64, DateTime<Utc>)> = sqlx::query_as::<_, (Uuid, i64, DateTime<Utc>)>(
             "SELECT remise_id, count(*), max(recu_le) FROM ent_cdt_depot WHERE etablissement_id = $1 AND remise_id = ANY($2) GROUP BY remise_id",
@@ -211,14 +245,26 @@ impl PgEnt {
         .into_iter()
         .collect();
 
-        let mut comptes = ComptesSuiviDto { attendus: eleves.len() as i32, ..Default::default() };
+        let mut comptes = ComptesSuiviDto {
+            attendus: eleves.len() as i32,
+            ..Default::default()
+        };
         let mut lignes = Vec::new();
         for e in &eleves {
             let groupe = groupe_de.get(&e.id).copied();
-            let remise = remise_eleve.get(&e.id).copied().or_else(|| groupe.and_then(|g| remise_groupe.get(&g).copied()));
+            let remise = remise_eleve
+                .get(&e.id)
+                .copied()
+                .or_else(|| groupe.and_then(|g| remise_groupe.get(&g).copied()));
             let depot = remise.and_then(|r| depots.get(&r.id));
-            let constat = constats.get(&e.id).map(String::as_str).filter(|c| *c != CONSTAT_ATTENDU);
-            let (eff, prolonge) = effectives.get(&e.id).copied().unwrap_or((t.echeance_le, false));
+            let constat = constats
+                .get(&e.id)
+                .map(String::as_str)
+                .filter(|c| *c != CONSTAT_ATTENDU);
+            let (eff, prolonge) = effectives
+                .get(&e.id)
+                .copied()
+                .unwrap_or((t.echeance_le, false));
             // Un constat du professeur prime ; sinon le dépôt ; sinon « attendu ».
             let statut = match (constat, depot, remise) {
                 (Some(c), _, _) => c.to_string(),
@@ -253,7 +299,8 @@ impl PgEnt {
                     }
                 }
             };
-            let constat_propose = (cloture_atteinte && depot.is_none() && constat.is_none()).then(|| CONSTAT_NON_RENDU.to_string());
+            let constat_propose = (cloture_atteinte && depot.is_none() && constat.is_none())
+                .then(|| CONSTAT_NON_RENDU.to_string());
             lignes.push(LigneSuiviDto {
                 eleve_id: e.id,
                 nom: e.nom.clone(),
@@ -277,10 +324,21 @@ impl PgEnt {
                 .iter()
                 .filter(|(g, _)| *g == id)
                 .filter_map(|(_, e)| eleves.iter().find(|x| x.id == *e))
-                .map(|x| MembreGroupeDto { eleve_id: x.id, nom: x.nom.clone(), prenom: x.prenom.clone() })
+                .map(|x| MembreGroupeDto {
+                    eleve_id: x.id,
+                    nom: x.nom.clone(),
+                    prenom: x.prenom.clone(),
+                })
                 .collect();
-            let complet = t.taille_groupe.is_some_and(|n| noms.len() as i64 >= i64::from(n));
-            groupes.push(GroupeDto { id, libelle, membres: noms, complet });
+            let complet = t
+                .taille_groupe
+                .is_some_and(|n| noms.len() as i64 >= i64::from(n));
+            groupes.push(GroupeDto {
+                id,
+                libelle,
+                membres: noms,
+                complet,
+            });
         }
         Ok(SuiviC5Dto {
             travail_id: t.id,
@@ -298,14 +356,21 @@ impl PgEnt {
     }
 
     /// CDT-201 : fixer la clôture du ramassage d'un travail (défaut S20-09).
-    pub async fn cdt_cloture_fixer(&self, a: &Acteur<'_>, travail_id: Uuid, body: ClotureBody) -> Result<DateTime<Utc>, EntDbError> {
+    pub async fn cdt_cloture_fixer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: ClotureBody,
+    ) -> Result<DateTime<Utc>, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let instant = instant_local(&mut tx, etab, body.cloture_jour, body.cloture_heure).await?;
         if instant < t.echeance_le {
-            return Err(invalide("la clôture du ramassage ne peut pas précéder l'échéance"));
+            return Err(invalide(
+                "la clôture du ramassage ne peut pas précéder l'échéance",
+            ));
         }
         sqlx::query("UPDATE ent_cdt_travail SET cloture_ramassage_le = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -329,12 +394,28 @@ impl PgEnt {
         recu_le: DateTime<Utc>,
     ) -> Result<AccuseDto, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
-        self.cdt_exiger_annee_ouverte(a.etablissement_id, t.annee_id).await?;
-        self.cdt_deposer_pour(a, travail_id, eleve_id, body.texte, None, body.fichiers, recu_le, true).await
+        self.cdt_exiger_annee_ouverte(a.etablissement_id, t.annee_id)
+            .await?;
+        self.cdt_deposer_pour(
+            a,
+            travail_id,
+            eleve_id,
+            body.texte,
+            None,
+            body.fichiers,
+            recu_le,
+            true,
+        )
+        .await
     }
 
     /// CDT-193 : constater en lot `rendu_papier`, `non_rendu`, `dispense`, `excuse` (ou revenir à `attendu`).
-    pub async fn cdt_constater(&self, a: &Acteur<'_>, travail_id: Uuid, body: ConstatsBody) -> Result<usize, EntDbError> {
+    pub async fn cdt_constater(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: ConstatsBody,
+    ) -> Result<usize, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
@@ -342,27 +423,46 @@ impl PgEnt {
             return Err(invalide("de 1 à 400 constats à la fois"));
         }
         for c in &body.constats {
-            if ![CONSTAT_RENDU_PAPIER, CONSTAT_NON_RENDU, CONSTAT_DISPENSE, CONSTAT_EXCUSE, CONSTAT_ATTENDU].contains(&c.statut.as_str()) {
+            if ![
+                CONSTAT_RENDU_PAPIER,
+                CONSTAT_NON_RENDU,
+                CONSTAT_DISPENSE,
+                CONSTAT_EXCUSE,
+                CONSTAT_ATTENDU,
+            ]
+            .contains(&c.statut.as_str())
+            {
                 return Err(invalide("constat inconnu"));
             }
         }
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleves: HashSet<Uuid> = self.eleves_du_travail(&mut tx, etab, &t, jour).await?.into_iter().map(|e| e.id).collect();
+        let eleves: HashSet<Uuid> = self
+            .eleves_du_travail(&mut tx, etab, &t, jour)
+            .await?
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         let jours_cloture: i32 = sqlx::query_scalar("SELECT COALESCE((SELECT r.cloture_ramassage_jours FROM ent_cdt_reglage r WHERE r.etablissement_id = $1 AND r.annee_id = $2), 14)::int")
             .bind(etab)
             .bind(t.annee_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        let cloture = t.cloture_ramassage_le.unwrap_or(t.echeance_le + Duration::days(i64::from(jours_cloture)));
+        let cloture = t
+            .cloture_ramassage_le
+            .unwrap_or(t.echeance_le + Duration::days(i64::from(jours_cloture)));
         for c in &body.constats {
             if !eleves.contains(&c.eleve_id) {
-                return Err(invalide("un élève hors du public du travail ne peut pas être constaté"));
+                return Err(invalide(
+                    "un élève hors du public du travail ne peut pas être constaté",
+                ));
             }
             if c.statut == CONSTAT_NON_RENDU {
                 if Utc::now() <= cloture {
-                    return Err(conflit("« non rendu » ne se constate qu'à partir de la clôture du ramassage"));
+                    return Err(conflit(
+                        "« non rendu » ne se constate qu'à partir de la clôture du ramassage",
+                    ));
                 }
                 let a_depose: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_cdt_depot d JOIN ent_cdt_remise r ON r.etablissement_id = d.etablissement_id AND r.id = d.remise_id
@@ -390,14 +490,27 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        publier_cdt(&mut tx, a, types::CAHIER_STATUT_CONSTATE, t.id, None, json!({ "travail_id": t.id, "nb": body.constats.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_STATUT_CONSTATE,
+            t.id,
+            None,
+            json!({ "travail_id": t.id, "nb": body.constats.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(body.constats.len())
     }
 
     /// Recalcule le « en retard » des remises d'un élève après une prolongation (CC-41) : le dernier dépôt humain (hors
     /// « au nom de ») est comparé à la nouvelle échéance effective.
-    pub(crate) async fn recalculer_retard(tx: &mut PgConnection, etab: Uuid, t: &TravailC5, eleve: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn recalculer_retard(
+        tx: &mut PgConnection,
+        etab: Uuid,
+        t: &TravailC5,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
         sqlx::query(
             "UPDATE ent_cdt_remise r SET en_retard = COALESCE(
                     (SELECT NOT d.au_nom_de AND d.recu_le > ent_cdt_echeance_effective($1, $2, $3, $4)
@@ -418,7 +531,12 @@ impl PgEnt {
     }
 
     /// CDT-194 : accorder un délai à des élèves (aménagement, absence, problème technique). Motif codé, interne.
-    pub async fn cdt_prolonger(&self, a: &Acteur<'_>, travail_id: Uuid, body: ProlongationBody) -> Result<usize, EntDbError> {
+    pub async fn cdt_prolonger(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: ProlongationBody,
+    ) -> Result<usize, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
@@ -431,14 +549,23 @@ impl PgEnt {
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let instant = instant_local(&mut tx, etab, body.echeance_jour, body.echeance_heure).await?;
-        let eleves: HashSet<Uuid> = self.eleves_du_travail(&mut tx, etab, &t, jour).await?.into_iter().map(|e| e.id).collect();
+        let eleves: HashSet<Uuid> = self
+            .eleves_du_travail(&mut tx, etab, &t, jour)
+            .await?
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
         for e in &body.eleve_ids {
             if !eleves.contains(e) {
-                return Err(invalide("un élève hors du public du travail ne peut pas recevoir de délai"));
+                return Err(invalide(
+                    "un élève hors du public du travail ne peut pas recevoir de délai",
+                ));
             }
             let (actuelle, _, _) = echeances_de(&mut tx, etab, &t, *e).await?;
             if instant <= actuelle {
-                return Err(invalide("le délai accordé doit dépasser l'échéance actuelle de l'élève"));
+                return Err(invalide(
+                    "le délai accordé doit dépasser l'échéance actuelle de l'élève",
+                ));
             }
         }
         for e in &body.eleve_ids {
@@ -467,13 +594,25 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        publier_cdt(&mut tx, a, types::CAHIER_DELAI_ACCORDE, t.id, None, json!({ "travail_id": t.id, "nb": body.eleve_ids.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_DELAI_ACCORDE,
+            t.id,
+            None,
+            json!({ "travail_id": t.id, "nb": body.eleve_ids.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(body.eleve_ids.len())
     }
 
     /// CDT-195 : demandes de délai en attente d'un travail.
-    pub async fn cdt_delais_attente(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<DelaiAttenteDto>, EntDbError> {
+    pub async fn cdt_delais_attente(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<Vec<DelaiAttenteDto>, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         let lignes: Vec<(Uuid, Uuid, String, String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
@@ -488,12 +627,27 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(id, eleve_id, nom, prenom, message, cree_le)| DelaiAttenteDto { id, travail_id: t.id, eleve_id, nom, prenom, message, cree_le })
+            .map(
+                |(id, eleve_id, nom, prenom, message, cree_le)| DelaiAttenteDto {
+                    id,
+                    travail_id: t.id,
+                    eleve_id,
+                    nom,
+                    prenom,
+                    message,
+                    cree_le,
+                },
+            )
             .collect())
     }
 
     /// CDT-195 : répondre à une demande (acceptée avec une nouvelle échéance, ou refusée avec un motif facultatif).
-    pub async fn cdt_delai_decider(&self, a: &Acteur<'_>, demande_id: Uuid, body: DelaiDecisionBody) -> Result<(), EntDbError> {
+    pub async fn cdt_delai_decider(
+        &self,
+        a: &Acteur<'_>,
+        demande_id: Uuid,
+        body: DelaiDecisionBody,
+    ) -> Result<(), EntDbError> {
         let etab = a.etablissement_id;
         let (travail_id, eleve_id): (Uuid, Uuid) = sqlx::query_as(
             "SELECT travail_id, eleve_id FROM ent_cdt_delai_demande WHERE etablissement_id = $1 AND id = $2 AND etat = 'ouverte'",
@@ -505,7 +659,12 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let t = self.travail_du_prof(a, travail_id).await?;
-        let reponse = body.reponse.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        let reponse = body
+            .reponse
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         if reponse.as_ref().is_some_and(|r| r.chars().count() > 1000) {
             return Err(invalide("réponse trop longue"));
         }
@@ -516,7 +675,12 @@ impl PgEnt {
             self.cdt_prolonger(
                 a,
                 travail_id,
-                ProlongationBody { eleve_ids: vec![eleve_id], echeance_jour: jour, echeance_heure: heure, motif: "autre".into() },
+                ProlongationBody {
+                    eleve_ids: vec![eleve_id],
+                    echeance_jour: jour,
+                    echeance_heure: heure,
+                    motif: "autre".into(),
+                },
             )
             .await?;
             // `cdt_prolonger` a déjà marqué la demande acceptée ; on y ajoute la réponse et le lien à la prolongation.
@@ -549,7 +713,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            publier_cdt(&mut tx, a, types::CAHIER_DELAI_DECIDE, t.id, Some(eleve_id), json!({ "travail_id": t.id, "demande_id": demande_id, "acceptee": false })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_DELAI_DECIDE,
+                t.id,
+                Some(eleve_id),
+                json!({ "travail_id": t.id, "demande_id": demande_id, "acceptee": false }),
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
         }
         Ok(())
@@ -557,7 +729,11 @@ impl PgEnt {
 
     // ───────────────────────────── retours ─────────────────────────────
 
-    async fn remise_du_prof(&self, a: &Acteur<'_>, remise_id: Uuid) -> Result<(RemiseRowC5, TravailC5), EntDbError> {
+    async fn remise_du_prof(
+        &self,
+        a: &Acteur<'_>,
+        remise_id: Uuid,
+    ) -> Result<(RemiseRowC5, TravailC5), EntDbError> {
         let etab = a.etablissement_id;
         let (r, t) = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -576,7 +752,13 @@ impl PgEnt {
     }
 
     /// CDT-07 / 187 / 189 / 190 : enregistrer le retour d'une copie (brouillon), le rendre, ou le corriger (nouvelle version).
-    pub async fn cdt_retour_enregistrer(&self, a: &Acteur<'_>, remise_id: Uuid, body: RetourC5Body, fichiers: Vec<FichierDepot>) -> Result<RetourProfDto, EntDbError> {
+    pub async fn cdt_retour_enregistrer(
+        &self,
+        a: &Acteur<'_>,
+        remise_id: Uuid,
+        body: RetourC5Body,
+        fichiers: Vec<FichierDepot>,
+    ) -> Result<RetourProfDto, EntDbError> {
         let (r, t) = self.remise_du_prof(a, remise_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
@@ -591,20 +773,29 @@ impl PgEnt {
             return Err(invalide("trop de critères"));
         }
         for c in &body.criteres {
-            if c.libelle.trim().is_empty() || c.libelle.chars().count() > 200 || c.niveau.as_deref().is_some_and(|n| !NIVEAUX_CRITERE.contains(&n)) {
+            if c.libelle.trim().is_empty()
+                || c.libelle.chars().count() > 200
+                || c.niveau
+                    .as_deref()
+                    .is_some_and(|n| !NIVEAUX_CRITERE.contains(&n))
+            {
                 return Err(invalide("critère invalide"));
             }
         }
         let formats: Vec<String> = vec![];
-        let prets = self.cdt_preparer_fichiers(etab, &fichiers, &formats).await?;
+        let prets = self
+            .cdt_preparer_fichiers(etab, &fichiers, &formats)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Verrou de la remise : deux corrections simultanées s'ordonnent.
-        sqlx::query("SELECT 1 FROM ent_cdt_remise WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(r.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT 1 FROM ent_cdt_remise WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(r.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // C-D8 : la note liée existe pour cet élève, de la main du correcteur, et n'est pas déjà portée par un autre retour.
         if let Some(n) = body.note_id {
             let Some(eleve) = r.eleve_id else {
@@ -665,7 +856,15 @@ impl PgEnt {
                 .map_err(db)?;
                 (id, 1, false)
             }
-            Some((id, etat, version, ancien_commentaire, ancienne_note, ancien_rendu, ancien_auteur)) => {
+            Some((
+                id,
+                etat,
+                version,
+                ancien_commentaire,
+                ancienne_note,
+                ancien_rendu,
+                ancien_auteur,
+            )) => {
                 let rendu = etat == "rendu";
                 if rendu {
                     // Correction d'un retour rendu : la version précédente reste (R-C29 : versions lisibles).
@@ -734,11 +933,22 @@ impl PgEnt {
         attacher_pieces(&mut tx, etab, "retour", retour_id, deja, &prets, "retour").await?;
         // Rendre : un retour déjà rendu le reste (visible sitôt corrigé) ; un brouillon devient rendu si on le demande.
         if body.rendre && !deja_rendu {
-            self.rendre_retour(&mut tx, a, etab, &t, &r, retour_id).await?;
+            self.rendre_retour(&mut tx, a, etab, &t, &r, retour_id)
+                .await?;
         } else if deja_rendu {
-            publier_cdt(&mut tx, a, types::CAHIER_RETOUR_MODIFIE, t.id, r.eleve_id, json!({ "travail_id": t.id, "remise_id": r.id, "version": version })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_RETOUR_MODIFIE,
+                t.id,
+                r.eleve_id,
+                json!({ "travail_id": t.id, "remise_id": r.id, "version": version }),
+            )
+            .await?;
         }
-        let avertissements = self.avertir_prenoms(&mut tx, etab, &t, &r, &commentaire).await?;
+        let avertissements = self
+            .avertir_prenoms(&mut tx, etab, &t, &r, &commentaire)
+            .await?;
         let dto = Self::retour_prof_dto(&mut tx, etab, retour_id, r.id, avertissements).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -761,13 +971,28 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
         if n > 0 {
-            publier_cdt(tx, a, types::CAHIER_COPIE_RENDUE, t.id, r.eleve_id, json!({ "travail_id": t.id, "remise_id": r.id })).await?;
+            publier_cdt(
+                tx,
+                a,
+                types::CAHIER_COPIE_RENDUE,
+                t.id,
+                r.eleve_id,
+                json!({ "travail_id": t.id, "remise_id": r.id }),
+            )
+            .await?;
         }
         Ok(())
     }
 
     /// CC-38 : contrôle doux. Un prénom d'un **autre** élève du cours dans le commentaire d'une copie est signalé à l'auteur.
-    async fn avertir_prenoms(&self, tx: &mut PgConnection, etab: Uuid, t: &TravailC5, r: &RemiseRowC5, texte: &str) -> Result<Vec<String>, EntDbError> {
+    async fn avertir_prenoms(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        t: &TravailC5,
+        r: &RemiseRowC5,
+        texte: &str,
+    ) -> Result<Vec<String>, EntDbError> {
         if texte.trim().is_empty() {
             return Ok(vec![]);
         }
@@ -799,7 +1024,13 @@ impl PgEnt {
         Ok(sortie.into_iter().map(|p| format!("Le prénom « {p} » est celui d'un autre élève du cours : relisez avant de rendre.")).collect())
     }
 
-    async fn retour_prof_dto(tx: &mut PgConnection, etab: Uuid, retour_id: Uuid, remise_id: Uuid, avertissements: Vec<String>) -> Result<RetourProfDto, EntDbError> {
+    async fn retour_prof_dto(
+        tx: &mut PgConnection,
+        etab: Uuid,
+        retour_id: Uuid,
+        remise_id: Uuid,
+        avertissements: Vec<String>,
+    ) -> Result<RetourProfDto, EntDbError> {
         #[derive(FromRow)]
         struct Row {
             etat: String,
@@ -836,34 +1067,57 @@ impl PgEnt {
             etat: r.etat,
             version: r.version,
             commentaire: r.commentaire,
-            criteres: criteres.into_iter().map(|(libelle, niveau)| CritereDto { libelle, niveau }).collect(),
+            criteres: criteres
+                .into_iter()
+                .map(|(libelle, niveau)| CritereDto { libelle, niveau })
+                .collect(),
             montrer_note: r.montrer_note,
             note_id: r.note_id,
             rendu_le: r.rendu_le,
-            pieces: pieces.into_iter().map(|(id, nom, mime, taille)| PieceC5Dto { id, nom, mime, taille }).collect(),
+            pieces: pieces
+                .into_iter()
+                .map(|(id, nom, mime, taille)| PieceC5Dto {
+                    id,
+                    nom,
+                    mime,
+                    taille,
+                })
+                .collect(),
             avertissements,
         })
     }
 
     /// Le retour d'une copie, brouillon compris (professeur en saisie).
-    pub async fn cdt_retour_lire_prof(&self, a: &Acteur<'_>, remise_id: Uuid) -> Result<Option<RetourProfDto>, EntDbError> {
+    pub async fn cdt_retour_lire_prof(
+        &self,
+        a: &Acteur<'_>,
+        remise_id: Uuid,
+    ) -> Result<Option<RetourProfDto>, EntDbError> {
         let (r, _t) = self.remise_du_prof(a, remise_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_cdt_retour WHERE etablissement_id = $1 AND remise_id = $2")
-            .bind(etab)
-            .bind(r.id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_cdt_retour WHERE etablissement_id = $1 AND remise_id = $2",
+        )
+        .bind(etab)
+        .bind(r.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         match id {
             None => Ok(None),
-            Some(id) => Ok(Some(Self::retour_prof_dto(&mut tx, etab, id, r.id, vec![]).await?)),
+            Some(id) => Ok(Some(
+                Self::retour_prof_dto(&mut tx, etab, id, r.id, vec![]).await?,
+            )),
         }
     }
 
     /// CDT-188 : rendre toutes les copies corrigées d'un travail en un geste (les brouillons non vides).
-    pub async fn cdt_retours_rendre_en_lot(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<usize, EntDbError> {
+    pub async fn cdt_retours_rendre_en_lot(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<usize, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
@@ -889,7 +1143,8 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            self.rendre_retour(&mut tx, a, etab, &t, &r, retour_id).await?;
+            self.rendre_retour(&mut tx, a, etab, &t, &r, retour_id)
+                .await?;
             n += 1;
         }
         tx.commit().await.map_err(db)?;
@@ -897,7 +1152,12 @@ impl PgEnt {
     }
 
     /// CDT-191 : rouvrir une remise (« à refaire ») avec une nouvelle échéance individuelle ; la première remise reste.
-    pub async fn cdt_remise_rouvrir(&self, a: &Acteur<'_>, remise_id: Uuid, body: RouvrirBody) -> Result<(), EntDbError> {
+    pub async fn cdt_remise_rouvrir(
+        &self,
+        a: &Acteur<'_>,
+        remise_id: Uuid,
+        body: RouvrirBody,
+    ) -> Result<(), EntDbError> {
         let (r, t) = self.remise_du_prof(a, remise_id).await?;
         let etab = a.etablissement_id;
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
@@ -906,12 +1166,13 @@ impl PgEnt {
         if instant <= Utc::now() {
             return Err(invalide("la nouvelle échéance doit être à venir"));
         }
-        let courante: RemiseRowC5 = sqlx::query_as(&format!("{SELECT_REMISE_C5} AND id = $2 FOR UPDATE"))
-            .bind(etab)
-            .bind(r.id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let courante: RemiseRowC5 =
+            sqlx::query_as(&format!("{SELECT_REMISE_C5} AND id = $2 FOR UPDATE"))
+                .bind(etab)
+                .bind(r.id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         if courante.etat != "deposee" {
             return Err(conflit("seule une remise déposée se rouvre"));
         }
@@ -926,7 +1187,9 @@ impl PgEnt {
             _ => vec![],
         };
         if t.cloture_ramassage_le.is_some_and(|c| instant > c) {
-            return Err(conflit("la clôture du ramassage précède cette échéance : repoussez-la d'abord"));
+            return Err(conflit(
+                "la clôture du ramassage précède cette échéance : repoussez-la d'abord",
+            ));
         }
         for e in &membres {
             sqlx::query("INSERT INTO ent_cdt_echeance_eleve (id, etablissement_id, travail_id, eleve_id, echeance_le, motif_code, par_user_id) VALUES ($1, $2, $3, $4, $5, 'autre', $6)")
@@ -946,14 +1209,27 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_REMISE_ROUVERTE, t.id, courante.eleve_id, json!({ "travail_id": t.id, "remise_id": r.id })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_REMISE_ROUVERTE,
+            t.id,
+            courante.eleve_id,
+            json!({ "travail_id": t.id, "remise_id": r.id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// CDT-199 : signaler un contenu préoccupant d'une copie à la CPE, à la direction ou à la protection de l'enfance. La
     /// personne saisie lit la copie, journalisée (`cdt_piece_lien`) ; le professeur ne transmet jamais la copie ailleurs.
-    pub async fn cdt_copie_signaler(&self, a: &Acteur<'_>, remise_id: Uuid, body: SignalementCopieBody) -> Result<(), EntDbError> {
+    pub async fn cdt_copie_signaler(
+        &self,
+        a: &Acteur<'_>,
+        remise_id: Uuid,
+        body: SignalementCopieBody,
+    ) -> Result<(), EntDbError> {
         if !["cpe", "direction", "protection"].contains(&body.vers.as_str()) {
             return Err(invalide("destinataire du signalement inconnu"));
         }
@@ -969,14 +1245,26 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_COPIE_SIGNALEE, t.id, r.eleve_id, json!({ "travail_id": t.id, "remise_id": r.id, "vers": body.vers })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_COPIE_SIGNALEE,
+            t.id,
+            r.eleve_id,
+            json!({ "travail_id": t.id, "remise_id": r.id, "vers": body.vers }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// CDT-185 : la liste des copies à télécharger en bloc, nommées « NOM Prénom – titre » ; chaque pièce s'ouvre par un
     /// lien court (`cdt_piece_lien`). Seul le dépôt courant de chaque élève (l'historique reste consultable à part).
-    pub async fn cdt_copies_a_telecharger(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<CopieATelechargerDto>, EntDbError> {
+    pub async fn cdt_copies_a_telecharger(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<Vec<CopieATelechargerDto>, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1001,24 +1289,43 @@ impl PgEnt {
                 let n = rang.entry(eleve_id).or_insert(0);
                 *n += 1;
                 let ext = nom_piece.rsplit_once('.').map(|(_, e)| e).unwrap_or("bin");
-                CopieATelechargerDto { eleve_id, piece_id, nom_archive: nom_archive(&nom, &prenom, &t.titre, *n, ext) }
+                CopieATelechargerDto {
+                    eleve_id,
+                    piece_id,
+                    nom_archive: nom_archive(&nom, &prenom, &t.titre, *n, ext),
+                }
             })
             .collect();
-        publier_cdt(&mut tx, a, types::CAHIER_COPIES_TELECHARGEES, t.id, None, json!({ "travail_id": t.id, "nb": sortie.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_COPIES_TELECHARGEES,
+            t.id,
+            None,
+            json!({ "travail_id": t.id, "nb": sortie.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(sortie)
     }
 
     /// CDT-196 : relancer les non-rendus (élèves et, au choix, familles). Sans `confirmer`, un **aperçu** seulement : l'envoi
     /// est une action sensible soumise à confirmation humaine. Une seule relance par élève et par jour.
-    pub async fn cdt_relancer(&self, a: &Acteur<'_>, travail_id: Uuid, body: RelanceBody) -> Result<RelanceDto, EntDbError> {
+    pub async fn cdt_relancer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: RelanceBody,
+    ) -> Result<RelanceDto, EntDbError> {
         let t = self.travail_du_prof(a, travail_id).await?;
         let etab = a.etablissement_id;
         let suivi = self.cdt_suivi(a, travail_id).await?;
         let cibles: Vec<Uuid> = suivi
             .lignes
             .iter()
-            .filter(|l| l.statut.as_deref() == Some("attendu") && l.echeance_effective_le < Utc::now())
+            .filter(|l| {
+                l.statut.as_deref() == Some("attendu") && l.echeance_effective_le < Utc::now()
+            })
             .filter(|l| body.eleve_ids.is_empty() || body.eleve_ids.contains(&l.eleve_id))
             .map(|l| l.eleve_id)
             .collect();
@@ -1032,9 +1339,18 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let a_relancer: Vec<Uuid> = cibles.iter().copied().filter(|e| !deja.contains(e)).collect();
+        let a_relancer: Vec<Uuid> = cibles
+            .iter()
+            .copied()
+            .filter(|e| !deja.contains(e))
+            .collect();
         if !body.confirmer {
-            return Ok(RelanceDto { envoyee: false, destinataires: a_relancer.len() as i32, deja_relances: (cibles.len() - a_relancer.len()) as i32, texte });
+            return Ok(RelanceDto {
+                envoyee: false,
+                destinataires: a_relancer.len() as i32,
+                deja_relances: (cibles.len() - a_relancer.len()) as i32,
+                texte,
+            });
         }
         for e in &a_relancer {
             sqlx::query("INSERT INTO ent_cdt_relance (id, etablissement_id, travail_id, eleve_id, aux_familles, jour, par_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING")
@@ -1054,7 +1370,12 @@ impl PgEnt {
             publier_cdt(&mut tx, a, types::CAHIER_RELANCE_NON_RENDUS, t.id, None, json!({ "travail_id": t.id, "eleve_ids": a_relancer, "aux_familles": body.aux_familles })).await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(RelanceDto { envoyee: true, destinataires: a_relancer.len() as i32, deja_relances: (cibles.len() - a_relancer.len()) as i32, texte })
+        Ok(RelanceDto {
+            envoyee: true,
+            destinataires: a_relancer.len() as i32,
+            deja_relances: (cibles.len() - a_relancer.len()) as i32,
+            texte,
+        })
     }
 
     // ───────────────────────────── panne (R-C11) ─────────────────────────────
@@ -1062,7 +1383,11 @@ impl PgEnt {
     /// R-C11 : une panne déclarée par la direction prolonge, de sa durée (au moins une heure), les échéances en ligne qui
     /// tombaient dans les deux heures qui la suivent ou pendant elle, pour tous les élèves du public. Rejouable : une
     /// panne ne prolonge un travail qu'une fois.
-    pub async fn cdt_panne_declarer(&self, a: &Acteur<'_>, body: PanneBody) -> Result<PanneDto, EntDbError> {
+    pub async fn cdt_panne_declarer(
+        &self,
+        a: &Acteur<'_>,
+        body: PanneBody,
+    ) -> Result<PanneDto, EntDbError> {
         let etab = a.etablissement_id;
         let droit = self
             .droits_effectifs(etab, a.user_id, a.role)
@@ -1122,9 +1447,21 @@ impl PgEnt {
                 .map_err(db)?;
                 Self::recalculer_retard(&mut tx, etab, &t, e.id).await?;
             }
-            publier_cdt(&mut tx, a, types::CAHIER_PROLONGATION_PANNE, t.id, None, json!({ "travail_id": t.id, "panne_id": panne_id, "minutes": minutes })).await?;
+            publier_cdt(
+                &mut tx,
+                a,
+                types::CAHIER_PROLONGATION_PANNE,
+                t.id,
+                None,
+                json!({ "travail_id": t.id, "panne_id": panne_id, "minutes": minutes }),
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(PanneDto { panne_id, travaux_prolonges: travaux.len() as i32, prolongation_minutes: minutes })
+        Ok(PanneDto {
+            panne_id,
+            travaux_prolonges: travaux.len() as i32,
+            prolongation_minutes: minutes,
+        })
     }
 }

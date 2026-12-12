@@ -127,7 +127,9 @@ async fn creer_compte_a(m: &Monde, role: &str) -> (String, Uuid) {
 }
 
 fn est_publique(r: &routes_src::RouteDecl) -> bool {
-    PUBLIQUES.iter().any(|(m, p)| r.methode == *m && r.chemin == *p)
+    PUBLIQUES
+        .iter()
+        .any(|(m, p)| r.methode == *m && r.chemin == *p)
         || HANDLERS_PUBLICS.contains(&r.handler.as_str())
 }
 
@@ -177,7 +179,10 @@ fn instancier_avec(chemin: &str, id: Uuid) -> String {
     let mut reste = chemin;
     while let Some(d) = reste.find('{') {
         out.push_str(&reste[..d]);
-        let f = reste[d..].find('}').map(|x| d + x).unwrap_or(reste.len() - 1);
+        let f = reste[d..]
+            .find('}')
+            .map(|x| d + x)
+            .unwrap_or(reste.len() - 1);
         let nom = &reste[d + 1..f];
         if nom.starts_with('*') {
             out.push('x');
@@ -243,7 +248,12 @@ fn matrice_cloisonnement_toutes_routes_get() {
                         // de l'objet de B a fuité par le statut / le corps).
                         let neuf = Uuid::new_v4();
                         let ctl = m
-                            .appel(r.methode, &instancier_avec(&r.chemin, neuf), Some(&jeton), None)
+                            .appel(
+                                r.methode,
+                                &instancier_avec(&r.chemin, neuf),
+                                Some(&jeton),
+                                None,
+                            )
                             .await;
                         let a = texte;
                         let b = ctl.texte.replace(&neuf.to_string(), "");
@@ -377,7 +387,11 @@ fn rs3_compte_suspendu_puis_ferme_invalide_la_session() {
         assert_eq!(l.statut.as_u16(), 200, "connexion AED : {}", l.texte);
         let jeton = l.json["token"].as_str().expect("jeton").to_string();
         let me = m.appel("GET", "/auth/me", Some(&jeton), None).await;
-        assert_eq!(me.statut.as_u16(), 200, "le jeton AED doit marcher au départ");
+        assert_eq!(
+            me.statut.as_u16(),
+            200,
+            "le jeton AED doit marcher au départ"
+        );
 
         // 3. Direction suspend l'accès : le jeton déjà ouvert tombe.
         let susp = m
@@ -388,7 +402,12 @@ fn rs3_compte_suspendu_puis_ferme_invalide_la_session() {
                 Some(&json!({"motif": "conservatoire"})),
             )
             .await;
-        assert!(susp.statut.is_success(), "suspension : {} {}", susp.statut, susp.texte);
+        assert!(
+            susp.statut.is_success(),
+            "suspension : {} {}",
+            susp.statut,
+            susp.texte
+        );
         let me2 = m.appel("GET", "/auth/me", Some(&jeton), None).await;
         assert_eq!(
             me2.statut.as_u16(),
@@ -398,7 +417,12 @@ fn rs3_compte_suspendu_puis_ferme_invalide_la_session() {
         );
         // Une nouvelle connexion est elle aussi refusée tant que l'accès est suspendu.
         let l2 = login_a(m, &email, None).await;
-        assert_ne!(l2.statut.as_u16(), 200, "connexion refusée tant que suspendu : {}", l2.texte);
+        assert_ne!(
+            l2.statut.as_u16(),
+            200,
+            "connexion refusée tant que suspendu : {}",
+            l2.texte
+        );
 
         // 4. Fermeture définitive : idem.
         let ferm = m
@@ -409,9 +433,18 @@ fn rs3_compte_suspendu_puis_ferme_invalide_la_session() {
                 Some(&json!({"motif": "depart"})),
             )
             .await;
-        assert!(ferm.statut.is_success(), "fermeture : {} {}", ferm.statut, ferm.texte);
+        assert!(
+            ferm.statut.is_success(),
+            "fermeture : {} {}",
+            ferm.statut,
+            ferm.texte
+        );
         let me3 = m.appel("GET", "/auth/me", Some(&jeton), None).await;
-        assert_eq!(me3.statut.as_u16(), 401, "un accès fermé doit invalider le jeton");
+        assert_eq!(
+            me3.statut.as_u16(),
+            401,
+            "un accès fermé doit invalider le jeton"
+        );
     });
 }
 
@@ -427,9 +460,18 @@ fn rs3_logout_invalide_le_jeton_vole() {
         let jeton = l.json["token"].as_str().expect("jeton").to_string();
         // L'« attaquant » copie le jeton ; la victime se déconnecte.
         let out = m.appel("POST", "/auth/logout", Some(&jeton), None).await;
-        assert!(out.statut.is_success(), "logout : {} {}", out.statut, out.texte);
+        assert!(
+            out.statut.is_success(),
+            "logout : {} {}",
+            out.statut,
+            out.texte
+        );
         let apres = m.appel("GET", "/auth/me", Some(&jeton), None).await;
-        assert_eq!(apres.statut.as_u16(), 401, "le jeton révoqué par logout doit être refusé");
+        assert_eq!(
+            apres.statut.as_u16(),
+            401,
+            "le jeton révoqué par logout doit être refusé"
+        );
     });
 }
 
@@ -457,7 +499,10 @@ fn rs3_jeton_mobile_de_a_ne_voit_rien_de_b() {
         ] {
             let rep = m.appel("GET", &chemin, Some(&jeton), None).await;
             if rep.est_succes() {
-                let texte = rep.texte.replace(&eleve_b.to_string(), "").replace(&foyer_b.to_string(), "");
+                let texte = rep
+                    .texte
+                    .replace(&eleve_b.to_string(), "")
+                    .replace(&foyer_b.to_string(), "");
                 for f in fuites(m, &texte, INTERDITS_GLOBAUX) {
                     echecs.push(format!("{chemin} : {f}"));
                 }
@@ -466,7 +511,11 @@ fn rs3_jeton_mobile_de_a_ne_voit_rien_de_b() {
                 }
             }
         }
-        assert!(echecs.is_empty(), "jeton mobile de A voit des données de B :\n{}", echecs.join("\n"));
+        assert!(
+            echecs.is_empty(),
+            "jeton mobile de A voit des données de B :\n{}",
+            echecs.join("\n")
+        );
     });
 }
 
@@ -512,7 +561,14 @@ fn rs3_01_parent_non_payeur_sans_acces_a_la_facturation() {
     rt().block_on(async {
         let jeton = m.jeton(Parent).to_string();
         // Référence : payeuse, elle accède à sa facture.
-        let avant = m.appel("GET", &format!("/facturation/factures/{facture}"), Some(&jeton), None).await;
+        let avant = m
+            .appel(
+                "GET",
+                &format!("/facturation/factures/{facture}"),
+                Some(&jeton),
+                None,
+            )
+            .await;
         assert!(
             avant.est_succes(),
             "la payeuse doit lire sa facture au départ (obtenu {})",
@@ -521,21 +577,43 @@ fn rs3_01_parent_non_payeur_sans_acces_a_la_facturation() {
 
         // On la bascule en NON payeuse (parent séparé sans charge de paiement).
         let maj = regler_est_payeur(lily, foyer, false).await;
-        assert_eq!(maj, 1, "le lien payeur de Lily sur le foyer de Harry doit exister");
+        assert_eq!(
+            maj, 1,
+            "le lien payeur de Lily sur le foyer de Harry doit exister"
+        );
 
         let mut echecs = Vec::new();
         // Lecture de la facture et de la quittance par identifiant.
-        let f = m.appel("GET", &format!("/facturation/factures/{facture}"), Some(&jeton), None).await;
+        let f = m
+            .appel(
+                "GET",
+                &format!("/facturation/factures/{facture}"),
+                Some(&jeton),
+                None,
+            )
+            .await;
         if f.est_succes() {
-            echecs.push(format!("GET facture : 2xx ({}) pour un parent non payeur", f.statut.as_u16()));
+            echecs.push(format!(
+                "GET facture : 2xx ({}) pour un parent non payeur",
+                f.statut.as_u16()
+            ));
         }
         // Historique IBAN du foyer.
-        let iban = m.appel("GET", &format!("/foyers/{foyer}/iban-histo"), Some(&jeton), None).await;
+        let iban = m
+            .appel(
+                "GET",
+                &format!("/foyers/{foyer}/iban-histo"),
+                Some(&jeton),
+                None,
+            )
+            .await;
         if iban.est_succes() && !iban.est_vide() {
             echecs.push("GET iban-histo : données pour un parent non payeur".into());
         }
         // Liste des mandats SEPA : ne doit rien montrer du foyer.
-        let mandats = m.appel("GET", "/facturation/sepa/mandats", Some(&jeton), None).await;
+        let mandats = m
+            .appel("GET", "/facturation/sepa/mandats", Some(&jeton), None)
+            .await;
         if mandats.est_succes() && mandats.texte.contains(&foyer.to_string()) {
             echecs.push("GET sepa/mandats : mandat du foyer visible par un non payeur".into());
         }
@@ -604,7 +682,12 @@ fn rs3_04_edt_annulation_absence_rh_d_un_autre_etablissement() {
                 })),
             )
             .await;
-        assert!(decl.statut.is_success(), "déclaration absence RH dans B : {} {}", decl.statut, decl.texte);
+        assert!(
+            decl.statut.is_success(),
+            "déclaration absence RH dans B : {} {}",
+            decl.statut,
+            decl.texte
+        );
         let absence_b = uuid_de(&decl.json["id"]);
 
         // 2. Trouver un créneau de A (jeton du Prof de A).
@@ -614,9 +697,20 @@ fn rs3_04_edt_annulation_absence_rh_d_un_autre_etablissement() {
         let mut jour_a = base;
         for d in 0..7 {
             let jour = base + chrono::Duration::days(d);
-            let r = m.appel("GET", &format!("/edt/mes-creneaux?jour={jour}"), Some(&prof_a), None).await;
+            let r = m
+                .appel(
+                    "GET",
+                    &format!("/edt/mes-creneaux?jour={jour}"),
+                    Some(&prof_a),
+                    None,
+                )
+                .await;
             if let Some(c) = r.json.as_array().and_then(|a| a.first()).cloned() {
-                let cid = if c["creneau_id"].is_null() { c["id"].clone() } else { c["creneau_id"].clone() };
+                let cid = if c["creneau_id"].is_null() {
+                    c["id"].clone()
+                } else {
+                    c["creneau_id"].clone()
+                };
                 if cid.is_string() {
                     creneau_a = Some(uuid_de(&cid));
                     jour_a = jour;
@@ -651,13 +745,14 @@ fn rs3_04_edt_annulation_absence_rh_d_un_autre_etablissement() {
     });
 }
 
-
 // ───────────────────────── Finances : double encaissement SEPA (RS3-02) ─────────────────────────
 
 /// Mandat SEPA actif du foyer (réutilise l'existant : un seul mandat actif par foyer).
 async fn mandat_actif_ou_cree(m: &Monde, foyer: Uuid) -> Uuid {
     let dir = m.jeton(Direction).to_string();
-    let liste = m.appel("GET", "/facturation/sepa/mandats", Some(&dir), None).await;
+    let liste = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&dir), None)
+        .await;
     if let Some(a) = liste.json.as_array() {
         for x in a {
             if x["foyer_id"].as_str() == Some(&foyer.to_string())
@@ -681,7 +776,12 @@ async fn mandat_actif_ou_cree(m: &Monde, foyer: Uuid) -> Uuid {
             })),
         )
         .await;
-    assert!(mandat.est_succes(), "mandat : {} {}", mandat.statut, mandat.texte);
+    assert!(
+        mandat.est_succes(),
+        "mandat : {} {}",
+        mandat.statut,
+        mandat.texte
+    );
     uuid_de(&mandat.json["id"])
 }
 
@@ -704,7 +804,12 @@ async fn facture_emise_sans_echeance(m: &Monde, total: i64) -> Uuid {
     assert!(rep.est_succes(), "facture : {} {}", rep.statut, rep.texte);
     let id = uuid_de(&rep.json["facture"]["id"]);
     let em = m
-        .appel("POST", &format!("/facturation/factures/{id}/emettre"), Some(&dir), None)
+        .appel(
+            "POST",
+            &format!("/facturation/factures/{id}/emettre"),
+            Some(&dir),
+            None,
+        )
         .await;
     assert!(em.est_succes(), "émission : {} {}", em.statut, em.texte);
     id
@@ -731,8 +836,19 @@ async fn preparer_prelevement(m: &Monde) -> Option<(Uuid, String)> {
             })),
         )
         .await;
-    assert!(prev.est_succes(), "prélèvement : {} {}", prev.statut, prev.texte);
-    Some((uuid_de(&prev.json["id"]), prev.json["end_to_end_id"].as_str().expect("e2e").to_string()))
+    assert!(
+        prev.est_succes(),
+        "prélèvement : {} {}",
+        prev.statut,
+        prev.texte
+    );
+    Some((
+        uuid_de(&prev.json["id"]),
+        prev.json["end_to_end_id"]
+            .as_str()
+            .expect("e2e")
+            .to_string(),
+    ))
 }
 
 async fn nb_encaissements(e2e: &str) -> i64 {
@@ -893,5 +1009,9 @@ fn rs3_inventaire_couvre_tous_les_fichiers_de_routes() {
         }
     }
     let r = routes_src::routes();
-    assert!(r.len() > 250, "inventaire des routes incomplet : {}", r.len());
+    assert!(
+        r.len() > 250,
+        "inventaire des routes incomplet : {}",
+        r.len()
+    );
 }

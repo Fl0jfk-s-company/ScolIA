@@ -16,13 +16,11 @@
 //! transaction** (outbox, S2-0) : `vs.absence_declaree`, `vs.absence_rapprochee`,
 //! `vs.appel_relance`.
 
-use crate::assiduite::{
-    bornes_mois, heure_paris, seance_couverte, Periode,
-    RegleAssiduite,
-};
+use crate::assiduite::{bornes_mois, heure_paris, seance_couverte, Periode, RegleAssiduite};
 use crate::outbox::Publier;
 use crate::pg_err::map_sqlx;
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use domain_eleve::DomainError;
 use ent_auth::{Action, Role};
@@ -32,7 +30,6 @@ use serde_json::json;
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 /// Types d'événements de la vie scolaire (lot S2-4). Constantes locales : le
 /// catalogue central (`ent_events::types`) est partagé entre lots en parallèle.
@@ -486,7 +483,11 @@ impl PgEnt {
             return Ok(false);
         };
         let seance_ref = creneau_id.unwrap_or(appel_id);
-        let seance_source = if creneau_id.is_some() { "edt_creneau" } else { "activite" };
+        let seance_source = if creneau_id.is_some() {
+            "edt_creneau"
+        } else {
+            "activite"
+        };
         let seance_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_absence_seance
@@ -507,16 +508,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let decls = rapprocher_seance_tx(
-            tx,
-            etablissement_id,
-            eleve_id,
-            seance_id,
-            jour,
-            debut,
-            fin,
-        )
-        .await?;
+        let decls =
+            rapprocher_seance_tx(tx, etablissement_id, eleve_id, seance_id, jour, debut, fin)
+                .await?;
         Ok(!decls.is_empty())
     }
 
@@ -739,8 +733,7 @@ impl PgEnt {
             .await?;
         // Déclaration après coup : les absences déjà constatées sur la période
         // deviennent « prévenues » (rapprochement dans l'autre sens).
-        let rapprochees =
-            rapprocher_declaration_tx(&mut tx, etab, id, cmd.eleve_id).await?;
+        let rapprochees = rapprocher_declaration_tx(&mut tx, etab, id, cmd.eleve_id).await?;
         if rapprochees > 0 {
             tx.publier_avec(
                 MetierEventDraft {
@@ -774,7 +767,9 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let decl = sqlx::query_as::<_, DeclarationAbsence>(&format!(
             "SELECT {COLONNES_DECLARATION} FROM ent_absence_declaration
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
@@ -915,19 +910,24 @@ impl PgEnt {
             return Ok(Vec::new());
         };
         let eleves: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
-        let decls: Vec<(Uuid, NaiveDate, Option<NaiveTime>, NaiveDate, Option<NaiveTime>)> =
-            sqlx::query_as(
-                "SELECT eleve_id, debut_jour, debut_heure, fin_jour, fin_heure
+        let decls: Vec<(
+            Uuid,
+            NaiveDate,
+            Option<NaiveTime>,
+            NaiveDate,
+            Option<NaiveTime>,
+        )> = sqlx::query_as(
+            "SELECT eleve_id, debut_jour, debut_heure, fin_jour, fin_heure
                    FROM ent_absence_declaration
                   WHERE etablissement_id = $1 AND statut = 'active' AND eleve_id = ANY($2)
                     AND debut_jour <= $3 AND fin_jour >= $3",
-            )
-            .bind(etablissement_id)
-            .bind(&eleves)
-            .bind(appel.jour)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        )
+        .bind(etablissement_id)
+        .bind(&eleves)
+        .bind(appel.jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut out: Vec<Uuid> = decls
             .into_iter()
             .filter(|(_, dj, dh, fj, fh)| {
@@ -1022,33 +1022,41 @@ impl PgEnt {
         let mut par_eleve: BTreeMap<Uuid, (i64, i64)> = BTreeMap::new();
         // AS4 : un mois arrêté se lit dans le décompte figé (jamais recalculé) ; sinon le décompte vivant,
         // avec le seuil de la règle en vigueur le dernier jour déjà écoulé du mois.
-        let (arrete, seuil_signalement) = if let Some(figes) = self.mois_arrete(etablissement_id, debut).await? {
-            for f in &figes {
-                par_eleve.insert(f.eleve_id, (i64::from(f.demi_journees), i64::from(f.non_justifiees)));
-            }
-            let seuil = match figes.first() {
-                Some(f) => f.seuil_signalement,
-                None => self.regle_asd_en_vigueur(etablissement_id, dernier).await?.seuil_signalement_demi_journees,
-            };
-            (true, seuil)
-        } else {
-            let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
-            let seuil = self
-                .regle_asd_en_vigueur(etablissement_id, dernier.min(aujourdhui))
-                .await?
-                .seuil_signalement_demi_journees;
-            let dj = self
-                .demi_journees(etablissement_id, None, debut, dernier)
-                .await?;
-            for d in dj.iter().filter(|d| d.comptee) {
-                let e = par_eleve.entry(d.eleve_id).or_default();
-                e.0 += 1;
-                if d.non_justifiee {
-                    e.1 += 1;
+        let (arrete, seuil_signalement) =
+            if let Some(figes) = self.mois_arrete(etablissement_id, debut).await? {
+                for f in &figes {
+                    par_eleve.insert(
+                        f.eleve_id,
+                        (i64::from(f.demi_journees), i64::from(f.non_justifiees)),
+                    );
                 }
-            }
-            (false, seuil)
-        };
+                let seuil = match figes.first() {
+                    Some(f) => f.seuil_signalement,
+                    None => {
+                        self.regle_asd_en_vigueur(etablissement_id, dernier)
+                            .await?
+                            .seuil_signalement_demi_journees
+                    }
+                };
+                (true, seuil)
+            } else {
+                let aujourdhui = self.aujourdhui_etablissement(etablissement_id).await?;
+                let seuil = self
+                    .regle_asd_en_vigueur(etablissement_id, dernier.min(aujourdhui))
+                    .await?
+                    .seuil_signalement_demi_journees;
+                let dj = self
+                    .demi_journees(etablissement_id, None, debut, dernier)
+                    .await?;
+                for d in dj.iter().filter(|d| d.comptee) {
+                    let e = par_eleve.entry(d.eleve_id).or_default();
+                    e.0 += 1;
+                    if d.non_justifiee {
+                        e.1 += 1;
+                    }
+                }
+                (false, seuil)
+            };
         let ids: Vec<Uuid> = par_eleve.keys().copied().collect();
         let noms: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
@@ -1104,7 +1112,8 @@ impl PgEnt {
     ) -> Result<VerificationAppels, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelVerifier)
             .await?;
-        self.verifier_appels(etablissement_id, jour, maintenant).await
+        self.verifier_appels(etablissement_id, jour, maintenant)
+            .await
     }
 
     pub(crate) async fn verifier_appels(
@@ -1144,7 +1153,8 @@ impl PgEnt {
         for s in &seances {
             let debut_dt = jour.and_time(s.heure_debut);
             let fin_dt = jour.and_time(s.heure_fin);
-            let echeance = debut_dt + Duration::minutes(i64::from(regle.delai_verification_minutes));
+            let echeance =
+                debut_dt + Duration::minutes(i64::from(regle.delai_verification_minutes));
             let etat = match appel_par_creneau.get(&s.seance_ref) {
                 None if maintenant >= echeance => "non_fait",
                 Some((_, statut)) if statut == "ouvert" && maintenant >= fin_dt => "non_clos",
@@ -1194,20 +1204,27 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let decls: Vec<(Uuid, NaiveDate, Option<NaiveTime>, NaiveDate, Option<NaiveTime>)> =
-            sqlx::query_as(
-                "SELECT eleve_id, debut_jour, debut_heure, fin_jour, fin_heure
+        let decls: Vec<(
+            Uuid,
+            NaiveDate,
+            Option<NaiveTime>,
+            NaiveDate,
+            Option<NaiveTime>,
+        )> = sqlx::query_as(
+            "SELECT eleve_id, debut_jour, debut_heure, fin_jour, fin_heure
                    FROM ent_absence_declaration
                   WHERE etablissement_id = $1 AND statut = 'active'
                     AND debut_jour <= $2 AND fin_jour >= $2",
-            )
-            .bind(etablissement_id)
-            .bind(jour)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-        let mut par_eleve: BTreeMap<Uuid, Vec<&(Uuid, String, String, NaiveTime, NaiveTime, String)>> =
-            BTreeMap::new();
+        )
+        .bind(etablissement_id)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut par_eleve: BTreeMap<
+            Uuid,
+            Vec<&(Uuid, String, String, NaiveTime, NaiveTime, String)>,
+        > = BTreeMap::new();
         for l in &lignes {
             par_eleve.entry(l.0).or_default().push(l);
         }
@@ -1217,10 +1234,7 @@ impl PgEnt {
             let (nom, prenom) = (ls[0].1.clone(), ls[0].2.clone());
             // Absent puis présent (ou en retard) à une séance qui commence ensuite.
             if let Some(absent) = ls.iter().find(|l| l.5 == "absent") {
-                if let Some(present) = ls
-                    .iter()
-                    .find(|l| l.3 >= absent.4 && (l.5 == "present"))
-                {
+                if let Some(present) = ls.iter().find(|l| l.3 >= absent.4 && (l.5 == "present")) {
                     out.push(IncoherenceAppel {
                         eleve_id: eleve,
                         nom: nom.clone(),
@@ -1292,7 +1306,9 @@ impl PgEnt {
             return Err(EntDbError::Domain(DomainError::Conflit));
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_appel_relance
                 (id, etablissement_id, creneau_id, jour, destinataire_user_id, envoyee_par_user_id)
@@ -1454,7 +1470,9 @@ impl PgEnt {
                 }
             })
             .collect();
-        let verification = self.verifier_appels(etablissement_id, jour, maintenant).await?;
+        let verification = self
+            .verifier_appels(etablissement_id, jour, maintenant)
+            .await?;
         Ok(TableauJour {
             jour,
             absents,
@@ -1520,19 +1538,24 @@ async fn rapprocher_seance_tx(
     debut: NaiveTime,
     fin: NaiveTime,
 ) -> Result<Vec<Uuid>, EntDbError> {
-    let decls: Vec<(Uuid, NaiveDate, Option<NaiveTime>, NaiveDate, Option<NaiveTime>)> =
-        sqlx::query_as(
-            "SELECT id, debut_jour, debut_heure, fin_jour, fin_heure
+    let decls: Vec<(
+        Uuid,
+        NaiveDate,
+        Option<NaiveTime>,
+        NaiveDate,
+        Option<NaiveTime>,
+    )> = sqlx::query_as(
+        "SELECT id, debut_jour, debut_heure, fin_jour, fin_heure
                FROM ent_absence_declaration
               WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'active'
                 AND debut_jour <= $3 AND fin_jour >= $3",
-        )
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+    )
+    .bind(etablissement_id)
+    .bind(eleve_id)
+    .bind(jour)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
     let mut couvrantes = Vec::new();
     for (id, dj, dh, fj, fh) in decls {
         if seance_couverte(jour, debut, fin, dj, dh, fj, fh) {
@@ -1550,12 +1573,14 @@ async fn rapprocher_seance_tx(
         }
     }
     if !couvrantes.is_empty() {
-        sqlx::query("UPDATE ent_absence_seance SET prevenue = true WHERE etablissement_id = $1 AND id = $2")
-            .bind(etablissement_id)
-            .bind(seance_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_absence_seance SET prevenue = true WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(seance_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
     }
     Ok(couvrantes)
 }

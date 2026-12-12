@@ -83,7 +83,12 @@ pub fn proposer(points: &[PointCalcul], methode: &str, seuil: usize) -> Proposit
             retenus.push((p.date, p.equivalent));
         }
     }
-    let methode_s = if methode == "meilleur" { "meilleur" } else { "plus_recent" }.to_string();
+    let methode_s = if methode == "meilleur" {
+        "meilleur"
+    } else {
+        "plus_recent"
+    }
+    .to_string();
     if nb_elements < seuil {
         return Proposition {
             rang: None,
@@ -105,8 +110,16 @@ pub fn proposer(points: &[PointCalcul], methode: &str, seuil: usize) -> Proposit
         if bas == haut {
             bas
         } else {
-            let plus_recent = retenus.iter().max_by_key(|r| (r.0, r.1)).map(|r| r.1).unwrap_or(haut);
-            if (plus_recent - bas).abs() <= (haut - plus_recent).abs() { bas } else { haut }
+            let plus_recent = retenus
+                .iter()
+                .max_by_key(|r| (r.0, r.1))
+                .map(|r| r.1)
+                .unwrap_or(haut);
+            if (plus_recent - bas).abs() <= (haut - plus_recent).abs() {
+                bas
+            } else {
+                haut
+            }
         }
     };
     let derniers: Vec<&str> = tries.iter().map(|r| nom_niveau(*r)).collect();
@@ -151,8 +164,18 @@ pub struct SyntheseVue {
 }
 
 impl PgEnt {
-    async fn c3_exiger_eleve(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
-        if Role::parse(role).is_some_and(|r| r.is_staff()) && self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve).await? {
+    async fn c3_exiger_eleve(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        if Role::parse(role).is_some_and(|r| r.is_staff())
+            && self
+                .autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, eleve)
+                .await?
+        {
             Ok(())
         } else {
             Err(introuvable())
@@ -160,7 +183,15 @@ impl PgEnt {
     }
 
     /// Proposition de synthèse pour (élève, enseignement, période) avec son explication (CMP-140). Rien n'est enregistré.
-    pub async fn competences_synthese_proposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, matiere: Uuid, periode: Uuid) -> Result<Proposition, EntDbError> {
+    pub async fn competences_synthese_proposer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+        matiere: Uuid,
+        periode: Uuid,
+    ) -> Result<Proposition, EntDbError> {
         self.c3_exiger_eleve(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = c3_proposition(&mut tx, etab, eleve, matiere, periode).await?;
@@ -169,8 +200,15 @@ impl PgEnt {
     }
 
     /// Valide ou choisit la synthèse (CMP-141, CMP-142, CMP-148). Corriger crée une version ; l'ancienne valeur est conservée.
-    pub async fn competences_synthese_valider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: ValiderSynthese) -> Result<SyntheseVue, EntDbError> {
-        self.c3_exiger_eleve(etab, acteur, role, cmd.eleve_id).await?;
+    pub async fn competences_synthese_valider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: ValiderSynthese,
+    ) -> Result<SyntheseVue, EntDbError> {
+        self.c3_exiger_eleve(etab, acteur, role, cmd.eleve_id)
+            .await?;
         if !["valide", "non_evalue", "non_evalue_prof_absent"].contains(&cmd.statut.as_str()) {
             return Err(refus(RefusMetier::Invalide, "statut de synthèse inconnu"));
         }
@@ -178,28 +216,37 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "un niveau si et seulement si la synthèse est validée (aucun statut n'est converti en niveau)"));
         }
         // « Professeur absent » : geste de la direction (CC-22).
-        if cmd.statut == "non_evalue_prof_absent" && !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+        if cmd.statut == "non_evalue_prof_absent"
+            && !matches!(Role::parse(role), Some(Role::Admin | Role::Direction))
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let periode: Option<(String,)> = sqlx::query_as("SELECT statut FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.periode_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let periode: Option<(String,)> = sqlx::query_as(
+            "SELECT statut FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cmd.periode_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let (etat,) = periode.ok_or_else(introuvable)?;
         if etat == "fermee" {
-            return Err(refus(RefusMetier::Conflit, "période fermée : la synthèse ne se modifie plus (correction par la direction)"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "période fermée : la synthèse ne se modifie plus (correction par la direction)",
+            ));
         }
-        let matiere: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.matiere_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let matiere: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(cmd.matiere_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         matiere.ok_or_else(introuvable)?;
-        let prop = c3_proposition(&mut tx, etab, cmd.eleve_id, cmd.matiere_id, cmd.periode_id).await?;
+        let prop =
+            c3_proposition(&mut tx, etab, cmd.eleve_id, cmd.matiere_id, cmd.periode_id).await?;
         let niveau_id = match cmd.niveau.as_deref() {
             None => None,
             Some(code) => {
@@ -210,7 +257,10 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                Some(n.ok_or_else(|| refus(RefusMetier::Invalide, "niveau inconnu"))?.0)
+                Some(
+                    n.ok_or_else(|| refus(RefusMetier::Invalide, "niveau inconnu"))?
+                        .0,
+                )
             }
         };
         let ecart = prop.rang.is_some() && cmd.niveau.as_deref() != prop.niveau_code.as_deref();
@@ -281,7 +331,14 @@ impl PgEnt {
     }
 
     /// Synthèses d'une période pour un enseignement (état de préparation : celles qui manquent se voient par différence).
-    pub async fn competences_syntheses_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid, periode: Uuid) -> Result<Vec<SyntheseVue>, EntDbError> {
+    pub async fn competences_syntheses_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+        periode: Uuid,
+    ) -> Result<Vec<SyntheseVue>, EntDbError> {
         self.c3_exiger_eleve(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_synthese WHERE etablissement_id = $1 AND eleve_id = $2 AND periode_id = $3 ORDER BY matiere_id")
@@ -300,13 +357,21 @@ impl PgEnt {
     }
 }
 
-async fn c3_proposition(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, matiere: Uuid, periode: Uuid) -> Result<Proposition, EntDbError> {
-    let per: Option<(NaiveDate, NaiveDate)> = sqlx::query_as("SELECT date_debut, date_fin FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(periode)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
+async fn c3_proposition(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    matiere: Uuid,
+    periode: Uuid,
+) -> Result<Proposition, EntDbError> {
+    let per: Option<(NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT date_debut, date_fin FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(periode)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     let (debut, fin) = per.ok_or_else(introuvable)?;
     let rows = sqlx::query(
         "SELECT p.element_id, p.date_positionnement, n.equivalent_maitrise
@@ -328,14 +393,23 @@ async fn c3_proposition(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, matier
     .map_err(db)?;
     let points: Vec<PointCalcul> = rows
         .iter()
-        .map(|r| PointCalcul { element: r.get("element_id"), date: r.get("date_positionnement"), equivalent: r.get("equivalent_maitrise") })
+        .map(|r| PointCalcul {
+            element: r.get("element_id"),
+            date: r.get("date_positionnement"),
+            equivalent: r.get("equivalent_maitrise"),
+        })
         .collect();
     let methode = c3_methode(conn, etab, eleve, debut).await?;
     Ok(proposer(&points, &methode, SEUIL_ELEMENTS))
 }
 
 /// Méthode de l'année pour le niveau de la classe de l'élève (`cmp_parametre_annee`), « plus récent » par défaut.
-async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
+async fn c3_methode(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    date: NaiveDate,
+) -> Result<String, EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $3)")
         .bind(etab)
         .bind(eleve)
@@ -343,7 +417,9 @@ async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: Naiv
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-    let Some(classe) = classe else { return Ok("plus_recent".into()) };
+    let Some(classe) = classe else {
+        return Ok("plus_recent".into());
+    };
     let m: Option<(String,)> = sqlx::query_as(
         "SELECT p.methode_synthese FROM ent_classe c
            JOIN cmp_parametre_annee p ON p.etablissement_id = c.etablissement_id AND p.annee_id = c.annee_id AND p.niveau_id = c.niveau_id
@@ -357,7 +433,12 @@ async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: Naiv
     Ok(m.map(|(m,)| m).unwrap_or_else(|| "plus_recent".into()))
 }
 
-async fn c3_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, ecart_recalcule: bool) -> Result<SyntheseVue, EntDbError> {
+async fn c3_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    ecart_recalcule: bool,
+) -> Result<SyntheseVue, EntDbError> {
     let r = sqlx::query(
         "SELECT s.id, s.eleve_id, s.matiere_id, s.periode_id, s.statut, n.code AS niveau_code, n.equivalent_maitrise AS rang_retenu,
                 s.proposition_rang, s.version, s.auteur_user_id, s.modifie_le
@@ -379,7 +460,8 @@ async fn c3_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, ecart_recalcule: 
         statut: r.get("statut"),
         niveau_code: r.get("niveau_code"),
         proposition_rang: proposition,
-        different_de_la_proposition: ecart_recalcule || (proposition.is_some() && retenu.is_some() && proposition != retenu),
+        different_de_la_proposition: ecart_recalcule
+            || (proposition.is_some() && retenu.is_some() && proposition != retenu),
         version: r.get("version"),
         auteur_user_id: r.get("auteur_user_id"),
         modifie_le: r.get("modifie_le"),
@@ -397,14 +479,39 @@ mod tests {
     /// Test d'or du §7.5 : Léa, 4ᵉ B, français, T1.
     #[test]
     fn exemple_de_lea_donne_satisfaisante() {
-        let (e1, e2, e3, e4) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        let (e1, e2, e3, e4) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
         let pts = [
-            PointCalcul { element: e1, date: d(9, 19), equivalent: 2 },
-            PointCalcul { element: e1, date: d(11, 14), equivalent: 3 },
-            PointCalcul { element: e2, date: d(10, 3), equivalent: 2 },
+            PointCalcul {
+                element: e1,
+                date: d(9, 19),
+                equivalent: 2,
+            },
+            PointCalcul {
+                element: e1,
+                date: d(11, 14),
+                equivalent: 3,
+            },
+            PointCalcul {
+                element: e2,
+                date: d(10, 3),
+                equivalent: 2,
+            },
             // 10/10 « absent » n'entre pas : il n'est pas un point de calcul.
-            PointCalcul { element: e3, date: d(11, 7), equivalent: 3 },
-            PointCalcul { element: e4, date: d(11, 21), equivalent: 4 },
+            PointCalcul {
+                element: e3,
+                date: d(11, 7),
+                equivalent: 3,
+            },
+            PointCalcul {
+                element: e4,
+                date: d(11, 21),
+                equivalent: 4,
+            },
         ];
         for methode in ["plus_recent", "meilleur"] {
             let p = proposer(&pts, methode, 2);
@@ -418,13 +525,28 @@ mod tests {
     fn l_ordre_des_saisies_est_sans_effet_et_moins_de_deux_elements_ne_propose_rien() {
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let pts = vec![
-            PointCalcul { element: a, date: d(9, 1), equivalent: 1 },
-            PointCalcul { element: a, date: d(10, 1), equivalent: 4 },
-            PointCalcul { element: b, date: d(10, 5), equivalent: 2 },
+            PointCalcul {
+                element: a,
+                date: d(9, 1),
+                equivalent: 1,
+            },
+            PointCalcul {
+                element: a,
+                date: d(10, 1),
+                equivalent: 4,
+            },
+            PointCalcul {
+                element: b,
+                date: d(10, 5),
+                equivalent: 2,
+            },
         ];
         let mut inverse = pts.clone();
         inverse.reverse();
-        assert_eq!(proposer(&pts, "plus_recent", 2), proposer(&inverse, "plus_recent", 2));
+        assert_eq!(
+            proposer(&pts, "plus_recent", 2),
+            proposer(&inverse, "plus_recent", 2)
+        );
         // plus récent : a=4, b=2 → égalité 2/4 → le plus récent (b=2) l'emporte vers le bas.
         assert_eq!(proposer(&pts, "plus_recent", 2).rang, Some(2));
         // meilleur : a=4, b=2, même répartition.

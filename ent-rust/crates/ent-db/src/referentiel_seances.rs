@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{NaiveDateTime, Datelike, Duration, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use domain_eleve::{creneau_actif_semaine, semaine_ab_au_jour, EdtSemaineAb};
 use ent_auth::Action;
 use ent_events::AggregateKind;
@@ -128,7 +128,9 @@ fn creneau_de_grille(
             .iter()
             .find(|g| g.site_id == site && g.heure_debut == debut)
     };
-    site_id.and_then(|s| cherche(Some(s))).or_else(|| cherche(None))
+    site_id
+        .and_then(|s| cherche(Some(s)))
+        .or_else(|| cherche(None))
 }
 
 /// Calcule les séances attendues sur `[du, au]` : fonction pure (testée sans base).
@@ -142,8 +144,10 @@ pub fn planifier_seances(
     exceptions: &[ExceptionSource],
     grille: &[CreneauGrille],
 ) -> (Vec<SeancePlan>, i64, i64) {
-    let exc: HashMap<(Uuid, NaiveDate), &ExceptionSource> =
-        exceptions.iter().map(|e| ((e.creneau_id, e.jour), e)).collect();
+    let exc: HashMap<(Uuid, NaiveDate), &ExceptionSource> = exceptions
+        .iter()
+        .map(|e| ((e.creneau_id, e.jour), e))
+        .collect();
     let mut plans = Vec::new();
     let mut jours_neutres = 0;
     let mut ab_ignores: HashSet<Uuid> = HashSet::new();
@@ -195,8 +199,12 @@ pub fn planifier_seances(
                 }
                 None => {
                     let midi = NaiveTime::from_hms_opt(12, 30, 0).expect("heure valide");
-                    plan.demi_journee =
-                        if c.heure_debut < midi { "matin" } else { "apres_midi" }.into();
+                    plan.demi_journee = if c.heure_debut < midi {
+                        "matin"
+                    } else {
+                        "apres_midi"
+                    }
+                    .into();
                 }
             }
             if let Some(e) = exc.get(&(c.id, jour)) {
@@ -209,10 +217,9 @@ pub fn planifier_seances(
                             plan.salle = e.nouvelle_salle.clone();
                         }
                     }
-                    "changement_salle"
-                        if e.nouvelle_salle.is_some() => {
-                            plan.salle = e.nouvelle_salle.clone();
-                        }
+                    "changement_salle" if e.nouvelle_salle.is_some() => {
+                        plan.salle = e.nouvelle_salle.clone();
+                    }
                     _ => {}
                 }
             }
@@ -422,7 +429,9 @@ impl PgEnt {
         }
         // D8 (socle 10 T0) : « aujourd'hui » est le jour de l'établissement, pas le jour UTC.
         let aujourdhui = self.aujourdhui_etablissement(e).await?;
-        let du = du.unwrap_or_else(|| aujourdhui.clamp(debut, fin)).max(debut);
+        let du = du
+            .unwrap_or_else(|| aujourdhui.clamp(debut, fin))
+            .max(debut);
         let au = au.unwrap_or(fin).min(fin);
         if au < du || (au - du).num_days() > 400 {
             return Err(invalide());
@@ -467,8 +476,7 @@ impl PgEnt {
         let reprise = Self::reprendre_creneaux_tx(tx, a, annee_id).await?;
         // Socle 10 (T5a) : les séances viennent des PLACEMENTS de la version en vigueur à chaque date (base, surchargée par
         // les versions temporaires) ; les créneaux historiques sans cours produisent les leurs comme avant.
-        let sources =
-            sources_du_plan(tx, e, annee_id, fin, du, au, &grille).await?;
+        let sources = sources_du_plan(tx, e, annee_id, fin, du, au, &grille).await?;
         let mut plans: Vec<SeancePlan> = Vec::new();
         let (mut jours_neutralises, mut creneaux_ab_ignores) = (0i64, 0i64);
         for tranche in &sources.tranches {
@@ -482,7 +490,14 @@ impl PgEnt {
                 &grille,
             );
             if !tranche.temporaire {
-                p.retain(|x| !exclu_par_temporaire(&sources.cours_du_creneau, &sources.exclusions, x.creneau_id, x.jour));
+                p.retain(|x| {
+                    !exclu_par_temporaire(
+                        &sources.cours_du_creneau,
+                        &sources.exclusions,
+                        x.creneau_id,
+                        x.jour,
+                    )
+                });
             }
             jours_neutralises = jours_neutralises.max(jn);
             creneaux_ab_ignores = creneaux_ab_ignores.max(ab);
@@ -518,7 +533,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for p in &mut plans {
-            if let Some((_, _, d, f)) = horaires.iter().find(|(c, j, _, _)| *c == p.creneau_id && *j == p.jour) {
+            if let Some((_, _, d, f)) = horaires
+                .iter()
+                .find(|(c, j, _, _)| *c == p.creneau_id && *j == p.jour)
+            {
                 p.heure_debut = *d;
                 p.heure_fin = *f;
                 p.demi_journee = if *d < NaiveTime::from_hms_opt(12, 30, 0).expect("heure") {
@@ -637,7 +655,8 @@ impl PgEnt {
         for tranche in sources.tranches.iter().filter(|t| t.version_id.is_some()) {
             if let Some(version_id) = tranche.version_id {
                 rapport.rattachees +=
-                    Self::rattacher_seances(tx, e, annee_id, tranche.du, tranche.au, version_id).await?;
+                    Self::rattacher_seances(tx, e, annee_id, tranche.du, tranche.au, version_id)
+                        .await?;
             }
         }
         let ev = publier_agg(
@@ -697,7 +716,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let creneau: Option<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
             "SELECT prof_user_id, classe_id, btrim(classe) FROM ent_edt_creneau
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",

@@ -15,8 +15,8 @@ use ent_types::evaluations::{
     BulletinDetailDto, BulletinDto, CoefMatiereBody, ConseilDto, CreerConseilBody,
     DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
-    ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
-    StatutPeriodeBody, VoeuAvisDto, VueClasseDto,
+    ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto, StatutPeriodeBody,
+    VoeuAvisDto, VueClasseDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -58,7 +58,10 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/eleves/{id}/orientation", get(orientation))
         .route("/evaluations/avis/{id}/reponse", post(reponse_avis))
         .route("/evaluations/bilans-cycle", post(saisir_bilan))
-        .route("/evaluations/bilans-cycle/{id}/valider", post(valider_bilan))
+        .route(
+            "/evaluations/bilans-cycle/{id}/valider",
+            post(valider_bilan),
+        )
         .route("/evaluations/eleves/{id}/bilans-cycle", get(bilans_eleve))
         // Bulletins
         .route("/evaluations/bulletins", get(bulletins_classe))
@@ -94,7 +97,10 @@ struct ExportBody {
     periode_id: Uuid,
 }
 
-async fn services(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ServiceEvaluationDto>>> {
+async fn services(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ServiceEvaluationDto>>> {
     s.ent
         .services_evaluables_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -102,8 +108,15 @@ async fn services(State(s): State<AppState>, session: EntSession) -> Res<Json<Ve
         .map_err(map_db)
 }
 
-async fn periodes(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<PeriodeNotesDto>>> {
-    s.ent.periodes_notes(session.etablissement_id).await.map(Json).map_err(map_db)
+async fn periodes(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<PeriodeNotesDto>>> {
+    s.ent
+        .periodes_notes(session.etablissement_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn statut_periode(
@@ -152,7 +165,12 @@ async fn definir_regles(
     Json(b): Json<ReglesCalculDto>,
 ) -> Res<Json<ReglesCalculDto>> {
     s.ent
-        .definir_regles_calcul_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .definir_regles_calcul_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -164,7 +182,12 @@ async fn coefficient(
     Json(b): Json<CoefMatiereBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .definir_coef_matiere_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .definir_coef_matiere_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -197,7 +220,13 @@ async fn vue_classe(
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<VueClasseDto>> {
     s.ent
-        .vue_classe_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id)
+        .vue_classe_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -210,7 +239,13 @@ async fn releve(
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<ReleveEleveDto>> {
     s.ent
-        .releve_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id, q.periode_id)
+        .releve_eleve_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -222,7 +257,12 @@ async fn appreciation(
     Json(b): Json<AppreciationBody>,
 ) -> Res<Json<AppreciationDto>> {
     s.ent
-        .saisir_appreciation_eva_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .saisir_appreciation_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -234,7 +274,12 @@ async fn conseils(
     Query(q): Query<ClasseQuery>,
 ) -> Res<Json<Vec<ConseilDto>>> {
     s.ent
-        .conseils_eva_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id)
+        .conseils_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.classe_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -271,7 +316,13 @@ async fn decider(
     Json(b): Json<DecisionConseilBody>,
 ) -> Res<Json<DecisionConseilDto>> {
     s.ent
-        .decider_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .decider_conseil_eva_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -284,7 +335,13 @@ async fn avis_voeu(
     Json(b): Json<AvisVoeuBody>,
 ) -> Res<Json<VoeuAvisDto>> {
     s.ent
-        .avis_voeu_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .avis_voeu_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -309,7 +366,13 @@ async fn reponse_avis(
     Json(b): Json<ReponseFamilleBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .repondre_avis_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.reponse)
+        .repondre_avis_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b.reponse,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -357,7 +420,13 @@ async fn bulletins_classe(
     Query(q): Query<ClassePeriodeQuery>,
 ) -> Res<Json<Vec<BulletinDto>>> {
     s.ent
-        .bulletins_classe_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id)
+        .bulletins_classe_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.classe_id,
+            q.periode_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -399,7 +468,11 @@ async fn bulletin(
         .map_err(map_db)
 }
 
-async fn bulletin_pdf(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+async fn bulletin_pdf(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
     let (nom, octets) = s
         .ent
         .bulletin_pdf_for_actor(session.etablissement_id, session.user_id, &session.role, id)

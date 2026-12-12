@@ -96,10 +96,16 @@ pub fn classer(l: &LigneLien, droit: DroitRequis) -> Option<&'static str> {
 
 impl LigneLien {
     fn email_utile(&self) -> Option<String> {
-        self.email.as_deref().map(|e| e.trim().to_lowercase()).filter(|e| e.contains('@'))
+        self.email
+            .as_deref()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| e.contains('@'))
     }
     fn telephone_utile(&self) -> Option<String> {
-        self.telephone.as_deref().map(ent_sms::normalize_phone).filter(|t| !t.is_empty())
+        self.telephone
+            .as_deref()
+            .map(ent_sms::normalize_phone)
+            .filter(|t| !t.is_empty())
     }
     pub fn a_une_coordonnee(&self) -> bool {
         self.email_utile().is_some() || self.telephone_utile().is_some()
@@ -233,7 +239,12 @@ pub struct PlanCanaux {
 /// Préférences de la personne pour la catégorie (N3) : pour U0 et U1 elle retire des canaux externes ; pour U2 et
 /// U3 elle ne retire rien (l'absence ne se désactive pas). Le SMS exige son consentement (`pref.sms`) sauf
 /// plancher de la nature ouvert par l'établissement (`sms_u2_actif`). `None` = défauts.
-pub fn planifier_canaux(n: &NatureAvisDecl, l: &LigneLien, sms_u2_actif: bool, pref: Option<PrefCategorie>) -> PlanCanaux {
+pub fn planifier_canaux(
+    n: &NatureAvisDecl,
+    l: &LigneLien,
+    sms_u2_actif: bool,
+    pref: Option<PrefCategorie>,
+) -> PlanCanaux {
     let pref = pref.unwrap_or_default();
     let retire = |c: Canal| {
         let informatif = n.urgence <= Urgence::U1;
@@ -258,7 +269,12 @@ pub fn planifier_canaux(n: &NatureAvisDecl, l: &LigneLien, sms_u2_actif: bool, p
     if a_compte {
         canaux.push(Canal::InApp);
     }
-    for c in n.canaux_defaut.iter().copied().filter(|c| c.externe() && joignable(*c) && !retire(*c)) {
+    for c in n
+        .canaux_defaut
+        .iter()
+        .copied()
+        .filter(|c| c.externe() && joignable(*c) && !retire(*c))
+    {
         canaux.push(c);
     }
     let externe = |v: &[Canal]| v.iter().any(|c| c.externe());
@@ -293,8 +309,14 @@ impl Destinations {
     /// `true` si la destination est nouvelle (la remise a lieu), `false` si elle est déjà servie.
     pub fn reserver(&mut self, canal: Canal, l: &LigneLien) -> bool {
         match canal {
-            Canal::Email => l.email_utile().map(|e| self.emails.insert(e)).unwrap_or(true),
-            Canal::Sms => l.telephone_utile().map(|t| self.telephones.insert(t)).unwrap_or(true),
+            Canal::Email => l
+                .email_utile()
+                .map(|e| self.emails.insert(e))
+                .unwrap_or(true),
+            Canal::Sms => l
+                .telephone_utile()
+                .map(|t| self.telephones.insert(t))
+                .unwrap_or(true),
             // ENT et push sont propres au compte : jamais dédoublonnés entre personnes.
             Canal::InApp | Canal::Push => true,
         }
@@ -309,7 +331,11 @@ pub enum ExclusionsVues {
     Agrege(String),
 }
 
-pub fn exclusions_vues(exclus: &[(Uuid, String)], non_joignables: usize, habilite: bool) -> ExclusionsVues {
+pub fn exclusions_vues(
+    exclus: &[(Uuid, String)],
+    non_joignables: usize,
+    habilite: bool,
+) -> ExclusionsVues {
     if habilite {
         return ExclusionsVues::Detail(exclus.to_vec());
     }
@@ -353,29 +379,50 @@ mod tests {
         assert_eq!(classer(&ligne(), DroitRequis::VieScolaire), None);
         let mut l = ligne();
         l.peut_voir_vs = false;
-        assert_eq!(classer(&l, DroitRequis::VieScolaire), Some("droit_insuffisant"));
+        assert_eq!(
+            classer(&l, DroitRequis::VieScolaire),
+            Some("droit_insuffisant")
+        );
         assert_eq!(classer(&l, DroitRequis::Lien), None, "le lien suffit");
-        assert_eq!(classer(&l, DroitRequis::Sante), None, "avis de santé : sans `peut_voir_vs`");
+        assert_eq!(
+            classer(&l, DroitRequis::Sante),
+            None,
+            "avis de santé : sans `peut_voir_vs`"
+        );
         // Socle 34 S0 (contre-revue M1) : sans autorité, interdit ou parent d'un majeur → pas d'avis de santé.
         let mut sans = l.clone();
         sans.sante_ok = false;
-        assert_eq!(classer(&sans, DroitRequis::Sante), Some("droit_insuffisant"));
+        assert_eq!(
+            classer(&sans, DroitRequis::Sante),
+            Some("droit_insuffisant")
+        );
         assert_eq!(classer(&sans, DroitRequis::Lien), None);
         l.interdit = true;
         assert_eq!(classer(&l, DroitRequis::Lien), Some("interdiction"));
         l.suspendu = true;
-        assert_eq!(classer(&l, DroitRequis::Lien), Some("lien_suspendu"), "suspendu passe avant");
+        assert_eq!(
+            classer(&l, DroitRequis::Lien),
+            Some("lien_suspendu"),
+            "suspendu passe avant"
+        );
         let mut l = ligne();
         l.ne_pas_solliciter = true;
         assert_eq!(classer(&l, DroitRequis::Lien), Some("ne_pas_solliciter"));
         let mut l = ligne();
         l.membre_parent = false;
-        assert_eq!(classer(&l, DroitRequis::Lien), Some("compte_non_responsable"));
+        assert_eq!(
+            classer(&l, DroitRequis::Lien),
+            Some("compte_non_responsable")
+        );
         let mut l = ligne();
         (l.compte_id, l.email, l.telephone) = (None, None, None);
         assert_eq!(classer(&l, DroitRequis::Lien), Some("aucune_coordonnee"));
         l.email = Some("sans-compte@example.invalid".into());
-        assert_eq!(classer(&l, DroitRequis::Lien), None, "personne sans compte mais joignable");
+        assert_eq!(
+            classer(&l, DroitRequis::Lien),
+            None,
+            "personne sans compte mais joignable"
+        );
     }
 
     #[test]
@@ -400,17 +447,32 @@ mod tests {
         // Sans compte : e-mail seulement, jamais d'ENT ni de push ; sans e-mail, tâche manuelle.
         let mut sans_compte = ligne();
         sans_compte.compte_id = None;
-        let p = planifier_canaux(&crate::ntf::catalogue::PASSAGE_INFIRMERIE, &sans_compte, true, None);
+        let p = planifier_canaux(
+            &crate::ntf::catalogue::PASSAGE_INFIRMERIE,
+            &sans_compte,
+            true,
+            None,
+        );
         assert_eq!(p.canaux, vec![Canal::Email]);
         sans_compte.email = None;
-        let p = planifier_canaux(&crate::ntf::catalogue::PASSAGE_INFIRMERIE, &sans_compte, true, None);
+        let p = planifier_canaux(
+            &crate::ntf::catalogue::PASSAGE_INFIRMERIE,
+            &sans_compte,
+            true,
+            None,
+        );
         assert!(p.canaux.is_empty() && p.a_prevenir);
     }
 
     #[test]
     fn preferences_retirent_pour_u0_u1_mais_pas_pour_u2() {
         let l = ligne();
-        let sans_push = PrefCategorie { push: false, email: true, sms: false, resume: false };
+        let sans_push = PrefCategorie {
+            push: false,
+            email: true,
+            sms: false,
+            resume: false,
+        };
         // U1 (retard) : la personne retire le push, l'e-mail reste.
         let p = planifier_canaux(&RETARD_CONSTATE, &l, false, Some(sans_push));
         assert_eq!(p.canaux, vec![Canal::InApp, Canal::Email]);
@@ -418,11 +480,21 @@ mod tests {
         let p = planifier_canaux(&ABSENCE_CONSTATEE, &l, false, Some(sans_push));
         assert_eq!(p.canaux, vec![Canal::InApp, Canal::Push]);
         // Tout retiré pour un U1 à plancher « ENT » : l'ENT seul, aucune tâche.
-        let rien = PrefCategorie { push: false, email: false, sms: false, resume: false };
+        let rien = PrefCategorie {
+            push: false,
+            email: false,
+            sms: false,
+            resume: false,
+        };
         let p = planifier_canaux(&RETARD_CONSTATE, &l, false, Some(rien));
         assert_eq!((p.canaux, p.a_prevenir), (vec![Canal::InApp], false));
         // Plancher « un externe » : le plancher rétablit un canal malgré le choix (avis d'infirmerie).
-        let p = planifier_canaux(&crate::ntf::catalogue::PASSAGE_INFIRMERIE, &l, false, Some(rien));
+        let p = planifier_canaux(
+            &crate::ntf::catalogue::PASSAGE_INFIRMERIE,
+            &l,
+            false,
+            Some(rien),
+        );
         assert_eq!(p.canaux, vec![Canal::InApp, Canal::Push]);
     }
 
@@ -433,8 +505,14 @@ mod tests {
         let mut b = ligne();
         b.email = Some(" parent@example.INVALID ".into());
         assert!(d.reserver(Canal::Email, &a));
-        assert!(!d.reserver(Canal::Email, &b), "même adresse, casse et espaces ignorés");
-        assert!(d.reserver(Canal::InApp, &b) && d.reserver(Canal::InApp, &a), "l'ENT n'est jamais dédoublonné");
+        assert!(
+            !d.reserver(Canal::Email, &b),
+            "même adresse, casse et espaces ignorés"
+        );
+        assert!(
+            d.reserver(Canal::InApp, &b) && d.reserver(Canal::InApp, &a),
+            "l'ENT n'est jamais dédoublonné"
+        );
         let mut c = ligne();
         c.telephone = Some("06 92 12 34 56".into());
         assert!(d.reserver(Canal::Sms, &a));
@@ -445,9 +523,20 @@ mod tests {
     fn exclusions_agregees_pour_qui_n_est_pas_habilite_r_n51() {
         let e = vec![(Uuid::new_v4(), "interdiction".to_string())];
         assert!(matches!(exclusions_vues(&e, 0, true), ExclusionsVues::Detail(d) if d.len() == 1));
-        assert_eq!(exclusions_vues(&e, 0, false), ExclusionsVues::Agrege("moins de 3".into()));
-        assert_eq!(exclusions_vues(&[], 0, false), ExclusionsVues::Agrege("aucun".into()));
-        let trois: Vec<(Uuid, String)> = (0..2).map(|_| (Uuid::new_v4(), "gel".to_string())).collect();
-        assert_eq!(exclusions_vues(&trois, 1, false), ExclusionsVues::Agrege("3".into()));
+        assert_eq!(
+            exclusions_vues(&e, 0, false),
+            ExclusionsVues::Agrege("moins de 3".into())
+        );
+        assert_eq!(
+            exclusions_vues(&[], 0, false),
+            ExclusionsVues::Agrege("aucun".into())
+        );
+        let trois: Vec<(Uuid, String)> = (0..2)
+            .map(|_| (Uuid::new_v4(), "gel".to_string()))
+            .collect();
+        assert_eq!(
+            exclusions_vues(&trois, 1, false),
+            ExclusionsVues::Agrege("3".into())
+        );
     }
 }

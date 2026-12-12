@@ -105,7 +105,11 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             let Some(eleve) = e.eleve_id else {
                 return Ok(());
             };
-            let Some(acteur) = e.actor_user_id.as_deref().and_then(|a| Uuid::parse_str(a).ok()) else {
+            let Some(acteur) = e
+                .actor_user_id
+                .as_deref()
+                .and_then(|a| Uuid::parse_str(a).ok())
+            else {
                 return Ok(());
             };
             crate::facturation_payeurs::miroir_dossier_tx(

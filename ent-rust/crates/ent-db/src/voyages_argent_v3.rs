@@ -395,7 +395,9 @@ pub(crate) fn db_pouvoir(err: sqlx::Error) -> EntDbError {
             if m.starts_with("un avoir d'annulation collective ne dépasse pas l'argent versé : ce payeur est déjà couvert") {
                 return refus(RefusMetier::Conflit, MSG_AVOIR_COLLECTIF_BORNE);
             }
-            if m.starts_with("un avoir d'annulation collective ne dépasse pas l'argent versé par ce payeur") {
+            if m.starts_with(
+                "un avoir d'annulation collective ne dépasse pas l'argent versé par ce payeur",
+            ) {
                 return refus(RefusMetier::Invalide, MSG_AVOIR_COLLECTIF_MONTANT);
             }
         }
@@ -2026,7 +2028,13 @@ impl PgEnt {
         }
         // Transverse « individu » (659) : la seconde personne est un autre individu que le demandeur.
         if d.seconde_validation
-            && crate::individu::meme_individu(&mut t, a.etablissement_id, d.demande_par_user_id, a.user_id).await?
+            && crate::individu::meme_individu(
+                &mut t,
+                a.etablissement_id,
+                d.demande_par_user_id,
+                a.user_id,
+            )
+            .await?
         {
             return Err(refus(RefusMetier::Interdit, MSG_SECONDE_VALIDATION));
         }

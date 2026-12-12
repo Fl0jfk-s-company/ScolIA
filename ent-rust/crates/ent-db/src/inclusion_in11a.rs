@@ -106,12 +106,21 @@ pub struct FiltreConformite {
 }
 
 fn masque(n: i64) -> Option<i64> {
-    if n >= SEUIL_MASQUAGE { Some(n) } else { None }
+    if n >= SEUIL_MASQUAGE {
+        Some(n)
+    } else {
+        None
+    }
 }
 
 impl PgEnt {
     /// Tableau du cycle et de rentrée (INC-260, 261), pour le référent et la direction.
-    pub async fn inclusion_tableau_cycle_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<TableauCycle, EntDbError> {
+    pub async fn inclusion_tableau_cycle_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<TableauCycle, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -153,18 +162,51 @@ impl PgEnt {
         Self::in2_tracer_lot(&mut tx, etab, acteur, role, &vus).await?;
         tx.commit().await.map_err(db)?;
         Ok(TableauCycle {
-            dossiers: dossiers.into_iter().map(|(piste, etape, nombre)| CompteEtape { piste, etape, nombre }).collect(),
+            dossiers: dossiers
+                .into_iter()
+                .map(|(piste, etape, nombre)| CompteEtape {
+                    piste,
+                    etape,
+                    nombre,
+                })
+                .collect(),
             echeances_tronquees,
-            echeances: echeances.into_iter().map(|(dossier_id, eleve_id, nom, prenom, piste, etape, echeance)| EcheanceVue {
-                dossier_id, eleve_id, nom, prenom, piste, etape, echeance, en_retard: echeance < jour }).collect(),
-            versions_a_signer: c.0, mesures_non_lues: c.1, mesures_a_relancer: c.2, besoins_en_attente: c.3,
-            signalements_ouverts: c.4, reunions_a_clore: c.5, reunions_a_venir_30j: c.6, accompagnements_en_cours: c.7,
-            accompagnements_sans_plage: c.8, minutes_notifiees: c.9, minutes_planifiees: c.10,
+            echeances: echeances
+                .into_iter()
+                .map(
+                    |(dossier_id, eleve_id, nom, prenom, piste, etape, echeance)| EcheanceVue {
+                        dossier_id,
+                        eleve_id,
+                        nom,
+                        prenom,
+                        piste,
+                        etape,
+                        echeance,
+                        en_retard: echeance < jour,
+                    },
+                )
+                .collect(),
+            versions_a_signer: c.0,
+            mesures_non_lues: c.1,
+            mesures_a_relancer: c.2,
+            besoins_en_attente: c.3,
+            signalements_ouverts: c.4,
+            reunions_a_clore: c.5,
+            reunions_a_venir_30j: c.6,
+            accompagnements_en_cours: c.7,
+            accompagnements_sans_plage: c.8,
+            minutes_notifiees: c.9,
+            minutes_planifiees: c.10,
         })
     }
 
     /// Statistiques anonymes (INC-262) : la direction seulement ; aucun nom, cellules de moins de 5 masquées, aucun total.
-    pub async fn inclusion_statistiques_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<CelluleStat>, EntDbError> {
+    pub async fn inclusion_statistiques_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CelluleStat>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_direction(&mut tx, etab, acteur, role).await?;
         let mut v = Vec::new();
@@ -172,7 +214,11 @@ impl PgEnt {
             "SELECT piste, count(DISTINCT eleve_id) FROM ent_inc_dossier WHERE etablissement_id = $1 AND etape <> 'clos' GROUP BY piste ORDER BY piste")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         for (cle, n) in ouverts {
-            v.push(CelluleStat { rubrique: "dossiers_ouverts".into(), cle, nombre: masque(n) });
+            v.push(CelluleStat {
+                rubrique: "dossiers_ouverts".into(),
+                cle,
+                nombre: masque(n),
+            });
         }
         let vigueur: Vec<(String, i64)> = sqlx::query_as(
             "SELECT d.piste, count(DISTINCT d.eleve_id) FROM ent_inc_version v
@@ -181,22 +227,37 @@ impl PgEnt {
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         for (cle, n) in vigueur {
             // Masquage complémentaire : si l'écart avec les dossiers ouverts de la piste est de 1 à 4, il se déduirait.
-            let ouvert = v.iter().find(|c| c.rubrique == "dossiers_ouverts" && c.cle == cle).and_then(|c| c.nombre);
+            let ouvert = v
+                .iter()
+                .find(|c| c.rubrique == "dossiers_ouverts" && c.cle == cle)
+                .and_then(|c| c.nombre);
             let deductible = ouvert.is_some_and(|o| o - n > 0 && o - n < SEUIL_MASQUAGE);
-            v.push(CelluleStat { rubrique: "en_vigueur".into(), cle, nombre: if deductible { None } else { masque(n) } });
+            v.push(CelluleStat {
+                rubrique: "en_vigueur".into(),
+                cle,
+                nombre: if deductible { None } else { masque(n) },
+            });
         }
         let mesures: Vec<(String, i64)> = sqlx::query_as(
             "SELECT code, count(DISTINCT eleve_id) FROM ent_amenagement WHERE etablissement_id = $1 AND actif AND inc_version_id IS NOT NULL
               GROUP BY code ORDER BY code")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         for (cle, n) in mesures {
-            v.push(CelluleStat { rubrique: "mesures_diffusees".into(), cle, nombre: masque(n) });
+            v.push(CelluleStat {
+                rubrique: "mesures_diffusees".into(),
+                cle,
+                nombre: masque(n),
+            });
         }
         let acc: Vec<(String, i64)> = sqlx::query_as(
             "SELECT type, count(DISTINCT eleve_id) FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND au IS NULL GROUP BY type ORDER BY type")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         for (cle, n) in acc {
-            v.push(CelluleStat { rubrique: "accompagnements".into(), cle, nombre: masque(n) });
+            v.push(CelluleStat {
+                rubrique: "accompagnements".into(),
+                cle,
+                nombre: masque(n),
+            });
         }
         inc_tracer(&mut tx, etab, acteur, role, None, "dossier", "lister").await?;
         tx.commit().await.map_err(db)?;
@@ -204,11 +265,23 @@ impl PgEnt {
     }
 
     /// Relevé de conformité d'un élève (INC-263) : étapes, signatures, lectures, réunions, accompagnements ; sans contenu.
-    pub async fn inclusion_conformite_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, f: FiltreConformite) -> Result<ConformiteEleve, EntDbError> {
+    pub async fn inclusion_conformite_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        f: FiltreConformite,
+    ) -> Result<ConformiteEleve, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab).bind(f.eleve).fetch_one(&mut *tx).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(f.eleve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -222,7 +295,17 @@ impl PgEnt {
               WHERE d.etablissement_id = $1 AND d.eleve_id = $2 ORDER BY d.ouvert_le DESC LIMIT 50")
             .bind(etab).bind(f.eleve).fetch_all(&mut *tx).await.map_err(db)?;
         let mut dossiers = Vec::with_capacity(lignes.len());
-        for (dossier_id, piste, etape, echeance, version, numero_version, en_vigueur, en_vigueur_du) in lignes {
+        for (
+            dossier_id,
+            piste,
+            etape,
+            echeance,
+            version,
+            numero_version,
+            en_vigueur,
+            en_vigueur_du,
+        ) in lignes
+        {
             let revision_en_cours: Option<i32> = sqlx::query_scalar(
                 "SELECT max(numero) FROM ent_inc_version WHERE etablissement_id = $1 AND dossier_id = $2 AND abandonnee_le IS NULL
                    AND en_vigueur_du IS NULL AND numero > coalesce($3, 0)")
@@ -239,7 +322,18 @@ impl PgEnt {
                 }
                 None => (Vec::new(), 0),
             };
-            dossiers.push(ConformiteDossier { dossier_id, piste, etape, echeance, numero_version, en_vigueur, en_vigueur_du, revision_en_cours, signatures, lectures });
+            dossiers.push(ConformiteDossier {
+                dossier_id,
+                piste,
+                etape,
+                echeance,
+                numero_version,
+                en_vigueur,
+                en_vigueur_du,
+                revision_en_cours,
+                signatures,
+                lectures,
+            });
         }
         let (reunions_tenues, derniere_reunion): (i64, Option<NaiveDate>) = sqlx::query_as(
             "SELECT count(*), max(jour) FROM ent_inc_reunion WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'tenue'")
@@ -249,7 +343,14 @@ impl PgEnt {
         let signalements_ouverts: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_signalement WHERE etablissement_id = $1 AND eleve_id = $2 AND traite_le IS NULL")
             .bind(etab).bind(f.eleve).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ConformiteEleve { eleve_id: f.eleve, dossiers, reunions_tenues, derniere_reunion, accompagnements_en_cours, signalements_ouverts })
+        Ok(ConformiteEleve {
+            eleve_id: f.eleve,
+            dossiers,
+            reunions_tenues,
+            derniere_reunion,
+            accompagnements_en_cours,
+            signalements_ouverts,
+        })
     }
 }
 
@@ -259,6 +360,9 @@ mod tests {
 
     #[test]
     fn le_masquage_cache_toute_cellule_de_moins_de_cinq() {
-        assert_eq!([0, 1, 4, 5, 6].map(masque), [None, None, None, Some(5), Some(6)]);
+        assert_eq!(
+            [0, 1, 4, 5, 6].map(masque),
+            [None, None, None, Some(5), Some(6)]
+        );
     }
 }

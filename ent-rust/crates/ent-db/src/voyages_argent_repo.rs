@@ -29,14 +29,25 @@ use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, LienFichier, PgEnt, RefusMetier};
 use crate::voyages::champ_csv;
 use crate::voyages_argent::{
-    calculer_avoir, centimes_de_texte, derniere_echeance, echeancier, euros, repartir_entre_payeurs, situation,
-    CasAvoir, Echeance, EtatPaiement, ECHEANCES_MAX, ECHEANCES_STANDARD_MAX, MOYENS, VERSEMENT_MAX,
+    calculer_avoir, centimes_de_texte, derniere_echeance, echeancier, euros,
+    repartir_entre_payeurs, situation, CasAvoir, Echeance, EtatPaiement, ECHEANCES_MAX,
+    ECHEANCES_STANDARD_MAX, MOYENS, VERSEMENT_MAX,
 };
-use crate::voyages_repo::{charger_avec_acces, interdit, refus, texte, texte_opt, tx, Acces, SortieLigne};
+use crate::voyages_repo::{
+    charger_avec_acces, interdit, refus, texte, texte_opt, tx, Acces, SortieLigne,
+};
 
 /// États d'un participant qui doit sa part (liste de participants confirmée ou en cours de séjour).
-pub(crate) const ETATS_PAYANTS: [&str; 8] =
-    ["inscrit", "pret", "bloque", "parti", "absent_depart", "rentre", "remis", "parti_seul_autorise"];
+pub(crate) const ETATS_PAYANTS: [&str; 8] = [
+    "inscrit",
+    "pret",
+    "bloque",
+    "parti",
+    "absent_depart",
+    "rentre",
+    "remis",
+    "parti_seul_autorise",
+];
 
 // ───────────────────────── Types ─────────────────────────
 
@@ -234,7 +245,10 @@ pub struct ExportFait {
 // ───────────────────────── Aides internes ─────────────────────────
 
 /// Jour de l'établissement (fuseau de l'établissement, jamais UTC).
-pub(crate) async fn jour_etab(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
         .bind(etab)
         .fetch_one(conn)
@@ -243,7 +257,11 @@ pub(crate) async fn jour_etab(conn: &mut PgConnection, etab: Uuid) -> Result<Nai
 }
 
 /// Jour de l'établissement à un instant donné (jour du départ d'une sortie).
-async fn jour_etab_a(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+async fn jour_etab_a(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
         .bind(etab)
         .bind(instant)
@@ -261,7 +279,11 @@ pub struct Reglages {
 
 impl Default for Reglages {
     fn default() -> Self {
-        Self { collecte_organisateur: true, cheques_vacances: false, alerte_acompte_jours: 14 }
+        Self {
+            collecte_organisateur: true,
+            cheques_vacances: false,
+            alerte_acompte_jours: 14,
+        }
     }
 }
 
@@ -279,13 +301,17 @@ pub(crate) async fn reglages(conn: &mut PgConnection, etab: Uuid) -> Result<Regl
 
 /// Régime de l'établissement (socle 24) : `Some(true)` public, `Some(false)` privé sous contrat, `None` si aucune entité
 /// de facturation n'est configurée (M6 : on ne devine pas).
-pub(crate) async fn regime_public(conn: &mut PgConnection, etab: Uuid) -> Result<Option<bool>, EntDbError> {
-    let r: Option<String> =
-        sqlx::query_scalar("SELECT regime FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1")
-            .bind(etab)
-            .fetch_optional(conn)
-            .await
-            .map_err(db)?;
+pub(crate) async fn regime_public(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Option<bool>, EntDbError> {
+    let r: Option<String> = sqlx::query_scalar(
+        "SELECT regime FROM ent_fin_entite_facturation WHERE etablissement_id = $1 LIMIT 1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     Ok(r.map(|x| x == "public_eple"))
 }
 
@@ -311,7 +337,11 @@ struct PartRow {
 }
 
 /// Dernière part (prix annoncé le plus récent) de chaque couple participant/payeur d'une sortie.
-async fn parts_courantes(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<PartRow>, EntDbError> {
+async fn parts_courantes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<PartRow>, EntDbError> {
     sqlx::query_as(
         "SELECT DISTINCT ON (p.participant_id, p.compte_id)
                 p.participant_id, p.compte_id, c.libelle_facturation AS libelle,
@@ -383,7 +413,11 @@ pub(crate) async fn aides_nettes(
 }
 
 /// Dernier plan accordé par couple : nombre d'échéances.
-async fn plans(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<HashMap<(Uuid, Uuid), i32>, EntDbError> {
+async fn plans(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<HashMap<(Uuid, Uuid), i32>, EntDbError> {
     let rows: Vec<(Uuid, Uuid, i32)> = sqlx::query_as(
         "SELECT DISTINCT ON (participant_id, compte_id) participant_id, compte_id, nb_echeances
            FROM ent_sortie_plan WHERE etablissement_id = $1 AND sortie_id = $2
@@ -440,19 +474,33 @@ async fn calculer(
     let depart = jour_etab_a(conn, etab, s.debut).await?;
     let mut out = Vec::new();
     for part in parts {
-        let actif = etats.get(&part.participant_id).is_some_and(|e| ETATS_PAYANTS.contains(&e.as_str()));
+        let actif = etats
+            .get(&part.participant_id)
+            .is_some_and(|e| ETATS_PAYANTS.contains(&e.as_str()));
         if !actif {
             continue;
         }
-        let nb = pl.get(&(part.participant_id, part.compte_id)).copied().unwrap_or(ECHEANCES_STANDARD_MAX);
+        let nb = pl
+            .get(&(part.participant_id, part.compte_id))
+            .copied()
+            .unwrap_or(ECHEANCES_STANDARD_MAX);
         let plan_long = nb > ECHEANCES_STANDARD_MAX;
         let derniere = derniere_echeance(part.premier_jour, depart, plan_long);
-        let echeances = echeancier(part.montant_centimes, nb, part.premier_jour, derniere).ok_or_else(invalide)?;
+        let echeances = echeancier(part.montant_centimes, nb, part.premier_jour, derniere)
+            .ok_or_else(invalide)?;
         let cle = (part.participant_id, part.compte_id);
         let aide = aides.get(&cle).copied().unwrap_or(0);
         let v = somme(cash.get(&cle).copied().unwrap_or(0), aide)?;
         let sit = situation(&echeances, v, jour, plan_long).ok_or_else(invalide)?;
-        out.push(Calculee { part, nb, plan_long, echeances, verse: v, aides: aide, sit });
+        out.push(Calculee {
+            part,
+            nb,
+            plan_long,
+            echeances,
+            verse: v,
+            aides: aide,
+            sit,
+        });
     }
     Ok((out, etats))
 }
@@ -460,7 +508,11 @@ async fn calculer(
 // ───────────────────────── Parts : synchronisation avec le prix annoncé ─────────────────────────
 
 /// Dernier prix annoncé figé : `(rang, centimes)`.
-async fn prix_annonce(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Option<(i32, i64)>, EntDbError> {
+async fn prix_annonce(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Option<(i32, i64)>, EntDbError> {
     sqlx::query_as(
         "SELECT rang, montant_centimes FROM ent_sortie_prix_fige
           WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY rang DESC LIMIT 1",
@@ -474,7 +526,11 @@ async fn prix_annonce(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Resu
 
 /// Les dépenses sont-elles engagées ? (une commande envoyée au prestataire) : distingue le désistement « avant »
 /// et « après » engagement (§12.5).
-async fn depenses_engagees(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<bool, EntDbError> {
+async fn depenses_engagees(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_sortie_commande
                          WHERE etablissement_id = $1 AND sortie_id = $2
@@ -488,12 +544,23 @@ async fn depenses_engagees(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) ->
 }
 
 /// Argent net du payeur pour un participant : versements, reports reçus moins reports cédés (jamais les aides).
-pub(crate) async fn paye_net(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, participant: Uuid, compte: Uuid) -> Result<i64, EntDbError> {
+pub(crate) async fn paye_net(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    participant: Uuid,
+    compte: Uuid,
+) -> Result<i64, EntDbError> {
     let m = verses_cash(conn, etab, sortie).await?;
     Ok(m.get(&(participant, compte)).copied().unwrap_or(0))
 }
 
-async fn frais_total(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, participant: Uuid) -> Result<i64, EntDbError> {
+async fn frais_total(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+    participant: Uuid,
+) -> Result<i64, EntDbError> {
     sqlx::query_scalar(
         "SELECT COALESCE(SUM(f.montant_centimes), 0)::bigint FROM ent_sortie_frais_reel f
           WHERE f.etablissement_id = $1 AND f.sortie_id = $2 AND f.participant_id = $3
@@ -605,13 +672,24 @@ async fn synchroniser_participant(
     .await
     .map_err(db)?;
     let poids: Vec<(Uuid, i64)> = if precedents.is_empty() {
-        let lus = crate::facturation_payeurs::payeurs_a(conn, a.etablissement_id, eleve, "voyages", jour, false).await?;
+        let lus = crate::facturation_payeurs::payeurs_a(
+            conn,
+            a.etablissement_id,
+            eleve,
+            "voyages",
+            jour,
+            false,
+        )
+        .await?;
         if !lus.complete() {
             return Ok(());
         }
         lus.rang1().map(|p| (p.compte_id, p.part_bps)).collect()
     } else {
-        precedents.iter().map(|(c, bps, _)| (*c, i64::from(*bps))).collect()
+        precedents
+            .iter()
+            .map(|(c, bps, _)| (*c, i64::from(*bps)))
+            .collect()
     };
     let parts = repartir_entre_payeurs(prix, &poids);
     // M7 : le premier jour de l'échéancier est celui de l'inscription du participant ou du prix figé (le plus tardif),
@@ -650,11 +728,20 @@ async fn synchroniser_participant(
     }
     // Baisse du prix annoncé : avoir proposé du trop-versé, par payeur (CF-69 : au payeur qui a payé).
     for (compte, nouvelle) in &parts {
-        let Some((_, _, ancienne)) = precedents.iter().find(|(c, _, _)| c == compte) else { continue };
+        let Some((_, _, ancienne)) = precedents.iter().find(|(c, _, _)| c == compte) else {
+            continue;
+        };
         if nouvelle < ancienne {
             let paye = paye_net(conn, a.etablissement_id, s.id, participant, *compte).await?;
             let cle = format!("prix:{rang}:{participant}:{compte}");
-            let c = calculer_avoir(CasAvoir::BaissePrix { ancienne: *ancienne, nouvelle: *nouvelle }, paye, 0);
+            let c = calculer_avoir(
+                CasAvoir::BaissePrix {
+                    ancienne: *ancienne,
+                    nouvelle: *nouvelle,
+                },
+                paye,
+                0,
+            );
             if c.montant_propose_centimes > 0 {
                 inserer_avoir(
                     conn,
@@ -662,7 +749,10 @@ async fn synchroniser_participant(
                     s.id,
                     participant,
                     *compte,
-                    CasAvoir::BaissePrix { ancienne: *ancienne, nouvelle: *nouvelle },
+                    CasAvoir::BaissePrix {
+                        ancienne: *ancienne,
+                        nouvelle: *nouvelle,
+                    },
                     &cle,
                     paye,
                     0,
@@ -676,7 +766,11 @@ async fn synchroniser_participant(
 }
 
 /// Calcule les parts de tous les participants payants de la sortie (idempotent).
-pub(crate) async fn synchroniser(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<(), EntDbError> {
+pub(crate) async fn synchroniser(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<(), EntDbError> {
     if s.nature == "obligatoire" {
         return Ok(());
     }
@@ -688,7 +782,12 @@ pub(crate) async fn synchroniser(conn: &mut PgConnection, a: &Acteur<'_>, s: &So
     )
     .bind(a.etablissement_id)
     .bind(s.id)
-    .bind(ETATS_PAYANTS.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+    .bind(
+        ETATS_PAYANTS
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>(),
+    )
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -788,7 +887,10 @@ async fn proposer_avoirs_participant(
             if statut == "retenu" {
                 // F1 : un désistement n'échoue JAMAIS parce qu'un avoir a été retenu (message neutre côté frais réels).
                 if strict {
-                    return Err(refus(RefusMetier::Conflit, "Cet avoir a déjà été décidé : la suite se traite dans la comptabilité."));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "Cet avoir a déjà été décidé : la suite se traite dans la comptabilité.",
+                    ));
                 }
                 continue;
             }
@@ -835,7 +937,19 @@ async fn proposer_avoirs_participant(
         .map_err(db)?;
         let cle = format!("{prefixe}:{participant}:{compte}:r{}", n + 1);
         let f = frais_par.get(compte).copied().unwrap_or(0);
-        inserer_avoir(conn, etab, s.id, participant, *compte, cas, &cle, paye, f, None).await?;
+        inserer_avoir(
+            conn,
+            etab,
+            s.id,
+            participant,
+            *compte,
+            cas,
+            &cle,
+            paye,
+            f,
+            None,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -843,13 +957,22 @@ async fn proposer_avoirs_participant(
 // ───────────────────────── Lectures ─────────────────────────
 
 fn vue_echeances(e: &[Echeance]) -> Vec<EcheanceVue> {
-    e.iter().map(|x| EcheanceVue { date: x.date, centimes: x.centimes }).collect()
+    e.iter()
+        .map(|x| EcheanceVue {
+            date: x.date,
+            centimes: x.centimes,
+        })
+        .collect()
 }
 
 impl PgEnt {
     /// VOY-222 : état agrégé des paiements (R-SV18), visible du porteur, de la comptabilité, de la direction.
     /// Des nombres seulement : **aucun nom** associé à un retard.
-    pub async fn voyage_argent_etat(&self, a: &Acteur<'_>, id: Uuid) -> Result<EtatAgrege, EntDbError> {
+    pub async fn voyage_argent_etat(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<EtatAgrege, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || acces.a(Action::VoyagesArgent) || acces.a(Action::VoyagesLire)) {
@@ -859,7 +982,10 @@ impl PgEnt {
         // désistement) ou par la comptabilité (`POST …/argent/synchroniser`).
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let (lignes, etats) = calculer(&mut t, a.etablissement_id, &s, jour).await?;
-        let payants = etats.values().filter(|e| ETATS_PAYANTS.contains(&e.as_str())).count() as i64;
+        let payants = etats
+            .values()
+            .filter(|e| ETATS_PAYANTS.contains(&e.as_str()))
+            .count() as i64;
         // Pire état par participant.
         let mut par: HashMap<Uuid, EtatPaiement> = HashMap::new();
         let (mut du, mut verse, mut reste) = (0i64, 0i64, 0i64);
@@ -879,7 +1005,11 @@ impl PgEnt {
             a_jour: n(EtatPaiement::AJour),
             plans_en_cours: n(EtatPaiement::PlanEnCours),
             en_retard: n(EtatPaiement::EnRetard),
-            a_definir: if s.nature == "obligatoire" { 0 } else { (payants - par.len() as i64).max(0) },
+            a_definir: if s.nature == "obligatoire" {
+                0
+            } else {
+                (payants - par.len() as i64).max(0)
+            },
             du_total_centimes: du,
             verse_total_centimes: verse,
             reste_total_centimes: reste,
@@ -908,7 +1038,13 @@ impl PgEnt {
     }
 
     /// Le responsable désigné : le porteur de la sortie, **si** la direction a ouvert la liste nominative.
-    async fn nominatif_ouvert_a(&self, conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, acces: &Acces) -> Result<bool, EntDbError> {
+    async fn nominatif_ouvert_a(
+        &self,
+        conn: &mut PgConnection,
+        a: &Acteur<'_>,
+        s: &SortieLigne,
+        acces: &Acces,
+    ) -> Result<bool, EntDbError> {
         if !acces.porteur {
             return Ok(false);
         }
@@ -927,7 +1063,14 @@ impl PgEnt {
         Ok(ok)
     }
 
-    pub(crate) async fn acces_nominatif(&self, conn: &mut PgConnection, a: &Acteur<'_>, sortie: Option<Uuid>, portee: &str, n: usize) -> Result<(), EntDbError> {
+    pub(crate) async fn acces_nominatif(
+        &self,
+        conn: &mut PgConnection,
+        a: &Acteur<'_>,
+        sortie: Option<Uuid>,
+        portee: &str,
+        n: usize,
+    ) -> Result<(), EntDbError> {
         sqlx::query(
             "INSERT INTO ent_sortie_argent_acces (id, etablissement_id, sortie_id, user_id, role, portee, nb_lignes)
              VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -947,12 +1090,20 @@ impl PgEnt {
 
     /// Liste **nominative** des paiements : comptabilité, direction, ou responsable désigné par la direction.
     /// Chaque consultation est journalisée (qui, quand, combien de lignes).
-    pub async fn voyage_argent_paiements(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<LignePaiement>, EntDbError> {
+    pub async fn voyage_argent_paiements(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<LignePaiement>, EntDbError> {
         Ok(self.lire_paiements(a, id, true).await?.0)
     }
 
     /// Liste nominative selon le droit : DTO complet pour `voyages.argent`, DTO réduit pour le responsable désigné (E1).
-    pub async fn voyage_argent_paiements_vue(&self, a: &Acteur<'_>, id: Uuid) -> Result<PaiementsVue, EntDbError> {
+    pub async fn voyage_argent_paiements_vue(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<PaiementsVue, EntDbError> {
         let (v, argent) = self.lire_paiements(a, id, false).await?;
         if argent {
             return Ok(PaiementsVue::Complet(v));
@@ -970,13 +1121,22 @@ impl PgEnt {
                     verse_centimes: l.verse_centimes + l.aides_centimes,
                     reste_centimes: l.reste_centimes,
                     retard_centimes: l.retard_centimes,
-                    etat: if l.etat == "plan_en_cours" { "a_jour".to_string() } else { l.etat },
+                    etat: if l.etat == "plan_en_cours" {
+                        "a_jour".to_string()
+                    } else {
+                        l.etat
+                    },
                 })
                 .collect(),
         ))
     }
 
-    async fn lire_paiements(&self, a: &Acteur<'_>, id: Uuid, exiger_argent: bool) -> Result<(Vec<LignePaiement>, bool), EntDbError> {
+    async fn lire_paiements(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        exiger_argent: bool,
+    ) -> Result<(Vec<LignePaiement>, bool), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let argent = peut_argent(&acces);
@@ -1000,11 +1160,15 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        let noms: HashMap<Uuid, (String, String)> = noms.into_iter().map(|(i, n, p)| (i, (n, p))).collect();
+        let noms: HashMap<Uuid, (String, String)> =
+            noms.into_iter().map(|(i, n, p)| (i, (n, p))).collect();
         let mut out: Vec<LignePaiement> = lignes
             .into_iter()
             .map(|l| {
-                let (nom, prenom) = noms.get(&l.part.participant_id).cloned().unwrap_or_default();
+                let (nom, prenom) = noms
+                    .get(&l.part.participant_id)
+                    .cloned()
+                    .unwrap_or_default();
                 LignePaiement {
                     participant_id: l.part.participant_id,
                     eleve_nom: nom,
@@ -1023,38 +1187,54 @@ impl PgEnt {
                 }
             })
             .collect();
-        out.sort_by(|x, y| (&x.eleve_nom, &x.eleve_prenom, &x.payeur).cmp(&(&y.eleve_nom, &y.eleve_prenom, &y.payeur)));
-        self.acces_nominatif(&mut t, a, Some(s.id), "liste_paiements", out.len()).await?;
+        out.sort_by(|x, y| {
+            (&x.eleve_nom, &x.eleve_prenom, &x.payeur).cmp(&(
+                &y.eleve_nom,
+                &y.eleve_prenom,
+                &y.payeur,
+            ))
+        });
+        self.acces_nominatif(&mut t, a, Some(s.id), "liste_paiements", out.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok((out, argent))
     }
 
     /// Espace famille : **ma** part et **mes** versements pour une sortie. Un autre payeur du même élève
     /// (parents séparés) n'apparaît jamais : le filtre porte sur les comptes dont la personne connectée est payeur.
-    pub async fn voyage_argent_famille(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<MaPart>, EntDbError> {
+    pub async fn voyage_argent_famille(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<MaPart>, EntDbError> {
         if Role::parse(a.role) != Some(Role::Parent) && Role::parse(a.role) != Some(Role::Eleve) {
             return Err(introuvable());
         }
         let mut t = tx(self, a).await?;
-        let mes: Vec<Uuid> = crate::facturation_comptes::comptes_du_user(&mut t, a.etablissement_id, a.user_id)
-            .await?
-            .into_iter()
-            .map(|(c, _)| c)
-            .collect();
+        let mes: Vec<Uuid> =
+            crate::facturation_comptes::comptes_du_user(&mut t, a.etablissement_id, a.user_id)
+                .await?
+                .into_iter()
+                .map(|(c, _)| c)
+                .collect();
         if mes.is_empty() {
             return Err(introuvable());
         }
-        let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(id)
-            .fetch_optional(&mut *t)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let s: SortieLigne =
+            sqlx::query_as("SELECT * FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
+                .bind(a.etablissement_id)
+                .bind(id)
+                .fetch_optional(&mut *t)
+                .await
+                .map_err(db)?
+                .ok_or_else(introuvable)?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let (lignes, _) = calculer(&mut t, a.etablissement_id, &s, jour).await?;
         let mut out = Vec::new();
-        for l in lignes.into_iter().filter(|l| mes.contains(&l.part.compte_id)) {
+        for l in lignes
+            .into_iter()
+            .filter(|l| mes.contains(&l.part.compte_id))
+        {
             let prenom: String = sqlx::query_scalar(
                 "SELECT e.prenom FROM ent_sortie_participant sp
                    JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
@@ -1115,7 +1295,11 @@ impl PgEnt {
     }
 
     /// Calcule les parts maintenant (comptabilité, direction). Idempotent.
-    pub async fn voyage_argent_synchroniser(&self, a: &Acteur<'_>, id: Uuid) -> Result<EtatAgrege, EntDbError> {
+    pub async fn voyage_argent_synchroniser(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<EtatAgrege, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_argent(&acces) {
@@ -1136,7 +1320,8 @@ impl PgEnt {
         v: VersementSaisie,
     ) -> Result<VersementVue, EntDbError> {
         let r = self.voyage_versement_pointer_corps(a, id, v).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_versement_pointer", r).await
+        self.tracer_refus_regle3(a, Some(id), "voyage_versement_pointer", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1168,8 +1353,11 @@ impl PgEnt {
         versement_id: Uuid,
         motif: &str,
     ) -> Result<VersementVue, EntDbError> {
-        let r = self.voyage_versement_annuler_corps(a, id, versement_id, motif).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_versement_annuler", r).await
+        let r = self
+            .voyage_versement_annuler_corps(a, id, versement_id, motif)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_versement_annuler", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1206,7 +1394,14 @@ impl PgEnt {
             return Err(invalide());
         }
         // M-3 : annuler un versement est un pouvoir sur l'argent.
-        crate::voyages_argent_v3::exiger_decideur_libre(&mut t, a.etablissement_id, a.user_id, o.compte_id, &[o.participant_id]).await?;
+        crate::voyages_argent_v3::exiger_decideur_libre(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            o.compte_id,
+            &[o.participant_id],
+        )
+        .await?;
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_sortie_versement WHERE etablissement_id = $1 AND annule_id = $2)",
         )
@@ -1220,7 +1415,14 @@ impl PgEnt {
         }
         // M1 : un report cédé s'est appuyé sur ce versement ; l'annuler ferait passer l'argent net du payeur sous zéro
         // (de l'argent reporté ailleurs ne se rembourse pas deux fois). Le report se défait d'abord.
-        let net = paye_net(&mut t, a.etablissement_id, s.id, o.participant_id, o.compte_id).await?;
+        let net = paye_net(
+            &mut t,
+            a.etablissement_id,
+            s.id,
+            o.participant_id,
+            o.compte_id,
+        )
+        .await?;
         if net.checked_sub(o.montant_centimes).ok_or_else(invalide)? < 0 {
             return Err(refus(
                 RefusMetier::Conflit,
@@ -1268,7 +1470,11 @@ impl PgEnt {
         Ok(vue)
     }
 
-    pub async fn voyage_versements(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<VersementVue>, EntDbError> {
+    pub async fn voyage_versements(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<VersementVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_argent(&acces) {
@@ -1283,7 +1489,8 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        self.acces_nominatif(&mut t, a, Some(s.id), "liste_paiements", v.len()).await?;
+        self.acces_nominatif(&mut t, a, Some(s.id), "liste_paiements", v.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1301,8 +1508,11 @@ impl PgEnt {
         nb_echeances: i32,
         motif: Option<&str>,
     ) -> Result<(), EntDbError> {
-        let r = self.voyage_plan_accorder_corps(a, id, participant_id, compte_id, nb_echeances, motif).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_plan_accorder", r).await
+        let r = self
+            .voyage_plan_accorder_corps(a, id, participant_id, compte_id, nb_echeances, motif)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_plan_accorder", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1322,7 +1532,10 @@ impl PgEnt {
         }
         let motif = texte_opt(motif, 500)?;
         if nb_echeances > ECHEANCES_STANDARD_MAX && motif.is_none() {
-            return Err(refus(RefusMetier::Invalide, "Un plan long (plus de trois fois) s'accorde avec un motif."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un plan long (plus de trois fois) s'accorde avec un motif.",
+            ));
         }
         let mut t = tx(self, a).await?;
         // M1 : un seul ordre de verrous partout : le verrou consultatif de la sortie AVANT tout FOR UPDATE.
@@ -1333,7 +1546,14 @@ impl PgEnt {
         }
         verrou_sortie(&mut t, s.id).await?;
         // M-3 : accorder un plan de paiement est un pouvoir sur l'argent.
-        crate::voyages_argent_v3::exiger_decideur_libre(&mut t, a.etablissement_id, a.user_id, compte_id, &[participant_id]).await?;
+        crate::voyages_argent_v3::exiger_decideur_libre(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            compte_id,
+            &[participant_id],
+        )
+        .await?;
         synchroniser(&mut t, a, &s).await?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_sortie_part
@@ -1382,7 +1602,8 @@ impl PgEnt {
         f: FraisSaisie,
     ) -> Result<FraisVue, EntDbError> {
         let r = self.voyage_frais_saisir_corps(a, id, f).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_frais_saisir", r).await
+        self.tracer_refus_regle3(a, Some(id), "voyage_frais_saisir", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1394,8 +1615,17 @@ impl PgEnt {
     ) -> Result<FraisVue, EntDbError> {
         // F-a : personnel, puis droit, AVANT le verrou de la sortie et l'existence.
         self.avant_verrou(a, Some(Action::VoyagesArgent)).await?;
-        let montant = centimes_de_texte(&f.montant).filter(|m| *m > 0 && *m <= 100_000_000_000).ok_or_else(invalide)?;
-        if !["billet_nominatif", "penalite_prestataire", "hebergement_non_remboursable", "autre"].contains(&f.nature.as_str()) {
+        let montant = centimes_de_texte(&f.montant)
+            .filter(|m| *m > 0 && *m <= 100_000_000_000)
+            .ok_or_else(invalide)?;
+        if ![
+            "billet_nominatif",
+            "penalite_prestataire",
+            "hebergement_non_remboursable",
+            "autre",
+        ]
+        .contains(&f.nature.as_str())
+        {
             return Err(invalide());
         }
         let libelle = texte(&f.libelle, 200)?;
@@ -1408,7 +1638,13 @@ impl PgEnt {
         }
         verrou_sortie(&mut t, s.id).await?;
         // M-3 : un frais réel fonde un avoir : pouvoir sur l'argent, jamais pour son propre enfant.
-        crate::voyages_argent_v3::exiger_libre_des_participants(&mut t, a.etablissement_id, a.user_id, &[f.participant_id]).await?;
+        crate::voyages_argent_v3::exiger_libre_des_participants(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            &[f.participant_id],
+        )
+        .await?;
         controle_participant_parti(&mut t, a, s.id, f.participant_id).await?;
         let fid = Uuid::new_v4();
         sqlx::query(
@@ -1449,8 +1685,11 @@ impl PgEnt {
         frais_id: Uuid,
         motif: &str,
     ) -> Result<(), EntDbError> {
-        let r = self.voyage_frais_annuler_corps(a, id, frais_id, motif).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_frais_annuler", r).await
+        let r = self
+            .voyage_frais_annuler_corps(a, id, frais_id, motif)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_frais_annuler", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1484,7 +1723,13 @@ impl PgEnt {
         .map_err(db)?;
         let (participant, nature, libelle, montant, annule) = o.ok_or_else(introuvable)?;
         // M-3 : annuler un frais réel est un pouvoir sur l'argent.
-        crate::voyages_argent_v3::exiger_libre_des_participants(&mut t, a.etablissement_id, a.user_id, &[participant]).await?;
+        crate::voyages_argent_v3::exiger_libre_des_participants(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            &[participant],
+        )
+        .await?;
         if annule.is_some() {
             return Err(invalide());
         }
@@ -1522,7 +1767,11 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn voyage_frais(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<FraisVue>, EntDbError> {
+    pub async fn voyage_frais(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<FraisVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_argent(&acces) {
@@ -1537,19 +1786,25 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        self.acces_nominatif(&mut t, a, Some(s.id), "frais", v.len()).await?;
+        self.acces_nominatif(&mut t, a, Some(s.id), "frais", v.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
 
-    pub async fn voyage_avoirs(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<AvoirVue>, EntDbError> {
+    pub async fn voyage_avoirs(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<AvoirVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_argent(&acces) {
             return Err(introuvable());
         }
         let v = lire_avoirs(&mut t, a.etablissement_id, s.id).await?;
-        self.acces_nominatif(&mut t, a, Some(s.id), "avoirs", v.len()).await?;
+        self.acces_nominatif(&mut t, a, Some(s.id), "avoirs", v.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1566,8 +1821,11 @@ impl PgEnt {
         motif_code: Option<&str>,
         motif: &str,
     ) -> Result<AvoirVue, EntDbError> {
-        let r = self.voyage_avoir_decider_corps(a, id, avoir_id, retenir, montant_retenu, motif_code, motif).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_avoir_decider", r).await
+        let r = self
+            .voyage_avoir_decider_corps(a, id, avoir_id, retenir, montant_retenu, motif_code, motif)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_avoir_decider", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1606,10 +1864,19 @@ impl PgEnt {
             return Err(conflit());
         }
         // M-3 : retenir ou écarter un avoir est un pouvoir sur l'argent : jamais pour son propre enfant ni son compte.
-        crate::voyages_argent_v3::exiger_decideur_libre(&mut t, a.etablissement_id, a.user_id, compte, &[participant]).await?;
+        crate::voyages_argent_v3::exiger_decideur_libre(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            compte,
+            &[participant],
+        )
+        .await?;
         let code = match motif_code.map(str::trim).filter(|c| !c.is_empty()) {
             None => None,
-            Some(c @ ("frais_non_dus" | "erreur_de_calcul" | "geste_commercial" | "autre_justifie")) => Some(c.to_string()),
+            Some(
+                c @ ("frais_non_dus" | "erreur_de_calcul" | "geste_commercial" | "autre_justifie"),
+            ) => Some(c.to_string()),
             Some(_) => return Err(invalide()),
         };
         let retenu = if retenir {
@@ -1620,10 +1887,16 @@ impl PgEnt {
             // M5 : la borne est le versé NET COURANT du couple, jamais le versé figé au moment de la proposition.
             let paye = paye_net(&mut t, a.etablissement_id, s.id, participant, compte).await?;
             if m > paye {
-                return Err(refus(RefusMetier::Invalide, "L'avoir ne dépasse jamais ce que le payeur a versé (net actuel)."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "L'avoir ne dépasse jamais ce que le payeur a versé (net actuel).",
+                ));
             }
             if m > propose && code.is_none() {
-                return Err(refus(RefusMetier::Invalide, "Retenir plus que le montant proposé demande un motif codé."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Retenir plus que le montant proposé demande un motif codé.",
+                ));
             }
             Some(m)
         } else {
@@ -1647,7 +1920,9 @@ impl PgEnt {
         .map_err(crate::voyages_argent_v3::db_pouvoir)?;
         let v = lire_avoirs(&mut t, a.etablissement_id, s.id).await?;
         t.commit().await.map_err(db)?;
-        v.into_iter().find(|x| x.id == avoir_id).ok_or_else(introuvable)
+        v.into_iter()
+            .find(|x| x.id == avoir_id)
+            .ok_or_else(introuvable)
     }
 
     /// Annulation collective par l'établissement : avoir total proposé à chaque payeur ayant versé (§12.5).
@@ -1657,7 +1932,8 @@ impl PgEnt {
         a: &Acteur<'_>,
         id: Uuid,
     ) -> Result<usize, EntDbError> {
-        self.voyage_avoirs_annulation_collective_avec(a, id, None, Utc::now()).await
+        self.voyage_avoirs_annulation_collective_avec(a, id, None, Utc::now())
+            .await
     }
 
     /// V3b (Moyen 3) : variante avec contournement tracé (voir `voyages_contournement`). Horloge en paramètre.
@@ -1668,8 +1944,11 @@ impl PgEnt {
         contournement: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<usize, EntDbError> {
-        let r = self.voyage_avoirs_annulation_collective_corps(a, id, contournement, maintenant).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_avoirs_annulation_collective", r).await
+        let r = self
+            .voyage_avoirs_annulation_collective_corps(a, id, contournement, maintenant)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_avoirs_annulation_collective", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1690,7 +1969,10 @@ impl PgEnt {
             return Err(interdit());
         }
         if s.etat != "annulee" {
-            return Err(refus(RefusMetier::Conflit, "L'annulation collective suppose une sortie annulée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'annulation collective suppose une sortie annulée.",
+            ));
         }
         verrou_sortie(&mut t, s.id).await?;
         let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_avoir_propose WHERE etablissement_id = $1 AND sortie_id = $2")
@@ -1710,11 +1992,26 @@ impl PgEnt {
         // M-3 : l'annulation collective décide pour tous les participants qui ont versé : la personne n'est liée à aucun.
         // V3b : sauf contournement autorisé par une seconde personne libre (contrôle applicatif : la base ne garde que la
         // décision individuelle d'un avoir). La cible du contournement est la sortie.
-        match crate::voyages_argent_v3::exiger_libre_des_participants(&mut t, a.etablissement_id, a.user_id, &ps).await {
+        match crate::voyages_argent_v3::exiger_libre_des_participants(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            &ps,
+        )
+        .await
+        {
             Ok(()) => {}
             Err(e) if crate::voyages_argent_v3::est_refus_regle3(&e) => {
                 crate::voyages_contournement::exiger_libre_ou_contourne(
-                    &mut t, a, s.id, "annulation_collective", contournement, s.id, None, None, maintenant,
+                    &mut t,
+                    a,
+                    s.id,
+                    "annulation_collective",
+                    contournement,
+                    s.id,
+                    None,
+                    None,
+                    maintenant,
                 )
                 .await?;
             }
@@ -1737,7 +2034,12 @@ impl PgEnt {
     // ───────────────────────── Accès nominatif (VOY-223) ─────────────────────────
 
     /// La direction ouvre la liste nominative des paiements au **seul** responsable du séjour (le porteur), avec motif.
-    pub async fn voyage_nominatif_ouvrir(&self, a: &Acteur<'_>, id: Uuid, motif: &str) -> Result<NominatifVue, EntDbError> {
+    pub async fn voyage_nominatif_ouvrir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<NominatifVue, EntDbError> {
         let motif = texte(motif, 500)?;
         let mut t = tx(self, a).await?;
         // M1 : un seul ordre de verrous partout : le verrou consultatif de la sortie AVANT tout FOR UPDATE.
@@ -1761,7 +2063,9 @@ impl PgEnt {
         .await;
         match r {
             Ok(_) => {}
-            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => return Err(conflit()),
+            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
+                return Err(conflit())
+            }
             Err(e) => return Err(db(e)),
         }
         let v = sqlx::query_as::<_, NominatifVue>(
@@ -1777,7 +2081,11 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn voyage_nominatif_fermer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyage_nominatif_fermer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         // M1 : un seul ordre de verrous partout : le verrou consultatif de la sortie AVANT tout FOR UPDATE.
         verrou_sortie(&mut t, id).await?;
@@ -1805,7 +2113,11 @@ impl PgEnt {
     // ───────────────────────── Conservation de l'export (F7) ─────────────────────────
 
     /// Détruit les fichiers d'export de plus de 30 jours d'un établissement (objet supprimé, date de purge inscrite).
-    pub(crate) async fn exports_purger_tx(&self, conn: &mut PgConnection, etab: Uuid) -> Result<usize, EntDbError> {
+    pub(crate) async fn exports_purger_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<usize, EntDbError> {
         self.exports_purger_au_tx(conn, etab, None).await
     }
 
@@ -1847,8 +2159,14 @@ impl PgEnt {
     }
 
     /// Même passage pour un jour donné (planificateur et tests : aucune heure réelle).
-    pub async fn voyages_argent_exports_purger_au(&self, etab: Uuid, jour: Option<NaiveDate>) -> Result<usize, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+    pub async fn voyages_argent_exports_purger_au(
+        &self,
+        etab: Uuid,
+        jour: Option<NaiveDate>,
+    ) -> Result<usize, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let n = self.exports_purger_au_tx(&mut t, etab, jour).await?;
         t.commit().await.map_err(db)?;
         Ok(n)
@@ -1873,7 +2191,11 @@ impl PgEnt {
 
     /// Exporte parts, versements, frais réels et avoirs proposés en CSV lisible (UTF-8 avec BOM, séparateur `;`,
     /// montants à la française). Droits `voyages.argent`, **lien court** émis après contrôle, export journalisé.
-    pub async fn voyage_argent_export(&self, a: &Acteur<'_>, id: Uuid) -> Result<ExportFait, EntDbError> {
+    pub async fn voyage_argent_export(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<ExportFait, EntDbError> {
         if !self.presigner().is_enabled() {
             return Err(EntDbError::LiensIndisponibles);
         }
@@ -1895,7 +2217,9 @@ impl PgEnt {
         // geste. Si le processus s'arrête ensuite (avant le commit de l'export), l'objet est connu du registre sans
         // ligne d'export : le balayage des objets orphelins (`balayer_objets_orphelins`, passage quotidien, délai de
         // grâce) le détruit. Sans cette inscription, un objet écrit puis jamais référencé serait introuvable.
-        let info = self.stocker_objet(a.etablissement_id, &cle, Some("text/csv"), &octets).await?;
+        let info = self
+            .stocker_objet(a.etablissement_id, &cle, Some("text/csv"), &octets)
+            .await?;
         let suite = async {
             sqlx::query(
                 "INSERT INTO ent_sortie_argent_export (id, etablissement_id, sortie_id, nb_lignes, cle_objet, sha256, cree_par_user_id)
@@ -1938,12 +2262,21 @@ impl PgEnt {
         let lien = match suite {
             Ok(l) => l,
             Err(e) => {
-                self.retirer_export_orphelin(a.etablissement_id, eid, &cle).await;
+                self.retirer_export_orphelin(a.etablissement_id, eid, &cle)
+                    .await;
                 return Err(e);
             }
         };
-        let LienFichier { url, expires_at } = LienFichier { url: lien.url, expires_at: lien.expires_at };
-        Ok(ExportFait { lien: url, expire_a: expires_at, nb_lignes: nb, sha256: info.sha256 })
+        let LienFichier { url, expires_at } = LienFichier {
+            url: lien.url,
+            expires_at: lien.expires_at,
+        };
+        Ok(ExportFait {
+            lien: url,
+            expire_a: expires_at,
+            nb_lignes: nb,
+            sha256: info.sha256,
+        })
     }
 
     /// Retire l'objet d'un export dont l'enregistrement a échoué. Au mieux : une erreur est journalisée, jamais
@@ -1976,7 +2309,11 @@ impl PgEnt {
 
 // ───────────────────────── Écritures partagées ─────────────────────────
 
-async fn lire_versement(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<VersementVue, EntDbError> {
+async fn lire_versement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<VersementVue, EntDbError> {
     sqlx::query_as(
         "SELECT id, participant_id, compte_id, sens, moyen, montant_centimes, date_valeur, reference, annule_id, motif, saisi_le
            FROM ent_sortie_versement WHERE etablissement_id = $1 AND id = $2",
@@ -1988,7 +2325,11 @@ async fn lire_versement(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result
     .map_err(db)
 }
 
-async fn lire_avoirs(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<AvoirVue>, EntDbError> {
+async fn lire_avoirs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Vec<AvoirVue>, EntDbError> {
     sqlx::query_as(
         "SELECT id, participant_id, compte_id, motif_code, paye_net_centimes, frais_retenus_centimes,
                 montant_propose_centimes, statut, montant_retenu_centimes, decision_motif, cree_le
@@ -2002,7 +2343,12 @@ async fn lire_avoirs(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Resul
 }
 
 /// Un participant parti (désisté ou retiré) dans cette sortie : condition de saisie des frais réels.
-async fn controle_participant_parti(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<(), EntDbError> {
+async fn controle_participant_parti(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    sortie: Uuid,
+    participant: Uuid,
+) -> Result<(), EntDbError> {
     let etat: Option<String> = sqlx::query_scalar(
         "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3",
     )
@@ -2015,12 +2361,20 @@ async fn controle_participant_parti(conn: &mut PgConnection, a: &Acteur<'_>, sor
     match etat.as_deref() {
         None => Err(introuvable()),
         Some("desiste" | "retire") => Ok(()),
-        Some(_) => Err(refus(RefusMetier::Conflit, "Les frais réels se saisissent pour un participant qui s'est désisté ou a été retiré.")),
+        Some(_) => Err(refus(
+            RefusMetier::Conflit,
+            "Les frais réels se saisissent pour un participant qui s'est désisté ou a été retiré.",
+        )),
     }
 }
 
 /// Recalcule l'avoir d'un participant parti après un frais réel (VOY-273).
-pub(crate) async fn recalculer_depart(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, participant: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn recalculer_depart(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    participant: Uuid,
+) -> Result<(), EntDbError> {
     let (etat, motif): (String, Option<String>) = sqlx::query_as(
         "SELECT sp.etat, (SELECT f.motif_code FROM ent_sortie_participant_fait f
                            WHERE f.etablissement_id = sp.etablissement_id AND f.participant_id = sp.id
@@ -2036,7 +2390,9 @@ pub(crate) async fn recalculer_depart(conn: &mut PgConnection, a: &Acteur<'_>, s
     let cas = cas_depart(&etat, motif.as_deref().unwrap_or("autre"), engage);
     // L'engagement est forcé quand des frais réels existent : ils ne sont dus qu'après engagement des dépenses.
     let cas = match cas {
-        CasAvoir::DesistementAvantEngagement if frais_total(conn, a.etablissement_id, s.id, participant).await? > 0 => {
+        CasAvoir::DesistementAvantEngagement
+            if frais_total(conn, a.etablissement_id, s.id, participant).await? > 0 =>
+        {
             CasAvoir::DesistementApresEngagement
         }
         autre => autre,
@@ -2044,7 +2400,12 @@ pub(crate) async fn recalculer_depart(conn: &mut PgConnection, a: &Acteur<'_>, s
     proposer_avoirs_participant(conn, a, s, participant, cas, "depart", true).await
 }
 
-async fn collective_participant(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, participant: Uuid) -> Result<(), EntDbError> {
+async fn collective_participant(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    participant: Uuid,
+) -> Result<(), EntDbError> {
     let etab = a.etablissement_id;
     let comptes: Vec<Uuid> = sqlx::query_scalar(
         "SELECT compte_id FROM ent_sortie_versement WHERE etablissement_id = $1 AND participant_id = $2
@@ -2072,7 +2433,19 @@ async fn collective_participant(conn: &mut PgConnection, a: &Acteur<'_>, s: &Sor
         .map_err(db)?;
         if paye > 0 && !couvert {
             let cle = format!("collective:{participant}:{compte}");
-            inserer_avoir(conn, etab, s.id, participant, compte, CasAvoir::AnnulationCollective, &cle, paye, 0, Some(a.user_id)).await?;
+            inserer_avoir(
+                conn,
+                etab,
+                s.id,
+                participant,
+                compte,
+                CasAvoir::AnnulationCollective,
+                &cle,
+                paye,
+                0,
+                Some(a.user_id),
+            )
+            .await?;
         }
     }
     Ok(())
@@ -2088,30 +2461,51 @@ pub(crate) async fn pointer_tx(
 ) -> Result<VersementVue, EntDbError> {
     let etab = a.etablissement_id;
     if s.nature == "obligatoire" {
-        return Err(refus(RefusMetier::Conflit, "Sortie obligatoire : rien n'est dû par les familles."));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "Sortie obligatoire : rien n'est dû par les familles.",
+        ));
     }
     // M4 : aucun pointage sur une sortie close, annulée ou refusée.
     crate::voyages_argent_v3::exiger_sortie_ouverte_a_l_argent(s)?;
     if !MOYENS.contains(&v.moyen.as_str()) {
         return Err(invalide());
     }
-    let montant = centimes_de_texte(&v.montant).filter(|m| (1..=VERSEMENT_MAX).contains(m)).ok_or_else(invalide)?;
+    let montant = centimes_de_texte(&v.montant)
+        .filter(|m| (1..=VERSEMENT_MAX).contains(m))
+        .ok_or_else(invalide)?;
     let reference = texte_opt(v.reference.as_deref(), 40)?;
     let regl = reglages(conn, etab).await?;
     if v.moyen == "cheques_vacances" && !regl.cheques_vacances {
-        return Err(refus(RefusMetier::Interdit, "Les chèques-vacances ne sont acceptés que si l'établissement est agréé ANCV."));
+        return Err(refus(
+            RefusMetier::Interdit,
+            "Les chèques-vacances ne sont acceptés que si l'établissement est agréé ANCV.",
+        ));
     }
     verrou_sortie(conn, s.id).await?;
     // M-3 (D-069) : pointer un versement est un pouvoir sur l'argent : jamais pour son propre enfant ni son propre compte.
-    crate::voyages_argent_v3::exiger_decideur_libre(conn, etab, a.user_id, v.compte_id, &[v.participant_id]).await?;
+    crate::voyages_argent_v3::exiger_decideur_libre(
+        conn,
+        etab,
+        a.user_id,
+        v.compte_id,
+        &[v.participant_id],
+    )
+    .await?;
     synchroniser(conn, a, s).await?;
     let jour = jour_etab(conn, etab).await?;
     let date = v.date_valeur.unwrap_or(jour);
     if date > jour {
-        return Err(refus(RefusMetier::Invalide, "La date d'un versement ne peut pas être dans le futur."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "La date d'un versement ne peut pas être dans le futur.",
+        ));
     }
     if date < jour - chrono::Duration::days(366) {
-        return Err(refus(RefusMetier::Invalide, "Date de versement trop ancienne."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Date de versement trop ancienne.",
+        ));
     }
     let etat: Option<String> = sqlx::query_scalar(
         "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2 AND id = $3 FOR UPDATE",
@@ -2141,9 +2535,16 @@ pub(crate) async fn pointer_tx(
     .map_err(db)?;
     let part = part.ok_or_else(introuvable)?.0;
     let deja = paye_net(conn, etab, s.id, v.participant_id, v.compte_id).await?;
-    let aides = aides_nettes(conn, etab, s.id).await?.get(&(v.participant_id, v.compte_id)).copied().unwrap_or(0);
+    let aides = aides_nettes(conn, etab, s.id)
+        .await?
+        .get(&(v.participant_id, v.compte_id))
+        .copied()
+        .unwrap_or(0);
     if somme(somme(deja, aides)?, montant)? > part {
-        return Err(refus(RefusMetier::Conflit, "Ce versement dépasse la part de ce payeur : vérifiez le montant ou le payeur."));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "Ce versement dépasse la part de ce payeur : vérifiez le montant ou le payeur.",
+        ));
     }
     let vid = Uuid::new_v4();
     sqlx::query(
@@ -2179,12 +2580,22 @@ struct Csv {
     lignes: usize,
 }
 
-async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne) -> Result<Csv, EntDbError> {
+async fn construire_csv(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+) -> Result<Csv, EntDbError> {
     let etab = a.etablissement_id;
     let mut out = String::from("\u{feff}type;sortie;eleve_nom;eleve_prenom;payeur;date;moyen;reference;montant;etat;motif\r\n");
     let mut n = 0usize;
     let mut ligne = |champs: [&str; 11]| {
-        out.push_str(&champs.iter().map(|c| champ_csv(c)).collect::<Vec<_>>().join(";"));
+        out.push_str(
+            &champs
+                .iter()
+                .map(|c| champ_csv(c))
+                .collect::<Vec<_>>()
+                .join(";"),
+        );
         out.push_str("\r\n");
         n += 1;
     };
@@ -2199,7 +2610,8 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let ident: HashMap<Uuid, (String, String)> = ident.into_iter().map(|(i, n, p)| (i, (n, p))).collect();
+    let ident: HashMap<Uuid, (String, String)> =
+        ident.into_iter().map(|(i, n, p)| (i, (n, p))).collect();
     let nom = |p: &Uuid| ident.get(p).cloned().unwrap_or_default();
     // F7 : seulement les comptes concernés par CETTE sortie (parts, versements, avoirs).
     let comptes: Vec<(Uuid, String)> = sqlx::query_as(
@@ -2223,8 +2635,17 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     for l in &lignes {
         let (nm, pr) = nom(&l.part.participant_id);
         ligne([
-            "part", &s.reference, &nm, &pr, &payeur(&l.part.compte_id), "", "", "",
-            &euros(l.part.montant_centimes), l.sit.etat.code(), "",
+            "part",
+            &s.reference,
+            &nm,
+            &pr,
+            &payeur(&l.part.compte_id),
+            "",
+            "",
+            "",
+            &euros(l.part.montant_centimes),
+            l.sit.etat.code(),
+            "",
         ]);
     }
     let vs: Vec<VersementVue> = sqlx::query_as(
@@ -2239,8 +2660,17 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     for v in &vs {
         let (nm, pr) = nom(&v.participant_id);
         ligne([
-            &v.sens, &s.reference, &nm, &pr, &payeur(&v.compte_id), &v.date_valeur.to_string(), &v.moyen,
-            v.reference.as_deref().unwrap_or(""), &euros(v.montant_centimes), "", v.motif.as_deref().unwrap_or(""),
+            &v.sens,
+            &s.reference,
+            &nm,
+            &pr,
+            &payeur(&v.compte_id),
+            &v.date_valeur.to_string(),
+            &v.moyen,
+            v.reference.as_deref().unwrap_or(""),
+            &euros(v.montant_centimes),
+            "",
+            v.motif.as_deref().unwrap_or(""),
         ]);
     }
     let fs: Vec<FraisVue> = sqlx::query_as(
@@ -2254,8 +2684,24 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     .map_err(db)?;
     for f in &fs {
         let (nm, pr) = nom(&f.participant_id);
-        let t = if f.annule_id.is_some() { "frais_reel_annule" } else { "frais_reel" };
-        ligne([t, &s.reference, &nm, &pr, "", "", &f.nature, "", &euros(f.montant_centimes), "", &f.libelle]);
+        let t = if f.annule_id.is_some() {
+            "frais_reel_annule"
+        } else {
+            "frais_reel"
+        };
+        ligne([
+            t,
+            &s.reference,
+            &nm,
+            &pr,
+            "",
+            "",
+            &f.nature,
+            "",
+            &euros(f.montant_centimes),
+            "",
+            &f.libelle,
+        ]);
     }
     // V3 : aides (la source n'est exportée que pour la comptabilité, qui seule appelle l'export) et reports.
     let aides: Vec<(Uuid, Uuid, String, String, i64, NaiveDate, Option<String>)> = sqlx::query_as(
@@ -2269,8 +2715,24 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     .map_err(db)?;
     for (p, c, sens, source, m, jour_aide, motif) in &aides {
         let (nm, pr) = nom(p);
-        let t = if sens == "aide" { "aide" } else { "aide_annulee" };
-        ligne([t, &s.reference, &nm, &pr, &payeur(c), &jour_aide.to_string(), source, "", &euros(*m), "", motif.as_deref().unwrap_or("")]);
+        let t = if sens == "aide" {
+            "aide"
+        } else {
+            "aide_annulee"
+        };
+        ligne([
+            t,
+            &s.reference,
+            &nm,
+            &pr,
+            &payeur(c),
+            &jour_aide.to_string(),
+            source,
+            "",
+            &euros(*m),
+            "",
+            motif.as_deref().unwrap_or(""),
+        ]);
     }
     let reports: Vec<(Uuid, Uuid, String, i64, NaiveDate, String)> = sqlx::query_as(
         "SELECT de_participant_id, compte_id, sens, montant_centimes, ent_aujourdhui_etab(etablissement_id, decide_le), motif
@@ -2283,17 +2745,47 @@ async fn construire_csv(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne
     .map_err(db)?;
     for (p, c, sens, m, jour_report, motif) in &reports {
         let (nm, pr) = nom(p);
-        let t = if sens == "report" { "report_cede" } else { "report_annule" };
-        ligne([t, &s.reference, &nm, &pr, &payeur(c), &jour_report.to_string(), "", "", &euros(*m), "", motif]);
+        let t = if sens == "report" {
+            "report_cede"
+        } else {
+            "report_annule"
+        };
+        ligne([
+            t,
+            &s.reference,
+            &nm,
+            &pr,
+            &payeur(c),
+            &jour_report.to_string(),
+            "",
+            "",
+            &euros(*m),
+            "",
+            motif,
+        ]);
     }
     for av in lire_avoirs(conn, etab, s.id).await? {
         let (nm, pr) = nom(&av.participant_id);
-        let montant = av.montant_retenu_centimes.unwrap_or(av.montant_propose_centimes);
+        let montant = av
+            .montant_retenu_centimes
+            .unwrap_or(av.montant_propose_centimes);
         // Un avoir n'est qu'un MONTANT PROPOSÉ : jamais une écriture comptable (R-SV44).
         ligne([
-            "avoir_propose", &s.reference, &nm, &pr, &payeur(&av.compte_id), "", "", "", &euros(montant),
-            &av.statut, &av.motif_code,
+            "avoir_propose",
+            &s.reference,
+            &nm,
+            &pr,
+            &payeur(&av.compte_id),
+            "",
+            "",
+            "",
+            &euros(montant),
+            &av.statut,
+            &av.motif_code,
         ]);
     }
-    Ok(Csv { texte: out, lignes: n })
+    Ok(Csv {
+        texte: out,
+        lignes: n,
+    })
 }

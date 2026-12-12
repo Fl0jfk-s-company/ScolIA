@@ -185,7 +185,9 @@ async fn s5_sentinelle_changement_d_offre_exige_l_ancienne_et_la_nouvelle() {
         "INSERT INTO ent_inscription_proposition_place (id, etablissement_id, dossier_id, origine, statut)
          VALUES (gen_random_uuid(), '{etab}', $1, 'liste_attente', 'annulee')"
     );
-    ecrire(&ent, Some(offre_a), &sans_offre, d.id).await.unwrap();
+    ecrire(&ent, Some(offre_a), &sans_offre, d.id)
+        .await
+        .unwrap();
     let vers_b = format!(
         "UPDATE ent_inscription_proposition_place SET offre_id = '{offre_b}' WHERE dossier_id = $1 AND offre_id IS NULL"
     );
@@ -205,7 +207,11 @@ async fn s5_sentinelle_changement_d_offre_exige_l_ancienne_et_la_nouvelle() {
             .await
             .unwrap();
     }
-    let n = sqlx::query(&vers_b).bind(d.id).execute(&mut *tx).await.expect("les deux verrous suffisent");
+    let n = sqlx::query(&vers_b)
+        .bind(d.id)
+        .execute(&mut *tx)
+        .await
+        .expect("les deux verrous suffisent");
     assert_eq!(n.rows_affected(), 1);
     tx.rollback().await.unwrap();
     garde_rejeu.liberer().await;

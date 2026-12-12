@@ -41,14 +41,26 @@ pub(crate) async fn monde(ent: &PgEnt, cast: &LaboCast) -> Monde {
     let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
     let sfx = Uuid::new_v4().simple().to_string()[..6].to_string();
     let classe = ent
-        .referentiel_creer_classe(ADMIN, etab, Some(annee.id), &format!("EB{sfx}"), Some("4e bis"), Some("4EME"))
+        .referentiel_creer_classe(
+            ADMIN,
+            etab,
+            Some(annee.id),
+            &format!("EB{sfx}"),
+            Some("4e bis"),
+            Some("4EME"),
+        )
         .await
         .unwrap();
     let matiere = |code: &str, lib: &str| {
         let (code, lib) = (format!("{code}{sfx}"), lib.to_string());
         async move {
             ent.create_matiere(
-                CreateMatiere { etablissement_id: etab, code, libelle: lib, source_nomenclature: None },
+                CreateMatiere {
+                    etablissement_id: etab,
+                    code,
+                    libelle: lib,
+                    source_nomenclature: None,
+                },
                 None,
             )
             .await
@@ -84,25 +96,48 @@ pub(crate) async fn monde(ent: &PgEnt, cast: &LaboCast) -> Monde {
             })
             .await
             .unwrap();
-        ent.referentiel_affecter_eleve_classe(ADMIN, etab, classe.id, e.id, None).await.unwrap();
+        ent.referentiel_affecter_eleve_classe(ADMIN, etab, classe.id, e.id, None)
+            .await
+            .unwrap();
         eleves.push(e.id);
     }
     let g_all = ent
-        .referentiel_creer_groupe(ADMIN, etab, None, &format!("ALL{sfx}"), None, Some(classe.id))
+        .referentiel_creer_groupe(
+            ADMIN,
+            etab,
+            None,
+            &format!("ALL{sfx}"),
+            None,
+            Some(classe.id),
+        )
         .await
         .unwrap();
     let g_esp = ent
-        .referentiel_creer_groupe(ADMIN, etab, None, &format!("ESP{sfx}"), None, Some(classe.id))
+        .referentiel_creer_groupe(
+            ADMIN,
+            etab,
+            None,
+            &format!("ESP{sfx}"),
+            None,
+            Some(classe.id),
+        )
         .await
         .unwrap();
     for e in &eleves[..2] {
-        ent.referentiel_affecter_eleve_groupe(ADMIN, etab, g_all.id, *e, None).await.unwrap();
+        ent.referentiel_affecter_eleve_groupe(ADMIN, etab, g_all.id, *e, None)
+            .await
+            .unwrap();
     }
     for e in &eleves[2..] {
-        ent.referentiel_affecter_eleve_groupe(ADMIN, etab, g_esp.id, *e, None).await.unwrap();
+        ent.referentiel_affecter_eleve_groupe(ADMIN, etab, g_esp.id, *e, None)
+            .await
+            .unwrap();
     }
-    let (prof_all, prof_esp, prof_principal) =
-        (cast.profs[0].user_id, cast.profs[1].user_id, cast.profs[2].user_id);
+    let (prof_all, prof_esp, prof_principal) = (
+        cast.profs[0].user_id,
+        cast.profs[1].user_id,
+        cast.profs[2].user_id,
+    );
     let svc = |prof_user_id, matiere_id, classe_id, groupe_id, pp| CreerService {
         prof_user_id,
         matiere_id: Some(matiere_id),
@@ -111,18 +146,31 @@ pub(crate) async fn monde(ent: &PgEnt, cast: &LaboCast) -> Monde {
         professeur_principal: pp,
     };
     let s_all = ent
-        .referentiel_creer_service(ADMIN, etab, svc(prof_all, m_all, None, Some(g_all.id), false))
+        .referentiel_creer_service(
+            ADMIN,
+            etab,
+            svc(prof_all, m_all, None, Some(g_all.id), false),
+        )
         .await
         .unwrap()
         .id;
-    ent.referentiel_creer_service(ADMIN, etab, svc(prof_esp, m_esp, None, Some(g_esp.id), false))
-        .await
-        .unwrap();
-    ent.referentiel_creer_service(ADMIN, etab, svc(prof_principal, m_fr, Some(classe.id), None, true))
-        .await
-        .unwrap();
+    ent.referentiel_creer_service(
+        ADMIN,
+        etab,
+        svc(prof_esp, m_esp, None, Some(g_esp.id), false),
+    )
+    .await
+    .unwrap();
+    ent.referentiel_creer_service(
+        ADMIN,
+        etab,
+        svc(prof_principal, m_fr, Some(classe.id), None, true),
+    )
+    .await
+    .unwrap();
     let t = today_utc();
-    let (fenetre_debut, fenetre_fin) = crate::tests_evaluations::fenetre_periode_note(annee.date_debut, annee.date_fin, t);
+    let (fenetre_debut, fenetre_fin) =
+        crate::tests_evaluations::fenetre_periode_note(annee.date_debut, annee.date_fin, t);
     let periode = ent
         .creer_note_periode(CreerNotePeriode {
             etablissement_id: etab,
@@ -178,15 +226,26 @@ async fn conseil_borne_au_groupe_du_professeur() {
         )
         .await
         .unwrap();
-    let ids = |p: &PreparationConseilDto| -> HashSet<Uuid> { p.eleves.iter().map(|e| e.eleve_id).collect() };
+    let ids = |p: &PreparationConseilDto| -> HashSet<Uuid> {
+        p.eleves.iter().map(|e| e.eleve_id).collect()
+    };
 
     // Professeur d'allemand : son groupe seulement, pas de moyenne de classe, pas de décision.
-    let p = ent.preparation_conseil_for_actor(etab, m.prof_all, prof, conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, m.prof_all, prof, conseil.id)
+        .await
+        .unwrap();
     assert_eq!(ids(&p), ens(&m.all), "groupe allemand seulement");
-    assert!(p.moyenne_classe.is_none(), "agrégat de classe non communiqué");
+    assert!(
+        p.moyenne_classe.is_none(),
+        "agrégat de classe non communiqué"
+    );
     assert!(!p.peut_decider);
     // Professeur d'espagnol : l'autre groupe, jamais celui d'allemand.
-    let p = ent.preparation_conseil_for_actor(etab, m.prof_esp, prof, conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, m.prof_esp, prof, conseil.id)
+        .await
+        .unwrap();
     assert_eq!(ids(&p), ens(&m.esp));
     // Vue de classe : lignes du groupe seulement, aucune statistique de la classe entière.
     let v = ent
@@ -195,13 +254,22 @@ async fn conseil_borne_au_groupe_du_professeur() {
         .unwrap();
     let lv: HashSet<Uuid> = v.lignes.iter().map(|l| l.eleve_id).collect();
     assert_eq!(lv, ens(&m.all), "vue de classe : groupe seulement");
-    assert!(v.stats_generale.moyenne.is_none(), "statistiques de classe non communiquées");
+    assert!(
+        v.stats_generale.moyenne.is_none(),
+        "statistiques de classe non communiquées"
+    );
     // Professeur principal et direction : classe entière.
     let tous: HashSet<Uuid> = m.all.iter().chain(m.esp.iter()).copied().collect();
-    let p = ent.preparation_conseil_for_actor(etab, m.prof_principal, prof, conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, m.prof_principal, prof, conseil.id)
+        .await
+        .unwrap();
     assert_eq!(ids(&p), tous, "professeur principal : classe entière");
     assert!(p.peut_decider);
-    let p = ent.preparation_conseil_for_actor(etab, dir, "direction", conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, dir, "direction", conseil.id)
+        .await
+        .unwrap();
     assert_eq!(ids(&p), tous, "direction : classe entière");
 
     // Décisions : un professeur de groupe non principal ne décide pas ; le principal oui,
@@ -214,7 +282,8 @@ async fn conseil_borne_au_groupe_du_professeur() {
         avis_orientation: None,
     };
     assert!(matches!(
-        ent.decider_conseil_eva_for_actor(etab, m.prof_all, prof, conseil.id, &decision(m.all[0])).await,
+        ent.decider_conseil_eva_for_actor(etab, m.prof_all, prof, conseil.id, &decision(m.all[0]))
+            .await,
         Err(EntDbError::Forbidden)
     ));
     for e in m.all.iter().chain(m.esp.iter()) {
@@ -222,10 +291,16 @@ async fn conseil_borne_au_groupe_du_professeur() {
             .await
             .unwrap();
     }
-    let p = ent.preparation_conseil_for_actor(etab, m.prof_all, prof, conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, m.prof_all, prof, conseil.id)
+        .await
+        .unwrap();
     assert_eq!(ids(&p), ens(&m.all));
     assert!(p.eleves.iter().all(|e| e.decision.is_some()));
-    let p = ent.preparation_conseil_for_actor(etab, m.prof_esp, prof, conseil.id).await.unwrap();
+    let p = ent
+        .preparation_conseil_for_actor(etab, m.prof_esp, prof, conseil.id)
+        .await
+        .unwrap();
     assert!(p.eleves.iter().all(|e| ens(&m.esp).contains(&e.eleve_id)));
 }
 
@@ -242,15 +317,24 @@ async fn mes_enseignements_classe_et_groupe_dans_une_seule_liste() {
     let m = monde(&ent, &cast).await;
     let prof = Role::Prof.as_str();
     // Le jeu de labo peut déjà donner d'autres services à ces professeurs : on retrouve les nôtres.
-    let l = ent.mes_enseignements_for_actor(etab, m.prof_all, prof, today_utc()).await.unwrap();
-    let e = l.iter().find(|e| e.service_id == m.s_all).expect("enseignement de groupe");
+    let l = ent
+        .mes_enseignements_for_actor(etab, m.prof_all, prof, today_utc())
+        .await
+        .unwrap();
+    let e = l
+        .iter()
+        .find(|e| e.service_id == m.s_all)
+        .expect("enseignement de groupe");
     assert_eq!(e.nature, "groupe");
     assert_eq!(e.matiere_libelle, "Allemand");
     assert_eq!(e.effectif, 2, "effectif du groupe, pas de la classe");
     assert_eq!(e.classe_id, Some(m.classe), "classe parente du groupe");
     assert!(e.libelle.contains("Allemand") && e.libelle.contains("groupe"));
     assert!(l.iter().all(|x| x.service_id != Uuid::nil()));
-    let l = ent.mes_enseignements_for_actor(etab, m.prof_principal, prof, today_utc()).await.unwrap();
+    let l = ent
+        .mes_enseignements_for_actor(etab, m.prof_principal, prof, today_utc())
+        .await
+        .unwrap();
     let e = l
         .iter()
         .find(|e| e.nature == "classe" && e.classe_id == Some(m.classe))
@@ -261,7 +345,8 @@ async fn mes_enseignements_classe_et_groupe_dans_une_seule_liste() {
     assert!(l.iter().all(|x| x.service_id != m.s_all));
     // Les familles n'ont pas d'enseignements.
     assert!(matches!(
-        ent.mes_enseignements_for_actor(etab, cast.parent_lea.user_id, "parent", today_utc()).await,
+        ent.mes_enseignements_for_actor(etab, cast.parent_lea.user_id, "parent", today_utc())
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Cohérence avec `eleves_autorises` : l'effectif ne dépasse jamais le périmètre.

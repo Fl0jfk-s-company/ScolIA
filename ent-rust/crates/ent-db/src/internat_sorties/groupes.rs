@@ -738,7 +738,10 @@ impl PgEnt {
             return Ok(());
         }
         for a in [Action::InternatAppel, Action::InternatGerer] {
-            if self.a_action_etablissement_conn(&mut *conn, etab, actor, role, a).await? {
+            if self
+                .a_action_etablissement_conn(&mut *conn, etab, actor, role, a)
+                .await?
+            {
                 return Ok(());
             }
         }
@@ -771,7 +774,11 @@ impl PgEnt {
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if !existe || self.eleve_cache_au_tiers_conn(&mut *conn, etab, actor, role, *e).await? {
+            if !existe
+                || self
+                    .eleve_cache_au_tiers_conn(&mut *conn, etab, actor, role, *e)
+                    .await?
+            {
                 ecartes.push(EcarteDto {
                     eleve_id: *e,
                     motif: "inconnu".into(),

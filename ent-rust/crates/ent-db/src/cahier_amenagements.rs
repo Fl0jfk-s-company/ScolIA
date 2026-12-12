@@ -74,7 +74,13 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie: HashMap<Uuid, Vec<AmenagementUtile>> = HashMap::new();
         for l in lignes {
-            sortie.entry(l.eleve_id).or_default().push(AmenagementUtile { code: l.code, valeur_pct: l.valeur_pct });
+            sortie
+                .entry(l.eleve_id)
+                .or_default()
+                .push(AmenagementUtile {
+                    code: l.code,
+                    valeur_pct: l.valeur_pct,
+                });
         }
         Ok(sortie)
     }

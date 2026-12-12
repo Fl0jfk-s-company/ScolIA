@@ -40,7 +40,10 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/eleves/propositions", get(lister_propositions))
-        .route("/eleves/propositions/{proposition_id}", get(lire_proposition))
+        .route(
+            "/eleves/propositions/{proposition_id}",
+            get(lire_proposition),
+        )
         .route(
             "/eleves/propositions/{proposition_id}/decision",
             post(decider_proposition),
@@ -104,12 +107,22 @@ fn proposition_dto(p: &PropositionEleve, interne: bool) -> dto::PropositionDto {
 fn depot_dto(r: &ResultatDepot, interne: bool) -> dto::ResultatDepotDto {
     dto::ResultatDepotDto {
         en_attente: r.en_attente.as_ref().map(|p| proposition_dto(p, interne)),
-        appliquee_auto: r.appliquee_auto.as_ref().map(|p| proposition_dto(p, interne)),
-        champs_identiques: if interne { r.champs_identiques.clone() } else { Vec::new() },
+        appliquee_auto: r
+            .appliquee_auto
+            .as_ref()
+            .map(|p| proposition_dto(p, interne)),
+        champs_identiques: if interne {
+            r.champs_identiques.clone()
+        } else {
+            Vec::new()
+        },
         raisons_non_auto: if interne {
             r.raisons_non_auto
                 .iter()
-                .map(|(c, m)| dto::RaisonNonAutoDto { champ: c.clone(), raison: (*m).to_string() })
+                .map(|(c, m)| dto::RaisonNonAutoDto {
+                    champ: c.clone(),
+                    raison: (*m).to_string(),
+                })
                 .collect()
         } else {
             Vec::new()
@@ -118,7 +131,10 @@ fn depot_dto(r: &ResultatDepot, interne: bool) -> dto::ResultatDepotDto {
 }
 
 fn cible_des_champs(champs: &BTreeMap<String, serde_json::Value>) -> Res<CibleProposition> {
-    let premier = champs.keys().next().ok_or_else(|| bad("aucun champ proposé"))?;
+    let premier = champs
+        .keys()
+        .next()
+        .ok_or_else(|| bad("aucun champ proposé"))?;
     Ok(champ_catalogue(premier)
         .ok_or_else(|| bad("champ inconnu du catalogue"))?
         .cible)
@@ -199,7 +215,10 @@ async fn propositions_de_l_eleve(
             &session.role,
             session.etablissement_id,
             session.user_id,
-            FiltrePropositions { eleve_id: Some(id), ..Default::default() },
+            FiltrePropositions {
+                eleve_id: Some(id),
+                ..Default::default()
+            },
         )
         .await
         .map_err(map_db)?;
@@ -275,7 +294,12 @@ async fn lire_proposition(
     session.require_staff()?;
     let p = state
         .ent
-        .proposition_pour_acteur(&session.role, session.etablissement_id, session.user_id, pid)
+        .proposition_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            pid,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(proposition_dto(&p, true)))
@@ -358,7 +382,10 @@ fn parametrage_dto(p: &ParametrageEleve) -> dto::ParametrageEleveDto {
         profil: p.profil.clone(),
         profils_proposes: ProfilEtablissement::PROPOSES
             .iter()
-            .map(|x| dto::ProfilPropose { code: x.code().into(), libelle: x.libelle().into() })
+            .map(|x| dto::ProfilPropose {
+                code: x.code().into(),
+                libelle: x.libelle().into(),
+            })
             .collect(),
         champs: p.champs.iter().map(champ_param_dto).collect(),
     }
@@ -396,13 +423,15 @@ async fn modifier_champ(
         },
         source_qui_fait_foi: match body.source_qui_fait_foi.as_deref() {
             None => None,
-            Some(s) => Some(SourceFoi::parse(s).ok_or_else(|| bad("source_qui_fait_foi inconnue"))?),
+            Some(s) => {
+                Some(SourceFoi::parse(s).ok_or_else(|| bad("source_qui_fait_foi inconnue"))?)
+            }
         },
         modification_locale: match body.modification_locale.as_deref() {
             None => None,
-            Some(s) => {
-                Some(ModificationLocale::parse(s).ok_or_else(|| bad("modification_locale inconnue"))?)
-            }
+            Some(s) => Some(
+                ModificationLocale::parse(s).ok_or_else(|| bad("modification_locale inconnue"))?,
+            ),
         },
         verrouille: body.verrouille,
     };
@@ -424,7 +453,12 @@ async fn appliquer_profil(
     let profil = ProfilEtablissement::parse(&body.profil).ok_or_else(|| bad("profil inconnu"))?;
     let p = state
         .ent
-        .appliquer_profil(&session.role, session.etablissement_id, session.user_id, profil)
+        .appliquer_profil(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            profil,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(parametrage_dto(&p)))

@@ -41,20 +41,31 @@ async fn evenement(x: &Suivi, eleve: Uuid, type_name: &str, payload: serde_json:
 }
 
 async fn distribuer(x: &Suivi) {
-    x.c.ent.distributeur(config(x.c.etab)).distribuer_tout().await.unwrap();
+    x.c.ent
+        .distributeur(config(x.c.etab))
+        .distribuer_tout()
+        .await
+        .unwrap();
 }
 
 async fn etat(x: &Suivi, participant: Uuid) -> String {
-    sqlx::query_scalar("SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.c.etab)
-        .bind(participant)
-        .fetch_one(x.c.ent.pool_verif())
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT etat FROM ent_sortie_participant WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.c.etab)
+    .bind(participant)
+    .fetch_one(x.c.ent.pool_verif())
+    .await
+    .unwrap()
 }
 
 async fn compte(x: &Suivi, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).bind(x.c.etab).bind(x.s.id).fetch_one(x.c.ent.pool_verif()).await.unwrap()
+    sqlx::query_scalar(sql)
+        .bind(x.c.etab)
+        .bind(x.s.id)
+        .fetch_one(x.c.ent.pool_verif())
+        .await
+        .unwrap()
 }
 
 fn sorti() -> serde_json::Value {
@@ -67,10 +78,16 @@ fn sorti() -> serde_json::Value {
 async fn depart_retire_le_participant_propose_l_avoir_et_trace_la_source() {
     let Some(x) = suivi().await else { return };
     x.sync().await;
-    x.verser(x.p1, x.compte_c, "virement", "100").await.expect("versement");
+    x.verser(x.p1, x.compte_c, "virement", "100")
+        .await
+        .expect("versement");
     let evt = evenement(&x, x.c.eleves[1], "eleve.sortie", sorti()).await;
     assert_eq!(etat(&x, x.p1).await, "retire");
-    assert_eq!(etat(&x, x.p0).await, "inscrit", "l'autre élève ne bouge pas");
+    assert_eq!(
+        etat(&x, x.p0).await,
+        "inscrit",
+        "l'autre élève ne bouge pas"
+    );
     let (type_evt, effet, mode, etat_rep, source): (String, String, String, String, Uuid) = sqlx::query_as(
         "SELECT evenement_type, effet, mode, etat, evenement_id FROM ent_sortie_repercussion WHERE etablissement_id = $1 AND sortie_id = $2",
     )
@@ -79,7 +96,15 @@ async fn depart_retire_le_participant_propose_l_avoir_et_trace_la_source() {
     .fetch_one(x.c.ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((type_evt.as_str(), effet.as_str(), mode.as_str(), etat_rep.as_str()), ("eleve.sortie", "participant_retire", "auto", "appliquee"));
+    assert_eq!(
+        (
+            type_evt.as_str(),
+            effet.as_str(),
+            mode.as_str(),
+            etat_rep.as_str()
+        ),
+        ("eleve.sortie", "participant_retire", "auto", "appliquee")
+    );
     assert_eq!(source, evt);
     assert!(compte(&x, "SELECT count(*) FROM ent_sortie_avoir_propose WHERE etablissement_id = $1 AND sortie_id = $2").await >= 1, "avoir proposé");
     assert_eq!(
@@ -109,7 +134,11 @@ async fn depart_retire_le_participant_propose_l_avoir_et_trace_la_source() {
     // Rejeu du même événement : aucune seconde trace.
     x.c.ent
         .distributeur(config(x.c.etab))
-        .rejouer_consommateur(crate::voyages_repercussions::CONSOMMATEUR_REPERCUSSIONS, x.c.etab, 0)
+        .rejouer_consommateur(
+            crate::voyages_repercussions::CONSOMMATEUR_REPERCUSSIONS,
+            x.c.etab,
+            0,
+        )
         .await
         .unwrap();
     distribuer(&x).await;
@@ -123,7 +152,13 @@ async fn deces_retire_avec_le_motif_famille() {
     x.sync().await;
     let e = x.c.eleves[0];
     // Les deux événements du décès, dans l'ordre réel : sortie puis décès, avant toute distribution.
-    for (t, p) in [("eleve.sortie", sorti()), ("eleve.decede", json!({ "scolarisation_id": Uuid::new_v4() }))] {
+    for (t, p) in [
+        ("eleve.sortie", sorti()),
+        (
+            "eleve.decede",
+            json!({ "scolarisation_id": Uuid::new_v4() }),
+        ),
+    ] {
         let mut tx = TenantTx::begin(x.c.ent.pool(), x.c.etab).await.unwrap();
         tx.publier(MetierEventDraft {
             etablissement_id: x.c.etab,
@@ -159,7 +194,13 @@ async fn deces_retire_avec_le_motif_famille() {
 async fn depart_futur_et_sortie_deja_partie_ne_changent_rien() {
     let Some(x) = suivi().await else { return };
     x.sync().await;
-    evenement(&x, x.c.eleves[0], "eleve.sortie", json!({ "date_sortie": "2099-01-01", "motif_sortie": "autre", "status": "actif" })).await;
+    evenement(
+        &x,
+        x.c.eleves[0],
+        "eleve.sortie",
+        json!({ "date_sortie": "2099-01-01", "motif_sortie": "autre", "status": "actif" }),
+    )
+    .await;
     assert_eq!(etat(&x, x.p0).await, "inscrit");
     sqlx::query("UPDATE ent_sortie SET etat = 'en_cours' WHERE etablissement_id = $1 AND id = $2")
         .bind(x.c.etab)
@@ -168,7 +209,11 @@ async fn depart_futur_et_sortie_deja_partie_ne_changent_rien() {
         .await
         .expect("sortie partie");
     evenement(&x, x.c.eleves[1], "eleve.sortie", sorti()).await;
-    assert_eq!(etat(&x, x.p1).await, "inscrit", "une sortie déjà partie n'est pas modifiée");
+    assert_eq!(
+        etat(&x, x.p1).await,
+        "inscrit",
+        "une sortie déjà partie n'est pas modifiée"
+    );
     assert_eq!(compte(&x, "SELECT count(*) FROM ent_sortie_repercussion WHERE etablissement_id = $1 AND sortie_id = $2").await, 0);
 }
 
@@ -201,33 +246,85 @@ async fn changement_de_classe_propose_une_tache_que_l_organisateur_decide() {
     .unwrap();
     let chg = |de: &str, vers: &str| json!({ "kind": "classe", "ancienne_valeur": de, "nouvelle_valeur": vers, "date_effet": "2030-01-01" });
     // Vers une classe que la sortie vise aussi : rien. Régime : rien.
-    evenement(&x, x.c.eleves[0], "scolarite.classe_changed", chg(&code, &code)).await;
+    evenement(
+        &x,
+        x.c.eleves[0],
+        "scolarite.classe_changed",
+        chg(&code, &code),
+    )
+    .await;
     evenement(&x, x.c.eleves[0], "scolarite.classe_changed", json!({ "kind": "regime", "ancienne_valeur": code, "nouvelle_valeur": "x", "date_effet": "2030-01-01" })).await;
     assert_eq!(compte(&x, "SELECT count(*) FROM ent_sortie_repercussion WHERE etablissement_id = $1 AND sortie_id = $2").await, 0);
     // Vers une autre classe : une tâche par élève concerné.
-    evenement(&x, x.c.eleves[0], "scolarite.classe_changed", chg(&code, "ZZ-AUTRE")).await;
-    evenement(&x, x.c.eleves[1], "scolarite.classe_changed", chg(&code, "ZZ-AUTRE")).await;
+    evenement(
+        &x,
+        x.c.eleves[0],
+        "scolarite.classe_changed",
+        chg(&code, "ZZ-AUTRE"),
+    )
+    .await;
+    evenement(
+        &x,
+        x.c.eleves[1],
+        "scolarite.classe_changed",
+        chg(&code, "ZZ-AUTRE"),
+    )
+    .await;
     let porteur = x.porteur();
-    let liste = x.c.ent.voyage_repercussions(&porteur, x.s.id).await.unwrap();
+    let liste =
+        x.c.ent
+            .voyage_repercussions(&porteur, x.s.id)
+            .await
+            .unwrap();
     assert_eq!(liste.len(), 2);
-    assert!(liste.iter().all(|r| r.mode == "tache" && r.etat == "a_traiter" && r.effet == "garder_ou_retirer"));
-    assert_eq!(etat(&x, x.p0).await, "inscrit", "rien n'est décidé à la place de l'organisateur");
+    assert!(liste
+        .iter()
+        .all(|r| r.mode == "tache" && r.etat == "a_traiter" && r.effet == "garder_ou_retirer"));
+    assert_eq!(
+        etat(&x, x.p0).await,
+        "inscrit",
+        "rien n'est décidé à la place de l'organisateur"
+    );
     // Un parent ne voit rien et ne décide rien.
     let parent = x.parent(x.parent_a);
     assert!(x.c.ent.voyage_repercussions(&parent, x.s.id).await.is_err());
-    assert!(x.c.ent.voyage_repercussion_decider(&parent, x.s.id, liste[0].id, "garder").await.is_err());
+    assert!(x
+        .c
+        .ent
+        .voyage_repercussion_decider(&parent, x.s.id, liste[0].id, "garder")
+        .await
+        .is_err());
     // Décisions : retirer l'un, garder l'autre.
-    let (r0, r1) = (liste.iter().find(|r| r.participant_id == x.p0).unwrap(), liste.iter().find(|r| r.participant_id == x.p1).unwrap());
-    x.c.ent.voyage_repercussion_decider(&porteur, x.s.id, r0.id, "retirer").await.expect("retirer");
-    x.c.ent.voyage_repercussion_decider(&porteur, x.s.id, r1.id, "garder").await.expect("garder");
+    let (r0, r1) = (
+        liste.iter().find(|r| r.participant_id == x.p0).unwrap(),
+        liste.iter().find(|r| r.participant_id == x.p1).unwrap(),
+    );
+    x.c.ent
+        .voyage_repercussion_decider(&porteur, x.s.id, r0.id, "retirer")
+        .await
+        .expect("retirer");
+    x.c.ent
+        .voyage_repercussion_decider(&porteur, x.s.id, r1.id, "garder")
+        .await
+        .expect("garder");
     assert_eq!(etat(&x, x.p0).await, "retire");
     assert_eq!(etat(&x, x.p1).await, "inscrit");
-    let e = x.c.ent.voyage_repercussion_decider(&porteur, x.s.id, r0.id, "garder").await.unwrap_err();
+    let e =
+        x.c.ent
+            .voyage_repercussion_decider(&porteur, x.s.id, r0.id, "garder")
+            .await
+            .unwrap_err();
     assert!(matches!(e, EntDbError::Domain(_)), "{e:?}");
-    let apres = x.c.ent.voyage_repercussions(&porteur, x.s.id).await.unwrap();
+    let apres =
+        x.c.ent
+            .voyage_repercussions(&porteur, x.s.id)
+            .await
+            .unwrap();
     assert!(apres.iter().all(|r| r.etat == "traitee"));
     assert!(matches!(
-        x.c.ent.voyage_repercussion_decider(&porteur, x.s.id, r1.id, "n_importe_quoi").await,
+        x.c.ent
+            .voyage_repercussion_decider(&porteur, x.s.id, r1.id, "n_importe_quoi")
+            .await,
         Err(EntDbError::Domain(_))
     ));
 }
@@ -238,7 +335,10 @@ async fn le_journal_des_repercussions_est_en_ajout_seul() {
     let Some(x) = suivi().await else { return };
     x.sync().await;
     evenement(&x, x.c.eleves[0], "eleve.sortie", sorti()).await;
-    let del = sqlx::query("DELETE FROM ent_sortie_repercussion WHERE etablissement_id = $1").bind(x.c.etab).execute(x.c.ent.pool_verif()).await;
+    let del = sqlx::query("DELETE FROM ent_sortie_repercussion WHERE etablissement_id = $1")
+        .bind(x.c.etab)
+        .execute(x.c.ent.pool_verif())
+        .await;
     assert!(del.is_err(), "suppression refusée");
     let upd = sqlx::query("UPDATE ent_sortie_repercussion SET effet = 'garder_ou_retirer' WHERE etablissement_id = $1").bind(x.c.etab).execute(x.c.ent.pool_verif()).await;
     assert!(upd.is_err(), "modification refusée");

@@ -33,7 +33,10 @@ fn aucun_jour_utc_ni_current_date_dans_ent_db() {
             if !(utc || sql) {
                 continue;
             }
-            if EXCEPTIONS.iter().any(|(f, x, _)| *f == nom && ligne.contains(x)) {
+            if EXCEPTIONS
+                .iter()
+                .any(|(f, x, _)| *f == nom && ligne.contains(x))
+            {
                 continue;
             }
             fautes.push(format!("{nom}:{} {}", i + 1, ligne.trim()));
@@ -110,7 +113,8 @@ fn aucun_jour_utc_dans_les_tests() {
     let mut fautes = Vec::new();
     let mut fichiers_lus = 0;
     for (dossier, tous) in dossiers_de_tests() {
-        let entrees = fs::read_dir(&dossier).unwrap_or_else(|e| panic!("{}: {e}", dossier.display()));
+        let entrees =
+            fs::read_dir(&dossier).unwrap_or_else(|e| panic!("{}: {e}", dossier.display()));
         for e in entrees {
             let p = e.unwrap().path();
             if p.extension().and_then(|x| x.to_str()) != Some("rs") {
@@ -131,14 +135,20 @@ fn aucun_jour_utc_dans_les_tests() {
                 if !FORMES_TESTS.iter().any(|f| bas.contains(f)) {
                     continue;
                 }
-                if EXCEPTIONS_TESTS.iter().any(|(f, x, _)| *f == nom && ligne.contains(x)) {
+                if EXCEPTIONS_TESTS
+                    .iter()
+                    .any(|(f, x, _)| *f == nom && ligne.contains(x))
+                {
                     continue;
                 }
                 fautes.push(format!("{}:{} {}", p.display(), i + 1, ligne.trim()));
             }
         }
     }
-    assert!(fichiers_lus > 50, "garde aveugle : {fichiers_lus} fichiers de tests lus seulement");
+    assert!(
+        fichiers_lus > 50,
+        "garde aveugle : {fichiers_lus} fichiers de tests lus seulement"
+    );
     assert!(
         fautes.is_empty(),
         "test qui date « aujourd'hui » en UTC (utiliser horloge::jour_paris / ent_aujourdhui, ou un jour ouvré explicite) :\n{}",

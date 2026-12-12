@@ -70,7 +70,12 @@ pub struct Personne {
 impl Personne {
     /// Libellé « Prénom NOM » (ou nom seul).
     pub fn libelle(&self) -> String {
-        match self.prenom.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        match self
+            .prenom
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
             Some(p) => format!("{p} {}", self.nom),
             None => self.nom.clone(),
         }
@@ -110,7 +115,9 @@ impl PersonneSaisie {
     pub fn normaliser(&self) -> Result<PersonneSaisie, EntDbError> {
         let nom = self.nom.trim().to_string();
         if nom.is_empty() || nom.chars().count() > 120 {
-            return Err(invalide("nom de la personne obligatoire (120 caractères au plus)"));
+            return Err(invalide(
+                "nom de la personne obligatoire (120 caractères au plus)",
+            ));
         }
         let civilite = opt(&self.civilite);
         if let Some(c) = &civilite {
@@ -209,7 +216,9 @@ impl LienSaisie {
     fn valider(&self) -> Result<(String, Option<String>), EntDbError> {
         let lien = self.lien.trim();
         if lien.is_empty() || lien.chars().count() > 40 {
-            return Err(invalide("nature du lien obligatoire (40 caractères au plus)"));
+            return Err(invalide(
+                "nature du lien obligatoire (40 caractères au plus)",
+            ));
         }
         let garde = opt(&self.garde);
         if let Some(g) = &garde {
@@ -387,7 +396,9 @@ pub fn classer_evenement(type_name: &str) -> Option<(DomaineChrono, &'static str
         types::ELEVE_SORTIE => (Scolarite, "Sortie de l'établissement"),
         types::ELEVE_OPTION_ADDED => (Scolarite, "Option ajoutée"),
         types::ELEVE_SCOLARITE_ANNEE_ENREGISTREE => (Scolarite, "Année de scolarité enregistrée"),
-        types::ELEVE_MONTEE_RAPIDE | types::ELEVE_MONTEE_LOT => (Scolarite, "Passage dans l'année suivante"),
+        types::ELEVE_MONTEE_RAPIDE | types::ELEVE_MONTEE_LOT => {
+            (Scolarite, "Passage dans l'année suivante")
+        }
         types::ELEVE_REINSCRIPTION_CONFIRMEE => (Scolarite, "Réinscription confirmée"),
         types::INSCRIPTION_VALIDEE => (Scolarite, "Inscription validée"),
         types::SCOLARITE_DEPART_ANNONCE => (Scolarite, "Départ annoncé par la famille"),
@@ -423,7 +434,10 @@ pub fn classer_evenement(type_name: &str) -> Option<(DomaineChrono, &'static str
         types::PSY_ENTRETIEN | types::PSY_RDV => (Psy, "Suivi psychologique"),
         // Socle 13, lot D1 (DV-21) : titres neutres déclarés par la brique discipline (même titre pour tous les
         // rôles ; témoin et signalant n'ont pas d'événement rattaché à leur dossier).
-        autre => (VieScolaire, ent_discipline::evenements::titre_chronologie(autre)?),
+        autre => (
+            VieScolaire,
+            ent_discipline::evenements::titre_chronologie(autre)?,
+        ),
     };
     Some(r)
 }
@@ -698,14 +712,21 @@ impl PgEnt {
         role: &str,
         action: Action,
     ) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, actor, role, action).await? {
+        if self
+            .a_action_etablissement(etab, actor, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    async fn dossier_exiger_eleve(&self, etab: Uuid, eleve_id: Uuid) -> Result<domain_eleve::Eleve, EntDbError> {
+    async fn dossier_exiger_eleve(
+        &self,
+        etab: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<domain_eleve::Eleve, EntDbError> {
         self.get_eleve(etab, eleve_id)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))
@@ -782,11 +803,14 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<Responsable>, EntDbError> {
-        let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
+        let lecture = self
+            .lecture_dossier_admin(etab, actor, role, eleve_id)
+            .await?;
         if !lecture.vue.f0 {
             return Err(EntDbError::Forbidden);
         }
-        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
+        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
+            .await?;
         Ok(lecture.responsables)
     }
 
@@ -798,11 +822,14 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<ContactUrgence>, EntDbError> {
-        let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
+        let lecture = self
+            .lecture_dossier_admin(etab, actor, role, eleve_id)
+            .await?;
         if !lecture.vue.r {
             return Err(EntDbError::Forbidden);
         }
-        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
+        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
+            .await?;
         Ok(lecture.contacts)
     }
 
@@ -823,19 +850,27 @@ impl PgEnt {
             return Ok(None);
         };
         // E1 : groupes de champs ouverts pour CE lecteur et CET élève (point unique).
-        let groupes = self
-            .profil_champs(etab, actor, role)
-            .await?
-            .pour(eleve_id);
+        let groupes = self.profil_champs(etab, actor, role).await?.pour(eleve_id);
         dossier.minimise_groupes(&groupes);
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
+        let lecture = self
+            .lecture_dossier_admin(etab, actor, role, eleve_id)
+            .await?;
         let (responsables, contacts) = (
-            if lecture.vue.f0 { lecture.responsables } else { Vec::new() },
-            if lecture.vue.r { lecture.contacts } else { Vec::new() },
+            if lecture.vue.f0 {
+                lecture.responsables
+            } else {
+                Vec::new()
+            },
+            if lecture.vue.r {
+                lecture.contacts
+            } else {
+                Vec::new()
+            },
         );
         if lecture.vue.quelque_chose() {
-            self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
+            self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
+                .await?;
         }
         dossier.sections.famille = lecture.vue.f0 || lecture.vue.r;
         let majeur = self.eleve_est_majeur(etab, eleve_id, jour).await?;
@@ -871,7 +906,12 @@ impl PgEnt {
                 }
             }
         }
-        let alertes = if parsed.is_staff() && lecture.vue.f1 && lecture.vue.f2 && lecture.vue.f3 && lecture.vue.payeurs {
+        let alertes = if parsed.is_staff()
+            && lecture.vue.f1
+            && lecture.vue.f2
+            && lecture.vue.f3
+            && lecture.vue.payeurs
+        {
             alertes_fiche(&responsables)
         } else {
             Vec::new()
@@ -893,7 +933,9 @@ impl PgEnt {
                 .into_iter()
                 .map(|(personne_id, nom, prenom, confirmee)| ProtectionFiche {
                     personne_id,
-                    designation: format!("{} {}", prenom.unwrap_or_default(), nom).trim().to_string(),
+                    designation: format!("{} {}", prenom.unwrap_or_default(), nom)
+                        .trim()
+                        .to_string(),
                     confirmee,
                 })
                 .collect()
@@ -937,7 +979,8 @@ impl PgEnt {
     ) -> Result<Vec<EntreeChronologie>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         // RP1-04 : la chronologie n'est lue que par le personnel qui suit l'élève.
-        self.exiger_perimetre_prof(etab, actor, role, eleve_id).await?;
+        self.exiger_perimetre_prof(etab, actor, role, eleve_id)
+            .await?;
         if self
             .get_eleve_for_actor(etab, actor, role, eleve_id)
             .await?
@@ -1060,7 +1103,12 @@ impl PgEnt {
         if q.chars().count() < 2 {
             return Ok(Vec::new());
         }
-        let motif = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let motif = format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
         let sql = format!(
             "SELECT {COLS_PERSONNE},
                     (SELECT count(*) FROM ent_eleve_lien l WHERE l.personne_id = p.id) AS nb_liens
@@ -1211,14 +1259,17 @@ impl PgEnt {
     ) -> Result<Personne, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
+            .await?;
         let s = saisie.normaliser()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avant = personne_tx(&mut tx, etab, personne_id, true)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         if avant.fusionnee_dans.is_some() {
-            return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
+            return Err(EntDbError::ConflitDossier(
+                "personne fusionnée dans une autre fiche",
+            ));
         }
         let mut champs: Vec<&str> = Vec::new();
         // L'identité passe par une version (correction) : la projection ne bouge jamais sans trace.
@@ -1248,7 +1299,11 @@ impl PgEnt {
         for (nom, a, b) in [
             ("email", avant.email.clone(), s.email.clone()),
             ("telephone", avant.telephone.clone(), s.telephone.clone()),
-            ("telephone_2", avant.telephone_2.clone(), s.telephone_2.clone()),
+            (
+                "telephone_2",
+                avant.telephone_2.clone(),
+                s.telephone_2.clone(),
+            ),
             ("adresse", avant.adresse.clone(), s.adresse.clone()),
         ] {
             if a != b {
@@ -1332,7 +1387,8 @@ impl PgEnt {
     ) -> Result<Personne, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exiger_confirmation_ne_pas_solliciter(
             &mut tx,
@@ -1349,7 +1405,9 @@ impl PgEnt {
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         if p.fusionnee_dans.is_some() || p.eleve_id.is_some() {
-            return Err(EntDbError::ConflitDossier("cette fiche ne peut pas recevoir de compte"));
+            return Err(EntDbError::ConflitDossier(
+                "cette fiche ne peut pas recevoir de compte",
+            ));
         }
         if p.user_id.is_some() {
             return Err(EntDbError::ConflitDossier("la personne a déjà un compte"));
@@ -1419,7 +1477,8 @@ impl PgEnt {
     ) -> Result<Personne, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         let eleve = self.dossier_exiger_eleve(etab, eleve_id).await?;
         if !self.eleve_est_majeur(etab, eleve_id, today_utc()).await? {
             return Err(invalide("l'élève n'est pas majeur (date de naissance)"));
@@ -1487,10 +1546,15 @@ impl PgEnt {
                 .fetch_optional(conn)
                 .await
                 .map_err(db)?;
-        ok.map(|_| ()).ok_or(EntDbError::Domain(DomainError::ReferenceInconnue))
+        ok.map(|_| ())
+            .ok_or(EntDbError::Domain(DomainError::ReferenceInconnue))
     }
 
-    async fn responsable_par_lien(&self, etab: Uuid, lien_id: Uuid) -> Result<Responsable, EntDbError> {
+    async fn responsable_par_lien(
+        &self,
+        etab: Uuid,
+        lien_id: Uuid,
+    ) -> Result<Responsable, EntDbError> {
         let eleve: Option<(Uuid,)> = sqlx::query_as(
             "SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2",
         )
@@ -1522,7 +1586,8 @@ impl PgEnt {
             .await?;
         let (lien, garde) = saisie.valider()?;
         let avant = self.responsable_par_lien(etab, lien_id).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id)
+            .await?;
         let soi_meme = avant.lien == LIEN_ELEVE_MAJEUR;
         if soi_meme != (lien == LIEN_ELEVE_MAJEUR) {
             return Err(invalide("lien réservé à l'élève majeur"));
@@ -1605,14 +1670,17 @@ impl PgEnt {
             .await?;
         let motif = motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 500 {
-            return Err(invalide("motif de suspension obligatoire (3 à 500 caractères)"));
+            return Err(invalide(
+                "motif de suspension obligatoire (3 à 500 caractères)",
+            ));
         }
         let reference = reference
             .map(str::trim)
             .filter(|r| !r.is_empty())
             .map(|r| r.chars().take(120).collect::<String>());
         let avant = self.responsable_par_lien(etab, lien_id).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id)
+            .await?;
         if avant.suspendu_le.is_some() {
             return Err(EntDbError::ConflitDossier("lien déjà suspendu"));
         }
@@ -1671,7 +1739,8 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::LiensSuspendre)
             .await?;
         let avant = self.responsable_par_lien(etab, lien_id).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, avant.eleve_id)
+            .await?;
         if avant.suspendu_le.is_none() {
             return Err(EntDbError::ConflitDossier("lien non suspendu"));
         }
@@ -1727,11 +1796,14 @@ impl PgEnt {
     ) -> Result<Vec<Responsable>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PayeursDefinir)
             .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         self.dossier_exiger_eleve(etab, eleve_id).await?;
         // RP2-05 : un élève a toujours au moins un payeur ; un changement remplace la liste.
         if payeurs.is_empty() {
-            return Err(invalide("au moins un payeur est requis (un changement remplace la liste)"));
+            return Err(invalide(
+                "au moins un payeur est requis (un changement remplace la liste)",
+            ));
         }
         let liens = self.responsables_bruts(etab, eleve_id).await?;
         let mut vus = std::collections::HashSet::new();
@@ -1801,7 +1873,10 @@ impl PgEnt {
         commit(tx).await?;
         let liens = self.responsables_bruts(etab, eleve_id).await?;
         let (vue, _) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;
-        Ok(liens.into_iter().map(|r| minimiser_responsable(r, &vue)).collect())
+        Ok(liens
+            .into_iter()
+            .map(|r| minimiser_responsable(r, &vue))
+            .collect())
     }
 
     // -- Contacts d'urgence -------------------------------------------------
@@ -1842,19 +1917,25 @@ impl PgEnt {
         } else {
             self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
                 .await?;
-            self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+            self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+                .await?;
             false
         };
         self.dossier_exiger_eleve(etab, eleve_id).await?;
         let relation = saisie.relation.trim();
         if relation.is_empty() || relation.chars().count() > 60 {
-            return Err(invalide("relation avec l'élève obligatoire (60 caractères au plus)"));
+            return Err(invalide(
+                "relation avec l'élève obligatoire (60 caractères au plus)",
+            ));
         }
         if !(1..=20).contains(&saisie.ordre) {
             return Err(invalide("ordre d'appel entre 1 et 20"));
         }
         let commentaire = opt(&saisie.commentaire);
-        if commentaire.as_ref().is_some_and(|c| c.chars().count() > 500) {
+        if commentaire
+            .as_ref()
+            .is_some_and(|c| c.chars().count() > 500)
+        {
             return Err(invalide("commentaire trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1864,7 +1945,9 @@ impl PgEnt {
                     .await?
                     .ok_or(EntDbError::Domain(DomainError::NotFound))?;
                 if p.fusionnee_dans.is_some() {
-                    return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
+                    return Err(EntDbError::ConflitDossier(
+                        "personne fusionnée dans une autre fiche",
+                    ));
                 }
                 *id
             }
@@ -1875,7 +1958,11 @@ impl PgEnt {
                 }
                 self.inserer_personne_tx(&mut tx, etab, &s, actor).await?
             }
-            _ => return Err(invalide("indiquer une personne existante ou une nouvelle personne")),
+            _ => {
+                return Err(invalide(
+                    "indiquer une personne existante ou une nouvelle personne",
+                ))
+            }
         };
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -1972,7 +2059,8 @@ impl PgEnt {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
         // R-A18 : la transaction est abandonnée (rien n'est écrit) si l'agent est en conflit.
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         self.trace_contacts_tx(&mut tx, etab, eleve_id, "contact_valide", contact_id, actor)
             .await?;
         commit(tx).await
@@ -2002,7 +2090,8 @@ impl PgEnt {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
         // R-A18 : la transaction est abandonnée (rien n'est écrit) si l'agent est en conflit.
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         self.trace_contacts_tx(&mut tx, etab, eleve_id, "contact_retire", contact_id, actor)
             .await?;
         commit(tx).await
@@ -2079,8 +2168,10 @@ impl PgEnt {
             return Err(invalide("une personne ne se fusionne pas avec elle-même"));
         }
         // R-A18 : fusionner des fiches liées à un élève de l'agent modifie son dossier.
-        self.exiger_pas_de_conflit_personne(etab, actor, role, source_id).await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, cible_id).await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, source_id)
+            .await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, cible_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exiger_confirmation_ne_pas_solliciter(
             &mut tx,
@@ -2104,12 +2195,20 @@ impl PgEnt {
         let (Some(pa), Some(pb)) = (pa, pb) else {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
-        let (source, cible) = if pa.id == source_id { (pa, pb) } else { (pb, pa) };
+        let (source, cible) = if pa.id == source_id {
+            (pa, pb)
+        } else {
+            (pb, pa)
+        };
         if source.fusionnee_dans.is_some() || cible.fusionnee_dans.is_some() {
-            return Err(EntDbError::ConflitDossier("une des personnes est déjà fusionnée"));
+            return Err(EntDbError::ConflitDossier(
+                "une des personnes est déjà fusionnée",
+            ));
         }
         if source.eleve_id.is_some() || cible.eleve_id.is_some() {
-            return Err(EntDbError::ConflitDossier("la fiche d'un élève ne se fusionne pas"));
+            return Err(EntDbError::ConflitDossier(
+                "la fiche d'un élève ne se fusionne pas",
+            ));
         }
         if let (Some(u1), Some(u2)) = (source.user_id, cible.user_id) {
             if u1 != u2 {
@@ -2160,21 +2259,21 @@ impl PgEnt {
                 "UPDATE ent_personne SET user_id = NULL, updated_at = now() \
                   WHERE id = $1 AND etablissement_id = $2",
             )
-                .bind(source.id)
-                .bind(etab)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            .bind(source.id)
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
             sqlx::query(
                 "UPDATE ent_personne SET user_id = $2, updated_at = now() \
                   WHERE id = $1 AND etablissement_id = $3",
             )
-                .bind(cible.id)
-                .bind(u)
-                .bind(etab)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            .bind(cible.id)
+            .bind(u)
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         // Liens : doublons (même élève) retirés et copiés tels quels dans la table de fusion
         // (D-036 : copie typée, colonne pour colonne), autres déplacés. La clé étrangère vers la
@@ -2292,8 +2391,17 @@ impl PgEnt {
         .map_err(db)?;
         // Liens et contacts déplacés (identifiants) : nécessaires pour les remettre à la source.
         for (nature, ids) in [
-            ("lien", liens_deplaces.iter().map(|(id, _)| *id).collect::<Vec<_>>()),
-            ("contact_urgence", contacts_deplaces.iter().map(|(id,)| *id).collect::<Vec<_>>()),
+            (
+                "lien",
+                liens_deplaces.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            ),
+            (
+                "contact_urgence",
+                contacts_deplaces
+                    .iter()
+                    .map(|(id,)| *id)
+                    .collect::<Vec<_>>(),
+            ),
         ] {
             for objet_id in ids {
                 sqlx::query(
@@ -2310,7 +2418,8 @@ impl PgEnt {
                 .map_err(db)?;
             }
         }
-        let payload = json!({ "fusion_id": fusion_id, "source_id": source.id, "cible_id": cible.id });
+        let payload =
+            json!({ "fusion_id": fusion_id, "source_id": source.id, "cible_id": cible.id });
         journal_tx(
             &mut tx,
             etab,
@@ -2358,11 +2467,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if let Some((s, c)) = liees {
-            self.exiger_pas_de_conflit_personne(etab, actor, role, s).await?;
-            self.exiger_pas_de_conflit_personne(etab, actor, role, c).await?;
+            self.exiger_pas_de_conflit_personne(etab, actor, role, s)
+                .await?;
+            self.exiger_pas_de_conflit_personne(etab, actor, role, c)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type LigneDefusion = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool, DateTime<Utc>, Option<DateTime<Utc>>);
+        type LigneDefusion = (
+            Uuid,
+            Uuid,
+            Option<Uuid>,
+            Option<Uuid>,
+            bool,
+            DateTime<Utc>,
+            Option<DateTime<Utc>>,
+        );
         let row: Option<LigneDefusion> =
             sqlx::query_as(
                 "SELECT source_id, cible_id, compte_transfere, agent_deplace, agents_fusionnes, fusionne_le, annule_le
@@ -2374,7 +2493,16 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let Some((source_id, cible_id, compte_transfere, agent_deplace, agents_fusionnes, fusionne_le, annule_le)) = row else {
+        let Some((
+            source_id,
+            cible_id,
+            compte_transfere,
+            agent_deplace,
+            agents_fusionnes,
+            fusionne_le,
+            annule_le,
+        )) = row
+        else {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
         if annule_le.is_some() {
@@ -2386,7 +2514,9 @@ impl PgEnt {
             ));
         }
         if Utc::now() - fusionne_le > Duration::days(DELAI_DEFUSION_JOURS) {
-            return Err(EntDbError::ConflitDossier("délai d'annulation de la fusion dépassé"));
+            return Err(EntDbError::ConflitDossier(
+                "délai d'annulation de la fusion dépassé",
+            ));
         }
         let (a, b) = if source_id < cible_id {
             (source_id, cible_id)
@@ -2408,16 +2538,19 @@ impl PgEnt {
             .bind(nature)
         };
         let liens_deplaces: Vec<Uuid> = objets("lien").fetch_all(&mut *tx).await.map_err(db)?;
-        let contacts_deplaces: Vec<Uuid> = objets("contact_urgence").fetch_all(&mut *tx).await.map_err(db)?;
+        let contacts_deplaces: Vec<Uuid> = objets("contact_urgence")
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "UPDATE ent_personne SET fusionnee_dans = NULL, updated_at = now() \
               WHERE id = $1 AND etablissement_id = $2",
         )
-            .bind(source_id)
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        .bind(source_id)
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // Socle 6 : l'agent rattaché à la personne conservée à la fusion revient à la source.
         if let Some(a) = agent_deplace {
             sqlx::query(
@@ -2432,27 +2565,29 @@ impl PgEnt {
         }
         if let Some(u) = compte_transfere {
             if cible.user_id != Some(u) {
-                return Err(EntDbError::ConflitDossier("le compte de la fiche a changé depuis la fusion"));
+                return Err(EntDbError::ConflitDossier(
+                    "le compte de la fiche a changé depuis la fusion",
+                ));
             }
             sqlx::query(
                 "UPDATE ent_personne SET user_id = NULL, updated_at = now() \
                   WHERE id = $1 AND etablissement_id = $2",
             )
-                .bind(cible_id)
-                .bind(etab)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            .bind(cible_id)
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
             sqlx::query(
                 "UPDATE ent_personne SET user_id = $2, updated_at = now() \
                   WHERE id = $1 AND etablissement_id = $3",
             )
-                .bind(source_id)
-                .bind(u)
-                .bind(etab)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+            .bind(source_id)
+            .bind(u)
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         let mut eleves: Vec<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_eleve_lien SET personne_id = $3, updated_at = now()
@@ -2541,7 +2676,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let payload = json!({ "fusion_id": fusion_id, "source_id": source_id, "cible_id": cible_id });
+        let payload =
+            json!({ "fusion_id": fusion_id, "source_id": source_id, "cible_id": cible_id });
         journal_tx(
             &mut tx,
             etab,
@@ -2590,7 +2726,11 @@ impl PgEnt {
     }
 }
 
-async fn fusion_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<FusionPersonne, EntDbError> {
+async fn fusion_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<FusionPersonne, EntDbError> {
     sqlx::query_as::<_, FusionPersonne>(
         "SELECT id, source_id, cible_id, motif, fusionne_le, annule_le
            FROM ent_personne_fusion WHERE etablissement_id = $1 AND id = $2",
@@ -2629,13 +2769,22 @@ mod tests {
         let (d, t) = classer_evenement(types::INFIRMERIE_PASSAGE).unwrap();
         assert_eq!(d, DomaineChrono::Sante);
         assert!(!t.contains('{'));
-        assert_eq!(classer_evenement(types::LIEN_SUSPENDU).unwrap().0, DomaineChrono::Dossier);
+        assert_eq!(
+            classer_evenement(types::LIEN_SUSPENDU).unwrap().0,
+            DomaineChrono::Dossier
+        );
     }
 
     #[test]
     fn sante_et_psy_reserves_a_leur_metier() {
         let s = sections(true);
-        for r in [Role::Direction, Role::Cpe, Role::Prof, Role::Parent, Role::Admin] {
+        for r in [
+            Role::Direction,
+            Role::Cpe,
+            Role::Prof,
+            Role::Parent,
+            Role::Admin,
+        ] {
             assert!(!domaine_visible(DomaineChrono::Sante, &s, r), "{r:?}");
             assert!(!domaine_visible(DomaineChrono::Psy, &s, r), "{r:?}");
         }
@@ -2648,11 +2797,23 @@ mod tests {
         let mut s = sections(true);
         assert!(!domaine_visible(DomaineChrono::Dossier, &s, Role::Parent));
         assert!(!domaine_visible(DomaineChrono::Finances, &s, Role::Parent));
-        assert!(domaine_visible(DomaineChrono::VieScolaire, &s, Role::Parent));
+        assert!(domaine_visible(
+            DomaineChrono::VieScolaire,
+            &s,
+            Role::Parent
+        ));
         s.vs = false;
-        assert!(!domaine_visible(DomaineChrono::VieScolaire, &s, Role::Parent));
+        assert!(!domaine_visible(
+            DomaineChrono::VieScolaire,
+            &s,
+            Role::Parent
+        ));
         assert!(domaine_visible(DomaineChrono::Dossier, &s, Role::Direction));
-        assert!(!domaine_visible(DomaineChrono::Dossier, &sections(false), Role::Prof));
+        assert!(!domaine_visible(
+            DomaineChrono::Dossier,
+            &sections(false),
+            Role::Prof
+        ));
     }
 
     fn resp(foyer: u8, email: bool, autorite: bool) -> Responsable {
@@ -2718,7 +2879,12 @@ mod tests {
         assert_eq!(s.nom, "Martin");
         assert_eq!(s.prenom, None);
         assert_eq!(s.email.as_deref(), Some("paul@exemple.fr"));
-        assert!(PersonneSaisie { nom: " ".into(), ..Default::default() }.normaliser().is_err());
+        assert!(PersonneSaisie {
+            nom: " ".into(),
+            ..Default::default()
+        }
+        .normaliser()
+        .is_err());
         assert!(PersonneSaisie {
             nom: "X".into(),
             email: Some("pas-une-adresse".into()),

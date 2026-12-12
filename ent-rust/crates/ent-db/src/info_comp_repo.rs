@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{DomainError, InfoCompChamp, InfoCompType, InfoCompValeur};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgInfoCompRepo {
     pool: PgPool,
@@ -14,7 +14,9 @@ impl PgInfoCompRepo {
     }
 
     pub async fn insert_champ(&self, c: &InfoCompChamp) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_info_comp_champ (
@@ -55,7 +57,11 @@ impl PgInfoCompRepo {
         )
         .bind(etablissement_id)
         .bind(champ_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(ChampRow::into_champ))
@@ -66,7 +72,9 @@ impl PgInfoCompRepo {
         etablissement_id: Uuid,
         actifs_seulement: bool,
     ) -> Result<Vec<InfoCompChamp>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if actifs_seulement {
             sqlx::query_as::<_, ChampRow>(
                 r#"
@@ -100,7 +108,9 @@ impl PgInfoCompRepo {
     }
 
     pub async fn upsert_valeur(&self, v: &InfoCompValeur) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, v.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, v.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_info_comp_valeur (
@@ -143,7 +153,11 @@ impl PgInfoCompRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(ValRow::into_val).collect())

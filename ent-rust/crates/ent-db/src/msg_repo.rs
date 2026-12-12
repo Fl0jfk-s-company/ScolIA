@@ -94,7 +94,11 @@ impl PositionFlux {
             return None;
         }
         let fil = |t: &str| -> Option<Option<Uuid>> {
-            if t == "-" { Some(None) } else { Uuid::parse_str(t).ok().map(Some) }
+            if t == "-" {
+                Some(None)
+            } else {
+                Uuid::parse_str(t).ok().map(Some)
+            }
         };
         let genre = match p[3] {
             "n" => Some("nouveau".to_string()),
@@ -116,7 +120,15 @@ impl PositionFlux {
 
     /// Position de départ : tout ce qui est antérieur à la borne `xid` et à `maintenant` est considéré comme connu.
     pub fn depart(xid: u64, maintenant: DateTime<Utc>, cluster: i64) -> Self {
-        Self { xid, fil: None, genre: None, differe: maintenant, differe_fil: None, emis: maintenant, cluster }
+        Self {
+            xid,
+            fil: None,
+            genre: None,
+            differe: maintenant,
+            differe_fil: None,
+            emis: maintenant,
+            cluster,
+        }
     }
 }
 
@@ -159,7 +171,9 @@ async fn lire_borne(tx: &mut TenantTx<'_>) -> Result<(DateTime<Utc>, u64, i64), 
             *CLUSTER_ID.get_or_init(|| c)
         }
     };
-    let xmin = xmin.parse::<u64>().map_err(|_| DomainError::ReferenceInconnue)?;
+    let xmin = xmin
+        .parse::<u64>()
+        .map_err(|_| DomainError::ReferenceInconnue)?;
     if let Ok(xmax) = xmax.parse::<u64>() {
         crate::msg_xmin_gele::surveiller(xmin, xmax, maintenant);
     }
@@ -173,7 +187,12 @@ async fn lire_borne(tx: &mut TenantTx<'_>) -> Result<(DateTime<Utc>, u64, i64), 
 /// - `emis` : ni dans le futur (tolérance [`FLUX_TOLERANCE_HORLOGE_SECONDES`]) ni plus ancien que la fenêtre ;
 /// - `xid` : dans `[xmin − FLUX_MARGE_XID, xmin]` (la borne ne recule jamais : un curseur légitime est ≤ xmin) ;
 /// - `differe` : dans `[maintenant − 2 × fenêtre, maintenant]`.
-pub(crate) fn curseur_borne(apres: &PositionFlux, maintenant: DateTime<Utc>, xmin: u64, cluster: i64) -> bool {
+pub(crate) fn curseur_borne(
+    apres: &PositionFlux,
+    maintenant: DateTime<Utc>,
+    xmin: u64,
+    cluster: i64,
+) -> bool {
     let fenetre = chrono::Duration::seconds(FLUX_FENETRE_SECONDES as i64);
     let tolerance = chrono::Duration::seconds(FLUX_TOLERANCE_HORLOGE_SECONDES);
     apres.cluster == cluster
@@ -204,7 +223,9 @@ const PREDICAT_LISIBLE_PERSONNEL: &str = "(
 
 /// Échappe `\`, `%` et `_` d'une recherche libre pour `ILIKE ... ESCAPE '\'`.
 fn echapper_like(r: &str) -> String {
-    r.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    r.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 /// Curseur de pagination de la boîte : position du dernier fil rendu.
@@ -230,7 +251,8 @@ impl CurseurFils {
         format!(
             "{}|{}|{}",
             self.rang,
-            self.dernier_message.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+            self.dernier_message
+                .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
             self.fil_id
         )
     }
@@ -238,12 +260,18 @@ impl CurseurFils {
     pub fn decoder(s: &str) -> Option<Self> {
         let mut p = s.split('|');
         let rang: i16 = p.next()?.parse().ok()?;
-        let dernier_message = DateTime::parse_from_rfc3339(p.next()?).ok()?.with_timezone(&Utc);
+        let dernier_message = DateTime::parse_from_rfc3339(p.next()?)
+            .ok()?
+            .with_timezone(&Utc);
         let fil_id = Uuid::parse_str(p.next()?).ok()?;
         if p.next().is_some() || !(0..=1).contains(&rang) {
             return None;
         }
-        Some(Self { rang, dernier_message, fil_id })
+        Some(Self {
+            rang,
+            dernier_message,
+            fil_id,
+        })
     }
 }
 
@@ -299,32 +327,51 @@ impl PorteeFil {
     /// Fil du personnel aux responsables d'**un** foyer (D22) : lu des seuls liens communicants
     /// de ce foyer, jamais de l'autre foyer.
     pub const fn responsables_du_foyer(foyer_lecteur_id: Uuid) -> Self {
-        Self { foyer_lecteur_id: Some(foyer_lecteur_id), ..Self::responsables() }
+        Self {
+            foyer_lecteur_id: Some(foyer_lecteur_id),
+            ..Self::responsables()
+        }
     }
 
     /// Fil du personnel à l'élève majeur (D23) : l'élève le lit, jamais un parent.
     pub const fn eleve_majeur() -> Self {
-        Self { audience: "eleve", ..Self::responsables() }
+        Self {
+            audience: "eleve",
+            ..Self::responsables()
+        }
     }
 
     /// Fil de vie scolaire (carnet, alerte d'absences) aux responsables ayant le droit.
     pub const fn vie_scolaire() -> Self {
-        Self { vie_scolaire: true, ..Self::responsables() }
+        Self {
+            vie_scolaire: true,
+            ..Self::responsables()
+        }
     }
 
     /// Fil de relance de facture, réservé aux payeurs du foyer.
     pub const fn foyer(foyer_id: Uuid) -> Self {
-        Self { foyer_id: Some(foyer_id), ..Self::responsables() }
+        Self {
+            foyer_id: Some(foyer_id),
+            ..Self::responsables()
+        }
     }
 
     /// Fil ouvert par un responsable : privé entre lui et l'établissement.
     pub const fn prive_parent(user_id: Uuid) -> Self {
-        Self { prive_user_id: Some(user_id), ..Self::responsables() }
+        Self {
+            prive_user_id: Some(user_id),
+            ..Self::responsables()
+        }
     }
 
     /// Fil ouvert par un élève : privé à l'élève et au personnel, jamais un parent.
     pub const fn eleve(user_id: Uuid) -> Self {
-        Self { prive_user_id: Some(user_id), audience: "eleve", ..Self::responsables() }
+        Self {
+            prive_user_id: Some(user_id),
+            audience: "eleve",
+            ..Self::responsables()
+        }
     }
 }
 
@@ -342,7 +389,9 @@ impl PgMsgRepo {
         fil: &MsgFil,
         portee: PorteeFil,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, fil.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, fil.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_msg_fil (
@@ -453,7 +502,11 @@ impl PgMsgRepo {
         .bind(etablissement_id)
         .bind(fil_ids)
         .bind(user_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(|(id,)| id).collect())
@@ -492,7 +545,11 @@ impl PgMsgRepo {
             .bind(user_id)
             .bind(reserve_ok)
             .bind(foyer_ok)
-            .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+            .fetch_all(
+                &mut *TenantTx::begin(&self.pool, etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?,
+            )
             .await
             .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(|(id,)| id).collect())
@@ -549,7 +606,11 @@ impl PgMsgRepo {
             .bind(filtre.apres.map(|c| c.dernier_message))
             .bind(filtre.apres.map(|c| c.fil_id))
             .bind(filtre.limite.clamp(1, 200) + 1)
-            .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+            .fetch_all(
+                &mut *TenantTx::begin(&self.pool, etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?,
+            )
             .await
             .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(FilRow::into_fil).collect())
@@ -601,13 +662,20 @@ impl PgMsgRepo {
         .bind(etablissement_id)
         .bind(eleves)
         .bind(limite.clamp(1, 500))
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows
             .into_iter()
             .filter_map(|l| {
-                Some(FilNonTraite { fil: l.fil.into_fil()?, en_attente_depuis: l.en_attente_depuis })
+                Some(FilNonTraite {
+                    fil: l.fil.into_fil()?,
+                    en_attente_depuis: l.en_attente_depuis,
+                })
             })
             .collect())
     }
@@ -627,7 +695,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(user_ids)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().collect())
@@ -643,7 +715,9 @@ impl PgMsgRepo {
         sauf: Uuid,
         bases: &[&str],
     ) -> Result<Vec<Uuid>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         // M1 : les personnels participants du fil (ils ont ouvert le fil ou y ont écrit), hors `sauf`.
         let ont_ecrit: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT DISTINCT pe.user_id
@@ -695,7 +769,9 @@ impl PgMsgRepo {
         // jamais « tous les liens de l'élève » ; un fil d'élève (côté `eleve`) n'est jamais annoncé
         // à un parent. L'interdiction, « ne pas solliciter » et la suspension sont relues ensuite
         // par l'appelant (`list_liens_eleve_actifs`).
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT DISTINCT pe.user_id
                FROM ent_msg_participant p
@@ -742,7 +818,11 @@ impl PgMsgRepo {
         .bind(etablissement_id)
         .bind(fil_id)
         .bind(user_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(ok.is_some_and(|(b,)| b))
@@ -764,7 +844,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(fil_id)
-        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_one(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok((f, e, l))
@@ -777,7 +861,9 @@ impl PgMsgRepo {
         fil_id: Uuid,
         premier: Uuid,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             "UPDATE ent_msg_fil SET jumeau_de = $3
               WHERE etablissement_id = $1 AND id = $2 AND $2 <> $3",
@@ -799,7 +885,9 @@ impl PgMsgRepo {
         archive: bool,
         archived_at: Option<DateTime<Utc>>,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_msg_fil
@@ -825,7 +913,9 @@ impl PgMsgRepo {
         priorite: MsgPriorite,
         dossier: Option<&str>,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_msg_fil
@@ -845,7 +935,9 @@ impl PgMsgRepo {
     }
 
     pub async fn insert_modele(&self, m: &MsgModele) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, m.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_msg_modele (
@@ -884,7 +976,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(modele_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(ModeleRow::into_modele))
@@ -895,7 +991,9 @@ impl PgMsgRepo {
         etablissement_id: Uuid,
         actifs_seulement: bool,
     ) -> Result<Vec<MsgModele>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if actifs_seulement {
             sqlx::query_as::<_, ModeleRow>(
                 r#"
@@ -929,7 +1027,9 @@ impl PgMsgRepo {
     }
 
     pub async fn insert_message(&self, msg: &Message) -> Result<(), DomainError> {
-        self.insert_message_remise(msg, None, None).await.map(|_| ())
+        self.insert_message_remise(msg, None, None)
+            .await
+            .map(|_| ())
     }
 
     /// Insère un message ; `remise` = instant de remise différée par la plage calme (M0b, D24),
@@ -940,7 +1040,9 @@ impl PgMsgRepo {
         remise: Option<DateTime<Utc>>,
         derogation: Option<(&str, Uuid)>,
     ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, msg.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, msg.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_msg (
@@ -991,7 +1093,9 @@ impl PgMsgRepo {
         fil_id: Uuid,
         at: DateTime<Utc>,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_msg_fil SET last_message_at = $3
@@ -1023,7 +1127,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(fil_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(FilRow::into_fil))
@@ -1049,7 +1157,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(fil_ids)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(FilRow::into_fil).collect())
@@ -1071,7 +1183,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(FilRow::into_fil).collect())
@@ -1096,7 +1212,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_ids)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(FilRow::into_fil).collect())
@@ -1134,7 +1254,9 @@ impl PgMsgRepo {
     pub async fn upsert_accuses(&self, accuses: &[MsgAccuse]) -> Result<usize, DomainError> {
         let mut inserted = 0usize;
         for a in accuses {
-            let mut tx = TenantTx::begin(&self.pool, a.etablissement_id).await.map_err(map_sqlx)?;
+            let mut tx = TenantTx::begin(&self.pool, a.etablissement_id)
+                .await
+                .map_err(map_sqlx)?;
             let res = sqlx::query(
                 r#"
                 INSERT INTO ent_msg_accuse (
@@ -1172,15 +1294,24 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(fil_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(AccuseRow::into_accuse).collect())
     }
 
     /// Position de départ du flux : borne `xid` courante et heure de la base.
-    pub async fn position_depart_flux(&self, etablissement_id: Uuid) -> Result<PositionFlux, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn position_depart_flux(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<PositionFlux, DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let (maintenant, xmin, cluster) = lire_borne(&mut tx).await?;
         Ok(PositionFlux::depart(xmin, maintenant, cluster))
     }
@@ -1205,7 +1336,9 @@ impl PgMsgRepo {
         apres: &PositionFlux,
         limite: i64,
     ) -> Result<EvenementsFlux, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let (maintenant, xmin, cluster) = lire_borne(&mut tx).await?;
         if !curseur_borne(apres, maintenant, xmin, cluster) {
             return Ok(EvenementsFlux {
@@ -1227,10 +1360,14 @@ impl PgMsgRepo {
         let tronque_d = differes.len() as i64 > limite;
         differes.truncate(limite as usize);
 
-        let mut position = PositionFlux { emis: maintenant, ..apres.clone() };
+        let mut position = PositionFlux {
+            emis: maintenant,
+            ..apres.clone()
+        };
         if tronque_i {
             if let Some((fil, _, genre, xid)) = immediats.last() {
-                (position.xid, position.fil, position.genre) = (*xid, Some(*fil), Some(genre.clone()));
+                (position.xid, position.fil, position.genre) =
+                    (*xid, Some(*fil), Some(genre.clone()));
             }
         } else {
             // Rattrapé : tout ce qui est sous la borne est servi ; la suite est strictement au-delà.
@@ -1245,10 +1382,17 @@ impl PgMsgRepo {
             // sans quoi, par temps calme, il resterait à son point de départ et sortirait de la borne de M-2.
             (position.differe, position.differe_fil) = (maintenant.max(apres.differe), None);
         }
-        let mut evenements: Vec<(Uuid, DateTime<Utc>, String)> =
-            immediats.into_iter().map(|(f, i, g, _)| (f, i, g)).collect();
+        let mut evenements: Vec<(Uuid, DateTime<Utc>, String)> = immediats
+            .into_iter()
+            .map(|(f, i, g, _)| (f, i, g))
+            .collect();
         evenements.extend(differes);
-        Ok(EvenementsFlux { position, tronque: tronque_i || tronque_d, resynchro: false, evenements })
+        Ok(EvenementsFlux {
+            position,
+            tronque: tronque_i || tronque_d,
+            resynchro: false,
+            evenements,
+        })
     }
 
     /// Événements **immédiats** strictement après `(xid, fil, genre)` et sous `xmin` : ordre `(xid, fil, genre)`.
@@ -1300,7 +1444,11 @@ impl PgMsgRepo {
         .await
         .map_err(map_sqlx)?;
         rows.into_iter()
-            .map(|(f, i, g, x)| x.parse::<u64>().map(|x| (f, i, g, x)).map_err(|_| DomainError::ReferenceInconnue))
+            .map(|(f, i, g, x)| {
+                x.parse::<u64>()
+                    .map(|x| (f, i, g, x))
+                    .map_err(|_| DomainError::ReferenceInconnue)
+            })
             .collect()
     }
 
@@ -1366,7 +1514,11 @@ impl PgMsgRepo {
         .bind(etablissement_id)
         .bind(fil_ids)
         .bind(lecteur_user_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().collect())
@@ -1377,7 +1529,11 @@ impl PgMsgRepo {
     /// Insère une pièce **sous verrou** du message (F1) : le message est verrouillé (`FOR UPDATE`), puis la limite de
     /// `max` pièces et l'état du message (ni retiré, ni différé d'un autre auteur) sont contrôlés dans la même transaction que
     /// l'insertion : deux dépôts simultanés ne dépassent pas la limite.
-    pub async fn insert_piece(&self, piece: &MsgPiece, max: i64) -> Result<InsertionPiece, DomainError> {
+    pub async fn insert_piece(
+        &self,
+        piece: &MsgPiece,
+        max: i64,
+    ) -> Result<InsertionPiece, DomainError> {
         let (Some(cle), Some(sha)) = (piece.storage_key.as_deref(), piece.sha256.as_deref()) else {
             return Err(DomainError::MsgPieceInvalide);
         };
@@ -1457,7 +1613,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(fil_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(PieceMetaRow::into_meta).collect())
@@ -1487,7 +1647,11 @@ impl PgMsgRepo {
         ))
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         let mut groupes: Vec<(Option<Uuid>, Vec<Uuid>)> = Vec::new();
@@ -1515,7 +1679,9 @@ impl PgMsgRepo {
         message_id: Uuid,
         auteur: Uuid,
     ) -> Result<AnnulationDiffere, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let ok: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_msg
               WHERE etablissement_id = $1 AND id = $2 AND auteur_user_id = $3
@@ -1595,14 +1761,24 @@ impl PgMsgRepo {
             "DELETE FROM ent_msg_accuse WHERE etablissement_id = $1 AND message_id = $2",
             "DELETE FROM ent_msg WHERE etablissement_id = $1 AND id = $2",
         ] {
-            match sqlx::query(requete).bind(etablissement_id).bind(message_id).execute(&mut *tx).await {
+            match sqlx::query(requete)
+                .bind(etablissement_id)
+                .bind(message_id)
+                .execute(&mut *tx)
+                .await
+            {
                 Ok(_) => {}
                 Err(e) if refus_base(&e) => return Ok(AnnulationDiffere::Refusee),
                 Err(e) => return Err(map_sqlx(e)),
             }
         }
         tx.commit().await.map_err(map_sqlx)?;
-        Ok(AnnulationDiffere::Annule(cles.into_iter().flat_map(|(a, b)| [a, b]).flatten().collect()))
+        Ok(AnnulationDiffere::Annule(
+            cles.into_iter()
+                .flat_map(|(a, b)| [a, b])
+                .flatten()
+                .collect(),
+        ))
     }
 
     pub async fn count_pieces_message(
@@ -1615,7 +1791,11 @@ impl PgMsgRepo {
         )
         .bind(etablissement_id)
         .bind(message_id)
-        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_one(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(n)
@@ -1636,7 +1816,11 @@ impl PgMsgRepo {
         .bind(etablissement_id)
         .bind(message_id)
         .bind(lecteur)
-        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_one(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(ok)
@@ -1698,12 +1882,13 @@ impl PgMsgRepo {
             .bind(format!("{}ms", attente.as_millis().max(1)))
             .execute(&mut *tx)
             .await?;
-        let r: Option<(i32,)> =
-            sqlx::query_as("SELECT 1 FROM ent_msg WHERE etablissement_id = $1 AND id = $2 FOR KEY SHARE")
-                .bind(etablissement_id)
-                .bind(message_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let r: Option<(i32,)> = sqlx::query_as(
+            "SELECT 1 FROM ent_msg WHERE etablissement_id = $1 AND id = $2 FOR KEY SHARE",
+        )
+        .bind(etablissement_id)
+        .bind(message_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(r.is_some())
     }

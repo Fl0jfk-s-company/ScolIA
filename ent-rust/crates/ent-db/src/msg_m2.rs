@@ -298,9 +298,18 @@ impl PgEnt {
             faits.ne_pas_solliciter = communicants > 0 && sollicitables == 0;
         }
         // Éloignement numérique (socle 13, D9, R-DS39) : l'élève n'écrit plus à l'autre élève, refus neutre.
-        if cible == Cible::AutreEleve && matches!(acteur, Acteur::EleveMineur | Acteur::EleveMajeur) {
-            if let Some(moi) = self.eleve_comptes.eleve_id_for_user(etablissement_id, actor_user_id).await? {
-                if moi != eleve_id && self.discipline_eloignement_numerique(etablissement_id, moi, eleve_id).await? {
+        if cible == Cible::AutreEleve && matches!(acteur, Acteur::EleveMineur | Acteur::EleveMajeur)
+        {
+            if let Some(moi) = self
+                .eleve_comptes
+                .eleve_id_for_user(etablissement_id, actor_user_id)
+                .await?
+            {
+                if moi != eleve_id
+                    && self
+                        .discipline_eloignement_numerique(etablissement_id, moi, eleve_id)
+                        .await?
+                {
                     faits.destinataire_exclu = true;
                 }
             }

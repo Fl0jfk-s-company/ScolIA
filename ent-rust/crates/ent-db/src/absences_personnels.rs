@@ -1178,7 +1178,8 @@ impl PgEnt {
             absences.push(vue_absence(&mut tx, etab, *id, montrer).await?);
         }
         for id in &ids {
-            self.recalculer_impact_tolerant(&mut tx, etab, *id, actor).await;
+            self.recalculer_impact_tolerant(&mut tx, etab, *id, actor)
+                .await;
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evenements);
@@ -1259,7 +1260,8 @@ impl PgEnt {
             absences.push(vue_absence(&mut tx, etab, *id, false).await?);
         }
         for id in &ids {
-            self.recalculer_impact_tolerant(&mut tx, etab, *id, actor).await;
+            self.recalculer_impact_tolerant(&mut tx, etab, *id, actor)
+                .await;
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evenements);
@@ -1453,8 +1455,8 @@ impl PgEnt {
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
         // R-AP10 sur l'individu (transverse 2026-11-27) : un autre compte du même individu ne décide pas non plus ;
         // `suis_absent` (le compte) garde ce qu'il accorde à l'absent lui-même.
-        let absent_individu =
-            suis_absent || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
+        let absent_individu = suis_absent
+            || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
         let instructeur = self
             .peut_instruire_abs(&mut tx, etab, actor, role, &a)
             .await?;
@@ -1711,10 +1713,15 @@ impl PgEnt {
         }
         let vue = vue_absence(&mut tx, etab, id, lire_nature || suis_absent).await?;
         // Impact : une validation, un refus, une réouverture ou une annulation changent ce que l'absence touche.
-        self.recalculer_impact_tolerant(&mut tx, etab, id, actor).await;
+        self.recalculer_impact_tolerant(&mut tx, etab, id, actor)
+            .await;
         // A8 (ABP-190) : une absence validée avec le traitement « rattrapage » crée le rattrapage dû, heures tirées de l'impact.
-        if traitement.as_deref().is_some_and(rattrapage::est_traitement_rattrapage) {
-            self.creer_rattrapage_du_tolerant(&mut tx, etab, id, actor).await;
+        if traitement
+            .as_deref()
+            .is_some_and(rattrapage::est_traitement_rattrapage)
+        {
+            self.creer_rattrapage_du_tolerant(&mut tx, etab, id, actor)
+                .await;
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evenements);
@@ -1830,8 +1837,8 @@ impl PgEnt {
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
         // R-AP10 sur l'individu (transverse 2026-11-27) : un autre compte du même individu ne décide pas non plus ;
         // `suis_absent` (le compte) garde ce qu'il accorde à l'absent lui-même.
-        let absent_individu =
-            suis_absent || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
+        let absent_individu = suis_absent
+            || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
         if par_rappel {
             let ok = !absent_individu
                 && (self
@@ -1961,8 +1968,8 @@ impl PgEnt {
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
         // R-AP10 sur l'individu (transverse 2026-11-27) : un autre compte du même individu ne décide pas non plus ;
         // `suis_absent` (le compte) garde ce qu'il accorde à l'absent lui-même.
-        let absent_individu =
-            suis_absent || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
+        let absent_individu = suis_absent
+            || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
         let instructeur = self
             .peut_instruire_abs(&mut tx, etab, actor, role, &a)
             .await?;
@@ -2265,7 +2272,8 @@ impl PgEnt {
         .await?;
         let v = vue_absence(&mut tx, etab, id, lire_nature || suis_absent).await?;
         // Impact : la fin change, les séances touchées aussi.
-        self.recalculer_impact_tolerant(&mut tx, etab, id, actor).await;
+        self.recalculer_impact_tolerant(&mut tx, etab, id, actor)
+            .await;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(v)
@@ -2362,8 +2370,8 @@ impl PgEnt {
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
         // R-AP10 sur l'individu (transverse 2026-11-27) : un autre compte du même individu ne décide pas non plus ;
         // `suis_absent` (le compte) garde ce qu'il accorde à l'absent lui-même.
-        let absent_individu =
-            suis_absent || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
+        let absent_individu = suis_absent
+            || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
         let instructeur = self
             .peut_instruire_abs(&mut tx, etab, actor, role, &a)
             .await?;

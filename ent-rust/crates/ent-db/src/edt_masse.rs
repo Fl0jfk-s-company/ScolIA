@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::edt_admin::PlanEdt;
 use crate::edt_remplacement::{ChangementEdt, ClasseTouchee, CmdAnnulationMasse, RapportMasse};
-use crate::ref_commun::{Acteur, conflit, db, introuvable, invalide, publier_agg};
+use crate::ref_commun::{conflit, db, introuvable, invalide, publier_agg, Acteur};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -190,7 +190,9 @@ impl PgEnt {
         }
         let rapport = Self::rapport_masse(&selection, deja, false, None, false);
         let lot_id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 7))")
             .bind(etab)
             .execute(&mut *tx)

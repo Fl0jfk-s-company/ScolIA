@@ -35,12 +35,12 @@ use crate::voyages_budget::montant_en_centimes;
 use crate::voyages_budget_repo::{emettre_document, DocumentVue};
 use crate::voyages_pdf::rendre;
 use crate::voyages_prestataires::{
-    adresse_valide, blocs_commande, blocs_demande_devis, ligne_propre,
-    message_envoi, reference_courrier, siren_valide, FaitsCommande, FaitsDemande, CATEGORIES,
+    adresse_valide, blocs_commande, blocs_demande_devis, ligne_propre, message_envoi,
+    reference_courrier, siren_valide, FaitsCommande, FaitsDemande, CATEGORIES,
 };
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, texte, texte_opt, tx, Acces,
-    Fait, ParamsCommande, SortieLigne,
+    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, texte, texte_opt, tx,
+    Acces, Fait, ParamsCommande, SortieLigne,
 };
 
 const PRESTATAIRES_MAX_PAR_ENVOI: usize = 20;
@@ -271,16 +271,25 @@ fn exiger_confirme(confirme: bool) -> Result<(), EntDbError> {
 
 // ───────────────────────── Lectures internes ─────────────────────────
 
-pub(crate) async fn nom_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<String, EntDbError> {
     let n: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(conn)
         .await
         .map_err(db)?;
-    Ok(ligne_propre(&n.unwrap_or_else(|| "Établissement".to_string()), 120))
+    Ok(ligne_propre(
+        &n.unwrap_or_else(|| "Établissement".to_string()),
+        120,
+    ))
 }
 
-async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<(Option<String>, Option<String>), EntDbError> {
+async fn reglage(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(Option<String>, Option<String>), EntDbError> {
     let r: Option<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT boite_comptabilite_email, pied_de_page FROM ent_sortie_reglage WHERE etablissement_id = $1",
     )
@@ -292,14 +301,20 @@ async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<(Option<String>,
 }
 
 async fn dates_paris(conn: &mut PgConnection, d: DateTime<Utc>) -> Result<String, EntDbError> {
-    sqlx::query_scalar("SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI')")
-        .bind(d)
-        .fetch_one(conn)
-        .await
-        .map_err(db)
+    sqlx::query_scalar(
+        "SELECT to_char($1::timestamptz AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY à HH24:MI')",
+    )
+    .bind(d)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
 }
 
-async fn adresse_active(conn: &mut PgConnection, etab: Uuid, prestataire: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn adresse_active(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    prestataire: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT id FROM ent_prestataire_adresse
           WHERE etablissement_id = $1 AND prestataire_id = $2 AND desactivee_le IS NULL
@@ -365,35 +380,59 @@ async fn charger_prestataire(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(PrestataireVue { id, raison_sociale, siren, telephone, actif, version, categories, adresses })
+    Ok(PrestataireVue {
+        id,
+        raison_sociale,
+        siren,
+        telephone,
+        actif,
+        version,
+        categories,
+        adresses,
+    })
 }
 
-fn valider_prestataire(s: &PrestataireSaisie) -> Result<(String, Option<String>, Option<String>, Vec<String>), EntDbError> {
+fn valider_prestataire(
+    s: &PrestataireSaisie,
+) -> Result<(String, Option<String>, Option<String>, Vec<String>), EntDbError> {
     let nom = texte(&s.raison_sociale, 200)?;
     let siren = match s.siren.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
         None => None,
         Some(x) if siren_valide(x) => Some(x.to_string()),
         Some(_) => {
-            return Err(refus(RefusMetier::Invalide, "Le SIREN est invalide (9 chiffres, clé de contrôle)."))
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Le SIREN est invalide (9 chiffres, clé de contrôle).",
+            ))
         }
     };
     let tel = texte_opt(s.telephone.as_deref(), 30)?;
     if let Some(t) = &tel {
-        if t.len() < 3 || !t.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')')) {
+        if t.len() < 3
+            || !t
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')'))
+        {
             return Err(refus(RefusMetier::Invalide, "Le téléphone est invalide."));
         }
     }
     let mut cats: Vec<String> = Vec::new();
     for c in &s.categories {
         if !CATEGORIES.contains(&c.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Catégorie de prestataire inconnue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Catégorie de prestataire inconnue.",
+            ));
         }
         if !cats.contains(c) {
             cats.push(c.clone());
         }
     }
     if cats.is_empty() {
-        return Err(refus(RefusMetier::Invalide, "Indiquez au moins une catégorie (transporteur, hébergeur…)."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Indiquez au moins une catégorie (transporteur, hébergeur…).",
+        ));
     }
     Ok((nom, siren, tel, cats))
 }
@@ -404,8 +443,12 @@ async fn inserer_adresse(
     prestataire: Uuid,
     brut: &str,
 ) -> Result<Uuid, EntDbError> {
-    let (email, domaine) = adresse_valide(brut)
-        .ok_or_else(|| refus(RefusMetier::Invalide, "Adresse de courrier invalide (une seule adresse, sans nom ni séparateur)."))?;
+    let (email, domaine) = adresse_valide(brut).ok_or_else(|| {
+        refus(
+            RefusMetier::Invalide,
+            "Adresse de courrier invalide (une seule adresse, sans nom ni séparateur).",
+        )
+    })?;
     let id = Uuid::new_v4();
     let r = sqlx::query(
         "INSERT INTO ent_prestataire_adresse (id, etablissement_id, prestataire_id, email, domaine, verifiee_par_user_id)
@@ -421,7 +464,10 @@ async fn inserer_adresse(
     .await;
     if let Err(sqlx::Error::Database(e)) = &r {
         if e.is_unique_violation() {
-            return Err(refus(RefusMetier::Conflit, "Cette adresse appartient déjà à un prestataire de l'annuaire."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette adresse appartient déjà à un prestataire de l'annuaire.",
+            ));
         }
     }
     r.map_err(db)?;
@@ -433,7 +479,10 @@ async fn inserer_adresse(
 impl PgEnt {
     /// L'annuaire complet, adresses comprises : réservé au droit d'établissement `voyages.prestataires`
     /// (secrétariat, comptabilité, direction). Le porteur passe par [`Self::voyage_prestataires_choix`].
-    pub async fn prestataires_liste(&self, a: &Acteur<'_>) -> Result<Vec<PrestataireVue>, EntDbError> {
+    pub async fn prestataires_liste(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<PrestataireVue>, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesPrestataires).await?;
         let mut t = tx(self, a).await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
@@ -452,7 +501,11 @@ impl PgEnt {
     }
 
     /// Crée un prestataire et ses adresses : l'adresse n'entre que par un **humain** habilité.
-    pub async fn prestataire_creer(&self, a: &Acteur<'_>, s: PrestataireSaisie) -> Result<PrestataireVue, EntDbError> {
+    pub async fn prestataire_creer(
+        &self,
+        a: &Acteur<'_>,
+        s: PrestataireSaisie,
+    ) -> Result<PrestataireVue, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesPrestataires).await?;
         let (nom, siren, tel, cats) = valider_prestataire(&s)?;
         let id = Uuid::new_v4();
@@ -471,7 +524,10 @@ impl PgEnt {
         .await;
         if let Err(sqlx::Error::Database(e)) = &r {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Un prestataire de ce nom existe déjà."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Un prestataire de ce nom existe déjà.",
+                ));
             }
         }
         r.map_err(db)?;
@@ -490,7 +546,13 @@ impl PgEnt {
         for adr in &s.adresses {
             inserer_adresse(&mut t, a, id, adr).await?;
         }
-        journal_annuaire(&mut t, a, "prestataire_cree", &format!("Prestataire créé : {nom}")).await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_cree",
+            &format!("Prestataire créé : {nom}"),
+        )
+        .await?;
         let vue = charger_prestataire(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
@@ -523,13 +585,19 @@ impl PgEnt {
         .await;
         if let Err(sqlx::Error::Database(e)) = &r {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Un prestataire de ce nom existe déjà."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Un prestataire de ce nom existe déjà.",
+                ));
             }
         }
         if r.map_err(db)?.rows_affected() == 0 {
             // Introuvable ou modifié entre-temps.
             charger_prestataire(&mut t, a.etablissement_id, id).await?;
-            return Err(refus(RefusMetier::Conflit, "L'annuaire a changé entre-temps : rechargez la fiche."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'annuaire a changé entre-temps : rechargez la fiche.",
+            ));
         }
         sqlx::query("DELETE FROM ent_prestataire_categorie WHERE etablissement_id = $1 AND prestataire_id = $2")
             .bind(a.etablissement_id)
@@ -549,7 +617,13 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journal_annuaire(&mut t, a, "prestataire_modifie", &format!("Prestataire modifié : {nom}")).await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_modifie",
+            &format!("Prestataire modifié : {nom}"),
+        )
+        .await?;
         let vue = charger_prestataire(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
@@ -566,7 +640,13 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         charger_prestataire(&mut t, a.etablissement_id, id).await?;
         inserer_adresse(&mut t, a, id, email).await?;
-        journal_annuaire(&mut t, a, "prestataire_adresse_ajoutee", "Adresse de prestataire ajoutée").await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_adresse_ajoutee",
+            "Adresse de prestataire ajoutée",
+        )
+        .await?;
         let vue = charger_prestataire(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
@@ -595,7 +675,13 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journal_annuaire(&mut t, a, "prestataire_adresse_desactivee", "Adresse de prestataire désactivée").await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "prestataire_adresse_desactivee",
+            "Adresse de prestataire désactivée",
+        )
+        .await?;
         let vue = charger_prestataire(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(vue)
@@ -617,7 +703,12 @@ impl PgEnt {
             None => None,
             Some(b) => Some(
                 adresse_valide(b)
-                    .ok_or_else(|| refus(RefusMetier::Invalide, "Adresse de la boîte comptabilité invalide."))?
+                    .ok_or_else(|| {
+                        refus(
+                            RefusMetier::Invalide,
+                            "Adresse de la boîte comptabilité invalide.",
+                        )
+                    })?
                     .0,
             ),
         };
@@ -639,8 +730,13 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journal_annuaire(&mut t, a, "reglage_sorties_modifie", "Réglage des sorties modifié (boîte comptabilité, pied de page)")
-            .await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "reglage_sorties_modifie",
+            "Réglage des sorties modifié (boîte comptabilité, pied de page)",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -709,7 +805,12 @@ pub(crate) struct NouvelEnvoi<'a> {
     pub(crate) copie: Option<&'a str>,
 }
 
-pub(crate) async fn mettre_en_file(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, e: NouvelEnvoi<'_>) -> Result<Uuid, EntDbError> {
+pub(crate) async fn mettre_en_file(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    sortie: Uuid,
+    e: NouvelEnvoi<'_>,
+) -> Result<Uuid, EntDbError> {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_envoi
@@ -753,23 +854,38 @@ impl PgEnt {
     /// avenants). Verrou de ligne (`SKIP LOCKED`) : deux traitements simultanés ne partent jamais deux
     /// fois. Un échec n'est jamais fatal pour le geste métier : le message reste en file jusqu'à
     /// [`TENTATIVES_MAX`] essais, puis passe en `echec`. Retourne le nombre de messages partis.
-    pub async fn voyages_envois_traiter(&self, etab: Uuid, limite: i64) -> Result<usize, EntDbError> {
+    pub async fn voyages_envois_traiter(
+        &self,
+        etab: Uuid,
+        limite: i64,
+    ) -> Result<usize, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, Option<Uuid>, Option<String>, i32)> =
-            sqlx::query_as(
-                "SELECT e.id, e.adresse_id, e.commande_id, e.type, e.objet, e.corps, e.document_id,
+        let lignes: Vec<(
+            Uuid,
+            Uuid,
+            Option<Uuid>,
+            String,
+            String,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            i32,
+        )> = sqlx::query_as(
+            "SELECT e.id, e.adresse_id, e.commande_id, e.type, e.objet, e.corps, e.document_id,
                         e.copie_comptabilite_email, e.tentatives
                    FROM ent_sortie_envoi e
                   WHERE e.etablissement_id = $1 AND e.statut = 'a_envoyer'
                   ORDER BY e.cree_le, e.id LIMIT $2 FOR UPDATE SKIP LOCKED",
-            )
-            .bind(etab)
-            .bind(limite.clamp(1, 100))
-            .fetch_all(&mut *t)
-            .await
-            .map_err(db)?;
+        )
+        .bind(etab)
+        .bind(limite.clamp(1, 100))
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
         let mut a_partir = Vec::new();
-        for (id, adresse_id, commande_id, type_, objet, corps, document_id, copie, tentatives) in lignes {
+        for (id, adresse_id, commande_id, type_, objet, corps, document_id, copie, tentatives) in
+            lignes
+        {
             let adresse: Option<String> = sqlx::query_scalar(
                 "SELECT email FROM ent_prestataire_adresse WHERE etablissement_id = $1 AND id = $2 AND desactivee_le IS NULL",
             )
@@ -798,7 +914,17 @@ impl PgEnt {
                     }
                 }
             };
-            a_partir.push(EnvoiAPartir { id, adresse, objet, corps, commande_id, type_, copie, document, tentatives });
+            a_partir.push(EnvoiAPartir {
+                id,
+                adresse,
+                objet,
+                corps,
+                commande_id,
+                type_,
+                copie,
+                document,
+                tentatives,
+            });
         }
         let mut partis = 0;
         for e in a_partir {
@@ -903,7 +1029,10 @@ impl PgEnt {
         choix.sort();
         choix.dedup();
         if choix.is_empty() || choix.len() > PRESTATAIRES_MAX_PAR_ENVOI {
-            return Err(refus(RefusMetier::Invalide, "Choisissez de un à vingt prestataires."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Choisissez de un à vingt prestataires.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -919,7 +1048,10 @@ impl PgEnt {
         let reference = reference_courrier(&so.reference, a.etablissement_id, so.id);
         let debut = dates_paris(&mut t, so.debut).await?;
         let fin = dates_paris(&mut t, so.fin).await?;
-        let destination = so.destination_libelle.clone().unwrap_or_else(|| so.destination.clone());
+        let destination = so
+            .destination_libelle
+            .clone()
+            .unwrap_or_else(|| so.destination.clone());
         let blocs = blocs_demande_devis(&FaitsDemande {
             etablissement: &etab_nom,
             reference_courrier: &reference,
@@ -947,11 +1079,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if actif != Some(true) {
-                return Err(refus(RefusMetier::Invalide, "Prestataire inconnu ou inactif."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Prestataire inconnu ou inactif.",
+                ));
             }
-            let adr = adresse_active(&mut t, a.etablissement_id, *p).await?.ok_or_else(|| {
-                refus(RefusMetier::Invalide, "Un prestataire choisi n'a aucune adresse vérifiée dans l'annuaire.")
-            })?;
+            let adr = adresse_active(&mut t, a.etablissement_id, *p)
+                .await?
+                .ok_or_else(|| {
+                    refus(
+                        RefusMetier::Invalide,
+                        "Un prestataire choisi n'a aucune adresse vérifiée dans l'annuaire.",
+                    )
+                })?;
             let deja: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_sortie_envoi WHERE etablissement_id = $1 AND sortie_id = $2
                                  AND prestataire_id = $3 AND type = 'demande_devis' AND statut <> 'annule')",
@@ -972,9 +1112,17 @@ impl PgEnt {
         }
         let titre_pdf = format!("ScolIA — demande de devis — {}", so.reference);
         let pdf = rendre(&titre_pdf, &blocs);
-        let (doc, ev) =
-            emettre_document(self, &mut t, a, &so, "demande_devis", None, &format!("demande-devis-{}.pdf", so.reference), &pdf)
-                .await?;
+        let (doc, ev) = emettre_document(
+            self,
+            &mut t,
+            a,
+            &so,
+            "demande_devis",
+            None,
+            &format!("demande-devis-{}.pdf", so.reference),
+            &pdf,
+        )
+        .await?;
         let (objet, corps) = message_envoi("demande_devis", &etab_nom, &reference, None);
         let mut ids = Vec::new();
         for (p, adr) in &cibles {
@@ -1002,17 +1150,29 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { apres: Some(format!("{} prestataire(s)", cibles.len())), ..Fait::simple("devis_demandes") },
+            Fait {
+                apres: Some(format!("{} prestataire(s)", cibles.len())),
+                ..Fait::simple("devis_demandes")
+            },
         )
         .await?;
-        let ev2 = publier(&mut t, a, "voyages.devis_demandes", id, json!({ "nb": cibles.len() })).await?;
+        let ev2 = publier(
+            &mut t,
+            a,
+            "voyages.devis_demandes",
+            id,
+            json!({ "nb": cibles.len() }),
+        )
+        .await?;
         let vues = envois_de(&mut t, a.etablissement_id, id, Some(&ids)).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev, ev2]);
         self.envois_apres_commit(a.etablissement_id).await;
         // Relire après l'envoi : le statut a pu passer à « envoye ».
         let mut t = tx(self, a).await?;
-        let v = envois_de(&mut t, a.etablissement_id, id, Some(&ids)).await.unwrap_or(vues);
+        let v = envois_de(&mut t, a.etablissement_id, id, Some(&ids))
+            .await
+            .unwrap_or(vues);
         t.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1029,7 +1189,10 @@ impl PgEnt {
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gerer(&acces)?;
         if !etape_achats(&so.etat) {
-            return Err(refus(RefusMetier::Conflit, "Les relances se font pendant la préparation du dossier."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les relances se font pendant la préparation du dossier.",
+            ));
         }
         let etab_nom = nom_etablissement(&mut t, a.etablissement_id).await?;
         let reference = reference_courrier(&so.reference, a.etablissement_id, so.id);
@@ -1048,12 +1211,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if a_relancer.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "Aucun prestataire à relancer : tous ont répondu ou la demande n'est pas partie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun prestataire à relancer : tous ont répondu ou la demande n'est pas partie.",
+            ));
         }
         let (objet, corps) = message_envoi("relance", &etab_nom, &reference, None);
         let mut ids = Vec::new();
         for (p, doc) in &a_relancer {
-            let Some(adr) = adresse_active(&mut t, a.etablissement_id, *p).await? else { continue };
+            let Some(adr) = adresse_active(&mut t, a.etablissement_id, *p).await? else {
+                continue;
+            };
             ids.push(
                 mettre_en_file(
                     &mut t,
@@ -1075,11 +1243,29 @@ impl PgEnt {
             );
         }
         if ids.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "Aucun prestataire à relancer n'a d'adresse active."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun prestataire à relancer n'a d'adresse active.",
+            ));
         }
-        journaliser(&mut t, a, id, Fait { apres: Some(format!("{} relance(s)", ids.len())), ..Fait::simple("devis_relances") })
-            .await?;
-        let ev = publier(&mut t, a, "voyages.devis_relances", id, json!({ "nb": ids.len() })).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(format!("{} relance(s)", ids.len())),
+                ..Fait::simple("devis_relances")
+            },
+        )
+        .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.devis_relances",
+            id,
+            json!({ "nb": ids.len() }),
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         self.envois_apres_commit(a.etablissement_id).await;
@@ -1144,7 +1330,12 @@ async fn devis_de(
 
 /// Empreinte de ce que la direction signe : celle de la **pièce** du devis (relue et vérifiée dans le
 /// magasin) ; sans pièce, celle des faits saisis (prestataire, référence, montant confirmé, validité).
-async fn empreinte_devis(e: &PgEnt, conn: &mut PgConnection, etab: Uuid, d: &DevisVue) -> Result<String, EntDbError> {
+async fn empreinte_devis(
+    e: &PgEnt,
+    conn: &mut PgConnection,
+    etab: Uuid,
+    d: &DevisVue,
+) -> Result<String, EntDbError> {
     if let Some(doc) = d.document_id {
         let r: Option<(String, String)> = sqlx::query_as(
             "SELECT cle_objet, sha256 FROM ent_sortie_document WHERE etablissement_id = $1 AND id = $2",
@@ -1180,12 +1371,27 @@ async fn deposer_piece_devis(
 ) -> Result<(DocumentVue, MetierEvent), EntDbError> {
     let v = e
         .politique_fichiers()
-        .valider(UsageFichier::Document, &p.nom, p.mime.as_deref(), &p.contenu)
+        .valider(
+            UsageFichier::Document,
+            &p.nom,
+            p.mime.as_deref(),
+            &p.contenu,
+        )
         .map_err(EntDbError::Fichier)?;
     if v.type_fichier != TypeFichier::Pdf {
         return Err(refus(RefusMetier::Invalide, "Le devis se dépose en PDF."));
     }
-    emettre_document(e, conn, a, so, "devis", None, &ligne_propre(&v.nom, 120), &p.contenu).await
+    emettre_document(
+        e,
+        conn,
+        a,
+        so,
+        "devis",
+        None,
+        &ligne_propre(&v.nom, 120),
+        &p.contenu,
+    )
+    .await
 }
 
 impl PgEnt {
@@ -1200,7 +1406,12 @@ impl PgEnt {
         let reference = texte_opt(s.reference.as_deref(), 80)?;
         let inclus = texte_opt(s.inclus.as_deref(), 2000)?;
         let conditions = texte_opt(s.conditions_annulation.as_deref(), 2000)?;
-        let montant = match s.montant.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        let montant = match s
+            .montant
+            .as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+        {
             None => None,
             Some(m) => Some(montant_en_centimes(m).map_err(|e| refus(RefusMetier::Invalide, e))?),
         };
@@ -1219,7 +1430,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !etape_achats(&so.etat) && !commande_existe {
-            return Err(refus(RefusMetier::Conflit, "Les devis se saisissent pendant la préparation du dossier."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les devis se saisissent pendant la préparation du dossier.",
+            ));
         }
         let ok_presta: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2)",
@@ -1272,8 +1486,26 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(statut.to_string()), ..Fait::simple("devis_recu") }).await?;
-        events.push(publier(&mut t, a, "voyages.devis_recu", id, json!({ "origine": "manuel" })).await?);
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(statut.to_string()),
+                ..Fait::simple("devis_recu")
+            },
+        )
+        .await?;
+        events.push(
+            publier(
+                &mut t,
+                a,
+                "voyages.devis_recu",
+                id,
+                json!({ "origine": "manuel" }),
+            )
+            .await?,
+        );
         let v = devis_de(self, &mut t, a.etablissement_id, id, Some(devis)).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&events);
@@ -1305,10 +1537,16 @@ impl PgEnt {
         .map_err(db)?;
         let (statut, courant) = r.ok_or_else(introuvable)?;
         if courant != rev {
-            return Err(refus(RefusMetier::Conflit, "Le devis a changé entre-temps : rechargez-le."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le devis a changé entre-temps : rechargez-le.",
+            ));
         }
         if !matches!(statut.as_str(), "a_confirmer" | "recu") || (!etape_achats(&so.etat)) {
-            return Err(refus(RefusMetier::Conflit, "Le montant de ce devis ne peut plus être modifié."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le montant de ce devis ne peut plus être modifié.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_sortie_devis SET montant_centimes = $3, montant_confirme_le = now(),
@@ -1322,8 +1560,16 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journaliser(&mut t, a, id, Fait { apres: Some(format!("{centimes} centimes")), ..Fait::simple("devis_montant_confirme") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                apres: Some(format!("{centimes} centimes")),
+                ..Fait::simple("devis_montant_confirme")
+            },
+        )
+        .await?;
         let ev = publier(&mut t, a, "voyages.devis_montant_confirme", id, json!({})).await?;
         let v = devis_de(self, &mut t, a.etablissement_id, id, Some(devis)).await?;
         t.commit().await.map_err(db)?;
@@ -1344,7 +1590,10 @@ impl PgEnt {
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gerer(&acces)?;
         if !etape_achats(&so.etat) {
-            return Err(refus(RefusMetier::Conflit, "Le choix d'un devis se fait pendant la préparation du dossier."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le choix d'un devis se fait pendant la préparation du dossier.",
+            ));
         }
         let r: Option<(String, i32, Option<i64>)> = sqlx::query_as(
             "SELECT statut, rev, montant_centimes FROM ent_sortie_devis
@@ -1358,7 +1607,10 @@ impl PgEnt {
         .map_err(db)?;
         let (statut, courant, montant) = r.ok_or_else(introuvable)?;
         if courant != rev {
-            return Err(refus(RefusMetier::Conflit, "Le devis a changé entre-temps : rechargez-le."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le devis a changé entre-temps : rechargez-le.",
+            ));
         }
         if montant.is_none() || !matches!(statut.as_str(), "recu" | "choisi") {
             return Err(refus(
@@ -1375,7 +1627,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if signe {
-            return Err(refus(RefusMetier::Conflit, "Un devis est déjà signé : passez par un avenant."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Un devis est déjà signé : passez par un avenant.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_sortie_devis SET statut = 'recu', rev = rev + 1, modifie_le = now()
@@ -1405,12 +1660,20 @@ impl PgEnt {
     }
 
     /// Écarte un devis (jamais supprimé : le dossier garde ce qui a été reçu).
-    pub async fn voyage_devis_ecarter(&self, a: &Acteur<'_>, id: Uuid, devis: Uuid) -> Result<Vec<DevisVue>, EntDbError> {
+    pub async fn voyage_devis_ecarter(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        devis: Uuid,
+    ) -> Result<Vec<DevisVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gerer(&acces)?;
         if !etape_achats(&so.etat) {
-            return Err(refus(RefusMetier::Conflit, "Les devis ne se trient que pendant la préparation du dossier."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les devis ne se trient que pendant la préparation du dossier.",
+            ));
         }
         let n = sqlx::query(
             "UPDATE ent_sortie_devis SET statut = 'ecarte', rev = rev + 1, modifie_le = now()
@@ -1459,7 +1722,9 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         let (cle, nom, sha) = r.ok_or_else(introuvable)?;
-        let o = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        let o = self
+            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+            .await?;
         Ok((nom, o))
     }
 }
@@ -1476,16 +1741,31 @@ pub(crate) async fn signer_devis(
     so: &SortieLigne,
     p: &ParamsCommande,
 ) -> Result<Vec<MetierEvent>, EntDbError> {
-    let devis = p.devis_id.ok_or_else(|| refus(RefusMetier::Invalide, "Indiquez le devis à signer."))?;
-    let rev = p.devis_rev.ok_or_else(|| refus(RefusMetier::Invalide, "Une signature porte sur le devis que vous avez lu : rechargez-le."))?;
+    let devis = p
+        .devis_id
+        .ok_or_else(|| refus(RefusMetier::Invalide, "Indiquez le devis à signer."))?;
+    let rev = p.devis_rev.ok_or_else(|| {
+        refus(
+            RefusMetier::Invalide,
+            "Une signature porte sur le devis que vous avez lu : rechargez-le.",
+        )
+    })?;
     let lue = p
         .empreinte
         .as_deref()
         .map(|x| x.trim().to_lowercase())
         .filter(|x| x.len() == 64)
-        .ok_or_else(|| refus(RefusMetier::Invalide, "Une signature porte sur l'empreinte du devis que vous avez lue."))?;
+        .ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "Une signature porte sur l'empreinte du devis que vous avez lue.",
+            )
+        })?;
     if p.confirme != Some(true) {
-        return Err(refus(RefusMetier::Invalide, "Confirmez que vous acceptez ce devis."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Confirmez que vous acceptez ce devis.",
+        ));
     }
     let courant = sqlx::query_as::<_, DevisVue>(&format!(
         "SELECT {COLS_DEVIS} FROM ent_sortie_devis d
@@ -1505,9 +1785,12 @@ pub(crate) async fn signer_devis(
             "Le devis a changé ou n'est plus le devis choisi : rechargez-le avant de signer.",
         ));
     }
-    let montant = courant
-        .montant_centimes
-        .ok_or_else(|| refus(RefusMetier::Conflit, "Le montant du devis n'est pas confirmé."))?;
+    let montant = courant.montant_centimes.ok_or_else(|| {
+        refus(
+            RefusMetier::Conflit,
+            "Le montant du devis n'est pas confirmé.",
+        )
+    })?;
     // La pièce signée est celle qui est au magasin à cet instant : l'empreinte lue doit être identique.
     let reelle = empreinte_devis(e, conn, a.etablissement_id, &courant).await?;
     if reelle != lue {
@@ -1516,9 +1799,14 @@ pub(crate) async fn signer_devis(
             "La pièce du devis ne correspond plus à ce que vous avez lu : rechargez-la avant de signer.",
         ));
     }
-    let adresse = adresse_active(conn, a.etablissement_id, courant.prestataire_id).await?.ok_or_else(|| {
-        refus(RefusMetier::Conflit, "Ce prestataire n'a plus d'adresse vérifiée : ajoutez-en une dans l'annuaire.")
-    })?;
+    let adresse = adresse_active(conn, a.etablissement_id, courant.prestataire_id)
+        .await?
+        .ok_or_else(|| {
+            refus(
+                RefusMetier::Conflit,
+                "Ce prestataire n'a plus d'adresse vérifiée : ajoutez-en une dans l'annuaire.",
+            )
+        })?;
     let signataire = personne_de(conn, a).await?;
     let intention = format!(
         "J'accepte le devis {} de {} d'un montant de {},{:02} € TTC pour la sortie {}.",
@@ -1624,7 +1912,10 @@ pub(crate) async fn signer_devis(
         signe_le,
         pied_de_page: pied.as_deref(),
     });
-    let pdf = rendre(&format!("ScolIA — bon de commande {} — {}", numero, so.reference), &blocs);
+    let pdf = rendre(
+        &format!("ScolIA — bon de commande {} — {}", numero, so.reference),
+        &blocs,
+    );
     let (doc, ev_doc) = emettre_document(
         e,
         conn,
@@ -1665,8 +1956,22 @@ pub(crate) async fn signer_devis(
         },
     )
     .await?;
-    let ev = publier(conn, a, "voyages.devis_signe", so.id, json!({ "niveau": "S1" })).await?;
-    let ev2 = publier(conn, a, "voyages.commande_creee", so.id, json!({ "numero": numero })).await?;
+    let ev = publier(
+        conn,
+        a,
+        "voyages.devis_signe",
+        so.id,
+        json!({ "niveau": "S1" }),
+    )
+    .await?;
+    let ev2 = publier(
+        conn,
+        a,
+        "voyages.commande_creee",
+        so.id,
+        json!({ "numero": numero }),
+    )
+    .await?;
     Ok(vec![ev_doc, ev, ev2])
 }
 
@@ -1682,7 +1987,8 @@ impl PgEnt {
 fn tel_valide(t: &str) -> bool {
     t.len() >= 3
         && t.len() <= 30
-        && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')'))
+        && t.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')'))
 }
 
 impl PgEnt {
@@ -1699,7 +2005,10 @@ impl PgEnt {
         let nom = texte_opt(s.chauffeur_nom.as_deref(), 120)?;
         let tel = texte_opt(s.chauffeur_tel.as_deref(), 30)?;
         if tel.as_deref().is_some_and(|t| !tel_valide(t)) {
-            return Err(refus(RefusMetier::Invalide, "Numéro de téléphone invalide."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Numéro de téléphone invalide.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -1724,7 +2033,10 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(refus(RefusMetier::Conflit, "Cette commande n'est pas encore partie chez le prestataire, ou elle est annulée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette commande n'est pas encore partie chez le prestataire, ou elle est annulée.",
+            ));
         }
         journaliser(&mut t, a, id, Fait::simple("commande_confirmee")).await?;
         let ev = publier(&mut t, a, "voyages.commande_confirmee", id, json!({})).await?;
@@ -1735,7 +2047,11 @@ impl PgEnt {
     }
 
     /// Contacts du conducteur : encadrants de la sortie et porteur seulement.
-    pub async fn voyage_contacts_transport(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<ContactsTransport>, EntDbError> {
+    pub async fn voyage_contacts_transport(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<ContactsTransport>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || acces.encadrant) {
@@ -1753,16 +2069,24 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(v
-            .into_iter()
-            .map(|(commande_id, numero, raison_sociale, chauffeur_nom, chauffeur_tel, confirmee_le)| ContactsTransport {
-                commande_id,
-                numero,
-                raison_sociale,
-                chauffeur_nom,
-                chauffeur_tel,
-                confirmee_le,
-            })
+        Ok(v.into_iter()
+            .map(
+                |(
+                    commande_id,
+                    numero,
+                    raison_sociale,
+                    chauffeur_nom,
+                    chauffeur_tel,
+                    confirmee_le,
+                )| ContactsTransport {
+                    commande_id,
+                    numero,
+                    raison_sociale,
+                    chauffeur_nom,
+                    chauffeur_tel,
+                    confirmee_le,
+                },
+            )
             .collect())
     }
 
@@ -1778,14 +2102,21 @@ impl PgEnt {
     ) -> Result<CommandeVue, EntDbError> {
         exiger_confirme(s.confirme)?;
         let motif = texte(&s.motif, 1000)?;
-        if s.effectif_eleves < 0 || s.effectif_adultes < 0 || s.effectif_eleves > 2000 || s.effectif_adultes > 500 {
+        if s.effectif_eleves < 0
+            || s.effectif_adultes < 0
+            || s.effectif_eleves > 2000
+            || s.effectif_adultes > 500
+        {
             return Err(invalide());
         }
         let mut t = tx(self, a).await?;
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gerer(&acces)?;
         if est_terminal(&so.etat) || matches!(so.etat.as_str(), "en_cours" | "rentree") {
-            return Err(refus(RefusMetier::Conflit, "Le dossier n'est plus modifiable : pas d'avenant."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le dossier n'est plus modifiable : pas d'avenant.",
+            ));
         }
         let c: Option<(Uuid, Uuid, String, i64, DateTime<Utc>, DateTime<Utc>, Uuid, Option<String>)> = sqlx::query_as(
             "SELECT c.prestataire_id, c.signature_id, c.statut, c.montant_centimes, c.debut_commande, c.fin_commande,
@@ -1800,7 +2131,8 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let (prestataire, signature, statut, montant, d0, f0, _devis, ref_devis) = c.ok_or_else(introuvable)?;
+        let (prestataire, signature, statut, montant, d0, f0, _devis, ref_devis) =
+            c.ok_or_else(introuvable)?;
         if statut == "annulee" {
             return Err(refus(RefusMetier::Conflit, "Cette commande est annulée."));
         }
@@ -1809,15 +2141,22 @@ impl PgEnt {
         if fin <= debut {
             return Err(refus(RefusMetier::Invalide, "La fin doit suivre le début."));
         }
-        let adresse = adresse_active(&mut t, a.etablissement_id, prestataire).await?.ok_or_else(|| {
-            refus(RefusMetier::Conflit, "Le prestataire n'a plus d'adresse vérifiée : ajoutez-en une dans l'annuaire.")
-        })?;
-        let numero_cmd: i32 = sqlx::query_scalar("SELECT numero FROM ent_sortie_commande WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(commande)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let adresse = adresse_active(&mut t, a.etablissement_id, prestataire)
+            .await?
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Conflit,
+                    "Le prestataire n'a plus d'adresse vérifiée : ajoutez-en une dans l'annuaire.",
+                )
+            })?;
+        let numero_cmd: i32 = sqlx::query_scalar(
+            "SELECT numero FROM ent_sortie_commande WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(commande)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         let n: i32 = sqlx::query_scalar(
             "SELECT coalesce(max(numero), 0)::int + 1 FROM ent_sortie_avenant WHERE etablissement_id = $1 AND commande_id = $2",
         )
@@ -1829,26 +2168,30 @@ impl PgEnt {
         let etab_nom = nom_etablissement(&mut t, a.etablissement_id).await?;
         let (copie, pied) = reglage(&mut t, a.etablissement_id).await?;
         let reference = reference_courrier(&so.reference, a.etablissement_id, so.id);
-        let presta_nom: String =
-            sqlx::query_scalar("SELECT raison_sociale FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(prestataire)
-                .fetch_one(&mut *t)
-                .await
-                .map_err(db)?;
-        let emp: String = sqlx::query_scalar("SELECT empreinte FROM ent_sortie_signature WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(signature)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
-        let signe: DateTime<Utc> =
-            sqlx::query_scalar("SELECT signe_le FROM ent_sortie_signature WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(signature)
-                .fetch_one(&mut *t)
-                .await
-                .map_err(db)?;
+        let presta_nom: String = sqlx::query_scalar(
+            "SELECT raison_sociale FROM ent_prestataire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(prestataire)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let emp: String = sqlx::query_scalar(
+            "SELECT empreinte FROM ent_sortie_signature WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(signature)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let signe: DateTime<Utc> = sqlx::query_scalar(
+            "SELECT signe_le FROM ent_sortie_signature WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(signature)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         let (dtxt, ftxt, stxt) = (
             dates_paris(&mut t, debut).await?,
             dates_paris(&mut t, fin).await?,
@@ -1943,7 +2286,11 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { apres: Some(format!("avenant n° {n}")), motif: Some(&motif), ..Fait::simple("avenant_emis") },
+            Fait {
+                apres: Some(format!("avenant n° {n}")),
+                motif: Some(&motif),
+                ..Fait::simple("avenant_emis")
+            },
         )
         .await?;
         let ev = publier(&mut t, a, "voyages.avenant", id, json!({ "numero": n })).await?;
@@ -1982,7 +2329,11 @@ async fn commandes_de(
 }
 
 /// À la clôture, au refus ou à l'annulation du dossier : le conducteur et son téléphone sont effacés.
-pub(crate) async fn effacer_contacts_chauffeur(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn effacer_contacts_chauffeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE ent_sortie_commande SET chauffeur_nom = NULL, chauffeur_tel = NULL, contacts_effaces_le = now()
           WHERE etablissement_id = $1 AND sortie_id = $2 AND (chauffeur_nom IS NOT NULL OR chauffeur_tel IS NOT NULL)",

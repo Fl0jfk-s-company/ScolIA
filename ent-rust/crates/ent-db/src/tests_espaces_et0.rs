@@ -97,12 +97,14 @@ pub(crate) async fn collegue(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     .execute(pool)
     .await
     .unwrap();
-    let agent: Uuid = sqlx::query_scalar("SELECT id FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $2")
-        .bind(etab)
-        .bind(personne)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let agent: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $2",
+    )
+    .bind(etab)
+    .bind(personne)
+    .fetch_one(pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO ent_agent_engagement (id, etablissement_id, agent_id, du, nature, employeur_type)
          SELECT gen_random_uuid(), $1, $2, DATE '2020-01-01', 'titulaire', 'etat'
@@ -119,7 +121,10 @@ pub(crate) async fn collegue(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
 /// Mon espace personnel, ouvert à `t0`.
 pub(crate) async fn mon_espace(ent: &PgEnt, etab: Uuid, user: Uuid, role: &str) -> Uuid {
     collegue(ent, etab, user).await;
-    ent.espaces_ouvrir_mon_espace(etab, user, role, t0()).await.unwrap().id
+    ent.espaces_ouvrir_mon_espace(etab, user, role, t0())
+        .await
+        .unwrap()
+        .id
 }
 
 /// Un espace libre neuf (compteurs vides) : les tests de quota ne dépendent pas de ce que d'autres tests ont déposé.
@@ -156,12 +161,14 @@ pub(crate) async fn fixer_quota(ent: &PgEnt, etab: Uuid, espace: Uuid, octets: i
 
 /// Clé d'objet réservée (le navigateur ne la connaît pas : elle est dans le jeton) — lue par le propriétaire de la base.
 pub(crate) async fn cle_reservee(ent: &PgEnt, etab: Uuid, reservation: Uuid) -> String {
-    sqlx::query_scalar("SELECT cle_objet FROM ent_espace_reservation WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(reservation)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT cle_objet FROM ent_espace_reservation WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(reservation)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
 }
 
 pub(crate) async fn occupation(ent: &PgEnt, etab: Uuid, espace: Uuid) -> (i64, i64) {
@@ -174,7 +181,14 @@ pub(crate) async fn occupation(ent: &PgEnt, etab: Uuid, espace: Uuid) -> (i64, i
 }
 
 pub(crate) fn demande(nom: &str, taille: usize) -> DemandeDepot {
-    DemandeDepot { dossier_id: None, nom: nom.into(), taille: taille as i64, mime: None, commentaire: None, si_existe: None }
+    DemandeDepot {
+        dossier_id: None,
+        nom: nom.into(),
+        taille: taille as i64,
+        mime: None,
+        commentaire: None,
+        si_existe: None,
+    }
 }
 
 /// Dépôt complet : demande, « envoi direct » simulé dans le magasin, finalisation.
@@ -188,11 +202,16 @@ pub(crate) async fn deposer(
     octets: &[u8],
     maintenant: DateTime<Utc>,
 ) -> Result<ResultatDepot, EntDbError> {
-    let r = ent.espaces_demander_depot(etab, user, role, espace, d, maintenant).await?;
-    let ReponseDepot::Autorise(a) = r else { panic!("nom déjà pris : {r:?}") };
+    let r = ent
+        .espaces_demander_depot(etab, user, role, espace, d, maintenant)
+        .await?;
+    let ReponseDepot::Autorise(a) = r else {
+        panic!("nom déjà pris : {r:?}")
+    };
     let cle = cle_reservee(ent, etab, a.reservation_id).await;
     ent.objects().put(&cle, octets).unwrap();
-    ent.espaces_finaliser_depot(etab, user, role, a.reservation_id, maintenant).await
+    ent.espaces_finaliser_depot(etab, user, role, a.reservation_id, maintenant)
+        .await
 }
 
 /// Dépôt complet puis analyse saine : l'élément est disponible.
@@ -206,8 +225,13 @@ pub(crate) async fn deposer_et_analyser(
     octets: &[u8],
     maintenant: DateTime<Utc>,
 ) -> ResultatDepot {
-    let r = deposer(ent, etab, user, role, espace, d, octets, maintenant).await.unwrap();
-    let b = ent.espaces_analyser_versions(etab, sain(), 200, maintenant).await.unwrap();
+    let r = deposer(ent, etab, user, role, espace, d, octets, maintenant)
+        .await
+        .unwrap();
+    let b = ent
+        .espaces_analyser_versions(etab, sain(), 200, maintenant)
+        .await
+        .unwrap();
     assert!(b.saines >= 1, "analyse : {b:?}");
     r
 }
@@ -217,7 +241,9 @@ pub(crate) async fn deposer_et_analyser(
 /// ET0 : 20 envois parallèles ne dépassent pas le quota (réservation atomique, R-ET21, ND32-15).
 #[tokio::test]
 async fn et0_vingt_envois_paralleles_ne_depassent_pas_le_quota() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
@@ -228,7 +254,15 @@ async fn et0_vingt_envois_paralleles_ne_depassent_pas_le_quota() {
         let ent = ent.clone();
         let (user, role) = (prof.user_id, role.to_string());
         taches.push(tokio::spawn(async move {
-            ent.espaces_demander_depot(etab, user, &role, espace, demande(&format!("lot-{i}.pdf"), MIO), t0()).await
+            ent.espaces_demander_depot(
+                etab,
+                user,
+                &role,
+                espace,
+                demande(&format!("lot-{i}.pdf"), MIO),
+                t0(),
+            )
+            .await
         }));
     }
     let (mut ok, mut refus) = (0, 0);
@@ -239,7 +273,11 @@ async fn et0_vingt_envois_paralleles_ne_depassent_pas_le_quota() {
             autre => panic!("réponse inattendue : {autre:?}"),
         }
     }
-    assert_eq!((ok, refus), (10, 10), "exactement dix envois de 1 Mio tiennent dans 10 Mio");
+    assert_eq!(
+        (ok, refus),
+        (10, 10),
+        "exactement dix envois de 1 Mio tiennent dans 10 Mio"
+    );
     let (confirmes, reserves) = occupation(&ent, etab, espace).await;
     assert_eq!((confirmes, reserves), (0, (10 * MIO) as i64));
     // Le total réservé ne dépasse jamais le quota, et le compteur égale la somme des réservations ouvertes.
@@ -259,53 +297,110 @@ async fn et0_vingt_envois_paralleles_ne_depassent_pas_le_quota() {
 /// écrit en base (R-ET21, CET-19, ND32-01). Le plafond de 64 Mio est aussi refusé dès la demande.
 #[tokio::test]
 async fn et0_envoi_de_70_mio_signe_1_mio_est_refuse() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
     // Plafond : 70 Mio annoncés sont refusés dès la demande, sans réservation.
-    let e = ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("gros.pdf", 70 * MIO), t0()).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Invalide, _)), "{e:?}");
+    let e = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("gros.pdf", 70 * MIO),
+            t0(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Invalide, _)),
+        "{e:?}"
+    );
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
     // Envoi annoncé à 1 Mio, mais 70 Mio arrivent sous la clé réservée (un fournisseur qui n'imposerait pas la taille).
-    let ReponseDepot::Autorise(a) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("annonce.pdf", MIO), t0()).await.unwrap()
+    let ReponseDepot::Autorise(a) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("annonce.pdf", MIO),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!("autorisé attendu")
     };
     assert_eq!(a.methode, "PUT");
-    assert_eq!(a.en_tetes, vec![("Content-Length".to_string(), MIO.to_string())]);
+    assert_eq!(
+        a.en_tetes,
+        vec![("Content-Length".to_string(), MIO.to_string())]
+    );
     assert_eq!(occupation(&ent, etab, espace).await, (0, MIO as i64));
     let cle = cle_reservee(&ent, etab, a.reservation_id).await;
     ent.objects().put(&cle, &pdf(70 * MIO)).unwrap();
-    let e = ent.espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0()).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Conflit, _)), "{e:?}");
-    assert!(!ent.objects().existe(&cle).unwrap(), "l'objet de taille différente est effacé");
+    let e = ent
+        .espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Conflit, _)),
+        "{e:?}"
+    );
+    assert!(
+        !ent.objects().existe(&cle).unwrap(),
+        "l'objet de taille différente est effacé"
+    );
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0), "quota libéré");
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_element WHERE etablissement_id = $1 AND espace_id = $2")
-        .bind(etab)
-        .bind(espace)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_espace_element WHERE etablissement_id = $1 AND espace_id = $2",
+    )
+    .bind(etab)
+    .bind(espace)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(n, 0, "aucun élément fantôme");
-    let motif: String = sqlx::query_scalar("SELECT liberee_motif FROM ent_espace_reservation WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(a.reservation_id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let motif: String = sqlx::query_scalar(
+        "SELECT liberee_motif FROM ent_espace_reservation WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(a.reservation_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(motif, "taille_differente");
     // Une réservation rejetée ne se finalise plus (ni ne se rejoue).
-    assert!(ent.espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0()).await.is_err());
+    assert!(ent
+        .espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0())
+        .await
+        .is_err());
     // Taille plus petite que celle signée : même rejet.
-    let ReponseDepot::Autorise(b) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("petit.pdf", 2 * MIO), t0()).await.unwrap()
+    let ReponseDepot::Autorise(b) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("petit.pdf", 2 * MIO),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!()
     };
-    ent.objects().put(&cle_reservee(&ent, etab, b.reservation_id).await, &pdf(MIO)).unwrap();
-    assert!(ent.espaces_finaliser_depot(etab, prof.user_id, role, b.reservation_id, t0()).await.is_err());
+    ent.objects()
+        .put(&cle_reservee(&ent, etab, b.reservation_id).await, &pdf(MIO))
+        .unwrap();
+    assert!(ent
+        .espaces_finaliser_depot(etab, prof.user_id, role, b.reservation_id, t0())
+        .await
+        .is_err());
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
 }
 
@@ -313,38 +408,89 @@ async fn et0_envoi_de_70_mio_signe_1_mio_est_refuse() {
 /// et une finalisation tardive est refusée.
 #[tokio::test]
 async fn et0_reservation_expiree_liberee_et_finalisation_tardive_refusee() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
-    let ReponseDepot::Autorise(a) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("coupe.pdf", 3 * MIO), t0()).await.unwrap()
+    let ReponseDepot::Autorise(a) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("coupe.pdf", 3 * MIO),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!()
     };
     assert_eq!(a.expire_le, t0() + Duration::minutes(15));
     assert_eq!(occupation(&ent, etab, espace).await, (0, (3 * MIO) as i64));
     // Rien n'est reçu : finaliser avant l'échéance dit « non reçu » sans libérer.
-    let e = ent.espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0() + Duration::minutes(5)).await.unwrap_err();
+    let e = ent
+        .espaces_finaliser_depot(
+            etab,
+            prof.user_id,
+            role,
+            a.reservation_id,
+            t0() + Duration::minutes(5),
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(RefusMetier::Conflit, _)));
     assert_eq!(occupation(&ent, etab, espace).await, (0, (3 * MIO) as i64));
     // Un objet arrive après l'échéance, avant le balayage : la finalisation est refusée et l'objet effacé.
     let cle = cle_reservee(&ent, etab, a.reservation_id).await;
     ent.objects().put(&cle, &pdf(3 * MIO)).unwrap();
-    let e = ent.espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0() + Duration::minutes(16)).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Conflit, _)), "{e:?}");
+    let e = ent
+        .espaces_finaliser_depot(
+            etab,
+            prof.user_id,
+            role,
+            a.reservation_id,
+            t0() + Duration::minutes(16),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Conflit, _)),
+        "{e:?}"
+    );
     assert!(!ent.objects().existe(&cle).unwrap());
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
     // Balayage : une autre réservation expirée est libérée (et son objet orphelin effacé).
-    let ReponseDepot::Autorise(b) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("orphelin.pdf", MIO), t0()).await.unwrap()
+    let ReponseDepot::Autorise(b) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("orphelin.pdf", MIO),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!()
     };
     let cle_b = cle_reservee(&ent, etab, b.reservation_id).await;
     ent.objects().put(&cle_b, &pdf(MIO)).unwrap();
-    assert_eq!(ent.espaces_liberer_reservations_expirees(etab, t0() + Duration::minutes(14)).await.unwrap(), 0);
-    assert!(ent.espaces_liberer_reservations_expirees(etab, t0() + Duration::minutes(15)).await.unwrap() >= 1);
+    assert_eq!(
+        ent.espaces_liberer_reservations_expirees(etab, t0() + Duration::minutes(14))
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(
+        ent.espaces_liberer_reservations_expirees(etab, t0() + Duration::minutes(15))
+            .await
+            .unwrap()
+            >= 1
+    );
     assert!(!ent.objects().existe(&cle_b).unwrap());
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
 }
@@ -353,30 +499,51 @@ async fn et0_reservation_expiree_liberee_et_finalisation_tardive_refusee() {
 /// indisponible le laisse invisible (fermé par défaut, CET-15) ; l'analyse saine le rend visible.
 #[tokio::test]
 async fn et0_objet_non_analyse_invisible_ferme_par_defaut() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof, dir) = (cast.etablissement_id, &cast.prof, &cast.direction);
     let (role, role_d) = (prof.role.as_str(), dir.role.as_str());
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
-    let r = deposer(&ent, etab, prof.user_id, role, espace, demande("rapport.pdf", 2 * MIO), &pdf(2 * MIO), t0()).await.unwrap();
+    let r = deposer(
+        &ent,
+        etab,
+        prof.user_id,
+        role,
+        espace,
+        demande("rapport.pdf", 2 * MIO),
+        &pdf(2 * MIO),
+        t0(),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.etat, "analyse");
     // L'auteur voit « en cours d'analyse », sans pouvoir le télécharger.
-    let c = ent.espaces_parcourir(etab, prof.user_id, role, espace, None, t0()).await.unwrap();
+    let c = ent
+        .espaces_parcourir(etab, prof.user_id, role, espace, None, t0())
+        .await
+        .unwrap();
     assert_eq!(c.elements.len(), 1);
     assert_eq!(c.elements[0].etat, "analyse");
     assert!(matches!(
-        ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0()).await,
+        ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0())
+            .await,
         Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
     ));
     // Un collègue qui reçoit un partage plus tard ne peut pas partager un fichier non analysé (testé en ET1) ; ici, un tiers
     // qui n'est pas membre ne voit rien : l'espace est introuvable pour lui.
     collegue(&ent, etab, dir.user_id).await;
     assert!(matches!(
-        ent.espaces_parcourir(etab, dir.user_id, role_d, espace, None, t0()).await,
+        ent.espaces_parcourir(etab, dir.user_id, role_d, espace, None, t0())
+            .await,
         Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
     ));
     // Antivirus indisponible : le fichier reste invisible, une tentative est comptée.
     let indispo: Arc<dyn AnalyseurAntivirus> = Arc::new(Verdict(VerdictAnalyse::Indisponible));
-    let b = ent.espaces_analyser_versions(etab, indispo, 50, t0()).await.unwrap();
+    let b = ent
+        .espaces_analyser_versions(etab, indispo, 50, t0())
+        .await
+        .unwrap();
     assert!(b.indisponibles >= 1 && b.saines == 0, "{b:?}");
     let (etat, tentatives): (String, i32) = sqlx::query_as(
         "SELECT etat, analyse_tentatives FROM ent_espace_version WHERE etablissement_id = $1 AND id = $2",
@@ -388,13 +555,20 @@ async fn et0_objet_non_analyse_invisible_ferme_par_defaut() {
     .unwrap();
     assert_eq!((etat.as_str(), tentatives), ("analyse", 1));
     assert!(matches!(
-        ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0()).await,
+        ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0())
+            .await,
         Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
     ));
     // Verdict sain : disponible, téléchargeable, événement `espaces.element_depose` émis après l'analyse.
-    let b = ent.espaces_analyser_versions(etab, sain(), 50, t0()).await.unwrap();
+    let b = ent
+        .espaces_analyser_versions(etab, sain(), 50, t0())
+        .await
+        .unwrap();
     assert!(b.saines >= 1);
-    let lien = ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0()).await.unwrap();
+    let lien = ent
+        .espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0())
+        .await
+        .unwrap();
     assert!(lien.url.starts_with("/fichiers/"));
     assert_eq!(lien.expire_le, t0() + Duration::seconds(60));
     let evt: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND type = 'espaces.element_depose' AND aggregate_id = $2")
@@ -410,11 +584,24 @@ async fn et0_objet_non_analyse_invisible_ferme_par_defaut() {
 /// (CET-14, ND32-05).
 #[tokio::test]
 async fn et0_fichier_infecte_en_quarantaine_quota_rendu() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
-    let r = deposer(&ent, etab, prof.user_id, role, espace, demande("virus-secret.pdf", 2 * MIO), &pdf_unique(2 * MIO), t0()).await.unwrap();
+    let r = deposer(
+        &ent,
+        etab,
+        prof.user_id,
+        role,
+        espace,
+        demande("virus-secret.pdf", 2 * MIO),
+        &pdf_unique(2 * MIO),
+        t0(),
+    )
+    .await
+    .unwrap();
     assert_eq!(occupation(&ent, etab, espace).await.0, (2 * MIO) as i64);
     let cle: String = sqlx::query_scalar(
         "SELECT o.cle_objet FROM ent_espace_version v JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
@@ -425,8 +612,13 @@ async fn et0_fichier_infecte_en_quarantaine_quota_rendu() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    let infecte: Arc<dyn AnalyseurAntivirus> = Arc::new(Verdict(VerdictAnalyse::Infecte("Eicar-Test-Signature".into())));
-    let b = ent.espaces_analyser_versions(etab, infecte, 50, t0()).await.unwrap();
+    let infecte: Arc<dyn AnalyseurAntivirus> = Arc::new(Verdict(VerdictAnalyse::Infecte(
+        "Eicar-Test-Signature".into(),
+    )));
+    let b = ent
+        .espaces_analyser_versions(etab, infecte, 50, t0())
+        .await
+        .unwrap();
     assert!(b.infectees >= 1, "{b:?}");
     let (e_etat, v_etat): (String, String) = sqlx::query_as(
         "SELECT e.etat, v.etat FROM ent_espace_element e JOIN ent_espace_version v ON v.etablissement_id = e.etablissement_id AND v.element_id = e.id
@@ -437,10 +629,16 @@ async fn et0_fichier_infecte_en_quarantaine_quota_rendu() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((e_etat.as_str(), v_etat.as_str()), ("quarantaine", "quarantaine"));
+    assert_eq!(
+        (e_etat.as_str(), v_etat.as_str()),
+        ("quarantaine", "quarantaine")
+    );
     assert!(!ent.objects().existe(&cle).unwrap(), "objet infecté effacé");
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0), "quota rendu");
-    assert!(ent.espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0()).await.is_err());
+    assert!(ent
+        .espaces_lien_telechargement(etab, prof.user_id, role, r.element_id, None, t0())
+        .await
+        .is_err());
     // Le nom de fichier ne figure dans aucun avis ni événement (E14).
     let fuite: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND (titre ILIKE '%secret%' OR corps ILIKE '%secret%'))
@@ -463,21 +661,46 @@ async fn et0_fichier_infecte_en_quarantaine_quota_rendu() {
 /// ET0 : formes refusées à la finalisation (HTML, macro, type déclaré incohérent) : objet effacé, quota libéré (ND32-05).
 #[tokio::test]
 async fn et0_contenu_actif_ou_incoherent_refuse_a_la_finalisation() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
     let html = b"<html><script>alert(1)</script></html>".to_vec();
-    let e = deposer(&ent, etab, prof.user_id, role, espace, demande("page.pdf", html.len()), &html, t0()).await.unwrap_err();
+    let e = deposer(
+        &ent,
+        etab,
+        prof.user_id,
+        role,
+        espace,
+        demande("page.pdf", html.len()),
+        &html,
+        t0(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(e, EntDbError::Fichier(_)), "{e:?}");
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
     // Nom à extension active : refusé dès la demande.
-    let e = ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("setup.exe", 10), t0()).await.unwrap_err();
+    let e = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("setup.exe", 10),
+            t0(),
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Fichier(_)), "{e:?}");
     // Type annoncé incohérent avec le contenu réel (un PDF annoncé « image/png »).
     let mut d = demande("faux.pdf", 4096);
     d.mime = Some("image/png".into());
-    let e = deposer(&ent, etab, prof.user_id, role, espace, d, &pdf(4096), t0()).await.unwrap_err();
+    let e = deposer(&ent, etab, prof.user_id, role, espace, d, &pdf(4096), t0())
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Fichier(_)), "{e:?}");
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
     // Aucun objet orphelin : toutes les clés de réservation sont absentes du magasin.
@@ -494,7 +717,9 @@ async fn et0_contenu_actif_ou_incoherent_refuse_a_la_finalisation() {
 /// (ni nom de fichier ni donnée personnelle, ND32-10, ND32-18).
 #[tokio::test]
 async fn et0_taille_invalide_refusee_et_cle_opaque() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
@@ -502,40 +727,93 @@ async fn et0_taille_invalide_refusee_et_cle_opaque() {
         let mut d = demande("a.pdf", 1);
         d.taille = taille;
         assert!(matches!(
-            ent.espaces_demander_depot(etab, prof.user_id, role, espace, d, t0()).await,
+            ent.espaces_demander_depot(etab, prof.user_id, role, espace, d, t0())
+                .await,
             Err(EntDbError::Refus(RefusMetier::Invalide, _))
         ));
     }
-    let ReponseDepot::Autorise(a) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("Bulletin Léa Martin.pdf", 1024), t0()).await.unwrap()
+    let ReponseDepot::Autorise(a) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("Bulletin Léa Martin.pdf", 1024),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!()
     };
     let cle = cle_reservee(&ent, etab, a.reservation_id).await;
     assert!(cle.starts_with(&format!("{etab}/espaces/")), "{cle}");
-    assert!(!cle.to_lowercase().contains("bulletin") && !cle.contains("Martin"), "{cle}");
+    assert!(
+        !cle.to_lowercase().contains("bulletin") && !cle.contains("Martin"),
+        "{cle}"
+    );
     assert!(!a.url.contains(&cle), "la clé n'est pas dans l'URL d'envoi");
     // Le jeton d'envoi est lié au compte et à la taille.
     let jeton = a.url.trim_start_matches("/espaces/envoi/");
-    let c = ent.presigner().verify_upload_local(jeton, t0().timestamp()).unwrap();
-    assert_eq!((c.user_id, c.taille, c.etablissement_id), (prof.user_id, 1024, etab));
+    let c = ent
+        .presigner()
+        .verify_upload_local(jeton, t0().timestamp())
+        .unwrap();
+    assert_eq!(
+        (c.user_id, c.taille, c.etablissement_id),
+        (prof.user_id, 1024, etab)
+    );
 }
 
 /// ET0 : la réconciliation recalcule les compteurs depuis les lignes de vérité (après restauration ou incident).
 #[tokio::test]
 async fn et0_reconciliation_recalcule_l_occupation() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let (etab, prof) = (cast.etablissement_id, &cast.prof);
     let role = prof.role.as_str();
     let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
-    deposer_et_analyser(&ent, etab, prof.user_id, role, espace, demande("a.pdf", 2 * MIO), &pdf_unique(2 * MIO), t0()).await;
-    deposer_et_analyser(&ent, etab, prof.user_id, role, espace, demande("b.pdf", MIO), &pdf_unique(MIO), t0()).await;
-    let ReponseDepot::Autorise(_) =
-        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("c.pdf", 4 * MIO), t0()).await.unwrap()
+    deposer_et_analyser(
+        &ent,
+        etab,
+        prof.user_id,
+        role,
+        espace,
+        demande("a.pdf", 2 * MIO),
+        &pdf_unique(2 * MIO),
+        t0(),
+    )
+    .await;
+    deposer_et_analyser(
+        &ent,
+        etab,
+        prof.user_id,
+        role,
+        espace,
+        demande("b.pdf", MIO),
+        &pdf_unique(MIO),
+        t0(),
+    )
+    .await;
+    let ReponseDepot::Autorise(_) = ent
+        .espaces_demander_depot(
+            etab,
+            prof.user_id,
+            role,
+            espace,
+            demande("c.pdf", 4 * MIO),
+            t0(),
+        )
+        .await
+        .unwrap()
     else {
         panic!()
     };
-    assert_eq!(occupation(&ent, etab, espace).await, ((3 * MIO) as i64, (4 * MIO) as i64));
+    assert_eq!(
+        occupation(&ent, etab, espace).await,
+        ((3 * MIO) as i64, (4 * MIO) as i64)
+    );
     // Compteurs faussés (restauration partielle, incident).
     sqlx::query("UPDATE ent_espace_occupation SET octets_confirmes = 7, octets_reserves = 9 WHERE etablissement_id = $1 AND espace_id = $2")
         .bind(etab)
@@ -543,20 +821,45 @@ async fn et0_reconciliation_recalcule_l_occupation() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    assert!(ent.espaces_reconcilier_occupation(etab, t0()).await.unwrap() >= 1);
-    assert_eq!(occupation(&ent, etab, espace).await, ((3 * MIO) as i64, (4 * MIO) as i64));
+    assert!(
+        ent.espaces_reconcilier_occupation(etab, t0())
+            .await
+            .unwrap()
+            >= 1
+    );
+    assert_eq!(
+        occupation(&ent, etab, espace).await,
+        ((3 * MIO) as i64, (4 * MIO) as i64)
+    );
 }
 
 /// ET0 : sans droit `espaces.utiliser` (parent, élève), aucune commande ne répond ; un compte sans fiche n'a pas d'espace.
 #[tokio::test]
 async fn et0_sans_droit_aucune_commande() {
-    let Some((ent, cast)) = labo_espaces().await else { return };
+    let Some((ent, cast)) = labo_espaces().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     let (parent, role) = (&cast.parent_lea, "parent");
-    assert!(matches!(ent.espaces_lister(etab, parent.user_id, role, t0()).await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.espaces_ouvrir_mon_espace(etab, parent.user_id, role, t0()).await, Err(EntDbError::Forbidden)));
     assert!(matches!(
-        ent.espaces_demander_depot(etab, parent.user_id, role, Uuid::new_v4(), demande("a.pdf", 10), t0()).await,
+        ent.espaces_lister(etab, parent.user_id, role, t0()).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.espaces_ouvrir_mon_espace(etab, parent.user_id, role, t0())
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.espaces_demander_depot(
+            etab,
+            parent.user_id,
+            role,
+            Uuid::new_v4(),
+            demande("a.pdf", 10),
+            t0()
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     let _ = Role::Parent;

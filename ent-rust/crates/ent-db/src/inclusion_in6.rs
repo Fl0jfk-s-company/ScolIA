@@ -148,12 +148,26 @@ pub struct AFaireVue {
     pub motif: String,
 }
 
-fn canonique(demande: Uuid, eleve: Uuid, session: Uuid, procedure: &str, codes_tries: &[String]) -> String {
-    format!("inc-ex-v1|{demande}|{eleve}|{session}|{procedure}|{}", codes_tries.join(","))
+fn canonique(
+    demande: Uuid,
+    eleve: Uuid,
+    session: Uuid,
+    procedure: &str,
+    codes_tries: &[String],
+) -> String {
+    format!(
+        "inc-ex-v1|{demande}|{eleve}|{session}|{procedure}|{}",
+        codes_tries.join(",")
+    )
 }
 
 /// Mesures de la scolarité à porter à l'examen au jour donné, triées ; vrai si toutes viennent d'une version signée.
-async fn mesures_en_place(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<(Vec<String>, bool), EntDbError> {
+async fn mesures_en_place(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<(Vec<String>, bool), EntDbError> {
     let l: Vec<(String, bool)> = sqlx::query_as(
         "SELECT code, inc_version_id IS NOT NULL FROM ent_amenagement
           WHERE etablissement_id = $1 AND eleve_id = $2 AND actif AND retire_at IS NULL
@@ -164,13 +178,34 @@ async fn mesures_en_place(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour
     Ok((l.into_iter().map(|(c, _)| c).collect(), toutes))
 }
 
-async fn session_ouverte(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<(NaiveDate, bool), EntDbError> {
+async fn session_ouverte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<(NaiveDate, bool), EntDbError> {
     let v = if verrou { "FOR SHARE" } else { "" };
     sqlx::query_as(&format!("SELECT date_limite, ferme_le IS NOT NULL FROM ent_inc_session_examen WHERE etablissement_id = $1 AND id = $2 {v}"))
         .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
 }
 
-type LigneDemande = (Uuid, Uuid, String, String, NaiveDate, Uuid, String, String, String, String, Option<Uuid>, String, Option<String>, Option<NaiveDate>, Option<NaiveDate>);
+type LigneDemande = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    NaiveDate,
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Option<NaiveDate>,
+    Option<NaiveDate>,
+);
 
 const SELECT_DEMANDE: &str =
     "SELECT d.id, d.session_id, s.examen, s.libelle, s.date_limite, d.eleve_id, e.nom, e.prenom, d.procedure, d.statut,
@@ -179,54 +214,110 @@ const SELECT_DEMANDE: &str =
        JOIN ent_inc_session_examen s ON s.etablissement_id = d.etablissement_id AND s.id = d.session_id
        JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id";
 
-async fn vue_de(conn: &mut PgConnection, etab: Uuid, l: LigneDemande, a_signer: bool) -> Result<DemandeVue, EntDbError> {
+async fn vue_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    l: LigneDemande,
+    a_signer: bool,
+) -> Result<DemandeVue, EntDbError> {
     let m: Vec<(String, Option<bool>)> = sqlx::query_as(
         "SELECT code, accordee FROM ent_inc_demande_examen_mesure WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY code")
         .bind(etab).bind(l.0).fetch_all(conn).await.map_err(db)?;
     Ok(DemandeVue {
-        id: l.0, session_id: l.1, examen: l.2, libelle: l.3, date_limite: l.4, eleve_id: l.5, nom: l.6, prenom: l.7,
-        procedure: l.8, statut: l.9.clone(), reconduite: l.10.is_some(), empreinte: l.11, signee_partie: l.12,
-        depose_le: l.13, decision_le: l.14,
-        mesures: m.into_iter().map(|(code, accordee)| MesureVue { code, accordee }).collect(),
+        id: l.0,
+        session_id: l.1,
+        examen: l.2,
+        libelle: l.3,
+        date_limite: l.4,
+        eleve_id: l.5,
+        nom: l.6,
+        prenom: l.7,
+        procedure: l.8,
+        statut: l.9.clone(),
+        reconduite: l.10.is_some(),
+        empreinte: l.11,
+        signee_partie: l.12,
+        depose_le: l.13,
+        decision_le: l.14,
+        mesures: m
+            .into_iter()
+            .map(|(code, accordee)| MesureVue { code, accordee })
+            .collect(),
         a_signer: a_signer && l.9 == "preparee",
     })
 }
 
 async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeVue, EntDbError> {
-    let l: LigneDemande = sqlx::query_as(&format!("{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"))
-        .bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
+    let l: LigneDemande = sqlx::query_as(&format!(
+        "{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)?;
     vue_de(conn, etab, l, false).await
 }
 
 impl PgEnt {
-    async fn in6_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.in1_gestionnaire(conn, etab, acteur, role).await.map(|_| ())
+    async fn in6_gestion(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.in1_gestionnaire(conn, etab, acteur, role)
+            .await
+            .map(|_| ())
     }
 
     /// Campagne ouverte (INC-215).
-    pub async fn inclusion_session_examen_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelleSession) -> Result<Uuid, EntDbError> {
+    pub async fn inclusion_session_examen_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelleSession,
+    ) -> Result<Uuid, EntDbError> {
         let libelle = n.libelle.trim().to_string();
         if !EXAMENS.contains(&n.examen.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "L'examen est DNB, bac, CAP, BTS ou autre."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'examen est DNB, bac, CAP, BTS ou autre.",
+            ));
         }
         if libelle.is_empty() || libelle.chars().count() > LIBELLE_MAX {
-            return Err(refus(RefusMetier::Invalide, "Le libellé tient en 120 caractères au plus."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Le libellé tient en 120 caractères au plus.",
+            ));
         }
         if n.date_examen.is_some_and(|d| d < n.date_limite) {
-            return Err(refus(RefusMetier::Invalide, "L'examen ne peut pas précéder la date limite d'inscription."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'examen ne peut pas précéder la date limite d'inscription.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         if n.date_limite < jour {
-            return Err(refus(RefusMetier::Invalide, "La date limite est déjà passée."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date limite est déjà passée.",
+            ));
         }
         let id = Uuid::new_v4();
         let ins = sqlx::query("INSERT INTO ent_inc_session_examen (id, etablissement_id, examen, libelle, date_limite, date_examen, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(id).bind(etab).bind(&n.examen).bind(&libelle).bind(n.date_limite).bind(n.date_examen).bind(acteur).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &ins {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Une campagne ouverte porte déjà ce libellé pour cet examen."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Une campagne ouverte porte déjà ce libellé pour cet examen.",
+                ));
             }
         }
         ins.map_err(db)?;
@@ -237,7 +328,12 @@ impl PgEnt {
     }
 
     /// Les campagnes, les ouvertes d'abord.
-    pub async fn inclusion_sessions_examen_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SessionVue>, EntDbError> {
+    pub async fn inclusion_sessions_examen_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<SessionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -246,45 +342,93 @@ impl PgEnt {
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         let mut visibles: std::collections::HashMap<Uuid, i64> = std::collections::HashMap::new();
         for (sid, eleve) in vivantes {
-            if !self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
+            if !self
+                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve)
+                .await?
+            {
                 *visibles.entry(sid).or_default() += 1;
             }
         }
-        let l: Vec<(Uuid, String, String, NaiveDate, Option<NaiveDate>, Option<NaiveDate>, i64)> = sqlx::query_as(
+        let l: Vec<(
+            Uuid,
+            String,
+            String,
+            NaiveDate,
+            Option<NaiveDate>,
+            Option<NaiveDate>,
+            i64,
+        )> = sqlx::query_as(
             "SELECT s.id, s.examen, s.libelle, s.date_limite, s.date_examen, s.ferme_le, 0::bigint
                FROM ent_inc_session_examen s WHERE s.etablissement_id = $1
-              ORDER BY s.ferme_le IS NOT NULL, s.date_limite DESC, s.libelle LIMIT 100")
-            .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
+              ORDER BY s.ferme_le IS NOT NULL, s.date_limite DESC, s.libelle LIMIT 100",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, None, "examen", "lister").await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, examen, libelle, date_limite, date_examen, ferme_le, demandes_vivantes)| SessionVue {
-            id, examen, libelle, date_limite, date_examen, ferme_le, demandes_vivantes: visibles.get(&id).copied().unwrap_or(0) + demandes_vivantes, jours_avant_limite: (date_limite - jour).num_days() }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(id, examen, libelle, date_limite, date_examen, ferme_le, demandes_vivantes)| {
+                    SessionVue {
+                        id,
+                        examen,
+                        libelle,
+                        date_limite,
+                        date_examen,
+                        ferme_le,
+                        demandes_vivantes: visibles.get(&id).copied().unwrap_or(0)
+                            + demandes_vivantes,
+                        jours_avant_limite: (date_limite - jour).num_days(),
+                    }
+                },
+            )
+            .collect())
     }
 
     /// Ferme une campagne dont toutes les demandes sont décidées ou abandonnées.
-    pub async fn inclusion_session_examen_fermer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn inclusion_session_examen_fermer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         let (_, ferme) = sqlx::query_as::<_, (NaiveDate, bool)>(
             "SELECT date_limite, ferme_le IS NOT NULL FROM ent_inc_session_examen WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if ferme {
-            return Err(refus(RefusMetier::Conflit, "Cette campagne est déjà fermée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette campagne est déjà fermée.",
+            ));
         }
         let vivantes: Vec<Uuid> = sqlx::query_scalar(
             "SELECT eleve_id FROM ent_inc_demande_examen WHERE etablissement_id = $1 AND session_id = $2 AND statut IN ('preparee', 'signee', 'deposee')")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
         let mut cachee = false;
         for e in &vivantes {
-            if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, *e).await? {
+            if self
+                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, *e)
+                .await?
+            {
                 cachee = true;
             }
         }
         if cachee {
-            return Err(refus(RefusMetier::Conflit, "Cette campagne ne peut pas être fermée pour l'instant."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette campagne ne peut pas être fermée pour l'instant.",
+            ));
         }
         if !vivantes.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "Des demandes ne sont pas encore décidées : décidez-les ou abandonnez-les d'abord."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Des demandes ne sont pas encore décidées : décidez-les ou abandonnez-les d'abord.",
+            ));
         }
         let jour = jour_etab(&mut tx, etab).await?;
         sqlx::query("UPDATE ent_inc_session_examen SET ferme_le = $3 WHERE etablissement_id = $1 AND id = $2 AND ferme_le IS NULL")
@@ -295,7 +439,13 @@ impl PgEnt {
     }
 
     /// Candidats éligibles (INC-216) : aménagements d'examen en place, pas de demande vivante dans la campagne.
-    pub async fn inclusion_examen_candidats_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid) -> Result<Vec<CandidatVue>, EntDbError> {
+    pub async fn inclusion_examen_candidats_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        session: Uuid,
+    ) -> Result<Vec<CandidatVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         session_ouverte(&mut tx, etab, session, false).await?;
@@ -303,7 +453,10 @@ impl PgEnt {
         let l = candidats(&mut tx, etab, session, jour).await?;
         let mut v = Vec::with_capacity(l.len());
         for c in l {
-            if !self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, c.eleve_id).await? {
+            if !self
+                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, c.eleve_id)
+                .await?
+            {
                 v.push(c);
             }
         }
@@ -313,10 +466,18 @@ impl PgEnt {
     }
 
     /// Prépare la demande d'un élève (INC-217), ou la reconduit (INC-224).
-    pub async fn inclusion_demande_examen_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid, p: PreparerDemande) -> Result<DemandeVue, EntDbError> {
+    pub async fn inclusion_demande_examen_preparer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        session: Uuid,
+        p: PreparerDemande,
+    ) -> Result<DemandeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, p.eleve_id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, p.eleve_id)
+            .await?;
         let (limite, ferme) = session_ouverte(&mut tx, etab, session, true).await?;
         if ferme {
             return Err(refus(RefusMetier::Conflit, "Cette campagne est fermée."));
@@ -324,11 +485,17 @@ impl PgEnt {
         eleve_actif(&mut tx, etab, p.eleve_id).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         if limite < jour {
-            return Err(refus(RefusMetier::Conflit, "La date limite de cette campagne est passée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La date limite de cette campagne est passée.",
+            ));
         }
         // Une demande à la fois par élève (deux préparations simultanées ne passent pas ensemble).
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 38))").bind(format!("{etab}:{session}:{}", p.eleve_id))
-            .execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 38))")
+            .bind(format!("{etab}:{session}:{}", p.eleve_id))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let (codes, procedure) = if let Some(src) = p.reconduire_de {
             let (eleve_src, statut): (Uuid, String) = sqlx::query_as("SELECT eleve_id, statut FROM ent_inc_demande_examen WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(src).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
@@ -336,7 +503,10 @@ impl PgEnt {
                 return Err(introuvable());
             }
             if statut != "decidee" {
-                return Err(refus(RefusMetier::Conflit, "Seule une demande décidée se reconduit."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Seule une demande décidée se reconduit.",
+                ));
             }
             let c: Vec<String> = sqlx::query_scalar(
                 "SELECT code FROM ent_inc_demande_examen_mesure WHERE etablissement_id = $1 AND demande_id = $2 AND accordee ORDER BY code")
@@ -345,13 +515,19 @@ impl PgEnt {
             let (en_place, _) = mesures_en_place(&mut tx, etab, p.eleve_id, jour).await?;
             let c: Vec<String> = c.into_iter().filter(|x| en_place.contains(x)).collect();
             if c.is_empty() {
-                return Err(refus(RefusMetier::Conflit, "Aucune mesure accordée n'est encore en place pour cet élève."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Aucune mesure accordée n'est encore en place pour cet élève.",
+                ));
             }
             (c, "simplifiee")
         } else {
             let (c, signees) = mesures_en_place(&mut tx, etab, p.eleve_id, jour).await?;
             if c.is_empty() {
-                return Err(refus(RefusMetier::Conflit, "Aucun aménagement d'examen n'est en place pour cet élève."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Aucun aménagement d'examen n'est en place pour cet élève.",
+                ));
             }
             (c, if signees { "simplifiee" } else { "complete" })
         };
@@ -361,7 +537,10 @@ impl PgEnt {
             .bind(id).bind(etab).bind(session).bind(p.eleve_id).bind(procedure).bind(&emp).bind(p.reconduire_de).bind(acteur).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &ins {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Cet élève a déjà une demande dans cette campagne."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Cet élève a déjà une demande dans cette campagne.",
+                ));
             }
         }
         ins.map_err(db)?;
@@ -369,15 +548,38 @@ impl PgEnt {
             sqlx::query("INSERT INTO ent_inc_demande_examen_mesure (id, etablissement_id, demande_id, code) VALUES ($1, $2, $3, $4)")
                 .bind(Uuid::new_v4()).bind(etab).bind(id).bind(c).execute(&mut *tx).await.map_err(db)?;
         }
-        inc_tracer(&mut tx, etab, acteur, role, Some(p.eleve_id), "examen", "creer").await?;
-        evenement(&mut tx, etab, types::DEMANDE_PREPAREE, id, Some(p.eleve_id), acteur).await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(p.eleve_id),
+            "examen",
+            "creer",
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::DEMANDE_PREPAREE,
+            id,
+            Some(p.eleve_id),
+            acteur,
+        )
+        .await?;
         let v = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Les demandes d'une campagne (gestion).
-    pub async fn inclusion_demandes_examen_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid) -> Result<Vec<DemandeVue>, EntDbError> {
+    pub async fn inclusion_demandes_examen_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        session: Uuid,
+    ) -> Result<Vec<DemandeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         session_ouverte(&mut tx, etab, session, false).await?;
@@ -386,7 +588,10 @@ impl PgEnt {
             .bind(etab).bind(session).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(l.len());
         for ligne in l {
-            if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, ligne.5).await? {
+            if self
+                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, ligne.5)
+                .await?
+            {
                 continue;
             }
             v.push(vue_de(&mut tx, etab, ligne, false).await?);
@@ -397,63 +602,148 @@ impl PgEnt {
     }
 
     /// Charge une demande pour la gestion, verrouillée si on l'écrit ; renvoie (élève, statut).
-    async fn in6_demande_gestion(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(Uuid, String), EntDbError> {
+    async fn in6_demande_gestion(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(Uuid, String), EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
-        self.in6_gestion(conn, etab, acteur, role).await.map_err(|e| match e { EntDbError::Forbidden => introuvable(), e => e })?;
+        self.in6_gestion(conn, etab, acteur, role)
+            .await
+            .map_err(|e| match e {
+                EntDbError::Forbidden => introuvable(),
+                e => e,
+            })?;
         let (eleve, statut): (Uuid, String) = sqlx::query_as("SELECT eleve_id, statut FROM ent_inc_demande_examen WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
-        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve).await?;
+        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve)
+            .await?;
         Ok((eleve, statut))
     }
 
     /// Abandonne une demande avant son dépôt (elle se refait ensuite).
-    pub async fn inclusion_demande_examen_abandonner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn inclusion_demande_examen_abandonner_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, statut) = self.in6_demande_gestion(&mut tx, etab, acteur, role, id).await?;
+        let (eleve, statut) = self
+            .in6_demande_gestion(&mut tx, etab, acteur, role, id)
+            .await?;
         if !matches!(statut.as_str(), "preparee" | "signee") {
-            return Err(refus(RefusMetier::Conflit, "Cette demande est déjà déposée ou décidée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette demande est déjà déposée ou décidée.",
+            ));
         }
         sqlx::query("UPDATE ent_inc_demande_examen SET statut = 'abandonnee', abandonnee_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "examen", "modifier").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "examen",
+            "modifier",
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Marque la demande déposée sur la plateforme académique (INC-219) : elle doit être signée.
-    pub async fn inclusion_demande_examen_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<DemandeVue, EntDbError> {
+    pub async fn inclusion_demande_examen_deposer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<DemandeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, statut) = self.in6_demande_gestion(&mut tx, etab, acteur, role, id).await?;
+        let (eleve, statut) = self
+            .in6_demande_gestion(&mut tx, etab, acteur, role, id)
+            .await?;
         match statut.as_str() {
             "signee" => {}
-            "preparee" => return Err(refus(RefusMetier::Conflit, "La famille (ou l'élève majeur) doit d'abord signer la demande.")),
-            _ => return Err(refus(RefusMetier::Conflit, "Cette demande est déjà déposée, décidée ou abandonnée.")),
+            "preparee" => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "La famille (ou l'élève majeur) doit d'abord signer la demande.",
+                ))
+            }
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Cette demande est déjà déposée, décidée ou abandonnée.",
+                ))
+            }
         }
         let jour = jour_etab(&mut tx, etab).await?;
         sqlx::query("UPDATE ent_inc_demande_examen SET statut = 'deposee', depose_le = $3, depose_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(jour).bind(acteur).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "examen", "modifier").await?;
-        evenement(&mut tx, etab, types::DEMANDE_DEPOSEE, id, Some(eleve), acteur).await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "examen",
+            "modifier",
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::DEMANDE_DEPOSEE,
+            id,
+            Some(eleve),
+            acteur,
+        )
+        .await?;
         let v = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Enregistre la décision (INC-220) : une réponse par mesure demandée, ni plus ni moins.
-    pub async fn inclusion_demande_examen_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, d: DecisionDemande) -> Result<DemandeVue, EntDbError> {
+    pub async fn inclusion_demande_examen_decider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        d: DecisionDemande,
+    ) -> Result<DemandeVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, statut) = self.in6_demande_gestion(&mut tx, etab, acteur, role, id).await?;
+        let (eleve, statut) = self
+            .in6_demande_gestion(&mut tx, etab, acteur, role, id)
+            .await?;
         if statut != "deposee" {
-            return Err(refus(RefusMetier::Conflit, "Seule une demande déposée reçoit une décision."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Seule une demande déposée reçoit une décision.",
+            ));
         }
         let demandees: Vec<String> = sqlx::query_scalar("SELECT code FROM ent_inc_demande_examen_mesure WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY code")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
         let mut recues: Vec<&str> = d.mesures.iter().map(|m| m.code.as_str()).collect();
         recues.sort_unstable();
-        if recues.len() != demandees.len() || recues.iter().zip(&demandees).any(|(a, b)| *a != b.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "La décision doit répondre à chacune des mesures demandées, une seule fois."));
+        if recues.len() != demandees.len()
+            || recues.iter().zip(&demandees).any(|(a, b)| *a != b.as_str())
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La décision doit répondre à chacune des mesures demandées, une seule fois.",
+            ));
         }
         for m in &d.mesures {
             sqlx::query("UPDATE ent_inc_demande_examen_mesure SET accordee = $4 WHERE etablissement_id = $1 AND demande_id = $2 AND code = $3 AND accordee IS NULL")
@@ -462,7 +752,16 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, etab).await?;
         sqlx::query("UPDATE ent_inc_demande_examen SET statut = 'decidee', decision_le = $3, decision_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(jour).bind(acteur).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "examen", "modifier").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "examen",
+            "modifier",
+        )
+        .await?;
         evenement(&mut tx, etab, types::DECISION, id, Some(eleve), acteur).await?;
         let v = charger(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -470,7 +769,13 @@ impl PgEnt {
     }
 
     /// Port vers le socle 38 (INC-221) : mesures accordées par élève pour une campagne.
-    pub async fn inclusion_examen_accordes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid) -> Result<Vec<AccordeVue>, EntDbError> {
+    pub async fn inclusion_examen_accordes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        session: Uuid,
+    ) -> Result<Vec<AccordeVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         session_ouverte(&mut tx, etab, session, false).await?;
@@ -483,8 +788,16 @@ impl PgEnt {
             .bind(etab).bind(session).bind(LISTE_MAX).fetch_all(&mut *tx).await.map_err(db)?;
         let mut v = Vec::with_capacity(l.len());
         for (eleve_id, nom, prenom, codes_accordes) in l {
-            if !self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
-                v.push(AccordeVue { eleve_id, nom, prenom, codes_accordes });
+            if !self
+                .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
+                .await?
+            {
+                v.push(AccordeVue {
+                    eleve_id,
+                    nom,
+                    prenom,
+                    codes_accordes,
+                });
             }
         }
         inc_tracer(&mut tx, etab, acteur, role, None, "examen", "lister").await?;
@@ -493,20 +806,35 @@ impl PgEnt {
     }
 
     /// Alerte « demande non faite » (INC-222) : campagnes ouvertes à 15 jours ou moins de leur date limite.
-    pub async fn inclusion_examens_a_faire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AFaireVue>, EntDbError> {
+    pub async fn inclusion_examens_a_faire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<AFaireVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in6_gestion(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         let sessions: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
             "SELECT id, libelle, date_limite FROM ent_inc_session_examen
               WHERE etablissement_id = $1 AND ferme_le IS NULL AND date_limite <= $2 + $3::int
-              ORDER BY date_limite, libelle LIMIT 20")
-            .bind(etab).bind(jour).bind(ALERTE_JOURS as i32).fetch_all(&mut *tx).await.map_err(db)?;
+              ORDER BY date_limite, libelle LIMIT 20",
+        )
+        .bind(etab)
+        .bind(jour)
+        .bind(ALERTE_JOURS as i32)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut v = Vec::new();
         for (sid, libelle, limite) in sessions {
             let jours = (limite - jour).num_days();
-            let mut lignes: Vec<(Uuid, String, String, String)> = candidats(&mut tx, etab, sid, jour).await?
-                .into_iter().map(|c| (c.eleve_id, c.nom, c.prenom, "sans_demande".to_string())).collect();
+            let mut lignes: Vec<(Uuid, String, String, String)> =
+                candidats(&mut tx, etab, sid, jour)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.eleve_id, c.nom, c.prenom, "sans_demande".to_string()))
+                    .collect();
             let en_cours: Vec<(Uuid, String, String, String)> = sqlx::query_as(
                 "SELECT d.eleve_id, e.nom, e.prenom, CASE d.statut WHEN 'preparee' THEN 'a_signer' ELSE 'a_deposer' END
                    FROM ent_inc_demande_examen d JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
@@ -514,8 +842,20 @@ impl PgEnt {
                 .bind(etab).bind(sid).fetch_all(&mut *tx).await.map_err(db)?;
             lignes.extend(en_cours);
             for (eleve_id, nom, prenom, motif) in lignes {
-                if !self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
-                    v.push(AFaireVue { session_id: sid, libelle: libelle.clone(), date_limite: limite, jours_avant_limite: jours, eleve_id, nom, prenom, motif });
+                if !self
+                    .eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id)
+                    .await?
+                {
+                    v.push(AFaireVue {
+                        session_id: sid,
+                        libelle: libelle.clone(),
+                        date_limite: limite,
+                        jours_avant_limite: jours,
+                        eleve_id,
+                        nom,
+                        prenom,
+                        motif,
+                    });
                 }
             }
         }
@@ -525,16 +865,36 @@ impl PgEnt {
     }
 
     /// Famille ou élève : qui regarde quoi. Un parent doit être titulaire (mineur) ; un élève ne voit que lui.
-    async fn in6_famille(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<&'static str, EntDbError> {
+    async fn in6_famille(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<&'static str, EntDbError> {
         match Role::parse(role) {
-            Some(Role::Parent) if self.parent_titulaire_eleve_mineur(etab, acteur, eleve).await? => Ok("titulaire"),
-            Some(Role::Eleve) if self.eleve_id_for_compte(etab, acteur).await? == Some(eleve) => Ok("eleve"),
+            Some(Role::Parent)
+                if self
+                    .parent_titulaire_eleve_mineur(etab, acteur, eleve)
+                    .await? =>
+            {
+                Ok("titulaire")
+            }
+            Some(Role::Eleve) if self.eleve_id_for_compte(etab, acteur).await? == Some(eleve) => {
+                Ok("eleve")
+            }
             _ => Err(EntDbError::Forbidden),
         }
     }
 
     /// Les demandes de l'élève, vues de sa famille (mineur) ou de lui-même (majeur) : jamais les demandes abandonnées.
-    pub async fn inclusion_mes_demandes_examen_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<DemandeVue>, EntDbError> {
+    pub async fn inclusion_mes_demandes_examen_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<DemandeVue>, EntDbError> {
         let partie = self.in6_famille(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -553,7 +913,14 @@ impl PgEnt {
     }
 
     /// Signature (INC-218) : le titulaire pour un mineur, l'élève pour un majeur, sur l'empreinte qu'il a lue.
-    pub async fn inclusion_demande_examen_signer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, s: SignerDemande) -> Result<DemandeVue, EntDbError> {
+    pub async fn inclusion_demande_examen_signer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        s: SignerDemande,
+    ) -> Result<DemandeVue, EntDbError> {
         let eleve: Uuid = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let r: Result<Uuid, EntDbError> = sqlx::query_scalar("SELECT eleve_id FROM ent_inc_demande_examen WHERE etablissement_id = $1 AND id = $2")
@@ -562,7 +929,10 @@ impl PgEnt {
                 }));
             tx.commit().await.map_err(db)?;
             // Personnel : « introuvable » que la demande existe ou non (aucun oracle d'existence).
-            let r = match r { Ok(_) if Role::parse(role).is_some_and(|x| x.is_staff()) => Err(introuvable()), r => r };
+            let r = match r {
+                Ok(_) if Role::parse(role).is_some_and(|x| x.is_staff()) => Err(introuvable()),
+                r => r,
+            };
             r?
         };
         let partie = self.in6_famille(etab, acteur, role, eleve).await?;
@@ -571,16 +941,25 @@ impl PgEnt {
             "SELECT statut, empreinte, session_id, procedure FROM ent_inc_demande_examen WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or(EntDbError::Forbidden)?;
         if statut != "preparee" {
-            return Err(refus(RefusMetier::Conflit, "Cette demande n'est plus à signer : lisez-la de nouveau."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette demande n'est plus à signer : lisez-la de nouveau.",
+            ));
         }
         if emp != s.empreinte.trim().to_ascii_lowercase() {
-            return Err(refus(RefusMetier::Conflit, "La demande a changé depuis votre lecture : relisez-la avant de signer."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La demande a changé depuis votre lecture : relisez-la avant de signer.",
+            ));
         }
         // Défense en profondeur : l'empreinte stockée doit être celle des mesures stockées.
         let codes: Vec<String> = sqlx::query_scalar("SELECT code FROM ent_inc_demande_examen_mesure WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY code")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
         if empreinte(&canonique(id, eleve, session, &procedure, &codes)) != emp {
-            return Err(refus(RefusMetier::Conflit, "L'empreinte de la demande ne correspond plus à son contenu : signature refusée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "L'empreinte de la demande ne correspond plus à son contenu : signature refusée.",
+            ));
         }
         let jour = jour_etab(&mut tx, etab).await?;
         let majeur = eleve_majeur(&mut tx, etab, eleve, jour).await?;
@@ -600,17 +979,45 @@ impl PgEnt {
         }
         sqlx::query("UPDATE ent_inc_demande_examen SET statut = 'signee', signee_le = $3, signee_par = $4, signee_partie = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(Utc::now()).bind(acteur).bind(partie).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "examen", "modifier").await?;
-        evenement(&mut tx, etab, types::DEMANDE_SIGNEE, id, Some(eleve), acteur).await?;
-        let l: LigneDemande = sqlx::query_as(&format!("{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"))
-            .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "examen",
+            "modifier",
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::DEMANDE_SIGNEE,
+            id,
+            Some(eleve),
+            acteur,
+        )
+        .await?;
+        let l: LigneDemande = sqlx::query_as(&format!(
+            "{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let v = vue_de(&mut tx, etab, l, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 }
 
-async fn candidats(conn: &mut PgConnection, etab: Uuid, session: Uuid, jour: NaiveDate) -> Result<Vec<CandidatVue>, EntDbError> {
+async fn candidats(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    session: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<CandidatVue>, EntDbError> {
     let l: Vec<(Uuid, String, String, i64)> = sqlx::query_as(
         "SELECT e.id, e.nom, e.prenom, count(a.id)
            FROM ent_eleve e
@@ -621,7 +1028,14 @@ async fn candidats(conn: &mut PgConnection, etab: Uuid, session: Uuid, jour: Nai
                                AND d.eleve_id = e.id AND d.statut <> 'abandonnee')
           GROUP BY e.id, e.nom, e.prenom ORDER BY e.nom, e.prenom LIMIT $4")
         .bind(etab).bind(session).bind(jour).bind(LISTE_MAX).fetch_all(conn).await.map_err(db)?;
-    Ok(l.into_iter().map(|(eleve_id, nom, prenom, mesures)| CandidatVue { eleve_id, nom, prenom, mesures }).collect())
+    Ok(l.into_iter()
+        .map(|(eleve_id, nom, prenom, mesures)| CandidatVue {
+            eleve_id,
+            nom,
+            prenom,
+            mesures,
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -631,10 +1045,37 @@ mod tests {
     #[test]
     fn l_empreinte_depend_de_la_demande_et_des_mesures() {
         let (d, e, s) = (Uuid::nil(), Uuid::nil(), Uuid::nil());
-        let a = empreinte(&canonique(d, e, s, "simplifiee", &["calculatrice".into(), "tiers_temps".into()]));
+        let a = empreinte(&canonique(
+            d,
+            e,
+            s,
+            "simplifiee",
+            &["calculatrice".into(), "tiers_temps".into()],
+        ));
         assert_eq!(a.len(), 64);
-        assert_ne!(a, empreinte(&canonique(d, e, s, "complete", &["calculatrice".into(), "tiers_temps".into()])));
-        assert_ne!(a, empreinte(&canonique(d, e, s, "simplifiee", &["tiers_temps".into()])));
-        assert_ne!(a, empreinte(&canonique(Uuid::from_u128(1), e, s, "simplifiee", &["calculatrice".into(), "tiers_temps".into()])));
+        assert_ne!(
+            a,
+            empreinte(&canonique(
+                d,
+                e,
+                s,
+                "complete",
+                &["calculatrice".into(), "tiers_temps".into()]
+            ))
+        );
+        assert_ne!(
+            a,
+            empreinte(&canonique(d, e, s, "simplifiee", &["tiers_temps".into()]))
+        );
+        assert_ne!(
+            a,
+            empreinte(&canonique(
+                Uuid::from_u128(1),
+                e,
+                s,
+                "simplifiee",
+                &["calculatrice".into(), "tiers_temps".into()]
+            ))
+        );
     }
 }

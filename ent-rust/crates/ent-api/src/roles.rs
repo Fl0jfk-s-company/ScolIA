@@ -172,7 +172,12 @@ async fn creer_role(
 ) -> Res<(StatusCode, Json<RoleDto>)> {
     let r = state
         .ent
-        .creer_role_for_actor(session.etablissement_id, session.user_id, &session.role, saisie(body)?)
+        .creer_role_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            saisie(body)?,
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(role_dto(r))))
@@ -240,7 +245,13 @@ async fn retirer_role(
 ) -> Res<StatusCode> {
     let ok = state
         .ent
-        .retirer_role_for_actor(session.etablissement_id, session.user_id, &session.role, id, user_id)
+        .retirer_role_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            user_id,
+        )
         .await
         .map_err(map_db)?;
     if ok {
@@ -251,7 +262,10 @@ async fn retirer_role(
 }
 
 /// Droits effectifs de la personne connectée (pour adapter l'interface).
-async fn mes_droits(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<DroitDto>>> {
+async fn mes_droits(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<DroitDto>>> {
     let d = state
         .ent
         .droits_effectifs(session.etablissement_id, session.user_id, &session.role)

@@ -32,8 +32,18 @@ use crate::tenant_tx::TenantTx;
 
 /// Natures d'engagement limitées dans le temps : leur fin doit être connue.
 const NATURES_LIMITEES: [&str; 12] = [
-    "contractuel", "vacataire", "stagiaire", "delegue_auxiliaire", "aed", "aesh", "assistant_langue",
-    "intervenant", "benevole", "service_civique", "apprenti", "stagiaire_ecole",
+    "contractuel",
+    "vacataire",
+    "stagiaire",
+    "delegue_auxiliaire",
+    "aed",
+    "aesh",
+    "assistant_langue",
+    "intervenant",
+    "benevole",
+    "service_civique",
+    "apprenti",
+    "stagiaire_ecole",
 ];
 
 #[derive(Debug, sqlx::FromRow)]
@@ -147,16 +157,22 @@ async fn revue_tx(
     etab: Uuid,
     revue: Uuid,
 ) -> Result<(NaiveDate, Option<NaiveDate>), EntDbError> {
-    sqlx::query_as("SELECT ouverte_le, close_le FROM ent_revue_acces WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(revue)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+    sqlx::query_as(
+        "SELECT ouverte_le, close_le FROM ent_revue_acces WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(revue)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
-async fn detail_tx(conn: &mut PgConnection, etab: Uuid, revue: Uuid) -> Result<RevueAccesDto, EntDbError> {
+async fn detail_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    revue: Uuid,
+) -> Result<RevueAccesDto, EntDbError> {
     let (ouverte_le, close_le) = revue_tx(&mut *conn, etab, revue).await?;
     let lignes: Vec<LigneRevue> = sqlx::query_as(
         "SELECT l.id, l.user_id, l.role, l.decision, l.decide_le,
@@ -202,9 +218,18 @@ async fn detail_tx(conn: &mut PgConnection, etab: Uuid, revue: Uuid) -> Result<R
     dtos.sort_by(|a, b| {
         let ta = a.decision.is_none() && !a.constats.is_empty();
         let tb = b.decision.is_none() && !b.constats.is_empty();
-        tb.cmp(&ta).then_with(|| a.nom.cmp(&b.nom)).then_with(|| a.id.cmp(&b.id))
+        tb.cmp(&ta)
+            .then_with(|| a.nom.cmp(&b.nom))
+            .then_with(|| a.id.cmp(&b.id))
     });
-    Ok(RevueAccesDto { id: revue, ouverte_le, close_le, total, decidees, lignes: dtos })
+    Ok(RevueAccesDto {
+        id: revue,
+        ouverte_le,
+        close_le,
+        total,
+        decidees,
+        lignes: dtos,
+    })
 }
 
 impl PgEnt {
@@ -216,7 +241,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<RevueAccesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let revue = Uuid::new_v4();
@@ -270,8 +296,24 @@ impl PgEnt {
             }
         }
         let payload = json!({ "lignes": lignes.len(), "a_traiter": a_traiter });
-        journal_tx(&mut tx, etab, "revue_acces_ouverte", "Revue des accès ouverte", payload.clone(), actor).await?;
-        publier_revue_tx(&mut tx, etab, types::REVUE_ACCES_OUVERTE, revue, payload, actor).await?;
+        journal_tx(
+            &mut tx,
+            etab,
+            "revue_acces_ouverte",
+            "Revue des accès ouverte",
+            payload.clone(),
+            actor,
+        )
+        .await?;
+        publier_revue_tx(
+            &mut tx,
+            etab,
+            types::REVUE_ACCES_OUVERTE,
+            revue,
+            payload,
+            actor,
+        )
+        .await?;
         let dto = detail_tx(&mut tx, etab, revue).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -284,7 +326,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<RevueAccesResumeDto>, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, NaiveDate, Option<NaiveDate>, i64, i64)> = sqlx::query_as(
             "SELECT r.id, r.ouverte_le, r.close_le,
@@ -298,7 +341,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, ouverte_le, close_le, total, decidees)| RevueAccesResumeDto { id, ouverte_le, close_le, total, decidees })
+            .map(
+                |(id, ouverte_le, close_le, total, decidees)| RevueAccesResumeDto {
+                    id,
+                    ouverte_le,
+                    close_le,
+                    total,
+                    decidees,
+                },
+            )
             .collect())
     }
 
@@ -309,7 +360,8 @@ impl PgEnt {
         role: &str,
         revue: Uuid,
     ) -> Result<RevueAccesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         detail_tx(&mut tx, etab, revue).await
     }
@@ -325,7 +377,8 @@ impl PgEnt {
         ligne: Uuid,
         b: &DeciderLigneBody,
     ) -> Result<RevueAccesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         if !DECISIONS_REVUE.contains(&b.decision.as_str()) {
             return Err(invalide("Décision inconnue (conserve, ferme ou corrige)."));
         }
@@ -346,20 +399,25 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((cible_user, deja)) = cible else { return Err(introuvable()) };
+        let Some((cible_user, deja)) = cible else {
+            return Err(introuvable());
+        };
         if deja.is_some() {
             return Err(conflit("Cette ligne est déjà décidée."));
         }
         if b.decision == "corrige" {
             let restant = calculer_tx(&mut tx, etab, jour, Some(cible_user)).await?;
             if restant.first().is_some_and(|l| !l.constats().is_empty()) {
-                return Err(conflit("Un constat est toujours présent : le corriger avant de le déclarer corrigé."));
+                return Err(conflit(
+                    "Un constat est toujours présent : le corriger avant de le déclarer corrigé.",
+                ));
             }
         }
         drop(tx);
         // 2. Fermer l'accès (idempotent) : refus de hiérarchie ou de dernier administrateur remontés tels quels.
         if b.decision == "ferme" {
-            self.acces_fermer_for_actor(etab, actor, role, cible_user, "autre").await?;
+            self.acces_fermer_for_actor(etab, actor, role, cible_user, "autre")
+                .await?;
         }
         // 3. Écrire la décision (une fois : le garde SQL est le filet d'une décision concurrente).
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -402,7 +460,8 @@ impl PgEnt {
         role: &str,
         revue: Uuid,
     ) -> Result<RevueAccesDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let (_, close) = revue_tx(&mut tx, etab, revue).await?;
@@ -418,7 +477,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if restantes > 0 {
-            return Err(conflit("Des lignes ne sont pas décidées : les décider avant de clore la revue."));
+            return Err(conflit(
+                "Des lignes ne sont pas décidées : les décider avant de clore la revue.",
+            ));
         }
         sqlx::query("UPDATE ent_revue_acces SET close_le = $3, close_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -429,10 +490,30 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
         let dto = detail_tx(&mut tx, etab, revue).await?;
-        let ferme = dto.lignes.iter().filter(|l| l.decision.as_deref() == Some("ferme")).count();
+        let ferme = dto
+            .lignes
+            .iter()
+            .filter(|l| l.decision.as_deref() == Some("ferme"))
+            .count();
         let payload = json!({ "lignes": dto.total, "fermes": ferme });
-        journal_tx(&mut tx, etab, "revue_acces_close", "Revue des accès close", payload.clone(), actor).await?;
-        publier_revue_tx(&mut tx, etab, types::REVUE_ACCES_CLOSE, revue, payload, actor).await?;
+        journal_tx(
+            &mut tx,
+            etab,
+            "revue_acces_close",
+            "Revue des accès close",
+            payload.clone(),
+            actor,
+        )
+        .await?;
+        publier_revue_tx(
+            &mut tx,
+            etab,
+            types::REVUE_ACCES_CLOSE,
+            revue,
+            payload,
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -444,11 +525,15 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<QualitePersonnelsDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::AccesRevue).await?;
+        self.exiger_personnels(etab, actor, role, Action::AccesRevue)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let lignes = calculer_tx(&mut tx, etab, jour, None).await?;
-        let partis = lignes.iter().filter(|l| l.n_eng > 0 && l.n_courants == 0).count() as i64;
+        let partis = lignes
+            .iter()
+            .filter(|l| l.n_eng > 0 && l.n_courants == 0)
+            .count() as i64;
         let sans_eng = lignes.iter().filter(|l| l.n_eng == 0).count() as i64;
         let sans_passkey = lignes.iter().filter(|l| !l.a_passkey).count() as i64;
         let (limites,): (i64,) = sqlx::query_as(
@@ -456,7 +541,12 @@ impl PgEnt {
               WHERE e.etablissement_id = $1 AND e.au IS NULL AND e.nature = ANY($2)",
         )
         .bind(etab)
-        .bind(NATURES_LIMITEES.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        .bind(
+            NATURES_LIMITEES
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        )
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;

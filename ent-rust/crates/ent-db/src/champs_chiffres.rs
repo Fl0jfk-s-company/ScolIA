@@ -48,7 +48,12 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // S2-11 : PAI, passages à l'infirmerie, comptes rendus d'équipe éducative.
     (
         "ent_pai",
-        &["motif", "mesures_accueil", "protocole_urgence", "note_interne"],
+        &[
+            "motif",
+            "mesures_accueil",
+            "protocole_urgence",
+            "note_interne",
+        ],
     ),
     ("ent_infirmerie_passage", &["note_soins", "soins"]),
     ("ent_equipe_reunion", &["compte_rendu"]),
@@ -250,21 +255,32 @@ pub async fn rechiffrer_champs_sensibles(
     // établissement à la fois**, dans son contexte (`TenantTx`), avec un filtre explicite sur
     // `etablissement_id` (le mode `off` ne filtre pas en base). Les tables sans établissement
     // (aucune aujourd'hui) restent traitées sur le pool.
-    let etabs = crate::tenant_tx::etablissements_systeme(pool, crate::tenant_tx::ContexteSysteme::Rechiffrement)
-        .await
-        .map_err(|e| crate::pg_err::map_sqlx("champs_chiffres", e))?;
+    let etabs = crate::tenant_tx::etablissements_systeme(
+        pool,
+        crate::tenant_tx::ContexteSysteme::Rechiffrement,
+    )
+    .await
+    .map_err(|e| crate::pg_err::map_sqlx("champs_chiffres", e))?;
     let err = |e| crate::pg_err::map_sqlx("champs_chiffres", e);
     for (table, colonnes) in CHAMPS_CHIFFRES {
         let par_etab = crate::registre_donnees::classer(table)
             .map(|c| c.portee == crate::registre_donnees::Portee::Etablissement)
             .unwrap_or(true);
         // `None` : une seule passe sans contexte (table sans établissement).
-        let portees: Vec<Option<Uuid>> = if par_etab { etabs.iter().copied().map(Some).collect() } else { vec![None] };
+        let portees: Vec<Option<Uuid>> = if par_etab {
+            etabs.iter().copied().map(Some).collect()
+        } else {
+            vec![None]
+        };
         for colonne in *colonnes {
             let mut n_col = 0u64;
             for portee in &portees {
                 loop {
-                    let filtre = if portee.is_some() { "AND etablissement_id = $1 " } else { "" };
+                    let filtre = if portee.is_some() {
+                        "AND etablissement_id = $1 "
+                    } else {
+                        ""
+                    };
                     let sql = format!(
                         "SELECT id, {colonne} FROM {table} \
                          WHERE {colonne} IS NOT NULL AND {colonne} <> '' \
@@ -272,14 +288,19 @@ pub async fn rechiffrer_champs_sensibles(
                          ORDER BY id LIMIT 500"
                     );
                     let mut conn = match portee {
-                        Some(e) => Conn::Tenant(crate::tenant_tx::TenantTx::begin(pool, *e).await.map_err(err)?),
+                        Some(e) => Conn::Tenant(
+                            crate::tenant_tx::TenantTx::begin(pool, *e)
+                                .await
+                                .map_err(err)?,
+                        ),
                         None => Conn::Pool(pool.acquire().await.map_err(err)?),
                     };
                     let mut q = sqlx::query_as::<_, (Uuid, String)>(&sql);
                     if let Some(e) = portee {
                         q = q.bind(*e);
                     }
-                    let lignes: Vec<(Uuid, String)> = q.fetch_all(conn.connexion()).await.map_err(err)?;
+                    let lignes: Vec<(Uuid, String)> =
+                        q.fetch_all(conn.connexion()).await.map_err(err)?;
                     if lignes.is_empty() {
                         break;
                     }

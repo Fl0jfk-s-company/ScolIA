@@ -1,9 +1,9 @@
 use crate::champs_chiffres::ChampsSensibles;
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::DomainError;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IbanHisto {
@@ -36,9 +36,15 @@ impl PgIbanHistoRepo {
     pub async fn insert(&self, h: &IbanHisto) -> Result<(), DomainError> {
         // D3 : IBAN, BIC et titulaire chiffrés (AAD = table + colonne + id de la ligne).
         let iban = self.champs.sceller(T_HISTO, "iban", h.id, &h.iban)?;
-        let bic = self.champs.sceller_opt(T_HISTO, "bic", h.id, h.bic.as_deref())?;
-        let titulaire = self.champs.sceller(T_HISTO, "titulaire", h.id, &h.titulaire)?;
-        let mut tx = TenantTx::begin(&self.pool, h.etablissement_id).await.map_err(map_sqlx)?;
+        let bic = self
+            .champs
+            .sceller_opt(T_HISTO, "bic", h.id, h.bic.as_deref())?;
+        let titulaire = self
+            .champs
+            .sceller(T_HISTO, "titulaire", h.id, &h.titulaire)?;
+        let mut tx = TenantTx::begin(&self.pool, h.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_foyer_iban_histo (
@@ -82,10 +88,16 @@ impl PgIbanHistoRepo {
         .bind(etablissement_id)
         .bind(foyer_id)
         .bind(limit)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
-        rows.into_iter().map(|r| r.into_histo(&self.champs)).collect()
+        rows.into_iter()
+            .map(|r| r.into_histo(&self.champs))
+            .collect()
     }
 }
 

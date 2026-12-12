@@ -11,8 +11,8 @@
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
-    AffectationInternat, ChambreGenre, ChambreInternat, DomainError, EtatChambre,
-    PresenceInternat, PresenceInternatStatut, PublicChambre, SuiviInternat,
+    AffectationInternat, ChambreGenre, ChambreInternat, DomainError, EtatChambre, PresenceInternat,
+    PresenceInternatStatut, PublicChambre, SuiviInternat,
 };
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -21,11 +21,13 @@ pub struct PgInternatRepo {
     pool: PgPool,
 }
 
-const COLONNES_CHAMBRE: &str = "id, etablissement_id, batiment, etage, code, capacite, genre, public, \
+const COLONNES_CHAMBRE: &str =
+    "id, etablissement_id, batiment, etage, code, capacite, genre, public, \
      zone_id, accessible_pmr, douche, lavabo, bureau, etat, ferme_du, ferme_au, notes_entretien, \
      actif, created_by_user_id, created_at";
 
-const COLONNES_AFFECTATION: &str = "id, etablissement_id, eleve_id, chambre_id, lit, lit_id, sejour_id, \
+const COLONNES_AFFECTATION: &str =
+    "id, etablissement_id, eleve_id, chambre_id, lit, lit_id, sejour_id, \
      motif_code, debut, fin, created_by_user_id, created_at";
 
 impl PgInternatRepo {
@@ -69,7 +71,10 @@ impl PgInternatRepo {
             .fetch_all(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        Ok(rows.into_iter().filter_map(ChambreRow::into_chambre).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(ChambreRow::into_chambre)
+            .collect())
     }
 
     pub async fn update_affectation_fin(&self, a: &AffectationInternat) -> Result<(), DomainError> {
@@ -211,7 +216,10 @@ impl PgInternatRepo {
         .fetch_all(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows.into_iter().filter_map(PresenceRow::into_presence).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(PresenceRow::into_presence)
+            .collect())
     }
 
     /// Historique complet des faits d'un élève pour une nuit (le plus ancien d'abord).
@@ -235,7 +243,10 @@ impl PgInternatRepo {
         .fetch_all(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows.into_iter().filter_map(PresenceRow::into_presence).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(PresenceRow::into_presence)
+            .collect())
     }
 
     pub async fn insert_suivi(&self, s: &SuiviInternat) -> Result<(), DomainError> {

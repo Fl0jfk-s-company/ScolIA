@@ -242,7 +242,8 @@ const SELECT_REMISE: &str = "SELECT id, travail_id, eleve_id, soumise_le, dernie
 fn remise_pour_famille(mut r: RemiseDto, peut_notes: bool) -> RemiseDto {
     let retour_visible = r.statut == "corrige" && (r.note_id.is_none() || peut_notes);
     r.commentaire_eleve = String::new();
-    r.pieces.retain(|p| retour_visible && p.genre == "annotation");
+    r.pieces
+        .retain(|p| retour_visible && p.genre == "annotation");
     if !retour_visible {
         r.statut = "rendu".into();
         r.retour_commentaire = None;
@@ -287,7 +288,8 @@ struct SeanceRow {
     statut: String,
 }
 
-const SELECT_SEANCE: &str = "SELECT id, etablissement_id, jour, heure_debut, heure_fin, classe_id, classe, service_id,
+const SELECT_SEANCE: &str =
+    "SELECT id, etablissement_id, jour, heure_debut, heure_fin, classe_id, classe, service_id,
        prof_user_id, remplacant_user_id, matiere_libelle, statut FROM ent_edt_seance
  WHERE etablissement_id = $1";
 
@@ -389,10 +391,9 @@ impl PgEnt {
             .await?;
         let (mut classes, mut groupes) = (false, false);
         let mut designes: Vec<Uuid> = Vec::new();
-        for d in droits
-            .iter()
-            .filter(|d| d.action == action || (action == Action::CahierLire && d.action == Action::CahierEcrire))
-        {
+        for d in droits.iter().filter(|d| {
+            d.action == action || (action == Action::CahierLire && d.action == Action::CahierEcrire)
+        }) {
             match d.portee {
                 Portee::Etablissement => return Ok(true),
                 Portee::MesClasses => classes = true,
@@ -409,7 +410,11 @@ impl PgEnt {
         {
             return Ok(true);
         }
-        if classes && self.intervenant_sur_cible(a, cible, action == Action::CahierEcrire).await? {
+        if classes
+            && self
+                .intervenant_sur_cible(a, cible, action == Action::CahierEcrire)
+                .await?
+        {
             return Ok(true);
         }
         if groupes {
@@ -496,7 +501,11 @@ impl PgEnt {
     }
 
     /// Responsable habilité à suivre la scolarité de l'élève (lien actif et autorité parentale).
-    pub(crate) async fn parent_suit_scolarite(&self, a: &Acteur<'_>, eleve_id: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn parent_suit_scolarite(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
         self.parent_lie(a, eleve_id).await
     }
 
@@ -517,14 +526,21 @@ impl PgEnt {
     /// sur le cours (et le moteur : `cahier.ecrire`) ouvre le droit. Ni la direction ni un autre
     /// professeur de la classe ni un remplaçant d'une séance (lecture sur motif : lot ultérieur).
     async fn exiger_suivi_remises(&self, a: &Acteur<'_>, cible: Cible) -> Result<(), EntDbError> {
-        if !self.cahier_droit_ecrire_global(a).await? || !self.intervenant_sur_cible(a, cible, true).await? {
+        if !self.cahier_droit_ecrire_global(a).await?
+            || !self.intervenant_sur_cible(a, cible, true).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
     }
 
     /// Le compte est-il le remplaçant désigné de cette séance (et d'elle seule) ?
-    async fn est_remplacant_de(&self, etab: Uuid, seance_id: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+    async fn est_remplacant_de(
+        &self,
+        etab: Uuid,
+        seance_id: Uuid,
+        user: Uuid,
+    ) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2
                              AND remplacant_user_id = $3 AND statut <> 'annulee')",
@@ -541,7 +557,11 @@ impl PgEnt {
     /// Écriture sur une séance datée (contenu, pièces de séance) : intervenant en saisie à la date sur
     /// son cours ; remplaçant désigné **de cette séance seulement** ; à défaut de cours (séance « classe
     /// texte » héritée), son titulaire. Renvoie la cible de droit de la séance.
-    async fn exiger_ecriture_seance(&self, a: &Acteur<'_>, s: &SeanceRow) -> Result<Cible, EntDbError> {
+    async fn exiger_ecriture_seance(
+        &self,
+        a: &Acteur<'_>,
+        s: &SeanceRow,
+    ) -> Result<Cible, EntDbError> {
         let cible = self.cible_de_seance(s).await?;
         if s.remplacant_user_id == Some(a.user_id)
             && s.statut != "annulee"
@@ -552,12 +572,13 @@ impl PgEnt {
         if self.cahier_peut(a, Action::CahierEcrire, cible).await? {
             return Ok(cible);
         }
-        let (sans_cours,): (bool,) = sqlx::query_as("SELECT ent_cdt_cours_de_seance($1, $2) IS NULL")
-            .bind(s.etablissement_id)
-            .bind(s.id)
-            .fetch_one(&mut *TenantTx::begin(self.pool(), s.etablissement_id).await?)
-            .await
-            .map_err(db)?;
+        let (sans_cours,): (bool,) =
+            sqlx::query_as("SELECT ent_cdt_cours_de_seance($1, $2) IS NULL")
+                .bind(s.etablissement_id)
+                .bind(s.id)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), s.etablissement_id).await?)
+                .await
+                .map_err(db)?;
         if sans_cours && s.prof_user_id == a.user_id && self.cahier_droit_ecrire_global(a).await? {
             return Ok(cible);
         }
@@ -655,8 +676,14 @@ impl PgEnt {
                 .map_err(db)?;
                 if existe
                     && self
-                    .autoriser_eleve(a.etablissement_id, a.user_id, a.role, Action::CahierLire, eleve)
-                    .await?
+                        .autoriser_eleve(
+                            a.etablissement_id,
+                            a.user_id,
+                            a.role,
+                            Action::CahierLire,
+                            eleve,
+                        )
+                        .await?
                 {
                     Ok((eleve, VueAgenda::Personnel))
                 } else {
@@ -762,7 +789,12 @@ impl PgEnt {
     /// L'élève fait partie du public du travail **à la date de l'action** (jour de l'établissement) :
     /// affectation active à la classe ou au groupe visé, élève non parti (C-D5). Un élève arrivé après la
     /// donnée du travail le voit (il rattrape) ; un élève parti ou passé dans un autre groupe ne le voit plus.
-    async fn eleve_concerne(&self, etab: Uuid, eleve: Uuid, t: &TravailRow) -> Result<bool, EntDbError> {
+    async fn eleve_concerne(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        t: &TravailRow,
+    ) -> Result<bool, EntDbError> {
         let jour = self.jour_etab(etab).await?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_affectation a
@@ -810,7 +842,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             for (e,) in enfants {
-                if self.parent_lie(a, e).await? && self.eleve_concerne(a.etablissement_id, e, t).await? {
+                if self.parent_lie(a, e).await?
+                    && self.eleve_concerne(a.etablissement_id, e, t).await?
+                {
                     return Ok(VueAgenda::Famille);
                 }
             }
@@ -886,14 +920,13 @@ impl PgEnt {
         etab: Uuid,
         seance_id: Uuid,
     ) -> Result<Option<SeanceContenuDto>, EntDbError> {
-        let Some(c) = sqlx::query_as::<_, ContenuRow>(&format!(
-            "{SELECT_CONTENU} AND seance_id = $2"
-        ))
-        .bind(etab)
-        .bind(seance_id)
-        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
-        .await
-        .map_err(db)?
+        let Some(c) =
+            sqlx::query_as::<_, ContenuRow>(&format!("{SELECT_CONTENU} AND seance_id = $2"))
+                .bind(etab)
+                .bind(seance_id)
+                .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(db)?
         else {
             return Ok(None);
         };
@@ -1021,15 +1054,16 @@ impl PgEnt {
             return Err(conflit("la séance est annulée"));
         }
         let cible = self.exiger_ecriture_seance(a, &seance).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let existant: Option<ContenuRow> = sqlx::query_as(&format!(
-            "{SELECT_CONTENU} AND seance_id = $2 FOR UPDATE"
-        ))
-        .bind(a.etablissement_id)
-        .bind(seance_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let existant: Option<ContenuRow> =
+            sqlx::query_as(&format!("{SELECT_CONTENU} AND seance_id = $2 FOR UPDATE"))
+                .bind(a.etablissement_id)
+                .bind(seance_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let id = match existant {
             Some(c) => {
                 historiser(
@@ -1102,13 +1136,17 @@ impl PgEnt {
             .await?
             .iter()
             .any(|d| {
-                matches!(d.action, Action::CahierLire | Action::CahierEcrire) && d.portee == Portee::Etablissement
+                matches!(d.action, Action::CahierLire | Action::CahierEcrire)
+                    && d.portee == Portee::Etablissement
             }))
     }
 
     /// Le profil a-t-il, quelque part, le droit d'écrire dans le cahier ? (garde d'un
     /// titulaire de séance : un rôle sans `cahier.ecrire` ne peut pas écrire même sur sa séance.)
-    pub(crate) async fn cahier_droit_ecrire_global(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
+    pub(crate) async fn cahier_droit_ecrire_global(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<bool, EntDbError> {
         Ok(self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
             .await?
@@ -1212,7 +1250,9 @@ impl PgEnt {
         }
         let a_rendre = n.type_travail == "a_rendre";
         if !a_rendre && (n.date_limite.is_some() || !n.formats_acceptes.is_empty()) {
-            return Err(invalide("date limite et formats ne concernent que le travail à rendre"));
+            return Err(invalide(
+                "date limite et formats ne concernent que le travail à rendre",
+            ));
         }
         let formats = Self::formats_valides(&n.formats_acceptes)?;
         let aujourdhui = self.jour_etab(a.etablissement_id).await?;
@@ -1239,7 +1279,10 @@ impl PgEnt {
             if let (Some(derive), Some(s)) = (cible, &seance) {
                 let coherent = c == derive
                     || match (c.groupe_id, derive.classe_id) {
-                        (Some(g), Some(_)) => self.groupe_de_classe(a.etablissement_id, g, s.classe_id).await?,
+                        (Some(g), Some(_)) => {
+                            self.groupe_de_classe(a.etablissement_id, g, s.classe_id)
+                                .await?
+                        }
                         _ => false,
                     };
                 if !coherent {
@@ -1251,7 +1294,12 @@ impl PgEnt {
         let Some(cible) = cible else {
             return Err(invalide("indiquez la classe, le groupe ou la séance"));
         };
-        if let Some(m) = n.matiere_libelle.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        if let Some(m) = n
+            .matiere_libelle
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+        {
             matiere = Some(m.to_string());
         }
         let Some(matiere) = matiere else {
@@ -1292,7 +1340,9 @@ impl PgEnt {
         };
 
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_travail (id, etablissement_id, seance_id, classe_id, groupe_id, matiere_libelle,
                     auteur_user_id, type, titre, consigne, donne_le, pour_le, duree_estimee_min,
@@ -1341,7 +1391,13 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let travail = self.cahier_travail_dto(a.etablissement_id, id).await?;
         let charge = self
-            .charge_jour(a.etablissement_id, cible, n.pour_le, SEUIL_MINUTES_DEFAUT, SEUIL_CONTROLES_DEFAUT)
+            .charge_jour(
+                a.etablissement_id,
+                cible,
+                n.pour_le,
+                SEUIL_MINUTES_DEFAUT,
+                SEUIL_CONTROLES_DEFAUT,
+            )
             .await?;
         Ok(TravailCreeDto { travail, charge })
     }
@@ -1413,7 +1469,10 @@ impl PgEnt {
             vu = true;
             remise = self.remise_de(a.etablissement_id, id, e).await?;
         }
-        let travail = self.travaux_dto(a.etablissement_id, vec![row]).await?.remove(0);
+        let travail = self
+            .travaux_dto(a.etablissement_id, vec![row])
+            .await?
+            .remove(0);
         tx.commit().await?;
         Ok(AgendaItemDto {
             travail,
@@ -1486,7 +1545,9 @@ impl PgEnt {
         }
         if let Some(sid) = t.seance_id {
             if self.cahier_droit_ecrire_global(a).await?
-                && self.est_remplacant_de(a.etablissement_id, sid, a.user_id).await?
+                && self
+                    .est_remplacant_de(a.etablissement_id, sid, a.user_id)
+                    .await?
             {
                 return Ok(());
             }
@@ -1505,7 +1566,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         let motif = motif.trim();
         if !(3..=500).contains(&motif.chars().count()) {
-            return Err(invalide("indiquez le motif du retrait (3 à 500 caractères)"));
+            return Err(invalide(
+                "indiquez le motif du retrait (3 à 500 caractères)",
+            ));
         }
         if !self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
@@ -1515,7 +1578,9 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let t: TravailRow = sqlx::query_as(&format!(
             "{SELECT_TRAVAIL} AND t.id = $2 AND t.supprime_le IS NULL FOR UPDATE OF t"
         ))
@@ -1568,7 +1633,9 @@ impl PgEnt {
         id: Uuid,
         m: ModifierTravailBody,
     ) -> Result<TravailDto, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let t: TravailRow = sqlx::query_as(&format!(
             "{SELECT_TRAVAIL} AND t.id = $2 AND t.supprime_le IS NULL FOR UPDATE OF t"
         ))
@@ -1696,8 +1763,14 @@ impl PgEnt {
     }
 
     /// CDT-03 : supprime un travail (suppression logique, historique conservé).
-    pub async fn cahier_supprimer_travail(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn cahier_supprimer_travail(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let t: TravailRow = sqlx::query_as(&format!(
             "{SELECT_TRAVAIL} AND t.id = $2 AND t.supprime_le IS NULL FOR UPDATE OF t"
         ))
@@ -1783,7 +1856,12 @@ impl PgEnt {
         // D2 : signature binaire, liste blanche, nom assaini ; le type retenu est celui des octets.
         let valide = self
             .politique_fichiers()
-            .valider(usage, &fichier.nom, Some(&fichier.mime_type), &fichier.contenu)
+            .valider(
+                usage,
+                &fichier.nom,
+                Some(&fichier.mime_type),
+                &fichier.contenu,
+            )
             .map_err(EntDbError::Fichier)?;
         if !formats.is_empty() && !formats.iter().any(|f| f == valide.extension) {
             return Err(invalide("format de fichier non accepté pour ce travail"));
@@ -1854,9 +1932,20 @@ impl PgEnt {
                 ("seance", "seance_contenu_id", contenu_id)
             }
         };
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let piece = self
-            .deposer_fichier(&mut tx, a, UsageFichier::PieceCahier, &fichier, genre, colonne, parent_id, &[])
+            .deposer_fichier(
+                &mut tx,
+                a,
+                UsageFichier::PieceCahier,
+                &fichier,
+                genre,
+                colonne,
+                parent_id,
+                &[],
+            )
             .await?;
         publier_cdt(
             &mut tx,
@@ -1874,7 +1963,11 @@ impl PgEnt {
     /// C-D12 : retire une pièce (retrait logique : la ligne et l'objet restent, la pièce n'est plus servie ni
     /// comptée dans le plafond). Ressource : auteur du travail ; pièce de séance : qui écrit la séance ;
     /// copie : l'élève avant correction ; annotation : l'intervenant en saisie.
-    pub async fn cahier_retirer_piece(&self, a: &Acteur<'_>, piece_id: Uuid) -> Result<(), EntDbError> {
+    pub async fn cahier_retirer_piece(
+        &self,
+        a: &Acteur<'_>,
+        piece_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
         let p: PieceRow = sqlx::query_as(&format!("{SELECT_PIECE} AND id = $2 FOR UPDATE"))
             .bind(a.etablissement_id)
@@ -1918,7 +2011,9 @@ impl PgEnt {
                         return Err(conflit("la copie a déjà été corrigée"));
                     }
                 } else {
-                    let t = self.charger_travail(a.etablissement_id, r.travail_id).await?;
+                    let t = self
+                        .charger_travail(a.etablissement_id, r.travail_id)
+                        .await?;
                     self.exiger_suivi_remises(a, t.cible()).await?;
                 }
             }
@@ -2023,7 +2118,11 @@ impl PgEnt {
         })
     }
 
-    async fn lire_seance_autorise(&self, a: &Acteur<'_>, seance_id: Uuid) -> Result<(), EntDbError> {
+    async fn lire_seance_autorise(
+        &self,
+        a: &Acteur<'_>,
+        seance_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let s = self.charger_seance(a.etablissement_id, seance_id).await?;
         let eleve = self.eleve_du_compte(a).await?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
@@ -2072,7 +2171,12 @@ impl PgEnt {
     /// Lecture d'une pièce de remise (R-C13) : l'élève auteur ; le responsable habilité seulement pour la
     /// **copie annotée rendue** (jamais le dépôt de l'élève), et si le retour porte une note, avec le droit « voir
     /// les notes » ; l'intervenant en saisie à la date. Ni la vie scolaire, ni un autre professeur, ni la direction.
-    async fn lire_copie_autorise(&self, a: &Acteur<'_>, r: &RemiseRow, genre: &str) -> Result<(), EntDbError> {
+    async fn lire_copie_autorise(
+        &self,
+        a: &Acteur<'_>,
+        r: &RemiseRow,
+        genre: &str,
+    ) -> Result<(), EntDbError> {
         if self.eleve_du_compte(a).await? == Some(r.eleve_id) {
             return Ok(());
         }
@@ -2086,7 +2190,9 @@ impl PgEnt {
             }
             return Err(EntDbError::Forbidden);
         }
-        let t = self.charger_travail(a.etablissement_id, r.travail_id).await?;
+        let t = self
+            .charger_travail(a.etablissement_id, r.travail_id)
+            .await?;
         self.exiger_suivi_remises(a, t.cible()).await
     }
 
@@ -2116,7 +2222,9 @@ impl PgEnt {
         }
         let maintenant = Utc::now();
         let en_retard = t.date_limite.is_some_and(|l| maintenant > l);
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let existante: Option<RemiseRow> = sqlx::query_as(&format!(
             "{SELECT_REMISE} AND travail_id = $2 AND eleve_id = $3 FOR UPDATE"
         ))
@@ -2222,14 +2330,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let remises: Vec<RemiseRow> = sqlx::query_as(&format!(
-            "{SELECT_REMISE} AND travail_id = $2"
-        ))
-        .bind(a.etablissement_id)
-        .bind(travail_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
+        let remises: Vec<RemiseRow> =
+            sqlx::query_as(&format!("{SELECT_REMISE} AND travail_id = $2"))
+                .bind(a.etablissement_id)
+                .bind(travail_id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let mut par_eleve: HashMap<Uuid, RemiseDto> = self
             .remises_dto(a.etablissement_id, remises)
             .await?
@@ -2251,7 +2358,10 @@ impl PgEnt {
             .filter(|l| l.remise.as_ref().is_some_and(|r| r.en_retard))
             .count() as i64;
         let nb_attendus = lignes.len() as i64;
-        let travail = self.travaux_dto(a.etablissement_id, vec![t]).await?.remove(0);
+        let travail = self
+            .travaux_dto(a.etablissement_id, vec![t])
+            .await?
+            .remove(0);
         Ok(SuiviTravailDto {
             travail,
             lignes,
@@ -2274,17 +2384,19 @@ impl PgEnt {
         if commentaire.is_empty() || commentaire.chars().count() > 4000 {
             return Err(invalide("commentaire de correction vide ou trop long"));
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let r: RemiseRow = sqlx::query_as(&format!(
-            "{SELECT_REMISE} AND id = $2 FOR UPDATE"
-        ))
-        .bind(a.etablissement_id)
-        .bind(remise_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        let t = self.charger_travail(a.etablissement_id, r.travail_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let r: RemiseRow = sqlx::query_as(&format!("{SELECT_REMISE} AND id = $2 FOR UPDATE"))
+            .bind(a.etablissement_id)
+            .bind(remise_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let t = self
+            .charger_travail(a.etablissement_id, r.travail_id)
+            .await?;
         self.exiger_suivi_remises(a, t.cible()).await?;
         if let Some(n) = note_id {
             // C-D8 : la note liée existe dans cet établissement, pour cet élève, **de la main du correcteur**
@@ -2422,7 +2534,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let etats: HashMap<Uuid, (bool, bool)> = etats.into_iter().map(|(t, f, v)| (t, (f, v))).collect();
+        let etats: HashMap<Uuid, (bool, bool)> =
+            etats.into_iter().map(|(t, f, v)| (t, (f, v))).collect();
         let remises: Vec<RemiseRow> = sqlx::query_as(&format!(
             "{SELECT_REMISE} AND eleve_id = $2 AND travail_id = ANY($3)"
         ))
@@ -2451,7 +2564,11 @@ impl PgEnt {
                 let remise = remises.remove(&t.id).and_then(|r| match vue {
                     VueAgenda::Eleve => Some(r),
                     VueAgenda::Famille => Some(remise_pour_famille(r, peut_notes)),
-                    VueAgenda::Personnel => remise_permise.get(&t.id).copied().unwrap_or(false).then_some(r),
+                    VueAgenda::Personnel => remise_permise
+                        .get(&t.id)
+                        .copied()
+                        .unwrap_or(false)
+                        .then_some(r),
                 });
                 AgendaItemDto {
                     travail: t,
@@ -2594,22 +2711,22 @@ impl PgEnt {
         let cible = cible.valider()?;
         self.exiger_cible(a, Action::CahierLire, cible).await?;
         let sm = seuil_minutes.unwrap_or(SEUIL_MINUTES_DEFAUT).clamp(15, 600);
-        let sc = seuil_controles.unwrap_or(SEUIL_CONTROLES_DEFAUT).clamp(1, 10);
+        let sc = seuil_controles
+            .unwrap_or(SEUIL_CONTROLES_DEFAUT)
+            .clamp(1, 10);
         Ok(ChargeDto {
             seuil_minutes: sm,
             seuil_controles: sc,
-            jours: self.charge_periode(a.etablissement_id, cible, du, au, sm, sc).await?,
+            jours: self
+                .charge_periode(a.etablissement_id, cible, du, au, sm, sc)
+                .await?,
         })
     }
 
     // ───────────────────────────── CDT-10 : visa ─────────────────────────────
 
     /// CDT-10 : vise le cahier d'une classe (et, facultativement, d'un professeur) sur une période.
-    pub async fn cahier_viser(
-        &self,
-        a: &Acteur<'_>,
-        v: VisaBody,
-    ) -> Result<VisaDto, EntDbError> {
+    pub async fn cahier_viser(&self, a: &Acteur<'_>, v: VisaBody) -> Result<VisaDto, EntDbError> {
         Self::periode(v.du, v.au)?;
         let commentaire = v.commentaire.trim();
         if commentaire.chars().count() > 2000 {
@@ -2649,11 +2766,15 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !ok {
-                return Err(invalide("ce professeur n'enseigne pas dans cette classe sur la période"));
+                return Err(invalide(
+                    "ce professeur n'enseigne pas dans cette classe sur la période",
+                ));
             }
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdt_visa (id, etablissement_id, classe_id, prof_user_id, du, au, commentaire, vise_par_user_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -2680,13 +2801,18 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        let (vise_le,): (DateTime<Utc>,) =
-            sqlx::query_as("SELECT vise_le FROM ent_cdt_visa WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(id)
-                .fetch_one(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?)
+        let (vise_le,): (DateTime<Utc>,) = sqlx::query_as(
+            "SELECT vise_le FROM ent_cdt_visa WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_one(
+            &mut *TenantTx::begin(self.pool(), a.etablissement_id)
                 .await
-                .map_err(db)?;
+                .map_err(db)?,
+        )
+        .await
+        .map_err(db)?;
         Ok(VisaDto {
             id,
             classe_id: v.classe_id,
@@ -2703,7 +2829,11 @@ impl PgEnt {
     ///
     /// C-D9 : le commentaire d'un visa **individuel** n'est lisible que du professeur visé et de la direction ;
     /// les autres collègues de la classe n'en voient que l'existence (commentaire vide).
-    pub async fn cahier_visas(&self, a: &Acteur<'_>, classe_id: Uuid) -> Result<Vec<VisaDto>, EntDbError> {
+    pub async fn cahier_visas(
+        &self,
+        a: &Acteur<'_>,
+        classe_id: Uuid,
+    ) -> Result<Vec<VisaDto>, EntDbError> {
         let direction = self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
             .await?
@@ -2718,33 +2848,43 @@ impl PgEnt {
             },
         )
         .await?;
-        let rows: Vec<(Uuid, Uuid, Option<Uuid>, NaiveDate, NaiveDate, String, Uuid, DateTime<Utc>)> =
-            sqlx::query_as(
-                "SELECT id, classe_id, prof_user_id, du, au, commentaire, vise_par_user_id, vise_le
+        let rows: Vec<(
+            Uuid,
+            Uuid,
+            Option<Uuid>,
+            NaiveDate,
+            NaiveDate,
+            String,
+            Uuid,
+            DateTime<Utc>,
+        )> = sqlx::query_as(
+            "SELECT id, classe_id, prof_user_id, du, au, commentaire, vise_par_user_id, vise_le
                    FROM ent_cdt_visa WHERE etablissement_id = $1 AND classe_id = $2
                   ORDER BY vise_le DESC LIMIT 100",
-            )
-            .bind(a.etablissement_id)
-            .bind(classe_id)
-            .fetch_all(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await?)
-            .await
-            .map_err(db)?;
+        )
+        .bind(a.etablissement_id)
+        .bind(classe_id)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await?)
+        .await
+        .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, classe_id, prof, du, au, commentaire, par, le)| VisaDto {
-                id,
-                classe_id,
-                prof_user_id: prof,
-                du,
-                au,
-                commentaire: if direction || prof.is_none() || prof == Some(a.user_id) {
-                    commentaire
-                } else {
-                    String::new()
+            .map(
+                |(id, classe_id, prof, du, au, commentaire, par, le)| VisaDto {
+                    id,
+                    classe_id,
+                    prof_user_id: prof,
+                    du,
+                    au,
+                    commentaire: if direction || prof.is_none() || prof == Some(a.user_id) {
+                        commentaire
+                    } else {
+                        String::new()
+                    },
+                    vise_par_user_id: par,
+                    vise_le: le,
                 },
-                vise_par_user_id: par,
-                vise_le: le,
-            })
+            )
             .collect())
     }
 
@@ -2760,12 +2900,13 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        let compteurs: Vec<(String, i64, i64, i64)> =
-            sqlx::query_as("SELECT objet, anciens, repris, quarantaine FROM ent_cdt_reprise_compteurs($1)")
-                .bind(a.etablissement_id)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
+        let compteurs: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+            "SELECT objet, anciens, repris, quarantaine FROM ent_cdt_reprise_compteurs($1)",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let quarantaine: Vec<(Uuid, String, Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT id, objet, ancien_id, raison, detail, cree_le FROM ent_cdt_quarantaine
               WHERE etablissement_id = $1 AND traitee_le IS NULL ORDER BY cree_le, id LIMIT 500",
@@ -2777,18 +2918,25 @@ impl PgEnt {
         Ok(RepriseEtatDto {
             compteurs: compteurs
                 .into_iter()
-                .map(|(objet, anciens, repris, quarantaine)| CompteurRepriseDto { objet, anciens, repris, quarantaine })
+                .map(|(objet, anciens, repris, quarantaine)| CompteurRepriseDto {
+                    objet,
+                    anciens,
+                    repris,
+                    quarantaine,
+                })
                 .collect(),
             quarantaine: quarantaine
                 .into_iter()
-                .map(|(id, objet, ancien_id, raison, detail, cree_le)| QuarantaineDto {
-                    id,
-                    objet,
-                    ancien_id,
-                    raison,
-                    detail,
-                    cree_le,
-                })
+                .map(
+                    |(id, objet, ancien_id, raison, detail, cree_le)| QuarantaineDto {
+                        id,
+                        objet,
+                        ancien_id,
+                        raison,
+                        detail,
+                        cree_le,
+                    },
+                )
                 .collect(),
         })
     }
@@ -2841,7 +2989,11 @@ impl PgEnt {
 impl PgEnt {
     /// Fin de la journée `jour` à l'heure de l'établissement (C-D13) : échéance par défaut d'un travail à
     /// rendre (23 h 59 min 59 s locales, quel que soit le fuseau, La Réunion et Paris comprises).
-    async fn fin_de_journee(&self, etab: Uuid, jour: NaiveDate) -> Result<DateTime<Utc>, EntDbError> {
+    async fn fin_de_journee(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<DateTime<Utc>, EntDbError> {
         let (t,): (DateTime<Utc>,) = sqlx::query_as("SELECT ent_cdt_fin_de_journee($1, $2)")
             .bind(etab)
             .bind(jour)

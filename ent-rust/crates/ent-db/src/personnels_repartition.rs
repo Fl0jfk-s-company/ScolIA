@@ -55,10 +55,21 @@ struct LigneSrv {
 }
 
 /// Clé d'équivalence d'un service d'une année à l'autre : cible (par code), matière, modalité, code.
-type Cle = (Option<String>, Option<String>, Option<Uuid>, String, String, String);
+type Cle = (
+    Option<String>,
+    Option<String>,
+    Option<Uuid>,
+    String,
+    String,
+    String,
+);
 
 fn cle(l: &LigneSrv) -> Cle {
-    let libelle = if l.matiere_id.is_some() { String::new() } else { l.matiere.to_lowercase() };
+    let libelle = if l.matiere_id.is_some() {
+        String::new()
+    } else {
+        l.matiere.to_lowercase()
+    };
     (
         l.classe_code.clone(),
         l.groupe_code.clone(),
@@ -128,13 +139,14 @@ async fn cibles_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let groupes: Vec<(String, Uuid)> =
-        sqlx::query_as("SELECT code, id FROM ent_groupe WHERE etablissement_id = $1 AND annee_id = $2")
-            .bind(etab)
-            .bind(annee)
-            .fetch_all(conn)
-            .await
-            .map_err(db)?;
+    let groupes: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT code, id FROM ent_groupe WHERE etablissement_id = $1 AND annee_id = $2",
+    )
+    .bind(etab)
+    .bind(annee)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
     Ok((classes.into_iter().collect(), groupes.into_iter().collect()))
 }
 
@@ -259,7 +271,12 @@ async fn plan_tx(
             nouveau_service_id: None,
         });
     }
-    Ok(Plan { dto, a_creer, sources, debut_cible: cible.date_debut })
+    Ok(Plan {
+        dto,
+        a_creer,
+        sources,
+        debut_cible: cible.date_debut,
+    })
 }
 
 impl PgEnt {
@@ -271,7 +288,8 @@ impl PgEnt {
         role: &str,
         b: &ReconduireRepartitionBody,
     ) -> Result<ReconductionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Ok(plan_tx(&mut tx, etab, b).await?.dto)
     }
@@ -284,7 +302,8 @@ impl PgEnt {
         role: &str,
         b: &ReconduireRepartitionBody,
     ) -> Result<ReconductionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut plan = plan_tx(&mut tx, etab, b).await?;
         for (i, classe, groupe, avec_titulaire) in plan.a_creer.clone() {
@@ -360,8 +379,15 @@ impl PgEnt {
             actor,
         )
         .await?;
-        publier_service_tx(&mut tx, etab, types::SERVICE_REPARTITION_RECONDUITE, b.cible_annee_id, comptes, actor)
-            .await?;
+        publier_service_tx(
+            &mut tx,
+            etab,
+            types::SERVICE_REPARTITION_RECONDUITE,
+            b.cible_annee_id,
+            comptes,
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         plan.dto.appliquee = true;
         Ok(plan.dto)
@@ -376,7 +402,8 @@ impl PgEnt {
         source_annee_id: Uuid,
         cible_annee_id: Uuid,
     ) -> Result<ComparaisonRepartitionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let source = annee_tx(&mut tx, etab, source_annee_id).await?;
         let cible = annee_tx(&mut tx, etab, cible_annee_id).await?;
@@ -427,15 +454,20 @@ impl PgEnt {
         role: &str,
         b: &OuvrirRepartitionBody,
     ) -> Result<OuvertureRepartitionDto, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
+            .await?;
         if !b.confirmer {
-            return Err(invalide("Confirmation requise : l'ouverture rend les titulaires visibles."));
+            return Err(invalide(
+                "Confirmation requise : l'ouverture rend les titulaires visibles.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let annee = annee_tx(&mut tx, etab, b.annee_id).await?;
         if annee.statut != "courante" {
-            return Err(conflit("Seuls les services prévus de l'année courante s'ouvrent."));
+            return Err(conflit(
+                "Seuls les services prévus de l'année courante s'ouvrent.",
+            ));
         }
         let prevus: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_service_enseignement

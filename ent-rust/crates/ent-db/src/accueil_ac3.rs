@@ -93,7 +93,11 @@ impl Consommateur for AvisSortie {
         TYPES
     }
 
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(traiter(tx, evt))
     }
 }

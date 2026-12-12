@@ -977,7 +977,10 @@ impl PgEnt {
         }
         // F3 : `import` est RÉSERVÉ à la confirmation d'un import de fichier (seul appelant qui passe `journal_mode`) ;
         // `/eva/saisie` écrit TOUJOURS `saisie`, quoi que dise le corps de la requête.
-        if !matches!(body.origine.as_deref(), None | Some("saisie") | Some("import")) {
+        if !matches!(
+            body.origine.as_deref(),
+            None | Some("saisie") | Some("import")
+        ) {
             return Err(refus("origine de saisie inconnue"));
         }
         let origine = if journal_mode.is_some() && body.origine.as_deref() == Some("import") {
@@ -1141,10 +1144,20 @@ impl PgEnt {
             pas_m,
         };
         if cell.texte.chars().count() > MAX_TEXTE_CASE {
-            return Ok(base("refuse", Some("texte de case trop long (40 caractères au plus)".to_string())));
+            return Ok(base(
+                "refuse",
+                Some("texte de case trop long (40 caractères au plus)".to_string()),
+            ));
         }
-        if cell.motif.as_deref().is_some_and(|m| m.trim().chars().count() > MAX_MOTIF) {
-            return Ok(base("refuse", Some("motif trop long (500 caractères au plus)".to_string())));
+        if cell
+            .motif
+            .as_deref()
+            .is_some_and(|m| m.trim().chars().count() > MAX_MOTIF)
+        {
+            return Ok(base(
+                "refuse",
+                Some("motif trop long (500 caractères au plus)".to_string()),
+            ));
         }
         let (statut, valeur_m) = match analyser_cellule(&cell.texte, &contrainte) {
             Analyse::Vide => return Ok(base("vide", None)),
@@ -1185,7 +1198,8 @@ impl PgEnt {
             .execute(&mut **tx)
             .await
             .map_err(db)?;
-        match Self::ecrire_resultat_cause_tx(tx, etab, acteur, acces.corriger, jour, &body, attendu).await
+        match Self::ecrire_resultat_cause_tx(tx, etab, acteur, acces.corriger, jour, &body, attendu)
+            .await
         {
             Ok(ecrit) => {
                 sqlx::query("RELEASE SAVEPOINT eva_v3_case")

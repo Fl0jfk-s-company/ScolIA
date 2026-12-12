@@ -1,7 +1,7 @@
+use crate::tenant_tx::TenantTx;
 use domain_eleve::DomainError;
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbsenceMotif {
@@ -24,7 +24,9 @@ impl PgMotifRepo {
         &self,
         etablissement_id: Uuid,
     ) -> Result<Vec<AbsenceMotif>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let globals = sqlx::query_as::<_, MotifRow>(
             r#"SELECT code, libelle, NULL::uuid AS etablissement_id FROM ent_absence_motif ORDER BY code"#,
         )
@@ -52,19 +54,16 @@ impl PgMotifRepo {
             .collect())
     }
 
-    pub async fn est_connu(
-        &self,
-        etablissement_id: Uuid,
-        code: &str,
-    ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
-        let (global,): (bool,) = sqlx::query_as(
-            r#"SELECT EXISTS(SELECT 1 FROM ent_absence_motif WHERE code = $1)"#,
-        )
-        .bind(code)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
+    pub async fn est_connu(&self, etablissement_id: Uuid, code: &str) -> Result<bool, DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
+        let (global,): (bool,) =
+            sqlx::query_as(r#"SELECT EXISTS(SELECT 1 FROM ent_absence_motif WHERE code = $1)"#)
+                .bind(code)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
         if global {
             return Ok(true);
         }
@@ -90,7 +89,9 @@ impl PgMotifRepo {
         code: &str,
         libelle: &str,
     ) -> Result<AbsenceMotif, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_absence_motif_etab (etablissement_id, code, libelle, created_at)

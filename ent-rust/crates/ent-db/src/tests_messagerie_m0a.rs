@@ -16,7 +16,11 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_brain_p0(); e.install_mail_dry_run(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+        e.install_brain_p0();
+        e.install_mail_dry_run();
+    })
+    .await;
     Some((ent, cast))
 }
 
@@ -425,7 +429,15 @@ async fn m0a_d2_le_personnel_qui_suit_l_eleve_ne_lit_pas_les_fils_prives_ni_les_
         lit(&ent, etab, rogue, prof, ordinaire.id).await,
         "témoin : fil ordinaire"
     );
-    let de_la_direction = ouvrir(&ent, etab, Role::Direction, dir, harry, "Fil de la direction").await;
+    let de_la_direction = ouvrir(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        harry,
+        "Fil de la direction",
+    )
+    .await;
     assert!(
         !lit(&ent, etab, rogue, prof, de_la_direction.id).await,
         "M0b D22 : fil de la direction lu par un professeur"

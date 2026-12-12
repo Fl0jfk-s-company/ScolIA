@@ -132,7 +132,11 @@ async fn travail_dto(
 
 /// Projette le travail dans `ent_travail` (anciens lecteurs : agenda, remises, charge). Un travail à public restreint
 /// n'est **jamais** projeté (les anciens lecteurs l'afficheraient à toute la classe) : il reste lisible du client C2.
-pub(crate) async fn miroir_travail(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn miroir_travail(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<bool, EntDbError> {
     let t: TravailRow = sqlx::query_as(&format!("{SELECT_TRAVAIL} AND t.id = $2"))
         .bind(etab)
         .bind(id)
@@ -1195,22 +1199,24 @@ impl PgEnt {
         let devient_visible =
             etat == "publie" && !etait_visible && visible_a.is_some_and(|v| v <= maintenant);
         if (t.ancien_id.is_some() || devient_visible)
-            && miroir_travail(&mut tx, a.etablissement_id, id).await? && devient_visible {
-                let type_evt = if rendu == "en_ligne" {
-                    types::CAHIER_TRAVAIL_A_RENDRE
-                } else {
-                    types::CAHIER_TRAVAIL_DONNE
-                };
-                publier_cdt(
-                    &mut tx,
-                    a,
-                    type_evt,
-                    id,
-                    None,
-                    json!({ "travail_id": id, "cours_id": t.cours_id }),
-                )
-                .await?;
-            }
+            && miroir_travail(&mut tx, a.etablissement_id, id).await?
+            && devient_visible
+        {
+            let type_evt = if rendu == "en_ligne" {
+                types::CAHIER_TRAVAIL_A_RENDRE
+            } else {
+                types::CAHIER_TRAVAIL_DONNE
+            };
+            publier_cdt(
+                &mut tx,
+                a,
+                type_evt,
+                id,
+                None,
+                json!({ "travail_id": id, "cours_id": t.cours_id }),
+            )
+            .await?;
+        }
         if etait_visible && t.public == "cours" {
             let mut champs: Vec<&str> = Vec::new();
             if titre.as_deref().is_some_and(|x| x != t.titre) {

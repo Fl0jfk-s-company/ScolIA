@@ -41,14 +41,23 @@ pub struct Echeance {
 /// Dernier jour du plan : **J-30** pour un plan standard (§12.2) ; le jour du départ au plus tard pour un plan long
 /// accordé. Jamais avant la première échéance (une inscription tardive paie tout de suite).
 pub fn derniere_echeance(premiere: NaiveDate, depart: NaiveDate, plan_long: bool) -> NaiveDate {
-    let cible = if plan_long { depart } else { depart - Duration::days(30) };
+    let cible = if plan_long {
+        depart
+    } else {
+        depart - Duration::days(30)
+    };
     cible.max(premiere)
 }
 
 /// Échéancier de `nb` versements de `montant`, du `premiere` au `derniere` (inclus), dates réparties régulièrement.
 /// Le reste de la division va à la **première** échéance (l'acompte). Deux échéances le même jour sont fusionnées.
 /// `None` si `nb` est hors de 1..=10, le montant négatif ou les dates incohérentes.
-pub fn echeancier(montant: i64, nb: i32, premiere: NaiveDate, derniere: NaiveDate) -> Option<Vec<Echeance>> {
+pub fn echeancier(
+    montant: i64,
+    nb: i32,
+    premiere: NaiveDate,
+    derniere: NaiveDate,
+) -> Option<Vec<Echeance>> {
     if !(1..=ECHEANCES_MAX).contains(&nb) || montant < 0 || derniere < premiere {
         return None;
     }
@@ -58,8 +67,16 @@ pub fn echeancier(montant: i64, nb: i32, premiere: NaiveDate, derniere: NaiveDat
     let jours = (derniere - premiere).num_days();
     let mut out: Vec<Echeance> = Vec::new();
     for i in 0..n {
-        let date = if n == 1 { premiere } else { premiere + Duration::days(jours * i / (n - 1)) };
-        let centimes = if i == 0 { base.checked_add(reste)? } else { base };
+        let date = if n == 1 {
+            premiere
+        } else {
+            premiere + Duration::days(jours * i / (n - 1))
+        };
+        let centimes = if i == 0 {
+            base.checked_add(reste)?
+        } else {
+            base
+        };
         match out.last_mut() {
             Some(l) if l.date == date => l.centimes = l.centimes.checked_add(centimes)?,
             _ => out.push(Echeance { date, centimes }),
@@ -113,7 +130,12 @@ pub struct Situation {
 
 /// Situation à `jour` : `verse` est le **net** (versements moins annulations). Un trop-versé n'est jamais accepté
 /// à la saisie, mais le calcul le tolère (reste 0).
-pub fn situation(echeances: &[Echeance], verse: i64, jour: NaiveDate, plan_long: bool) -> Option<Situation> {
+pub fn situation(
+    echeances: &[Echeance],
+    verse: i64,
+    jour: NaiveDate,
+    plan_long: bool,
+) -> Option<Situation> {
     let mut total = 0i64;
     let mut echu = 0i64;
     for e in echeances {
@@ -260,7 +282,10 @@ pub fn euros(centimes: i64) -> String {
 /// flottant, jamais de signe, jamais de séparateur de milliers (ambigu).
 pub fn centimes_de_texte(t: &str) -> Option<i64> {
     let t = t.trim().replace(',', ".");
-    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || c == '.') || t.matches('.').count() > 1 {
+    if t.is_empty()
+        || !t.chars().all(|c| c.is_ascii_digit() || c == '.')
+        || t.matches('.').count() > 1
+    {
         return None;
     }
     let (e, d) = t.split_once('.').unwrap_or((&t, ""));
@@ -268,7 +293,11 @@ pub fn centimes_de_texte(t: &str) -> Option<i64> {
         return None;
     }
     let entiers: i64 = e.parse().ok()?;
-    let dec: i64 = if d.is_empty() { 0 } else { format!("{d:0<2}").parse().ok()? };
+    let dec: i64 = if d.is_empty() {
+        0
+    } else {
+        format!("{d:0<2}").parse().ok()?
+    };
     entiers.checked_mul(100)?.checked_add(dec)
 }
 
@@ -313,7 +342,13 @@ mod tests {
         let fin = derniere_echeance(premiere, d(15, 4, 2027), false);
         assert_eq!(fin, premiere);
         let e = echeancier(30_000, 3, premiere, fin).unwrap();
-        assert_eq!(e, vec![Echeance { date: premiere, centimes: 30_000 }]);
+        assert_eq!(
+            e,
+            vec![Echeance {
+                date: premiere,
+                centimes: 30_000
+            }]
+        );
     }
 
     #[test]
@@ -327,16 +362,25 @@ mod tests {
         assert!(echeancier(100, 11, premiere, fin).is_none());
         assert!(echeancier(-1, 2, premiere, fin).is_none());
         assert!(echeancier(100, 2, fin, premiere).is_none());
-        assert!(echeancier(i64::MAX, 3, premiere, fin).is_some(), "pas de dépassement sur la division");
+        assert!(
+            echeancier(i64::MAX, 3, premiere, fin).is_some(),
+            "pas de dépassement sur la division"
+        );
     }
 
     #[test]
     fn situation_solde_a_jour_retard_et_plan_en_cours() {
         let e = echeancier(30_000, 3, d(1, 1, 2027), d(1, 3, 2027)).unwrap();
         let s = situation(&e, 10_000, d(2, 1, 2027), false).unwrap();
-        assert_eq!((s.etat, s.retard_centimes, s.reste_centimes), (EtatPaiement::AJour, 0, 20_000));
+        assert_eq!(
+            (s.etat, s.retard_centimes, s.reste_centimes),
+            (EtatPaiement::AJour, 0, 20_000)
+        );
         let s = situation(&e, 10_000, d(2, 3, 2027), false).unwrap();
-        assert_eq!((s.etat, s.retard_centimes), (EtatPaiement::EnRetard, 20_000));
+        assert_eq!(
+            (s.etat, s.retard_centimes),
+            (EtatPaiement::EnRetard, 20_000)
+        );
         let s = situation(&e, 30_000, d(2, 3, 2027), false).unwrap();
         assert_eq!((s.etat, s.reste_centimes), (EtatPaiement::Solde, 0));
         let s = situation(&e, 10_000, d(2, 1, 2027), true).unwrap();
@@ -344,7 +388,22 @@ mod tests {
         // Un plan long en retard est en retard, pas « en cours ».
         let s = situation(&e, 0, d(2, 3, 2027), true).unwrap();
         assert_eq!(s.etat, EtatPaiement::EnRetard);
-        assert!(situation(&[Echeance { date: d(1, 1, 2027), centimes: i64::MAX }, Echeance { date: d(1, 1, 2027), centimes: 1 }], 0, d(1, 1, 2027), false).is_none());
+        assert!(situation(
+            &[
+                Echeance {
+                    date: d(1, 1, 2027),
+                    centimes: i64::MAX
+                },
+                Echeance {
+                    date: d(1, 1, 2027),
+                    centimes: 1
+                }
+            ],
+            0,
+            d(1, 1, 2027),
+            false
+        )
+        .is_none());
     }
 
     #[test]
@@ -353,33 +412,80 @@ mod tests {
         let c = |cas, paye, frais| calculer_avoir(cas, paye, frais).montant_propose_centimes;
         assert_eq!(c(DesistementAvantEngagement, 30_000, 9_999), 30_000);
         assert_eq!(c(DesistementApresEngagement, 30_000, 12_000), 18_000);
-        assert_eq!(c(DesistementApresEngagement, 5_000, 12_000), 0, "frais plus gros que le versé : rien à rendre, jamais négatif");
-        assert_eq!(c(MotifLegitime, 30_000, 12_000), 30_000, "motif légitime : avoir total (CV-71)");
+        assert_eq!(
+            c(DesistementApresEngagement, 5_000, 12_000),
+            0,
+            "frais plus gros que le versé : rien à rendre, jamais négatif"
+        );
+        assert_eq!(
+            c(MotifLegitime, 30_000, 12_000),
+            30_000,
+            "motif légitime : avoir total (CV-71)"
+        );
         assert_eq!(c(AnnulationCollective, 30_000, 0), 30_000);
         assert_eq!(c(DepartEnPreparation, 30_000, 0), 30_000);
         assert_eq!(c(DesistementAvantEngagement, -5, 0), 0);
         let a = calculer_avoir(DesistementApresEngagement, 30_000, 12_000);
-        assert_eq!((a.frais_retenus_centimes, a.paye_net_centimes), (12_000, 30_000));
+        assert_eq!(
+            (a.frais_retenus_centimes, a.paye_net_centimes),
+            (12_000, 30_000)
+        );
     }
 
     #[test]
     fn baisse_de_prix_rend_seulement_le_trop_verse() {
         use CasAvoir::BaissePrix;
-        let c = |paye| calculer_avoir(BaissePrix { ancienne: 50_000, nouvelle: 45_000 }, paye, 0).montant_propose_centimes;
+        let c = |paye| {
+            calculer_avoir(
+                BaissePrix {
+                    ancienne: 50_000,
+                    nouvelle: 45_000,
+                },
+                paye,
+                0,
+            )
+            .montant_propose_centimes
+        };
         assert_eq!(c(50_000), 5_000, "soldé : l'écart est rendu");
-        assert_eq!(c(47_000), 2_000, "versé 470 € pour un prix de 450 € : 20 € à rendre");
-        assert_eq!(c(20_000), 0, "versé moins que le nouveau prix : rien à rendre");
+        assert_eq!(
+            c(47_000),
+            2_000,
+            "versé 470 € pour un prix de 450 € : 20 € à rendre"
+        );
+        assert_eq!(
+            c(20_000),
+            0,
+            "versé moins que le nouveau prix : rien à rendre"
+        );
     }
 
     #[test]
     fn statuts_d_acompte_fournisseur() {
         let j = d(10, 3, 2027);
-        assert_eq!(statut_acompte(d(9, 3, 2027), false, false, j, 14), StatutAcompte::EnRetard);
-        assert_eq!(statut_acompte(d(10, 3, 2027), false, false, j, 14), StatutAcompte::Bientot);
-        assert_eq!(statut_acompte(d(24, 3, 2027), false, false, j, 14), StatutAcompte::Bientot);
-        assert_eq!(statut_acompte(d(25, 3, 2027), false, false, j, 14), StatutAcompte::APayer);
-        assert_eq!(statut_acompte(d(1, 1, 2027), true, false, j, 14), StatutAcompte::Paye);
-        assert_eq!(statut_acompte(d(1, 1, 2027), false, true, j, 14), StatutAcompte::Annule);
+        assert_eq!(
+            statut_acompte(d(9, 3, 2027), false, false, j, 14),
+            StatutAcompte::EnRetard
+        );
+        assert_eq!(
+            statut_acompte(d(10, 3, 2027), false, false, j, 14),
+            StatutAcompte::Bientot
+        );
+        assert_eq!(
+            statut_acompte(d(24, 3, 2027), false, false, j, 14),
+            StatutAcompte::Bientot
+        );
+        assert_eq!(
+            statut_acompte(d(25, 3, 2027), false, false, j, 14),
+            StatutAcompte::APayer
+        );
+        assert_eq!(
+            statut_acompte(d(1, 1, 2027), true, false, j, 14),
+            StatutAcompte::Paye
+        );
+        assert_eq!(
+            statut_acompte(d(1, 1, 2027), false, true, j, 14),
+            StatutAcompte::Annule
+        );
     }
 
     #[test]
@@ -388,7 +494,17 @@ mod tests {
         assert_eq!(centimes_de_texte("12.5"), Some(1_250));
         assert_eq!(centimes_de_texte("12"), Some(1_200));
         assert_eq!(centimes_de_texte(" 0,05 "), Some(5));
-        for mauvais in ["", "-3", "1 200", "1,234", "1,2,3", "abc", "1e3", ",5", "99999999999"] {
+        for mauvais in [
+            "",
+            "-3",
+            "1 200",
+            "1,234",
+            "1,2,3",
+            "abc",
+            "1e3",
+            ",5",
+            "99999999999",
+        ] {
             assert_eq!(centimes_de_texte(mauvais), None, "{mauvais}");
         }
         assert_eq!(euros(1_250), "12,50");

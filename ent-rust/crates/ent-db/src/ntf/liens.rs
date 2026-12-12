@@ -40,7 +40,11 @@ pub async fn creer_lien(
     ouvertures_max: i16,
     code_requis: bool,
 ) -> Result<LienCree, sqlx::Error> {
-    let jeton = format!("{PREFIXE}{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let jeton = format!(
+        "{PREFIXE}{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
     let id = Uuid::new_v4();
     let expire_le = maintenant + validite;
     sqlx::query(
@@ -56,7 +60,11 @@ pub async fn creer_lien(
     .bind(ouvertures_max)
     .execute(&mut *conn)
     .await?;
-    Ok(LienCree { id, jeton, expire_le })
+    Ok(LienCree {
+        id,
+        jeton,
+        expire_le,
+    })
 }
 
 /// Ce que l'ouverture d'un lien donne : le destinataire et l'avis, jamais l'adresse.
@@ -90,7 +98,11 @@ pub async fn ouvrir_lien(
     .bind(maintenant)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(r.map(|(destinataire_id, avis_id, code_requis)| LienOuvert { destinataire_id, avis_id, code_requis }))
+    Ok(r.map(|(destinataire_id, avis_id, code_requis)| LienOuvert {
+        destinataire_id,
+        avis_id,
+        code_requis,
+    }))
 }
 
 /// Révoque tous les liens d'un destinataire (lien suspendu, décès, erreur de destinataire).
@@ -118,7 +130,11 @@ mod tests {
 
     #[test]
     fn l_empreinte_est_stable_et_ne_contient_pas_le_jeton() {
-        let j = format!("{PREFIXE}{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let j = format!(
+            "{PREFIXE}{}{}",
+            Uuid::new_v4().simple(),
+            Uuid::new_v4().simple()
+        );
         let e = empreinte(&j);
         assert_eq!(e.len(), 64);
         assert!(e.chars().all(|c| c.is_ascii_hexdigit()));

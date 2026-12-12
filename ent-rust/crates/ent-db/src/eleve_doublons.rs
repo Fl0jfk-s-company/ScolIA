@@ -84,9 +84,18 @@ impl LigneIdentite {
 
 impl PgEnt {
     /// Droit de gérer les doublons : correction d'identité ou fusion, portée établissement.
-    async fn exiger_gestion_doublons(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::ElevesFusionner).await?
+    async fn exiger_gestion_doublons(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::ElevesFusionner)
+                .await?
         {
             Ok(())
         } else {
@@ -160,13 +169,17 @@ impl PgEnt {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
-        let non: HashMap<(Uuid, Uuid), (Option<Uuid>, Option<Uuid>)> =
-            non.into_iter().map(|(a, b, va, vb)| ((a, b), (va, vb))).collect();
+        let non: HashMap<(Uuid, Uuid), (Option<Uuid>, Option<Uuid>)> = non
+            .into_iter()
+            .map(|(a, b, va, vb)| ((a, b), (va, vb)))
+            .collect();
 
         let mut trouvees: Vec<(Uuid, Uuid, i16, String)> = Vec::new();
         for (a, b) in candidats {
             let (a, b) = paire_ordonnee(a, b);
-            let (Some(la), Some(lb)) = (par_id.get(&a), par_id.get(&b)) else { continue };
+            let (Some(la), Some(lb)) = (par_id.get(&a), par_id.get(&b)) else {
+                continue;
+            };
             // Déclarée distincte et aucune des deux identités n'a changé depuis : on n'en parle plus.
             if let Some((va, vb)) = non.get(&(a, b)) {
                 if *va == la.identite_version_id && *vb == lb.identite_version_id {
@@ -174,23 +187,24 @@ impl PgEnt {
                 }
             }
             if let Some(s) = evaluer_doublon(&la.en_identite(), &lb.en_identite()) {
-                let raisons: Vec<&str> = s.raisons.iter().map(|r: &RaisonDoublon| r.code()).collect();
+                let raisons: Vec<&str> =
+                    s.raisons.iter().map(|r: &RaisonDoublon| r.code()).collect();
                 trouvees.push((a, b, i16::from(s.score), raisons.join(",")));
             }
         }
         trouvees.sort();
         trouvees.dedup_by(|x, y| x.0 == y.0 && x.1 == y.1);
 
-        let (va, vb, vs, vr): (Vec<Uuid>, Vec<Uuid>, Vec<i16>, Vec<String>) = trouvees.iter().cloned().fold(
-            (vec![], vec![], vec![], vec![]),
-            |mut acc, (a, b, s, r)| {
+        let (va, vb, vs, vr): (Vec<Uuid>, Vec<Uuid>, Vec<i16>, Vec<String>) = trouvees
+            .iter()
+            .cloned()
+            .fold((vec![], vec![], vec![], vec![]), |mut acc, (a, b, s, r)| {
                 acc.0.push(a);
                 acc.1.push(b);
                 acc.2.push(s);
                 acc.3.push(r);
                 acc
-            },
-        );
+            });
         // Nouvelles paires (jamais vues, ou revenues après avoir été obsolètes).
         let (nouvelles,): (i64,) = sqlx::query_as(
             "WITH t AS (SELECT * FROM unnest($2::uuid[], $3::uuid[], $4::int2[], $5::text[]) AS t(a, b, s, r)),
@@ -318,7 +332,9 @@ impl PgEnt {
             .collect();
         let mut out = Vec::new();
         for (id, a, b, score, raisons, detecte_le) in lignes {
-            let (Some(ea), Some(eb)) = (eleves.get(&a), eleves.get(&b)) else { continue };
+            let (Some(ea), Some(eb)) = (eleves.get(&a), eleves.get(&b)) else {
+                continue;
+            };
             out.push(DoublonVue {
                 id,
                 score: u8::try_from(score).unwrap_or(0),
@@ -352,14 +368,19 @@ impl PgEnt {
         eleve_y: Uuid,
         motif_code: &str,
     ) -> Result<(), EntDbError> {
-        if !self.a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesIdentiteModifier)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if !["jumeaux", "homonymes", "fratrie", "autre"].contains(&motif_code) {
             return Err(EntDbError::SaisieInvalide("motif de non-doublon inconnu"));
         }
         if eleve_x == eleve_y {
-            return Err(EntDbError::SaisieInvalide("deux élèves distincts sont attendus"));
+            return Err(EntDbError::SaisieInvalide(
+                "deux élèves distincts sont attendus",
+            ));
         }
         let (a, b) = paire_ordonnee(eleve_x, eleve_y);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -377,7 +398,9 @@ impl PgEnt {
             return Err(DomainError::NotFound.into());
         }
         if versions.iter().any(|v| v.2.is_some()) {
-            return Err(EntDbError::ConflitDossier("une des fiches est déjà fusionnée"));
+            return Err(EntDbError::ConflitDossier(
+                "une des fiches est déjà fusionnée",
+            ));
         }
         // Une fiche en confidentialité renforcée ne se manipule pas sans G6.
         let profil = self.profil_champs(etab, acteur, role).await?;

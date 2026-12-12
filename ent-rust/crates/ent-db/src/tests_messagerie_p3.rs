@@ -297,7 +297,10 @@ async fn p3_la_table_de_garde_n_est_plus_inscriptible_par_le_role_applicatif_et_
 /// Pid de la connexion qui **tient** le verrou : la sonde ne regarde que les sessions bloquées par elle (F8 : plus de
 /// recherche par texte de requête, qui attrapait n'importe quelle session d'un autre test sur la même base).
 pub(super) async fn pid_de(connexion: &mut sqlx::PgConnection) -> i32 {
-    let (pid,): (i32,) = sqlx::query_as("SELECT pg_backend_pid()").fetch_one(connexion).await.unwrap();
+    let (pid,): (i32,) = sqlx::query_as("SELECT pg_backend_pid()")
+        .fetch_one(connexion)
+        .await
+        .unwrap();
     pid
 }
 

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = std::env::var("ENT_DATABASE_URL").ok()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| { }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -78,10 +78,15 @@ fn contient(l: &[domain_eleve::Eleve], id: Uuid) -> bool {
 /// Accents, casse, traits d'union, apostrophes, fautes de frappe : on retrouve l'élève.
 #[tokio::test]
 async fn tolerante_aux_accents_a_la_casse_aux_traits_d_union_et_aux_fautes() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let nom = format!("Müller-Dubois{}", lettres(4));
     let e = eleve(&ent, cast.etablissement_id, &nom, "Éléonore", "6A", None).await;
-    let suffixe = nom.chars().skip("Müller-Dubois".chars().count()).collect::<String>();
+    let suffixe = nom
+        .chars()
+        .skip("Müller-Dubois".chars().count())
+        .collect::<String>();
     for q in [
         "eleonore",
         "ÉLÉONORE",
@@ -101,9 +106,21 @@ async fn tolerante_aux_accents_a_la_casse_aux_traits_d_union_et_aux_fautes() {
     let l = chercher(&ent, &cast, Role::Administratif, "eleonore zzzzzzzz").await;
     assert!(!contient(&l, e.id));
     // La classe est un critère de la désignation (« dubois 6A »).
-    let l = chercher(&ent, &cast, Role::Administratif, &format!("dubois{suffixe} 6a")).await;
+    let l = chercher(
+        &ent,
+        &cast,
+        Role::Administratif,
+        &format!("dubois{suffixe} 6a"),
+    )
+    .await;
     assert!(contient(&l, e.id));
-    let l = chercher(&ent, &cast, Role::Administratif, &format!("dubois{suffixe} 3c")).await;
+    let l = chercher(
+        &ent,
+        &cast,
+        Role::Administratif,
+        &format!("dubois{suffixe} 3c"),
+    )
+    .await;
     assert!(!contient(&l, e.id));
 }
 
@@ -111,7 +128,9 @@ async fn tolerante_aux_accents_a_la_casse_aux_traits_d_union_et_aux_fautes() {
 /// prénom d'état civil sans le droit G2 (pas d'oracle) ; avec G2, il se retrouve.
 #[tokio::test]
 async fn l_etat_civil_n_est_interrogeable_qu_avec_son_groupe() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     let nom = format!("Civil{}", lettres(5));
     let e = eleve(&ent, etab, &nom, "Samantha", "6A", None).await;
@@ -142,13 +161,34 @@ async fn l_etat_civil_n_est_interrogeable_qu_avec_son_groupe() {
     assert!(cle.contains("sam") && !cle.contains("samantha"), "{cle}");
     assert!(civil.contains("samantha"), "{civil}");
     // Secrétariat (G2 partout) : retrouvé par l'état civil comme par l'usage.
-    let l = chercher(&ent, &cast, Role::Administratif, &format!("samantha {}", nom.to_lowercase())).await;
+    let l = chercher(
+        &ent,
+        &cast,
+        Role::Administratif,
+        &format!("samantha {}", nom.to_lowercase()),
+    )
+    .await;
     assert!(contient(&l, e.id));
     // CPE (désignation seulement) : retrouvé par le prénom affiché, jamais par l'état civil.
-    let l = chercher(&ent, &cast, Role::Cpe, &format!("sam {}", nom.to_lowercase())).await;
+    let l = chercher(
+        &ent,
+        &cast,
+        Role::Cpe,
+        &format!("sam {}", nom.to_lowercase()),
+    )
+    .await;
     assert!(contient(&l, e.id), "le prénom affiché se cherche");
-    let l = chercher(&ent, &cast, Role::Cpe, &format!("samantha {}", nom.to_lowercase())).await;
-    assert!(!contient(&l, e.id), "le prénom d'état civil ne doit pas se déduire");
+    let l = chercher(
+        &ent,
+        &cast,
+        Role::Cpe,
+        &format!("samantha {}", nom.to_lowercase()),
+    )
+    .await;
+    assert!(
+        !contient(&l, e.id),
+        "le prénom d'état civil ne doit pas se déduire"
+    );
     let l = chercher(&ent, &cast, Role::Cpe, "samantha").await;
     assert!(!contient(&l, e.id));
 }
@@ -156,9 +196,15 @@ async fn l_etat_civil_n_est_interrogeable_qu_avec_son_groupe() {
 /// INE et numéro d'élève : seulement avec les droits correspondants, jamais par préfixe d'INE.
 #[tokio::test]
 async fn ine_et_numero_seulement_avec_les_droits() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
-    let ine = format!("{}{}", "98765", Uuid::new_v4().simple().to_string()[..6].to_uppercase());
+    let ine = format!(
+        "{}{}",
+        "98765",
+        Uuid::new_v4().simple().to_string()[..6].to_uppercase()
+    );
     let nom = format!("Ident{}", lettres(5));
     let e = eleve(&ent, etab, &nom, "Zoé", "6A", Some(&ine)).await;
     // Secrétariat (G3 partout) : INE complet.
@@ -188,7 +234,9 @@ async fn ine_et_numero_seulement_avec_les_droits() {
 /// beaucoup d'autres élèves de l'établissement répondent mieux à la requête.
 #[tokio::test]
 async fn la_portee_est_appliquee_avant_la_limite() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     // Le professeur du labo enseigne en 4B : Ginny (4B) est à lui, Ron (5A) ne l'est pas.
     let l = chercher(&ent, &cast, Role::Prof, "weasley").await;
@@ -199,25 +247,42 @@ async fn la_portee_est_appliquee_avant_la_limite() {
     // Beaucoup d'homonymes hors de sa portée ne doivent pas évincer ses propres élèves.
     let marque = lettres(6);
     for i in 0..60 {
-        eleve(&ent, etab, &format!("Foule{marque}"), &format!("Zita{}", lettres(2 + i % 2)), "5A", None).await;
+        eleve(
+            &ent,
+            etab,
+            &format!("Foule{marque}"),
+            &format!("Zita{}", lettres(2 + i % 2)),
+            "5A",
+            None,
+        )
+        .await;
     }
     let l = chercher(&ent, &cast, Role::Administratif, &format!("foule{marque}")).await;
     assert_eq!(l.len(), 50, "la limite s'applique");
     let l = chercher(&ent, &cast, Role::Prof, &format!("foule{marque}")).await;
-    assert!(l.is_empty(), "aucun de ces élèves n'est à lui : {}", l.len());
+    assert!(
+        l.is_empty(),
+        "aucun de ces élèves n'est à lui : {}",
+        l.len()
+    );
     // Un élève de sa classe qui répond moins bien apparaît quand même (portée avant limite).
     let e4b = eleve(&ent, etab, &format!("Foule{marque}"), "Zita", "4B", None).await;
     let _ = e4b; // la classe texte seule ne crée pas d'affectation : la portée vient du référentiel
     let harry = cast.eleve_lea_id;
     let l = chercher(&ent, &cast, Role::Prof, "potter").await;
-    assert!(contient(&l, harry), "Harry est en 4B, classe du professeur du labo");
+    assert!(
+        contient(&l, harry),
+        "Harry est en 4B, classe du professeur du labo"
+    );
 }
 
 /// Un élève en confidentialité renforcée ne sort pas de la recherche pour un tiers : ni le
 /// secrétariat ni la CPE (annuaire de tout l'établissement) ; la direction (G6) le voit.
 #[tokio::test]
 async fn eleve_protege_absent_de_la_recherche_pour_un_tiers() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     let nom = format!("Protege{}", lettres(5));
     let e = eleve(&ent, etab, &nom, "Lina", "6A", None).await;
@@ -255,7 +320,9 @@ async fn eleve_protege_absent_de_la_recherche_pour_un_tiers() {
 /// Un octet NUL est une saisie invalide, pas une panne ; les jokers SQL sont inertes.
 #[tokio::test]
 async fn saisies_hostiles() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let r = ent
         .search_eleves_pour_acteur(
             cast.etablissement_id,
@@ -266,7 +333,14 @@ async fn saisies_hostiles() {
         )
         .await;
     assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "{r:?}");
-    for q in ["%", "_", "\\", "'; DROP TABLE ent_eleve; --", "%%%%", "a%b_c"] {
+    for q in [
+        "%",
+        "_",
+        "\\",
+        "'; DROP TABLE ent_eleve; --",
+        "%%%%",
+        "a%b_c",
+    ] {
         let l = chercher(&ent, &cast, Role::Administratif, q).await;
         assert!(l.len() <= 50, "{q}");
     }
@@ -279,7 +353,9 @@ async fn saisies_hostiles() {
 /// Un autre établissement n'existe pas pour la recherche (D-013).
 #[tokio::test]
 async fn cloisonnement_entre_etablissements() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let autre = Uuid::new_v4();
     let nom = format!("Ailleurs{}", lettres(5));
     let e = eleve(&ent, autre, &nom, "Noa", "6A", Some("ZZ9988776655")).await;
@@ -292,29 +368,98 @@ async fn cloisonnement_entre_etablissements() {
 /// Critère de fin du lot : recherche < 100 ms sur 5 000 élèves (labo, PostgreSQL local).
 #[tokio::test]
 async fn recherche_sous_100_ms_sur_5000_eleves() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     // Établissement fixe : les 5 000 élèves (non supprimables : l'historique d'identité est en
     // ajout seul) sont créés une fois par base de test, puis réutilisés.
     let etab = Uuid::from_u128(0x5e6e_0000_0000_4000_8000_0000_0000_5000);
-    let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1")
-        .bind(etab)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let deja: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     let noms = [
-        "Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand", "Leroy", "Moreau",
-        "Simon", "Laurent", "Lefebvre", "Michel", "Garcia", "David", "Bertrand", "Roux", "Vincent", "Fournier",
-        "Morel", "Girard", "Andre", "Mercier", "Dupont", "Lambert", "Bonnet", "Francois", "Martinez", "Legrand",
-        "Benali", "Haddad", "Nguyen", "Da Silva", "Müller", "O'Brien", "Saint-Pierre", "Lemaître", "Çelik", "Ben Amar",
+        "Martin",
+        "Bernard",
+        "Dubois",
+        "Thomas",
+        "Robert",
+        "Richard",
+        "Petit",
+        "Durand",
+        "Leroy",
+        "Moreau",
+        "Simon",
+        "Laurent",
+        "Lefebvre",
+        "Michel",
+        "Garcia",
+        "David",
+        "Bertrand",
+        "Roux",
+        "Vincent",
+        "Fournier",
+        "Morel",
+        "Girard",
+        "Andre",
+        "Mercier",
+        "Dupont",
+        "Lambert",
+        "Bonnet",
+        "Francois",
+        "Martinez",
+        "Legrand",
+        "Benali",
+        "Haddad",
+        "Nguyen",
+        "Da Silva",
+        "Müller",
+        "O'Brien",
+        "Saint-Pierre",
+        "Lemaître",
+        "Çelik",
+        "Ben Amar",
     ];
     let prenoms = [
-        "Léa", "Lucas", "Emma", "Hugo", "Chloé", "Louis", "Manon", "Nathan", "Inès", "Gabriel", "Camille", "Jules",
-        "Sarah", "Adam", "Éloïse", "Raphaël", "Yanis", "Anaïs", "Mohamed", "Jean-Pierre", "Zoé", "Maëlys",
-        "Thomas", "Clara", "Noé", "Lilou", "Enzo", "Alice", "Tom", "Lola",
+        "Léa",
+        "Lucas",
+        "Emma",
+        "Hugo",
+        "Chloé",
+        "Louis",
+        "Manon",
+        "Nathan",
+        "Inès",
+        "Gabriel",
+        "Camille",
+        "Jules",
+        "Sarah",
+        "Adam",
+        "Éloïse",
+        "Raphaël",
+        "Yanis",
+        "Anaïs",
+        "Mohamed",
+        "Jean-Pierre",
+        "Zoé",
+        "Maëlys",
+        "Thomas",
+        "Clara",
+        "Noé",
+        "Lilou",
+        "Enzo",
+        "Alice",
+        "Tom",
+        "Lola",
     ];
     // 5 000 élèves en une requête (les déclencheurs de la base — identité, numéro, clé de
     // recherche — s'exécutent comme pour une création normale).
-    let n: i64 = if deja >= 5000 { deja } else { sqlx::query_scalar(
+    let n: i64 = if deja >= 5000 {
+        deja
+    } else {
+        sqlx::query_scalar(
         "WITH ins AS (
            INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe)
            SELECT gen_random_uuid(), $1,
@@ -330,31 +475,73 @@ async fn recherche_sous_100_ms_sur_5000_eleves() {
     .bind(prenoms.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     .fetch_one(ent.pool_verif())
     .await
-    .unwrap() };
+    .unwrap()
+    };
     assert!(n >= 5000);
-    sqlx::query("ANALYZE ent_eleve").execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("ANALYZE ent_eleve")
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
 
     let requetes = [
-        "martin", "martin lea", "mohamed benali", "benali", "lemaitre", "elo", "jean pierre", "mullr", "saint pierre",
-        "yanis 4b", "celik", "ben amar", "obrien", "dupnt", "francois zoe", "a", "ma",
+        "martin",
+        "martin lea",
+        "mohamed benali",
+        "benali",
+        "lemaitre",
+        "elo",
+        "jean pierre",
+        "mullr",
+        "saint pierre",
+        "yanis 4b",
+        "celik",
+        "ben amar",
+        "obrien",
+        "dupnt",
+        "francois zoe",
+        "a",
+        "ma",
     ];
     // Échauffement (plans, cache).
     for q in requetes {
-        ent.search_eleves_pour_acteur(etab, cast.administratif.user_id, Role::Administratif.as_str(), q, 50)
-            .await
-            .unwrap();
+        ent.search_eleves_pour_acteur(
+            etab,
+            cast.administratif.user_id,
+            Role::Administratif.as_str(),
+            q,
+            50,
+        )
+        .await
+        .unwrap();
     }
     let mut mesures: Vec<(u128, &str)> = Vec::new();
     for _ in 0..5 {
         for q in requetes {
             let t = Instant::now();
             let l = ent
-                .search_eleves_pour_acteur(etab, cast.administratif.user_id, Role::Administratif.as_str(), q, 50)
+                .search_eleves_pour_acteur(
+                    etab,
+                    cast.administratif.user_id,
+                    Role::Administratif.as_str(),
+                    q,
+                    50,
+                )
                 .await
                 .unwrap();
             let ms = t.elapsed().as_millis();
-            if ["martin", "lemaitre", "elo", "jean pierre", "saint pierre", "celik", "ben amar", "benali", "a", "ma"]
-                .contains(&q)
+            if [
+                "martin",
+                "lemaitre",
+                "elo",
+                "jean pierre",
+                "saint pierre",
+                "celik",
+                "ben amar",
+                "benali",
+                "a",
+                "ma",
+            ]
+            .contains(&q)
             {
                 assert!(!l.is_empty(), "« {q} » sans résultat");
             }

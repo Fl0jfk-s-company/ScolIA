@@ -2677,7 +2677,10 @@ fn filtre_en_clair(f: &FiltreRegistre<'_>) -> String {
         None => "Toutes les années".to_string(),
     }];
     if let Some(e) = f.etat {
-        morceaux.push(format!("état « {} »", ent_types::rgpd_violations::libelle_etat(e)));
+        morceaux.push(format!(
+            "état « {} »",
+            ent_types::rgpd_violations::libelle_etat(e)
+        ));
     }
     match f.nature_incident {
         Some("violation") => morceaux.push("violations de données seulement".into()),

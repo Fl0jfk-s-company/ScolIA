@@ -12,7 +12,10 @@ use uuid::Uuid;
 
 pub(super) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_brain_p0(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+        e.install_brain_p0();
+    })
+    .await;
     Some((ent, cast))
 }
 
@@ -50,7 +53,12 @@ pub(super) async fn eleve_neuf(ent: &PgEnt, etab: Uuid, nom: &str) -> Uuid {
 }
 
 /// Personne neuve AVEC compte de connexion (retourne personne_id, user_id).
-pub(super) async fn personne_avec_compte(ent: &PgEnt, etab: Uuid, nom: &str, email: &str) -> (Uuid, Uuid) {
+pub(super) async fn personne_avec_compte(
+    ent: &PgEnt,
+    etab: Uuid,
+    nom: &str,
+    email: &str,
+) -> (Uuid, Uuid) {
     let user = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at)
@@ -84,7 +92,12 @@ pub(super) async fn personne_avec_compte(ent: &PgEnt, etab: Uuid, nom: &str, ema
     (p, user)
 }
 
-pub(super) fn declaration(nom: &str, prenom: &str, email: Option<&str>, rang: i16) -> DeclarationResponsable {
+pub(super) fn declaration(
+    nom: &str,
+    prenom: &str,
+    email: Option<&str>,
+    rang: i16,
+) -> DeclarationResponsable {
     DeclarationResponsable {
         cle: Uuid::new_v4(),
         rang,
@@ -175,7 +188,11 @@ async fn parent_sans_compte_est_destinataire_selon_ses_preferences() {
         .telephones_parents_eleve(etab, eleve)
         .await
         .unwrap();
-    assert_eq!(tels, vec!["+33612345678".to_string()], "téléphone lu sur la fiche, normalisé E.164");
+    assert_eq!(
+        tels,
+        vec!["+33612345678".to_string()],
+        "téléphone lu sur la fiche, normalisé E.164"
+    );
     // Préférences : plus de SMS, e-mail conservé.
     ent.definir_preferences_for_actor(etab, d, r, res.personne.id, true, false, false)
         .await

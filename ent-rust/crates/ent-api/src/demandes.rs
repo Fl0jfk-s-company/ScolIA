@@ -13,14 +13,17 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::demandes::{
-    DemandeDemandeur, DemandeTraitant, DepotDemande, EtatDemande, Geste, RefusDemande, Valeur, ValeurSaisie,
+    DemandeDemandeur, DemandeTraitant, DepotDemande, EtatDemande, Geste, RefusDemande, Valeur,
+    ValeurSaisie,
 };
-use ent_db::demandes_hse::{DecisionHse, DepotHse, HeuresAbsentes, LigneHse, OptionsDecision, SeanceSaisie};
+use ent_db::demandes_hse::{
+    DecisionHse, DepotHse, HeuresAbsentes, LigneHse, OptionsDecision, SeanceSaisie,
+};
 use ent_db::demandes_repro::LigneImpression;
 use ent_types::demandes::{
-    ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
-    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto,
-    ValeurDepot, ValidationCopiesDto,
+    ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto,
+    EtatDemandeDto, GesteDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet,
+    PreteDto, RaccourciGuichet, ResultatDecisionHseDto, ValeurDepot, ValidationCopiesDto,
 };
 use uuid::Uuid;
 
@@ -54,11 +57,19 @@ type Echec = (StatusCode, String);
 
 /// Phrase fixe et code HTTP du refus : rien d'autre ne sort (NJ-93).
 fn echec(e: RefusDemande) -> Echec {
-    (StatusCode::from_u16(e.statut_http()).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), e.message_public().to_string())
+    (
+        StatusCode::from_u16(e.statut_http()).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+        e.message_public().to_string(),
+    )
 }
 
 fn etat(e: EtatDemande) -> EtatDemandeDto {
-    EtatDemandeDto { id: e.id, numero: e.numero, statut: e.statut, version: e.version }
+    EtatDemandeDto {
+        id: e.id,
+        numero: e.numero,
+        statut: e.statut,
+        version: e.version,
+    }
 }
 
 fn ma_demande(d: DemandeDemandeur) -> MaDemande {
@@ -104,7 +115,11 @@ fn valeur(v: ValeurDepot) -> Valeur {
 }
 
 fn champ(c: ChampDepot) -> ValeurSaisie {
-    ValeurSaisie { champ: c.champ, rang: c.rang, valeur: valeur(c.valeur) }
+    ValeurSaisie {
+        champ: c.champ,
+        rang: c.rang,
+        valeur: valeur(c.valeur),
+    }
 }
 
 /// Formulaire dédié d'une nature : le guichet y renvoie au lieu du formulaire générique.
@@ -117,7 +132,11 @@ fn formulaire_de(code: &str) -> Option<String> {
 }
 
 async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<Guichet>, Echec> {
-    let c = s.ent.catalogue_for_actor(session.etablissement_id, session.user_id, &session.role).await.map_err(echec)?;
+    let c = s
+        .ent
+        .catalogue_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
     Ok(Json(Guichet {
         natures: c
             .natures
@@ -136,7 +155,11 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
         raccourcis: c
             .raccourcis
             .into_iter()
-            .map(|r| RaccourciGuichet { code: r.code.to_string(), libelle: r.libelle.to_string(), lien: r.lien.to_string() })
+            .map(|r| RaccourciGuichet {
+                code: r.code.to_string(),
+                libelle: r.libelle.to_string(),
+                lien: r.lien.to_string(),
+            })
             .collect(),
         signalement_grave: c.signalement_grave.to_string(),
         numeros_urgence: c.numeros_urgence.iter().map(|n| (*n).to_string()).collect(),
@@ -162,37 +185,72 @@ async fn deposer(
     };
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, Some(&depot))
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Some(&depot),
+        )
         .await
         .map_err(echec)?;
     let e = s
         .ent
-        .deposer_demande_for_actor(session.etablissement_id, session.user_id, &session.role, &sources, depot)
+        .deposer_demande_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+            depot,
+        )
         .await
         .map_err(echec)?;
     Ok((StatusCode::CREATED, Json(etat(e))))
 }
 
-async fn mes_demandes(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<MaDemande>>, Echec> {
-    let l = s.ent.mes_demandes_for_actor(session.etablissement_id, session.user_id).await.map_err(echec)?;
+async fn mes_demandes(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<MaDemande>>, Echec> {
+    let l = s
+        .ent
+        .mes_demandes_for_actor(session.etablissement_id, session.user_id)
+        .await
+        .map_err(echec)?;
     Ok(Json(l.into_iter().map(ma_demande).collect()))
 }
 
-async fn ma_file(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<DemandeFile>>, Echec> {
+async fn ma_file(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<DemandeFile>>, Echec> {
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     let l = s
         .ent
-        .ma_file_for_actor(session.etablissement_id, session.user_id, &session.role, &sources)
+        .ma_file_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(l.into_iter().map(demande_file).collect()))
 }
 
-async fn detail(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Result<Json<MaDemande>, Echec> {
+async fn detail(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<MaDemande>, Echec> {
     let d = s
         .ent
         .demande_demandeur_for_actor(session.etablissement_id, session.user_id, id)
@@ -201,15 +259,34 @@ async fn detail(State(s): State<AppState>, session: EntSession, Path(id): Path<U
     Ok(Json(ma_demande(d)))
 }
 
-async fn geste(s: &AppState, session: &EntSession, id: Uuid, v: i32, g: Geste) -> Result<Json<EtatDemandeDto>, Echec> {
+async fn geste(
+    s: &AppState,
+    session: &EntSession,
+    id: Uuid,
+    v: i32,
+    g: Geste,
+) -> Result<Json<EtatDemandeDto>, Echec> {
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     let e = s
         .ent
-        .agir_sur_demande_for_actor(session.etablissement_id, session.user_id, &session.role, &sources, id, v, g)
+        .agir_sur_demande_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+            id,
+            v,
+            g,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(etat(e)))
@@ -268,47 +345,92 @@ async fn deposer_hse(
         seances: d
             .seances
             .into_iter()
-            .map(|x| SeanceSaisie { jour: x.jour, debut: x.debut, duree_quarts: x.duree_quarts, fait: x.fait, lieu: None })
+            .map(|x| SeanceSaisie {
+                jour: x.jour,
+                debut: x.debut,
+                duree_quarts: x.duree_quarts,
+                fait: x.fait,
+                lieu: None,
+            })
             .collect(),
         pour_le_compte_de: d.pour_le_compte_de,
     };
     let routage = depot.vers_depot_demande().map_err(echec)?;
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, Some(&routage))
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Some(&routage),
+        )
         .await
         .map_err(echec)?;
     let e = s
         .ent
-        .deposer_hse_for_actor(session.etablissement_id, session.user_id, &session.role, &sources, depot)
+        .deposer_hse_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+            depot,
+        )
         .await
         .map_err(echec)?;
     Ok((StatusCode::CREATED, Json(etat(e))))
 }
 
-async fn mes_hse(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneHseDto>>, Echec> {
-    let l = s.ent.mes_hse_for_actor(session.etablissement_id, session.user_id).await.map_err(echec)?;
+async fn mes_hse(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<LigneHseDto>>, Echec> {
+    let l = s
+        .ent
+        .mes_hse_for_actor(session.etablissement_id, session.user_id)
+        .await
+        .map_err(echec)?;
     Ok(Json(l.into_iter().map(ligne_hse).collect()))
 }
 
-async fn hse_a_decider(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneHseDto>>, Echec> {
+async fn hse_a_decider(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<LigneHseDto>>, Echec> {
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     let l = s
         .ent
-        .hse_a_decider_for_actor(session.etablissement_id, session.user_id, &session.role, &sources)
+        .hse_a_decider_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(l.into_iter().map(ligne_hse).collect()))
 }
 
-async fn enveloppe_hse(State(s): State<AppState>, session: EntSession) -> Result<Json<EnveloppeHseDto>, Echec> {
+async fn enveloppe_hse(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<EnveloppeHseDto>, Echec> {
     let e = s
         .ent
-        .enveloppe_hse_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .enveloppe_hse_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(EnveloppeHseDto {
@@ -327,11 +449,22 @@ async fn confirmer_hse(
 ) -> Result<Json<serde_json::Value>, Echec> {
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     s.ent
-        .confirmer_hse_for_actor(session.etablissement_id, session.user_id, &session.role, &sources, id)
+        .confirmer_hse_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &sources,
+            id,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(serde_json::json!({})))
@@ -345,13 +478,21 @@ async fn decider_hse(
 ) -> Result<Json<ResultatDecisionHseDto>, Echec> {
     let decision = match (d.decision.as_str(), d.volume_quarts, d.motif.clone()) {
         ("accordee", _, _) => DecisionHse::Accorder,
-        ("accordee_partiellement", Some(v), Some(m)) => DecisionHse::AccorderEnPartie { volume_quarts: v, motif: m },
+        ("accordee_partiellement", Some(v), Some(m)) => DecisionHse::AccorderEnPartie {
+            volume_quarts: v,
+            motif: m,
+        },
         ("refusee", _, Some(m)) => DecisionHse::Refuser { motif: m },
         _ => return Err(echec(RefusDemande::Invalide("La décision est incomplète."))),
     };
     let sources = s
         .ent
-        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map_err(echec)?;
     let r = s
@@ -365,7 +506,10 @@ async fn decider_hse(
             id,
             d.version,
             decision,
-            OptionsDecision { confirmer_depassement: d.confirmer_depassement, motif_depassement: d.motif_depassement },
+            OptionsDecision {
+                confirmer_depassement: d.confirmer_depassement,
+                motif_depassement: d.motif_depassement,
+            },
         )
         .await
         .map_err(echec)?;
@@ -398,18 +542,39 @@ fn ligne_copies(l: LigneImpression) -> LigneCopiesDto {
     }
 }
 
-async fn file_copies(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
-    let l = s.ent.file_impression_for_actor(session.etablissement_id, session.user_id, &session.role).await.map_err(echec)?;
+async fn file_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
+    let l = s
+        .ent
+        .file_impression_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
     Ok(Json(l.into_iter().map(ligne_copies).collect()))
 }
 
-async fn mes_copies(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
-    let l = s.ent.mes_repro_for_actor(session.etablissement_id, session.user_id).await.map_err(echec)?;
+async fn mes_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
+    let l = s
+        .ent
+        .mes_repro_for_actor(session.etablissement_id, session.user_id)
+        .await
+        .map_err(echec)?;
     Ok(Json(l.into_iter().map(ligne_copies).collect()))
 }
 
-async fn copies_a_valider(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
-    let l = s.ent.repro_a_valider_for_actor(session.etablissement_id, session.user_id, &session.role).await.map_err(echec)?;
+async fn copies_a_valider(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<LigneCopiesDto>>, Echec> {
+    let l = s
+        .ent
+        .repro_a_valider_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
     Ok(Json(l.into_iter().map(ligne_copies).collect()))
 }
 
@@ -421,7 +586,14 @@ async fn valider_copies(
 ) -> Result<Json<EtatDemandeDto>, Echec> {
     let e = s
         .ent
-        .valider_repro_for_actor(session.etablissement_id, session.user_id, &session.role, id, v.accepter, v.note.as_deref())
+        .valider_repro_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            v.accepter,
+            v.note.as_deref(),
+        )
         .await
         .map_err(echec)?;
     Ok(Json(etat(e)))
@@ -434,7 +606,12 @@ async fn impression_copies(
 ) -> Result<Json<EtatDemandeDto>, Echec> {
     let e = s
         .ent
-        .mettre_en_impression_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .mettre_en_impression_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(etat(e)))
@@ -449,7 +626,13 @@ async fn prete_copies(
 ) -> Result<Json<EtatDemandeDto>, Echec> {
     let e = s
         .ent
-        .marquer_prete_for_actor(session.etablissement_id, session.user_id, &session.role, id, p.lieu_retrait)
+        .marquer_prete_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            p.lieu_retrait,
+        )
         .await
         .map_err(echec)?;
     Ok(Json(etat(e)))

@@ -27,7 +27,8 @@ impl LimiteurJournal {
         maintenant: Instant,
         intervalle: Duration,
     ) -> bool {
-        self.autoriser_compte(cause, maintenant, intervalle).is_some()
+        self.autoriser_compte(cause, maintenant, intervalle)
+            .is_some()
     }
 
     /// Comme [`Self::autoriser`], et rend, quand la ligne peut s'écrire, le nombre de lignes écartées pour `cause` depuis
@@ -62,11 +63,9 @@ pub(crate) fn autoriser_global(cause: &'static str) -> bool {
 pub(crate) fn autoriser_global_compte(cause: &'static str) -> Option<u64> {
     // Verrou empoisonné : on journalise (mieux vaut une ligne de trop qu'un silence).
     match GLOBAL.lock() {
-        Ok(mut g) => g.get_or_insert_with(LimiteurJournal::default).autoriser_compte(
-            cause,
-            Instant::now(),
-            INTERVALLE_JOURNAL,
-        ),
+        Ok(mut g) => g
+            .get_or_insert_with(LimiteurJournal::default)
+            .autoriser_compte(cause, Instant::now(), INTERVALLE_JOURNAL),
         Err(_) => Some(0),
     }
 }
@@ -93,7 +92,11 @@ pub(crate) mod collecteur {
         fn event(&self, e: &tracing::Event<'_>) {
             struct Message(String);
             impl tracing::field::Visit for Message {
-                fn record_debug(&mut self, champ: &tracing::field::Field, valeur: &dyn std::fmt::Debug) {
+                fn record_debug(
+                    &mut self,
+                    champ: &tracing::field::Field,
+                    valeur: &dyn std::fmt::Debug,
+                ) {
                     if champ.name() == "message" {
                         self.0 = format!("{valeur:?}");
                     }
@@ -147,11 +150,23 @@ mod tests {
         let m = INTERVALLE_JOURNAL;
         assert_eq!(l.autoriser_compte("a", t0, m), Some(0));
         for s in 1..=3 {
-            assert_eq!(l.autoriser_compte("a", t0 + Duration::from_secs(s), m), None);
+            assert_eq!(
+                l.autoriser_compte("a", t0 + Duration::from_secs(s), m),
+                None
+            );
         }
-        assert_eq!(l.autoriser_compte("b", t0 + Duration::from_secs(4), m), Some(0));
-        assert_eq!(l.autoriser_compte("a", t0 + Duration::from_secs(60), m), Some(3));
-        assert_eq!(l.autoriser_compte("a", t0 + Duration::from_secs(120), m), Some(0));
+        assert_eq!(
+            l.autoriser_compte("b", t0 + Duration::from_secs(4), m),
+            Some(0)
+        );
+        assert_eq!(
+            l.autoriser_compte("a", t0 + Duration::from_secs(60), m),
+            Some(3)
+        );
+        assert_eq!(
+            l.autoriser_compte("a", t0 + Duration::from_secs(120), m),
+            Some(0)
+        );
     }
 
     /// T3 (faible 1 de E1 passe 5) : `signaler_echec_etablissement` — le **compteur** compte chaque échec, le **journal** ne
@@ -164,12 +179,18 @@ mod tests {
         let avant = crate::tenant_tx::echecs_par_etablissement();
         tracing::subscriber::with_default(Collecteur(journal.clone()), || {
             for _ in 0..5 {
-                crate::tenant_tx::signaler_echec_etablissement("t3_contexte_a", &"base indisponible");
+                crate::tenant_tx::signaler_echec_etablissement(
+                    "t3_contexte_a",
+                    &"base indisponible",
+                );
             }
             crate::tenant_tx::signaler_echec_etablissement("t3_contexte_b", &"base indisponible");
         });
         let lignes = journal.lock().unwrap().len();
-        assert_eq!(lignes, 2, "une ligne par contexte, pas une par échec : {lignes}");
+        assert_eq!(
+            lignes, 2,
+            "une ligne par contexte, pas une par échec : {lignes}"
+        );
         assert!(
             crate::tenant_tx::echecs_par_etablissement() >= avant + 6,
             "le compteur compte les six échecs, journalisés ou non"

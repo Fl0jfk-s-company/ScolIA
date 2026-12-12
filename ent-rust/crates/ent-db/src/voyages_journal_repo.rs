@@ -34,7 +34,8 @@ use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages_prestataires::ligne_propre;
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, tx, Acces, Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, personne_de, publier, refus, tx, Acces, Fait,
+    SortieLigne,
 };
 
 const PHOTOS_MAX: usize = 10;
@@ -215,12 +216,13 @@ async fn publications_de(
         v.dedup();
         v
     };
-    let consentis: HashSet<Uuid> = etats_effectifs(conn, etab, &eleves, Some(OBJET_DROIT_IMAGE), None)
-        .await?
-        .into_iter()
-        .filter(|(_, e)| *e == "accepte")
-        .map(|(id, _)| id)
-        .collect();
+    let consentis: HashSet<Uuid> =
+        etats_effectifs(conn, etab, &eleves, Some(OBJET_DROIT_IMAGE), None)
+            .await?
+            .into_iter()
+            .filter(|(_, e)| *e == "accepte")
+            .map(|(id, _)| id)
+            .collect();
     let mut out = Vec::new();
     for p in pubs {
         let mut montrees = Vec::new();
@@ -228,7 +230,11 @@ async fn publications_de(
         for ph in photos.iter().filter(|x| x.publication_id == p.id) {
             let m = par_photo.get(&ph.id).map(Vec::as_slice).unwrap_or(&[]);
             if photo_montrable(m, p.aucun_eleve_identifiable, &consentis) {
-                montrees.push(PhotoVue { id: ph.id, nom: ph.nom.clone(), taille: ph.taille });
+                montrees.push(PhotoVue {
+                    id: ph.id,
+                    nom: ph.nom.clone(),
+                    taille: ph.taille,
+                });
             } else {
                 masquees += 1;
             }
@@ -249,7 +255,12 @@ async fn publications_de(
 }
 
 /// Peut publier : le porteur, un délégué, ou qui gère la sortie (`voyages.modifier`).
-async fn peut_publier(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, acces: &Acces) -> Result<bool, EntDbError> {
+async fn peut_publier(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    acces: &Acces,
+) -> Result<bool, EntDbError> {
     if acces.gere(Action::VoyagesModifier) {
         return Ok(true);
     }
@@ -274,7 +285,11 @@ struct JournalLigne {
     ferme_le: Option<DateTime<Utc>>,
 }
 
-async fn journal_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Option<JournalLigne>, EntDbError> {
+async fn journal_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sortie: Uuid,
+) -> Result<Option<JournalLigne>, EntDbError> {
     sqlx::query_as("SELECT ferme_le FROM ent_sortie_journal_voyage WHERE etablissement_id = $1 AND sortie_id = $2")
         .bind(etab)
         .bind(sortie)
@@ -336,12 +351,19 @@ fn garde_gestion(acces: &Acces) -> Result<(), EntDbError> {
 
 impl PgEnt {
     /// VOY-176 (NX-33) : active le journal de voyage (audience = titulaires des participants).
-    pub async fn voyage_journal_activer(&self, a: &Acteur<'_>, id: Uuid) -> Result<JournalVue, EntDbError> {
+    pub async fn voyage_journal_activer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<JournalVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
         if !ETATS_PUBLIABLES.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "Le journal s'ouvre une fois la sortie autorisée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le journal s'ouvre une fois la sortie autorisée.",
+            ));
         }
         if journal_de(&mut t, a.etablissement_id, id).await?.is_some() {
             return Err(conflit());
@@ -365,11 +387,19 @@ impl PgEnt {
     }
 
     /// VOY-179 : ferme le journal (révocation immédiate des liens). Les publications restent jusqu'à la purge.
-    pub async fn voyage_journal_fermer(&self, a: &Acteur<'_>, id: Uuid) -> Result<JournalVue, EntDbError> {
+    pub async fn voyage_journal_fermer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<JournalVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
-        let motif = if acces.porteur { "organisateur" } else { "direction" };
+        let motif = if acces.porteur {
+            "organisateur"
+        } else {
+            "direction"
+        };
         let n = sqlx::query(
             "UPDATE ent_sortie_journal_voyage SET ferme_le = now(), ferme_motif = $3
               WHERE etablissement_id = $1 AND sortie_id = $2 AND ferme_le IS NULL",
@@ -422,14 +452,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ok as usize != ids.len() {
-            return Err(refus(RefusMetier::Invalide, "Un délégué doit être un encadrant de la sortie."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un délégué doit être un encadrant de la sortie.",
+            ));
         }
-        sqlx::query("DELETE FROM ent_sortie_journal_delegue WHERE etablissement_id = $1 AND sortie_id = $2")
-            .bind(a.etablissement_id)
-            .bind(id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_sortie_journal_delegue WHERE etablissement_id = $1 AND sortie_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
         for e in &ids {
             sqlx::query(
                 "INSERT INTO ent_sortie_journal_delegue (id, etablissement_id, sortie_id, encadrant_id, cree_par_user_id)
@@ -451,7 +486,11 @@ impl PgEnt {
     }
 
     /// Lecture de gestion : l'organisateur, les délégués et ceux qui gèrent la sortie.
-    pub async fn voyage_journal_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<JournalVue, EntDbError> {
+    pub async fn voyage_journal_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<JournalVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let peut = peut_publier(&mut t, a, &s, &acces).await?;
@@ -474,7 +513,10 @@ impl PgEnt {
         let point = saisie.type_ == "point_de_situation";
         if !matches!(saisie.type_.as_str(), "message" | "point_de_situation")
             || point != saisie.nature_point.is_some()
-            || saisie.nature_point.as_deref().is_some_and(|n| !matches!(n, "arrivee" | "depart" | "changement_programme"))
+            || saisie
+                .nature_point
+                .as_deref()
+                .is_some_and(|n| !matches!(n, "arrivee" | "depart" | "changement_programme"))
             || saisie.texte.chars().count() > if point { 300 } else { 4000 }
             || saisie.photos.len() > PHOTOS_MAX
             || (saisie.texte.trim().is_empty() && saisie.photos.is_empty() && !point)
@@ -482,7 +524,10 @@ impl PgEnt {
             return Err(invalide());
         }
         if point && !saisie.photos.is_empty() {
-            return Err(refus(RefusMetier::Invalide, "Un point de situation ne porte pas de photo."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un point de situation ne porte pas de photo.",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
@@ -490,11 +535,19 @@ impl PgEnt {
             return Err(introuvable());
         }
         if !ETATS_PUBLIABLES.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "Le journal ne reçoit de publication qu'une fois la sortie autorisée."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le journal ne reçoit de publication qu'une fois la sortie autorisée.",
+            ));
         }
         match journal_de(&mut t, a.etablissement_id, id).await? {
             Some(j) if j.ferme_le.is_none() => {}
-            _ => return Err(refus(RefusMetier::Conflit, "Le journal de voyage n'est pas ouvert.")),
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Le journal de voyage n'est pas ouvert.",
+                ))
+            }
         }
         // Validation des photos et des élèves marqués AVANT toute écriture.
         let mut valides = Vec::new();
@@ -509,7 +562,10 @@ impl PgEnt {
                 ));
             }
             if !p.eleves.is_empty() && saisie.aucun_eleve_identifiable {
-                return Err(refus(RefusMetier::Invalide, "Une photo marquée ne peut pas être déclarée sans élève identifiable."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Une photo marquée ne peut pas être déclarée sans élève identifiable.",
+                ));
             }
             let mut marques = p.eleves.clone();
             marques.sort();
@@ -526,13 +582,27 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if ok as usize != marques.len() {
-                return Err(refus(RefusMetier::Invalide, "Un élève marqué ne participe pas à la sortie."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Un élève marqué ne participe pas à la sortie.",
+                ));
             }
             let v = self
                 .politique_fichiers()
                 .valider(UsageFichier::Photo, &p.nom, p.mime.as_deref(), &p.contenu)
-                .map_err(|_| refus(RefusMetier::Invalide, "Photo refusée (type, taille ou contenu)."))?;
-            valides.push((v.extension, v.mime, ligne_propre(&v.nom, 200), marques, p.contenu.clone()));
+                .map_err(|_| {
+                    refus(
+                        RefusMetier::Invalide,
+                        "Photo refusée (type, taille ou contenu).",
+                    )
+                })?;
+            valides.push((
+                v.extension,
+                v.mime,
+                ligne_propre(&v.nom, 200),
+                marques,
+                p.contenu.clone(),
+            ));
         }
         let pid = Uuid::new_v4();
         sqlx::query(
@@ -555,7 +625,8 @@ impl PgEnt {
             let ph = Uuid::new_v4();
             let cle = ObjectStore::key_for(a.etablissement_id, "journal_voyage", ph, ext);
             let info = self.objet_put(&cle, &octets).await?;
-            crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(mime)).await?;
+            crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(mime))
+                .await?;
             sqlx::query(
                 "INSERT INTO ent_sortie_publication_photo (id, etablissement_id, publication_id, cle_objet, nom, mime, taille, sha256)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -584,9 +655,28 @@ impl PgEnt {
                 .map_err(db)?;
             }
         }
-        journaliser(&mut t, a, id, Fait { champ: Some(if point { "point_de_situation" } else { "message" }), ..Fait::simple("journal_publication") })
-            .await?;
-        let ev = publier(&mut t, a, "voyages.publication", id, json!({ "type": saisie.type_ })).await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some(if point {
+                    "point_de_situation"
+                } else {
+                    "message"
+                }),
+                ..Fait::simple("journal_publication")
+            },
+        )
+        .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.publication",
+            id,
+            json!({ "type": saisie.type_ }),
+        )
+        .await?;
         let mut v = publications_de(&mut t, a.etablissement_id, id, true).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
@@ -595,7 +685,12 @@ impl PgEnt {
     }
 
     /// VOY-179 : retire une publication (auteur ou gestionnaire).
-    pub async fn voyage_journal_publication_retirer(&self, a: &Acteur<'_>, id: Uuid, publication: Uuid) -> Result<(), EntDbError> {
+    pub async fn voyage_journal_publication_retirer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        publication: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let auteur: Option<Uuid> = sqlx::query_scalar(
@@ -610,7 +705,9 @@ impl PgEnt {
         let Some(auteur) = auteur else {
             return Err(introuvable());
         };
-        if !(acces.gere(Action::VoyagesModifier) || (auteur == a.user_id && peut_publier(&mut t, a, &s, &acces).await?)) {
+        if !(acces.gere(Action::VoyagesModifier)
+            || (auteur == a.user_id && peut_publier(&mut t, a, &s, &acces).await?))
+        {
             return Err(introuvable());
         }
         let n = sqlx::query(
@@ -646,7 +743,10 @@ impl PgEnt {
         garde_gestion(&acces)?;
         if garder {
             let v = publications_de(&mut t, a.etablissement_id, id, true).await?;
-            let p = v.iter().find(|p| p.id == publication && p.retiree == Some(false)).ok_or_else(introuvable)?;
+            let p = v
+                .iter()
+                .find(|p| p.id == publication && p.retiree == Some(false))
+                .ok_or_else(introuvable)?;
             if p.photos_masquees.unwrap_or(0) > 0 {
                 return Err(refus(
                     RefusMetier::Conflit,
@@ -688,7 +788,10 @@ const AUDIENCE_COMPTE: &str = "
 
 impl PgEnt {
     /// Journaux de voyage visibles de l'appelant (titulaire ou élève d'un participant qui part encore).
-    pub async fn voyages_journal_famille(&self, a: &Acteur<'_>) -> Result<Vec<JournalFamille>, EntDbError> {
+    pub async fn voyages_journal_famille(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<JournalFamille>, EntDbError> {
         let mut t = tx(self, a).await?;
         let sql = format!(
             "SELECT DISTINCT s.id, s.titre, s.debut, s.fin
@@ -700,12 +803,23 @@ impl PgEnt {
                 AND ({AUDIENCE_COMPTE})
               ORDER BY s.debut"
         );
-        let sorties: Vec<(Uuid, String, DateTime<Utc>, DateTime<Utc>)> =
-            sqlx::query_as(&sql).bind(a.etablissement_id).bind(a.user_id).fetch_all(&mut *t).await.map_err(db)?;
+        let sorties: Vec<(Uuid, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(&sql)
+            .bind(a.etablissement_id)
+            .bind(a.user_id)
+            .fetch_all(&mut *t)
+            .await
+            .map_err(db)?;
         let mut out = Vec::new();
         for (sid, titre, debut, fin) in sorties {
             let publications = publications_de(&mut t, a.etablissement_id, sid, false).await?;
-            out.push(JournalFamille { sortie_id: sid, titre, debut, fin, auteur: "L'équipe du voyage", publications });
+            out.push(JournalFamille {
+                sortie_id: sid,
+                titre,
+                debut,
+                fin,
+                auteur: "L'équipe du voyage",
+                publications,
+            });
         }
         t.commit().await.map_err(db)?;
         Ok(out)
@@ -786,7 +900,12 @@ fn empreinte_jeton(jeton: &str) -> String {
 
 /// Jeton : `<établissement>.<secret>` — l'établissement n'est pas un secret, il oriente seulement la recherche.
 fn nouveau_jeton(etab: Uuid) -> String {
-    format!("{}.{}{}", etab.simple(), Uuid::new_v4().simple(), Uuid::new_v4().simple())
+    format!(
+        "{}.{}{}",
+        etab.simple(),
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    )
 }
 
 fn etab_du_jeton(jeton: &str) -> Option<Uuid> {
@@ -802,7 +921,11 @@ struct LienLu {
     sortie_id: Uuid,
 }
 
-async fn lien_valide(conn: &mut PgConnection, etab: Uuid, jeton: &str) -> Result<LienLu, EntDbError> {
+async fn lien_valide(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jeton: &str,
+) -> Result<LienLu, EntDbError> {
     let row: Option<(Uuid, Uuid, i32, Option<DateTime<Utc>>)> = sqlx::query_as(
         "SELECT l.id, l.sortie_id, l.fenetre_nombre, l.fenetre_debut
            FROM ent_sortie_journal_lien l
@@ -826,7 +949,10 @@ async fn lien_valide(conn: &mut PgConnection, etab: Uuid, jeton: &str) -> Result
     };
     let recent = debut.is_some_and(|d| (Utc::now() - d).num_seconds() < 600);
     if recent && n >= LIEN_LECTURES_MAX {
-        return Err(refus(RefusMetier::Interdit, "Trop de lectures : réessayez dans quelques minutes."));
+        return Err(refus(
+            RefusMetier::Interdit,
+            "Trop de lectures : réessayez dans quelques minutes.",
+        ));
     }
     sqlx::query(
         "UPDATE ent_sortie_journal_lien
@@ -860,7 +986,12 @@ impl PgEnt {
         garde_gestion(&acces)?;
         match journal_de(&mut t, a.etablissement_id, id).await? {
             Some(j) if j.ferme_le.is_none() => {}
-            _ => return Err(refus(RefusMetier::Conflit, "Le journal de voyage n'est pas ouvert.")),
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Le journal de voyage n'est pas ouvert.",
+                ))
+            }
         }
         let cibles: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT sp.id, k.personne_id
@@ -899,8 +1030,17 @@ impl PgEnt {
             .map_err(db)?;
             jetons.push((personne, jeton));
         }
-        journaliser(&mut t, a, id, Fait { champ: Some("liens"), apres: Some(jetons.len().to_string()), ..Fait::simple("journal_liens_emis") })
-            .await?;
+        journaliser(
+            &mut t,
+            a,
+            id,
+            Fait {
+                champ: Some("liens"),
+                apres: Some(jetons.len().to_string()),
+                ..Fait::simple("journal_liens_emis")
+            },
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         for (personne, jeton) in &jetons {
             port.distribuer(a.etablissement_id, id, *personne, jeton);
@@ -941,21 +1081,33 @@ impl PgEnt {
         let etab = etab_du_jeton(jeton).ok_or_else(introuvable)?;
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lien = lien_valide(&mut t, etab, jeton).await?;
-        let (titre, debut, fin): (String, DateTime<Utc>, DateTime<Utc>) =
-            sqlx::query_as("SELECT titre, debut, fin FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(lien.sortie_id)
-                .fetch_one(&mut *t)
-                .await
-                .map_err(db)?;
+        let (titre, debut, fin): (String, DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+            "SELECT titre, debut, fin FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(lien.sortie_id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         let publications = publications_de(&mut t, etab, lien.sortie_id, false).await?;
         t.commit().await.map_err(db)?;
         let _ = lien.id;
-        Ok(JournalFamille { sortie_id: lien.sortie_id, titre, debut, fin, auteur: "L'équipe du voyage", publications })
+        Ok(JournalFamille {
+            sortie_id: lien.sortie_id,
+            titre,
+            debut,
+            fin,
+            auteur: "L'équipe du voyage",
+            publications,
+        })
     }
 
     /// Photo par lien nominatif : mêmes contrôles que la lecture, plus le consentement de chaque élève.
-    pub async fn voyage_journal_photo_par_lien(&self, jeton: &str, photo: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+    pub async fn voyage_journal_photo_par_lien(
+        &self,
+        jeton: &str,
+        photo: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
         let etab = etab_du_jeton(jeton).ok_or_else(introuvable)?;
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lien = lien_valide(&mut t, etab, jeton).await?;
@@ -1073,9 +1225,18 @@ mod tests {
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         let consentis: HashSet<Uuid> = [a].into_iter().collect();
         assert!(photo_montrable(&[a], false, &consentis));
-        assert!(!photo_montrable(&[a, b], false, &consentis), "un seul non consentant masque la photo");
-        assert!(!photo_montrable(&[], false, &consentis), "sans marquage ni déclaration : masquée");
-        assert!(photo_montrable(&[], true, &consentis), "déclaration explicite : montrée");
+        assert!(
+            !photo_montrable(&[a, b], false, &consentis),
+            "un seul non consentant masque la photo"
+        );
+        assert!(
+            !photo_montrable(&[], false, &consentis),
+            "sans marquage ni déclaration : masquée"
+        );
+        assert!(
+            photo_montrable(&[], true, &consentis),
+            "déclaration explicite : montrée"
+        );
         assert!(!photo_montrable(&[b], true, &consentis));
     }
 

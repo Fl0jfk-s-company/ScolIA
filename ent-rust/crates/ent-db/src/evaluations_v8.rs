@@ -56,7 +56,14 @@ pub mod types_v8 {
     pub const PERIODE_CLOSE: &str = "evaluations.periode_close";
 }
 
-const STATUTS_PROPOSABLES: [&str; 6] = ["note", "absent", "a_rattraper", "dispense", "non_rendu", "non_note"];
+const STATUTS_PROPOSABLES: [&str; 6] = [
+    "note",
+    "absent",
+    "a_rattraper",
+    "dispense",
+    "non_rendu",
+    "non_note",
+];
 
 /// Rang d'un état de période (même échelle que `eva_etat_rang`, 463).
 fn rang(etat: &str) -> i32 {
@@ -96,7 +103,11 @@ pub struct BilanFinDePeriode {
 
 impl BilanFinDePeriode {
     pub fn total(&self) -> usize {
-        self.reouvertures_refermees + self.instantanes + self.publiees + self.appreciations_closes + self.rappels
+        self.reouvertures_refermees
+            + self.instantanes
+            + self.publiees
+            + self.appreciations_closes
+            + self.rappels
     }
 }
 
@@ -118,7 +129,12 @@ struct Calcul {
     empreinte: String,
 }
 
-fn motif_borne(m: &str, min: usize, max: usize, message: &'static str) -> Result<String, EntDbError> {
+fn motif_borne(
+    m: &str,
+    min: usize,
+    max: usize,
+    message: &'static str,
+) -> Result<String, EntDbError> {
     let m = texte_borne(m, max)?;
     if m.chars().count() < min {
         return Err(refus(message));
@@ -128,7 +144,11 @@ fn motif_borne(m: &str, min: usize, max: usize, message: &'static str) -> Result
 
 fn classes_du_geste(classes: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
     let mut vues = HashSet::new();
-    let classes: Vec<Uuid> = classes.iter().copied().filter(|c| vues.insert(*c)).collect();
+    let classes: Vec<Uuid> = classes
+        .iter()
+        .copied()
+        .filter(|c| vues.insert(*c))
+        .collect();
     if classes.is_empty() {
         return Err(refus("au moins une classe est requise"));
     }
@@ -159,8 +179,14 @@ async fn classe_periode_tx(
     .await
     .map_err(db)?
     .ok_or_else(introuvable)?;
-    if !l.try_get::<Option<bool>, _>("applicable").map_err(db)?.unwrap_or(false) {
-        return Err(refus("cette période n'appartient pas à la périodisation de la classe"));
+    if !l
+        .try_get::<Option<bool>, _>("applicable")
+        .map_err(db)?
+        .unwrap_or(false)
+    {
+        return Err(refus(
+            "cette période n'appartient pas à la périodisation de la classe",
+        ));
     }
     sqlx::query("SELECT eva_etat_assurer($1, $2, $3)")
         .bind(etab)
@@ -220,14 +246,20 @@ async fn est_pp_tx(
 }
 
 /// Élèves de la classe pour la période (dernière affectation de classe dans la période, 704).
-async fn eleves_classe_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Vec<Uuid>, EntDbError> {
-    sqlx::query_scalar("SELECT eleve_id FROM eva_eleves_classe_periode($1, $2, $3) ORDER BY eleve_id")
-        .bind(etab)
-        .bind(cp.periode_id)
-        .bind(cp.classe_id)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(db)
+async fn eleves_classe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    cp: &ClassePeriode,
+) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT eleve_id FROM eva_eleves_classe_periode($1, $2, $3) ORDER BY eleve_id",
+    )
+    .bind(etab)
+    .bind(cp.periode_id)
+    .bind(cp.classe_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
 }
 
 /// Évaluations ouvertes de la période qui concernent au moins un élève de la classe, avec leurs cases vides, et si leur
@@ -282,7 +314,13 @@ async fn evaluations_classe_tx(
         .map_err(db)
 }
 
-fn ligne_moyenne(eleve: Uuid, nature: &'static str, matiere: Option<Uuid>, m: &domain_eleve::evaluation_moteur::MoyenneCalculee, coef_m: Option<i64>) -> LigneCalc {
+fn ligne_moyenne(
+    eleve: Uuid,
+    nature: &'static str,
+    matiere: Option<Uuid>,
+    m: &domain_eleve::evaluation_moteur::MoyenneCalculee,
+    coef_m: Option<i64>,
+) -> LigneCalc {
     LigneCalc {
         eleve,
         nature,
@@ -300,10 +338,22 @@ fn lignes_eleve(eleve: Uuid, m: &MoyennesEleve) -> Vec<LigneCalc> {
         .iter()
         .map(|x| {
             let matiere = (x.matiere_id != Uuid::nil()).then_some(x.matiere_id);
-            ligne_moyenne(eleve, "moyenne_matiere", matiere, &x.moyenne, Some(x.coef_m))
+            ligne_moyenne(
+                eleve,
+                "moyenne_matiere",
+                matiere,
+                &x.moyenne,
+                Some(x.coef_m),
+            )
         })
         .collect();
-    out.push(ligne_moyenne(eleve, "moyenne_generale", None, &m.generale, None));
+    out.push(ligne_moyenne(
+        eleve,
+        "moyenne_generale",
+        None,
+        &m.generale,
+        None,
+    ));
     out
 }
 
@@ -332,7 +382,11 @@ fn empreinte(lignes: &[LigneCalc], appreciations: &[(Uuid, i32)]) -> String {
 }
 
 /// Calcule ce que serait l'instantané de la classe maintenant (moteur du personnel : toutes les évaluations ouvertes).
-async fn calculer_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Calcul, EntDbError> {
+async fn calculer_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    cp: &ClassePeriode,
+) -> Result<Calcul, EntDbError> {
     let eleves = eleves_classe_tx(tx, etab, cp).await?;
     let mut lignes = Vec::new();
     for eleve in &eleves {
@@ -351,7 +405,11 @@ async fn calculer_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> R
     .await
     .map_err(db)?;
     let empreinte = empreinte(&lignes, &appreciations);
-    Ok(Calcul { lignes, appreciations, empreinte })
+    Ok(Calcul {
+        lignes,
+        appreciations,
+        empreinte,
+    })
 }
 
 async fn derniere_version_tx(
@@ -397,7 +455,11 @@ async fn prendre_instantane_tx(
         }
     }
     let version = derniere.as_ref().map_or(1, |(v, _)| v + 1);
-    let motif = if version == 1 { None } else { Some(motif.unwrap_or("nouvelle version").to_string()) };
+    let motif = if version == 1 {
+        None
+    } else {
+        Some(motif.unwrap_or("nouvelle version").to_string())
+    };
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO eva_instantane (id, etablissement_id, classe_id, periode_id, version, empreinte, motif, pris_par)
@@ -489,7 +551,10 @@ async fn finaliser_arret_tx(
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
     // Elle le sera à l'arrêt de la dernière classe de son public. L'instantané de cette classe la compte déjà.
-    for e in evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes) {
+    for e in evaluations
+        .iter()
+        .filter(|e| e.a_publier && !e.attend_autres_classes)
+    {
         let auteur: Option<Uuid> = sqlx::query_scalar(
             "SELECT cree_par FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL FOR UPDATE",
         )
@@ -500,7 +565,14 @@ async fn finaliser_arret_tx(
         .map_err(db)?
         .flatten();
         publier_auto(tx, etab, e.evaluation_id, maintenant, "publiee_auto_arret").await?;
-        publier_evt_sys(tx, etab, types_v3::EVALUATION_PUBLIEE, e.evaluation_id, auteur).await?;
+        publier_evt_sys(
+            tx,
+            etab,
+            types_v3::EVALUATION_PUBLIEE,
+            e.evaluation_id,
+            auteur,
+        )
+        .await?;
         publiees += 1;
     }
     let premiere = derniere_version_tx(tx, etab, cp).await?.is_none();
@@ -531,7 +603,10 @@ async fn refermer_reouverture_tx(
 
 /// Ouvre le point de sauvegarde d'une classe du passage quotidien (M2).
 async fn point_classe_tx(tx: &mut TenantTx<'_>) -> Result<(), EntDbError> {
-    sqlx::query("SAVEPOINT eva_v8_classe").execute(&mut **tx).await.map_err(db)?;
+    sqlx::query("SAVEPOINT eva_v8_classe")
+        .execute(&mut **tx)
+        .await
+        .map_err(db)?;
     Ok(())
 }
 
@@ -547,12 +622,21 @@ async fn fin_point_classe_tx<T>(
 ) -> Result<Option<T>, EntDbError> {
     match r {
         Ok(v) => {
-            sqlx::query("RELEASE SAVEPOINT eva_v8_classe").execute(&mut **tx).await.map_err(db)?;
+            sqlx::query("RELEASE SAVEPOINT eva_v8_classe")
+                .execute(&mut **tx)
+                .await
+                .map_err(db)?;
             Ok(Some(v))
         }
         Err(e) => {
-            sqlx::query("ROLLBACK TO SAVEPOINT eva_v8_classe").execute(&mut **tx).await.map_err(db)?;
-            sqlx::query("RELEASE SAVEPOINT eva_v8_classe").execute(&mut **tx).await.map_err(db)?;
+            sqlx::query("ROLLBACK TO SAVEPOINT eva_v8_classe")
+                .execute(&mut **tx)
+                .await
+                .map_err(db)?;
+            sqlx::query("RELEASE SAVEPOINT eva_v8_classe")
+                .execute(&mut **tx)
+                .await
+                .map_err(db)?;
             tracing::warn!(etape, %periode, %classe, error = ?e, "passage V8 : classe en échec, les autres continuent");
             *echecs += 1;
             Ok(None)
@@ -610,7 +694,10 @@ async fn changer_etat_tx(
 /// Moyenne affichée de la matière (ou `None`).
 fn moyenne_de(m: &MoyennesEleve, matiere: Option<Uuid>) -> Option<i64> {
     let cle = matiere.unwrap_or(Uuid::nil());
-    m.matieres.iter().find(|x| x.matiere_id == cle).and_then(|x| x.moyenne.affichee_m)
+    m.matieres
+        .iter()
+        .find(|x| x.matiere_id == cle)
+        .and_then(|x| x.moyenne.affichee_m)
 }
 
 /// Contexte d'un résultat à corriger : période de l'élève, matière du cours, barème, cours.
@@ -655,9 +742,13 @@ async fn cible_tx(
 
 fn exiger_fenetre_correction(etat: &str) -> Result<(), EntDbError> {
     match rang(etat) {
-        0 => Err(conflit("la période de l'élève est ouverte : la note se saisit dans la grille")),
+        0 => Err(conflit(
+            "la période de l'élève est ouverte : la note se saisit dans la grille",
+        )),
         1..=3 => Ok(()),
-        _ => Err(conflit("période close : la correction passe par un bulletin rectificatif (socle 23)")),
+        _ => Err(conflit(
+            "période close : la correction passe par un bulletin rectificatif (socle 23)",
+        )),
     }
 }
 
@@ -669,9 +760,22 @@ async fn verrouiller_cible_tx(
     etab: Uuid,
     cible: CibleCorrection,
 ) -> Result<(ClassePeriode, CibleCorrection), EntDbError> {
-    let cp = classe_periode_tx(tx, etab, cible.periode.periode_id, cible.periode.classe_id, true).await?;
+    let cp = classe_periode_tx(
+        tx,
+        etab,
+        cible.periode.periode_id,
+        cible.periode.classe_id,
+        true,
+    )
+    .await?;
     exiger_fenetre_correction(&cp.etat)?;
-    let cible = CibleCorrection { periode: PeriodeEleve { etat: cp.etat.clone(), ..cible.periode }, ..cible };
+    let cible = CibleCorrection {
+        periode: PeriodeEleve {
+            etat: cp.etat.clone(),
+            ..cible.periode
+        },
+        ..cible
+    };
     Ok((cp, cible))
 }
 
@@ -681,7 +785,9 @@ fn statut_propose(statut: &str, valeur_m: Option<i64>) -> Result<StatutCalcul, E
     }
     let s = StatutCalcul::parse(statut).ok_or(refus("statut inconnu ou non saisissable"))?;
     if (s == StatutCalcul::Note) != valeur_m.is_some() {
-        return Err(refus("une note porte une valeur, un autre statut n'en porte pas"));
+        return Err(refus(
+            "une note porte une valeur, un autre statut n'en porte pas",
+        ));
     }
     Ok(s)
 }
@@ -734,7 +840,10 @@ async fn ecrire_avec_effet_tx(
     ))
 }
 
-fn dto_demande(r: &sqlx::postgres::PgRow, acteur: Uuid) -> Result<DemandeCorrectionDto, EntDbError> {
+fn dto_demande(
+    r: &sqlx::postgres::PgRow,
+    acteur: Uuid,
+) -> Result<DemandeCorrectionDto, EntDbError> {
     let demandeur: Uuid = r.try_get("demandeur").map_err(db)?;
     Ok(DemandeCorrectionDto {
         id: r.try_get("id").map_err(db)?,
@@ -848,14 +957,18 @@ async fn etat_saisie_tx(
     let mut lignes = Vec::new();
     let mut sans_evaluation = 0i64;
     for c in &cours {
-        let evs: Vec<&EvaluationArretDto> = evaluations.iter().filter(|e| e.cours_id == *c).collect();
+        let evs: Vec<&EvaluationArretDto> =
+            evaluations.iter().filter(|e| e.cours_id == *c).collect();
         let public = match concernes.get(c) {
             Some(s) => s.clone(),
             None if cours_classe.contains(c) => classe_eleves.clone(),
             None => BTreeSet::new(),
         };
         let manquantes = if arretee {
-            public.iter().filter(|e| !avec_appreciation.contains(&(*c, **e))).count() as i64
+            public
+                .iter()
+                .filter(|e| !avec_appreciation.contains(&(*c, **e)))
+                .count() as i64
         } else {
             0
         };
@@ -865,7 +978,10 @@ async fn etat_saisie_tx(
         lignes.push(CoursSaisieDto {
             cours_id: *c,
             libelle: libelles.get(c).cloned().unwrap_or_default(),
-            professeurs: profs.get(c).map(|s| s.iter().copied().collect()).unwrap_or_default(),
+            professeurs: profs
+                .get(c)
+                .map(|s| s.iter().copied().collect())
+                .unwrap_or_default(),
             evaluations: evs.len() as i64,
             non_publiees: evs.iter().filter(|e| e.a_publier).count() as i64,
             cases_vides: evs.iter().map(|e| e.cases_vides).sum(),
@@ -889,10 +1005,16 @@ async fn etat_saisie_tx(
     let professeurs = tous_profs
         .iter()
         .map(|p| {
-            let siens: Vec<&CoursSaisieDto> = lignes.iter().filter(|l| l.professeurs.contains(p)).collect();
+            let siens: Vec<&CoursSaisieDto> = lignes
+                .iter()
+                .filter(|l| l.professeurs.contains(p))
+                .collect();
             let non_publiees = siens.iter().map(|l| l.non_publiees).sum();
             let cases_vides = siens.iter().map(|l| l.cases_vides).sum();
-            let sans = siens.iter().filter(|l| l.evaluations == 0 && cours_classe.contains(&l.cours_id)).count() as i64;
+            let sans = siens
+                .iter()
+                .filter(|l| l.evaluations == 0 && cours_classe.contains(&l.cours_id))
+                .count() as i64;
             let appreciations = siens.iter().map(|l| l.appreciations_manquantes).sum();
             ManquesProfesseurDto {
                 prof_user_id: *p,
@@ -900,7 +1022,13 @@ async fn etat_saisie_tx(
                 cases_vides,
                 cours_sans_evaluation: sans,
                 appreciations_manquantes: appreciations,
-                message: message_relance(non_publiees, cases_vides, sans, appreciations, cp.date_arret.filter(|_| !arretee)),
+                message: message_relance(
+                    non_publiees,
+                    cases_vides,
+                    sans,
+                    appreciations,
+                    cp.date_arret.filter(|_| !arretee),
+                ),
                 relance_aujourdhui: relances_du_jour.contains(p),
             }
         })
@@ -956,7 +1084,12 @@ async fn inserer_relance_tx(
     if let Some(id) = id {
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
-            type_name: if nature == "manuelle" { types_v8::RELANCE } else { types_v8::RAPPEL_SAISIE }.to_string(),
+            type_name: if nature == "manuelle" {
+                types_v8::RELANCE
+            } else {
+                types_v8::RAPPEL_SAISIE
+            }
+            .to_string(),
             aggregate: AggregateKind::NotePeriode,
             aggregate_id: cp.periode_id,
             eleve_id: None,
@@ -969,7 +1102,11 @@ async fn inserer_relance_tx(
 }
 
 /// Contrôle de fin d'année de 3ᵉ (R-03, CE-63, EVA-188).
-async fn controle_3e_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Controle3eDto, EntDbError> {
+async fn controle_3e_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    cp: &ClassePeriode,
+) -> Result<Controle3eDto, EntDbError> {
     let applicable: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM ent_classe c
@@ -1012,7 +1149,12 @@ async fn controle_3e_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -
             let mut avec_moyenne: HashSet<Uuid> = HashSet::new();
             for p in &periodes {
                 let m = moyennes_tx(tx, etab, eleve, *p, false).await?;
-                avec_moyenne.extend(m.matieres.iter().filter(|x| x.moyenne.exacte.is_some()).map(|x| x.matiere_id));
+                avec_moyenne.extend(
+                    m.matieres
+                        .iter()
+                        .filter(|x| x.moyenne.exacte.is_some())
+                        .map(|x| x.matiere_id),
+                );
             }
             let dispenses: Vec<Option<Uuid>> = sqlx::query_scalar(
                 "SELECT matiere_id FROM eva_dispense_port
@@ -1049,7 +1191,11 @@ async fn controle_3e_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -
             .map_err(db)?;
             for (matiere, libelle) in obligatoires {
                 if !avec_moyenne.contains(&matiere) && !dispenses.contains(&Some(matiere)) {
-                    manques.push(ManqueAnnuelDto { eleve_id: eleve, matiere_id: matiere, matiere: libelle });
+                    manques.push(ManqueAnnuelDto {
+                        eleve_id: eleve,
+                        matiere_id: matiere,
+                        matiere: libelle,
+                    });
                 }
             }
         }
@@ -1064,9 +1210,18 @@ async fn controle_3e_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -
 }
 
 impl PgEnt {
-    async fn eva_v8_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    async fn eva_v8_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
-        if !self.a_action_etablissement(etab, acteur, role, action).await? {
+        if !self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -1083,8 +1238,12 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
-        if self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::NotesCorriger).await?
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::NotesCorriger)
+                .await?
             || est_pp_tx(tx, etab, acteur, classe, jour).await?
         {
             return Ok(());
@@ -1092,7 +1251,13 @@ impl PgEnt {
         Err(EntDbError::Forbidden)
     }
 
-    async fn eva_v8_caches(&self, etab: Uuid, acteur: Uuid, role: &str, ids: &[Uuid]) -> Result<HashSet<Uuid>, EntDbError> {
+    async fn eva_v8_caches(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, EntDbError> {
         let profil = self.profil_champs(etab, acteur, role).await?;
         self.proteges_caches(etab, role, &profil, ids).await
     }
@@ -1110,25 +1275,35 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<ApercuArretDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let eleves = eleves_classe_tx(&mut tx, etab, &cp).await?;
         let evaluations = evaluations_classe_tx(&mut tx, etab, &cp).await?;
         tx.rollback().await.map_err(db)?;
         let mut avertissements = Vec::new();
-        let retirees = evaluations.iter().filter(|e| e.a_publier && e.retiree).count();
+        let retirees = evaluations
+            .iter()
+            .filter(|e| e.a_publier && e.retiree)
+            .count();
         if retirees > 0 {
             avertissements.push(format!(
                 "{retirees} évaluation(s) retirée(s) pour vérification seront publiées à l'arrêt : vérifiez-les avant."
             ));
         }
-        let en_correction = evaluations.iter().filter(|e| e.a_publier && e.en_cours_de_correction).count();
+        let en_correction = evaluations
+            .iter()
+            .filter(|e| e.a_publier && e.en_cours_de_correction)
+            .count();
         if en_correction > 0 {
             avertissements.push(format!(
                 "{en_correction} évaluation(s) « en cours de correction » seront publiées à l'arrêt, telles quelles."
             ));
         }
-        let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
+        let partagees = evaluations
+            .iter()
+            .filter(|e| e.a_publier && e.attend_autres_classes)
+            .count();
         if partagees > 0 {
             avertissements.push(format!(
                 "{partagees} évaluation(s) partagée(s) avec une classe encore ouverte ne seront publiées qu'à l'arrêt de la dernière classe de leur public ; elles comptent déjà dans les moyennes de cette classe."
@@ -1143,7 +1318,10 @@ impl PgEnt {
             etat: cp.etat.clone(),
             date_arret: cp.date_arret,
             eleves: eleves.len() as i64,
-            a_publier: evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes).count() as i64,
+            a_publier: evaluations
+                .iter()
+                .filter(|e| e.a_publier && !e.attend_autres_classes)
+                .count() as i64,
             cases_vides: evaluations.iter().map(|e| e.cases_vides).sum(),
             evaluations,
             avertissements,
@@ -1160,19 +1338,35 @@ impl PgEnt {
         periode: Uuid,
         body: &ArreterBody,
     ) -> Result<Vec<GesteClasseDto>, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
         let classes = classes_du_geste(&body.classes)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
         for c in classes {
             let cp = classe_periode_tx(&mut tx, etab, periode, c, true).await?;
             if cp.etat != "ouverte" {
-                return Err(conflit("une des classes n'est pas ouverte : rien n'a été arrêté"));
+                return Err(conflit(
+                    "une des classes n'est pas ouverte : rien n'a été arrêté",
+                ));
             }
-            changer_etat_tx(&mut tx, etab, &cp, "notes_arretees", "geste", Some(acteur), "arrêt des notes").await?;
+            changer_etat_tx(
+                &mut tx,
+                etab,
+                &cp,
+                "notes_arretees",
+                "geste",
+                Some(acteur),
+                "arrêt des notes",
+            )
+            .await?;
             refermer_reouverture_tx(&mut tx, etab, &cp, "geste").await?;
-            let cp = ClassePeriode { etat: "notes_arretees".into(), ..cp };
-            let (publiees, v, emp) = finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
+            let cp = ClassePeriode {
+                etat: "notes_arretees".into(),
+                ..cp
+            };
+            let (publiees, v, emp) =
+                finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
             out.push(GesteClasseDto {
                 classe_id: c,
                 etat: cp.etat.clone(),
@@ -1195,16 +1389,21 @@ impl PgEnt {
         periode: Uuid,
         body: &DateArretBody,
     ) -> Result<(), EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
         let classes = classes_du_geste(&body.classes)?;
         if body.date_arret < jour {
-            return Err(refus("la date d'arrêt est déjà passée : arrêtez les notes maintenant"));
+            return Err(refus(
+                "la date d'arrêt est déjà passée : arrêtez les notes maintenant",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for c in classes {
             let cp = classe_periode_tx(&mut tx, etab, periode, c, true).await?;
             if cp.etat != "ouverte" {
-                return Err(conflit("une des classes est déjà arrêtée : rien n'a été modifié"));
+                return Err(conflit(
+                    "une des classes est déjà arrêtée : rien n'a été modifié",
+                ));
             }
             if body.date_arret < cp.debut || body.date_arret > cp.fin {
                 return Err(refus("la date d'arrêt doit tomber dans la période"));
@@ -1245,20 +1444,42 @@ impl PgEnt {
         periode: Uuid,
         body: &ClassesBody,
     ) -> Result<Vec<GesteClasseDto>, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
         let classes = classes_du_geste(&body.classes)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
         for c in classes {
             let cp = classe_periode_tx(&mut tx, etab, periode, c, true).await?;
             if cp.etat != "notes_arretees" {
-                return Err(conflit("une des classes n'est pas au temps des appréciations : rien n'a été clos"));
+                return Err(conflit(
+                    "une des classes n'est pas au temps des appréciations : rien n'a été clos",
+                ));
             }
-            changer_etat_tx(&mut tx, etab, &cp, "appreciations_closes", "geste", Some(acteur), "clôture des appréciations").await?;
+            changer_etat_tx(
+                &mut tx,
+                etab,
+                &cp,
+                "appreciations_closes",
+                "geste",
+                Some(acteur),
+                "clôture des appréciations",
+            )
+            .await?;
             refermer_reouverture_tx(&mut tx, etab, &cp, "geste").await?;
-            let cp = ClassePeriode { etat: "appreciations_closes".into(), ..cp };
-            let v = reversionner_tx(&mut tx, etab, &cp, acteur, "clôture des appréciations").await?;
-            out.push(GesteClasseDto { classe_id: c, etat: cp.etat.clone(), publiees: 0, instantane_version: v, empreinte: None });
+            let cp = ClassePeriode {
+                etat: "appreciations_closes".into(),
+                ..cp
+            };
+            let v =
+                reversionner_tx(&mut tx, etab, &cp, acteur, "clôture des appréciations").await?;
+            out.push(GesteClasseDto {
+                classe_id: c,
+                etat: cp.etat.clone(),
+                publiees: 0,
+                instantane_version: v,
+                empreinte: None,
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(out)
@@ -1274,15 +1495,25 @@ impl PgEnt {
         periode: Uuid,
         body: &RouvrirBody,
     ) -> Result<Vec<ReouvertureDto>, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
         let classes = classes_du_geste(&body.classes)?;
-        let motif = motif_borne(&body.motif, MOTIF_REOUVERTURE_MIN, 500, "un motif de dix caractères au moins est requis")?;
+        let motif = motif_borne(
+            &body.motif,
+            MOTIF_REOUVERTURE_MIN,
+            500,
+            "un motif de dix caractères au moins est requis",
+        )?;
         let vers = body.vers.as_deref().unwrap_or("ouverte");
         if !["ouverte", "notes_arretees"].contains(&vers) {
-            return Err(refus("une réouverture revient à « ouverte » ou à « notes arrêtées »"));
+            return Err(refus(
+                "une réouverture revient à « ouverte » ou à « notes arrêtées »",
+            ));
         }
         if body.jusqu_au < jour || body.jusqu_au > jour + Duration::days(REOUVERTURE_MAX_JOURS) {
-            return Err(refus("la réouverture dure de aujourd'hui à trente jours au plus"));
+            return Err(refus(
+                "la réouverture dure de aujourd'hui à trente jours au plus",
+            ));
         }
         let lot = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1349,7 +1580,8 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<Vec<ReouvertureDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let lignes = sqlx::query(
             "SELECT id, lot_id, classe_id, etat_avant, etat_apres, motif, jusqu_au, le, refermee_le, refermee_origine
                FROM eva_reouverture WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 ORDER BY le, id",
@@ -1392,12 +1624,27 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<Controle3eDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let r = controle_3e_tx(&mut tx, etab, &cp).await?;
         tx.rollback().await.map_err(db)?;
-        let caches = self.eva_v8_caches(etab, acteur, role, &r.manques.iter().map(|m| m.eleve_id).collect::<Vec<_>>()).await?;
-        Ok(Controle3eDto { manques: r.manques.into_iter().filter(|m| !caches.contains(&m.eleve_id)).collect(), ..r })
+        let caches = self
+            .eva_v8_caches(
+                etab,
+                acteur,
+                role,
+                &r.manques.iter().map(|m| m.eleve_id).collect::<Vec<_>>(),
+            )
+            .await?;
+        Ok(Controle3eDto {
+            manques: r
+                .manques
+                .into_iter()
+                .filter(|m| !caches.contains(&m.eleve_id))
+                .collect(),
+            ..r
+        })
     }
 
     /// Clôt la période d'une classe après le conseil (EVA-187), sauf contrôle de 3ᵉ en échec (R-03).
@@ -1409,7 +1656,8 @@ impl PgEnt {
         periode: Uuid,
         classe: Uuid,
     ) -> Result<GesteClasseDto, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, true).await?;
         if cp.etat != "conseil_tenu" {
@@ -1421,10 +1669,25 @@ impl PgEnt {
                 "contrôle de 3ᵉ : des enseignements obligatoires n'ont pas de moyenne annuelle (voir le contrôle)",
             ));
         }
-        changer_etat_tx(&mut tx, etab, &cp, "close", "geste", Some(acteur), "clôture de la période").await?;
+        changer_etat_tx(
+            &mut tx,
+            etab,
+            &cp,
+            "close",
+            "geste",
+            Some(acteur),
+            "clôture de la période",
+        )
+        .await?;
         refermer_reouverture_tx(&mut tx, etab, &cp, "geste").await?;
         tx.commit().await.map_err(db)?;
-        Ok(GesteClasseDto { classe_id: classe, etat: "close".into(), publiees: 0, instantane_version: None, empreinte: None })
+        Ok(GesteClasseDto {
+            classe_id: classe,
+            etat: "close".into(),
+            publiees: 0,
+            instantane_version: None,
+            empreinte: None,
+        })
     }
 
     // ───────────────────────── Instantané ─────────────────────────
@@ -1440,13 +1703,21 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<InstantanesDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let versions = versions_tx(&mut tx, etab, &cp).await?;
         let courante = calculer_tx(&mut tx, etab, &cp).await?.empreinte;
         tx.rollback().await.map_err(db)?;
         let a_jour = versions.last().is_some_and(|v| v.empreinte == courante);
-        Ok(InstantanesDto { periode_id: periode, classe_id: classe, etat: cp.etat, versions, empreinte_courante: courante, a_jour })
+        Ok(InstantanesDto {
+            periode_id: periode,
+            classe_id: classe,
+            etat: cp.etat,
+            versions,
+            empreinte_courante: courante,
+            a_jour,
+        })
     }
 
     /// Une version de l'instantané, et ses écarts avec `comparer_a` (EVA-186).
@@ -1463,10 +1734,15 @@ impl PgEnt {
         comparer_a: Option<i32>,
     ) -> Result<InstantaneDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let versions = versions_tx(&mut tx, etab, &cp).await?;
-        let v = versions.iter().find(|x| x.version == version).cloned().ok_or_else(introuvable)?;
+        let v = versions
+            .iter()
+            .find(|x| x.version == version)
+            .cloned()
+            .ok_or_else(introuvable)?;
         let lignes = lignes_version_tx(&mut tx, etab, &cp, version).await?;
         let (ecarts, apps_changees) = match comparer_a {
             Some(autre) => {
@@ -1497,13 +1773,24 @@ impl PgEnt {
             None => (Vec::new(), 0),
         };
         tx.rollback().await.map_err(db)?;
-        let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect::<BTreeSet<_>>().into_iter().collect();
+        let ids: Vec<Uuid> = lignes
+            .iter()
+            .map(|l| l.eleve_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let caches = self.eva_v8_caches(etab, acteur, role, &ids).await?;
         Ok(InstantaneDto {
             version: v,
-            lignes: lignes.into_iter().filter(|l| !caches.contains(&l.eleve_id)).collect(),
+            lignes: lignes
+                .into_iter()
+                .filter(|l| !caches.contains(&l.eleve_id))
+                .collect(),
             comparee_a: comparer_a,
-            ecarts: ecarts.into_iter().filter(|l| !caches.contains(&l.eleve_id)).collect(),
+            ecarts: ecarts
+                .into_iter()
+                .filter(|l| !caches.contains(&l.eleve_id))
+                .collect(),
             appreciations_changees: apps_changees,
         })
     }
@@ -1518,17 +1805,29 @@ impl PgEnt {
         classe: Uuid,
         body: &ReprendreInstantaneBody,
     ) -> Result<RepriseInstantaneDto, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller).await?;
-        let motif = motif_borne(&body.motif, 3, 500, "un motif de trois caractères au moins est requis")?;
+        self.eva_v8_exiger(etab, acteur, role, Action::PeriodesVerrouiller)
+            .await?;
+        let motif = motif_borne(
+            &body.motif,
+            3,
+            500,
+            "un motif de trois caractères au moins est requis",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, true).await?;
         if !(1..=3).contains(&rang(&cp.etat)) {
-            return Err(conflit("l'instantané se prend entre l'arrêt des notes et la clôture de la période"));
+            return Err(conflit(
+                "l'instantané se prend entre l'arrêt des notes et la clôture de la période",
+            ));
         }
         let (version, empreinte, nouvelle) =
             prendre_instantane_tx(&mut tx, etab, &cp, Some(acteur), Some(&motif), false).await?;
         tx.commit().await.map_err(db)?;
-        Ok(RepriseInstantaneDto { version, empreinte, nouvelle })
+        Ok(RepriseInstantaneDto {
+            version,
+            empreinte,
+            nouvelle,
+        })
     }
 
     // ───────────────────────── Rattrapages et corrections ─────────────────────────
@@ -1542,27 +1841,48 @@ impl PgEnt {
         jour: NaiveDate,
         body: &AutoriserRattrapageBody,
     ) -> Result<(), EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger).await?;
-        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id).await?;
-        let motif = motif_borne(&body.motif, 3, 500, "un motif de trois caractères au moins est requis")?;
+        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger)
+            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id)
+            .await?;
+        let motif = motif_borne(
+            &body.motif,
+            3,
+            500,
+            "un motif de trois caractères au moins est requis",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let cible = cible_tx(&mut tx, etab, body.evaluation_id, body.eleve_id).await?.ok_or_else(introuvable)?;
+        let cible = cible_tx(&mut tx, etab, body.evaluation_id, body.eleve_id)
+            .await?
+            .ok_or_else(introuvable)?;
         match rang(&cible.periode.etat) {
-            0 => return Err(conflit("la période de l'élève est ouverte : le rattrapage se saisit sans autorisation")),
+            0 => {
+                return Err(conflit(
+                    "la période de l'élève est ouverte : le rattrapage se saisit sans autorisation",
+                ))
+            }
             1 | 2 => {}
-            _ => return Err(conflit("le conseil a eu lieu : un rattrapage n'est plus possible (correction motivée)")),
+            _ => {
+                return Err(conflit(
+                    "le conseil a eu lieu : un rattrapage n'est plus possible (correction motivée)",
+                ))
+            }
         }
-        let conseil: Option<NaiveDate> = sqlx::query_scalar("SELECT date_conseil FROM ent_periode WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cible.periode.periode_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let conseil: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT date_conseil FROM ent_periode WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cible.periode.periode_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if body.jusqu_au < jour {
             return Err(refus("la date de fin du rattrapage est déjà passée"));
         }
         if conseil.is_some_and(|c| body.jusqu_au >= c) {
-            return Err(refus("un rattrapage s'arrête au plus tard la veille du conseil de classe"));
+            return Err(refus(
+                "un rattrapage s'arrête au plus tard la veille du conseil de classe",
+            ));
         }
         sqlx::query(
             "INSERT INTO eva_rattrapage_autorise (id, evaluation_id, eleve_id, etablissement_id, jusqu_au, motif, par)
@@ -1602,11 +1922,18 @@ impl PgEnt {
         body: &DemanderCorrectionBody,
     ) -> Result<DemandeCorrectionDto, EntDbError> {
         Self::exiger_staff(role)?;
-        let motif = motif_borne(&body.motif, 3, 1000, "un motif de trois caractères au moins est requis")?;
+        let motif = motif_borne(
+            &body.motif,
+            3,
+            1000,
+            "un motif de trois caractères au moins est requis",
+        )?;
         let statut = statut_propose(&body.statut, body.valeur_m)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cible = cible_tx(&mut tx, etab, body.evaluation_id, body.eleve_id).await?;
-        let Some(cible) = cible else { return Err(EntDbError::Forbidden) };
+        let Some(cible) = cible else {
+            return Err(EntDbError::Forbidden);
+        };
         let du_cours: bool = sqlx::query_scalar(
             "SELECT ent_prof_sur_cours($1, $2, $3, $4, true)
                  OR EXISTS (SELECT 1 FROM ent_service_enseignement WHERE etablissement_id = $1 AND cours_id = $2
@@ -1622,12 +1949,16 @@ impl PgEnt {
         if !du_cours {
             return Err(EntDbError::Forbidden);
         }
-        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id)
+            .await?;
         exiger_fenetre_correction(&cible.periode.etat)?;
         let pas = regles_tx(&mut tx, etab, cible.annee_id).await?.pas_saisie_m;
         let bareme = cible.bareme_m.ok_or(refus("évaluation sans barème"))?;
-        valider_saisie(statut, body.valeur_m, bareme, cible.hors_bareme, pas)
-            .map_err(|_| refus("proposition invalide : note hors barème, hors pas de saisie ou statut incohérent"))?;
+        valider_saisie(statut, body.valeur_m, bareme, cible.hors_bareme, pas).map_err(|_| {
+            refus(
+                "proposition invalide : note hors barème, hors pas de saisie ou statut incohérent",
+            )
+        })?;
         let r: Option<(Uuid, i32)> = sqlx::query_as(
             "SELECT id, version FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2 AND eleve_id = $3 FOR UPDATE",
         )
@@ -1638,10 +1969,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some((resultat_id, version)) = r else {
-            return Err(refus("aucun résultat à corriger : demandez un rattrapage à la direction"));
+            return Err(refus(
+                "aucun résultat à corriger : demandez un rattrapage à la direction",
+            ));
         };
         if version != body.version_vue {
-            return Err(conflit("version périmée : la case a changé depuis votre lecture"));
+            return Err(conflit(
+                "version périmée : la case a changé depuis votre lecture",
+            ));
         }
         let id = Uuid::new_v4();
         let ins = sqlx::query(
@@ -1676,12 +2011,14 @@ impl PgEnt {
             actor_user_id: Some(acteur.to_string()),
         })
         .await?;
-        let r = sqlx::query(&format!("{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"))
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let r = sqlx::query(&format!(
+            "{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let dto = dto_demande(&r, acteur)?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1696,7 +2033,9 @@ impl PgEnt {
         toutes: bool,
     ) -> Result<Vec<DemandeCorrectionDto>, EntDbError> {
         Self::exiger_staff(role)?;
-        let direction = self.a_action_etablissement(etab, acteur, role, Action::NotesCorriger).await?;
+        let direction = self
+            .a_action_etablissement(etab, acteur, role, Action::NotesCorriger)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = sqlx::query(&format!(
             "{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.resultat_id IS NOT NULL
@@ -1711,8 +2050,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.rollback().await.map_err(db)?;
-        let mut out = lignes.iter().map(|r| dto_demande(r, acteur)).collect::<Result<Vec<_>, _>>()?;
-        let ids: Vec<Uuid> = out.iter().map(|d| d.eleve_id).collect::<BTreeSet<_>>().into_iter().collect();
+        let mut out = lignes
+            .iter()
+            .map(|r| dto_demande(r, acteur))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ids: Vec<Uuid> = out
+            .iter()
+            .map(|d| d.eleve_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let caches = self.eva_v8_caches(etab, acteur, role, &ids).await?;
         out.retain(|d| !caches.contains(&d.eleve_id));
         Ok(out)
@@ -1725,18 +2072,23 @@ impl PgEnt {
         acteur: Uuid,
         id: Uuid,
     ) -> Result<DemandeCorrectionDto, EntDbError> {
-        let r = sqlx::query(&format!("{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2 FOR UPDATE OF d"))
-            .bind(etab)
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let r = sqlx::query(&format!(
+            "{SELECT_DEMANDE} WHERE d.etablissement_id = $1 AND d.id = $2 FOR UPDATE OF d"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         dto_demande(&r, acteur)
     }
 
     fn corps_demande(d: &DemandeCorrectionDto, motif: &str) -> Result<EcrireResultat, EntDbError> {
-        let statut = d.statut_propose.as_deref().ok_or(refus("demande sans proposition (antérieure au lot V8)"))?;
+        let statut = d
+            .statut_propose
+            .as_deref()
+            .ok_or(refus("demande sans proposition (antérieure au lot V8)"))?;
         Ok(EcrireResultat {
             evaluation_id: d.evaluation_id,
             eleve_id: d.eleve_id,
@@ -1757,18 +2109,25 @@ impl PgEnt {
         jour: NaiveDate,
         id: Uuid,
     ) -> Result<EffetCorrectionDto, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d = self.eva_v8_charger_demande(&mut tx, etab, acteur, id).await?;
-        self.exiger_eleve_visible(etab, acteur, role, d.eleve_id).await?;
+        let d = self
+            .eva_v8_charger_demande(&mut tx, etab, acteur, id)
+            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, d.eleve_id)
+            .await?;
         if d.etat != "en_attente" {
             return Err(conflit("demande déjà traitée"));
         }
-        let cible = cible_tx(&mut tx, etab, d.evaluation_id, d.eleve_id).await?.ok_or_else(introuvable)?;
+        let cible = cible_tx(&mut tx, etab, d.evaluation_id, d.eleve_id)
+            .await?
+            .ok_or_else(introuvable)?;
         exiger_fenetre_correction(&cible.periode.etat)?;
         let corps = Self::corps_demande(&d, &format!("Simulation : {}", d.motif))?;
         let attendu = d.version_vue.map_or(Attendu::Aucun, Attendu::Version);
-        let (_, effet) = ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
+        let (_, effet) =
+            ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
         tx.rollback().await.map_err(db)?;
         Ok(effet)
     }
@@ -1784,15 +2143,26 @@ impl PgEnt {
         id: Uuid,
         body: &DeciderCorrectionBody,
     ) -> Result<DemandeCorrectionDto, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger).await?;
+        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger)
+            .await?;
         let motif = body
             .motif
             .as_deref()
-            .map(|m| motif_borne(m, 3, 1000, "un motif de trois caractères au moins est requis"))
+            .map(|m| {
+                motif_borne(
+                    m,
+                    3,
+                    1000,
+                    "un motif de trois caractères au moins est requis",
+                )
+            })
             .transpose()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d = self.eva_v8_charger_demande(&mut tx, etab, acteur, id).await?;
-        self.exiger_eleve_visible(etab, acteur, role, d.eleve_id).await?;
+        let d = self
+            .eva_v8_charger_demande(&mut tx, etab, acteur, id)
+            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, d.eleve_id)
+            .await?;
         if d.etat != "en_attente" {
             return Err(conflit("demande déjà traitée"));
         }
@@ -1810,13 +2180,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
         } else {
-            let cible = cible_tx(&mut tx, etab, d.evaluation_id, d.eleve_id).await?.ok_or_else(introuvable)?;
+            let cible = cible_tx(&mut tx, etab, d.evaluation_id, d.eleve_id)
+                .await?
+                .ok_or_else(introuvable)?;
             // Verrou exclusif de l'état de la classe avant l'écriture (voir `eva_v8_corriger_for_actor`).
             let (cp, cible) = verrouiller_cible_tx(&mut tx, etab, cible).await?;
-            let texte = format!("Correction demandée par le professeur et acceptée : {}", d.motif);
+            let texte = format!(
+                "Correction demandée par le professeur et acceptée : {}",
+                d.motif
+            );
             let corps = Self::corps_demande(&d, &texte)?;
             let attendu = d.version_vue.map_or(Attendu::Aucun, Attendu::Version);
-            let (ecrit, effet) = ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
+            let (ecrit, effet) =
+                ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
             sqlx::query(
                 "UPDATE eva_correction_demande SET etat = 'acceptee', decide_par = $3, decide_le = now(), decision_motif = $4,
                         version_ecrite = $5, matiere_avant_m = $6, matiere_apres_m = $7, generale_avant_m = $8,
@@ -1847,7 +2223,9 @@ impl PgEnt {
             actor_user_id: Some(acteur.to_string()),
         })
         .await?;
-        let dto = self.eva_v8_charger_demande(&mut tx, etab, acteur, id).await?;
+        let dto = self
+            .eva_v8_charger_demande(&mut tx, etab, acteur, id)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1862,7 +2240,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d = self.eva_v8_charger_demande(&mut tx, etab, acteur, id).await?;
+        let d = self
+            .eva_v8_charger_demande(&mut tx, etab, acteur, id)
+            .await?;
         if !d.de_moi {
             return Err(introuvable());
         }
@@ -1888,12 +2268,21 @@ impl PgEnt {
         jour: NaiveDate,
         body: &CorrigerBody,
     ) -> Result<CorrectionFaiteDto, EntDbError> {
-        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger).await?;
-        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id).await?;
-        let motif = motif_borne(&body.motif, 3, 500, "un motif de trois caractères au moins est requis")?;
+        self.eva_v8_exiger(etab, acteur, role, Action::NotesCorriger)
+            .await?;
+        self.exiger_eleve_visible(etab, acteur, role, body.eleve_id)
+            .await?;
+        let motif = motif_borne(
+            &body.motif,
+            3,
+            500,
+            "un motif de trois caractères au moins est requis",
+        )?;
         let statut = statut_propose(&body.statut, body.valeur_m)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let cible = cible_tx(&mut tx, etab, body.evaluation_id, body.eleve_id).await?.ok_or_else(introuvable)?;
+        let cible = cible_tx(&mut tx, etab, body.evaluation_id, body.eleve_id)
+            .await?
+            .ok_or_else(introuvable)?;
         // Verrou AVANT l'écriture (même règle que les gestes de période) : la fenêtre est décidée sur l'état qui sera
         // en vigueur au commit (une clôture concurrente attend ou fait refuser la correction), et l'instantané se
         // numérote sans passer d'un verrou partagé à un verrou exclusif sur la même ligne (interblocage, M1).
@@ -1907,11 +2296,20 @@ impl PgEnt {
             commentaire_eleve: None,
             source: SourceResultat::Saisie,
         };
-        let attendu = body.version_attendue.map_or(Attendu::Vide, Attendu::Version);
-        let (ecrit, effet) = ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
-        let v = reversionner_tx(&mut tx, etab, &cp, acteur, &format!("correction : {motif}")).await?;
+        let attendu = body
+            .version_attendue
+            .map_or(Attendu::Vide, Attendu::Version);
+        let (ecrit, effet) =
+            ecrire_avec_effet_tx(&mut tx, etab, acteur, jour, &cible, &corps, attendu).await?;
+        let v =
+            reversionner_tx(&mut tx, etab, &cp, acteur, &format!("correction : {motif}")).await?;
         tx.commit().await.map_err(db)?;
-        Ok(CorrectionFaiteDto { resultat_id: ecrit.resultat_id, version: ecrit.version, effet, instantane_version: v })
+        Ok(CorrectionFaiteDto {
+            resultat_id: ecrit.resultat_id,
+            version: ecrit.version,
+            effet,
+            instantane_version: v,
+        })
     }
 
     /// Journal des corrections d'une classe pour la période (EVA-193 : direction ; export pour un recours).
@@ -1924,8 +2322,12 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<Vec<LigneJournalCorrectionDto>, EntDbError> {
         Self::exiger_staff(role)?;
-        if !(self.a_action_etablissement(etab, acteur, role, Action::NotesCorriger).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller).await?)
+        if !(self
+            .a_action_etablissement(etab, acteur, role, Action::NotesCorriger)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::PeriodesVerrouiller)
+                .await?)
         {
             return Err(EntDbError::Forbidden);
         }
@@ -1968,7 +2370,12 @@ impl PgEnt {
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
             .map_err(db)?;
-        let ids: Vec<Uuid> = out.iter().map(|l| l.eleve_id).collect::<BTreeSet<_>>().into_iter().collect();
+        let ids: Vec<Uuid> = out
+            .iter()
+            .map(|l| l.eleve_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let caches = self.eva_v8_caches(etab, acteur, role, &ids).await?;
         out.retain(|l| !caches.contains(&l.eleve_id));
         Ok(out)
@@ -1987,7 +2394,8 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<EtatSaisieDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let r = etat_saisie_tx(&mut tx, etab, &cp, jour).await?;
         tx.rollback().await.map_err(db)?;
@@ -2009,14 +2417,25 @@ impl PgEnt {
         let message = body
             .message
             .as_deref()
-            .map(|m| motif_borne(m, 3, 1000, "un message de trois caractères au moins est requis"))
+            .map(|m| {
+                motif_borne(
+                    m,
+                    3,
+                    1000,
+                    "un message de trois caractères au moins est requis",
+                )
+            })
             .transpose()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let etat = etat_saisie_tx(&mut tx, etab, &cp, jour).await?;
         let cibles: Vec<&ManquesProfesseurDto> = if body.professeurs.is_empty() {
-            etat.professeurs.iter().filter(|p| p.a_des_manques()).collect()
+            etat.professeurs
+                .iter()
+                .filter(|p| p.a_des_manques())
+                .collect()
         } else {
             let mut v = Vec::new();
             for p in &body.professeurs {
@@ -2032,8 +2451,18 @@ impl PgEnt {
         let mut ids = Vec::new();
         for m in cibles {
             let texte = message.clone().unwrap_or_else(|| m.message.clone());
-            if let Some(id) =
-                inserer_relance_tx(&mut tx, etab, &cp, m, "manuelle", jour, None, Some(&texte), Some(acteur)).await?
+            if let Some(id) = inserer_relance_tx(
+                &mut tx,
+                etab,
+                &cp,
+                m,
+                "manuelle",
+                jour,
+                None,
+                Some(&texte),
+                Some(acteur),
+            )
+            .await?
             {
                 ids.push(id);
             }
@@ -2054,7 +2483,8 @@ impl PgEnt {
         classe: Uuid,
     ) -> Result<Vec<RelanceDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour).await?;
+        self.eva_v8_exiger_lecture(&mut tx, etab, acteur, role, classe, jour)
+            .await?;
         let cp = classe_periode_tx(&mut tx, etab, periode, classe, false).await?;
         let r = relances_tx(&mut tx, etab, &cp, None).await?;
         tx.rollback().await.map_err(db)?;
@@ -2118,7 +2548,16 @@ impl PgEnt {
                 Ok(true)
             }
             .await;
-            if let Some(true) = fin_point_classe_tx(&mut tx, r, "réouverture échue", p, c, &mut b.classes_en_echec).await? {
+            if let Some(true) = fin_point_classe_tx(
+                &mut tx,
+                r,
+                "réouverture échue",
+                p,
+                c,
+                &mut b.classes_en_echec,
+            )
+            .await?
+            {
                 b.reouvertures_refermees += 1;
             }
         }
@@ -2163,8 +2602,15 @@ impl PgEnt {
                 Ok(Some(publiees))
             }
             .await;
-            if let Some(Some(publiees)) =
-                fin_point_classe_tx(&mut tx, r, "finalisation de l'arrêt", p, c, &mut b.classes_en_echec).await?
+            if let Some(Some(publiees)) = fin_point_classe_tx(
+                &mut tx,
+                r,
+                "finalisation de l'arrêt",
+                p,
+                c,
+                &mut b.classes_en_echec,
+            )
+            .await?
             {
                 b.publiees += publiees as usize;
                 b.instantanes += 1;
@@ -2213,8 +2659,15 @@ impl PgEnt {
                 Ok(true)
             }
             .await;
-            if let Some(true) =
-                fin_point_classe_tx(&mut tx, r, "clôture des appréciations", p, c, &mut b.classes_en_echec).await?
+            if let Some(true) = fin_point_classe_tx(
+                &mut tx,
+                r,
+                "clôture des appréciations",
+                p,
+                c,
+                &mut b.classes_en_echec,
+            )
+            .await?
             {
                 b.appreciations_closes += 1;
             }
@@ -2238,21 +2691,49 @@ impl PgEnt {
         .map_err(db)?;
         for (p, c, arret) in ouvertes {
             let reste = (arret - jour).num_days();
-            let nature = if reste <= RAPPEL_J2 { "j2" } else if reste <= RAPPEL_J7 { "j7" } else { continue };
+            let nature = if reste <= RAPPEL_J2 {
+                "j2"
+            } else if reste <= RAPPEL_J7 {
+                "j7"
+            } else {
+                continue;
+            };
             point_classe_tx(&mut tx).await?;
             let r = async {
                 let cp = classe_periode_tx(&mut tx, etab, p, c, false).await?;
                 let etat = etat_saisie_tx(&mut tx, etab, &cp, jour).await?;
                 let mut n = 0usize;
                 for m in etat.professeurs.iter().filter(|m| m.a_des_manques()) {
-                    if inserer_relance_tx(&mut tx, etab, &cp, m, nature, jour, Some(arret), Some(&m.message), None).await?.is_some() {
+                    if inserer_relance_tx(
+                        &mut tx,
+                        etab,
+                        &cp,
+                        m,
+                        nature,
+                        jour,
+                        Some(arret),
+                        Some(&m.message),
+                        None,
+                    )
+                    .await?
+                    .is_some()
+                    {
                         n += 1;
                     }
                 }
                 Ok::<_, EntDbError>(n)
             }
             .await;
-            if let Some(n) = fin_point_classe_tx(&mut tx, r, "rappels de saisie", p, c, &mut b.classes_en_echec).await? {
+            if let Some(n) = fin_point_classe_tx(
+                &mut tx,
+                r,
+                "rappels de saisie",
+                p,
+                c,
+                &mut b.classes_en_echec,
+            )
+            .await?
+            {
                 b.rappels += n;
             }
         }
@@ -2261,7 +2742,11 @@ impl PgEnt {
     }
 }
 
-async fn versions_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Vec<VersionInstantaneDto>, EntDbError> {
+async fn versions_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    cp: &ClassePeriode,
+) -> Result<Vec<VersionInstantaneDto>, EntDbError> {
     let lignes = sqlx::query(
         "SELECT i.version, i.empreinte, i.motif, i.pris_le, i.pris_par,
                 (SELECT count(*) FROM eva_instantane_ligne l WHERE l.etablissement_id = i.etablissement_id AND l.instantane_id = i.id) AS lignes,
@@ -2330,10 +2815,14 @@ async fn lignes_version_tx(
 
 fn ecarts(avant: &[LigneInstantaneDto], apres: &[LigneInstantaneDto]) -> Vec<EcartInstantaneDto> {
     type Cle = (Uuid, String, Option<Uuid>);
-    let a: BTreeMap<Cle, Option<i64>> =
-        avant.iter().map(|l| ((l.eleve_id, l.nature.clone(), l.matiere_id), l.valeur_m)).collect();
-    let b: BTreeMap<Cle, Option<i64>> =
-        apres.iter().map(|l| ((l.eleve_id, l.nature.clone(), l.matiere_id), l.valeur_m)).collect();
+    let a: BTreeMap<Cle, Option<i64>> = avant
+        .iter()
+        .map(|l| ((l.eleve_id, l.nature.clone(), l.matiere_id), l.valeur_m))
+        .collect();
+    let b: BTreeMap<Cle, Option<i64>> = apres
+        .iter()
+        .map(|l| ((l.eleve_id, l.nature.clone(), l.matiere_id), l.valeur_m))
+        .collect();
     let cles: BTreeSet<&Cle> = a.keys().chain(b.keys()).collect();
     cles.into_iter()
         .filter_map(|k| {
@@ -2406,7 +2895,10 @@ mod tests {
 
     #[test]
     fn ecarts_entre_versions() {
-        let a = vec![l(1, "moyenne_matiere", Some(9), Some(9_960)), l(1, "moyenne_generale", None, Some(9_960))];
+        let a = vec![
+            l(1, "moyenne_matiere", Some(9), Some(9_960)),
+            l(1, "moyenne_generale", None, Some(9_960)),
+        ];
         let b = vec![
             l(1, "moyenne_matiere", Some(9), Some(10_040)),
             l(1, "moyenne_generale", None, Some(9_960)),
@@ -2433,8 +2925,15 @@ mod tests {
         let e1 = empreinte(std::slice::from_ref(&ligne), &[]);
         assert_eq!(e1, empreinte(std::slice::from_ref(&ligne), &[]));
         assert_eq!(e1.len(), 64);
-        assert_ne!(e1, empreinte(std::slice::from_ref(&ligne), &[(Uuid::from_u128(5), 1)]));
-        let autre = LigneCalc { num: Some(251), affichee_m: Some(10_040), ..ligne };
+        assert_ne!(
+            e1,
+            empreinte(std::slice::from_ref(&ligne), &[(Uuid::from_u128(5), 1)])
+        );
+        let autre = LigneCalc {
+            num: Some(251),
+            affichee_m: Some(10_040),
+            ..ligne
+        };
         assert_ne!(e1, empreinte(&[autre], &[]));
     }
 

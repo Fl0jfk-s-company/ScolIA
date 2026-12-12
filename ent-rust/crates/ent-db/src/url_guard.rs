@@ -57,22 +57,14 @@ mod tests {
 
     #[test]
     fn accepts_loopback() {
-        assert!(assert_local_postgres_url(
-            "postgres://scola:pwd@127.0.0.1:5432/scola"
-        )
-        .is_ok());
-        assert!(assert_local_postgres_url(
-            "postgresql://scola:pwd@localhost:5432/scola"
-        )
-        .is_ok());
+        assert!(assert_local_postgres_url("postgres://scola:pwd@127.0.0.1:5432/scola").is_ok());
+        assert!(assert_local_postgres_url("postgresql://scola:pwd@localhost:5432/scola").is_ok());
     }
 
     #[test]
     fn rejects_remote_scaleway_style() {
-        let err = assert_local_postgres_url(
-            "postgresql://u:p@51.158.57.80:20566/rdb",
-        )
-        .expect_err("must reject remote");
+        let err = assert_local_postgres_url("postgresql://u:p@51.158.57.80:20566/rdb")
+            .expect_err("must reject remote");
         match err {
             UrlGuardError::RemoteHost { host } => assert_eq!(host, "51.158.57.80"),
             other => panic!("unexpected {other:?}"),

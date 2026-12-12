@@ -15,8 +15,9 @@ use ent_db::upload::{PolitiqueFichiers, UsageFichier};
 use ent_db::voyages_budget_repo::BudgetVue;
 use ent_db::voyages_courrier_repo::{CourrierVue, PieceCourrierVue};
 use ent_db::voyages_prestataires_repo::{
-    AchatsVue, AvenantSaisie, CommandeVue, ConfirmationCommande, ContactsTransport, DemandeSaisie, DevisSaisie,
-    DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue,
+    AchatsVue, AvenantSaisie, CommandeVue, ConfirmationCommande, ContactsTransport, DemandeSaisie,
+    DevisSaisie, DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie,
+    PrestataireVue,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -29,19 +30,33 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
-    let limite = DefaultBodyLimit::max(PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Document));
+    let limite = DefaultBodyLimit::max(
+        PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Document),
+    );
     Router::new()
-        .route("/voyages/prestataires", get(prestataires).post(prestataire_creer))
+        .route(
+            "/voyages/prestataires",
+            get(prestataires).post(prestataire_creer),
+        )
         .route("/voyages/prestataires/{pid}", put(prestataire_modifier))
-        .route("/voyages/prestataires/{pid}/adresses", post(adresse_ajouter))
-        .route("/voyages/prestataires/{pid}/adresses/{aid}", delete(adresse_desactiver))
+        .route(
+            "/voyages/prestataires/{pid}/adresses",
+            post(adresse_ajouter),
+        )
+        .route(
+            "/voyages/prestataires/{pid}/adresses/{aid}",
+            delete(adresse_desactiver),
+        )
         .route("/voyages/reglage", put(reglage))
         .route("/voyages/envois/traiter", post(envois_traiter))
         .route("/voyages/courrier/tri", get(tri))
         .route("/voyages/courrier/tri/compte", get(tri_compte))
         .route("/voyages/courrier/{cid}/rattacher", post(rattacher))
         .route("/voyages/courrier/{cid}/ignorer", post(ignorer))
-        .route("/voyages/courrier/{cid}/nouveau-prestataire", post(nouveau_prestataire))
+        .route(
+            "/voyages/courrier/{cid}/nouveau-prestataire",
+            post(nouveau_prestataire),
+        )
         .route("/voyages/courrier/{cid}/pieces", get(courrier_pieces))
         .route("/voyages/courrier/{cid}/pieces/{pid}", get(courrier_piece))
         .route("/voyages/{id}/prestataires", get(choix))
@@ -53,14 +68,31 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/devis/{did}/choisir", post(devis_choisir))
         .route("/voyages/{id}/devis/{did}/ecarter", post(devis_ecarter))
         .route("/voyages/{id}/devis/{did}/piece", get(devis_piece))
-        .route("/voyages/{id}/budget/versions/{numero}/lignes-devis", post(ligne_devis))
-        .route("/voyages/{id}/commandes-achat/{cid}/confirmer", post(commande_confirmer))
-        .route("/voyages/{id}/commandes-achat/{cid}/avenants", post(avenant))
+        .route(
+            "/voyages/{id}/budget/versions/{numero}/lignes-devis",
+            post(ligne_devis),
+        )
+        .route(
+            "/voyages/{id}/commandes-achat/{cid}/confirmer",
+            post(commande_confirmer),
+        )
+        .route(
+            "/voyages/{id}/commandes-achat/{cid}/avenants",
+            post(avenant),
+        )
         .route("/voyages/{id}/contacts-transport", get(contacts))
 }
 
-async fn prestataires(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<PrestataireVue>>> {
-    Ok(Json(s.ent.prestataires_liste(&acteur(&session)).await.map_err(map_db)?))
+async fn prestataires(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<PrestataireVue>>> {
+    Ok(Json(
+        s.ent
+            .prestataires_liste(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn prestataire_creer(
@@ -68,7 +100,11 @@ async fn prestataire_creer(
     session: EntSession,
     Json(b): Json<PrestataireSaisie>,
 ) -> Res<(StatusCode, Json<PrestataireVue>)> {
-    let v = s.ent.prestataire_creer(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .prestataire_creer(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -78,7 +114,12 @@ async fn prestataire_modifier(
     Path(pid): Path<Uuid>,
     Json(b): Json<PrestataireSaisie>,
 ) -> Res<Json<PrestataireVue>> {
-    Ok(Json(s.ent.prestataire_modifier(&acteur(&session), pid, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .prestataire_modifier(&acteur(&session), pid, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -92,7 +133,12 @@ async fn adresse_ajouter(
     Path(pid): Path<Uuid>,
     Json(b): Json<AdresseBody>,
 ) -> Res<Json<PrestataireVue>> {
-    Ok(Json(s.ent.prestataire_adresse_ajouter(&acteur(&session), pid, &b.email).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .prestataire_adresse_ajouter(&acteur(&session), pid, &b.email)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn adresse_desactiver(
@@ -100,7 +146,12 @@ async fn adresse_desactiver(
     session: EntSession,
     Path((pid, aid)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<PrestataireVue>> {
-    Ok(Json(s.ent.prestataire_adresse_desactiver(&acteur(&session), pid, aid).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .prestataire_adresse_desactiver(&acteur(&session), pid, aid)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -111,9 +162,17 @@ struct ReglageBody {
     pied_de_page: Option<String>,
 }
 
-async fn reglage(State(s): State<AppState>, session: EntSession, Json(b): Json<ReglageBody>) -> Res<StatusCode> {
+async fn reglage(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ReglageBody>,
+) -> Res<StatusCode> {
     s.ent
-        .sorties_reglage_ecrire(&acteur(&session), b.boite_comptabilite.as_deref(), b.pied_de_page.as_deref())
+        .sorties_reglage_ecrire(
+            &acteur(&session),
+            b.boite_comptabilite.as_deref(),
+            b.pied_de_page.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -125,11 +184,22 @@ struct Traites {
 }
 
 async fn envois_traiter(State(s): State<AppState>, session: EntSession) -> Res<Json<Traites>> {
-    Ok(Json(Traites { partis: s.ent.voyage_envois_file(&acteur(&session)).await.map_err(map_db)? }))
+    Ok(Json(Traites {
+        partis: s
+            .ent
+            .voyage_envois_file(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    }))
 }
 
 async fn tri(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CourrierVue>>> {
-    Ok(Json(s.ent.courrier_tri_liste(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .courrier_tri_liste(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(serde::Serialize)]
@@ -138,7 +208,13 @@ struct Compte {
 }
 
 async fn tri_compte(State(s): State<AppState>, session: EntSession) -> Res<Json<Compte>> {
-    Ok(Json(Compte { a_trier: s.ent.courrier_tri_compte(&acteur(&session)).await.map_err(map_db)? }))
+    Ok(Json(Compte {
+        a_trier: s
+            .ent
+            .courrier_tri_compte(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -158,7 +234,10 @@ async fn rattacher(
         .courrier_rattacher(&acteur(&session), cid, b.sortie_id, b.prestataire_id)
         .await
         .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "devis_id": devis }))))
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "devis_id": devis })),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -172,7 +251,10 @@ async fn ignorer(
     Path(cid): Path<Uuid>,
     Json(b): Json<IgnorerBody>,
 ) -> Res<StatusCode> {
-    s.ent.courrier_ignorer(&acteur(&session), cid, &b.motif).await.map_err(map_db)?;
+    s.ent
+        .courrier_ignorer(&acteur(&session), cid, &b.motif)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -182,7 +264,11 @@ async fn nouveau_prestataire(
     Path(cid): Path<Uuid>,
     Json(b): Json<PrestataireSaisie>,
 ) -> Res<(StatusCode, Json<PrestataireVue>)> {
-    let v = s.ent.courrier_nouveau_prestataire(&acteur(&session), cid, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .courrier_nouveau_prestataire(&acteur(&session), cid, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -191,7 +277,12 @@ async fn courrier_pieces(
     session: EntSession,
     Path(cid): Path<Uuid>,
 ) -> Res<Json<Vec<PieceCourrierVue>>> {
-    Ok(Json(s.ent.courrier_pieces(&acteur(&session), cid).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .courrier_pieces(&acteur(&session), cid)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn courrier_piece(
@@ -199,18 +290,44 @@ async fn courrier_piece(
     session: EntSession,
     Path((cid, pid)): Path<(Uuid, Uuid)>,
 ) -> Res<axum::response::Response> {
-    let (nom, mime, octets) = s.ent.courrier_piece_lire(&acteur(&session), cid, pid).await.map_err(map_db)?;
+    let (nom, mime, octets) = s
+        .ent
+        .courrier_piece_lire(&acteur(&session), cid, pid)
+        .await
+        .map_err(map_db)?;
     // Pièce d'origine inconnue : toujours servie en téléchargement, jamais interprétée par le navigateur.
-    let type_ = if mime == "application/pdf" { "application/pdf" } else { "application/octet-stream" };
+    let type_ = if mime == "application/pdf" {
+        "application/pdf"
+    } else {
+        "application/octet-stream"
+    };
     crate::routes::attachment_response(octets, &nom, type_)
 }
 
-async fn choix(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<PrestataireChoix>>> {
-    Ok(Json(s.ent.voyage_prestataires_choix(&acteur(&session), id).await.map_err(map_db)?))
+async fn choix(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<PrestataireChoix>>> {
+    Ok(Json(
+        s.ent
+            .voyage_prestataires_choix(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn achats(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AchatsVue>> {
-    Ok(Json(s.ent.voyage_achats(&acteur(&session), id).await.map_err(map_db)?))
+async fn achats(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AchatsVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_achats(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn demander(
@@ -219,7 +336,11 @@ async fn demander(
     Path(id): Path<Uuid>,
     Json(b): Json<DemandeSaisie>,
 ) -> Res<(StatusCode, Json<Vec<EnvoiVue>>)> {
-    let v = s.ent.voyage_devis_demander(&acteur(&session), id, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_devis_demander(&acteur(&session), id, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -235,7 +356,11 @@ async fn relancer(
     Path(id): Path<Uuid>,
     Json(b): Json<ConfirmeBody>,
 ) -> Res<(StatusCode, Json<Vec<EnvoiVue>>)> {
-    let v = s.ent.voyage_devis_relancer(&acteur(&session), id, b.confirme).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_devis_relancer(&acteur(&session), id, b.confirme)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -266,7 +391,11 @@ async fn devis_ajouter(
             mime: None,
         });
     }
-    let v = s.ent.voyage_devis_ajouter(&acteur(&session), id, d).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_devis_ajouter(&acteur(&session), id, d)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -282,7 +411,12 @@ async fn devis_montant(
     Path((id, did)): Path<(Uuid, Uuid)>,
     Json(b): Json<MontantBody>,
 ) -> Res<Json<DevisVue>> {
-    Ok(Json(s.ent.voyage_devis_confirmer_montant(&acteur(&session), id, did, b.rev, &b.montant).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_devis_confirmer_montant(&acteur(&session), id, did, b.rev, &b.montant)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -296,7 +430,12 @@ async fn devis_choisir(
     Path((id, did)): Path<(Uuid, Uuid)>,
     Json(b): Json<RevBody>,
 ) -> Res<Json<Vec<DevisVue>>> {
-    Ok(Json(s.ent.voyage_devis_choisir(&acteur(&session), id, did, b.rev).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_devis_choisir(&acteur(&session), id, did, b.rev)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn devis_ecarter(
@@ -304,7 +443,12 @@ async fn devis_ecarter(
     session: EntSession,
     Path((id, did)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<Vec<DevisVue>>> {
-    Ok(Json(s.ent.voyage_devis_ecarter(&acteur(&session), id, did).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_devis_ecarter(&acteur(&session), id, did)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn devis_piece(
@@ -312,7 +456,11 @@ async fn devis_piece(
     session: EntSession,
     Path((id, did)): Path<(Uuid, Uuid)>,
 ) -> Res<axum::response::Response> {
-    let (nom, octets) = s.ent.voyage_devis_piece_lire(&acteur(&session), id, did).await.map_err(map_db)?;
+    let (nom, octets) = s
+        .ent
+        .voyage_devis_piece_lire(&acteur(&session), id, did)
+        .await
+        .map_err(map_db)?;
     crate::routes::attachment_response(octets, &nom, "application/pdf")
 }
 
@@ -342,7 +490,12 @@ async fn commande_confirmer(
     Path((id, cid)): Path<(Uuid, Uuid)>,
     Json(b): Json<ConfirmationCommande>,
 ) -> Res<Json<CommandeVue>> {
-    Ok(Json(s.ent.voyage_commande_confirmer(&acteur(&session), id, cid, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyage_commande_confirmer(&acteur(&session), id, cid, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn avenant(
@@ -351,10 +504,23 @@ async fn avenant(
     Path((id, cid)): Path<(Uuid, Uuid)>,
     Json(b): Json<AvenantSaisie>,
 ) -> Res<(StatusCode, Json<CommandeVue>)> {
-    let v = s.ent.voyage_avenant_emettre(&acteur(&session), id, cid, b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .voyage_avenant_emettre(&acteur(&session), id, cid, b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
-async fn contacts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ContactsTransport>>> {
-    Ok(Json(s.ent.voyage_contacts_transport(&acteur(&session), id).await.map_err(map_db)?))
+async fn contacts(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ContactsTransport>>> {
+    Ok(Json(
+        s.ent
+            .voyage_contacts_transport(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }

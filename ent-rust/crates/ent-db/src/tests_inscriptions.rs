@@ -5,8 +5,8 @@
 //! Labo : `parent_lea` est responsable de Harry (`eleve_lea_id`), `parent_tom`
 //! de Draco (`eleve_tom_id`). Chaque `seed_labo_cast` crée un établissement neuf.
 
-use super::*;
 use super::tests_inscriptions_i3_i4::PiecesTest;
+use super::*;
 use crate::inscriptions_reactions::{
     CONSOMMATEUR_ACCUEIL, CONSOMMATEUR_AFFECTATION, CONSOMMATEUR_INVITATIONS,
 };
@@ -19,7 +19,10 @@ use uuid::Uuid;
 
 pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_base_de_test()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+        e.install_mail_dry_run();
+    })
+    .await;
     Some((ent, cast))
 }
 
@@ -65,13 +68,19 @@ pub(crate) fn famille_a_accepte<'a>(
         .unwrap()
         .rows_affected();
         tx.commit().await.unwrap();
-        assert!(n >= 1, "aucune proposition envoyée à accepter pour le dossier {dossier} (appel : {appelant})");
+        assert!(
+            n >= 1,
+            "aucune proposition envoyée à accepter pour le dossier {dossier} (appel : {appelant})"
+        );
     }
 }
 
 /// Transaction de fixture qui tient d'abord le verrou consultatif de chacune de ces offres (même clé que le service) : la
 /// sentinelle de la migration 316 refuse toute écriture de places, de propositions ou de décisions sans lui.
-pub(crate) async fn tx_sous_verrou_offres(ent: &PgEnt, offres: &[Uuid]) -> sqlx::Transaction<'static, sqlx::Postgres> {
+pub(crate) async fn tx_sous_verrou_offres(
+    ent: &PgEnt,
+    offres: &[Uuid],
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     let mut offres = offres.to_vec();
     offres.sort_unstable();
@@ -181,7 +190,12 @@ pub(crate) fn campagne(nature: &str, capacite: Option<i32>) -> CampagneBody {
     }
 }
 
-pub(crate) async fn campagne_ouverte(ent: &PgEnt, c: &LaboCast, nature: &str, capacite: Option<i32>) -> Uuid {
+pub(crate) async fn campagne_ouverte(
+    ent: &PgEnt,
+    c: &LaboCast,
+    nature: &str,
+    capacite: Option<i32>,
+) -> Uuid {
     let (d, r) = dir(c);
     let camp = ent
         .creer_campagne_for_actor(c.etablissement_id, d, r, &campagne(nature, capacite))
@@ -213,7 +227,9 @@ fn jeton_invitation_recu(ent: &PgEnt, email: &str) -> String {
         .dry_run_corps()
         .into_iter()
         .rev()
-        .find(|(to, sujet, _)| to == email && (sujet.contains("Invitation") || sujet.contains("Confirmez")))
+        .find(|(to, sujet, _)| {
+            to == email && (sujet.contains("Invitation") || sujet.contains("Confirmez"))
+        })
         .expect("invitation envoyée");
     let i = corps.find("jeton=").expect("lien") + "jeton=".len();
     corps[i..].split_whitespace().next().unwrap().to_string()
@@ -403,8 +419,7 @@ async fn parcours_famille_de_bout_en_bout() {
         )
         .await
         .is_err());
-    ent.deposer_reel(etab, &jeton, dossier.id, "livret")
-        .await;
+    ent.deposer_reel(etab, &jeton, dossier.id, "livret").await;
     ent.decider_piece_for_actor(
         etab,
         a,
@@ -455,8 +470,7 @@ async fn parcours_famille_de_bout_en_bout() {
         .relancer_for_actor(etab, a, ar, dossier.id)
         .await
         .is_err());
-    ent.deposer_reel(etab, &jeton, dossier.id, "livret")
-        .await;
+    ent.deposer_reel(etab, &jeton, dossier.id, "livret").await;
     ent.decider_piece_for_actor(
         etab,
         a,
@@ -498,8 +512,12 @@ async fn parcours_famille_de_bout_en_bout() {
             etab,
             &jeton,
             dossier.id,
-            &ent_types::inscriptions_decisions::ReponsePropositionBody { reponse: "acceptee".into() },
-            chrono::DateTime::parse_from_rfc3339("2027-03-01T10:00:00Z").unwrap().to_utc(),
+            &ent_types::inscriptions_decisions::ReponsePropositionBody {
+                reponse: "acceptee".into(),
+            },
+            chrono::DateTime::parse_from_rfc3339("2027-03-01T10:00:00Z")
+                .unwrap()
+                .to_utc(),
         )
         .await
         .unwrap();
@@ -737,7 +755,10 @@ async fn iban_masque_et_nouveau_mandat() {
         .coordonnees_bancaires_famille(b.etablissement_id, &jeton_code, dossier.id)
         .await
         .unwrap();
-    assert!(cb_code.propositions.is_empty(), "jeton code : aucun IBAN d'ailleurs");
+    assert!(
+        cb_code.propositions.is_empty(),
+        "jeton code : aucun IBAN d'ailleurs"
+    );
     assert!(!format!("{cb_code:?}").contains("0189"));
     assert!(ent
         .demander_mandat_famille(
@@ -1150,8 +1171,7 @@ async fn reactions_idempotentes() {
         .await
         .unwrap();
     let (d, dr) = dir(&c);
-    ent.deposer_reel(etab, &jeton, dossier.id, "livret")
-        .await;
+    ent.deposer_reel(etab, &jeton, dossier.id, "livret").await;
     ent.decider_piece_for_actor(
         etab,
         d,
@@ -1294,7 +1314,10 @@ async fn ms0_creation_plateforme_sans_ecrasement() {
     assert_eq!(info.nom, "Établissement créé");
     // Valeurs invalides.
     for (sl, nom) in [("", "x"), ("-a", "x"), ("a_b", "x"), ("ok-slug", "  ")] {
-        assert!(ent.creer_etablissement_plateforme(sl, nom).await.is_err(), "{sl:?}");
+        assert!(
+            ent.creer_etablissement_plateforme(sl, nom).await.is_err(),
+            "{sl:?}"
+        );
     }
 }
 
@@ -1310,9 +1333,7 @@ async fn ms0_annulation_reelle_du_lot_previsualise() {
     let s = Uuid::new_v4().simple().to_string()[..6].to_string();
     let body = ImportBody {
         nom_fichier: "annule.csv".into(),
-        contenu: format!(
-            "nom;prenom;date_naissance;sexe;classe\nAnnule{s};Luna;01/04/2014;F;6D\n"
-        ),
+        contenu: format!("nom;prenom;date_naissance;sexe;classe\nAnnule{s};Luna;01/04/2014;F;6D\n"),
     };
     let (a, ar) = adm(&c);
     // Sans le droit : refus.
@@ -1328,7 +1349,10 @@ async fn ms0_annulation_reelle_du_lot_previsualise() {
     assert_eq!(lot.nb_a_creer, 1);
     let eleves = "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1";
     let avant = compter(&ent, eleves, etab).await;
-    let annule = ent.annuler_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    let annule = ent
+        .annuler_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .unwrap();
     assert_eq!(annule.statut, "annule");
     assert_eq!(compter(&ent, eleves, etab).await, avant, "aucun élève créé");
     let (par, le): (Option<Uuid>, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
@@ -1342,16 +1366,27 @@ async fn ms0_annulation_reelle_du_lot_previsualise() {
     assert_eq!(par, Some(a));
     assert!(le.is_some());
     // Un lot annulé ne s'applique plus et ne s'annule pas deux fois.
-    assert!(ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.is_err());
-    assert!(ent.annuler_import_for_actor(etab, a, ar, lot.id).await.is_err());
+    assert!(ent
+        .appliquer_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .is_err());
+    assert!(ent
+        .annuler_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .is_err());
     assert_eq!(compter(&ent, eleves, etab).await, avant);
     // Un lot appliqué ne s'annule pas.
     let lot2 = ent
         .previsualiser_import_for_actor(etab, a, ar, &body)
         .await
         .unwrap();
-    ent.appliquer_import_for_actor(etab, a, ar, lot2.id).await.unwrap();
-    assert!(ent.annuler_import_for_actor(etab, a, ar, lot2.id).await.is_err());
+    ent.appliquer_import_for_actor(etab, a, ar, lot2.id)
+        .await
+        .unwrap();
+    assert!(ent
+        .annuler_import_for_actor(etab, a, ar, lot2.id)
+        .await
+        .is_err());
     // Historique : l'événement d'annulation est publié.
     let (n,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'import.lot_annule'",
@@ -1710,8 +1745,7 @@ pub(crate) async fn dossier_admis(
     .await
     .unwrap();
     for p in dossier.pieces.iter().filter(|p| p.obligatoire) {
-        ent.deposer_reel(etab, &jeton, dossier.id, &p.code)
-            .await;
+        ent.deposer_reel(etab, &jeton, dossier.id, &p.code).await;
         ent.decider_piece_for_actor(
             etab,
             a,
@@ -1777,7 +1811,10 @@ async fn personne_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     p
 }
 
-pub(crate) fn valider_corps(resp: Vec<ResolutionResponsable>, eleve: Option<ChoixEleve>) -> ValidationBody {
+pub(crate) fn valider_corps(
+    resp: Vec<ResolutionResponsable>,
+    eleve: Option<ChoixEleve>,
+) -> ValidationBody {
     ValidationBody {
         responsables: resp,
         eleve,
@@ -1823,7 +1860,11 @@ async fn attaque_email_parent_existant_aucun_acces() {
         .expect("la fiche existante est proposée");
     assert!(cand.a_un_compte && cand.raison == "email");
     assert!(
-        !cand.email_masque.as_deref().unwrap_or("").contains(&c.parent_lea.email),
+        !cand
+            .email_masque
+            .as_deref()
+            .unwrap_or("")
+            .contains(&c.parent_lea.email),
         "adresse masquée"
     );
     crate::tests_inscriptions::famille_a_accepte(&ent, dossier).await;
@@ -1901,7 +1942,11 @@ async fn attaque_email_parent_existant_aucun_acces() {
     let dist = distributeur(&ent, etab);
     let avant = ent.mailer().dry_run_corps().len();
     dist.distribuer_tout().await.unwrap();
-    assert_eq!(ent.mailer().dry_run_corps().len(), avant, "rien n'est envoyé dans la transaction");
+    assert_eq!(
+        ent.mailer().dry_run_corps().len(),
+        avant,
+        "rien n'est envoyé dans la transaction"
+    );
     ent.expedier_envois_inscriptions(100).await.unwrap();
     // La confirmation est demandée au titulaire du compte, à l'adresse DU COMPTE.
     let (_, sujet, _) = ent
@@ -1913,13 +1958,24 @@ async fn attaque_email_parent_existant_aucun_acces() {
         .expect("demande de confirmation envoyée au parent existant");
     assert!(sujet.contains("Confirmez"));
     // Toujours aucun accès tant qu'elle n'a pas confirmé.
-    assert!(ent.lien_parent_eleve(etab, lea, v.eleve_id).await.unwrap().is_none());
+    assert!(ent
+        .lien_parent_eleve(etab, lea, v.eleve_id)
+        .await
+        .unwrap()
+        .is_none());
     // Elle confirme : le lien devient actif, avec les droits du paramétrage (autorité → oui).
     let jeton = jeton_invitation_recu(&ent, &c.parent_lea.email);
     let acc = ent.accepter_invitation(etab, &jeton).await.unwrap();
     assert_eq!(acc.resultat, "compte_rattache");
-    assert!(ent.lien_parent_eleve(etab, lea, v.eleve_id).await.unwrap().is_some());
-    assert!(ent.accepter_invitation(etab, &jeton).await.is_err(), "usage unique");
+    assert!(ent
+        .lien_parent_eleve(etab, lea, v.eleve_id)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(
+        ent.accepter_invitation(etab, &jeton).await.is_err(),
+        "usage unique"
+    );
 }
 
 /// Un parent existant qui refuse : aucun lien n'est jamais créé.
@@ -1968,7 +2024,11 @@ async fn refus_du_parent_existant_aucun_lien() {
     let jeton = jeton_invitation_recu(&ent, &c.parent_lea.email);
     ent.refuser_invitation(etab, &jeton).await.unwrap();
     assert!(ent.accepter_invitation(etab, &jeton).await.is_err());
-    assert!(ent.lien_parent_eleve(etab, lea, v.eleve_id).await.unwrap().is_none());
+    assert!(ent
+        .lien_parent_eleve(etab, lea, v.eleve_id)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
         compter(
             &ent,
@@ -2005,8 +2065,16 @@ async fn fratrie_foyer_existant_confirme() {
         .iter()
         .find(|p| p.personne_id == lea_personne)
         .expect("fiche connue proposée");
-    assert!(cand.foyers.iter().any(|f| f.foyer_id == c.foyer_lea_id), "foyer proposé");
-    let foyers_avant = compter(&ent, "SELECT count(*) FROM ent_foyer WHERE etablissement_id = $1", etab).await;
+    assert!(
+        cand.foyers.iter().any(|f| f.foyer_id == c.foyer_lea_id),
+        "foyer proposé"
+    );
+    let foyers_avant = compter(
+        &ent,
+        "SELECT count(*) FROM ent_foyer WHERE etablissement_id = $1",
+        etab,
+    )
+    .await;
     // Sans confirmation du foyer : refus.
     let sans_foyer = valider_corps(
         vec![ResolutionResponsable {
@@ -2040,7 +2108,12 @@ async fn fratrie_foyer_existant_confirme() {
         .await
         .unwrap();
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_foyer WHERE etablissement_id = $1", etab).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_foyer WHERE etablissement_id = $1",
+            etab
+        )
+        .await,
         foyers_avant,
         "aucun nouveau foyer"
     );
@@ -2053,7 +2126,11 @@ async fn fratrie_foyer_existant_confirme() {
     .await
     .unwrap();
     assert_eq!(foyer, Some(c.foyer_lea_id));
-    assert!(ent.lien_parent_eleve(etab, c.parent_lea.user_id, v.eleve_id).await.unwrap().is_none());
+    assert!(ent
+        .lien_parent_eleve(etab, c.parent_lea.user_id, v.eleve_id)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 /// Doublon d'élève (§2.2 pt 3) : plus de refus sec, rattachement à la fiche existante.
@@ -2066,13 +2143,12 @@ async fn ancien_eleve_rattache_a_la_fiche_existante() {
     let etab = c.etablissement_id;
     let (d, dr) = dir(&c);
     let camp = campagne_ouverte(&ent, &c, "admission", None).await;
-    let (nom, prenom, naissance): (String, String, Option<chrono::NaiveDate>) = sqlx::query_as(
-        "SELECT nom, prenom, date_naissance FROM ent_eleve WHERE id = $1",
-    )
-    .bind(c.eleve_lea_id)
-    .fetch_one(ent.pool_verif())
-    .await
-    .unwrap();
+    let (nom, prenom, naissance): (String, String, Option<chrono::NaiveDate>) =
+        sqlx::query_as("SELECT nom, prenom, date_naissance FROM ent_eleve WHERE id = $1")
+            .bind(c.eleve_lea_id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     let mut f = formulaire(camp, &prenom, None);
     f.eleve.nom = nom;
     f.eleve.date_naissance = naissance;
@@ -2084,7 +2160,12 @@ async fn ancien_eleve_rattache_a_la_fiche_existante() {
         f,
     )
     .await;
-    let eleves_avant = compter(&ent, "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1", etab).await;
+    let eleves_avant = compter(
+        &ent,
+        "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1",
+        etab,
+    )
+    .await;
     let corr = ent
         .correspondances_for_actor(etab, d, dr, dossier)
         .await
@@ -2132,7 +2213,12 @@ async fn ancien_eleve_rattache_a_la_fiche_existante() {
         .unwrap();
     assert_eq!(v.eleve_id, c.eleve_lea_id, "rattaché à la fiche existante");
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1", etab).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1",
+            etab
+        )
+        .await,
         eleves_avant,
         "aucune fiche créée"
     );
@@ -2152,11 +2238,12 @@ async fn echec_d_envoi_trace_et_code_hmac() {
     let email = format!("hmac-{}@exemple.test", Uuid::new_v4().simple());
     let demande = ent.demarrer_preinscription(etab, &email).await.unwrap();
     let code = code_recu(&ent, &email);
-    let (h,): (String,) = sqlx::query_as("SELECT code_hash FROM ent_preinscription_verification WHERE id = $1")
-        .bind(demande.demande_id)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (h,): (String,) =
+        sqlx::query_as("SELECT code_hash FROM ent_preinscription_verification WHERE id = $1")
+            .bind(demande.demande_id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_ne!(
         h,
         ent_auth::hash_token(&format!("preinscription:{}:{code}", demande.demande_id)),
@@ -2174,9 +2261,32 @@ async fn echec_d_envoi_trace_et_code_hmac() {
     let (a, ar) = adm(&c);
     for p in dossier.pieces.iter().filter(|p| p.obligatoire) {
         ent.deposer_reel(etab, &jeton, dossier.id, &p.code).await;
-        ent.decider_piece_for_actor(etab, a, ar, dossier.id, &p.code, &PieceDecisionBody { statut: "acceptee".into(), motif: None }).await.unwrap();
+        ent.decider_piece_for_actor(
+            etab,
+            a,
+            ar,
+            dossier.id,
+            &p.code,
+            &PieceDecisionBody {
+                statut: "acceptee".into(),
+                motif: None,
+            },
+        )
+        .await
+        .unwrap();
     }
-    ent.decider_for_actor(etab, d, dr, dossier.id, &DecisionBody { decision: "admis".into(), motif: None }).await.unwrap();
+    ent.decider_for_actor(
+        etab,
+        d,
+        dr,
+        dossier.id,
+        &DecisionBody {
+            decision: "admis".into(),
+            motif: None,
+        },
+    )
+    .await
+    .unwrap();
     crate::tests_inscriptions::famille_a_accepte(&ent, dossier.id).await;
     ent.valider_inscription_for_actor(etab, d, dr, dossier.id, &ValidationBody::default())
         .await
@@ -2199,11 +2309,13 @@ async fn echec_d_envoi_trace_et_code_hmac() {
     assert_eq!(ent.expedier_envois_inscriptions(100).await.unwrap(), 0);
     // Reprises jusqu'à l'échec définitif : message et invitation marqués, trace conservée.
     for _ in 0..6 {
-        sqlx::query("UPDATE ent_inscription_envoi SET prochain_essai = now() WHERE etablissement_id = $1")
-            .bind(etab)
-            .execute(ent.pool_verif())
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE ent_inscription_envoi SET prochain_essai = now() WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
         ent.expedier_envois_inscriptions(100).await.unwrap();
     }
     let (statut,): (String,) = sqlx::query_as(
@@ -2256,8 +2368,14 @@ async fn second_parent_ne_pas_solliciter_aucune_invitation() {
         ne_pas_solliciter_ref: Some("ordonnance JAF 2026/118".into()),
         ..Default::default()
     });
-    let (dossier, _) =
-        dossier_admis(&ent, &c, camp, &deposant, formulaire(camp, "Luna", Some(second))).await;
+    let (dossier, _) = dossier_admis(
+        &ent,
+        &c,
+        camp,
+        &deposant,
+        formulaire(camp, "Luna", Some(second)),
+    )
+    .await;
     let resp2 = resp_id(&ent, dossier, 2).await;
     // Dossier : adresse jamais en clair, référence scellée.
     let (adresse, scellee, reference): (Option<String>, Option<String>, Option<String>) =
@@ -2296,7 +2414,11 @@ async fn second_parent_ne_pas_solliciter_aucune_invitation() {
             .any(|(to, sujet, _)| to == &deposant && sujet.contains("Invitation")),
         "le premier parent est invité"
     );
-    assert_eq!(courriels_vers(&ent, &protege), 0, "aucun message vers la personne protégée");
+    assert_eq!(
+        courriels_vers(&ent, &protege),
+        0,
+        "aucun message vers la personne protégée"
+    );
     assert_eq!(
         compter(
             &ent,
@@ -2307,20 +2429,28 @@ async fn second_parent_ne_pas_solliciter_aucune_invitation() {
         0
     );
     // Fiche : « ne pas solliciter » posé, adresse absente, alerte pour la direction.
-    let (pid,): (Uuid,) = sqlx::query_as("SELECT personne_id FROM ent_inscription_responsable WHERE id = $1")
-        .bind(resp2)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
-    let (adresse,): (Option<String>,) = sqlx::query_as("SELECT adresse FROM ent_personne WHERE id = $1")
-        .bind(pid)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (pid,): (Uuid,) =
+        sqlx::query_as("SELECT personne_id FROM ent_inscription_responsable WHERE id = $1")
+            .bind(resp2)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    let (adresse,): (Option<String>,) =
+        sqlx::query_as("SELECT adresse FROM ent_personne WHERE id = $1")
+            .bind(pid)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     assert_eq!(adresse, None);
     let alertes = ent.alertes_protection_for_actor(etab, d, dr).await.unwrap();
-    assert!(alertes.adresses_a_traiter.iter().any(|x| x.personne_id == pid));
-    assert!(alertes.ne_pas_solliciter_a_confirmer.iter().any(|x| x.personne_id == pid));
+    assert!(alertes
+        .adresses_a_traiter
+        .iter()
+        .any(|x| x.personne_id == pid));
+    assert!(alertes
+        .ne_pas_solliciter_a_confirmer
+        .iter()
+        .any(|x| x.personne_id == pid));
     assert!(!format!("{alertes:?}").contains("Cachée"));
     // La levée par la direction retire aussi le marqueur copié sur le dossier.
     ent.definir_ne_pas_solliciter_for_actor(etab, d, dr, pid, false, None)
@@ -2364,11 +2494,12 @@ async fn ne_pas_solliciter_pose_avant_l_envoi_bloque_l_invitation() {
         .await
         .unwrap();
     let resp2 = resp_id(&ent, dossier, 2).await;
-    let (pid,): (Uuid,) = sqlx::query_as("SELECT personne_id FROM ent_inscription_responsable WHERE id = $1")
-        .bind(resp2)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (pid,): (Uuid,) =
+        sqlx::query_as("SELECT personne_id FROM ent_inscription_responsable WHERE id = $1")
+            .bind(resp2)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     ent.definir_ne_pas_solliciter_for_actor(etab, d, dr, pid, true, None)
         .await
         .unwrap();
@@ -2420,7 +2551,11 @@ async fn relance_refusee_vers_une_personne_ne_pas_solliciter() {
     let d2 = ent.deposer_preinscription(etab, &jeton, &f).await.unwrap();
     let r = ent.relancer_for_actor(etab, a, ar, d2.id).await;
     assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
-    assert_eq!(courriels_vers(&ent, &protege), 1, "seulement le code de vérification");
+    assert_eq!(
+        courriels_vers(&ent, &protege),
+        1,
+        "seulement le code de vérification"
+    );
     assert_eq!(
         compter(
             &ent,
@@ -2475,7 +2610,11 @@ async fn parent_connecte_confirme_le_lien_d_inscription_en_un_geste() {
         )
         .await
         .unwrap();
-    assert!(ent.lien_parent_eleve(etab, lea, v.eleve_id).await.unwrap().is_none());
+    assert!(ent
+        .lien_parent_eleve(etab, lea, v.eleve_id)
+        .await
+        .unwrap()
+        .is_none());
     // La demande issue de l'inscription figure dans « mes liens en attente » (minimisée).
     let mes = ent.mes_liens_en_attente(etab, lea).await.unwrap();
     let ma_demande = mes
@@ -2492,7 +2631,11 @@ async fn parent_connecte_confirme_le_lien_d_inscription_en_un_geste() {
     ent.repondre_lien_en_attente(etab, lea, ma_demande.id, true)
         .await
         .unwrap();
-    assert!(ent.lien_parent_eleve(etab, lea, v.eleve_id).await.unwrap().is_some());
+    assert!(ent
+        .lien_parent_eleve(etab, lea, v.eleve_id)
+        .await
+        .unwrap()
+        .is_some());
     let (voie,): (String,) =
         sqlx::query_as("SELECT confirmation_voie FROM ent_lien_attente WHERE id = $1")
             .bind(ma_demande.id)
@@ -2546,7 +2689,8 @@ async fn i1_validation_cree_une_inscription_annuelle_prevue_sans_affectation() {
     let (d, dr) = dir(&c);
     let camp = campagne_ouverte(&ent, &c, "admission", None).await;
     let email = format!("i1-{}@exemple.test", Uuid::new_v4().simple());
-    let (dossier, _) = dossier_admis(&ent, &c, camp, &email, formulaire(camp, "Rosmerta", None)).await;
+    let (dossier, _) =
+        dossier_admis(&ent, &c, camp, &email, formulaire(camp, "Rosmerta", None)).await;
     // Une classe de l'année SUIVANTE est proposée : sans effet (constitution des classes = socle 5).
     let future = classe_annee_future(&ent, etab, "6F").await;
     crate::tests_inscriptions::famille_a_accepte(&ent, dossier).await;
@@ -2590,7 +2734,10 @@ async fn i1_validation_cree_une_inscription_annuelle_prevue_sans_affectation() {
         (niveau.as_deref(), parcours.as_deref(), regime.as_deref()),
         (Some("6EME"), Some("Option latin"), Some("interne"))
     );
-    assert_eq!((statut.as_str(), source.as_str()), ("projetee", "admission"));
+    assert_eq!(
+        (statut.as_str(), source.as_str()),
+        ("projetee", "admission")
+    );
     assert_eq!(source_ref, Some(dossier));
     let (trace,): (Option<Uuid>,) =
         sqlx::query_as("SELECT inscription_annuelle_id FROM ent_inscription_dossier WHERE id = $1")
@@ -2598,11 +2745,20 @@ async fn i1_validation_cree_une_inscription_annuelle_prevue_sans_affectation() {
             .fetch_one(ent.pool_verif())
             .await
             .unwrap();
-    assert_eq!(trace, Some(ia), "le dossier garde la trace de l'inscription prévue");
+    assert_eq!(
+        trace,
+        Some(ia),
+        "le dossier garde la trace de l'inscription prévue"
+    );
     // Réactions rejouées : toujours aucune affectation, élève « préinscrit », sans classe.
     distributeur(&ent, etab).distribuer_tout().await.unwrap();
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_affectation WHERE eleve_id = $1", v.eleve_id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_affectation WHERE eleve_id = $1",
+            v.eleve_id
+        )
+        .await,
         0
     );
     let (st, classe): (String, Option<Uuid>) =
@@ -2655,7 +2811,8 @@ async fn i1_arrivee_en_cours_d_annee_affecte_en_classe() {
     let (d, dr) = dir(&c);
     let camp = campagne_ouverte(&ent, &c, "admission", None).await;
     let email = format!("i1b-{}@exemple.test", Uuid::new_v4().simple());
-    let (dossier, _) = dossier_admis(&ent, &c, camp, &email, formulaire(camp, "Pomona", None)).await;
+    let (dossier, _) =
+        dossier_admis(&ent, &c, camp, &email, formulaire(camp, "Pomona", None)).await;
     let classe = classe_courante(&ent, etab, "6G").await;
     crate::tests_inscriptions::famille_a_accepte(&ent, dossier).await;
     let v = ent
@@ -2687,7 +2844,12 @@ async fn i1_arrivee_en_cours_d_annee_affecte_en_classe() {
     dist.distribuer_tout().await.unwrap();
     dist.distribuer_tout().await.unwrap();
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_affectation WHERE eleve_id = $1", v.eleve_id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_affectation WHERE eleve_id = $1",
+            v.eleve_id
+        )
+        .await,
         1
     );
     let (st, cl): (String, Option<Uuid>) =
@@ -2748,7 +2910,8 @@ async fn i1_ancien_eleve_inscription_prevue_sur_la_meme_fiche() {
     crate::tests_inscriptions::famille_a_accepte(&ent, dossier).await;
     assert!(
         matches!(
-            ent.valider_inscription_for_actor(etab, d, dr, dossier, &corps).await,
+            ent.valider_inscription_for_actor(etab, d, dr, dossier, &corps)
+                .await,
             Err(EntDbError::ConflitDossier(_))
         ),
         "année déjà vécue : jamais réécrite"
@@ -2805,7 +2968,10 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
             regime: None,
             statut: StatutInitial::Preinscrit,
         },
-        OrigineFait { source: SourceEleve::Admission, source_ref: None },
+        OrigineFait {
+            source: SourceEleve::Admission,
+            source_ref: None,
+        },
         actor,
     )
     .await
@@ -2826,14 +2992,16 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
         .await
         .unwrap();
     assert_eq!(a, b, "même ligne mise à jour");
-    let (niveau, parcours): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT niveau, parcours FROM ent_eleve_scolarite_annee WHERE id = $1",
-    )
-    .bind(a)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!((niveau.as_deref(), parcours.as_deref()), (Some("5EME"), Some("Latin")));
+    let (niveau, parcours): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT niveau, parcours FROM ent_eleve_scolarite_annee WHERE id = $1")
+            .bind(a)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        (niveau.as_deref(), parcours.as_deref()),
+        (Some("5EME"), Some("Latin"))
+    );
     // Bornes.
     let long: &'static str = Box::leak("x".repeat(200).into_boxed_str());
     assert!(matches!(
@@ -2843,9 +3011,11 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
     // Élève inconnu.
     let mut inconnu = ins("6EME", None);
     inconnu.eleve_id = Uuid::new_v4();
-    assert!(enregistrer_inscription_annuelle_tx(&mut tx, etab, &inconnu, actor)
-        .await
-        .is_err());
+    assert!(
+        enregistrer_inscription_annuelle_tx(&mut tx, etab, &inconnu, actor)
+            .await
+            .is_err()
+    );
     // Nom vide refusé par la commande de création.
     assert!(creer_eleve_tx(
         &mut tx,
@@ -2859,7 +3029,10 @@ async fn i1_port_inscription_annuelle_idempotent_et_borne() {
             regime: None,
             statut: StatutInitial::Preinscrit,
         },
-        OrigineFait { source: SourceEleve::Import, source_ref: None },
+        OrigineFait {
+            source: SourceEleve::Import,
+            source_ref: None
+        },
         actor,
     )
     .await
@@ -2896,11 +3069,17 @@ Intrus{s};Zed;01/04/2014;M;6H;Intrus;{email_parent_connu};pere\n"
             etab,
             a,
             ar,
-            &ImportBody { nom_fichier: "i1.csv".into(), contenu: csv },
+            &ImportBody {
+                nom_fichier: "i1.csv".into(),
+                contenu: csv,
+            },
         )
         .await
         .unwrap();
-    let lot = ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    let lot = ent
+        .appliquer_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .unwrap();
     assert_eq!(lot.nb_creees, 3);
     // Fratrie du même fichier : une personne, un foyer, deux liens payeurs.
     let (pers, foyers, liens): (i64, i64, i64) = sqlx::query_as(
@@ -2937,7 +3116,10 @@ Intrus{s};Zed;01/04/2014;M;6H;Intrus;{email_parent_connu};pere\n"
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(liens_parent, 0, "l'import ne donne aucun accès à un parent existant");
+    assert_eq!(
+        liens_parent, 0,
+        "l'import ne donne aucun accès à un parent existant"
+    );
     let (sans_compte,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_eleve_lien l JOIN ent_eleve e ON e.id = l.eleve_id
            JOIN ent_personne p ON p.id = l.personne_id

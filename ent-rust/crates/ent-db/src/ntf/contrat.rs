@@ -319,7 +319,8 @@ impl<'a> EvenementVu<'a> {
         self.payload_str(cle).and_then(|s| Uuid::parse_str(s).ok())
     }
     pub fn payload_jour(&self, cle: &str) -> Option<NaiveDate> {
-        self.payload_str(cle).and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+        self.payload_str(cle)
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
     }
 }
 

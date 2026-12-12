@@ -29,6 +29,7 @@
 
 use crate::pg_err::map_sqlx;
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Duration, NaiveDateTime, NaiveTime, Utc};
 use ent_auth::Action;
 use ent_mail::{MailSendStatus, MailService, OutgoingMail};
@@ -39,7 +40,6 @@ use sqlx::{PgConnection, PgPool};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub(crate) fn db(err: sqlx::Error) -> EntDbError {
     EntDbError::Domain(map_sqlx("notifications", err))
@@ -572,7 +572,13 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
     // élève ; l'avis externe reste neutre, le détail est dans l'ENT.
     matches!(
         kind,
-        "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+        "campagne"
+            | "annonce"
+            | "messagerie_famille"
+            | "formulaire"
+            | "internat_retour_demande"
+            | "inclusion_accueil"
+            | "inclusion_accueil_fin"
     )
 }
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
@@ -580,7 +586,8 @@ const TEXTE_NEUTRE_EMAIL: &str =
     "Un nouveau message de l'établissement est disponible dans ScolIA. Connectez-vous pour le lire.";
 const TITRE_NEUTRE_PUSH: &str = "Message de l'établissement";
 const TEXTE_NEUTRE_PUSH: &str = "Nouveau message — ouvrez ScolIA pour le lire.";
-const TEXTE_NEUTRE_SMS: &str = "ScolIA : nouveau message de l'établissement. Connectez-vous pour le lire.";
+const TEXTE_NEUTRE_SMS: &str =
+    "ScolIA : nouveau message de l'établissement. Connectez-vous pour le lire.";
 
 impl PgEnt {
     /// Préférences de la personne connectée (défauts si jamais enregistrées).
@@ -589,7 +596,9 @@ impl PgEnt {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Preferences, EntDbError> {
-        let mut c = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut c = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         preferences_de(&mut c, etablissement_id, user_id).await
     }
 
@@ -637,9 +646,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         // Socle 8 N3 : l'ancien réglage est reflété dans les préférences de la brique (une seule vérité).
-        crate::ntf::reglages::refleter_ancien_reglage(&mut tx, etablissement_id, user_id, &pref, Utc::now())
-            .await
-            .map_err(db)?;
+        crate::ntf::reglages::refleter_ancien_reglage(
+            &mut tx,
+            etablissement_id,
+            user_id,
+            &pref,
+            Utc::now(),
+        )
+        .await
+        .map_err(db)?;
         tx.commit().await?;
         Ok(pref)
     }
@@ -673,7 +688,9 @@ impl PgEnt {
     ) -> Result<Plafonds, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::NotificationsGerer)
             .await?;
-        let mut c = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut c = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         plafonds_de(&mut c, etablissement_id).await
     }
 
@@ -686,9 +703,14 @@ impl PgEnt {
     ) -> Result<Plafonds, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::NotificationsGerer)
             .await?;
-        if [p.sms_par_jour, p.sms_par_personne_jour, p.sms_par_campagne, p.campagnes_par_jour]
-            .iter()
-            .any(|v| !(0..=100_000).contains(v))
+        if [
+            p.sms_par_jour,
+            p.sms_par_personne_jour,
+            p.sms_par_campagne,
+            p.campagnes_par_jour,
+        ]
+        .iter()
+        .any(|v| !(0..=100_000).contains(v))
         {
             return Err(EntDbError::SaisieInvalide("plafond hors limites"));
         }
@@ -978,7 +1000,9 @@ impl Expediteur {
                 };
                 match self.expedier(maintenant).await {
                     // Un lot plein enchaîne sans attendre, sauf si des avis ont été reportés (erreur persistante).
-                    Ok(b) if b.reclames as i64 >= self.config.taille_lot && b.reportes == 0 => continue,
+                    Ok(b) if b.reclames as i64 >= self.config.taille_lot && b.reportes == 0 => {
+                        continue
+                    }
                     Ok(_) => {}
                     Err(e) => {
                         if limiteur.autoriser(
@@ -997,7 +1021,10 @@ impl Expediteur {
 
     /// L'heure de la base (règle 33 : jamais l'horloge de l'application pour décider d'un envoi).
     async fn maintenant_base(&self) -> Result<DateTime<Utc>, EntDbError> {
-        sqlx::query_scalar("SELECT now()").fetch_one(&self.pool).await.map_err(db)
+        sqlx::query_scalar("SELECT now()")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db)
     }
 
     /// Un passage : récupère les envois échus et les expédie.
@@ -1008,9 +1035,12 @@ impl Expediteur {
     pub async fn expedier(&self, maintenant: DateTime<Utc>) -> Result<BilanExpedition, EntDbError> {
         let etabs = match self.config.etablissement {
             Some(e) => vec![e],
-            None => crate::tenant_tx::etablissements_systeme(&self.pool, crate::tenant_tx::ContexteSysteme::WorkerEnvoi)
-                .await
-                .map_err(db)?,
+            None => crate::tenant_tx::etablissements_systeme(
+                &self.pool,
+                crate::tenant_tx::ContexteSysteme::WorkerEnvoi,
+            )
+            .await
+            .map_err(db)?,
         };
         // F6 : la borne `xmin` du flux est observée aussi hors du flux (alerte d'exploitation de gel).
         if let Some(etab) = etabs.first() {
@@ -1042,7 +1072,11 @@ impl Expediteur {
         Ok(total)
     }
 
-    async fn expedier_etab(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<BilanExpedition, EntDbError> {
+    async fn expedier_etab(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanExpedition, EntDbError> {
         let mut bilan = BilanExpedition::default();
         // 0. Socle 8 N1 : avis échus (délai de confirmation écoulé), remis dans l'ENT ; les canaux externes sont
         // transmis à l'ancien moteur, expédié aux étapes suivantes du même passage.
@@ -1063,7 +1097,14 @@ impl Expediteur {
                 crate::ntf::expedition::IssueDirecte::Ignore(_) => bilan.ignores += 1,
                 crate::ntf::expedition::IssueDirecte::Echec(_) => bilan.echecs += 1,
             }
-            crate::ntf::expedition::finaliser_remise_directe(&self.pool, etab, r.remise_id, issue, maintenant).await?;
+            crate::ntf::expedition::finaliser_remise_directe(
+                &self.pool,
+                etab,
+                r.remise_id,
+                issue,
+                maintenant,
+            )
+            .await?;
         }
         // 1. Lignes abandonnées en cours d'envoi : échec (jamais renvoyées).
         let mut tx = TenantTx::begin(&self.pool, etab).await.map_err(db)?;
@@ -1114,8 +1155,14 @@ impl Expediteur {
         let mut a_envoyer: Vec<EnvoiReclame> = Vec::new();
         for e in lot {
             if !self.droit_toujours_valide(&e).await? {
-                self.finaliser(&e, Issue::Ignore("droit_retire"), None, &mut bilan, maintenant)
-                    .await?;
+                self.finaliser(
+                    &e,
+                    Issue::Ignore("droit_retire"),
+                    None,
+                    &mut bilan,
+                    maintenant,
+                )
+                .await?;
                 continue;
             }
             a_envoyer.push(e);
@@ -1125,7 +1172,9 @@ impl Expediteur {
             Default::default();
         for e in a_envoyer {
             let resume = e.regroupable && e.canal != "sms" && {
-                let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
+                let mut c = TenantTx::begin(&self.pool, e.etablissement_id)
+                    .await
+                    .map_err(db)?;
                 preferences_de(&mut c, e.etablissement_id, e.destinataire_user_id)
                     .await?
                     .resume
@@ -1150,23 +1199,32 @@ impl Expediteur {
         let mut budget = BudgetVerrou::nouveau(self.config.perime_apres / 2);
         let mut controle = ControleMessage::default();
         for e in individuels {
-            if !self.controler_avant_envoi(&e, &mut controle, &mut budget, &mut bilan, maintenant).await? {
+            if !self
+                .controler_avant_envoi(&e, &mut controle, &mut budget, &mut bilan, maintenant)
+                .await?
+            {
                 continue;
             }
             let issue = self.expedier_un(&e, &e.titre, &e.corps, maintenant).await?;
-            self.finaliser(&e, issue, None, &mut bilan, maintenant).await?;
+            self.finaliser(&e, issue, None, &mut bilan, maintenant)
+                .await?;
         }
-        self.reporter_en_attente(etab, &mut controle, &budget, &mut bilan, maintenant).await;
+        self.reporter_en_attente(etab, &mut controle, &budget, &mut bilan, maintenant)
+            .await;
         for ((_, _, _), mut membres) in groupes {
             membres.sort_by_key(|e| e.source_id);
             let mut controle = ControleMessage::default();
             let mut vivants = Vec::with_capacity(membres.len());
             for e in membres {
-                if self.controler_avant_envoi(&e, &mut controle, &mut budget, &mut bilan, maintenant).await? {
+                if self
+                    .controler_avant_envoi(&e, &mut controle, &mut budget, &mut bilan, maintenant)
+                    .await?
+                {
                     vivants.push(e);
                 }
             }
-            self.reporter_en_attente(etab, &mut controle, &budget, &mut bilan, maintenant).await;
+            self.reporter_en_attente(etab, &mut controle, &budget, &mut bilan, maintenant)
+                .await;
             let membres = vivants;
             if membres.is_empty() {
                 continue;
@@ -1185,7 +1243,9 @@ impl Expediteur {
                         .join("\n"),
                 )
             };
-            let issue = self.expedier_un(&premier, &titre, &corps, maintenant).await?;
+            let issue = self
+                .expedier_un(&premier, &titre, &corps, maintenant)
+                .await?;
             let reussi = matches!(issue, Issue::Envoye(_) | Issue::Simule(_));
             // Un seul envoi réel pour tout le groupe : les membres sont « regroupés ».
             let resume_id = (reussi && n > 1).then(Uuid::new_v4);
@@ -1238,7 +1298,9 @@ impl Expediteur {
             MailSendStatus::Sent => IssueDirecte::Envoye,
             MailSendStatus::DryRun => IssueDirecte::Simule,
             MailSendStatus::SkippedNoConfig => IssueDirecte::Ignore("canal_non_configure"),
-            MailSendStatus::Failed => IssueDirecte::Echec(erreur.unwrap_or_else(|| "échec d'envoi".into())),
+            MailSendStatus::Failed => {
+                IssueDirecte::Echec(erreur.unwrap_or_else(|| "échec d'envoi".into()))
+            }
         }
     }
 
@@ -1256,10 +1318,12 @@ impl Expediteur {
         // à un autre message (les avis sont triés par message) : jamais laissés en `envoi` pendant l'envoi d'un autre avis,
         // qui peut échouer et interrompre le lot.
         if !controle.a_reporter.is_empty() && e.source_id != controle.en_echec {
-            self.reporter_en_attente(e.etablissement_id, controle, budget, bilan, maintenant).await;
+            self.reporter_en_attente(e.etablissement_id, controle, budget, bilan, maintenant)
+                .await;
         }
         // `Err(None)` : contrôle non refait (même message déjà en échec dans ce lot, faible 2) ; `Err(Some(_))` : échec.
-        let existe: Result<bool, Option<EntDbError>> = match (controle.derniere, controle.en_echec) {
+        let existe: Result<bool, Option<EntDbError>> = match (controle.derniere, controle.en_echec)
+        {
             // Seul « inexistant » se garde : une ligne supprimée ne revient pas. « Existe » se relit avant chaque
             // envoi (contre-revue, F3 : une annulation pendant le lot rattrape aussi le SMS qui suit le push).
             (Some((id, false)), _) if e.source_id == Some(id) => Ok(false),
@@ -1273,7 +1337,8 @@ impl Expediteur {
                     controle.derniere = Some((id, false));
                 }
                 if !existe {
-                    self.finaliser(e, Issue::Ignore("message_annule"), None, bilan, maintenant).await?;
+                    self.finaliser(e, Issue::Ignore("message_annule"), None, bilan, maintenant)
+                        .await?;
                 }
                 Ok(existe)
             }
@@ -1292,7 +1357,8 @@ impl Expediteur {
                         }
                         _ => "controle_existence_message_autre",
                     };
-                    if let Some(supprimees) = crate::journal_limite::autoriser_global_compte(cause) {
+                    if let Some(supprimees) = crate::journal_limite::autoriser_global_compte(cause)
+                    {
                         tracing::warn!(error = %err, avis = %e.id, supprimees, "expéditeur : contrôle d'existence du message impossible, avis reporté (journal limité à une ligne par minute)");
                     }
                 }
@@ -1301,7 +1367,8 @@ impl Expediteur {
                 if err.is_none() {
                     controle.a_reporter.push(e.id);
                 } else {
-                    self.reporter(e.etablissement_id, &[e.id], budget, bilan, maintenant).await;
+                    self.reporter(e.etablissement_id, &[e.id], budget, bilan, maintenant)
+                        .await;
                 }
                 Ok(false)
             }
@@ -1390,14 +1457,20 @@ impl Expediteur {
     /// (`FOR UPDATE` du message) est **attendue**, puis la ligne a disparu et l'avis est écarté. Les autres avis (sans
     /// message pour source) passent. Reste la fenêtre entre cette lecture et l'envoi lui-même, que l'annulation ne peut
     /// plus rattraper (l'avis est déjà `envoi`) ; elle est documentée dans la livraison.
-    async fn message_source_existe(&self, e: &EnvoiReclame, budget: &mut BudgetVerrou) -> Result<bool, EntDbError> {
+    async fn message_source_existe(
+        &self,
+        e: &EnvoiReclame,
+        budget: &mut BudgetVerrou,
+    ) -> Result<bool, EntDbError> {
         let Some(id) = e.source_id else {
             return Ok(true);
         };
         // La source n'est un message que pour les avis dont la clé l'annonce (le `kind` ne suffit pas : la relance
         // « réponse attendue » est aussi `messagerie_famille`, mais sa source est un fil).
         let de_message = e.source_type.as_deref() == Some("systeme")
-            && e.cle_dedup.as_deref().is_some_and(|c| PREFIXES_AVIS_DE_MESSAGE.iter().any(|p| c.starts_with(p)));
+            && e.cle_dedup
+                .as_deref()
+                .is_some_and(|c| PREFIXES_AVIS_DE_MESSAGE.iter().any(|p| c.starts_with(p)));
         if !de_message {
             return Ok(true);
         }
@@ -1461,8 +1534,11 @@ impl Expediteur {
         corps: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Issue, EntDbError> {
-        let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
-        let Some(contacts) = contacts_de(&mut c, e.etablissement_id, e.destinataire_user_id).await?
+        let mut c = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(db)?;
+        let Some(contacts) =
+            contacts_de(&mut c, e.etablissement_id, e.destinataire_user_id).await?
         else {
             return Ok(Issue::Ignore("destinataire_inconnu"));
         };
@@ -1541,7 +1617,12 @@ impl Expediteur {
                     .await;
                 let (statut, erreur, mid, to) = match r {
                     Ok(r) => (r.status, r.error, r.message_id, r.to),
-                    Err(err) => (SmsSendStatus::Failed, Some(err.to_string()), None, String::new()),
+                    Err(err) => (
+                        SmsSendStatus::Failed,
+                        Some(err.to_string()),
+                        None,
+                        String::new(),
+                    ),
                 };
                 if !to.is_empty() {
                     let _ = crate::sms_repo::PgSmsRepo::new(self.pool.clone())
@@ -1664,7 +1745,9 @@ impl Expediteur {
         e: &EnvoiReclame,
         maintenant: DateTime<Utc>,
     ) -> Result<Option<&'static str>, EntDbError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(db)?;
         // Verrou transactionnel par établissement : les réservations sont sérialisées.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 8))")
             .bind(e.etablissement_id)
@@ -1741,7 +1824,11 @@ impl Expediteur {
             Issue::Echec(err) => {
                 bilan.echecs += 1;
                 // Message borné : aucun détail de fournisseur au-delà de 200 caractères.
-                ("echec", Some(err.chars().take(200).collect::<String>()), None)
+                (
+                    "echec",
+                    Some(err.chars().take(200).collect::<String>()),
+                    None,
+                )
             }
             Issue::Ignore(m) => {
                 bilan.ignores += 1;
@@ -1853,14 +1940,23 @@ mod tests {
         let mut p = Preferences::default();
         let tous = ["email", "sms", "push"];
         // SMS désactivé par défaut même si joignable.
-        assert_eq!(canaux_disponibles(&p, &tous, true, true, true), ["email", "push"]);
+        assert_eq!(
+            canaux_disponibles(&p, &tous, true, true, true),
+            ["email", "push"]
+        );
         p.sms = true;
         p.email = false;
-        assert_eq!(canaux_disponibles(&p, &tous, true, true, true), ["sms", "push"]);
+        assert_eq!(
+            canaux_disponibles(&p, &tous, true, true, true),
+            ["sms", "push"]
+        );
         // Sans téléphone ni appareil : rien de plus.
         assert!(canaux_disponibles(&p, &tous, true, false, false).is_empty());
         // L'émetteur restreint les canaux.
-        assert_eq!(canaux_disponibles(&p, &["push"], true, true, true), ["push"]);
+        assert_eq!(
+            canaux_disponibles(&p, &["push"], true, true, true),
+            ["push"]
+        );
     }
 
     #[test]

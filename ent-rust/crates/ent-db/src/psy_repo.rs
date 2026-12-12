@@ -1,9 +1,7 @@
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use domain_eleve::{
-    DomainError, DossierPsy, EntretienPsy, EntretienPsyKind, RdvPsy, RdvPsyStatut,
-};
 use crate::champs_chiffres::ChampsSensibles;
 use crate::tenant_tx::TenantTx;
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use domain_eleve::{DomainError, DossierPsy, EntretienPsy, EntretienPsyKind, RdvPsy, RdvPsyStatut};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -25,10 +23,15 @@ impl PgPsyRepo {
     }
 
     pub async fn insert(&self, e: &EntretienPsy) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
-        let note = self
-            .champs
-            .sceller(T_ENTRETIEN, "note_confidentielle", e.id, &e.note_confidentielle)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
+        let note = self.champs.sceller(
+            T_ENTRETIEN,
+            "note_confidentielle",
+            e.id,
+            &e.note_confidentielle,
+        )?;
         sqlx::query(
             r#"
             INSERT INTO ent_psy_entretien (
@@ -60,7 +63,9 @@ impl PgPsyRepo {
         eleve_id: Uuid,
         limit: i64,
     ) -> Result<Vec<EntretienPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, EntretienRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, kind, duree_minutes,
@@ -89,7 +94,9 @@ impl PgPsyRepo {
         jour: NaiveDate,
         limit: i64,
     ) -> Result<Vec<EntretienPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, EntretienRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, kind, duree_minutes,
@@ -113,9 +120,13 @@ impl PgPsyRepo {
     }
 
     pub async fn insert_rdv(&self, r: &RdvPsy) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let motif = self.champs.sceller(T_RDV, "motif", r.id, &r.motif)?;
-        let note_interne = self.champs.sceller(T_RDV, "note_interne", r.id, &r.note_interne)?;
+        let note_interne = self
+            .champs
+            .sceller(T_RDV, "note_interne", r.id, &r.note_interne)?;
         sqlx::query(
             r#"
             INSERT INTO ent_psy_rdv (
@@ -149,7 +160,9 @@ impl PgPsyRepo {
         etablissement_id: Uuid,
         rdv_id: Uuid,
     ) -> Result<Option<RdvPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, RdvRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, heure_debut, heure_fin, kind,
@@ -164,11 +177,14 @@ impl PgPsyRepo {
         .await
         .map_err(map_sqlx)?;
         tx.commit().await.map_err(map_sqlx)?;
-        row.and_then(|r| r.into_rdv(&self.champs).transpose()).transpose()
+        row.and_then(|r| r.into_rdv(&self.champs).transpose())
+            .transpose()
     }
 
     pub async fn update_rdv_statut(&self, r: &RdvPsy) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_psy_rdv SET statut = $3
@@ -195,7 +211,9 @@ impl PgPsyRepo {
         jour: NaiveDate,
         limit: i64,
     ) -> Result<Vec<RdvPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, RdvRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, heure_debut, heure_fin, kind,
@@ -224,7 +242,9 @@ impl PgPsyRepo {
         eleve_id: Uuid,
         limit: i64,
     ) -> Result<Vec<RdvPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = sqlx::query_as::<_, RdvRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, jour, heure_debut, heure_fin, kind,
@@ -250,7 +270,9 @@ impl PgPsyRepo {
     pub async fn upsert_dossier(&self, d: &DossierPsy) -> Result<DossierPsy, DomainError> {
         // Lecture préalable, scellement, écriture et éventuelle reprise : une seule
         // transaction `TenantTx` (RLS).
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         // L'id de la ligne est conservé en cas de mise à jour : l'AAD doit l'utiliser.
         let existant: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_psy_dossier WHERE etablissement_id = $1 AND eleve_id = $2",
@@ -339,7 +361,9 @@ impl PgPsyRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Option<DossierPsy>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, DossierRow>(
             r#"
             SELECT id, etablissement_id, eleve_id, axes_suivi, contacts_externes,
@@ -380,8 +404,18 @@ impl DossierRow {
             etablissement_id: self.etablissement_id,
             eleve_id: self.eleve_id,
             axes_suivi: c.ouvrir(T_DOSSIER, "axes_suivi", self.id, &self.axes_suivi)?,
-            contacts_externes: c.ouvrir(T_DOSSIER, "contacts_externes", self.id, &self.contacts_externes)?,
-            note_confidentielle: c.ouvrir(T_DOSSIER, "note_confidentielle", self.id, &self.note_confidentielle)?,
+            contacts_externes: c.ouvrir(
+                T_DOSSIER,
+                "contacts_externes",
+                self.id,
+                &self.contacts_externes,
+            )?,
+            note_confidentielle: c.ouvrir(
+                T_DOSSIER,
+                "note_confidentielle",
+                self.id,
+                &self.note_confidentielle,
+            )?,
             suivi_actif: self.suivi_actif,
             signale_famille: self.signale_famille,
             updated_by_user_id: self.updated_by_user_id,
@@ -451,7 +485,12 @@ struct EntretienRow {
 
 impl EntretienRow {
     fn into_entretien(self, c: &ChampsSensibles) -> Result<Option<EntretienPsy>, DomainError> {
-        let note = c.ouvrir(T_ENTRETIEN, "note_confidentielle", self.id, &self.note_confidentielle)?;
+        let note = c.ouvrir(
+            T_ENTRETIEN,
+            "note_confidentielle",
+            self.id,
+            &self.note_confidentielle,
+        )?;
         let Some(kind) = EntretienPsyKind::parse(&self.kind) else {
             return Ok(None);
         };

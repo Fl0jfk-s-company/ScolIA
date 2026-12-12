@@ -273,9 +273,13 @@ async fn crud_unicite_et_droits() {
         assert!(est_invalide(&e), "classe XOR groupe : {e:?}");
     }
     // Service par groupe : visible depuis la classe parente.
-    ent.referentiel_creer_service(adm, etab, nouveau(cast.profs[2].user_id, None, Some(g.id), false))
-        .await
-        .unwrap();
+    ent.referentiel_creer_service(
+        adm,
+        etab,
+        nouveau(cast.profs[2].user_id, None, Some(g.id), false),
+    )
+    .await
+    .unwrap();
     assert!(
         ent.referentiel_services_de_classe(etab, c.id)
             .await

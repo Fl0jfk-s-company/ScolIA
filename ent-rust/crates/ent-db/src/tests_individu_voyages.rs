@@ -79,7 +79,12 @@ async fn regle3_voit_le_second_compte_parent_de_la_comptable() {
     // Avant le lien : deux individus, l'aide passe (sous le seuil).
     assert!(!decideur_interdit(&x, compta.user_id, x.compte_c, x.c.eleves[1]).await);
     let d = ent
-        .voyage_aide_accorder_a(&compta, x.s.id, aide(x.p1, x.compte_c, "10"), instant_fixe())
+        .voyage_aide_accorder_a(
+            &compta,
+            x.s.id,
+            aide(x.p1, x.compte_c, "10"),
+            instant_fixe(),
+        )
         .await
         .unwrap();
     assert_eq!(d.statut, StatutDemande::Appliquee);
@@ -87,17 +92,33 @@ async fn regle3_voit_le_second_compte_parent_de_la_comptable() {
     let f_compta = fiche_du_compte(ent, x.c.etab, compta.user_id).await;
     let f_parent = fiche_du_compte(ent, x.c.etab, x.parent_c).await;
     relier(&x, f_compta, f_parent).await;
-    assert!(decideur_interdit(&x, compta.user_id, x.compte_c, x.c.eleves[1]).await, "la base voit l'individu");
+    assert!(
+        decideur_interdit(&x, compta.user_id, x.compte_c, x.c.eleves[1]).await,
+        "la base voit l'individu"
+    );
     // Ni par le compte payeur, ni par l'élève : refus de la règle 3.
-    assert!(decideur_interdit(&x, compta.user_id, Uuid::nil(), x.c.eleves[1]).await, "lien familial de l'autre fiche");
+    assert!(
+        decideur_interdit(&x, compta.user_id, Uuid::nil(), x.c.eleves[1]).await,
+        "lien familial de l'autre fiche"
+    );
     let e = ent
-        .voyage_aide_accorder_a(&compta, x.s.id, aide(x.p1, x.compte_c, "10"), instant_fixe())
+        .voyage_aide_accorder_a(
+            &compta,
+            x.s.id,
+            aide(x.p1, x.compte_c, "10"),
+            instant_fixe(),
+        )
         .await
         .unwrap_err();
     assert!(refus_msg(&e, MSG_REGLE3), "{e:?}");
     // L'élève d'un autre foyer reste aidable par elle.
     let d = ent
-        .voyage_aide_accorder_a(&compta, x.s.id, aide(x.p0, x.compte_a, "10"), instant_fixe())
+        .voyage_aide_accorder_a(
+            &compta,
+            x.s.id,
+            aide(x.p0, x.compte_a, "10"),
+            instant_fixe(),
+        )
         .await
         .unwrap();
     assert_eq!(d.statut, StatutDemande::Appliquee);
@@ -108,7 +129,9 @@ async fn regle3_voit_le_second_compte_parent_de_la_comptable() {
         .unwrap()[0]
         .id;
     let dir2 = nouveau(&x, "direction").await;
-    ent.individu_lever_for_actor(x.c.etab, dir2, "direction", lien, "erreur").await.unwrap();
+    ent.individu_lever_for_actor(x.c.etab, dir2, "direction", lien, "erreur")
+        .await
+        .unwrap();
     assert!(!decideur_interdit(&x, compta.user_id, x.compte_c, x.c.eleves[1]).await);
 }
 
@@ -160,7 +183,12 @@ async fn seconde_validation_et_annulation_refusent_un_second_compte_du_demandeur
     relier(&x, f1, f2).await;
     // 200 € : au-dessus du seuil par défaut (150 €), la demande attend une seconde personne.
     let d = ent
-        .voyage_aide_accorder_a(&compta, x.s.id, aide(x.p0, x.compte_a, "200"), instant_fixe())
+        .voyage_aide_accorder_a(
+            &compta,
+            x.s.id,
+            aide(x.p0, x.compte_a, "200"),
+            instant_fixe(),
+        )
         .await
         .unwrap();
     assert_eq!(d.statut, StatutDemande::EnAttente);
@@ -182,7 +210,10 @@ async fn seconde_validation_et_annulation_refusent_un_second_compte_du_demandeur
         .execute(&mut *tx)
         .await
         .unwrap_err();
-        assert!(format!("{e}").contains("une seconde personne valide"), "{e}");
+        assert!(
+            format!("{e}").contains("une seconde personne valide"),
+            "{e}"
+        );
     }
     // Une autre personne valide.
     let autre = acteur(&x, nouveau(&x, "compta").await, Role::Compta);
@@ -241,7 +272,10 @@ async fn contournement_un_second_compte_de_la_demandeuse_ne_decide_pas() {
         .unwrap()
         .id
     };
-    let t0: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(ent.pool_verif()).await.unwrap();
+    let t0: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
     let c = ent
         .voyage_contournement_demander_a(
             &a_lie,
@@ -263,7 +297,14 @@ async fn contournement_un_second_compte_de_la_demandeuse_ne_decide_pas() {
     let f2 = fiche_du_compte(ent, x.c.etab, bis).await;
     relier(&x, f1, f2).await;
     let e = ent
-        .voyage_contournement_decider_a(&acteur(&x, bis, Role::Compta), x.s.id, c.id, true, None, t0)
+        .voyage_contournement_decider_a(
+            &acteur(&x, bis, Role::Compta),
+            x.s.id,
+            c.id,
+            true,
+            None,
+            t0,
+        )
         .await
         .unwrap_err();
     assert!(refus_msg(&e, MSG_DEMANDEUSE_DECIDE), "{e:?}");
@@ -281,7 +322,10 @@ async fn contournement_un_second_compte_de_la_demandeuse_ne_decide_pas() {
         .execute(&mut *tx)
         .await
         .unwrap_err();
-        assert!(e.to_string().contains("autre personne que la demandeuse"), "{e}");
+        assert!(
+            e.to_string().contains("autre personne que la demandeuse"),
+            "{e}"
+        );
     }
     // Une personne libre décide.
     let ok = ent
@@ -336,7 +380,11 @@ async fn bordereau_pas_remis_par_un_second_compte_de_la_saisie() {
             BordereauSaisie {
                 nb_cheques: 1,
                 total: "10".into(),
-                lignes: vec![BordereauLigneSaisie { participant_id: x.p0, numero_cheque: "901".into(), montant: "10".into() }],
+                lignes: vec![BordereauLigneSaisie {
+                    participant_id: x.p0,
+                    numero_cheque: "901".into(),
+                    montant: "10".into(),
+                }],
             },
         )
         .await
@@ -348,9 +396,20 @@ async fn bordereau_pas_remis_par_un_second_compte_de_la_saisie() {
     let f2 = fiche_du_compte(ent, x.c.etab, sec2).await;
     relier(&x, f1, f2).await;
     let e = ent
-        .voyage_bordereau_remettre(&acteur(&x, sec2, Role::Administratif), x.s.id, bv.id, vec![ligne], None)
+        .voyage_bordereau_remettre(
+            &acteur(&x, sec2, Role::Administratif),
+            x.s.id,
+            bv.id,
+            vec![ligne],
+            None,
+        )
         .await
         .unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(RefusMetier::Interdit, _)), "{e:?}");
-    ent.voyage_bordereau_remettre(&x.sec(), x.s.id, bv.id, vec![ligne], None).await.unwrap();
+    assert!(
+        matches!(e, EntDbError::Refus(RefusMetier::Interdit, _)),
+        "{e:?}"
+    );
+    ent.voyage_bordereau_remettre(&x.sec(), x.s.id, bv.id, vec![ligne], None)
+        .await
+        .unwrap();
 }

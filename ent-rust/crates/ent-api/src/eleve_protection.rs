@@ -19,7 +19,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
-use ent_db::eleve_confidentialite::{ConsultationVue, MesureConfidentialiteVue, PoserConfidentialite};
+use ent_db::eleve_confidentialite::{
+    ConsultationVue, MesureConfidentialiteVue, PoserConfidentialite,
+};
 use ent_db::eleve_coordonnee::{AjouterCoordonneeEleve, CoordonneeEleveVue};
 use ent_db::eleve_photo::{PhotoVue, ProposerPhoto};
 use ent_types::eleve_protection as dto;
@@ -35,7 +37,8 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     // Les photos portent leur contenu en base64 : même plafond de corps que la route héritée.
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
-    let plafond_photo = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Photo));
+    let plafond_photo =
+        DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Photo));
     Router::new()
         .route("/eleves/confidentialite", get(lister_proteges))
         .route(
@@ -44,19 +47,43 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/eleves/{id}/confidentialite/lever", post(lever_mesure))
         .route("/eleves/{id}/consultations", get(consultations))
-        .route("/eleves/{id}/photos", get(photos_eleve).post(deposer_photo).layer(plafond_photo))
+        .route(
+            "/eleves/{id}/photos",
+            get(photos_eleve).post(deposer_photo).layer(plafond_photo),
+        )
         .route("/eleves/photos/a-valider", get(photos_a_valider))
         .route("/eleves/photos/manquantes", get(photos_manquantes))
         .route("/eleves/photos/{photo}/valider", post(valider_photo))
         .route("/eleves/photos/{photo}/rejeter", post(rejeter_photo))
         .route("/eleves/photos/{photo}/retirer", post(retirer_photo))
-        .route("/eleves/{id}/photo/refus", post(enregistrer_refus).delete(lever_refus))
-        .route("/eleves/{id}/coordonnees", get(coordonnees_eleve).post(ajouter_coordonnee))
-        .route("/eleves/coordonnees/{coord}/decision", post(decider_coordonnee))
-        .route("/eleves/coordonnees/{coord}/retirer", post(retirer_coordonnee))
-        .route("/eleves/coordonnees/{coord}/usages", post(usages_coordonnee))
-        .route("/eleves/coordonnees/{coord}/verification", post(demander_verification))
-        .route("/eleves/coordonnees/{coord}/verifier", post(verifier_coordonnee))
+        .route(
+            "/eleves/{id}/photo/refus",
+            post(enregistrer_refus).delete(lever_refus),
+        )
+        .route(
+            "/eleves/{id}/coordonnees",
+            get(coordonnees_eleve).post(ajouter_coordonnee),
+        )
+        .route(
+            "/eleves/coordonnees/{coord}/decision",
+            post(decider_coordonnee),
+        )
+        .route(
+            "/eleves/coordonnees/{coord}/retirer",
+            post(retirer_coordonnee),
+        )
+        .route(
+            "/eleves/coordonnees/{coord}/usages",
+            post(usages_coordonnee),
+        )
+        .route(
+            "/eleves/coordonnees/{coord}/verification",
+            post(demander_verification),
+        )
+        .route(
+            "/eleves/coordonnees/{coord}/verifier",
+            post(verifier_coordonnee),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,7 +153,11 @@ fn coordonnee_dto(c: &CoordonneeEleveVue) -> dto::CoordonneeEleveDto {
     }
 }
 
-fn pose(session: &EntSession, eleve: Uuid, b: dto::PoserConfidentialiteBody) -> PoserConfidentialite {
+fn pose(
+    session: &EntSession,
+    eleve: Uuid,
+    b: dto::PoserConfidentialiteBody,
+) -> PoserConfidentialite {
     PoserConfidentialite {
         etablissement_id: session.etablissement_id,
         eleve_id: eleve,
@@ -149,7 +180,12 @@ async fn lister_proteges(
     session.require_staff()?;
     let l = state
         .ent
-        .eleves_proteges_pour_acteur(&session.role, session.etablissement_id, session.user_id, q.limite.unwrap_or(200))
+        .eleves_proteges_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            q.limite.unwrap_or(200),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(mesure_dto).collect()))
@@ -164,7 +200,12 @@ async fn lire_mesures(
     session.require_staff()?;
     let l = state
         .ent
-        .mesures_confidentialite_pour_acteur(&session.role, session.etablissement_id, session.user_id, id)
+        .mesures_confidentialite_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(mesure_dto).collect()))
@@ -178,7 +219,11 @@ async fn poser_mesure(
     Json(b): Json<dto::PoserConfidentialiteBody>,
 ) -> Res<(StatusCode, Json<dto::MesureConfidentialiteDto>)> {
     session.require_staff()?;
-    let m = state.ent.poser_confidentialite(&session.role, pose(&session, id, b)).await.map_err(map_db)?;
+    let m = state
+        .ent
+        .poser_confidentialite(&session.role, pose(&session, id, b))
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(mesure_dto(&m))))
 }
 
@@ -190,7 +235,11 @@ async fn modifier_mesure(
     Json(b): Json<dto::PoserConfidentialiteBody>,
 ) -> Res<Json<dto::MesureConfidentialiteDto>> {
     session.require_staff()?;
-    let m = state.ent.modifier_confidentialite(&session.role, pose(&session, id, b)).await.map_err(map_db)?;
+    let m = state
+        .ent
+        .modifier_confidentialite(&session.role, pose(&session, id, b))
+        .await
+        .map_err(map_db)?;
     Ok(Json(mesure_dto(&m)))
 }
 
@@ -204,7 +253,13 @@ async fn lever_mesure(
     session.require_staff()?;
     let n = state
         .ent
-        .lever_confidentialite(&session.role, session.etablissement_id, session.user_id, id, &b.motif_code)
+        .lever_confidentialite(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            id,
+            &b.motif_code,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(dto::LeveeResultatDto { levees: n }))
@@ -220,7 +275,13 @@ async fn consultations(
     session.require_staff()?;
     let l = state
         .ent
-        .consultations_pour_acteur(&session.role, session.etablissement_id, session.user_id, id, q.limite.unwrap_or(100))
+        .consultations_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            id,
+            q.limite.unwrap_or(100),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(consultation_dto).collect()))
@@ -282,7 +343,12 @@ async fn photos_a_valider(
     session.require_staff()?;
     let l = state
         .ent
-        .photos_a_valider_pour_acteur(&session.role, session.etablissement_id, session.user_id, q.limite.unwrap_or(100))
+        .photos_a_valider_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            q.limite.unwrap_or(100),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(photo_dto).collect()))
@@ -297,7 +363,12 @@ async fn photos_manquantes(
     session.require_staff()?;
     let eleves = state
         .ent
-        .eleves_sans_photo_pour_acteur(&session.role, session.etablissement_id, session.user_id, q.limite.unwrap_or(500))
+        .eleves_sans_photo_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            q.limite.unwrap_or(500),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(dto::ElevesDto { eleves }))
@@ -312,7 +383,12 @@ async fn valider_photo(
     session.require_staff()?;
     let p = state
         .ent
-        .valider_photo(&session.role, session.etablissement_id, session.user_id, photo)
+        .valider_photo(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            photo,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(photo_dto(&p)))
@@ -328,7 +404,13 @@ async fn rejeter_photo(
     session.require_staff()?;
     let p = state
         .ent
-        .rejeter_photo(&session.role, session.etablissement_id, session.user_id, photo, &b.motif_code)
+        .rejeter_photo(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            photo,
+            &b.motif_code,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(photo_dto(&p)))
@@ -344,7 +426,13 @@ async fn retirer_photo(
     session.require_staff()?;
     let p = state
         .ent
-        .retirer_photo(&session.role, session.etablissement_id, session.user_id, photo, &b.motif_code)
+        .retirer_photo(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            photo,
+            &b.motif_code,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(photo_dto(&p)))
@@ -451,7 +539,13 @@ async fn retirer_coordonnee(
 ) -> Res<Json<dto::CoordonneeEleveDto>> {
     let c = state
         .ent
-        .retirer_coordonnee_eleve(&session.role, session.etablissement_id, session.user_id, coord, &b.motif_code)
+        .retirer_coordonnee_eleve(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            coord,
+            &b.motif_code,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(coordonnee_dto(&c)))
@@ -466,7 +560,13 @@ async fn usages_coordonnee(
 ) -> Res<Json<dto::CoordonneeEleveDto>> {
     let c = state
         .ent
-        .modifier_usages_coordonnee_eleve(&session.role, session.etablissement_id, session.user_id, coord, &b.usages)
+        .modifier_usages_coordonnee_eleve(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            coord,
+            &b.usages,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(coordonnee_dto(&c)))
@@ -480,7 +580,12 @@ async fn demander_verification(
 ) -> Res<Json<dto::VerificationEnvoyeeDto>> {
     let v = state
         .ent
-        .demander_verification_coordonnee_eleve(&session.role, session.etablissement_id, session.user_id, coord)
+        .demander_verification_coordonnee_eleve(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            coord,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(dto::VerificationEnvoyeeDto {
@@ -499,7 +604,13 @@ async fn verifier_coordonnee(
 ) -> Res<Json<dto::CoordonneeEleveDto>> {
     let c = state
         .ent
-        .verifier_coordonnee_eleve(&session.role, session.etablissement_id, session.user_id, coord, &b.code)
+        .verifier_coordonnee_eleve(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            coord,
+            &b.code,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(coordonnee_dto(&c)))

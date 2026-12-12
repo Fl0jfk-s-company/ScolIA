@@ -360,7 +360,12 @@ pub fn libelle_compte(compte: &str) -> &'static str {
 
 /// Compte de trésorerie d'un encaissement selon son moyen (CG0, KD-04) : les chèques passent
 /// par « chèques à encaisser », les espèces par la caisse, le reste par la banque.
-pub fn compte_tresorerie<'a>(moyen: &str, banque: &'a str, cheques: &'a str, caisse: &'a str) -> &'a str {
+pub fn compte_tresorerie<'a>(
+    moyen: &str,
+    banque: &'a str,
+    cheques: &'a str,
+    caisse: &'a str,
+) -> &'a str {
     match moyen {
         "cheque" => cheques,
         "especes" => caisse,
@@ -408,7 +413,9 @@ pub fn rendre_ecritures(ecritures: &[Ecriture], validation: NaiveDate) -> String
             montant_fec(e.debit),
             montant_fec(e.credit),
             e.lettrage.as_deref().map(champ).unwrap_or_default(),
-            e.date_lettrage.map(|d| d.format("%Y%m%d").to_string()).unwrap_or_default(),
+            e.date_lettrage
+                .map(|d| d.format("%Y%m%d").to_string())
+                .unwrap_or_default(),
             validation.format("%Y%m%d"),
         ));
     }
@@ -516,7 +523,11 @@ mod tests {
         assert_eq!(taux(100_000, 1_000), 10_000);
         assert_eq!(taux(99_999, 1_500), 14_999);
         assert_eq!(taux(100, 20_000), 100, "borné à 100 %");
-        assert_eq!(remise_haute(99_999, 1_500), 15_000, "remise arrondie vers le haut");
+        assert_eq!(
+            remise_haute(99_999, 1_500),
+            15_000,
+            "remise arrondie vers le haut"
+        );
         assert_eq!(remise_haute(100_000, 1_000), 10_000);
         assert_eq!(remise_haute(100, 20_000), 100, "bornée au montant");
         assert_eq!(remise_haute(1, 1), 1);

@@ -570,8 +570,14 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
         ("DELETE", format!("/voyages/{f}/budget/versions/1?rev=1")),
         ("POST", format!("/voyages/{f}/budget/versions/1/lignes")),
         ("PUT", format!("/voyages/{f}/budget/versions/1/lignes/{f}")),
-        ("DELETE", format!("/voyages/{f}/budget/versions/1/lignes/{f}?rev=1")),
-        ("POST", format!("/voyages/{f}/budget/versions/1/valider-revision")),
+        (
+            "DELETE",
+            format!("/voyages/{f}/budget/versions/1/lignes/{f}?rev=1"),
+        ),
+        (
+            "POST",
+            format!("/voyages/{f}/budget/versions/1/valider-revision"),
+        ),
         ("POST", format!("/voyages/{f}/prix/hausse")),
         ("POST", format!("/voyages/{f}/budget/pdf")),
         ("POST", format!("/voyages/{f}/circulaire/pdf")),
@@ -607,31 +613,68 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
 
     // Lecture : porteur, comptabilité, direction, secrétariat ; ni la famille ni un autre établissement.
     for t in [prof, compta, dir, adm] {
-        assert_eq!(appel(&app, "GET", &base, Some(t), None).await.0, StatusCode::OK);
+        assert_eq!(
+            appel(&app, "GET", &base, Some(t), None).await.0,
+            StatusCode::OK
+        );
     }
     for t in [parent, b_compta] {
-        assert_eq!(appel(&app, "GET", &base, Some(t), None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            appel(&app, "GET", &base, Some(t), None).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
     // Version 1 : effectif déclaré (4) et marge préréglée (7 %).
     let (st, b) = appel(&app, "POST", &format!("{base}/versions"), Some(prof), None).await;
     assert_eq!(st, StatusCode::CREATED, "{b}");
-    assert_eq!((b["brouillon"]["nb_payants"].as_i64(), b["brouillon"]["marge_pct"].as_i64()), (Some(4), Some(7)));
+    assert_eq!(
+        (
+            b["brouillon"]["nb_payants"].as_i64(),
+            b["brouillon"]["marge_pct"].as_i64()
+        ),
+        (Some(4), Some(7))
+    );
     let rev = b["brouillon"]["rev"].as_i64().unwrap();
     let lignes = format!("{base}/versions/1/lignes");
     // Format français strict : « 1.350 » refusé (422), motif obligatoire (422), version périmée (409).
-    let ligne = |montant: &str, rev: i64| json!({
-        "rev": rev, "sens": "depense", "poste": "transport", "libelle": "Eurostar", "montant": montant,
-        "motif": "Devis agence",
-    });
+    let ligne = |montant: &str, rev: i64| {
+        json!({
+            "rev": rev, "sens": "depense", "poste": "transport", "libelle": "Eurostar", "montant": montant,
+            "motif": "Devis agence",
+        })
+    };
     for faux in ["1.350", "-5", "12 €"] {
         let (st, _) = appel(&app, "POST", &lignes, Some(prof), Some(ligne(faux, rev))).await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "« {faux} »");
     }
     let sans_motif = json!({"rev": rev, "sens": "depense", "poste": "transport", "libelle": "x", "montant": "10"});
-    assert_eq!(appel(&app, "POST", &lignes, Some(prof), Some(sans_motif)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(appel(&app, "POST", &lignes, Some(prof), Some(ligne("10", rev - 1))).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        appel(&app, "POST", &lignes, Some(prof), Some(sans_motif))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        appel(
+            &app,
+            "POST",
+            &lignes,
+            Some(prof),
+            Some(ligne("10", rev - 1))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
     // Les montants sont des centimes entiers dans la réponse.
-    let (st, b) = appel(&app, "POST", &lignes, Some(prof), Some(ligne("1 350,50", rev))).await;
+    let (st, b) = appel(
+        &app,
+        "POST",
+        &lignes,
+        Some(prof),
+        Some(ligne("1 350,50", rev)),
+    )
+    .await;
     assert_eq!(st, StatusCode::CREATED, "{b}");
     assert_eq!(b["brouillon"]["lignes"][0]["montant_centimes"], 135_050);
     assert_eq!(b["brouillon"]["calcul"]["depenses_total"], 135_050);
@@ -652,25 +695,95 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
     assert_eq!(st, StatusCode::CONFLICT);
     // La hausse du prix est une décision de la direction : jamais la comptabilité ni le porteur.
     for t in [compta, prof] {
-        let (st, _) = appel(&app, "POST", &format!("/voyages/{id}/prix/hausse"), Some(t), Some(json!({"motif": "x"}))).await;
+        let (st, _) = appel(
+            &app,
+            "POST",
+            &format!("/voyages/{id}/prix/hausse"),
+            Some(t),
+            Some(json!({"motif": "x"})),
+        )
+        .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
     // Documents : liste vide, document inconnu introuvable.
-    let (st, v) = appel(&app, "GET", &format!("/voyages/{id}/documents"), Some(prof), None).await;
+    let (st, v) = appel(
+        &app,
+        "GET",
+        &format!("/voyages/{id}/documents"),
+        Some(prof),
+        None,
+    )
+    .await;
     assert_eq!((st, v.as_array().map(Vec::len)), (StatusCode::OK, Some(0)));
-    assert_eq!(appel(&app, "GET", &format!("/voyages/{id}/documents/{f}"), Some(prof), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        appel(
+            &app,
+            "GET",
+            &format!("/voyages/{id}/documents/{f}"),
+            Some(prof),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     // Version abandonnée (la version d'écritures est exigée).
     let (_, b) = appel(&app, "GET", &base, Some(compta), None).await;
     let rev = b["brouillon"]["rev"].as_i64().unwrap();
-    assert_eq!(appel(&app, "DELETE", &format!("{base}/versions/1?rev={}", rev - 1), Some(compta), None).await.0, StatusCode::CONFLICT);
-    let (st, b) = appel(&app, "DELETE", &format!("{base}/versions/1?rev={rev}"), Some(compta), None).await;
+    assert_eq!(
+        appel(
+            &app,
+            "DELETE",
+            &format!("{base}/versions/1?rev={}", rev - 1),
+            Some(compta),
+            None
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let (st, b) = appel(
+        &app,
+        "DELETE",
+        &format!("{base}/versions/1?rev={rev}"),
+        Some(compta),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     assert!(b["brouillon"].is_null());
 
     // Rappels : le porteur lit les siens ; déclenchement par la direction seule.
-    assert_eq!(appel(&app, "GET", &format!("/voyages/{id}/rappels"), Some(prof), None).await.0, StatusCode::OK);
-    assert_eq!(appel(&app, "GET", &format!("/voyages/{id}/rappels"), Some(parent), None).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(appel(&app, "POST", "/voyages/rappels/traiter", Some(compta), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        appel(
+            &app,
+            "GET",
+            &format!("/voyages/{id}/rappels"),
+            Some(prof),
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        appel(
+            &app,
+            "GET",
+            &format!("/voyages/{id}/rappels"),
+            Some(parent),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        appel(&app, "POST", "/voyages/rappels/traiter", Some(compta), None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
     let (st, v) = appel(&app, "POST", "/voyages/rappels/traiter", Some(dir), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(v["crees"].is_number());
@@ -680,8 +793,16 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
     assert_eq!(st, StatusCode::OK, "{v}");
     assert!(v["lignes"].is_array() && v["total_centimes"].is_number());
     for t in [dir, adm, prof, parent] {
-        assert_eq!(appel(&app, "GET", "/voyages/apel", Some(t), None).await.0, StatusCode::FORBIDDEN);
-        assert_eq!(appel(&app, "GET", "/voyages/apel.csv", Some(t), None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            appel(&app, "GET", "/voyages/apel", Some(t), None).await.0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            appel(&app, "GET", "/voyages/apel.csv", Some(t), None)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
     }
     let (st, h, corps) = appel_brut(&app, "GET", "/voyages/apel.csv", Some(compta), None).await;
     assert_eq!(st, StatusCode::OK);
@@ -689,7 +810,14 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
     assert_eq!(h["cache-control"], "no-store");
     assert!(corps.as_str().unwrap().starts_with("Référence;Titre;"));
     // Année d'un autre établissement : introuvable.
-    let (st, _) = appel(&app, "GET", &format!("/voyages/apel?annee_id={}", Uuid::new_v4()), Some(compta), None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/voyages/apel?annee_id={}", Uuid::new_v4()),
+        Some(compta),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
 
@@ -697,7 +825,10 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
 /// de dépôt de courrier entrant (corrige NJ-28) ni de destinataire libre (corrige NJ-11).
 #[tokio::test]
 async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
-    let Some(url) = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty()) else {
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
         eprintln!("skip: ENT_DATABASE_URL");
         return;
     };
@@ -707,7 +838,11 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     let cast = state.ent.seed_labo_cast().await.expect("cast");
     let autre = state.ent.seed_labo_cast().await.expect("cast B");
     let app = app(state.clone());
-    let (adm, prof, parent) = (cast.administratif.token.as_str(), cast.prof.token.as_str(), cast.parent_lea.token.as_str());
+    let (adm, prof, parent) = (
+        cast.administratif.token.as_str(),
+        cast.prof.token.as_str(),
+        cast.parent_lea.token.as_str(),
+    );
     let b_adm = autre.administratif.token.as_str();
     let f = Uuid::new_v4();
     for (m, u) in [
@@ -731,14 +866,28 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     // Annuaire : secrétariat oui ; professeur et famille non.
     let corps = json!({"raison_sociale": "Cars HTTP", "categories": ["transporteur"], "adresses": ["http@cars-http.fr"]});
     for t in [prof, parent] {
-        let (st, _) = appel(&app, "POST", "/voyages/prestataires", Some(t), Some(corps.clone())).await;
+        let (st, _) = appel(
+            &app,
+            "POST",
+            "/voyages/prestataires",
+            Some(t),
+            Some(corps.clone()),
+        )
+        .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
         let (st, _) = appel(&app, "GET", "/voyages/prestataires", Some(t), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
         let (st, _) = appel(&app, "GET", "/voyages/courrier/tri", Some(t), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
-    let (st, v) = appel(&app, "POST", "/voyages/prestataires", Some(adm), Some(corps.clone())).await;
+    let (st, v) = appel(
+        &app,
+        "POST",
+        "/voyages/prestataires",
+        Some(adm),
+        Some(corps.clone()),
+    )
+    .await;
     assert_eq!(st, StatusCode::CREATED, "{v}");
     assert_eq!(v["adresses"][0]["email"], "http@cars-http.fr");
     let (st, _) = appel(&app, "POST", "/voyages/prestataires", Some(adm), Some(json!({"raison_sociale": "X", "categories": ["transporteur"], "adresses": ["a@b.fr, c@d.fr"]}))).await;
@@ -746,13 +895,31 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     // Cloisonnement : l'annuaire d'un autre établissement est vide.
     let (st, v) = appel(&app, "GET", "/voyages/prestataires", Some(b_adm), None).await;
     assert_eq!(st, StatusCode::OK);
-    assert!(v.as_array().unwrap().iter().all(|p| p["raison_sociale"] != "Cars HTTP"));
+    assert!(v
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["raison_sociale"] != "Cars HTTP"));
     // Achats d'une sortie inconnue ou d'un autre établissement : introuvable.
-    let (st, _) = appel(&app, "GET", &format!("/voyages/{f}/achats"), Some(adm), None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/voyages/{f}/achats"),
+        Some(adm),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     // Aucune route de dépôt de courrier entrant ni de destinataire libre.
-    for (m, u) in [("POST", "/voyages/courrier"), ("POST", "/voyages/courrier/entrant"), ("POST", "/voyages/envois")] {
+    for (m, u) in [
+        ("POST", "/voyages/courrier"),
+        ("POST", "/voyages/courrier/entrant"),
+        ("POST", "/voyages/envois"),
+    ] {
         let (st, _) = appel(&app, m, u, Some(adm), Some(json!({"to": "x@y.fr"}))).await;
-        assert!(matches!(st, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED), "{m} {u} {st}");
+        assert!(
+            matches!(st, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED),
+            "{m} {u} {st}"
+        );
     }
 }

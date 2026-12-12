@@ -42,7 +42,9 @@ fn conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
 }
 
 async fn aujourdhui(ent: &PgEnt, cast: &LaboCast) -> NaiveDate {
-    ent.aujourdhui_etablissement(cast.etablissement_id).await.unwrap()
+    ent.aujourdhui_etablissement(cast.etablissement_id)
+        .await
+        .unwrap()
 }
 
 /// Dernier **jour de cours** (calendrier du socle 5) à la date de l'établissement ou avant : aujourd'hui en semaine,
@@ -51,12 +53,23 @@ async fn aujourdhui(ent: &PgEnt, cast: &LaboCast) -> NaiveDate {
 /// tourne un jour sans cours (le moteur ne relance ni n'alerte un jour fermé, à raison).
 async fn jour_ouvre(ent: &PgEnt, cast: &LaboCast) -> NaiveDate {
     let mut jour = aujourdhui(ent, cast).await;
-    let cible = crate::structure_calendrier::Cible { site_id: None, niveau_id: None, classe_id: None, groupe_id: None };
+    let cible = crate::structure_calendrier::Cible {
+        site_id: None,
+        niveau_id: None,
+        classe_id: None,
+        groupe_id: None,
+    };
     let mut conn = ent.pool_verif().acquire().await.unwrap();
     for _ in 0..400 {
-        let ouvres = crate::structure_calendrier::calendrier::jours_ouvres(&mut conn, cast.etablissement_id, jour, jour, &cible)
-            .await
-            .unwrap();
+        let ouvres = crate::structure_calendrier::calendrier::jours_ouvres(
+            &mut conn,
+            cast.etablissement_id,
+            jour,
+            jour,
+            &cible,
+        )
+        .await
+        .unwrap();
         if !ouvres.is_empty() {
             return jour;
         }
@@ -77,7 +90,12 @@ async fn instant(ent: &PgEnt, cast: &LaboCast, jour: NaiveDate, h: u32, m: u32) 
 }
 
 async fn compte(ent: &PgEnt, sql: &str, a: Uuid, b: Uuid) -> i64 {
-    sqlx::query_scalar(sql).bind(a).bind(b).fetch_one(ent.pool_verif()).await.unwrap()
+    sqlx::query_scalar(sql)
+        .bind(a)
+        .bind(b)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
 }
 
 /// Règle d'assiduité en vigueur depuis 2020 (préparation de test : le service refuse une règle posée dans le passé).
@@ -100,7 +118,13 @@ async fn poser_regle(ent: &PgEnt, etab: Uuid, consolidation: i32, verification: 
     .unwrap();
 }
 
-async fn creneau(ent: &PgEnt, cast: &LaboCast, jour: NaiveDate, debut: (u32, u32), fin: (u32, u32)) -> Uuid {
+async fn creneau(
+    ent: &PgEnt,
+    cast: &LaboCast,
+    jour: NaiveDate,
+    debut: (u32, u32),
+    fin: (u32, u32),
+) -> Uuid {
     ent.seed_creneau_du_jour(
         cast.etablissement_id,
         "4B",
@@ -150,11 +174,22 @@ async fn appel(
 ) -> (Uuid, Uuid) {
     let etab = cast.etablissement_id;
     let c = creneau(ent, cast, jour, debut, fin).await;
-    let (a, _) = ent.ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof").await.expect("ouvrir");
+    let (a, _) = ent
+        .ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof")
+        .await
+        .expect("ouvrir");
     for (e, etat) in lignes {
-        ent.pointer_ligne_v2(etab, a.id, *e, cast.prof.user_id, "prof", saisie(etat), "web")
-            .await
-            .expect("pointer");
+        ent.pointer_ligne_v2(
+            etab,
+            a.id,
+            *e,
+            cast.prof.user_id,
+            "prof",
+            saisie(etat),
+            "web",
+        )
+        .await
+        .expect("pointer");
     }
     valider(ent, cast, a.id).await;
     (c, a.id)
@@ -175,7 +210,12 @@ async fn relances_auto(ent: &PgEnt, cast: &LaboCast, creneau: Uuid) -> i64 {
     .unwrap()
 }
 
-async fn alertes(ent: &PgEnt, etab: Uuid, eleve: Uuid, kind: &str) -> Vec<(Uuid, String, Option<String>)> {
+async fn alertes(
+    ent: &PgEnt,
+    etab: Uuid,
+    eleve: Uuid,
+    kind: &str,
+) -> Vec<(Uuid, String, Option<String>)> {
     sqlx::query_as(
         "SELECT id, statut, cloture_code FROM ent_asd_alerte
           WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = $3 ORDER BY cree_le, id",
@@ -211,17 +251,32 @@ async fn as6_relance_automatique_unique_a_debut_plus_delai() {
     let jour = jour_ouvre(&ent, &cast).await;
     let c = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
     // 14 minutes après le début : trop tôt.
-    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 14).await).await.unwrap();
-    assert_eq!(relances_auto(&ent, &cast, c).await, 0, "avant début + délai : aucune relance");
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 14).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        relances_auto(&ent, &cast, c).await,
+        0,
+        "avant début + délai : aucune relance"
+    );
     // À début + 15 : une relance.
-    let b = ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 15).await).await.unwrap();
+    let b = ent
+        .verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 15).await)
+        .await
+        .unwrap();
     assert!(b.relances >= 1);
     assert_eq!(relances_auto(&ent, &cast, c).await, 1);
     // Passages suivants : jamais une seconde fois.
     for (h, m) in [(8, 16), (8, 45), (9, 30)] {
-        ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, h, m).await).await.unwrap();
+        ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, h, m).await)
+            .await
+            .unwrap();
     }
-    assert_eq!(relances_auto(&ent, &cast, c).await, 1, "une seule relance automatique");
+    assert_eq!(
+        relances_auto(&ent, &cast, c).await,
+        1,
+        "une seule relance automatique"
+    );
     // Tracée : origine automatique, sans envoyeur, destinataire = l'intervenant du jour.
     let (origine, par, dest): (String, Option<Uuid>, Uuid) = sqlx::query_as(
         "SELECT origine, envoyee_par_user_id, destinataire_user_id FROM ent_appel_relance
@@ -232,7 +287,10 @@ async fn as6_relance_automatique_unique_a_debut_plus_delai() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((origine.as_str(), par, dest), ("automatique", None, cast.prof.user_id));
+    assert_eq!(
+        (origine.as_str(), par, dest),
+        ("automatique", None, cast.prof.user_id)
+    );
     // La base elle-même refuse une seconde relance automatique (index unique partiel).
     let double = sqlx::query(
         "INSERT INTO ent_appel_relance (id, etablissement_id, creneau_id, jour, destinataire_user_id, origine)
@@ -245,7 +303,10 @@ async fn as6_relance_automatique_unique_a_debut_plus_delai() {
     .bind(cast.prof.user_id)
     .execute(ent.pool_verif())
     .await;
-    assert!(double.is_err(), "deux relances automatiques : refusé par la base");
+    assert!(
+        double.is_err(),
+        "deux relances automatiques : refusé par la base"
+    );
     // Une relance automatique sans envoyeur seulement : l'incohérence est refusée.
     let faux = sqlx::query(
         "INSERT INTO ent_appel_relance (id, etablissement_id, creneau_id, jour, destinataire_user_id, origine, envoyee_par_user_id)
@@ -270,7 +331,10 @@ async fn as6_relance_automatique_unique_a_debut_plus_delai() {
     .await;
     assert!(n >= 1, "l'intervenant est notifié");
     // Une relance manuelle de la vie scolaire reste possible (autre origine) et n'est pas bloquée.
-    assert!(ent.relancer_appel(etab, cast.cpe.user_id, "cpe", c, jour).await.is_ok());
+    assert!(ent
+        .relancer_appel(etab, cast.cpe.user_id, "cpe", c, jour)
+        .await
+        .is_ok());
     assert_eq!(compte(&ent, relances_creneau_sql(), etab, c).await, 2);
 }
 
@@ -308,14 +372,36 @@ async fn as6_aucune_relance_pour_une_seance_annulee_validee_ou_reprise() {
     // Reprise par la vie scolaire (appel ouvert à sa place) : relance éteinte.
     let reprise = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
     let r = ent
-        .appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", reprise, jour, "oubli", Some(jour))
+        .appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            reprise,
+            jour,
+            "oubli",
+            Some(jour),
+        )
         .await
         .unwrap();
     assert!(!r.intervenant_lui_meme && !r.deja_ouvert);
-    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 40).await).await.unwrap();
-    assert_eq!(relances_auto(&ent, &cast, temoin).await, 1, "le témoin est relancé");
-    for (nom, c) in [("annulée", annulee), ("validée", validee), ("reprise", reprise)] {
-        assert_eq!(relances_auto(&ent, &cast, c).await, 0, "séance {nom} : aucune relance");
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 8, 40).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        relances_auto(&ent, &cast, temoin).await,
+        1,
+        "le témoin est relancé"
+    );
+    for (nom, c) in [
+        ("annulée", annulee),
+        ("validée", validee),
+        ("reprise", reprise),
+    ] {
+        assert_eq!(
+            relances_auto(&ent, &cast, c).await,
+            0,
+            "séance {nom} : aucune relance"
+        );
     }
 }
 
@@ -332,11 +418,13 @@ async fn as6_aucune_relance_d_une_seance_non_assuree_ni_un_jour_ferme() {
     let non_assuree = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
     let assuree = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
     // Séance du socle 10 « non assurée » (préparation par le propriétaire) rattachée à l'année du jeu de labo.
-    let annee: Uuid = match sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
-        .bind(etab)
-        .fetch_optional(ent.pool_verif())
-        .await
-        .unwrap()
+    let annee: Uuid = match sqlx::query_scalar(
+        "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante",
+    )
+    .bind(etab)
+    .fetch_optional(ent.pool_verif())
+    .await
+    .unwrap()
     {
         Some(a) => a,
         None => {
@@ -374,19 +462,37 @@ async fn as6_aucune_relance_d_une_seance_non_assuree_ni_un_jour_ferme() {
     }
     let maintenant = instant(&ent, &cast, jour, 8, 40).await;
     ent.verifier_jour_systeme(etab, maintenant).await.unwrap();
-    assert_eq!(relances_auto(&ent, &cast, non_assuree).await, 0, "séance non assurée : aucune relance");
+    assert_eq!(
+        relances_auto(&ent, &cast, non_assuree).await,
+        0,
+        "séance non assurée : aucune relance"
+    );
     // Témoin : `jour` est un jour de cours (`jour_ouvre`), la séance assurée est donc relancée.
-    assert_eq!(relances_auto(&ent, &cast, assuree).await, 1, "jour de cours : la séance assurée est relancée");
+    assert_eq!(
+        relances_auto(&ent, &cast, assuree).await,
+        1,
+        "jour de cours : la séance assurée est relancée"
+    );
     // Jour sans cours (calendrier du socle 5) : le samedi qui suit, même séance à la même heure, aucune relance.
     let mut samedi = jour;
     while samedi.weekday() != chrono::Weekday::Sat {
         samedi += Duration::days(1);
     }
     let ferme = creneau(&ent, &cast, samedi, (8, 0), (9, 0)).await;
-    ent.verifier_jour_systeme(etab, instant(&ent, &cast, samedi, 8, 40).await).await.unwrap();
-    assert_eq!(relances_auto(&ent, &cast, ferme).await, 0, "jour sans cours : aucune relance");
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, samedi, 8, 40).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        relances_auto(&ent, &cast, ferme).await,
+        0,
+        "jour sans cours : aucune relance"
+    );
     // Un jour fermé (vacances déclarées) : plus aucune relance. On vérifie la règle sur le calendrier.
-    sqlx::query("DELETE FROM ent_appel_relance WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("DELETE FROM ent_appel_relance WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
 }
 
 // ───────────────────────── Faire l'appel à la place (AS-152) ─────────────────────────
@@ -406,18 +512,90 @@ async fn as6_faire_l_appel_a_la_place_droit_trace_et_relance_eteinte() {
         (cast.parent_lea.user_id, "parent"),
         (cast.compta.user_id, "compta"),
     ] {
-        assert!(interdit(ent.appel_a_la_place_au(etab, u, r, c, jour, "oubli", Some(jour)).await), "{r}");
+        assert!(
+            interdit(
+                ent.appel_a_la_place_au(etab, u, r, c, jour, "oubli", Some(jour))
+                    .await
+            ),
+            "{r}"
+        );
     }
     // Raison inconnue, jour futur, séance inconnue.
-    assert!(invalide(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "parce que", Some(jour)).await));
-    assert!(invalide(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour + Duration::days(1), "oubli", Some(jour)).await));
-    assert!(introuvable(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", Uuid::new_v4(), jour, "oubli", Some(jour)).await));
+    assert!(invalide(
+        ent.appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            c,
+            jour,
+            "parce que",
+            Some(jour)
+        )
+        .await
+    ));
+    assert!(invalide(
+        ent.appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            c,
+            jour + Duration::days(1),
+            "oubli",
+            Some(jour)
+        )
+        .await
+    ));
+    assert!(introuvable(
+        ent.appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            Uuid::new_v4(),
+            jour,
+            "oubli",
+            Some(jour)
+        )
+        .await
+    ));
     // Règle « le jour même ou la veille », éprouvée avec une horloge fixée : la veille passe (séance d'un autre jour
     // ouvert, ici hors sujet : `introuvable`, pas `invalide`), deux jours avant est refusé.
-    assert!(invalide(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour - Duration::days(2), "oubli", Some(jour)).await));
-    assert!(!invalide(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour - Duration::days(1), "oubli", Some(jour)).await));
+    assert!(invalide(
+        ent.appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            c,
+            jour - Duration::days(2),
+            "oubli",
+            Some(jour)
+        )
+        .await
+    ));
+    assert!(!invalide(
+        ent.appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            c,
+            jour - Duration::days(1),
+            "oubli",
+            Some(jour)
+        )
+        .await
+    ));
     // La CPE fait l'appel à la place : appel ouvert, substitution tracée.
-    let r = ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "intervenant_injoignable", Some(jour)).await.unwrap();
+    let r = ent
+        .appel_a_la_place_au(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            c,
+            jour,
+            "intervenant_injoignable",
+            Some(jour),
+        )
+        .await
+        .unwrap();
     assert_eq!(r.intervenant_user_id, Some(cast.prof.user_id));
     assert!(!r.intervenant_lui_meme && !r.deja_ouvert);
     let (auteur, intervenant, raison): (Uuid, Option<Uuid>, String) = sqlx::query_as(
@@ -429,27 +607,66 @@ async fn as6_faire_l_appel_a_la_place_droit_trace_et_relance_eteinte() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((auteur, intervenant, raison.as_str()), (cast.cpe.user_id, Some(cast.prof.user_id), "intervenant_injoignable"));
-    assert_eq!(evenements_type(&ent, etab, types_as6::APPEL_A_LA_PLACE).await, 1);
+    assert_eq!(
+        (auteur, intervenant, raison.as_str()),
+        (
+            cast.cpe.user_id,
+            Some(cast.prof.user_id),
+            "intervenant_injoignable"
+        )
+    );
+    assert_eq!(
+        evenements_type(&ent, etab, types_as6::APPEL_A_LA_PLACE).await,
+        1
+    );
     // Idempotent : une seconde demande ne double ni la trace ni l'événement.
-    let r2 = ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour)).await.unwrap();
-    assert_eq!((r2.appel_id, r2.deja_ouvert), (r.appel_id, true));
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_asd_appel_substitution WHERE etablissement_id = $1 AND appel_id = $2", etab, r.appel_id).await, 1);
-    assert_eq!(evenements_type(&ent, etab, types_as6::APPEL_A_LA_PLACE).await, 1);
-    // La substitution est en ajout seul (déclencheur).
-    assert!(sqlx::query("UPDATE ent_asd_appel_substitution SET raison_code = 'panne' WHERE etablissement_id = $1")
-        .bind(etab)
-        .execute(ent.pool_verif())
-        .await
-        .is_err());
-    // Relance éteinte : même à début + 2 heures.
-    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 10, 0).await).await.unwrap();
-    assert_eq!(relances_auto(&ent, &cast, c).await, 0);
-    // La CPE pointe et valide : l'appel garde son auteur et son validateur (auteur noté).
-    ent.pointer_ligne_v2(etab, r.appel_id, lea, cast.cpe.user_id, "cpe", saisie("absent"), "web").await.unwrap();
-    ent.valider_appel_v2(etab, r.appel_id, cast.cpe.user_id, "cpe", ValidationAppel { confirme_non_pointes: false, canal: None })
+    let r2 = ent
+        .appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour))
         .await
         .unwrap();
+    assert_eq!((r2.appel_id, r2.deja_ouvert), (r.appel_id, true));
+    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_asd_appel_substitution WHERE etablissement_id = $1 AND appel_id = $2", etab, r.appel_id).await, 1);
+    assert_eq!(
+        evenements_type(&ent, etab, types_as6::APPEL_A_LA_PLACE).await,
+        1
+    );
+    // La substitution est en ajout seul (déclencheur).
+    assert!(sqlx::query(
+        "UPDATE ent_asd_appel_substitution SET raison_code = 'panne' WHERE etablissement_id = $1"
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .is_err());
+    // Relance éteinte : même à début + 2 heures.
+    ent.verifier_jour_systeme(etab, instant(&ent, &cast, jour, 10, 0).await)
+        .await
+        .unwrap();
+    assert_eq!(relances_auto(&ent, &cast, c).await, 0);
+    // La CPE pointe et valide : l'appel garde son auteur et son validateur (auteur noté).
+    ent.pointer_ligne_v2(
+        etab,
+        r.appel_id,
+        lea,
+        cast.cpe.user_id,
+        "cpe",
+        saisie("absent"),
+        "web",
+    )
+    .await
+    .unwrap();
+    ent.valider_appel_v2(
+        etab,
+        r.appel_id,
+        cast.cpe.user_id,
+        "cpe",
+        ValidationAppel {
+            confirme_non_pointes: false,
+            canal: None,
+        },
+    )
+    .await
+    .unwrap();
     let (auteur_appel, valide_par): (Uuid, Option<Uuid>) = sqlx::query_as(
         "SELECT auteur_user_id, valide_par FROM ent_appel WHERE etablissement_id = $1 AND id = $2",
     )
@@ -458,16 +675,56 @@ async fn as6_faire_l_appel_a_la_place_droit_trace_et_relance_eteinte() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((auteur_appel, valide_par), (cast.cpe.user_id, Some(cast.cpe.user_id)));
+    assert_eq!(
+        (auteur_appel, valide_par),
+        (cast.cpe.user_id, Some(cast.cpe.user_id))
+    );
     // Appel déjà validé : on ne le refait pas à la place de personne.
-    assert!(conflit(ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour)).await));
+    assert!(conflit(
+        ent.appel_a_la_place_au(etab, cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour))
+            .await
+    ));
     // Un élève d'un autre établissement n'apparaît pas : la séance d'un autre établissement est introuvable.
-    assert!(introuvable(ent.appel_a_la_place_au(Uuid::new_v4(), cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour)).await)
-        || interdit(ent.appel_a_la_place_au(Uuid::new_v4(), cast.cpe.user_id, "cpe", c, jour, "oubli", Some(jour)).await));
+    assert!(
+        introuvable(
+            ent.appel_a_la_place_au(
+                Uuid::new_v4(),
+                cast.cpe.user_id,
+                "cpe",
+                c,
+                jour,
+                "oubli",
+                Some(jour)
+            )
+            .await
+        ) || interdit(
+            ent.appel_a_la_place_au(
+                Uuid::new_v4(),
+                cast.cpe.user_id,
+                "cpe",
+                c,
+                jour,
+                "oubli",
+                Some(jour)
+            )
+            .await
+        )
+    );
     // L'intervenant qui fait lui-même l'appel n'est pas une substitution.
     let c2 = creneau(&ent, &cast, jour, (10, 0), (11, 0)).await;
     // (le professeur n'a pas `appel.faire_tout` : seule une personne qui l'a peut passer par cette route)
-    let r3 = ent.appel_a_la_place_au(etab, cast.direction.user_id, "direction", c2, jour, "oubli", Some(jour)).await.unwrap();
+    let r3 = ent
+        .appel_a_la_place_au(
+            etab,
+            cast.direction.user_id,
+            "direction",
+            c2,
+            jour,
+            "oubli",
+            Some(jour),
+        )
+        .await
+        .unwrap();
     assert!(!r3.intervenant_lui_meme);
 }
 
@@ -481,27 +738,64 @@ async fn as6_absence_apres_presence_alerte_interne_famille_apres_quinze_minutes(
     let etab = cast.etablissement_id;
     poser_regle(&ent, etab, 10, 15).await;
     basculer(&ent, etab, ABSENCE_CONSTATEE.code).await;
-    let (jour, lea, parent) = (aujourdhui(&ent, &cast).await, cast.eleve_lea_id, cast.parent_lea.user_id);
+    let (jour, lea, parent) = (
+        aujourdhui(&ent, &cast).await,
+        cast.eleve_lea_id,
+        cast.parent_lea.user_id,
+    );
     // Présente à 8 h, absente à 10 h (CA-02, CA-61).
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[(lea, "present")]).await;
     distribuer(&ent, etab).await;
-    assert!(alertes(&ent, etab, lea, "absence_apres_presence").await.is_empty(), "présente : aucune alerte");
+    assert!(
+        alertes(&ent, etab, lea, "absence_apres_presence")
+            .await
+            .is_empty(),
+        "présente : aucune alerte"
+    );
     let (_, a10) = appel(&ent, &cast, jour, (10, 0), (11, 0), &[(lea, "absent")]).await;
     distribuer(&ent, etab).await;
     let al = alertes(&ent, etab, lea, "absence_apres_presence").await;
     assert_eq!(al.len(), 1, "alerte interne immédiate");
     assert_eq!(al[0].1, "ouverte");
-    assert_eq!(evenements_type(&ent, etab, types_as6::ABSENCE_APRES_PRESENCE).await, 1);
+    assert_eq!(
+        evenements_type(&ent, etab, types_as6::ABSENCE_APRES_PRESENCE).await,
+        1
+    );
     // Rejeu du consommateur : aucune alerte de plus, aucun événement de plus.
     let d = ent.distributeur(config(etab));
-    d.rejouer_consommateur(CONSOMMATEUR_VERIFICATION, etab, 0).await.unwrap();
+    d.rejouer_consommateur(CONSOMMATEUR_VERIFICATION, etab, 0)
+        .await
+        .unwrap();
     d.distribuer_tout().await.unwrap();
-    assert_eq!(alertes(&ent, etab, lea, "absence_apres_presence").await.len(), 1);
-    assert_eq!(evenements_type(&ent, etab, types_as6::ABSENCE_APRES_PRESENCE).await, 1);
+    assert_eq!(
+        alertes(&ent, etab, lea, "absence_apres_presence")
+            .await
+            .len(),
+        1
+    );
+    assert_eq!(
+        evenements_type(&ent, etab, types_as6::ABSENCE_APRES_PRESENCE).await,
+        1
+    );
     // La famille n'est prévenue qu'après 15 minutes au moins (R-N67), pas après les 10 de la règle.
-    let pas_encore = crate::ntf::expedition::expedier_avis_dus(ent.pool(), etab, Utc::now() + Duration::minutes(12)).await.unwrap();
-    assert_eq!(pas_encore.avis, 0, "12 minutes : trop tôt pour une absence après présence");
-    let parti = crate::ntf::expedition::expedier_avis_dus(ent.pool(), etab, Utc::now() + Duration::minutes(20)).await.unwrap();
+    let pas_encore = crate::ntf::expedition::expedier_avis_dus(
+        ent.pool(),
+        etab,
+        Utc::now() + Duration::minutes(12),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        pas_encore.avis, 0,
+        "12 minutes : trop tôt pour une absence après présence"
+    );
+    let parti = crate::ntf::expedition::expedier_avis_dus(
+        ent.pool(),
+        etab,
+        Utc::now() + Duration::minutes(20),
+    )
+    .await
+    .unwrap();
     assert_eq!(parti.avis, 1);
     let recus: i64 = compte(
         &ent,
@@ -528,7 +822,10 @@ async fn as6_absence_apres_presence_alerte_interne_famille_apres_quinze_minutes(
     .unwrap();
     distribuer(&ent, etab).await;
     let al = alertes(&ent, etab, lea, "absence_apres_presence").await;
-    assert_eq!((al[0].1.as_str(), al[0].2.as_deref()), ("traitee", Some("localise")));
+    assert_eq!(
+        (al[0].1.as_str(), al[0].2.as_deref()),
+        ("traitee", Some("localise"))
+    );
     let _ = a10;
 }
 
@@ -543,7 +840,12 @@ async fn as6_la_correction_de_l_appel_clot_l_alerte_apres_presence() {
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[(lea, "present")]).await;
     let (_, a10) = appel(&ent, &cast, jour, (10, 0), (11, 0), &[(lea, "absent")]).await;
     distribuer(&ent, etab).await;
-    assert_eq!(alertes(&ent, etab, lea, "absence_apres_presence").await.len(), 1);
+    assert_eq!(
+        alertes(&ent, etab, lea, "absence_apres_presence")
+            .await
+            .len(),
+        1
+    );
     ent.corriger_ligne_for_actor(
         etab,
         a10,
@@ -564,7 +866,10 @@ async fn as6_la_correction_de_l_appel_clot_l_alerte_apres_presence() {
     .unwrap();
     distribuer(&ent, etab).await;
     let al = alertes(&ent, etab, lea, "absence_apres_presence").await;
-    assert_eq!((al[0].1.as_str(), al[0].2.as_deref()), ("traitee", Some("corrige")));
+    assert_eq!(
+        (al[0].1.as_str(), al[0].2.as_deref()),
+        ("traitee", Some("corrige"))
+    );
 }
 
 // ───────────────────────── Élève exclu de cours non arrivé (AS-209) ─────────────────────────
@@ -577,8 +882,13 @@ async fn as6_eleve_exclu_de_cours_non_arrive_alerte_a_dix_minutes() {
     let etab = cast.etablissement_id;
     let (jour, lea) = (jour_ouvre(&ent, &cast).await, cast.eleve_lea_id);
     let c = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
-    let (a, _) = ent.ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof").await.unwrap();
-    ent.exclure_du_cours_for_actor(etab, a.id, lea, cast.prof.user_id, "prof", "web").await.unwrap();
+    let (a, _) = ent
+        .ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof")
+        .await
+        .unwrap();
+    ent.exclure_du_cours_for_actor(etab, a.id, lea, cast.prof.user_id, "prof", "web")
+        .await
+        .unwrap();
     // Instant fixé (règle 33) : l'exclusion « maintenant » + 11 minutes franchirait minuit entre 23 h 49 et
     // minuit (heure de l'établissement) et changerait de jour ; l'exclusion est donc datée à 10 h, le même jour.
     let t0 = instant(&ent, &cast, jour, 10, 0).await;
@@ -591,20 +901,35 @@ async fn as6_eleve_exclu_de_cours_non_arrive_alerte_a_dix_minutes() {
         .await
         .unwrap();
     // 5 minutes plus tard : pas d'alerte.
-    let b = ent.verifier_jour_systeme(etab, t0 + Duration::minutes(5)).await.unwrap();
+    let b = ent
+        .verifier_jour_systeme(etab, t0 + Duration::minutes(5))
+        .await
+        .unwrap();
     assert_eq!(b.alertes_non_arrivee, 0);
     // 11 minutes plus tard, sans arrivée confirmée : alerte (une seule, même repassée).
-    ent.verifier_jour_systeme(etab, t0 + Duration::minutes(11)).await.unwrap();
-    ent.verifier_jour_systeme(etab, t0 + Duration::minutes(12)).await.unwrap();
+    ent.verifier_jour_systeme(etab, t0 + Duration::minutes(11))
+        .await
+        .unwrap();
+    ent.verifier_jour_systeme(etab, t0 + Duration::minutes(12))
+        .await
+        .unwrap();
     let al = alertes(&ent, etab, lea, "non_arrivee").await;
     assert_eq!(al.len(), 1, "une alerte, pas deux");
     assert_eq!(evenements_type(&ent, etab, types_as6::NON_ARRIVEE).await, 1);
     // La vie scolaire confirme l'arrivée : l'alerte se clôt au passage suivant.
-    ent.confirmer_arrivee_vs_for_actor(etab, a.id, lea, cast.cpe.user_id, "cpe").await.unwrap();
-    let b = ent.verifier_jour_systeme(etab, t0 + Duration::minutes(13)).await.unwrap();
+    ent.confirmer_arrivee_vs_for_actor(etab, a.id, lea, cast.cpe.user_id, "cpe")
+        .await
+        .unwrap();
+    let b = ent
+        .verifier_jour_systeme(etab, t0 + Duration::minutes(13))
+        .await
+        .unwrap();
     assert_eq!(b.alertes_closes, 1);
     let al = alertes(&ent, etab, lea, "non_arrivee").await;
-    assert_eq!((al[0].1.as_str(), al[0].2.as_deref()), ("traitee", Some("arrive")));
+    assert_eq!(
+        (al[0].1.as_str(), al[0].2.as_deref()),
+        ("traitee", Some("arrive"))
+    );
 }
 
 // ───────────────────────── Prévenir maintenant (AS-155) ─────────────────────────
@@ -634,20 +959,32 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
         (cast.compta.user_id, "compta"),
         (cast.administratif.user_id, "administratif"),
     ] {
-        assert!(interdit(ent.prevenir_maintenant_for_actor(etab, u, r, req()).await), "{r}");
+        assert!(
+            interdit(ent.prevenir_maintenant_for_actor(etab, u, r, req()).await),
+            "{r}"
+        );
     }
     // Sans absence constatée aujourd'hui : refusé (on n'alerte pas une famille sans fait).
-    assert!(conflit(ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req()).await));
+    assert!(conflit(
+        ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req())
+            .await
+    ));
     // Raison inconnue ; élève inconnu.
     let mut mauvaise = req();
     mauvaise.raison_code = "au_hasard".into();
-    assert!(invalide(ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", mauvaise).await));
+    assert!(invalide(
+        ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", mauvaise)
+            .await
+    ));
     assert!(introuvable(
         ent.prevenir_maintenant_for_actor(
             etab,
             cast.cpe.user_id,
             "cpe",
-            PrevenirMaintenant { eleve_id: Uuid::new_v4(), raison_code: "fugue_suspectee".into() }
+            PrevenirMaintenant {
+                eleve_id: Uuid::new_v4(),
+                raison_code: "fugue_suspectee".into()
+            }
         )
         .await
     ));
@@ -667,8 +1004,14 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     // Rien n'est parti : aucun envoi direct.
     assert_eq!(compte(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2", etab, parent).await, 0);
     // La CPE prévient maintenant.
-    let r = ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req()).await.unwrap();
-    assert!(!r.deja_fait && r.avis_retire && !r.sans_destinataire && r.destinataires >= 1, "{r:?}");
+    let r = ent
+        .prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", req())
+        .await
+        .unwrap();
+    assert!(
+        !r.deja_fait && r.avis_retire && !r.sans_destinataire && r.destinataires >= 1,
+        "{r:?}"
+    );
     // L'avis est de la brique : U3, sans délai de confirmation, nature dédiée.
     let (urgence, nature, confirme, effet): (String, String, DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
         "SELECT urgence, nature, confirme_apres, effet_le FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2",
@@ -678,15 +1021,20 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((urgence.as_str(), nature.as_str()), ("u3", "vie_scolaire.absence_inquietante"));
+    assert_eq!(
+        (urgence.as_str(), nature.as_str()),
+        ("u3", "vie_scolaire.absence_inquietante")
+    );
     assert_eq!(confirme, effet, "sans délai de confirmation");
     // L'avis ordinaire encore planifié est retiré, le registre le dit.
-    let statut: String = sqlx::query_scalar("SELECT statut FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(ordinaires[0].0)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let statut: String = sqlx::query_scalar(
+        "SELECT statut FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(ordinaires[0].0)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
     assert_eq!(statut, "annule");
     let cause: Option<String> = sqlx::query_scalar(
         "SELECT cause_code FROM ent_asd_avis_demi_journee WHERE etablissement_id = $1 AND eleve_id = $2",
@@ -698,7 +1046,13 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     .unwrap();
     assert_eq!(cause.as_deref(), Some("urgence"));
     // La famille reçoit l'urgence tout de suite (une minute plus tard), par le moteur.
-    let b = crate::ntf::expedition::expedier_avis_dus(ent.pool(), etab, Utc::now() + Duration::minutes(1)).await.unwrap();
+    let b = crate::ntf::expedition::expedier_avis_dus(
+        ent.pool(),
+        etab,
+        Utc::now() + Duration::minutes(1),
+    )
+    .await
+    .unwrap();
     assert_eq!(b.avis, 1);
     let recus: Vec<(String, String)> = sqlx::query_as(
         "SELECT titre, corps FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_inquietante'",
@@ -720,13 +1074,36 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!((auteur, raison.as_str(), avis, remplace), (cast.cpe.user_id, "fugue_suspectee", r.avis_id, Some(ordinaires[0].0)));
-    assert_eq!(evenements_type(&ent, etab, types_as6::ALERTE_URGENTE).await, 1);
+    assert_eq!(
+        (auteur, raison.as_str(), avis, remplace),
+        (
+            cast.cpe.user_id,
+            "fugue_suspectee",
+            r.avis_id,
+            Some(ordinaires[0].0)
+        )
+    );
+    assert_eq!(
+        evenements_type(&ent, etab, types_as6::ALERTE_URGENTE).await,
+        1
+    );
     // Idempotent : un second geste le même jour n'envoie rien de plus.
-    let r2 = ent.prevenir_maintenant_for_actor(etab, cast.direction.user_id, "direction", req()).await.unwrap();
+    let r2 = ent
+        .prevenir_maintenant_for_actor(etab, cast.direction.user_id, "direction", req())
+        .await
+        .unwrap();
     assert!(r2.deja_fait);
     assert_eq!(r2.avis_id, r.avis_id);
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_asd_prevenir WHERE etablissement_id = $1 AND eleve_id = $2", etab, lea).await, 1);
+    assert_eq!(
+        compte(
+            &ent,
+            "SELECT count(*) FROM ent_asd_prevenir WHERE etablissement_id = $1 AND eleve_id = $2",
+            etab,
+            lea
+        )
+        .await,
+        1
+    );
     // Une absence plus tard dans la journée ne déclenche pas un avis ordinaire derrière l'urgence.
     appel(&ent, &cast, jour, (10, 0), (11, 0), &[(lea, "absent")]).await;
     distribuer(&ent, etab).await;
@@ -740,21 +1117,37 @@ async fn as6_prevenir_maintenant_passe_par_le_moteur_en_u3_sans_delai() {
     assert_eq!(n, 0, "la famille est déjà alertée en urgence ce jour");
     // Un élève qui n'a aucune absence n'est pas alerté (Tom).
     assert!(conflit(
-        ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", PrevenirMaintenant { eleve_id: tom, raison_code: "autre_urgence".into() }).await
+        ent.prevenir_maintenant_for_actor(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            PrevenirMaintenant {
+                eleve_id: tom,
+                raison_code: "autre_urgence".into()
+            }
+        )
+        .await
     ));
     // La décision est en ajout seul.
-    assert!(sqlx::query("DELETE FROM ent_asd_prevenir WHERE etablissement_id = $1")
-        .bind(etab)
-        .execute(ent.pool_verif())
-        .await
-        .is_err());
+    assert!(
+        sqlx::query("DELETE FROM ent_asd_prevenir WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
     // Les événements ne portent aucun texte libre (R-AS25).
     let mauvais: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = ANY($2)
             AND payload::text ~* '(texte|note|motif_texte|nom|prenom)'",
     )
     .bind(etab)
-    .bind(vec![types_as6::ALERTE_URGENTE, types_as6::ABSENCE_APRES_PRESENCE, types_as6::NON_ARRIVEE, types_as6::APPEL_A_LA_PLACE])
+    .bind(vec![
+        types_as6::ALERTE_URGENTE,
+        types_as6::ABSENCE_APRES_PRESENCE,
+        types_as6::NON_ARRIVEE,
+        types_as6::APPEL_A_LA_PLACE,
+    ])
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
@@ -787,35 +1180,89 @@ async fn as6_la_file_du_matin_est_classee_selon_17_6() {
     poser_regle(&ent, etab, 10, 15).await;
     let jour = aujourdhui(&ent, &cast).await;
     let lea = cast.eleve_lea_id;
-    let par_prenom = |p: &str| cast.eleves.iter().find(|e| e.prenom == p).map(|e| e.id).expect("élève du labo");
+    let par_prenom = |p: &str| {
+        cast.eleves
+            .iter()
+            .find(|e| e.prenom == p)
+            .map(|e| e.id)
+            .expect("élève du labo")
+    };
     let tom = par_prenom("Draco");
-    let (hermione, ron, ginny) = (par_prenom("Hermione"), par_prenom("Ron"), par_prenom("Ginny"));
+    let (hermione, ron, ginny) = (
+        par_prenom("Hermione"),
+        par_prenom("Ron"),
+        par_prenom("Ginny"),
+    );
     // Chacun pointé dans l'appel de sa classe de 8 h ; Ginny, présente à 8 h, est absente à 10 h (après présence).
     let mut classe_ginny = String::from("4B");
     for classe in ["4B", "5A"] {
         let c = ent
-            .seed_creneau_du_jour(etab, classe, "AS6", cast.prof.user_id, jour, t(8, 0), t(9, 0), None)
+            .seed_creneau_du_jour(
+                etab,
+                classe,
+                "AS6",
+                cast.prof.user_id,
+                jour,
+                t(8, 0),
+                t(9, 0),
+                None,
+            )
             .await
             .unwrap()
             .id;
-        let (a, lignes) = ent.ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof").await.unwrap();
+        let (a, lignes) = ent
+            .ouvrir_appel(etab, c, jour, cast.prof.user_id, "prof")
+            .await
+            .unwrap();
         for (e, etat) in [(ginny, "present"), (lea, "absent"), (hermione, "absent")] {
             if lignes.iter().any(|l| l.eleve_id == e) {
                 if e == ginny {
                     classe_ginny = classe.to_string();
                 }
-                ent.pointer_ligne_v2(etab, a.id, e, cast.prof.user_id, "prof", saisie(etat), "web").await.unwrap();
+                ent.pointer_ligne_v2(
+                    etab,
+                    a.id,
+                    e,
+                    cast.prof.user_id,
+                    "prof",
+                    saisie(etat),
+                    "web",
+                )
+                .await
+                .unwrap();
             }
         }
         valider(&ent, &cast, a.id).await;
     }
     let c10 = ent
-        .seed_creneau_du_jour(etab, &classe_ginny, "AS6", cast.prof.user_id, jour, t(10, 0), t(11, 0), None)
+        .seed_creneau_du_jour(
+            etab,
+            &classe_ginny,
+            "AS6",
+            cast.prof.user_id,
+            jour,
+            t(10, 0),
+            t(11, 0),
+            None,
+        )
         .await
         .unwrap()
         .id;
-    let (a10, _) = ent.ouvrir_appel(etab, c10, jour, cast.prof.user_id, "prof").await.unwrap();
-    ent.pointer_ligne_v2(etab, a10.id, ginny, cast.prof.user_id, "prof", saisie("absent"), "web").await.unwrap();
+    let (a10, _) = ent
+        .ouvrir_appel(etab, c10, jour, cast.prof.user_id, "prof")
+        .await
+        .unwrap();
+    ent.pointer_ligne_v2(
+        etab,
+        a10.id,
+        ginny,
+        cast.prof.user_id,
+        "prof",
+        saisie("absent"),
+        "web",
+    )
+    .await
+    .unwrap();
     valider(&ent, &cast, a10.id).await;
     distribuer(&ent, etab).await;
     // Un créneau de 8 h 20 sans appel : pas encore dans la file à 8 h 31 (début + 2 × 15 = 8 h 50).
@@ -823,21 +1270,45 @@ async fn as6_la_file_du_matin_est_classee_selon_17_6() {
     // Un créneau de 8 h sans appel : dans la file dès 8 h 30.
     let sans_appel = creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
     // Léa : prévenir maintenant (niveau 1).
-    ent.prevenir_maintenant_for_actor(etab, cast.cpe.user_id, "cpe", PrevenirMaintenant { eleve_id: lea, raison_code: "eleve_en_danger".into() })
-        .await
-        .unwrap();
+    ent.prevenir_maintenant_for_actor(
+        etab,
+        cast.cpe.user_id,
+        "cpe",
+        PrevenirMaintenant {
+            eleve_id: lea,
+            raison_code: "eleve_en_danger".into(),
+        },
+    )
+    .await
+    .unwrap();
     let maintenant = instant(&ent, &cast, jour, 10, 45).await;
     let file = || ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, maintenant);
-    let niveau_de_eleve = |f: &FileDuMatin, e: Uuid| f.entrees.iter().find(|x| x.eleve_id == Some(e)).map(|x| x.niveau);
+    let niveau_de_eleve = |f: &FileDuMatin, e: Uuid| {
+        f.entrees
+            .iter()
+            .find(|x| x.eleve_id == Some(e))
+            .map(|x| x.niveau)
+    };
     // Hermione, absente sans nouvelles : mineure sans nouvelles (niveau 6) ; sous vigilance (4) ; une fois la famille
     // tentée sans succès (5, ou 4 sous vigilance).
     let f = file().await.unwrap();
     assert_eq!(niveau_de_eleve(&f, hermione), Some(6), "{:#?}", f.entrees);
-    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", hermione).await.unwrap();
+    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", hermione)
+        .await
+        .unwrap();
     assert_eq!(niveau_de_eleve(&file().await.unwrap(), hermione), Some(4));
-    ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", hermione).await.unwrap();
+    ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", hermione)
+        .await
+        .unwrap();
     // Famille tentée sans succès (niveau 5).
-    ent.tracer_contact_for_actor(etab, cast.cpe.user_id, "cpe", contact(hermione, "telephone", "ne_repond_pas")).await.unwrap();
+    ent.tracer_contact_for_actor(
+        etab,
+        cast.cpe.user_id,
+        "cpe",
+        contact(hermione, "telephone", "ne_repond_pas"),
+    )
+    .await
+    .unwrap();
     let f = file().await.unwrap();
     let par_eleve = |e: Uuid| f.entrees.iter().find(|x| x.eleve_id == Some(e));
     let niveau = |e: Uuid| par_eleve(e).map(|x| x.niveau);
@@ -846,12 +1317,27 @@ async fn as6_la_file_du_matin_est_classee_selon_17_6() {
     assert_eq!(niveau(hermione), Some(5));
     // Une ligne par élève ; les autres raisons de Léa (absente sans nouvelles) sont listées sur sa ligne.
     for e in [lea, hermione, ginny] {
-        assert_eq!(f.entrees.iter().filter(|x| x.eleve_id == Some(e) && x.categorie != "incoherence").count(), 1, "une ligne par élève");
+        assert_eq!(
+            f.entrees
+                .iter()
+                .filter(|x| x.eleve_id == Some(e) && x.categorie != "incoherence")
+                .count(),
+            1,
+            "une ligne par élève"
+        );
     }
-    assert!(par_eleve(lea).unwrap().raisons.iter().any(|r| r == "sans_nouvelles"));
+    assert!(par_eleve(lea)
+        .unwrap()
+        .raisons
+        .iter()
+        .any(|r| r == "sans_nouvelles"));
     let _ = (tom, ron);
     // Les appels non faits suivent (niveau 8) : le créneau de 8 h y est, celui de 8 h 20 y est aussi à 10 h 45.
-    let appels: Vec<_> = f.entrees.iter().filter(|x| x.categorie == "appel_non_fait").collect();
+    let appels: Vec<_> = f
+        .entrees
+        .iter()
+        .filter(|x| x.categorie == "appel_non_fait")
+        .collect();
     assert!(appels.iter().any(|x| x.creneau_id == Some(sans_appel)));
     assert!(appels.iter().any(|x| x.creneau_id == Some(sans_appel_tot)));
     // Ordre global : niveaux croissants, rangs 1..n.
@@ -859,28 +1345,94 @@ async fn as6_la_file_du_matin_est_classee_selon_17_6() {
     let mut tries = niveaux.clone();
     tries.sort();
     assert_eq!(niveaux, tries, "la file est triée par niveau");
-    assert!(f.entrees.iter().enumerate().all(|(i, x)| x.rang as usize == i + 1));
+    assert!(f
+        .entrees
+        .iter()
+        .enumerate()
+        .all(|(i, x)| x.rang as usize == i + 1));
     assert_eq!(f.compteurs.get("urgence"), Some(&1));
     // À 8 h 31, l'appel de 8 h 20 n'est pas encore dans la file (début + 2 × délai).
-    let tot = ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, instant(&ent, &cast, jour, 8, 31).await).await.unwrap();
+    let tot = ent
+        .file_du_matin_for_actor(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            None,
+            instant(&ent, &cast, jour, 8, 31).await,
+        )
+        .await
+        .unwrap();
     assert!(tot.entrees.iter().any(|x| x.creneau_id == Some(sans_appel)));
-    assert!(!tot.entrees.iter().any(|x| x.creneau_id == Some(sans_appel_tot)), "pas avant début + 2 × délai");
+    assert!(
+        !tot.entrees
+            .iter()
+            .any(|x| x.creneau_id == Some(sans_appel_tot)),
+        "pas avant début + 2 × délai"
+    );
     // La famille d'Hermione est jointe : elle quitte la file ; la note interne n'en sort jamais.
-    ent.tracer_contact_for_actor(etab, cast.cpe.user_id, "cpe", contact(hermione, "telephone", "joint")).await.unwrap();
-    let f2 = ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, maintenant).await.unwrap();
-    assert!(!f2.entrees.iter().any(|x| x.eleve_id == Some(hermione) && x.categorie != "incoherence"), "famille jointe : plus dans la file {:?}", f2.entrees.iter().filter(|x| x.eleve_id == Some(hermione)).map(|x| (x.categorie.clone(), x.detail_code.clone())).collect::<Vec<_>>());
+    ent.tracer_contact_for_actor(
+        etab,
+        cast.cpe.user_id,
+        "cpe",
+        contact(hermione, "telephone", "joint"),
+    )
+    .await
+    .unwrap();
+    let f2 = ent
+        .file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, maintenant)
+        .await
+        .unwrap();
+    assert!(
+        !f2.entrees
+            .iter()
+            .any(|x| x.eleve_id == Some(hermione) && x.categorie != "incoherence"),
+        "famille jointe : plus dans la file {:?}",
+        f2.entrees
+            .iter()
+            .filter(|x| x.eleve_id == Some(hermione))
+            .map(|x| (x.categorie.clone(), x.detail_code.clone()))
+            .collect::<Vec<_>>()
+    );
     let json = serde_json::to_string(&f2).unwrap();
     assert!(!json.contains("note-secrete-xyz"), "aucune note interne");
     // « Je prends » : verrou visible sur l'alerte d'absence après présence de Ginny.
     let alerte = alertes(&ent, etab, ginny, "absence_apres_presence").await[0].0;
-    ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte).await.unwrap();
-    let f3 = ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, Utc::now()).await.unwrap();
-    let ligne = f3.entrees.iter().find(|x| x.eleve_id == Some(ginny)).unwrap();
+    ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte)
+        .await
+        .unwrap();
+    let f3 = ent
+        .file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", None, Utc::now())
+        .await
+        .unwrap();
+    let ligne = f3
+        .entrees
+        .iter()
+        .find(|x| x.eleve_id == Some(ginny))
+        .unwrap();
     assert_eq!(ligne.pris_par, Some(cast.cpe.user_id));
     // Un jour futur n'a pas de file ; le professeur et la famille n'y accèdent pas.
-    assert!(invalide(ent.file_du_matin_for_actor(etab, cast.cpe.user_id, "cpe", Some(jour + Duration::days(1)), maintenant).await));
-    for (u, r) in [(cast.prof.user_id, "prof"), (cast.parent_lea.user_id, "parent"), (cast.compta.user_id, "compta")] {
-        assert!(interdit(ent.file_du_matin_for_actor(etab, u, r, None, maintenant).await), "{r}");
+    assert!(invalide(
+        ent.file_du_matin_for_actor(
+            etab,
+            cast.cpe.user_id,
+            "cpe",
+            Some(jour + Duration::days(1)),
+            maintenant
+        )
+        .await
+    ));
+    for (u, r) in [
+        (cast.prof.user_id, "prof"),
+        (cast.parent_lea.user_id, "parent"),
+        (cast.compta.user_id, "compta"),
+    ] {
+        assert!(
+            interdit(
+                ent.file_du_matin_for_actor(etab, u, r, None, maintenant)
+                    .await
+            ),
+            "{r}"
+        );
     }
 }
 
@@ -898,30 +1450,92 @@ async fn as6_je_prends_verrou_traitement_et_droits() {
     distribuer(&ent, etab).await;
     let alerte = alertes(&ent, etab, lea, "absence_apres_presence").await[0].0;
     // Droits : `assiduite.suivre` (CPE, direction, secrétariat) ; jamais le professeur ni la famille.
-    for (u, r) in [(cast.prof.user_id, "prof"), (cast.parent_lea.user_id, "parent"), (cast.compta.user_id, "compta")] {
-        assert!(interdit(ent.alerte_prendre_for_actor(etab, u, r, alerte).await), "{r}");
-        assert!(interdit(ent.alerte_traiter_for_actor(etab, u, r, alerte, "sans_suite").await), "{r}");
-        assert!(interdit(ent.alertes_for_actor(etab, u, r, jour).await), "{r}");
+    for (u, r) in [
+        (cast.prof.user_id, "prof"),
+        (cast.parent_lea.user_id, "parent"),
+        (cast.compta.user_id, "compta"),
+    ] {
+        assert!(
+            interdit(ent.alerte_prendre_for_actor(etab, u, r, alerte).await),
+            "{r}"
+        );
+        assert!(
+            interdit(
+                ent.alerte_traiter_for_actor(etab, u, r, alerte, "sans_suite")
+                    .await
+            ),
+            "{r}"
+        );
+        assert!(
+            interdit(ent.alertes_for_actor(etab, u, r, jour).await),
+            "{r}"
+        );
     }
-    let a = ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte).await.unwrap();
-    assert_eq!((a.statut.as_str(), a.pris_par), ("prise", Some(cast.cpe.user_id)));
+    let a = ent
+        .alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte)
+        .await
+        .unwrap();
+    assert_eq!(
+        (a.statut.as_str(), a.pris_par),
+        ("prise", Some(cast.cpe.user_id))
+    );
     // Un autre membre de la vie scolaire ne prend pas une alerte déjà prise (verrou de 15 minutes) ; la même
     // personne le prolonge.
-    assert!(conflit(ent.alerte_prendre_for_actor(etab, cast.administratif.user_id, "administratif", alerte).await));
-    assert!(ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte).await.is_ok());
+    assert!(conflit(
+        ent.alerte_prendre_for_actor(etab, cast.administratif.user_id, "administratif", alerte)
+            .await
+    ));
+    assert!(ent
+        .alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte)
+        .await
+        .is_ok());
     // Une alerte d'un autre établissement ou inexistante : même réponse.
-    assert!(introuvable(ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4()).await));
-    assert!(introuvable(ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4(), "sans_suite").await));
+    assert!(introuvable(
+        ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4())
+            .await
+    ));
+    assert!(introuvable(
+        ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4(), "sans_suite")
+            .await
+    ));
     // Issues : liste fermée ; « corrigé » est réservée au système.
-    assert!(invalide(ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "au_hasard").await));
-    assert!(invalide(ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "corrige").await));
-    assert_eq!(ent.alertes_for_actor(etab, cast.cpe.user_id, "cpe", jour).await.unwrap().len(), 1);
-    let t = ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "famille_jointe").await.unwrap();
-    assert_eq!((t.statut.as_str(), t.cloture_code.as_deref()), ("traitee", Some("famille_jointe")));
-    assert!(ent.alertes_for_actor(etab, cast.cpe.user_id, "cpe", jour).await.unwrap().is_empty());
+    assert!(invalide(
+        ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "au_hasard")
+            .await
+    ));
+    assert!(invalide(
+        ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "corrige")
+            .await
+    ));
+    assert_eq!(
+        ent.alertes_for_actor(etab, cast.cpe.user_id, "cpe", jour)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let t = ent
+        .alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "famille_jointe")
+        .await
+        .unwrap();
+    assert_eq!(
+        (t.statut.as_str(), t.cloture_code.as_deref()),
+        ("traitee", Some("famille_jointe"))
+    );
+    assert!(ent
+        .alertes_for_actor(etab, cast.cpe.user_id, "cpe", jour)
+        .await
+        .unwrap()
+        .is_empty());
     // Déjà traitée : plus rien à faire, même réponse que « inexistante ».
-    assert!(introuvable(ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "sans_suite").await));
-    assert!(conflit(ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte).await));
+    assert!(introuvable(
+        ent.alerte_traiter_for_actor(etab, cast.cpe.user_id, "cpe", alerte, "sans_suite")
+            .await
+    ));
+    assert!(conflit(
+        ent.alerte_prendre_for_actor(etab, cast.cpe.user_id, "cpe", alerte)
+            .await
+    ));
 }
 
 #[tokio::test]
@@ -930,25 +1544,83 @@ async fn as6_vigilance_sans_motif_posee_levee_jamais_supprimee() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
-    for (u, r) in [(cast.prof.user_id, "prof"), (cast.parent_lea.user_id, "parent"), (cast.compta.user_id, "compta")] {
-        assert!(interdit(ent.vigilance_poser_for_actor(etab, u, r, lea).await), "{r}");
-        assert!(interdit(ent.vigilance_lever_for_actor(etab, u, r, lea).await), "{r}");
+    for (u, r) in [
+        (cast.prof.user_id, "prof"),
+        (cast.parent_lea.user_id, "parent"),
+        (cast.compta.user_id, "compta"),
+    ] {
+        assert!(
+            interdit(ent.vigilance_poser_for_actor(etab, u, r, lea).await),
+            "{r}"
+        );
+        assert!(
+            interdit(ent.vigilance_lever_for_actor(etab, u, r, lea).await),
+            "{r}"
+        );
         assert!(interdit(ent.vigilances_for_actor(etab, u, r).await), "{r}");
     }
-    assert!(introuvable(ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4()).await));
-    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", lea).await.unwrap();
+    assert!(introuvable(
+        ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", Uuid::new_v4())
+            .await
+    ));
+    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", lea)
+        .await
+        .unwrap();
     // Idempotent : un seul drapeau vivant.
-    ent.vigilance_poser_for_actor(etab, cast.direction.user_id, "direction", lea).await.unwrap();
-    assert_eq!(ent.vigilances_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap().len(), 1);
+    ent.vigilance_poser_for_actor(etab, cast.direction.user_id, "direction", lea)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.vigilances_for_actor(etab, cast.cpe.user_id, "cpe")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     // Jamais supprimé ; ne se modifie que pour être levé.
-    assert!(sqlx::query("DELETE FROM ent_asd_vigilance WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
-    assert!(sqlx::query("UPDATE ent_asd_vigilance SET pose_par = eleve_id WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
-    ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", lea).await.unwrap();
-    assert!(ent.vigilances_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap().is_empty());
-    assert!(introuvable(ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", lea).await), "déjà levé");
+    assert!(
+        sqlx::query("DELETE FROM ent_asd_vigilance WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    assert!(sqlx::query(
+        "UPDATE ent_asd_vigilance SET pose_par = eleve_id WHERE etablissement_id = $1"
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .is_err());
+    ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", lea)
+        .await
+        .unwrap();
+    assert!(ent
+        .vigilances_for_actor(etab, cast.cpe.user_id, "cpe")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(
+        introuvable(
+            ent.vigilance_lever_for_actor(etab, cast.cpe.user_id, "cpe", lea)
+                .await
+        ),
+        "déjà levé"
+    );
     // L'historique est gardé et on peut reposer un drapeau.
-    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", lea).await.unwrap();
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_asd_vigilance WHERE etablissement_id = $1 AND eleve_id = $2", etab, lea).await, 2);
+    ent.vigilance_poser_for_actor(etab, cast.cpe.user_id, "cpe", lea)
+        .await
+        .unwrap();
+    assert_eq!(
+        compte(
+            &ent,
+            "SELECT count(*) FROM ent_asd_vigilance WHERE etablissement_id = $1 AND eleve_id = $2",
+            etab,
+            lea
+        )
+        .await,
+        2
+    );
     // Aucun motif en base : le drapeau n'a aucune colonne de texte libre.
     let colonnes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM information_schema.columns
@@ -974,11 +1646,34 @@ async fn as6_cloisonnement_par_etablissement() {
     distribuer(&ent, etab).await;
     let alerte = alertes(&ent, etab, lea, "absence_apres_presence").await[0].0;
     // Même identité, mais dans un établissement où elle n'a aucun droit : refus ou « introuvable », jamais de donnée.
-    assert!(ent.file_du_matin_for_actor(autre, cast.cpe.user_id, "cpe", None, Utc::now()).await.map_or(true, |f| f.entrees.is_empty()));
-    assert!(ent.alerte_traiter_for_actor(autre, cast.cpe.user_id, "cpe", alerte, "sans_suite").await.is_err());
-    assert!(ent.alerte_prendre_for_actor(autre, cast.cpe.user_id, "cpe", alerte).await.is_err());
-    assert!(ent.prevenir_maintenant_for_actor(autre, cast.cpe.user_id, "cpe", PrevenirMaintenant { eleve_id: lea, raison_code: "fugue_suspectee".into() }).await.is_err());
-    assert!(ent.vigilance_poser_for_actor(autre, cast.cpe.user_id, "cpe", lea).await.is_err());
+    assert!(ent
+        .file_du_matin_for_actor(autre, cast.cpe.user_id, "cpe", None, Utc::now())
+        .await
+        .map_or(true, |f| f.entrees.is_empty()));
+    assert!(ent
+        .alerte_traiter_for_actor(autre, cast.cpe.user_id, "cpe", alerte, "sans_suite")
+        .await
+        .is_err());
+    assert!(ent
+        .alerte_prendre_for_actor(autre, cast.cpe.user_id, "cpe", alerte)
+        .await
+        .is_err());
+    assert!(ent
+        .prevenir_maintenant_for_actor(
+            autre,
+            cast.cpe.user_id,
+            "cpe",
+            PrevenirMaintenant {
+                eleve_id: lea,
+                raison_code: "fugue_suspectee".into()
+            }
+        )
+        .await
+        .is_err());
+    assert!(ent
+        .vigilance_poser_for_actor(autre, cast.cpe.user_id, "cpe", lea)
+        .await
+        .is_err());
     // Rien n'a bougé.
     let al = alertes(&ent, etab, lea, "absence_apres_presence").await;
     assert_eq!(al[0].1, "ouverte");

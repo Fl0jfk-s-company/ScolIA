@@ -82,7 +82,14 @@ pub struct BilanARediger {
 
 impl PgEnt {
     /// Ouvre la collecte des bilans d'une réunion planifiée (INC-202).
-    pub async fn inclusion_reunion_bilans_demander_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, d: DemanderBilans) -> Result<BilanDemande, EntDbError> {
+    pub async fn inclusion_reunion_bilans_demander_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        d: DemanderBilans,
+    ) -> Result<BilanDemande, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -90,50 +97,97 @@ impl PgEnt {
             "SELECT eleve_id, statut, jour FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if statut != "planifiee" {
-            return Err(refus(RefusMetier::Conflit, "Les bilans se demandent avant la réunion."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les bilans se demandent avant la réunion.",
+            ));
         }
         if jour_reunion < jour {
-            return Err(refus(RefusMetier::Conflit, "La réunion est passée : reportez-la ou déclarez-la tenue."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La réunion est passée : reportez-la ou déclarez-la tenue.",
+            ));
         }
         if let Some(l) = d.limite {
             if l < jour || l > jour_reunion {
-                return Err(refus(RefusMetier::Invalide, "La date limite se place entre aujourd'hui et le jour de la réunion."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "La date limite se place entre aujourd'hui et le jour de la réunion.",
+                ));
             }
         }
         let ins = sqlx::query("INSERT INTO ent_inc_bilan_demande (id, etablissement_id, reunion_id, limite, cree_par) VALUES ($1, $2, $3, $4, $5)")
             .bind(Uuid::new_v4()).bind(etab).bind(id).bind(d.limite).bind(acteur).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &ins {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Les bilans ont déjà été demandés pour cette réunion."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Les bilans ont déjà été demandés pour cette réunion.",
+                ));
             }
         }
         ins.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "modifier").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "reunion",
+            "modifier",
+        )
+        .await?;
         evenement(&mut tx, etab, types::BILAN_DEMANDE, id, Some(eleve), acteur).await?;
         tx.commit().await.map_err(db)?;
-        Ok(BilanDemande { reunion_id: id, limite: d.limite })
+        Ok(BilanDemande {
+            reunion_id: id,
+            limite: d.limite,
+        })
     }
 
     /// Saisit son bilan de matière (INC-203) ; renvoie l'identifiant du bilan.
-    pub async fn inclusion_reunion_bilan_saisir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, n: NouveauBilan) -> Result<Uuid, EntDbError> {
+    pub async fn inclusion_reunion_bilan_saisir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        n: NouveauBilan,
+    ) -> Result<Uuid, EntDbError> {
         let matiere = n.matiere.trim().to_string();
         let texte = n.texte.trim().to_string();
         if matiere.is_empty() || matiere.chars().count() > MATIERE_MAX {
-            return Err(refus(RefusMetier::Invalide, "Indiquez la matière (80 caractères au plus)."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Indiquez la matière (80 caractères au plus).",
+            ));
         }
         let nb = texte.chars().count();
         if nb == 0 || nb > BILAN_MAX {
-            return Err(refus(RefusMetier::Invalide, "Le bilan tient en 4000 caractères au plus."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Le bilan tient en 4000 caractères au plus.",
+            ));
         }
         if nomme_un_diagnostic(&texte) || nomme_un_diagnostic(&matiere) {
-            return Err(refus(RefusMetier::Invalide, "Décrivez ce que vous observez en classe, sans nommer de trouble ni de diagnostic."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Décrivez ce que vous observez en classe, sans nommer de trouble ni de diagnostic.",
+            ));
         }
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         tx.rollback().await.map_err(db)?;
         // Le droit se contrôle sur l'élève de la réunion, hors transaction ; un refus ne révèle pas l'existence de la réunion.
         if self.in3_personnel(etab, acteur, role, eleve).await.is_err() {
@@ -141,28 +195,50 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
-        let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2 FOR SHARE")
-            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        let (statut,): (String,) = sqlx::query_as(
+            "SELECT statut FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let demande: Option<(Option<NaiveDate>,)> = sqlx::query_as("SELECT limite FROM ent_inc_bilan_demande WHERE etablissement_id = $1 AND reunion_id = $2")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
         let Some((limite,)) = demande else {
-            return Err(refus(RefusMetier::Conflit, "Aucun bilan n'a été demandé pour cette réunion."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucun bilan n'a été demandé pour cette réunion.",
+            ));
         };
         if statut != "planifiee" || limite.is_some_and(|l| l < jour) {
-            return Err(refus(RefusMetier::Conflit, "La collecte des bilans est close."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "La collecte des bilans est close.",
+            ));
         }
         let miens: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_reunion_bilan WHERE etablissement_id = $1 AND reunion_id = $2 AND auteur = $3")
             .bind(etab).bind(id).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
         if miens >= BILANS_PAR_AUTEUR_MAX {
-            return Err(refus(RefusMetier::Conflit, "Dix matières au plus par réunion."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Dix matières au plus par réunion.",
+            ));
         }
         let bid = Uuid::new_v4();
-        let scelle = self.infirmerie_repo().champs().sceller(T_BILAN, "texte", bid, &texte)?;
+        let scelle = self
+            .infirmerie_repo()
+            .champs()
+            .sceller(T_BILAN, "texte", bid, &texte)?;
         let ins = sqlx::query("INSERT INTO ent_inc_reunion_bilan (id, etablissement_id, reunion_id, auteur, matiere, texte) VALUES ($1, $2, $3, $4, $5, $6)")
             .bind(bid).bind(etab).bind(id).bind(acteur).bind(&matiere).bind(scelle).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(e)) = &ins {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Vous avez déjà rédigé un bilan pour cette matière."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Vous avez déjà rédigé un bilan pour cette matière.",
+                ));
             }
         }
         ins.map_err(db)?;
@@ -172,11 +248,24 @@ impl PgEnt {
     }
 
     /// Les bilans d'une réunion, pour le référent ou la direction.
-    pub async fn inclusion_reunion_bilans_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<BilansReunion, EntDbError> {
+    pub async fn inclusion_reunion_bilans_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<BilansReunion, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        let eleve: Uuid = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let demande: Option<(Option<NaiveDate>,)> = sqlx::query_as("SELECT limite FROM ent_inc_bilan_demande WHERE etablissement_id = $1 AND reunion_id = $2")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, DateTime<Utc>, String)> = sqlx::query_as(
@@ -188,13 +277,30 @@ impl PgEnt {
         let champs = self.infirmerie_repo().champs();
         let mut bilans = Vec::with_capacity(l.len());
         for (bid, auteur, matiere, le, stocke) in l {
-            bilans.push(BilanVue { id: bid, auteur, matiere, le, texte: champs.ouvrir(T_BILAN, "texte", bid, &stocke)? });
+            bilans.push(BilanVue {
+                id: bid,
+                auteur,
+                matiere,
+                le,
+                texte: champs.ouvrir(T_BILAN, "texte", bid, &stocke)?,
+            });
         }
-        Ok(BilansReunion { demande: demande.map(|(limite,)| BilanDemande { reunion_id: id, limite }), bilans })
+        Ok(BilansReunion {
+            demande: demande.map(|(limite,)| BilanDemande {
+                reunion_id: id,
+                limite,
+            }),
+            bilans,
+        })
     }
 
     /// Mes bilans à rédiger : demandes ouvertes pour les élèves dont j'ai le droit de lire les aménagements.
-    pub async fn inclusion_mes_bilans_a_rediger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<BilanARediger>, EntDbError> {
+    pub async fn inclusion_mes_bilans_a_rediger_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<BilanARediger>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let l: Vec<(Uuid, Uuid, String, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
@@ -222,9 +328,24 @@ impl PgEnt {
             "SELECT reunion_id, matiere FROM ent_inc_reunion_bilan WHERE etablissement_id = $1 AND reunion_id = ANY($2) AND auteur = $3 ORDER BY matiere")
             .bind(etab).bind(&ids).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let v: Vec<BilanARediger> = visibles.into_iter().map(|(reunion_id, eleve_id, nom, prenom, jour_r, limite)| BilanARediger {
-            reunion_id, eleve_id, nom, prenom, jour: jour_r, limite,
-            deja_rediges: faits.iter().filter(|f| f.0 == reunion_id).map(|f| f.1.clone()).collect() }).collect();
+        let v: Vec<BilanARediger> = visibles
+            .into_iter()
+            .map(
+                |(reunion_id, eleve_id, nom, prenom, jour_r, limite)| BilanARediger {
+                    reunion_id,
+                    eleve_id,
+                    nom,
+                    prenom,
+                    jour: jour_r,
+                    limite,
+                    deja_rediges: faits
+                        .iter()
+                        .filter(|f| f.0 == reunion_id)
+                        .map(|f| f.1.clone())
+                        .collect(),
+                },
+            )
+            .collect();
         Ok(v)
     }
 }

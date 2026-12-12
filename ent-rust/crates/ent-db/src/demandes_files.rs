@@ -94,7 +94,10 @@ impl FileLigne {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceMembre {
     /// Agents ayant une mission de ce type (socle 6), éventuellement limitée à un site.
-    Mission { type_code: String, site_id: Option<Uuid> },
+    Mission {
+        type_code: String,
+        site_id: Option<Uuid>,
+    },
     /// Agents ayant cette fonction (socle 6).
     Fonction { code: String },
     /// Agent désigné, daté.
@@ -189,8 +192,13 @@ impl Graphe {
 
     /// Membres d'une file, hors des personnes visées (R-DM47 : la personne visée n'est jamais destinataire).
     pub fn membres_hors(&self, file: Uuid, vises: &[Uuid]) -> Vec<&Membre> {
-        let mut v: Vec<&Membre> =
-            self.membres.get(&file).into_iter().flatten().filter(|m| !vises.contains(&m.personne_id)).collect();
+        let mut v: Vec<&Membre> = self
+            .membres
+            .get(&file)
+            .into_iter()
+            .flatten()
+            .filter(|m| !vises.contains(&m.personne_id))
+            .collect();
         v.sort_by_key(|m| (m.rang, m.personne_id));
         v
     }
@@ -227,12 +235,29 @@ impl Graphe {
     }
 }
 
-pub(crate) async fn jour_metier(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, RefusDemande> {
-    let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(conn).await?;
+pub(crate) async fn jour_metier(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, RefusDemande> {
+    let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())")
+        .bind(etab)
+        .fetch_one(conn)
+        .await?;
     Ok(jour)
 }
 
-type LigneFile = (Uuid, String, String, Option<String>, String, Option<Uuid>, String, Option<i16>, Option<String>, Option<Uuid>);
+type LigneFile = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<Uuid>,
+    String,
+    Option<i16>,
+    Option<String>,
+    Option<Uuid>,
+);
 
 fn ligne_file(l: LigneFile) -> FileLigne {
     FileLigne {
@@ -249,24 +274,40 @@ fn ligne_file(l: LigneFile) -> FileLigne {
     }
 }
 
-const SELECT_FILE: &str = "SELECT id, code, libelle, role_traitant, type, site_id, service_calendrier, delai_vise_jours,
+const SELECT_FILE: &str =
+    "SELECT id, code, libelle, role_traitant, type, site_id, service_calendrier, delai_vise_jours,
                                   message_accueil, file_repli_id FROM ent_dem_file
                             WHERE etablissement_id = $1 AND actif ORDER BY code";
 
 /// Charge les files actives et leurs membres à `jour`.
-pub(crate) async fn charger_graphe(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Graphe, RefusDemande> {
-    let files: Vec<LigneFile> =
-        sqlx::query_as(SELECT_FILE).bind(etab).fetch_all(&mut *conn).await?;
+pub(crate) async fn charger_graphe(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Graphe, RefusDemande> {
+    let files: Vec<LigneFile> = sqlx::query_as(SELECT_FILE)
+        .bind(etab)
+        .fetch_all(&mut *conn)
+        .await?;
     let mut g = Graphe::default();
     for l in files {
         let f = ligne_file(l);
         g.membres.insert(f.id, Vec::new());
         g.files.insert(f.id, f);
     }
-    let membres: Vec<(Uuid, Uuid, Option<Uuid>, bool, i16)> = sqlx::query_as(MEMBRES_SQL).bind(etab).bind(jour).fetch_all(conn).await?;
+    let membres: Vec<(Uuid, Uuid, Option<Uuid>, bool, i16)> = sqlx::query_as(MEMBRES_SQL)
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(conn)
+        .await?;
     for (file, personne, agent, responsable, rang) in membres {
         if let Some(v) = g.membres.get_mut(&file) {
-            v.push(Membre { personne_id: personne, agent_id: agent, responsable, rang });
+            v.push(Membre {
+                personne_id: personne,
+                agent_id: agent,
+                responsable,
+                rang,
+            });
         }
     }
     Ok(g)
@@ -398,11 +439,18 @@ pub fn echapper_html(s: &str) -> String {
 }
 
 /// Rendu **texte brut** : les variables sont insérées sans caractère de commande.
-pub fn rendre_reponse_texte(modele: &str, v: &VariablesReponse<'_>) -> Result<String, &'static str> {
+pub fn rendre_reponse_texte(
+    modele: &str,
+    v: &VariablesReponse<'_>,
+) -> Result<String, &'static str> {
     let mut o = String::new();
     for (est_var, m) in decouper(modele)? {
         if est_var {
-            o.extend(valeur(v, &m).chars().filter(|c| !c.is_control() || *c == '\n'));
+            o.extend(
+                valeur(v, &m)
+                    .chars()
+                    .filter(|c| !c.is_control() || *c == '\n'),
+            );
         } else {
             o.push_str(&m);
         }
@@ -425,7 +473,8 @@ pub(crate) fn code_ok(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 pub(crate) async fn journaliser(
@@ -455,9 +504,18 @@ pub(crate) async fn journaliser(
 
 impl PgEnt {
     /// Le droit de paramétrer le guichet (`demandes.parametrer`) : direction et administrateur par défaut.
-    pub(crate) async fn exiger_parametrer_demandes(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Role, RefusDemande> {
+    pub(crate) async fn exiger_parametrer_demandes(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Role, RefusDemande> {
         let r = Role::parse(role).ok_or(RefusDemande::Interdit)?;
-        if !r.is_staff() || !self.a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer).await? {
+        if !r.is_staff()
+            || !self
+                .a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer)
+                .await?
+        {
             return Err(RefusDemande::Interdit);
         }
         Ok(r)
@@ -467,33 +525,58 @@ impl PgEnt {
 
     /// Crée une file. Toute file a un repli (R-DM6) ; celui d'une file confidentielle ou direction est **hors
     /// service** (type `repli`, R-DM47).
-    pub async fn creer_file_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleFile) -> Result<Uuid, RefusDemande> {
+    pub async fn creer_file_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        n: NouvelleFile,
+    ) -> Result<Uuid, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let libelle = n.libelle.trim();
         if !code_ok(&n.code, 60) || libelle.is_empty() || libelle.chars().count() > 120 {
-            return Err(RefusDemande::Invalide("Le code (minuscules, chiffres, _) et le libellé de la file sont obligatoires."));
+            return Err(RefusDemande::Invalide(
+                "Le code (minuscules, chiffres, _) et le libellé de la file sont obligatoires.",
+            ));
         }
-        if n.role_traitant.as_deref().is_some_and(|r| r.trim().is_empty() || r.chars().count() > 120) {
+        if n.role_traitant
+            .as_deref()
+            .is_some_and(|r| r.trim().is_empty() || r.chars().count() > 120)
+        {
             return Err(RefusDemande::Invalide("Le rôle de la file est trop long."));
         }
         let service = n.service_calendrier.as_deref().unwrap_or("secretariat");
         if !SERVICES.contains(&service) {
-            return Err(RefusDemande::Invalide("Ce calendrier de service n'existe pas."));
+            return Err(RefusDemande::Invalide(
+                "Ce calendrier de service n'existe pas.",
+            ));
         }
         if n.delai_vise_jours.is_some_and(|d| !(1..=90).contains(&d))
-            || n.message_accueil.as_deref().is_some_and(|m| m.chars().count() > 500)
+            || n.message_accueil
+                .as_deref()
+                .is_some_and(|m| m.chars().count() > 500)
         {
-            return Err(RefusDemande::Invalide("Le délai visé ou le message d'accueil est hors limites."));
+            return Err(RefusDemande::Invalide(
+                "Le délai visé ou le message d'accueil est hors limites.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let deja: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM ent_dem_file WHERE etablissement_id = $1 AND code = $2").bind(etab).bind(&n.code).fetch_optional(&mut *tx).await?;
+            sqlx::query_as("SELECT id FROM ent_dem_file WHERE etablissement_id = $1 AND code = $2")
+                .bind(etab)
+                .bind(&n.code)
+                .fetch_optional(&mut *tx)
+                .await?;
         if deja.is_some() {
             return Err(RefusDemande::Conflit("Une file porte déjà ce code."));
         }
         match (n.type_, n.repli_id) {
             (TypeFile::Repli, None) => {}
-            (TypeFile::Repli, Some(_)) => return Err(RefusDemande::Invalide("Le repli de dernier recours n'a pas de repli.")),
+            (TypeFile::Repli, Some(_)) => {
+                return Err(RefusDemande::Invalide(
+                    "Le repli de dernier recours n'a pas de repli.",
+                ))
+            }
             (_, None) => return Err(RefusDemande::Invalide("Toute file a une file de repli.")),
             (t, Some(repli)) => {
                 let cible: Option<(String,)> =
@@ -505,13 +588,22 @@ impl PgEnt {
                 let Some((type_repli,)) = cible else {
                     return Err(RefusDemande::Invalide("La file de repli est introuvable."));
                 };
-                if matches!(t, TypeFile::Confidentielle | TypeFile::Direction) && type_repli != "repli" {
-                    return Err(RefusDemande::Invalide("Le repli d'une file confidentielle ou de la direction est hors service."));
+                if matches!(t, TypeFile::Confidentielle | TypeFile::Direction)
+                    && type_repli != "repli"
+                {
+                    return Err(RefusDemande::Invalide(
+                        "Le repli d'une file confidentielle ou de la direction est hors service.",
+                    ));
                 }
             }
         }
         if let Some(site) = n.site_id {
-            let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_site WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(site).fetch_optional(&mut *tx).await?;
+            let ok: Option<(Uuid,)> =
+                sqlx::query_as("SELECT id FROM ent_site WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(site)
+                    .fetch_optional(&mut *tx)
+                    .await?;
             if ok.is_none() {
                 return Err(RefusDemande::Invalide("Ce site n'existe pas."));
             }
@@ -535,16 +627,34 @@ impl PgEnt {
         .bind(n.repli_id)
         .execute(&mut *tx)
         .await?;
-        journaliser(&mut tx, etab, "file", &n.code, None, Some(n.type_.code()), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "file",
+            &n.code,
+            None,
+            Some(n.type_.code()),
+            user,
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
 
     /// Les files actives de l'établissement (paramétrage).
-    pub async fn files_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<FileLigne>, RefusDemande> {
+    pub async fn files_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<FileLigne>, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let g = { let j = jour_metier(&mut tx, etab).await?; charger_graphe(&mut tx, etab, j) }.await?;
+        let g = {
+            let j = jour_metier(&mut tx, etab).await?;
+            charger_graphe(&mut tx, etab, j)
+        }
+        .await?;
         tx.commit().await?;
         Ok(g.files.into_values().collect())
     }
@@ -570,17 +680,23 @@ impl PgEnt {
         let jour = jour_metier(&mut tx, etab).await?;
         let du = saisie.du.unwrap_or(jour);
         if saisie.au.is_some_and(|a| a < du) {
-            return Err(RefusDemande::Invalide("La date de fin précède la date de début."));
+            return Err(RefusDemande::Invalide(
+                "La date de fin précède la date de début.",
+            ));
         }
-        let f: Option<(String, String)> =
-            sqlx::query_as("SELECT type, code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif")
-                .bind(etab)
-                .bind(file_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let Some((type_file, code_file)) = f else { return Err(RefusDemande::Introuvable) };
+        let f: Option<(String, String)> = sqlx::query_as(
+            "SELECT type, code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif",
+        )
+        .bind(etab)
+        .bind(file_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((type_file, code_file)) = f else {
+            return Err(RefusDemande::Introuvable);
+        };
 
-        let (mut mission, mut fonction, mut agent, mut personne, mut site) = (None, None, None, None, None);
+        let (mut mission, mut fonction, mut agent, mut personne, mut site) =
+            (None, None, None, None, None);
         let source = match &saisie.source {
             SourceMembre::Mission { type_code, site_id } => {
                 let ok: Option<(Uuid,)> = sqlx::query_as(
@@ -625,14 +741,18 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await?;
                 if actif.is_none() {
-                    return Err(RefusDemande::Invalide("Cet agent n'est pas en poste à cette date."));
+                    return Err(RefusDemande::Invalide(
+                        "Cet agent n'est pas en poste à cette date.",
+                    ));
                 }
                 agent = Some(*agent_id);
                 "agent"
             }
             SourceMembre::Personne { personne_id } => {
                 if type_file != "repli" {
-                    return Err(RefusDemande::Invalide("Une personne n'est désignée directement que dans une file de repli."));
+                    return Err(RefusDemande::Invalide(
+                        "Une personne n'est désignée directement que dans une file de repli.",
+                    ));
                 }
                 let existe: Option<(Uuid,)> =
                     sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND fusionnee_dans IS NULL")
@@ -641,7 +761,9 @@ impl PgEnt {
                         .fetch_optional(&mut *tx)
                         .await?;
                 if existe.is_none() {
-                    return Err(RefusDemande::Invalide("La personne désignée est introuvable."));
+                    return Err(RefusDemande::Invalide(
+                        "La personne désignée est introuvable.",
+                    ));
                 }
                 personne = Some(*personne_id);
                 "personne"
@@ -655,7 +777,11 @@ impl PgEnt {
             }
         }
         if !avertissements.is_empty() && !confirme_exterieur {
-            return Ok(ResultatRegle { applique: false, regle_id: None, avertissements });
+            return Ok(ResultatRegle {
+                applique: false,
+                regle_id: None,
+                avertissements,
+            });
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -681,14 +807,33 @@ impl PgEnt {
         .bind(user)
         .execute(&mut *tx)
         .await?;
-        journaliser(&mut tx, etab, "membres", &code_file, None, Some(source), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "membres",
+            &code_file,
+            None,
+            Some(source),
+            user,
+        )
+        .await?;
         tx.commit().await?;
-        Ok(ResultatRegle { applique: true, regle_id: Some(id), avertissements })
+        Ok(ResultatRegle {
+            applique: true,
+            regle_id: Some(id),
+            avertissements,
+        })
     }
 
     /// Retire une règle de membres (annulation datée, jamais une suppression). Un repli ne reste jamais sans
     /// destinataire : le retrait qui viderait le repli RH est refusé.
-    pub async fn retirer_regle_membre_for_actor(&self, etab: Uuid, user: Uuid, role: &str, regle_id: Uuid) -> Result<(), RefusDemande> {
+    pub async fn retirer_regle_membre_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        regle_id: Uuid,
+    ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r: Option<(Uuid, String)> = sqlx::query_as(
@@ -700,20 +845,29 @@ impl PgEnt {
         .bind(regle_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((file_id, code)) = r else { return Err(RefusDemande::Introuvable) };
+        let Some((file_id, code)) = r else {
+            return Err(RefusDemande::Introuvable);
+        };
         sqlx::query("UPDATE ent_dem_file_membre_regle SET annule_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(regle_id)
             .execute(&mut *tx)
             .await?;
         let jour = jour_metier(&mut tx, etab).await?;
-        let est_repli_rh: Option<(Uuid,)> =
-            sqlx::query_as("SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1 AND file_id = $2").bind(etab).bind(file_id).fetch_optional(&mut *tx).await?;
+        let est_repli_rh: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1 AND file_id = $2",
+        )
+        .bind(etab)
+        .bind(file_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         if est_repli_rh.is_some() {
             let g = charger_graphe(&mut tx, etab, jour).await?;
             if g.membres_hors(file_id, &[]).is_empty() {
                 // La transaction n'est pas validée : l'annulation est défaite.
-                return Err(RefusDemande::Conflit("Le repli RH doit garder au moins un destinataire."));
+                return Err(RefusDemande::Conflit(
+                    "Le repli RH doit garder au moins un destinataire.",
+                ));
             }
         }
         journaliser(&mut tx, etab, "membres", &code, Some("regle"), None, user).await?;
@@ -733,8 +887,12 @@ impl PgEnt {
     ) -> Result<Vec<Membre>, RefusDemande> {
         let r = Role::parse(role).ok_or(RefusDemande::Interdit)?;
         let autorise = r.is_staff()
-            && (self.a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer).await?
-                || self.a_action_etablissement(etab, user, r.as_str(), Action::DemandesFileSuperviser).await?);
+            && (self
+                .a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer)
+                .await?
+                || self
+                    .a_action_etablissement(etab, user, r.as_str(), Action::DemandesFileSuperviser)
+                    .await?);
         if !autorise {
             return Err(RefusDemande::Interdit);
         }
@@ -754,12 +912,21 @@ impl PgEnt {
     // ───────────── File de repli RH (Q-DM14) ─────────────
 
     /// Le réglage courant, avec les destinataires d'aujourd'hui et l'explication en clair.
-    pub async fn repli_rh_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Option<RepliRhVue>, RefusDemande> {
+    pub async fn repli_rh_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Option<RepliRhVue>, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
-        let r: Option<(Uuid,)> = sqlx::query_as("SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1").bind(etab).fetch_optional(&mut *tx).await?;
+        let r: Option<(Uuid,)> =
+            sqlx::query_as("SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_optional(&mut *tx)
+                .await?;
         tx.commit().await?;
         Ok(r.and_then(|(fid,)| {
             g.files.get(&fid).map(|f| RepliRhVue {
@@ -786,22 +953,35 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
-        let Some(f) = g.files.get(&file_id) else { return Err(RefusDemande::Introuvable) };
+        let Some(f) = g.files.get(&file_id) else {
+            return Err(RefusDemande::Introuvable);
+        };
         if f.type_ != "repli" {
-            return Err(RefusDemande::Invalide("Le repli RH est une file de repli, hors du service concerné."));
+            return Err(RefusDemande::Invalide(
+                "Le repli RH est une file de repli, hors du service concerné.",
+            ));
         }
         let membres = g.membres_hors(file_id, &[]);
         if membres.is_empty() {
-            return Err(RefusDemande::Invalide("Le repli doit avoir au moins un destinataire."));
+            return Err(RefusDemande::Invalide(
+                "Le repli doit avoir au moins un destinataire.",
+            ));
         }
         let mut avertissements = Vec::new();
         for m in &membres {
-            if m.agent_id.is_none() && personne_exterieure(&mut tx, etab, m.personne_id, jour).await? {
-                avertissements.push(Avertissement::PersonneExterieure { personne_id: m.personne_id });
+            if m.agent_id.is_none()
+                && personne_exterieure(&mut tx, etab, m.personne_id, jour).await?
+            {
+                avertissements.push(Avertissement::PersonneExterieure {
+                    personne_id: m.personne_id,
+                });
             }
         }
         if !avertissements.is_empty() && !confirme_exterieurs {
-            return Ok(ResultatRepli { applique: false, avertissements });
+            return Ok(ResultatRepli {
+                applique: false,
+                avertissements,
+            });
         }
         let avant: Option<(String,)> = sqlx::query_as(
             "SELECT f.code FROM ent_dem_repli_rh r JOIN ent_dem_file f ON f.etablissement_id = r.etablissement_id AND f.id = r.file_id
@@ -819,9 +999,21 @@ impl PgEnt {
         .bind(user)
         .execute(&mut *tx)
         .await?;
-        journaliser(&mut tx, etab, "repli_rh", "repli_rh", avant.as_ref().map(|(c,)| c.as_str()), Some(&f.code), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "repli_rh",
+            "repli_rh",
+            avant.as_ref().map(|(c,)| c.as_str()),
+            Some(&f.code),
+            user,
+        )
+        .await?;
         tx.commit().await?;
-        Ok(ResultatRepli { applique: true, avertissements })
+        Ok(ResultatRepli {
+            applique: true,
+            avertissements,
+        })
     }
 
     // ───────────── Paliers d'escalade ─────────────
@@ -840,12 +1032,24 @@ impl PgEnt {
         vers_file_id: Option<Uuid>,
     ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
-        if !(1..=5).contains(&rang) || !(0..=60).contains(&apres_jours) || !matches!(vers, "responsable_file" | "direction" | "file") || (vers == "file") != vers_file_id.is_some() {
+        if !(1..=5).contains(&rang)
+            || !(0..=60).contains(&apres_jours)
+            || !matches!(vers, "responsable_file" | "direction" | "file")
+            || (vers == "file") != vers_file_id.is_some()
+        {
             return Err(RefusDemande::Invalide("Palier d'escalade incohérent."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let f: Option<(String,)> = sqlx::query_as("SELECT code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif").bind(etab).bind(file_id).fetch_optional(&mut *tx).await?;
-        let Some((code,)) = f else { return Err(RefusDemande::Introuvable) };
+        let f: Option<(String,)> = sqlx::query_as(
+            "SELECT code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif",
+        )
+        .bind(etab)
+        .bind(file_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((code,)) = f else {
+            return Err(RefusDemande::Introuvable);
+        };
         sqlx::query(
             "INSERT INTO ent_dem_file_palier (id, etablissement_id, file_id, rang, apres_jours, vers, vers_file_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -879,12 +1083,22 @@ impl PgEnt {
     ) -> Result<Uuid, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         if libelle.trim().is_empty() || libelle.chars().count() > 120 {
-            return Err(RefusDemande::Invalide("Le libellé du modèle est obligatoire (120 caractères au plus)."));
+            return Err(RefusDemande::Invalide(
+                "Le libellé du modèle est obligatoire (120 caractères au plus).",
+            ));
         }
         valider_modele_reponse(texte).map_err(RefusDemande::Invalide)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let f: Option<(String,)> = sqlx::query_as("SELECT code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif").bind(etab).bind(file_id).fetch_optional(&mut *tx).await?;
-        let Some((code,)) = f else { return Err(RefusDemande::Introuvable) };
+        let f: Option<(String,)> = sqlx::query_as(
+            "SELECT code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif",
+        )
+        .bind(etab)
+        .bind(file_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((code,)) = f else {
+            return Err(RefusDemande::Introuvable);
+        };
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_dem_reponse_type (id, etablissement_id, file_id, libelle, texte) VALUES ($1, $2, $3, $4, $5)")
             .bind(id)
@@ -894,22 +1108,43 @@ impl PgEnt {
             .bind(texte.trim())
             .execute(&mut *tx)
             .await?;
-        journaliser(&mut tx, etab, "reponse_type", &code, None, Some(libelle.trim()), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "reponse_type",
+            &code,
+            None,
+            Some(libelle.trim()),
+            user,
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
 
     /// Les réponses types d'une file, pour ses **membres** (ou qui paramètre le guichet).
-    pub async fn reponses_types_for_actor(&self, etab: Uuid, user: Uuid, role: &str, file_id: Uuid) -> Result<Vec<ReponseTypeLue>, RefusDemande> {
+    pub async fn reponses_types_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        file_id: Uuid,
+    ) -> Result<Vec<ReponseTypeLue>, RefusDemande> {
         let r = Role::parse(role).ok_or(RefusDemande::Interdit)?;
         if !r.is_staff() {
             return Err(RefusDemande::Interdit);
         }
-        let parametre = self.a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer).await?;
+        let parametre = self
+            .a_action_etablissement(etab, user, r.as_str(), Action::DemandesParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if !parametre {
             let moi = personne_du_user(&mut tx, etab, user).await?;
-            let g = { let j = jour_metier(&mut tx, etab).await?; charger_graphe(&mut tx, etab, j) }.await?;
+            let g = {
+                let j = jour_metier(&mut tx, etab).await?;
+                charger_graphe(&mut tx, etab, j)
+            }
+            .await?;
             if !g.files_de(moi).contains(&file_id) {
                 return Err(RefusDemande::Introuvable);
             }
@@ -922,22 +1157,34 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(l.into_iter().map(|(id, libelle, texte)| ReponseTypeLue { id, libelle, texte }).collect())
+        Ok(l.into_iter()
+            .map(|(id, libelle, texte)| ReponseTypeLue { id, libelle, texte })
+            .collect())
     }
 
     // ───────────── Préréglages ─────────────
 
     /// Crée les files par défaut, leurs règles de membres (fonctions et missions du socle 6), leurs paliers, le
     /// repli RH et quelques réponses types. **Idempotent** : une file qui existe déjà n'est pas touchée.
-    pub async fn initialiser_files_defaut_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<RapportInit, RefusDemande> {
+    pub async fn initialiser_files_defaut_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<RapportInit, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let mut rapport = RapportInit::default();
         let mut ids: BTreeMap<&str, Uuid> = BTreeMap::new();
         for d in cat::FILES_DEFAUT {
-            let existante: Option<(Uuid,)> =
-                sqlx::query_as("SELECT id FROM ent_dem_file WHERE etablissement_id = $1 AND code = $2").bind(etab).bind(d.code).fetch_optional(&mut *tx).await?;
+            let existante: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_dem_file WHERE etablissement_id = $1 AND code = $2",
+            )
+            .bind(etab)
+            .bind(d.code)
+            .fetch_optional(&mut *tx)
+            .await?;
             if let Some((id,)) = existante {
                 ids.insert(d.code, id);
                 continue;
@@ -985,7 +1232,8 @@ impl PgEnt {
             }
             // Escalade par défaut (§13.3) : responsable à l'échéance, direction à +5 jours ouvrés.
             if matches!(d.type_, "service" | "tri" | "confidentielle") {
-                for (rang, jours, vers) in [(1_i16, 0_i16, "responsable_file"), (2, 5, "direction")] {
+                for (rang, jours, vers) in [(1_i16, 0_i16, "responsable_file"), (2, 5, "direction")]
+                {
                     sqlx::query(
                         "INSERT INTO ent_dem_file_palier (id, etablissement_id, file_id, rang, apres_jours, vers) VALUES ($1, $2, $3, $4, $5, $6)",
                     )
@@ -1035,7 +1283,16 @@ impl PgEnt {
             .await?;
             if r.rows_affected() > 0 {
                 rapport.repli_rh_pose = true;
-                journaliser(&mut tx, etab, "repli_rh", "repli_rh", None, Some("repli_rh"), user).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    "repli_rh",
+                    "repli_rh",
+                    None,
+                    Some("repli_rh"),
+                    user,
+                )
+                .await?;
             }
         }
         tx.commit().await?;
@@ -1044,7 +1301,12 @@ impl PgEnt {
 }
 
 /// La personne n'a **aucun engagement actif** à la date : elle est extérieure à la vie interne.
-pub(crate) async fn personne_exterieure(conn: &mut PgConnection, etab: Uuid, personne: Uuid, jour: NaiveDate) -> Result<bool, RefusDemande> {
+pub(crate) async fn personne_exterieure(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, RefusDemande> {
     let (interne,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_agent a
                           JOIN ent_agent_engagement e ON e.etablissement_id = a.etablissement_id AND e.agent_id = a.id

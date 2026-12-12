@@ -30,7 +30,6 @@ pub struct Occupation {
     pub quota: i64,
 }
 
-
 /// Une réservation expirée libérée (l'objet éventuellement écrit sous sa clé est à effacer par l'appelant).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReservationExpiree {
@@ -41,7 +40,11 @@ pub struct ReservationExpiree {
 }
 
 /// Crée (idempotent) la ligne d'occupation d'un espace.
-pub(crate) async fn occupation_assurer(conn: &mut PgConnection, etab: Uuid, espace: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn occupation_assurer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    espace: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_espace_occupation (etablissement_id, espace_id) VALUES ($1, $2)
          ON CONFLICT (etablissement_id, espace_id) DO NOTHING",
@@ -77,7 +80,8 @@ pub(crate) async fn occupation_verrouiller(
     let Some(ligne) = ligne else {
         return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
     };
-    let (confirmes, mut reserves, quota): (i64, i64, i64) = (ligne.get(0), ligne.get(1), ligne.get(2));
+    let (confirmes, mut reserves, quota): (i64, i64, i64) =
+        (ligne.get(0), ligne.get(1), ligne.get(2));
     let rendus: Option<i64> = sqlx::query_scalar(
         "WITH liberees AS (
             UPDATE ent_espace_reservation
@@ -107,7 +111,11 @@ pub(crate) async fn occupation_verrouiller(
         .await
         .map_err(db)?;
     }
-    Ok(Occupation { confirmes, reserves, quota })
+    Ok(Occupation {
+        confirmes,
+        reserves,
+        quota,
+    })
 }
 
 /// Réserve `octets` : refuse si le quota de l'espace serait dépassé. À appeler dans la transaction de la demande
@@ -122,7 +130,10 @@ pub(crate) async fn quota_reserver(
     maintenant: DateTime<Utc>,
 ) -> Result<(Uuid, DateTime<Utc>), EntDbError> {
     if octets <= 0 {
-        return Err(EntDbError::Refus(RefusMetier::Invalide, "La taille annoncée doit être positive."));
+        return Err(EntDbError::Refus(
+            RefusMetier::Invalide,
+            "La taille annoncée doit être positive.",
+        ));
     }
     let occ = occupation_verrouiller(conn, etab, espace, maintenant).await?;
     if occ.confirmes + occ.reserves + octets > occ.quota {
@@ -219,7 +230,10 @@ pub(crate) async fn quota_confirmer(
     .await
     .map_err(db)?;
     if r.rows_affected() != 1 {
-        return Err(EntDbError::Refus(RefusMetier::Conflit, "La réservation de cet envoi a expiré."));
+        return Err(EntDbError::Refus(
+            RefusMetier::Conflit,
+            "La réservation de cet envoi a expiré.",
+        ));
     }
     sqlx::query(
         "UPDATE ent_espace_occupation
@@ -330,12 +344,16 @@ pub(crate) async fn reservations_expirees_liberer(
         .map_err(db)?;
         // `occupation_verrouiller` libère les réservations expirées de l'espace et ajuste le compteur.
         occupation_verrouiller(conn, etab, espace, maintenant).await?;
-        out.extend(avant.into_iter().map(|(reservation_id, cle_objet)| ReservationExpiree {
-            etablissement_id: etab,
-            reservation_id,
-            espace_id: espace,
-            cle_objet,
-        }));
+        out.extend(
+            avant
+                .into_iter()
+                .map(|(reservation_id, cle_objet)| ReservationExpiree {
+                    etablissement_id: etab,
+                    reservation_id,
+                    espace_id: espace,
+                    cle_objet,
+                }),
+        );
     }
     Ok(out)
 }

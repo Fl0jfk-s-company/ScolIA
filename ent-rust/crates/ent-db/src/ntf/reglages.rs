@@ -26,7 +26,12 @@ pub struct PrefCategorie {
 impl Default for PrefCategorie {
     /// Défauts : push et e-mail actifs, **SMS désactivé** (consentement explicite).
     fn default() -> Self {
-        Self { push: true, email: true, sms: false, resume: false }
+        Self {
+            push: true,
+            email: true,
+            sms: false,
+            resume: false,
+        }
     }
 }
 
@@ -66,10 +71,25 @@ impl Preset {
     /// Préférences qu'impose le préréglage pour une catégorie.
     pub fn prefs(self, _categorie: Categorie) -> PrefCategorie {
         match self {
-            Preset::Essentiel => PrefCategorie { push: true, email: false, sms: false, resume: true },
+            Preset::Essentiel => PrefCategorie {
+                push: true,
+                email: false,
+                sms: false,
+                resume: true,
+            },
             Preset::Equilibre => PrefCategorie::default(),
-            Preset::Tout => PrefCategorie { push: true, email: true, sms: true, resume: false },
-            Preset::Discret => PrefCategorie { push: false, email: true, sms: false, resume: true },
+            Preset::Tout => PrefCategorie {
+                push: true,
+                email: true,
+                sms: true,
+                resume: false,
+            },
+            Preset::Discret => PrefCategorie {
+                push: false,
+                email: true,
+                sms: false,
+                resume: true,
+            },
         }
     }
 
@@ -119,7 +139,10 @@ fn heure(m: u16) -> NaiveTime {
 /// Deux heures égales = aucune plage (pas de « toute la journée » silencieuse par accident).
 pub fn plage_depuis(debut: Option<NaiveTime>, fin: Option<NaiveTime>) -> Option<Plage> {
     match (debut, fin) {
-        (Some(d), Some(f)) if minutes(d) != minutes(f) => Some(Plage { debut: minutes(d), fin: minutes(f) }),
+        (Some(d), Some(f)) if minutes(d) != minutes(f) => Some(Plage {
+            debut: minutes(d),
+            fin: minutes(f),
+        }),
         _ => None,
     }
 }
@@ -153,7 +176,10 @@ pub async fn lire_reglage(
         None => ReglagePersonne::default(),
         Some((preset, cd, cf, jours, mode, rh, fratrie, apercus, pause)) => ReglagePersonne {
             preset,
-            calme: Calme { plage: plage_depuis(cd, cf), jours: jours.unwrap_or(0) as u8 },
+            calme: Calme {
+                plage: plage_depuis(cd, cf),
+                jours: jours.unwrap_or(0) as u8,
+            },
             mode_resume: ModeResume::depuis_code(&mode),
             heure_resume: minutes(rh),
             regrouper_fratrie: fratrie,
@@ -178,7 +204,13 @@ pub async fn lire_pref_categorie(
     .bind(categorie.code())
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(l.map(|(push, email, sms, resume)| PrefCategorie { push, email, sms, resume }).unwrap_or_default())
+    Ok(l.map(|(push, email, sms, resume)| PrefCategorie {
+        push,
+        email,
+        sms,
+        resume,
+    })
+    .unwrap_or_default())
 }
 
 /// Écrit le réglage de la personne (heures calmes, résumé, fratrie, pause).
@@ -236,7 +268,15 @@ pub async fn appliquer_preset(
     r.mode_resume = preset.mode_resume();
     definir_reglage(conn, etablissement_id, personne_id, &r, maintenant).await?;
     for c in Categorie::TOUTES {
-        definir_pref_categorie(conn, etablissement_id, personne_id, c, preset.prefs(c), maintenant).await?;
+        definir_pref_categorie(
+            conn,
+            etablissement_id,
+            personne_id,
+            c,
+            preset.prefs(c),
+            maintenant,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -296,9 +336,18 @@ pub async fn refleter_ancien_reglage(
         },
         jours: r.calme.jours,
     };
-    r.mode_resume = if pref.resume == "quotidien" { ModeResume::Quotidien } else { ModeResume::Immediat };
+    r.mode_resume = if pref.resume == "quotidien" {
+        ModeResume::Quotidien
+    } else {
+        ModeResume::Immediat
+    };
     definir_reglage(conn, etablissement_id, personne, &r, maintenant).await?;
-    let p = PrefCategorie { push: pref.push, email: pref.email, sms: pref.sms, resume: pref.resume == "quotidien" };
+    let p = PrefCategorie {
+        push: pref.push,
+        email: pref.email,
+        sms: pref.sms,
+        resume: pref.resume == "quotidien",
+    };
     for c in Categorie::TOUTES {
         definir_pref_categorie(conn, etablissement_id, personne, c, p, maintenant).await?;
     }
@@ -314,7 +363,10 @@ pub struct ParametreEtab {
     pub fuseau: String,
 }
 
-pub async fn lire_parametre(conn: &mut PgConnection, etablissement_id: Uuid) -> Result<ParametreEtab, sqlx::Error> {
+pub async fn lire_parametre(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+) -> Result<ParametreEtab, sqlx::Error> {
     let l: Option<(NaiveTime, NaiveTime, i16, String, i16)> = sqlx::query_as(
         "SELECT calme_debut, calme_fin, jours_calmes_masque, vacances_mode, budget_bruit_u0
            FROM ent_ntf_parametre WHERE etablissement_id = $1",
@@ -323,22 +375,32 @@ pub async fn lire_parametre(conn: &mut PgConnection, etablissement_id: Uuid) -> 
     .fetch_optional(&mut *conn)
     .await?;
     // Fuseau de l'établissement (Europe/Paris par défaut), jamais l'heure de Paris en dur.
-    let fuseau: Option<String> =
-        sqlx::query_scalar("SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1")
-            .bind(etablissement_id)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let fuseau: Option<String> = sqlx::query_scalar(
+        "SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1",
+    )
+    .bind(etablissement_id)
+    .fetch_optional(&mut *conn)
+    .await?;
     let fuseau = fuseau.unwrap_or_else(|| "Europe/Paris".into());
     Ok(match l {
         // Défauts du §9.3 : 20 h 30–7 h 00, dimanche.
         None => ParametreEtab {
-            calme: Calme { plage: Some(Plage { debut: 20 * 60 + 30, fin: 7 * 60 }), jours: 1 << 6 },
+            calme: Calme {
+                plage: Some(Plage {
+                    debut: 20 * 60 + 30,
+                    fin: 7 * 60,
+                }),
+                jours: 1 << 6,
+            },
             vacances_hebdo: false,
             budget_u0: 5,
             fuseau,
         },
         Some((d, f, jours, vacances, budget)) => ParametreEtab {
-            calme: Calme { plage: plage_depuis(Some(d), Some(f)), jours: jours as u8 },
+            calme: Calme {
+                plage: plage_depuis(Some(d), Some(f)),
+                jours: jours as u8,
+            },
             vacances_hebdo: vacances == "hebdo",
             budget_u0: budget as u32,
             fuseau,
@@ -347,7 +409,11 @@ pub async fn lire_parametre(conn: &mut PgConnection, etablissement_id: Uuid) -> 
 }
 
 /// Instant UTC → heure locale de l'établissement (changements d'heure inclus : c'est la base qui les connaît).
-pub async fn local_de(conn: &mut PgConnection, fuseau: &str, instant: DateTime<Utc>) -> Result<NaiveDateTime, sqlx::Error> {
+pub async fn local_de(
+    conn: &mut PgConnection,
+    fuseau: &str,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDateTime, sqlx::Error> {
     sqlx::query_scalar("SELECT ($2::timestamptz AT TIME ZONE $1)")
         .bind(fuseau)
         .bind(instant)
@@ -356,7 +422,11 @@ pub async fn local_de(conn: &mut PgConnection, fuseau: &str, instant: DateTime<U
 }
 
 /// Heure locale de l'établissement → instant UTC.
-pub async fn vers_utc(conn: &mut PgConnection, fuseau: &str, local: NaiveDateTime) -> Result<DateTime<Utc>, sqlx::Error> {
+pub async fn vers_utc(
+    conn: &mut PgConnection,
+    fuseau: &str,
+    local: NaiveDateTime,
+) -> Result<DateTime<Utc>, sqlx::Error> {
     sqlx::query_scalar("SELECT ($2::timestamp AT TIME ZONE $1)")
         .bind(fuseau)
         .bind(local)
@@ -373,7 +443,13 @@ mod tests {
         let t = |h| NaiveTime::from_hms_opt(h, 0, 0);
         assert_eq!(plage_depuis(t(0), t(0)), None);
         assert_eq!(plage_depuis(t(20), None), None);
-        assert_eq!(plage_depuis(t(21), t(7)), Some(Plage { debut: 21 * 60, fin: 7 * 60 }));
+        assert_eq!(
+            plage_depuis(t(21), t(7)),
+            Some(Plage {
+                debut: 21 * 60,
+                fin: 7 * 60
+            })
+        );
     }
 
     #[test]

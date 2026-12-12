@@ -25,7 +25,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -39,10 +42,33 @@ struct DefinirBody {
     echelle: Option<String>,
 }
 
-async fn lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<EchelleElement>> {
-    json(st.ent.competences_element_echelle_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn lire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EchelleElement>> {
+    json(
+        st.ent
+            .competences_element_echelle_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn definir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DefinirBody>) -> Res<Json<EchelleElement>> {
-    json(st.ent.competences_element_echelle_definir_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.echelle).await)
+async fn definir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DefinirBody>,
+) -> Res<Json<EchelleElement>> {
+    json(
+        st.ent
+            .competences_element_echelle_definir_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                b.echelle,
+            )
+            .await,
+    )
 }

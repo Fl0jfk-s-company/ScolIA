@@ -16,8 +16,8 @@
 
 use crate::finances::publier;
 use crate::internat_repo::{
-    get_affectation_ouverte_tx, get_chambre_tx, insert_affectation_tx, insert_chambre_tx,
-    map_sqlx, periodes_chambre_tx, update_affectation_fin_tx, update_chambre_tx,
+    get_affectation_ouverte_tx, get_chambre_tx, insert_affectation_tx, insert_chambre_tx, map_sqlx,
+    periodes_chambre_tx, update_affectation_fin_tx, update_chambre_tx,
 };
 use crate::outbox::Causalite;
 use crate::service::{EntDbError, PgEnt};
@@ -139,14 +139,13 @@ pub(crate) async fn regime_a_la_date_tx(
     if nb > 0 {
         return Ok(None);
     }
-    let regime: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT regime FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(eleve)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
+    let regime: Option<Option<String>> =
+        sqlx::query_scalar("SELECT regime FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
     Ok(regime.flatten().and_then(|r| RegimeCode::depuis_texte(&r)))
 }
 
@@ -448,14 +447,13 @@ pub(crate) async fn affecter_tx(
             return Err(invalide("motif d'affectation inconnu"));
         }
     }
-    let sexe: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT sexe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
-    )
-    .bind(etab)
-    .bind(d.eleve_id)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
+    let sexe: Option<Option<String>> =
+        sqlx::query_scalar("SELECT sexe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(d.eleve_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
     let sexe = sexe.ok_or(DomainError::NotFound)?;
 
     // Zone fermée (travaux) : refus comme pour une chambre fermée.
@@ -481,7 +479,9 @@ pub(crate) async fn affecter_tx(
     } else {
         None
     };
-    let deja_affecte = get_affectation_ouverte_tx(conn, etab, d.eleve_id).await?.is_some();
+    let deja_affecte = get_affectation_ouverte_tx(conn, etab, d.eleve_id)
+        .await?
+        .is_some();
     let periodes = periodes_chambre_tx(conn, etab, d.chambre_id, d.debut).await?;
     let pic = pic_occupation(&periodes, d.debut);
 
@@ -639,7 +639,9 @@ impl PgEnt {
         &self,
         d: DemandeAffectation,
     ) -> Result<AffectationInternat, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), d.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), d.etablissement_id)
+            .await
+            .map_err(db)?;
         let a = affecter_tx(&mut tx, &d).await?;
         tx.commit().await.map_err(db)?;
         Ok(a)
@@ -653,7 +655,8 @@ impl PgEnt {
         role: &str,
         b: &AffectationSaisieDto,
     ) -> Result<AffectationHebergementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let a = self
             .affecter_internat(DemandeAffectation {
                 etablissement_id: etab,
@@ -680,9 +683,12 @@ impl PgEnt {
         eleve: Uuid,
         b: &ChangementChambreDto,
     ) -> Result<AffectationHebergementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if !MOTIFS_AFFECTATION.contains(&b.motif_code.as_str()) {
-            return Err(invalide("motif de changement de chambre obligatoire (codé)"));
+            return Err(invalide(
+                "motif de changement de chambre obligatoire (codé)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ancienne = get_affectation_ouverte_tx(&mut tx, etab, eleve)
@@ -813,7 +819,8 @@ impl PgEnt {
         role: &str,
         b: &ChambreSaisieDto,
     ) -> Result<ChambreEtendueDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut c = plan_creer_chambre_internat(CreerChambreInternat {
             etablissement_id: etab,
             batiment: b.batiment.clone(),
@@ -833,7 +840,10 @@ impl PgEnt {
             .as_ref()
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty());
-        if c.notes_entretien.as_ref().is_some_and(|n| n.chars().count() > 300) {
+        if c.notes_entretien
+            .as_ref()
+            .is_some_and(|n| n.chars().count() > 300)
+        {
             return Err(DomainError::InternatChambreInvalide.into());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -866,7 +876,8 @@ impl PgEnt {
         chambre_id: Uuid,
         b: &ChambreModifDto,
     ) -> Result<ChambreEtendueDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut cmd = ModifierChambreInternat {
             code: b.code.clone(),
             capacite: b.capacite,
@@ -935,7 +946,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<ChambreEtendueDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let l = self.internat.list_chambres(etab, false).await?;
         Ok(l.iter().map(Self::chambre_dto).collect())
     }
@@ -949,7 +961,8 @@ impl PgEnt {
         role: &str,
         chambre_id: Uuid,
     ) -> Result<Vec<LitDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, chambre_id, numero, neutralise_du, neutralise_au, motif_code \
@@ -982,7 +995,8 @@ impl PgEnt {
         lit_id: Uuid,
         b: &NeutraliserLitDto,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if b.au.is_some_and(|a| a < b.du) {
             return Err(invalide("fin de neutralisation antérieure au début"));
         }
@@ -1041,7 +1055,8 @@ impl PgEnt {
         role: &str,
         lit_id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_internat_lit SET neutralise_du = NULL, neutralise_au = NULL, motif_code = NULL, \
@@ -1095,7 +1110,8 @@ impl PgEnt {
         role: &str,
         b: &ZoneSaisieDto,
     ) -> Result<ZoneDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if !["filles", "garcons", "commun"].contains(&b.public.as_str()) {
             return Err(DomainError::InternatZoneInvalide.into());
         }
@@ -1147,7 +1163,8 @@ impl PgEnt {
         zone_id: Uuid,
         b: &ZoneModifDto,
     ) -> Result<ZoneModifieeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         if b.public
             .as_deref()
             .is_some_and(|p| !["filles", "garcons", "commun"].contains(&p))
@@ -1201,7 +1218,12 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(zone_id)
-        .bind(b.libelle.as_ref().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()))
+        .bind(
+            b.libelle
+                .as_ref()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty()),
+        )
         .bind(&public)
         .bind(b.ordre)
         .bind(du)
@@ -1245,7 +1267,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<Vec<ZoneDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT id, batiment_id, code, libelle, public, ordre, ferme_du, ferme_au \
@@ -1269,7 +1292,8 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<Vec<SejourDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
@@ -1296,7 +1320,8 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<Vec<SejourDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sejours_tx(&mut tx, etab, eleve).await
     }
@@ -1310,7 +1335,8 @@ impl PgEnt {
         sejour_id: Uuid,
         b: &RythmeSaisieDto,
     ) -> Result<SejourDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let r = dto_vers_rythme(&b.jours);
         if !r.au_moins_un_soir() {
             return Err(DomainError::InternatRythmeInvalide.into());
@@ -1435,7 +1461,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if b.eleve_a_id == b.eleve_b_id || b.au.is_some_and(|a| a < b.du) {
-            return Err(invalide("interdiction de contact : paire ou dates invalides"));
+            return Err(invalide(
+                "interdiction de contact : paire ou dates invalides",
+            ));
         }
         let (a, c) = if b.eleve_a_id < b.eleve_b_id {
             (b.eleve_a_id, b.eleve_b_id)
@@ -1459,7 +1487,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(InterdictionContactDto { id, eleve_a_id: a, eleve_b_id: c, du: b.du, au: b.au })
+        Ok(InterdictionContactDto {
+            id,
+            eleve_a_id: a,
+            eleve_b_id: c,
+            du: b.du,
+            au: b.au,
+        })
     }
 
     // ───────────────────────── Plan (INT-107) ─────────────────────────
@@ -1472,7 +1506,8 @@ impl PgEnt {
         role: &str,
         jour: NaiveDate,
     ) -> Result<PlanDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let zones: Vec<ZoneDto> = sqlx::query(
             "SELECT id, batiment_id, code, libelle, public, ordre, ferme_du, ferme_au \
@@ -1506,7 +1541,10 @@ impl PgEnt {
         let (mut libres, mut occupes, mut neutralises) = (0i64, 0i64, 0i64);
         let mut construire = |c: &ChambreInternat| -> PlanChambreDto {
             let mut plan_lits = Vec::new();
-            for l in lits.iter().filter(|l| l.get::<Uuid, _>("chambre_id") == c.id) {
+            for l in lits
+                .iter()
+                .filter(|l| l.get::<Uuid, _>("chambre_id") == c.id)
+            {
                 let id: Uuid = l.get("id");
                 let du: Option<NaiveDate> = l.get("neutralise_du");
                 let au: Option<NaiveDate> = l.get("neutralise_au");
@@ -1559,7 +1597,10 @@ impl PgEnt {
                 .filter(|c| c.zone_id == Some(z.id) && c.etat != EtatChambre::Retiree)
                 .map(&mut construire)
                 .collect();
-            zones_plan.push(PlanZoneDto { zone: z, chambres: chs });
+            zones_plan.push(PlanZoneDto {
+                zone: z,
+                chambres: chs,
+            });
         }
         let sans_zone: Vec<PlanChambreDto> = chambres
             .iter()
@@ -1606,7 +1647,8 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<ParametresInternatDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer).await?;
+        self.fin_exiger(etab, actor, role, Action::InternatGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         parametres_tx(&mut tx, etab).await
     }
@@ -1659,7 +1701,9 @@ impl PgEnt {
         }
         if let Some(v) = &m.majeur_info_parents {
             if !["toujours", "si_a_charge", "jamais"].contains(&v.as_str()) {
-                return Err(invalide("information des parents d'un majeur : valeur inconnue"));
+                return Err(invalide(
+                    "information des parents d'un majeur : valeur inconnue",
+                ));
             }
             p.majeur_info_parents = v.clone();
         }

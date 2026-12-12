@@ -91,7 +91,10 @@ fn refuse_sur_b(
     chemin: &'static str,
     corps: Option<&'static str>,
 ) -> Spec {
-    Spec { b: Attendu::Refuse, ..ecrire_sur_b(nom, methode, chemin, corps) }
+    Spec {
+        b: Attendu::Refuse,
+        ..ecrire_sur_b(nom, methode, chemin, corps)
+    }
 }
 
 fn ecrire_sur_b(
@@ -124,7 +127,11 @@ fn borne_a(
     corps: Option<&'static str>,
     interdits: &'static [&'static str],
 ) -> Spec {
-    Spec { b: Attendu::SuccesBorneA, interdits, ..ecrire_sur_b(nom, methode, chemin, corps) }
+    Spec {
+        b: Attendu::SuccesBorneA,
+        interdits,
+        ..ecrire_sur_b(nom, methode, chemin, corps)
+    }
 }
 
 fn attendu(s: &Spec, a: Acteur, c: Cible) -> Attendu {
@@ -179,7 +186,10 @@ fn jouer_double(domaine: &str, specs: &[Spec], doubles: &[Double]) {
 fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
     let Some(m) = monde() else { return };
     let acteurs: Vec<(Acteur, String)> = match doubles {
-        None => Acteur::TOUS.iter().map(|a| (*a, m.jeton(*a).to_string())).collect(),
+        None => Acteur::TOUS
+            .iter()
+            .map(|a| (*a, m.jeton(*a).to_string()))
+            .collect(),
         Some(d) => d.iter().map(|x| (x.acteur, x.token_a.clone())).collect(),
     };
     let mut echecs: Vec<String> = Vec::new();
@@ -212,7 +222,9 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
                         };
                         serde_json::from_str(&t).expect("corps JSON du cas")
                     });
-                    let rep = m.appel(s.methode, &chemin, Some(jeton.as_str()), corps.as_ref()).await;
+                    let rep = m
+                        .appel(s.methode, &chemin, Some(jeton.as_str()), corps.as_ref())
+                        .await;
                     n += 1;
                     let att = attendu(s, a, c);
                     if att == Attendu::SuccesBorneA {
@@ -227,9 +239,21 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
                     let mut texte = rep.texte.clone();
                     if att == Attendu::RefuseOuIndistinct && rep.est_succes() {
                         let neuf = Uuid::new_v4().to_string();
-                        let ctl = m.appel(s.methode, &chemin.replace(&eid, &neuf), Some(jeton.as_str()), corps.as_ref()).await;
-                        if ctl.statut != rep.statut || ctl.texte.replace(&neuf, "") != rep.texte.replace(&eid, "") {
-                            pb.push("réponse distincte de celle d'un identifiant inexistant".to_string());
+                        let ctl = m
+                            .appel(
+                                s.methode,
+                                &chemin.replace(&eid, &neuf),
+                                Some(jeton.as_str()),
+                                corps.as_ref(),
+                            )
+                            .await;
+                        if ctl.statut != rep.statut
+                            || ctl.texte.replace(&neuf, "") != rep.texte.replace(&eid, "")
+                        {
+                            pb.push(
+                                "réponse distincte de celle d'un identifiant inexistant"
+                                    .to_string(),
+                            );
                         }
                         texte = rep.texte.replace(&eid, "");
                     }
@@ -263,7 +287,10 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
         }
     }
     CAS_EXECUTES.fetch_add(n, Ordering::Relaxed);
-    eprintln!("[separation] {domaine} : {n} cas, {} écart(s)", echecs.len());
+    eprintln!(
+        "[separation] {domaine} : {n} cas, {} écart(s)",
+        echecs.len()
+    );
     assert!(
         echecs.is_empty(),
         "{} écart(s) de séparation dans « {domaine} » :\n{}",
@@ -280,16 +307,37 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
 const GESTION_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe];
 /// Les huit profils de personnel du jeu de labo (tous ont une fiche) : seuls eux reçoivent une réponse ; familles et élèves sont refusés.
 const ESPACES_PERSONNELS: &[Acteur] = &Acteur::STAFF;
-const STAFF_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere, Psy];
+const STAFF_HORS_PROF: &[Acteur] = &[
+    Admin,
+    Direction,
+    Administratif,
+    Cpe,
+    Compta,
+    Infirmiere,
+    Psy,
+];
 const STAFF: &[Acteur] = &Acteur::STAFF;
 const TOUS: &[Acteur] = &Acteur::TOUS;
 const FAMILLE: &[Acteur] = &Acteur::FAMILLE;
 // Socle 34 S0 (SD-01) : la santé à l'infirmerie seule (et aux titulaires avec autorité d'un élève mineur), le dossier du
 // psychologue au psychologue seul ; ni la direction ni l'administrateur.
-const SANTE_LIEE: &[Acteur] = &[Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux];
+const SANTE_LIEE: &[Acteur] = &[
+    Infirmiere,
+    Parent,
+    Eleve,
+    ParentAutreFoyer,
+    ParentSansDrapeaux,
+];
 const SANTE_NON_LIEE: &[Acteur] = &[Infirmiere];
 /// PAI complet : la direction lit la vue d'organisation (sans motif ni note) pour signer sa partie.
-const PAI_ORG_LIEE: &[Acteur] = &[Direction, Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux];
+const PAI_ORG_LIEE: &[Acteur] = &[
+    Direction,
+    Infirmiere,
+    Parent,
+    Eleve,
+    ParentAutreFoyer,
+    ParentSansDrapeaux,
+];
 const PAI_ORG_NON_LIEE: &[Acteur] = &[Direction, Infirmiere];
 /// Dossier d'accompagnement : gestion (direction) ou santé ; plus l'administrateur technique (socle 35, IN0, DINC-02).
 const ACCOMPAGNEMENT: &[Acteur] = &[Direction, Infirmiere];
@@ -305,7 +353,17 @@ const FAMILLE_AVEC_FICHE: &[Acteur] = &[Parent, ParentAutreFoyer, ParentSansDrap
 /// Routes « soi » (`/dossier/moi/*`) : depuis le socle 6 (P1), un compte du personnel a lui aussi une
 /// fiche de personne (son agent) ; il lit la sienne, jamais celle d'un autre (aucun identifiant dans l'URL).
 const SOI_AVEC_FICHE: &[Acteur] = &[
-    Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Parent, ParentAutreFoyer, ParentSansDrapeaux,
+    Admin,
+    Direction,
+    Administratif,
+    Cpe,
+    Prof,
+    Compta,
+    Infirmiere,
+    Psy,
+    Parent,
+    ParentAutreFoyer,
+    ParentSansDrapeaux,
 ];
 
 fn specs_domaine_eleve_dossier() -> Vec<Spec> {
@@ -605,11 +663,28 @@ fn domaine_eleve_dossier() {
 
 fn specs_domaine_notes() -> Vec<Spec> {
     vec![
-            // Socle 1 (B1) : le professeur ne lit que les notes de ses élèves.
-            lire("notes", "/eleves/{eleve}/notes",
-                &[Admin, Direction, Administratif, Cpe, Prof, Parent, Eleve, ParentAutreFoyer], GESTION_HORS_PROF),
-            ecrire_sur_b("note-sur-B", "POST", "/eleves/{eleve}/notes",
-                Some(r#"{"matiere_id":"{matiere}","valeur":12,"date_note":"{jour}"}"#)),
+        // Socle 1 (B1) : le professeur ne lit que les notes de ses élèves.
+        lire(
+            "notes",
+            "/eleves/{eleve}/notes",
+            &[
+                Admin,
+                Direction,
+                Administratif,
+                Cpe,
+                Prof,
+                Parent,
+                Eleve,
+                ParentAutreFoyer,
+            ],
+            GESTION_HORS_PROF,
+        ),
+        ecrire_sur_b(
+            "note-sur-B",
+            "POST",
+            "/eleves/{eleve}/notes",
+            Some(r#"{"matiere_id":"{matiere}","valeur":12,"date_note":"{jour}"}"#),
+        ),
     ]
 }
 
@@ -620,13 +695,31 @@ fn domaine_notes() {
 
 fn specs_domaine_absences() -> Vec<Spec> {
     vec![
-            // Parent sans drapeau vie scolaire (Narcissa → Draco, Molly → Ginny) : refusé.
-            lire("absences", "/eleves/{eleve}/absences",
-                &[Admin, Direction, Administratif, Cpe, Prof, Parent, Eleve], GESTION_HORS_PROF),
-            ecrire_sur_b("absence-sur-B", "POST", "/eleves/{eleve}/absences",
-                Some(r#"{"debut":"{jour}","fin":"{jour}","motif":"separation"}"#)),
-            ecrire_sur_b("justifier-B", "POST", "/absences/{absence}/justifier", Some("{}")),
-            ecrire_sur_b("accepter-justificatif-B", "POST", "/absences/{absence}/accepter-justificatif", Some("{}")),
+        // Parent sans drapeau vie scolaire (Narcissa → Draco, Molly → Ginny) : refusé.
+        lire(
+            "absences",
+            "/eleves/{eleve}/absences",
+            &[Admin, Direction, Administratif, Cpe, Prof, Parent, Eleve],
+            GESTION_HORS_PROF,
+        ),
+        ecrire_sur_b(
+            "absence-sur-B",
+            "POST",
+            "/eleves/{eleve}/absences",
+            Some(r#"{"debut":"{jour}","fin":"{jour}","motif":"separation"}"#),
+        ),
+        ecrire_sur_b(
+            "justifier-B",
+            "POST",
+            "/absences/{absence}/justifier",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "accepter-justificatif-B",
+            "POST",
+            "/absences/{absence}/accepter-justificatif",
+            Some("{}"),
+        ),
     ]
 }
 
@@ -637,37 +730,116 @@ fn domaine_absences() {
 
 fn specs_domaine_sante() -> Vec<Spec> {
     vec![
-            lire("fiche-sante", "/eleves/{eleve}/fiche-sante", SANTE_LIEE, SANTE_NON_LIEE),
-            lire("pai", "/eleves/{eleve}/pai", SANTE_LIEE, SANTE_NON_LIEE),
-            lire("infirmerie", "/infirmerie/passages?eleve_id={eleve}", SANTE_LIEE, SANTE_NON_LIEE),
-            ecrire_sur_b("fiche-sante-B", "PUT", "/eleves/{eleve}/fiche-sante", Some(r#"{"allergies":"separation"}"#)),
-            // Lot S2-11 : PAI complet, passages, fiche d'urgence, contraintes, accompagnement.
-            lire("pai-complet", "/eleves/{eleve}/pai-complet", PAI_ORG_LIEE, PAI_ORG_NON_LIEE),
-            lire("passages-sante", "/sante/passages?eleve_id={eleve}", SANTE_LIEE, SANTE_NON_LIEE),
-            // Socle 34 S0 (SD-17) : ni l'administrateur ni le secrétariat.
-            lire("fiche-urgence", "/eleves/{eleve}/fiche-urgence",
-                &[Direction, Cpe, Infirmiere, Prof], &[Direction, Cpe, Infirmiere]),
-            lire("contraintes-enseignants", "/eleves/{eleve}/contraintes?audience=enseignants",
-                &[Direction, Cpe, Infirmiere, Prof], &[Direction, Cpe, Infirmiere]),
-            // Socle 35, IN0 (DINC-01, DINC-02) : plus de lecture d'établissement hors de la direction ; le suivi
-            // d'accompagnement reste à la direction (gestion) et à l'infirmerie, plus à l'administrateur technique.
-            lire("amenagements", "/eleves/{eleve}/amenagements",
-                &[Direction, Prof, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
-                &[Direction]),
-            lire("accompagnement", "/eleves/{eleve}/accompagnement", ACCOMPAGNEMENT, ACCOMPAGNEMENT),
-            ecrire_sur_b("pai-complet-B", "PUT", "/eleves/{eleve}/pai-complet",
-                Some(r#"{"motif":"separation","mesures_accueil":"separation","date_debut":"{jour}"}"#)),
-            ecrire_sur_b("signature-pai-B", "POST", "/eleves/{eleve}/pai/signatures",
-                Some(r#"{"partie":"famille"}"#)),
-            ecrire_sur_b("contrainte-B", "POST", "/eleves/{eleve}/contraintes",
-                Some(r#"{"code":"ne_pas_courir","audiences":["enseignants"]}"#)),
-            ecrire_sur_b("passage-sante-B", "POST", "/sante/passages",
-                Some(r#"{"eleve_id":"{eleve}","jour":"{jour}","motif":"soins","note_soins":"separation"}"#)),
-            ecrire_sur_b("dispositif-B", "POST", "/eleves/{eleve}/dispositifs", Some(r#"{"kind":"pap"}"#)),
-            ecrire_sur_b("amenagement-B", "POST", "/eleves/{eleve}/amenagements",
-                Some(r#"{"code":"tiers_temps","portee":"cours"}"#)),
-            ecrire_sur_b("aesh-B", "POST", "/eleves/{eleve}/aesh",
-                Some(r#"{"aesh_nom":"separation","date_debut":"{jour}"}"#)),
+        lire(
+            "fiche-sante",
+            "/eleves/{eleve}/fiche-sante",
+            SANTE_LIEE,
+            SANTE_NON_LIEE,
+        ),
+        lire("pai", "/eleves/{eleve}/pai", SANTE_LIEE, SANTE_NON_LIEE),
+        lire(
+            "infirmerie",
+            "/infirmerie/passages?eleve_id={eleve}",
+            SANTE_LIEE,
+            SANTE_NON_LIEE,
+        ),
+        ecrire_sur_b(
+            "fiche-sante-B",
+            "PUT",
+            "/eleves/{eleve}/fiche-sante",
+            Some(r#"{"allergies":"separation"}"#),
+        ),
+        // Lot S2-11 : PAI complet, passages, fiche d'urgence, contraintes, accompagnement.
+        lire(
+            "pai-complet",
+            "/eleves/{eleve}/pai-complet",
+            PAI_ORG_LIEE,
+            PAI_ORG_NON_LIEE,
+        ),
+        lire(
+            "passages-sante",
+            "/sante/passages?eleve_id={eleve}",
+            SANTE_LIEE,
+            SANTE_NON_LIEE,
+        ),
+        // Socle 34 S0 (SD-17) : ni l'administrateur ni le secrétariat.
+        lire(
+            "fiche-urgence",
+            "/eleves/{eleve}/fiche-urgence",
+            &[Direction, Cpe, Infirmiere, Prof],
+            &[Direction, Cpe, Infirmiere],
+        ),
+        lire(
+            "contraintes-enseignants",
+            "/eleves/{eleve}/contraintes?audience=enseignants",
+            &[Direction, Cpe, Infirmiere, Prof],
+            &[Direction, Cpe, Infirmiere],
+        ),
+        // Socle 35, IN0 (DINC-01, DINC-02) : plus de lecture d'établissement hors de la direction ; le suivi
+        // d'accompagnement reste à la direction (gestion) et à l'infirmerie, plus à l'administrateur technique.
+        lire(
+            "amenagements",
+            "/eleves/{eleve}/amenagements",
+            &[
+                Direction,
+                Prof,
+                Parent,
+                Eleve,
+                ParentAutreFoyer,
+                ParentSansDrapeaux,
+            ],
+            &[Direction],
+        ),
+        lire(
+            "accompagnement",
+            "/eleves/{eleve}/accompagnement",
+            ACCOMPAGNEMENT,
+            ACCOMPAGNEMENT,
+        ),
+        ecrire_sur_b(
+            "pai-complet-B",
+            "PUT",
+            "/eleves/{eleve}/pai-complet",
+            Some(r#"{"motif":"separation","mesures_accueil":"separation","date_debut":"{jour}"}"#),
+        ),
+        ecrire_sur_b(
+            "signature-pai-B",
+            "POST",
+            "/eleves/{eleve}/pai/signatures",
+            Some(r#"{"partie":"famille"}"#),
+        ),
+        ecrire_sur_b(
+            "contrainte-B",
+            "POST",
+            "/eleves/{eleve}/contraintes",
+            Some(r#"{"code":"ne_pas_courir","audiences":["enseignants"]}"#),
+        ),
+        ecrire_sur_b(
+            "passage-sante-B",
+            "POST",
+            "/sante/passages",
+            Some(
+                r#"{"eleve_id":"{eleve}","jour":"{jour}","motif":"soins","note_soins":"separation"}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "dispositif-B",
+            "POST",
+            "/eleves/{eleve}/dispositifs",
+            Some(r#"{"kind":"pap"}"#),
+        ),
+        ecrire_sur_b(
+            "amenagement-B",
+            "POST",
+            "/eleves/{eleve}/amenagements",
+            Some(r#"{"code":"tiers_temps","portee":"cours"}"#),
+        ),
+        ecrire_sur_b(
+            "aesh-B",
+            "POST",
+            "/eleves/{eleve}/aesh",
+            Some(r#"{"aesh_nom":"separation","date_debut":"{jour}"}"#),
+        ),
     ]
 }
 
@@ -678,8 +850,18 @@ fn domaine_sante() {
 
 fn specs_domaine_psy() -> Vec<Spec> {
     vec![
-            lire("dossier-psy", "/eleves/{eleve}/dossier-psy", PSY_LIEE, PSY_NON_LIEE),
-            lire("entretiens-psy", "/psy/entretiens?eleve_id={eleve}", PSY_LIEE, PSY_NON_LIEE),
+        lire(
+            "dossier-psy",
+            "/eleves/{eleve}/dossier-psy",
+            PSY_LIEE,
+            PSY_NON_LIEE,
+        ),
+        lire(
+            "entretiens-psy",
+            "/psy/entretiens?eleve_id={eleve}",
+            PSY_LIEE,
+            PSY_NON_LIEE,
+        ),
     ]
 }
 
@@ -690,17 +872,44 @@ fn domaine_psy() {
 
 fn specs_domaine_documents() -> Vec<Spec> {
     vec![
-            // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
-            lire("documents-liste", "/eleves/{eleve}/documents", TOUS, STAFF_HORS_PROF),
-            lire("document-fichier", "/documents/{doc}/fichier",
-                &[Admin, Direction, Administratif, Parent, Eleve], &[]),
-            // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
-            lire("document-verrouille", "/documents/{doc_sante}/fichier",
-                &[Admin, Direction, Administratif], &[]),
-            ecrire_sur_b("grant-B", "POST", "/documents/{doc}/grants", Some(r#"{"duration_days":3,"note":"separation"}"#)),
-            ecrire_sur_b("grant-verrouille-B", "POST", "/documents/{doc_sante}/grants", Some(r#"{"duration_days":3,"note":"separation"}"#)),
-            ecrire_sur_b("depot-B", "POST", "/eleves/{eleve}/documents",
-                Some(r#"{"titre":"separation","tiroir":"famille","confidentialite":"standard"}"#)),
+        // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
+        lire(
+            "documents-liste",
+            "/eleves/{eleve}/documents",
+            TOUS,
+            STAFF_HORS_PROF,
+        ),
+        lire(
+            "document-fichier",
+            "/documents/{doc}/fichier",
+            &[Admin, Direction, Administratif, Parent, Eleve],
+            &[],
+        ),
+        // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
+        lire(
+            "document-verrouille",
+            "/documents/{doc_sante}/fichier",
+            &[Admin, Direction, Administratif],
+            &[],
+        ),
+        ecrire_sur_b(
+            "grant-B",
+            "POST",
+            "/documents/{doc}/grants",
+            Some(r#"{"duration_days":3,"note":"separation"}"#),
+        ),
+        ecrire_sur_b(
+            "grant-verrouille-B",
+            "POST",
+            "/documents/{doc_sante}/grants",
+            Some(r#"{"duration_days":3,"note":"separation"}"#),
+        ),
+        ecrire_sur_b(
+            "depot-B",
+            "POST",
+            "/eleves/{eleve}/documents",
+            Some(r#"{"titre":"separation","tiroir":"famille","confidentialite":"standard"}"#),
+        ),
     ]
 }
 
@@ -716,7 +925,9 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "accords-decider-B",
             "POST",
             "/accords/decider",
-            Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}","usages":[{"code":"fil_classe","accorde":true}]}"#),
+            Some(
+                r#"{"objet_code":"droit_image","eleve_id":"{eleve}","usages":[{"code":"fil_classe","accorde":true}]}"#,
+            ),
         ),
         ecrire_sur_b(
             "accords-retirer-B",
@@ -724,26 +935,52 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "/accords/retirer",
             Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}"}"#),
         ),
-        ecrire_sur_b("accords-decisions-B", "GET", "/accords/objets/droit_image/eleves/{eleve}/decisions", None),
+        ecrire_sur_b(
+            "accords-decisions-B",
+            "GET",
+            "/accords/objets/droit_image/eleves/{eleve}/decisions",
+            None,
+        ),
     ]
 }
 
 #[test]
 fn domaine_accords() {
-    jouer("accords (socle 18 : décider, retirer, lire les décisions)", &specs_domaine_accords());
+    jouer(
+        "accords (socle 18 : décider, retirer, lire les décisions)",
+        &specs_domaine_accords(),
+    );
 }
 
 fn specs_domaine_fils_de_messages() -> Vec<Spec> {
     vec![
-            // M0a : le fil du labo lié à l'élève est un fil de vie scolaire (carnet) adressé aux
-            // responsables. L'élève ne le lit plus (D3) et un parent sans `peut_voir_vs`
-            // (ParentAutreFoyer, Draco) non plus (D5) ; le refus est exigé pour eux.
-            lire("fil", "/messages/fils/{fil}",
-                &[Admin, Direction, Administratif, Cpe, Prof, Parent], GESTION_HORS_PROF),
-            ecrire_sur_b("repondre-B", "POST", "/messages/fils/{fil}/repondre", Some(r#"{"corps":"separation"}"#)),
-            ecrire_sur_b("archiver-B", "POST", "/messages/fils/{fil}/archiver", Some("{}")),
-            ecrire_sur_b("ouvrir-fil-B", "POST", "/messages/fils",
-                Some(r#"{"eleve_id":"{eleve}","sujet":"separation","message":"separation"}"#)),
+        // M0a : le fil du labo lié à l'élève est un fil de vie scolaire (carnet) adressé aux
+        // responsables. L'élève ne le lit plus (D3) et un parent sans `peut_voir_vs`
+        // (ParentAutreFoyer, Draco) non plus (D5) ; le refus est exigé pour eux.
+        lire(
+            "fil",
+            "/messages/fils/{fil}",
+            &[Admin, Direction, Administratif, Cpe, Prof, Parent],
+            GESTION_HORS_PROF,
+        ),
+        ecrire_sur_b(
+            "repondre-B",
+            "POST",
+            "/messages/fils/{fil}/repondre",
+            Some(r#"{"corps":"separation"}"#),
+        ),
+        ecrire_sur_b(
+            "archiver-B",
+            "POST",
+            "/messages/fils/{fil}/archiver",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "ouvrir-fil-B",
+            "POST",
+            "/messages/fils",
+            Some(r#"{"eleve_id":"{eleve}","sujet":"separation","message":"separation"}"#),
+        ),
     ]
 }
 
@@ -756,12 +993,31 @@ fn specs_domaine_factures() -> Vec<Spec> {
     const FACT_LIEE: &[Acteur] = &[Admin, Direction, Compta, Parent, ParentAutreFoyer];
     const FACT_NON_LIEE: &[Acteur] = &[Admin, Direction, Compta];
     vec![
-            lire("facture", "/facturation/factures/{facture}", FACT_LIEE, FACT_NON_LIEE),
-            lire("facture-pdf", "/facturation/factures/{facture}/pdf", FACT_LIEE, FACT_NON_LIEE),
-            lire("foyer", "/foyers/{foyer}", FOYERS, FOYERS),
-            ecrire_sur_b("emettre-B", "POST", "/facturation/factures/{facture}/emettre", Some("{}")),
-            ecrire_sur_b("encaisser-B", "POST", "/facturation/factures/{facture}/encaisser",
-                Some(r#"{"montant_centimes":100,"moyen":"cheque"}"#)),
+        lire(
+            "facture",
+            "/facturation/factures/{facture}",
+            FACT_LIEE,
+            FACT_NON_LIEE,
+        ),
+        lire(
+            "facture-pdf",
+            "/facturation/factures/{facture}/pdf",
+            FACT_LIEE,
+            FACT_NON_LIEE,
+        ),
+        lire("foyer", "/foyers/{foyer}", FOYERS, FOYERS),
+        ecrire_sur_b(
+            "emettre-B",
+            "POST",
+            "/facturation/factures/{facture}/emettre",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "encaisser-B",
+            "POST",
+            "/facturation/factures/{facture}/encaisser",
+            Some(r#"{"montant_centimes":100,"moyen":"cheque"}"#),
+        ),
     ]
 }
 
@@ -778,34 +1034,121 @@ fn specs_domaine_finances_comptes() -> Vec<Spec> {
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
         borne_a("fin-comptes", "GET", "/finances/comptes", None, &[]),
         borne_a("fin-mes-comptes", "GET", "/finances/mes-comptes", None, &[]),
-        borne_a("fin-designations-a-accepter", "GET", "/finances/famille/designations-a-accepter", None, &[]),
+        borne_a(
+            "fin-designations-a-accepter",
+            "GET",
+            "/finances/famille/designations-a-accepter",
+            None,
+            &[],
+        ),
         borne_a("fin-taches", "GET", "/finances/taches", None, &[]),
-        borne_a("fin-consequences", "GET", "/finances/consequences", None, &[]),
-        borne_a("fin-prises-en-charge", "GET", "/finances/prises-en-charge", None, &[]),
-        borne_a("fin-guichet-recherche", "GET", "/finances/guichet/recherche?nom=Martin&prenom=Jean&auth=presentiel", None, &[]),
+        borne_a(
+            "fin-consequences",
+            "GET",
+            "/finances/consequences",
+            None,
+            &[],
+        ),
+        borne_a(
+            "fin-prises-en-charge",
+            "GET",
+            "/finances/prises-en-charge",
+            None,
+            &[],
+        ),
+        borne_a(
+            "fin-guichet-recherche",
+            "GET",
+            "/finances/guichet/recherche?nom=Martin&prenom=Jean&auth=presentiel",
+            None,
+            &[],
+        ),
         // M10 : de vrais identifiants de B (compte, groupe, tâche, élève), des corps valides, un refus exact
         // (401/403/404, jamais un 400 ni un 5xx) : la cible n'est jamais atteinte ni modifiée.
         refuse_sur_b("fin-compte-B", "GET", "/finances/comptes/{compte}", None),
-        refuse_sur_b("fin-guichet-compte-B", "GET", "/finances/guichet/comptes/{compte}?auth=presentiel", None),
-        refuse_sur_b("fin-payeurs-B", "GET", "/finances/eleves/{eleve}/payeurs", None),
-        refuse_sur_b("fin-designer-B", "POST", "/finances/eleves/{eleve}/designations",
-            Some(r#"{"categorie":"toutes","parts":[{"compte_id":"{compte}","part_bps":10000}],"date_effet":"2030-09-01"}"#)),
-        refuse_sur_b("fin-payeur-majeur-B", "POST", "/finances/eleves/{eleve}/payeur-majeur",
-            Some(r#"{"date_effet":"2030-09-01"}"#)),
-        refuse_sur_b("fin-accepter-B", "POST", "/finances/designations/{groupe}/accepter", Some("{}")),
-        refuse_sur_b("fin-refuser-B", "POST", "/finances/designations/{groupe}/refuser", Some("{}")),
-        refuse_sur_b("fin-piece-B", "POST", "/finances/designations/{groupe}/piece",
-            Some(r#"{"piece":{"nature":"accord_des_deux","reference":"x"}}"#)),
-        refuse_sur_b("fin-demande-B", "POST", "/finances/famille/demande-repartition",
-            Some(r#"{"eleve_id":"{eleve}","categorie":"toutes"}"#)),
-        refuse_sur_b("fin-decision-B", "POST", "/finances/consequences/{groupe}/decision",
-            Some(r#"{"appliquer":false,"motif":"test"}"#)),
-        refuse_sur_b("fin-abandonner-B", "POST", "/finances/taches/{tache}/abandonner", Some(r#"{"motif":"test"}"#)),
-        refuse_sur_b("fin-prise-en-charge-B", "POST", "/finances/prises-en-charge",
-            Some(r#"{"compte_id":"{compte}","eleve_id":"{eleve}","reference":"R","du":"2030-09-01","au":"2031-06-30","categories":["internat"]}"#)),
-        refuse_sur_b("fin-reactiver-B", "POST", "/finances/prises-en-charge/{compte}/reactiver",
-            Some(r#"{"au":"2099-12-31","motif":"test"}"#)),
-        borne_a("fin-quota", "POST", "/finances/guichet/quota", Some(r#"{"par_jour":30}"#), &[]),
+        refuse_sur_b(
+            "fin-guichet-compte-B",
+            "GET",
+            "/finances/guichet/comptes/{compte}?auth=presentiel",
+            None,
+        ),
+        refuse_sur_b(
+            "fin-payeurs-B",
+            "GET",
+            "/finances/eleves/{eleve}/payeurs",
+            None,
+        ),
+        refuse_sur_b(
+            "fin-designer-B",
+            "POST",
+            "/finances/eleves/{eleve}/designations",
+            Some(
+                r#"{"categorie":"toutes","parts":[{"compte_id":"{compte}","part_bps":10000}],"date_effet":"2030-09-01"}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "fin-payeur-majeur-B",
+            "POST",
+            "/finances/eleves/{eleve}/payeur-majeur",
+            Some(r#"{"date_effet":"2030-09-01"}"#),
+        ),
+        refuse_sur_b(
+            "fin-accepter-B",
+            "POST",
+            "/finances/designations/{groupe}/accepter",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "fin-refuser-B",
+            "POST",
+            "/finances/designations/{groupe}/refuser",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "fin-piece-B",
+            "POST",
+            "/finances/designations/{groupe}/piece",
+            Some(r#"{"piece":{"nature":"accord_des_deux","reference":"x"}}"#),
+        ),
+        refuse_sur_b(
+            "fin-demande-B",
+            "POST",
+            "/finances/famille/demande-repartition",
+            Some(r#"{"eleve_id":"{eleve}","categorie":"toutes"}"#),
+        ),
+        refuse_sur_b(
+            "fin-decision-B",
+            "POST",
+            "/finances/consequences/{groupe}/decision",
+            Some(r#"{"appliquer":false,"motif":"test"}"#),
+        ),
+        refuse_sur_b(
+            "fin-abandonner-B",
+            "POST",
+            "/finances/taches/{tache}/abandonner",
+            Some(r#"{"motif":"test"}"#),
+        ),
+        refuse_sur_b(
+            "fin-prise-en-charge-B",
+            "POST",
+            "/finances/prises-en-charge",
+            Some(
+                r#"{"compte_id":"{compte}","eleve_id":"{eleve}","reference":"R","du":"2030-09-01","au":"2031-06-30","categories":["internat"]}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "fin-reactiver-B",
+            "POST",
+            "/finances/prises-en-charge/{compte}/reactiver",
+            Some(r#"{"au":"2099-12-31","motif":"test"}"#),
+        ),
+        borne_a(
+            "fin-quota",
+            "POST",
+            "/finances/guichet/quota",
+            Some(r#"{"par_jour":30}"#),
+            &[],
+        ),
     ]
 }
 
@@ -814,10 +1157,16 @@ fn domaine_finances_comptes() {
     // Non-vacuité (M10) : le seed fournit de vrais compte, groupe et tâche à A **et** à B.
     if let Some(m) = monde() {
         for (nom, o) in [("A", &m.a.objets), ("B", &m.b.objets)] {
-            assert!(o.compte.is_some() && o.groupe.is_some() && o.tache.is_some(), "{nom} : objets financiers manquants");
+            assert!(
+                o.compte.is_some() && o.groupe.is_some() && o.tache.is_some(),
+                "{nom} : objets financiers manquants"
+            );
         }
     }
-    jouer("finances : comptes, payeurs, conséquences", &specs_domaine_finances_comptes());
+    jouer(
+        "finances : comptes, payeurs, conséquences",
+        &specs_domaine_finances_comptes(),
+    );
 }
 
 /// Socle 24, lot F3 : catalogue qualifié, versions de grille, simulateur, familles types, état des contributions.
@@ -826,61 +1175,217 @@ fn domaine_finances_comptes() {
 /// inconnu de A (aucune de ces ressources n'existe dans le seed, ni dans A ni dans B).
 fn specs_domaine_finances_grilles() -> Vec<Spec> {
     vec![
-        borne_a("f3-modeles", "GET", "/finances/catalogue/modeles", None, &[]),
-        borne_a("f3-catalogue", "GET", "/finances/catalogue/articles", None, &[]),
-        borne_a("f3-reglages", "GET", "/finances/grilles/reglages", None, &[]),
+        borne_a(
+            "f3-modeles",
+            "GET",
+            "/finances/catalogue/modeles",
+            None,
+            &[],
+        ),
+        borne_a(
+            "f3-catalogue",
+            "GET",
+            "/finances/catalogue/articles",
+            None,
+            &[],
+        ),
+        borne_a(
+            "f3-reglages",
+            "GET",
+            "/finances/grilles/reglages",
+            None,
+            &[],
+        ),
         borne_a("f3-grilles", "GET", "/finances/grilles", None, &[]),
-        borne_a("f3-familles-types", "GET", "/finances/familles-types", None, &[]),
+        borne_a(
+            "f3-familles-types",
+            "GET",
+            "/finances/familles-types",
+            None,
+            &[],
+        ),
         borne_a("f3-simulations", "GET", "/finances/simulations", None, &[]),
-        borne_a("f3-contributions", "GET", "/finances/contributions?annee=2030-2031", None, &[]),
-        refuse_sur_b("f3-qualifier-B", "POST", "/finances/catalogue/articles/{compte}/qualifier",
-            Some(r#"{"nature_legale":"internat","regime_tva":"hors_champ","unite":"annee"}"#)),
-        refuse_sur_b("f3-usage-B", "GET", "/finances/catalogue/articles/{compte}/usage", None),
+        borne_a(
+            "f3-contributions",
+            "GET",
+            "/finances/contributions?annee=2030-2031",
+            None,
+            &[],
+        ),
+        refuse_sur_b(
+            "f3-qualifier-B",
+            "POST",
+            "/finances/catalogue/articles/{compte}/qualifier",
+            Some(r#"{"nature_legale":"internat","regime_tva":"hors_champ","unite":"annee"}"#),
+        ),
+        refuse_sur_b(
+            "f3-usage-B",
+            "GET",
+            "/finances/catalogue/articles/{compte}/usage",
+            None,
+        ),
         refuse_sur_b("f3-grille-B", "GET", "/finances/grilles/{compte}", None),
-        refuse_sur_b("f3-tarif-B", "POST", "/finances/grilles/{compte}/tarifs",
-            Some(r#"{"article_id":"{compte}","montant_annuel_centimes":1000}"#)),
-        refuse_sur_b("f3-tarif-modifier-B", "PUT", "/finances/grilles/{compte}/tarifs/{compte}",
-            Some(r#"{"article_id":"{compte}","montant_annuel_centimes":1000}"#)),
-        refuse_sur_b("f3-tarif-retirer-B", "DELETE", "/finances/grilles/{compte}/tarifs/{compte}", None),
-        refuse_sur_b("f3-tranches-B", "PUT", "/finances/grilles/{compte}/tranches", Some(r#"{"tranches":[]}"#)),
-        refuse_sur_b("f3-hausse-B", "POST", "/finances/grilles/{compte}/hausse",
-            Some(r#"{"mode":"montant","valeur":100,"arrondi":"aucun","apercu":true}"#)),
-        refuse_sur_b("f3-controles-B", "GET", "/finances/grilles/{compte}/controles", None),
-        refuse_sur_b("f3-proposer-B", "POST", "/finances/grilles/{compte}/proposer", Some("{}")),
-        refuse_sur_b("f3-retour-B", "POST", "/finances/grilles/{compte}/retour-brouillon", Some(r#"{"motif":"test"}"#)),
-        refuse_sur_b("f3-abandonner-B", "POST", "/finances/grilles/{compte}/abandonner", Some(r#"{"motif":"test"}"#)),
-        refuse_sur_b("f3-voter-B", "POST", "/finances/grilles/{compte}/voter",
-            Some(r#"{"vote_le":"2030-06-20","reference":"CA"}"#)),
-        refuse_sur_b("f3-vigueur-B", "POST", "/finances/grilles/{compte}/mise-en-vigueur", Some(r#"{"du":"2030-09-01"}"#)),
-        refuse_sur_b("f3-correction-B", "POST", "/finances/grilles/{compte}/correction",
-            Some(r#"{"motif":"test","effet_retroactif":false}"#)),
-        refuse_sur_b("f3-publier-B", "POST", "/finances/grilles/{compte}/publier", Some("{}")),
-        refuse_sur_b("f3-effet-familles-B", "GET", "/finances/grilles/{compte}/familles-types", None),
-        refuse_sur_b("f3-famille-desactiver-B", "POST", "/finances/familles-types/{compte}/desactiver", Some("{}")),
-        refuse_sur_b("f3-famille-supprimer-B", "DELETE", "/finances/familles-types/{compte}", None),
-        refuse_sur_b("f3-simulation-supprimer-B", "DELETE", "/finances/simulations/{compte}", None),
-        refuse_sur_b("f3-simulation-calculer-B", "POST", "/finances/simulations/{compte}/calculer", Some("{}")),
-        refuse_sur_b("f3-simulation-export-B", "GET", "/finances/simulations/{compte}/export", None),
-        refuse_sur_b("f3-comparaison-B", "GET", "/finances/simulations/comparaison?a={compte}&b={compte}", None),
-        refuse_sur_b("f3-simulation-creer-B", "POST", "/finances/simulations",
-            Some(r#"{"annee_scolaire":"2030-2031","libelle":"S","base_version_id":"{compte}","regles":[],"effectifs":[]}"#)),
-        refuse_sur_b("f3-grille-creer-copie-B", "POST", "/finances/grilles",
-            Some(r#"{"annee_scolaire":"2030-2031","copier_de":"{compte}"}"#)),
+        refuse_sur_b(
+            "f3-tarif-B",
+            "POST",
+            "/finances/grilles/{compte}/tarifs",
+            Some(r#"{"article_id":"{compte}","montant_annuel_centimes":1000}"#),
+        ),
+        refuse_sur_b(
+            "f3-tarif-modifier-B",
+            "PUT",
+            "/finances/grilles/{compte}/tarifs/{compte}",
+            Some(r#"{"article_id":"{compte}","montant_annuel_centimes":1000}"#),
+        ),
+        refuse_sur_b(
+            "f3-tarif-retirer-B",
+            "DELETE",
+            "/finances/grilles/{compte}/tarifs/{compte}",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-tranches-B",
+            "PUT",
+            "/finances/grilles/{compte}/tranches",
+            Some(r#"{"tranches":[]}"#),
+        ),
+        refuse_sur_b(
+            "f3-hausse-B",
+            "POST",
+            "/finances/grilles/{compte}/hausse",
+            Some(r#"{"mode":"montant","valeur":100,"arrondi":"aucun","apercu":true}"#),
+        ),
+        refuse_sur_b(
+            "f3-controles-B",
+            "GET",
+            "/finances/grilles/{compte}/controles",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-proposer-B",
+            "POST",
+            "/finances/grilles/{compte}/proposer",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "f3-retour-B",
+            "POST",
+            "/finances/grilles/{compte}/retour-brouillon",
+            Some(r#"{"motif":"test"}"#),
+        ),
+        refuse_sur_b(
+            "f3-abandonner-B",
+            "POST",
+            "/finances/grilles/{compte}/abandonner",
+            Some(r#"{"motif":"test"}"#),
+        ),
+        refuse_sur_b(
+            "f3-voter-B",
+            "POST",
+            "/finances/grilles/{compte}/voter",
+            Some(r#"{"vote_le":"2030-06-20","reference":"CA"}"#),
+        ),
+        refuse_sur_b(
+            "f3-vigueur-B",
+            "POST",
+            "/finances/grilles/{compte}/mise-en-vigueur",
+            Some(r#"{"du":"2030-09-01"}"#),
+        ),
+        refuse_sur_b(
+            "f3-correction-B",
+            "POST",
+            "/finances/grilles/{compte}/correction",
+            Some(r#"{"motif":"test","effet_retroactif":false}"#),
+        ),
+        refuse_sur_b(
+            "f3-publier-B",
+            "POST",
+            "/finances/grilles/{compte}/publier",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "f3-effet-familles-B",
+            "GET",
+            "/finances/grilles/{compte}/familles-types",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-famille-desactiver-B",
+            "POST",
+            "/finances/familles-types/{compte}/desactiver",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "f3-famille-supprimer-B",
+            "DELETE",
+            "/finances/familles-types/{compte}",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-simulation-supprimer-B",
+            "DELETE",
+            "/finances/simulations/{compte}",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-simulation-calculer-B",
+            "POST",
+            "/finances/simulations/{compte}/calculer",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "f3-simulation-export-B",
+            "GET",
+            "/finances/simulations/{compte}/export",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-comparaison-B",
+            "GET",
+            "/finances/simulations/comparaison?a={compte}&b={compte}",
+            None,
+        ),
+        refuse_sur_b(
+            "f3-simulation-creer-B",
+            "POST",
+            "/finances/simulations",
+            Some(
+                r#"{"annee_scolaire":"2030-2031","libelle":"S","base_version_id":"{compte}","regles":[],"effectifs":[]}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "f3-grille-creer-copie-B",
+            "POST",
+            "/finances/grilles",
+            Some(r#"{"annee_scolaire":"2030-2031","copier_de":"{compte}"}"#),
+        ),
     ]
 }
 
 #[test]
 fn domaine_finances_grilles() {
-    jouer("finances : catalogue, grilles, simulateur", &specs_domaine_finances_grilles());
+    jouer(
+        "finances : catalogue, grilles, simulateur",
+        &specs_domaine_finances_grilles(),
+    );
 }
 
 fn specs_domaine_appel() -> Vec<Spec> {
     vec![
-            // Appel ouvert par le professeur : visible de lui et de la gestion, pas des familles.
-            lire("appel", "/appels/{appel}", &[Admin, Direction, Administratif, Cpe, Prof], &[]),
-            ecrire_sur_b("appel-ligne-B", "POST", "/appels/{appel}/lignes",
-                Some(r#"{"eleve_id":"{eleve}","etat":"present"}"#)),
-            ecrire_sur_b("appel-clore-B", "POST", "/appels/{appel}/clore", Some("{}")),
+        // Appel ouvert par le professeur : visible de lui et de la gestion, pas des familles.
+        lire(
+            "appel",
+            "/appels/{appel}",
+            &[Admin, Direction, Administratif, Cpe, Prof],
+            &[],
+        ),
+        ecrire_sur_b(
+            "appel-ligne-B",
+            "POST",
+            "/appels/{appel}/lignes",
+            Some(r#"{"eleve_id":"{eleve}","etat":"present"}"#),
+        ),
+        ecrire_sur_b("appel-clore-B", "POST", "/appels/{appel}/clore", Some("{}")),
     ]
 }
 
@@ -891,234 +1396,970 @@ fn domaine_appel() {
 
 fn specs_domaine_edt() -> Vec<Spec> {
     vec![
-            // S2-5 : l'emploi du temps d'un élève et ses changements ne sortent que pour le
-            // personnel, l'élève lui-même et ses responsables au lien actif. Socle 10 (T0, D2, D-022) :
-            // un professeur ne lit que l'EDT des élèves qu'il suit ; hors de son périmètre, 403.
-            lire("edt-changements", "/eleves/{eleve}/edt/changements?du={jour}&au={jour}", TOUS, STAFF_HORS_PROF),
-            lire("edt-semaine-eleve", "/edt/semaine?cible=eleve&id={eleve}&jour={jour}", TOUS, STAFF_HORS_PROF),
-            // Administration : gestion de l'EDT seulement (edt.gerer), jamais les familles ni le prof.
-            lire("edt-conflits", "/edt/admin/conflits", GESTION_HORS_PROF, &[]),
-            lire("edt-delegations", "/delegations", &[Admin, Direction], &[]),
-            ecrire_sur_b("edt-remplacement-B", "POST", "/edt/remplacements",
-                Some(r#"{"creneau_id":"{appel}","jour":"{jour}","remplacant_user_id":"{eleve}","absence_rh_id":null,"nouvelle_salle":null}"#)),
-            // Socle 10, lot T3 : journal du réel, grève du jour et modifications. Le journal est lu par
-            // l'encadrement (le professeur : ses séances, une par une) ; la grève est un droit de lot.
-            lire("edt-journal", "/edt/modifications?du={jour}&au={jour}",
-                &[Direction, Administratif, Cpe], &[Direction, Administratif, Cpe]),
-            lire("edt-greve-candidats", "/edt/greve/candidats?jour={jour}&demi_journee=journee",
-                &[Direction, Administratif], &[Direction, Administratif]),
-            // Socle 10, lot T4 : « demain » (encadrement) et « maintenant » (lecture journalisée d'un élève).
-            // Sans identifiant de ressource : la cible B répond comme un identifiant inexistant (les données de A,
-            // jamais celles de B).
-            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demain", "/edt/demain?jour={jour}",
-                &[Direction, Administratif, Cpe], &[Direction, Administratif, Cpe]) },
-            lire("edt-maintenant-eleve", "/edt/maintenant/eleves/{eleve}?usage=recherche",
-                &[Direction, Administratif, Cpe], &[Direction, Administratif, Cpe]),
-            ecrire_sur_b("edt-modification-B", "POST", "/edt/modifications",
-                Some(r#"{"seance_id":"{appel}","changement":{"type":"annulation"},"motif_public_code":"autre"}"#)),
-            ecrire_sur_b("edt-lot-B", "POST", "/edt/lots",
-                Some(r#"{"nature":"annulation","du":"{jour}","au":"{jour}","portee":"classes","cibles":["{appel}"],"motif_public_code":"autre"}"#)),
-            // Socle 10, lot T5 : publication des versions. Aucune version n'existe sous l'identifiant d'un créneau :
-            // la lecture et l'écriture sont refusées partout (404), y compris sur la cible B ; l'historique d'une
-            // année inconnue est vide pour l'encadrement et refusé aux autres.
-            lire("edt-publication-controles", "/edt/versions/{appel}/controles", &[], &[]),
-            lire("edt-publication-apercu", "/edt/versions/{appel}/apercu", &[], &[]),
-            lire("edt-publication-difference", "/edt/versions/difference?de={appel}&vers={appel}", &[], &[]),
-            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-publications-historique", "/edt/annees/{appel}/publications",
-                &[Direction, Administratif], &[Direction, Administratif]) },
-            ecrire_sur_b("edt-publier-B", "POST", "/edt/versions/{appel}/publier", Some(r#"{"version_id":"{appel}"}"#)),
-            ecrire_sur_b("edt-diffuser-B", "POST", "/edt/versions/{appel}/diffuser", None),
-            ecrire_sur_b("edt-diffusion-B", "POST", "/edt/versions/{appel}/diffusion",
-                Some(r#"{"diffusion_le":"2099-01-01T00:00:00Z"}"#)),
-            ecrire_sur_b("edt-retour-arriere-B", "POST", "/edt/versions/{appel}/retour-arriere", None),
-            ecrire_sur_b("edt-annonce-B", "DELETE", "/edt/versions/{appel}/annonce", None),
-            ecrire_sur_b("edt-individuelle-B", "POST", "/edt/individuelles",
-                Some(r#"{"eleve_id":"{eleve}","motif_code":"upe2a","ajouter":["{appel}"]}"#)),
+        // S2-5 : l'emploi du temps d'un élève et ses changements ne sortent que pour le
+        // personnel, l'élève lui-même et ses responsables au lien actif. Socle 10 (T0, D2, D-022) :
+        // un professeur ne lit que l'EDT des élèves qu'il suit ; hors de son périmètre, 403.
+        lire(
+            "edt-changements",
+            "/eleves/{eleve}/edt/changements?du={jour}&au={jour}",
+            TOUS,
+            STAFF_HORS_PROF,
+        ),
+        lire(
+            "edt-semaine-eleve",
+            "/edt/semaine?cible=eleve&id={eleve}&jour={jour}",
+            TOUS,
+            STAFF_HORS_PROF,
+        ),
+        // Administration : gestion de l'EDT seulement (edt.gerer), jamais les familles ni le prof.
+        lire(
+            "edt-conflits",
+            "/edt/admin/conflits",
+            GESTION_HORS_PROF,
+            &[],
+        ),
+        lire("edt-delegations", "/delegations", &[Admin, Direction], &[]),
+        ecrire_sur_b(
+            "edt-remplacement-B",
+            "POST",
+            "/edt/remplacements",
+            Some(
+                r#"{"creneau_id":"{appel}","jour":"{jour}","remplacant_user_id":"{eleve}","absence_rh_id":null,"nouvelle_salle":null}"#,
+            ),
+        ),
+        // Socle 10, lot T3 : journal du réel, grève du jour et modifications. Le journal est lu par
+        // l'encadrement (le professeur : ses séances, une par une) ; la grève est un droit de lot.
+        lire(
+            "edt-journal",
+            "/edt/modifications?du={jour}&au={jour}",
+            &[Direction, Administratif, Cpe],
+            &[Direction, Administratif, Cpe],
+        ),
+        lire(
+            "edt-greve-candidats",
+            "/edt/greve/candidats?jour={jour}&demi_journee=journee",
+            &[Direction, Administratif],
+            &[Direction, Administratif],
+        ),
+        // Socle 10, lot T4 : « demain » (encadrement) et « maintenant » (lecture journalisée d'un élève).
+        // Sans identifiant de ressource : la cible B répond comme un identifiant inexistant (les données de A,
+        // jamais celles de B).
+        Spec {
+            b: Attendu::RefuseOuIndistinct,
+            ..lire(
+                "edt-demain",
+                "/edt/demain?jour={jour}",
+                &[Direction, Administratif, Cpe],
+                &[Direction, Administratif, Cpe],
+            )
+        },
+        lire(
+            "edt-maintenant-eleve",
+            "/edt/maintenant/eleves/{eleve}?usage=recherche",
+            &[Direction, Administratif, Cpe],
+            &[Direction, Administratif, Cpe],
+        ),
+        ecrire_sur_b(
+            "edt-modification-B",
+            "POST",
+            "/edt/modifications",
+            Some(
+                r#"{"seance_id":"{appel}","changement":{"type":"annulation"},"motif_public_code":"autre"}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "edt-lot-B",
+            "POST",
+            "/edt/lots",
+            Some(
+                r#"{"nature":"annulation","du":"{jour}","au":"{jour}","portee":"classes","cibles":["{appel}"],"motif_public_code":"autre"}"#,
+            ),
+        ),
+        // Socle 10, lot T5 : publication des versions. Aucune version n'existe sous l'identifiant d'un créneau :
+        // la lecture et l'écriture sont refusées partout (404), y compris sur la cible B ; l'historique d'une
+        // année inconnue est vide pour l'encadrement et refusé aux autres.
+        lire(
+            "edt-publication-controles",
+            "/edt/versions/{appel}/controles",
+            &[],
+            &[],
+        ),
+        lire(
+            "edt-publication-apercu",
+            "/edt/versions/{appel}/apercu",
+            &[],
+            &[],
+        ),
+        lire(
+            "edt-publication-difference",
+            "/edt/versions/difference?de={appel}&vers={appel}",
+            &[],
+            &[],
+        ),
+        Spec {
+            b: Attendu::RefuseOuIndistinct,
+            ..lire(
+                "edt-publications-historique",
+                "/edt/annees/{appel}/publications",
+                &[Direction, Administratif],
+                &[Direction, Administratif],
+            )
+        },
+        ecrire_sur_b(
+            "edt-publier-B",
+            "POST",
+            "/edt/versions/{appel}/publier",
+            Some(r#"{"version_id":"{appel}"}"#),
+        ),
+        ecrire_sur_b(
+            "edt-diffuser-B",
+            "POST",
+            "/edt/versions/{appel}/diffuser",
+            None,
+        ),
+        ecrire_sur_b(
+            "edt-diffusion-B",
+            "POST",
+            "/edt/versions/{appel}/diffusion",
+            Some(r#"{"diffusion_le":"2099-01-01T00:00:00Z"}"#),
+        ),
+        ecrire_sur_b(
+            "edt-retour-arriere-B",
+            "POST",
+            "/edt/versions/{appel}/retour-arriere",
+            None,
+        ),
+        ecrire_sur_b(
+            "edt-annonce-B",
+            "DELETE",
+            "/edt/versions/{appel}/annonce",
+            None,
+        ),
+        ecrire_sur_b(
+            "edt-individuelle-B",
+            "POST",
+            "/edt/individuelles",
+            Some(r#"{"eleve_id":"{eleve}","motif_code":"upe2a","ajouter":["{appel}"]}"#),
+        ),
     ]
 }
 
 #[test]
 fn domaine_edt() {
-    jouer("emploi du temps, remplacements, délégations", &specs_domaine_edt());
+    jouer(
+        "emploi du temps, remplacements, délégations",
+        &specs_domaine_edt(),
+    );
 }
 
 /// Socle 5, S1 : public et membres individuels d'un cours. Public : gestion de la structure
 /// et professeur du cours ; membres (motifs sensibles) et écritures : gestion seulement.
 fn specs_domaine_cours() -> Vec<Spec> {
     vec![
-        lire("cours-public", "/referentiel/cours/{cours}/public",
-            &[Admin, Direction, Administratif, Prof], &[Admin, Direction, Administratif, Prof]),
-        lire("cours-membres", "/referentiel/cours/{cours}/membres",
-            &[Admin, Direction, Administratif], &[Admin, Direction, Administratif]),
-        ecrire_sur_b("cours-membre-ajout-B", "POST", "/referentiel/cours/{cours}/membres",
-            Some(r#"{"eleve_id":"{eleve}","nature":"inclusion","motif_code":"ulis","du":"2026-01-05","au":null}"#)),
-        ecrire_sur_b("cours-membre-annulation-B", "POST", "/referentiel/cours-membres/{cours}/annuler", None),
+        lire(
+            "cours-public",
+            "/referentiel/cours/{cours}/public",
+            &[Admin, Direction, Administratif, Prof],
+            &[Admin, Direction, Administratif, Prof],
+        ),
+        lire(
+            "cours-membres",
+            "/referentiel/cours/{cours}/membres",
+            &[Admin, Direction, Administratif],
+            &[Admin, Direction, Administratif],
+        ),
+        ecrire_sur_b(
+            "cours-membre-ajout-B",
+            "POST",
+            "/referentiel/cours/{cours}/membres",
+            Some(
+                r#"{"eleve_id":"{eleve}","nature":"inclusion","motif_code":"ulis","du":"2026-01-05","au":null}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "cours-membre-annulation-B",
+            "POST",
+            "/referentiel/cours-membres/{cours}/annuler",
+            None,
+        ),
         // Lot S4 : l'objet cours (détail avec les professeurs : gestion seulement).
-        lire("structure-cours-detail", "/structure/cours/{cours}",
-            &[Admin, Direction, Administratif], &[Admin, Direction, Administratif]),
-        ecrire_sur_b("structure-cours-modification-B", "PUT", "/structure/cours/{cours}", Some(r#"{"libelle":"X"}"#)),
-        ecrire_sur_b("structure-cours-fermeture-B", "POST", "/structure/cours/{cours}/fermer",
-            Some(r#"{"a_la_date":"2026-01-05"}"#)),
-        ecrire_sur_b("structure-cours-service-B", "POST", "/structure/cours/{cours}/services",
-            Some(r#"{"prof_user_id":"{eleve}","professeur_principal":false}"#)),
+        lire(
+            "structure-cours-detail",
+            "/structure/cours/{cours}",
+            &[Admin, Direction, Administratif],
+            &[Admin, Direction, Administratif],
+        ),
+        ecrire_sur_b(
+            "structure-cours-modification-B",
+            "PUT",
+            "/structure/cours/{cours}",
+            Some(r#"{"libelle":"X"}"#),
+        ),
+        ecrire_sur_b(
+            "structure-cours-fermeture-B",
+            "POST",
+            "/structure/cours/{cours}/fermer",
+            Some(r#"{"a_la_date":"2026-01-05"}"#),
+        ),
+        ecrire_sur_b(
+            "structure-cours-service-B",
+            "POST",
+            "/structure/cours/{cours}/services",
+            Some(r#"{"prof_user_id":"{eleve}","professeur_principal":false}"#),
+        ),
         // Socle 5, lot S6 : groupes et compositions. Un identifiant de l'autre établissement (ici l'identifiant
         // d'un objet de B) n'obtient jamais un 2xx, en lecture comme en écriture (404, aucun oracle d'existence).
-        ecrire_sur_b("structure-groupe-detail-B", "GET", "/structure/groupes/{cours}", None),
-        ecrire_sur_b("structure-groupe-modification-B", "PUT", "/structure/groupes/{cours}", Some(r#"{"libelle":"X"}"#)),
-        ecrire_sur_b("structure-groupe-fermeture-B", "POST", "/structure/groupes/{cours}/fermer",
-            Some(r#"{"a_la_date":"2026-01-05"}"#)),
-        ecrire_sur_b("structure-groupe-composition-B", "POST", "/structure/groupes/{cours}/composition",
-            Some(r#"{"entrants":["{eleve}"],"sortants":[]}"#)),
-        ecrire_sur_b("structure-groupe-propositions-B", "GET", "/structure/groupes/{cours}/propositions", None),
-        ecrire_sur_b("structure-groupe-regle-B", "POST", "/structure/groupes/{cours}/regle",
-            Some(r#"{"entrants":["{eleve}"],"sortants":[]}"#)),
-        ecrire_sur_b("structure-groupe-dedoublement-B", "POST", "/structure/groupes/{cours}/dedoubler",
-            Some(r#"{"repartition":"alterne","apercu":false}"#)),
-        ecrire_sur_b("structure-classe-changement-B", "POST", "/structure/eleves/classe",
-            Some(r#"{"eleve_id":"{eleve}","classe_id":"{cours}","apercu":false}"#)),
-        ecrire_sur_b("structure-affectations-lot-B", "POST", "/structure/affectations/lot",
-            Some(r#"{"classe_id":"{cours}","eleves":["{eleve}"],"apercu":false}"#)),
-        ecrire_sur_b("structure-affectation-correction-B", "POST", "/structure/affectations/correction",
-            Some(r#"{"eleve_id":"{eleve}","groupe_errone":"{cours}","apercu":false}"#)),
+        ecrire_sur_b(
+            "structure-groupe-detail-B",
+            "GET",
+            "/structure/groupes/{cours}",
+            None,
+        ),
+        ecrire_sur_b(
+            "structure-groupe-modification-B",
+            "PUT",
+            "/structure/groupes/{cours}",
+            Some(r#"{"libelle":"X"}"#),
+        ),
+        ecrire_sur_b(
+            "structure-groupe-fermeture-B",
+            "POST",
+            "/structure/groupes/{cours}/fermer",
+            Some(r#"{"a_la_date":"2026-01-05"}"#),
+        ),
+        ecrire_sur_b(
+            "structure-groupe-composition-B",
+            "POST",
+            "/structure/groupes/{cours}/composition",
+            Some(r#"{"entrants":["{eleve}"],"sortants":[]}"#),
+        ),
+        ecrire_sur_b(
+            "structure-groupe-propositions-B",
+            "GET",
+            "/structure/groupes/{cours}/propositions",
+            None,
+        ),
+        ecrire_sur_b(
+            "structure-groupe-regle-B",
+            "POST",
+            "/structure/groupes/{cours}/regle",
+            Some(r#"{"entrants":["{eleve}"],"sortants":[]}"#),
+        ),
+        ecrire_sur_b(
+            "structure-groupe-dedoublement-B",
+            "POST",
+            "/structure/groupes/{cours}/dedoubler",
+            Some(r#"{"repartition":"alterne","apercu":false}"#),
+        ),
+        ecrire_sur_b(
+            "structure-classe-changement-B",
+            "POST",
+            "/structure/eleves/classe",
+            Some(r#"{"eleve_id":"{eleve}","classe_id":"{cours}","apercu":false}"#),
+        ),
+        ecrire_sur_b(
+            "structure-affectations-lot-B",
+            "POST",
+            "/structure/affectations/lot",
+            Some(r#"{"classe_id":"{cours}","eleves":["{eleve}"],"apercu":false}"#),
+        ),
+        ecrire_sur_b(
+            "structure-affectation-correction-B",
+            "POST",
+            "/structure/affectations/correction",
+            Some(r#"{"eleve_id":"{eleve}","groupe_errone":"{cours}","apercu":false}"#),
+        ),
         // Socle 20, lot C2 : cahier du cours. Le jeton de A avec des identifiants de B n'obtient jamais un 2xx
         // (liste des séances, entrée, travail) ; les routes sans identifiant sont réservées à qui écrit au cahier.
-        ecrire_sur_b("cahier-c2-seances-B", "GET", "/cahier/c2/cours/{cours}/seances?du=2026-01-05&au=2026-01-30", None),
-        ecrire_sur_b("cahier-c2-entree-B", "PUT",
+        ecrire_sur_b(
+            "cahier-c2-seances-B",
+            "GET",
+            "/cahier/c2/cours/{cours}/seances?du=2026-01-05&au=2026-01-30",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c2-entree-B",
+            "PUT",
             "/cahier/c2/cours/{cours}/seances/00000000-0000-4000-8000-000000000001/entree",
-            Some(r#"{"contenu":"X","publication":"brouillon"}"#)),
-        ecrire_sur_b("cahier-c2-travail-B", "POST", "/cahier/c2/travaux",
-            Some(r#"{"cours_ids":["{cours}"],"nature":"exercices","titre":"X","consigne":"Y","publication":"brouillon","echeance_prochaine_seance":true}"#)),
-        ecrire_sur_b("cahier-c2-entree-versions-B", "GET", "/cahier/c2/entrees/{cours}/versions", None),
-        ecrire_sur_b("cahier-c2-entree-retrait-B", "POST", "/cahier/c2/entrees/{cours}/retrait", Some(r#"{"motif":"test"}"#)),
-        ecrire_sur_b("cahier-c2-travail-modif-B", "PUT", "/cahier/c2/travaux/{cours}", Some(r#"{"titre":"X"}"#)),
-        ecrire_sur_b("cahier-c2-travail-retrait-B", "POST", "/cahier/c2/travaux/{cours}/retrait", Some(r#"{"motif":"test"}"#)),
-        lire("cahier-c2-mes-cours", "/cahier/c2/cours", &[Admin, Direction, Prof], &[]),
-        lire("cahier-c2-natures", "/cahier/c2/natures", &[Admin, Direction, Prof], &[]),
+            Some(r#"{"contenu":"X","publication":"brouillon"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c2-travail-B",
+            "POST",
+            "/cahier/c2/travaux",
+            Some(
+                r#"{"cours_ids":["{cours}"],"nature":"exercices","titre":"X","consigne":"Y","publication":"brouillon","echeance_prochaine_seance":true}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "cahier-c2-entree-versions-B",
+            "GET",
+            "/cahier/c2/entrees/{cours}/versions",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c2-entree-retrait-B",
+            "POST",
+            "/cahier/c2/entrees/{cours}/retrait",
+            Some(r#"{"motif":"test"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c2-travail-modif-B",
+            "PUT",
+            "/cahier/c2/travaux/{cours}",
+            Some(r#"{"titre":"X"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c2-travail-retrait-B",
+            "POST",
+            "/cahier/c2/travaux/{cours}/retrait",
+            Some(r#"{"motif":"test"}"#),
+        ),
+        lire(
+            "cahier-c2-mes-cours",
+            "/cahier/c2/cours",
+            &[Admin, Direction, Prof],
+            &[],
+        ),
+        lire(
+            "cahier-c2-natures",
+            "/cahier/c2/natures",
+            &[Admin, Direction, Prof],
+            &[],
+        ),
         // Socle 20, lot C3 : agenda, manqué, résumé de l'élève et de ses responsables habilités. Le jeton de A avec des
         // identifiants de B n'obtient jamais un 2xx ; le personnel, un parent d'un autre foyer ou sans lien ne lit rien.
-        lire("cahier-c3-agenda", "/cahier/c3/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
-        lire("cahier-c3-manque", "/cahier/c3/manque?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
-        lire("cahier-c3-resume", "/cahier/c3/resume?eleve_id={eleve}", &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
-        lire("cahier-c3-abonnements", "/cahier/c3/abonnements", &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
+        lire(
+            "cahier-c3-agenda",
+            "/cahier/c3/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30",
+            &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
+            &[],
+        ),
+        lire(
+            "cahier-c3-manque",
+            "/cahier/c3/manque?eleve_id={eleve}&du=2026-01-05&au=2026-01-30",
+            &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
+            &[],
+        ),
+        lire(
+            "cahier-c3-resume",
+            "/cahier/c3/resume?eleve_id={eleve}",
+            &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
+            &[],
+        ),
+        lire(
+            "cahier-c3-abonnements",
+            "/cahier/c3/abonnements",
+            &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
+            &[],
+        ),
         // Socle 20, lot C4 : charge. Même règle que l'agenda pour la charge d'un élève ; le reste n'a pas de ressource liée à A
         // à lire : le jeton de A avec des identifiants de B n'obtient jamais un 2xx.
-        lire("cahier-c4-charge", "/cahier/c4/charge?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
-        ecrire_sur_b("cahier-c4-apercu-B", "POST", "/cahier/c4/apercu",
-            Some(r#"{"cours_ids":["{cours}"],"echeance_jour":"2031-03-12"}"#)),
-        ecrire_sur_b("cahier-c4-calendrier-B", "GET", "/cahier/c4/classes/{cours}/calendrier?du=2026-01-05&au=2026-01-30", None),
-        ecrire_sur_b("cahier-c4-alerte-B", "POST", "/cahier/c4/travaux/{cours}/alerte-ignoree", None),
+        lire(
+            "cahier-c4-charge",
+            "/cahier/c4/charge?eleve_id={eleve}&du=2026-01-05&au=2026-01-30",
+            &[Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
+            &[],
+        ),
+        ecrire_sur_b(
+            "cahier-c4-apercu-B",
+            "POST",
+            "/cahier/c4/apercu",
+            Some(r#"{"cours_ids":["{cours}"],"echeance_jour":"2031-03-12"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c4-calendrier-B",
+            "GET",
+            "/cahier/c4/classes/{cours}/calendrier?du=2026-01-05&au=2026-01-30",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c4-alerte-B",
+            "POST",
+            "/cahier/c4/travaux/{cours}/alerte-ignoree",
+            None,
+        ),
         // Socle 20, lot C5 : rendu et retour. Aucune ressource de A n'est lisible avec le jeton de B ; toute route à identifiant
         // est refusée (ou introuvable) pour l'autre établissement : le jeton de A avec des identifiants de B n'obtient jamais un 2xx.
-        ecrire_sur_b("cahier-c5-remise-B", "GET", "/cahier/c5/travaux/{cours}/remise?eleve_id={eleve}", None),
-        ecrire_sur_b("cahier-c5-brouillon-B", "PUT", "/cahier/c5/travaux/{cours}/brouillon", Some(r#"{"texte":"x"}"#)),
-        ecrire_sur_b("cahier-c5-brouillon-piece-B", "DELETE", "/cahier/c5/travaux/{cours}/brouillon/pieces/{cours}", None),
-        ecrire_sur_b("cahier-c5-depot-B", "POST", "/cahier/c5/travaux/{cours}/depot", Some(r#"{"texte":"x"}"#)),
-        ecrire_sur_b("cahier-c5-depot-au-nom-B", "POST", "/cahier/c5/travaux/{cours}/depot-au-nom", Some(r#"{"eleve_id":"{eleve}","texte":"x"}"#)),
-        ecrire_sur_b("cahier-c5-signalement-B", "POST", "/cahier/c5/travaux/{cours}/signalement", Some(r#"{}"#)),
-        ecrire_sur_b("cahier-c5-delai-B", "POST", "/cahier/c5/travaux/{cours}/delai", Some(r#"{}"#)),
-        ecrire_sur_b("cahier-c5-delais-B", "GET", "/cahier/c5/travaux/{cours}/delais", None),
-        ecrire_sur_b("cahier-c5-groupes-B", "GET", "/cahier/c5/travaux/{cours}/groupes", None),
-        ecrire_sur_b("cahier-c5-groupes-composer-B", "PUT", "/cahier/c5/travaux/{cours}/groupes", Some(r#"{"groupes":[]}"#)),
-        ecrire_sur_b("cahier-c5-groupes-rejoindre-B", "POST", "/cahier/c5/travaux/{cours}/groupes/rejoindre", Some(r#"{"libelle":"G"}"#)),
-        ecrire_sur_b("cahier-c5-suivi-B", "GET", "/cahier/c5/travaux/{cours}/suivi", None),
-        ecrire_sur_b("cahier-c5-constats-B", "POST", "/cahier/c5/travaux/{cours}/constats", Some(r#"{"constats":[]}"#)),
-        ecrire_sur_b("cahier-c5-prolongations-B", "POST", "/cahier/c5/travaux/{cours}/prolongations", Some(r#"{"eleve_ids":[],"echeance_jour":"2031-03-12","echeance_heure":"08:00:00","motif":"autre"}"#)),
-        ecrire_sur_b("cahier-c5-cloture-B", "PUT", "/cahier/c5/travaux/{cours}/cloture", Some(r#"{"cloture_jour":"2031-03-12","cloture_heure":"08:00:00"}"#)),
-        ecrire_sur_b("cahier-c5-copies-B", "GET", "/cahier/c5/travaux/{cours}/copies", None),
-        ecrire_sur_b("cahier-c5-relance-B", "POST", "/cahier/c5/travaux/{cours}/relance", Some(r#"{"confirmer":true}"#)),
-        ecrire_sur_b("cahier-c5-retours-lot-B", "POST", "/cahier/c5/travaux/{cours}/retours/lot", None),
-        ecrire_sur_b("cahier-c5-retour-lire-B", "GET", "/cahier/c5/remises/{cours}/retour", None),
-        ecrire_sur_b("cahier-c5-retour-B", "PUT", "/cahier/c5/remises/{cours}/retour", Some(r#"{"commentaire":"x"}"#)),
-        ecrire_sur_b("cahier-c5-rouvrir-B", "POST", "/cahier/c5/remises/{cours}/rouvrir", Some(r#"{"echeance_jour":"2031-03-12","echeance_heure":"08:00:00"}"#)),
-        ecrire_sur_b("cahier-c5-signalement-copie-B", "POST", "/cahier/c5/remises/{cours}/signalement-copie", Some(r#"{"vers":"cpe"}"#)),
-        ecrire_sur_b("cahier-c5-delai-decision-B", "POST", "/cahier/c5/delais/{cours}/decision", Some(r#"{"accepter":false}"#)),
-        ecrire_sur_b("cahier-c5-piece-lien-B", "POST", "/cahier/c5/pieces/{cours}/lien", Some(r#"{"motif":"test"}"#)),
+        ecrire_sur_b(
+            "cahier-c5-remise-B",
+            "GET",
+            "/cahier/c5/travaux/{cours}/remise?eleve_id={eleve}",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-brouillon-B",
+            "PUT",
+            "/cahier/c5/travaux/{cours}/brouillon",
+            Some(r#"{"texte":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-brouillon-piece-B",
+            "DELETE",
+            "/cahier/c5/travaux/{cours}/brouillon/pieces/{cours}",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-depot-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/depot",
+            Some(r#"{"texte":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-depot-au-nom-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/depot-au-nom",
+            Some(r#"{"eleve_id":"{eleve}","texte":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-signalement-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/signalement",
+            Some(r#"{}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-delai-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/delai",
+            Some(r#"{}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-delais-B",
+            "GET",
+            "/cahier/c5/travaux/{cours}/delais",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-groupes-B",
+            "GET",
+            "/cahier/c5/travaux/{cours}/groupes",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-groupes-composer-B",
+            "PUT",
+            "/cahier/c5/travaux/{cours}/groupes",
+            Some(r#"{"groupes":[]}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-groupes-rejoindre-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/groupes/rejoindre",
+            Some(r#"{"libelle":"G"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-suivi-B",
+            "GET",
+            "/cahier/c5/travaux/{cours}/suivi",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-constats-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/constats",
+            Some(r#"{"constats":[]}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-prolongations-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/prolongations",
+            Some(
+                r#"{"eleve_ids":[],"echeance_jour":"2031-03-12","echeance_heure":"08:00:00","motif":"autre"}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-cloture-B",
+            "PUT",
+            "/cahier/c5/travaux/{cours}/cloture",
+            Some(r#"{"cloture_jour":"2031-03-12","cloture_heure":"08:00:00"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-copies-B",
+            "GET",
+            "/cahier/c5/travaux/{cours}/copies",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-relance-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/relance",
+            Some(r#"{"confirmer":true}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-retours-lot-B",
+            "POST",
+            "/cahier/c5/travaux/{cours}/retours/lot",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-retour-lire-B",
+            "GET",
+            "/cahier/c5/remises/{cours}/retour",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c5-retour-B",
+            "PUT",
+            "/cahier/c5/remises/{cours}/retour",
+            Some(r#"{"commentaire":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-rouvrir-B",
+            "POST",
+            "/cahier/c5/remises/{cours}/rouvrir",
+            Some(r#"{"echeance_jour":"2031-03-12","echeance_heure":"08:00:00"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-signalement-copie-B",
+            "POST",
+            "/cahier/c5/remises/{cours}/signalement-copie",
+            Some(r#"{"vers":"cpe"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-delai-decision-B",
+            "POST",
+            "/cahier/c5/delais/{cours}/decision",
+            Some(r#"{"accepter":false}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c5-piece-lien-B",
+            "POST",
+            "/cahier/c5/pieces/{cours}/lien",
+            Some(r#"{"motif":"test"}"#),
+        ),
         // Routes sans identifiant de ressource (pannes, listes, AESH, affichage) : voir `routes_sans_identifiant_bornees_a_l_etablissement_de_la_session`.
         // Socle 20, lot C6 : continuité. Le jeton de A avec des identifiants de B n'obtient jamais un 2xx ; aucune route ne sert
         // la nature d'une continuité ni un motif d'absence à un professeur.
-        ecrire_sur_b("cahier-c6-report-decision-B", "POST", "/cahier/c6/reports/{cours}/decision", Some(r#"{"decision":"refuser"}"#)),
-        ecrire_sur_b("cahier-c6-continuite-ouvrir-B", "POST", "/cahier/c6/continuites", Some(r#"{"eleve_id":"{eleve}","du":"2031-03-12","cours_ids":["{cours}"],"nature":"absence_longue"}"#)),
-        ecrire_sur_b("cahier-c6-continuite-cloture-B", "POST", "/cahier/c6/continuites/{cours}/cloture", Some(r#"{"au":"2031-03-20"}"#)),
-        ecrire_sur_b("cahier-c6-bandeau-B", "GET", "/cahier/c6/cours/{cours}/bandeau", None),
-        ecrire_sur_b("cahier-c6-suppleance-B", "GET", "/cahier/c6/cours/{cours}/suppleance", None),
-        ecrire_sur_b("cahier-c6-copies-B", "POST", "/cahier/c6/cours/{cours}/copies", Some(r#"{"decision":"titulaire_corrigera"}"#)),
-        ecrire_sur_b("cahier-c6-vacant-travail-B", "POST", "/cahier/c6/vacants/travaux", Some(r#"{"cours_ids":["{cours}"],"nature":"travail","titre":"x","consigne":"x","publication":"brouillon"}"#)),
-        ecrire_sur_b("cahier-c6-seance-travail-B", "POST", "/cahier/c6/seances/{cours}/travail", Some(r#"{"titre":"x","consigne":"x","contexte":"distance"}"#)),
-        ecrire_sur_b("cahier-c6-remplacement-B", "GET", "/cahier/c6/seances/{cours}/remplacement", None),
+        ecrire_sur_b(
+            "cahier-c6-report-decision-B",
+            "POST",
+            "/cahier/c6/reports/{cours}/decision",
+            Some(r#"{"decision":"refuser"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-continuite-ouvrir-B",
+            "POST",
+            "/cahier/c6/continuites",
+            Some(
+                r#"{"eleve_id":"{eleve}","du":"2031-03-12","cours_ids":["{cours}"],"nature":"absence_longue"}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-continuite-cloture-B",
+            "POST",
+            "/cahier/c6/continuites/{cours}/cloture",
+            Some(r#"{"au":"2031-03-20"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-bandeau-B",
+            "GET",
+            "/cahier/c6/cours/{cours}/bandeau",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c6-suppleance-B",
+            "GET",
+            "/cahier/c6/cours/{cours}/suppleance",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c6-copies-B",
+            "POST",
+            "/cahier/c6/cours/{cours}/copies",
+            Some(r#"{"decision":"titulaire_corrigera"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-vacant-travail-B",
+            "POST",
+            "/cahier/c6/vacants/travaux",
+            Some(
+                r#"{"cours_ids":["{cours}"],"nature":"travail","titre":"x","consigne":"x","publication":"brouillon"}"#,
+            ),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-seance-travail-B",
+            "POST",
+            "/cahier/c6/seances/{cours}/travail",
+            Some(r#"{"titre":"x","consigne":"x","contexte":"distance"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c6-remplacement-B",
+            "GET",
+            "/cahier/c6/seances/{cours}/remplacement",
+            None,
+        ),
         // Socle 20, lot C7 : adaptations. Le jeton de A avec des identifiants de B n'obtient jamais un 2xx ; aucune route d'élève ou de
         // famille ne porte d'indicateur de variante (l'élève lit sa version dans l'agenda de C3).
-        ecrire_sur_b("cahier-c7-variantes-B", "GET", "/cahier/c7/travaux/{cours}/variantes", None),
-        ecrire_sur_b("cahier-c7-variante-creer-B", "POST", "/cahier/c7/travaux/{cours}/variantes", Some(r#"{"libelle_interne":"x","consigne":"x"}"#)),
-        ecrire_sur_b("cahier-c7-variante-modifier-B", "PUT", "/cahier/c7/variantes/{cours}", Some(r#"{"libelle_interne":"x","consigne":"x"}"#)),
-        ecrire_sur_b("cahier-c7-variante-attribuer-B", "POST", "/cahier/c7/variantes/{cours}/eleves", Some(r#"{"eleve_ids":["{eleve}"]}"#)),
-        ecrire_sur_b("cahier-c7-variante-retirer-B", "DELETE", "/cahier/c7/variantes/{cours}/eleves", Some(r#"{"eleve_ids":["{eleve}"]}"#)),
-        ecrire_sur_b("cahier-c7-pastilles-B", "GET", "/cahier/c7/cours/{cours}/pastilles", None),
-        ecrire_sur_b("cahier-c7-amenagements-B", "POST", "/cahier/c7/travaux/{cours}/amenagements?confirmer=true", None),
-        ecrire_sur_b("cahier-c7-notes-travail-B", "GET", "/cahier/c7/travaux/{cours}/notes-accompagnement", None),
-        ecrire_sur_b("cahier-c7-notes-entree-B", "GET", "/cahier/c7/entrees/{cours}/notes-accompagnement", None),
-        ecrire_sur_b("cahier-c7-aesh-agenda-B", "GET", "/cahier/c7/aesh/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30", None),
-        ecrire_sur_b("cahier-c7-aesh-cahier-B", "GET", "/cahier/c7/aesh/cahier?eleve_id={eleve}&cours_id={cours}", None),
-        ecrire_sur_b("cahier-c7-aesh-note-B", "POST", "/cahier/c7/aesh/notes", Some(r#"{"travail_id":"{cours}","eleve_id":"{eleve}","texte":"x"}"#)),
+        ecrire_sur_b(
+            "cahier-c7-variantes-B",
+            "GET",
+            "/cahier/c7/travaux/{cours}/variantes",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-variante-creer-B",
+            "POST",
+            "/cahier/c7/travaux/{cours}/variantes",
+            Some(r#"{"libelle_interne":"x","consigne":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c7-variante-modifier-B",
+            "PUT",
+            "/cahier/c7/variantes/{cours}",
+            Some(r#"{"libelle_interne":"x","consigne":"x"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c7-variante-attribuer-B",
+            "POST",
+            "/cahier/c7/variantes/{cours}/eleves",
+            Some(r#"{"eleve_ids":["{eleve}"]}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c7-variante-retirer-B",
+            "DELETE",
+            "/cahier/c7/variantes/{cours}/eleves",
+            Some(r#"{"eleve_ids":["{eleve}"]}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c7-pastilles-B",
+            "GET",
+            "/cahier/c7/cours/{cours}/pastilles",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-amenagements-B",
+            "POST",
+            "/cahier/c7/travaux/{cours}/amenagements?confirmer=true",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-notes-travail-B",
+            "GET",
+            "/cahier/c7/travaux/{cours}/notes-accompagnement",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-notes-entree-B",
+            "GET",
+            "/cahier/c7/entrees/{cours}/notes-accompagnement",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-aesh-agenda-B",
+            "GET",
+            "/cahier/c7/aesh/agenda?eleve_id={eleve}&du=2026-01-05&au=2026-01-30",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-aesh-cahier-B",
+            "GET",
+            "/cahier/c7/aesh/cahier?eleve_id={eleve}&cours_id={cours}",
+            None,
+        ),
+        ecrire_sur_b(
+            "cahier-c7-aesh-note-B",
+            "POST",
+            "/cahier/c7/aesh/notes",
+            Some(r#"{"travail_id":"{cours}","eleve_id":"{eleve}","texte":"x"}"#),
+        ),
         // Socle 20, lot C8 : visa, inspection, exports, clôture. Le jeton de A avec des identifiants de B n'obtient jamais un 2xx.
-        refuse_sur_b("cahier-c8-visa-detail-B", "GET", "/cahier/c8/visas/{cours}", None),
-        refuse_sur_b("cahier-c8-visa-observer-B", "POST", "/cahier/c8/visas/{cours}/observations", Some(r#"{"texte":"x"}"#)),
-        refuse_sur_b("cahier-c8-visa-repondre-B", "POST", "/cahier/c8/observations/{cours}/reponses", Some(r#"{"texte":"x"}"#)),
-        refuse_sur_b("cahier-c8-viser-B", "POST", "/cahier/c8/visas", Some(r#"{"cible":"cours","cours_id":"{cours}","du":"2031-03-01","au":"2031-03-12","confirmer_vide":true}"#)),
-        refuse_sur_b("cahier-c8-chronologie-B", "GET", "/cahier/c8/cours/{cours}/chronologie?du=2031-03-01&au=2031-03-12", None),
-        refuse_sur_b("cahier-c8-inspection-lire-B", "GET", "/cahier/c8/inspection/{cours}/cours/{cours}", None),
-        refuse_sur_b("cahier-c8-acces-accorder-B", "POST", "/cahier/c8/inspections", Some(r#"{"beneficiaire_user_id":"{eleve}","cours_ids":["{cours}"],"du_cahier":"2031-03-01","au_cahier":"2031-03-12","motif":"inspection"}"#)),
-        refuse_sur_b("cahier-c8-acces-prolonger-B", "POST", "/cahier/c8/inspections/{cours}/prolonger", Some(r#"{"jours":5}"#)),
-        refuse_sur_b("cahier-c8-acces-revoquer-B", "POST", "/cahier/c8/inspections/{cours}/revoquer", Some("{}")),
-        refuse_sur_b("cahier-c8-acces-journal-B", "GET", "/cahier/c8/inspections/{cours}/journal", None),
-        refuse_sur_b("cahier-c8-export-lire-B", "GET", "/cahier/c8/exports/{cours}", None),
-        refuse_sur_b("cahier-c8-export-produire-B", "POST", "/cahier/c8/exports", Some(r#"{"nature":"autre","cours_id":"{cours}","du":"2031-03-01","au":"2031-03-12"}"#)),
-        refuse_sur_b("cahier-c8-cloture-controle-B", "GET", "/cahier/c8/cloture/controle?annee_id={cours}", None),
-        refuse_sur_b("cahier-c8-cloturer-B", "POST", "/cahier/c8/cloture", Some(r#"{"annee_id":"{cours}","confirmer":true}"#)),
-        refuse_sur_b("cahier-c8-rouvrir-B", "POST", "/cahier/c8/cloture/reouvrir", Some(r#"{"annee_id":"{cours}","motif":"motif assez long pour la demande de réouverture"}"#)),
-        refuse_sur_b("cahier-c8-archive-contenu-B", "GET", "/cahier/c8/archives/{cours}/contenu", None),
-        refuse_sur_b("cahier-c8-archive-decision-B", "POST", "/cahier/c8/archives/{cours}/decision", Some(r#"{"decision":"versee"}"#)),
-        refuse_sur_b("cahier-c8-mon-export-B", "GET", "/cahier/c8/mon-export?annee_id={cours}", None),
-        refuse_sur_b("cahier-c8-mon-export-conserver-B", "POST", "/cahier/c8/mon-export", Some(r#"{"annee_id":"{cours}"}"#)),
-        refuse_sur_b("cahier-c8-rouvrir-valider-B", "POST", "/cahier/c8/cloture/reouvrir/valider", Some(r#"{"annee_id":"{cours}"}"#)),
+        refuse_sur_b(
+            "cahier-c8-visa-detail-B",
+            "GET",
+            "/cahier/c8/visas/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-visa-observer-B",
+            "POST",
+            "/cahier/c8/visas/{cours}/observations",
+            Some(r#"{"texte":"x"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-visa-repondre-B",
+            "POST",
+            "/cahier/c8/observations/{cours}/reponses",
+            Some(r#"{"texte":"x"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-viser-B",
+            "POST",
+            "/cahier/c8/visas",
+            Some(
+                r#"{"cible":"cours","cours_id":"{cours}","du":"2031-03-01","au":"2031-03-12","confirmer_vide":true}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "cahier-c8-chronologie-B",
+            "GET",
+            "/cahier/c8/cours/{cours}/chronologie?du=2031-03-01&au=2031-03-12",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-inspection-lire-B",
+            "GET",
+            "/cahier/c8/inspection/{cours}/cours/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-acces-accorder-B",
+            "POST",
+            "/cahier/c8/inspections",
+            Some(
+                r#"{"beneficiaire_user_id":"{eleve}","cours_ids":["{cours}"],"du_cahier":"2031-03-01","au_cahier":"2031-03-12","motif":"inspection"}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "cahier-c8-acces-prolonger-B",
+            "POST",
+            "/cahier/c8/inspections/{cours}/prolonger",
+            Some(r#"{"jours":5}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-acces-revoquer-B",
+            "POST",
+            "/cahier/c8/inspections/{cours}/revoquer",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "cahier-c8-acces-journal-B",
+            "GET",
+            "/cahier/c8/inspections/{cours}/journal",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-export-lire-B",
+            "GET",
+            "/cahier/c8/exports/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-export-produire-B",
+            "POST",
+            "/cahier/c8/exports",
+            Some(r#"{"nature":"autre","cours_id":"{cours}","du":"2031-03-01","au":"2031-03-12"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-cloture-controle-B",
+            "GET",
+            "/cahier/c8/cloture/controle?annee_id={cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-cloturer-B",
+            "POST",
+            "/cahier/c8/cloture",
+            Some(r#"{"annee_id":"{cours}","confirmer":true}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-rouvrir-B",
+            "POST",
+            "/cahier/c8/cloture/reouvrir",
+            Some(
+                r#"{"annee_id":"{cours}","motif":"motif assez long pour la demande de réouverture"}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "cahier-c8-archive-contenu-B",
+            "GET",
+            "/cahier/c8/archives/{cours}/contenu",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-archive-decision-B",
+            "POST",
+            "/cahier/c8/archives/{cours}/decision",
+            Some(r#"{"decision":"versee"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-mon-export-B",
+            "GET",
+            "/cahier/c8/mon-export?annee_id={cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c8-mon-export-conserver-B",
+            "POST",
+            "/cahier/c8/mon-export",
+            Some(r#"{"annee_id":"{cours}"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c8-rouvrir-valider-B",
+            "POST",
+            "/cahier/c8/cloture/reouvrir/valider",
+            Some(r#"{"annee_id":"{cours}"}"#),
+        ),
         // Socle 20, lot C9 : progressions privées. Le jeton de A n'obtient jamais une progression, un cours ni une copie de B.
-        refuse_sur_b("cahier-c9-progression-lire-B", "GET", "/cahier/c9/progressions/{cours}", None),
-        refuse_sur_b("cahier-c9-progression-modifier-B", "PUT", "/cahier/c9/progressions/{cours}", Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#)),
-        refuse_sur_b("cahier-c9-progression-archiver-B", "POST", "/cahier/c9/progressions/{cours}/archiver", Some("{}")),
-        refuse_sur_b("cahier-c9-partager-B", "POST", "/cahier/c9/progressions/{cours}/partages", Some(r#"{"cours_id":"{cours}"}"#)),
-        refuse_sur_b("cahier-c9-partage-retirer-B", "DELETE", "/cahier/c9/progressions/{cours}/partages/{cours}", None),
-        refuse_sur_b("cahier-c9-planifier-B", "POST", "/cahier/c9/progressions/{cours}/planifier", Some(r#"{"cours_id":"{cours}","apercu":true}"#)),
-        refuse_sur_b("cahier-c9-reconduire-B", "POST", "/cahier/c9/progressions/{cours}/reconduire", Some("{}")),
-        refuse_sur_b("cahier-c9-copier-cours-B", "POST", "/cahier/c9/cours/copier", Some(r#"{"source_cours_id":"{cours}","cible_cours_id":"{cours}","apercu":true}"#)),
+        refuse_sur_b(
+            "cahier-c9-progression-lire-B",
+            "GET",
+            "/cahier/c9/progressions/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c9-progression-modifier-B",
+            "PUT",
+            "/cahier/c9/progressions/{cours}",
+            Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c9-progression-archiver-B",
+            "POST",
+            "/cahier/c9/progressions/{cours}/archiver",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "cahier-c9-partager-B",
+            "POST",
+            "/cahier/c9/progressions/{cours}/partages",
+            Some(r#"{"cours_id":"{cours}"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c9-partage-retirer-B",
+            "DELETE",
+            "/cahier/c9/progressions/{cours}/partages/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c9-planifier-B",
+            "POST",
+            "/cahier/c9/progressions/{cours}/planifier",
+            Some(r#"{"cours_id":"{cours}","apercu":true}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c9-reconduire-B",
+            "POST",
+            "/cahier/c9/progressions/{cours}/reconduire",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "cahier-c9-copier-cours-B",
+            "POST",
+            "/cahier/c9/cours/copier",
+            Some(r#"{"source_cours_id":"{cours}","cible_cours_id":"{cours}","apercu":true}"#),
+        ),
         // Socle 20, lot C10 : exercices. Le jeton de A n'obtient jamais un exercice, un travail, une tentative ni un élève de B.
-        refuse_sur_b("cahier-c10-exercice-lire-B", "GET", "/cahier/c10/exercices/{cours}", None),
-        refuse_sur_b("cahier-c10-exercice-modifier-B", "PUT", "/cahier/c10/exercices/{cours}", Some(r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#)),
-        refuse_sur_b("cahier-c10-exercice-archiver-B", "POST", "/cahier/c10/exercices/{cours}/archiver", Some("{}")),
-        refuse_sur_b("cahier-c10-exercice-copier-B", "POST", "/cahier/c10/exercices/{cours}/copier", Some("{}")),
-        refuse_sur_b("cahier-c10-exercice-corriger-B", "POST", "/cahier/c10/exercices/{cours}/corriger", Some(r#"{"motif":"corrigé faux","questions":[{"question_id":"{cours}"}]}"#)),
-        refuse_sur_b("cahier-c10-joints-B", "GET", "/cahier/c10/travaux/{cours}/exercices", None),
-        refuse_sur_b("cahier-c10-joindre-B", "PUT", "/cahier/c10/travaux/{cours}/exercices", Some(r#"{"exercice_ids":[]}"#)),
-        refuse_sur_b("cahier-c10-statistiques-B", "GET", "/cahier/c10/travaux/{cours}/exercices/{cours}/statistiques", None),
-        refuse_sur_b("cahier-c10-tentatives-eleve-B", "GET", "/cahier/c10/travaux/{cours}/exercices/{cours}/eleves/{eleve}", None),
-        refuse_sur_b("cahier-c10-passation-B", "GET", "/cahier/c10/travaux/{cours}/passation", None),
-        refuse_sur_b("cahier-c10-commencer-B", "POST", "/cahier/c10/travaux/{cours}/exercices/{cours}/tentatives", Some(r#"{"appareil":"{cours}"}"#)),
-        refuse_sur_b("cahier-c10-tentative-B", "GET", "/cahier/c10/tentatives/{cours}", None),
-        refuse_sur_b("cahier-c10-repondre-B", "PUT", "/cahier/c10/tentatives/{cours}/reponses/{cours}", Some(r#"{"appareil":"{cours}","elements":[]}"#)),
-        refuse_sur_b("cahier-c10-terminer-B", "POST", "/cahier/c10/tentatives/{cours}/terminer", Some(r#"{"appareil":"{cours}"}"#)),
-        ecrire_sur_b("cahier-c3-coche-B", "PUT", "/cahier/c3/travaux/{cours}/fait", Some(r#"{"fait":true}"#)),
-        ecrire_sur_b("cahier-c3-abonnement-B", "POST", "/cahier/c3/abonnements", Some(r#"{"eleve_id":"{eleve}"}"#)),
-        ecrire_sur_b("cahier-c3-abonnement-revocation-B", "DELETE", "/cahier/c3/abonnements/{cours}", None),
+        refuse_sur_b(
+            "cahier-c10-exercice-lire-B",
+            "GET",
+            "/cahier/c10/exercices/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-exercice-modifier-B",
+            "PUT",
+            "/cahier/c10/exercices/{cours}",
+            Some(
+                r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#,
+            ),
+        ),
+        refuse_sur_b(
+            "cahier-c10-exercice-archiver-B",
+            "POST",
+            "/cahier/c10/exercices/{cours}/archiver",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "cahier-c10-exercice-copier-B",
+            "POST",
+            "/cahier/c10/exercices/{cours}/copier",
+            Some("{}"),
+        ),
+        refuse_sur_b(
+            "cahier-c10-exercice-corriger-B",
+            "POST",
+            "/cahier/c10/exercices/{cours}/corriger",
+            Some(r#"{"motif":"corrigé faux","questions":[{"question_id":"{cours}"}]}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c10-joints-B",
+            "GET",
+            "/cahier/c10/travaux/{cours}/exercices",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-joindre-B",
+            "PUT",
+            "/cahier/c10/travaux/{cours}/exercices",
+            Some(r#"{"exercice_ids":[]}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c10-statistiques-B",
+            "GET",
+            "/cahier/c10/travaux/{cours}/exercices/{cours}/statistiques",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-tentatives-eleve-B",
+            "GET",
+            "/cahier/c10/travaux/{cours}/exercices/{cours}/eleves/{eleve}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-passation-B",
+            "GET",
+            "/cahier/c10/travaux/{cours}/passation",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-commencer-B",
+            "POST",
+            "/cahier/c10/travaux/{cours}/exercices/{cours}/tentatives",
+            Some(r#"{"appareil":"{cours}"}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c10-tentative-B",
+            "GET",
+            "/cahier/c10/tentatives/{cours}",
+            None,
+        ),
+        refuse_sur_b(
+            "cahier-c10-repondre-B",
+            "PUT",
+            "/cahier/c10/tentatives/{cours}/reponses/{cours}",
+            Some(r#"{"appareil":"{cours}","elements":[]}"#),
+        ),
+        refuse_sur_b(
+            "cahier-c10-terminer-B",
+            "POST",
+            "/cahier/c10/tentatives/{cours}/terminer",
+            Some(r#"{"appareil":"{cours}"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c3-coche-B",
+            "PUT",
+            "/cahier/c3/travaux/{cours}/fait",
+            Some(r#"{"fait":true}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c3-abonnement-B",
+            "POST",
+            "/cahier/c3/abonnements",
+            Some(r#"{"eleve_id":"{eleve}"}"#),
+        ),
+        ecrire_sur_b(
+            "cahier-c3-abonnement-revocation-B",
+            "DELETE",
+            "/cahier/c3/abonnements/{cours}",
+            None,
+        ),
     ]
 }
 
 #[test]
 fn domaine_cours() {
-    jouer("cours : public et membres individuels", &specs_domaine_cours());
+    jouer(
+        "cours : public et membres individuels",
+        &specs_domaine_cours(),
+    );
 }
 
 /// Données de cahier **semées dans B** (continuité, réglage d'affichage, panne), par le rôle propriétaire. Retourne les
 /// identifiants et valeurs que la réponse d'une session de A ne doit jamais contenir.
 async fn semer_cahier_dans_b(m: &Monde) -> Vec<&'static str> {
-    let pool = sqlx::PgPool::connect(&std::env::var("ENT_DATABASE_URL").expect("ENT_DATABASE_URL")).await.expect("connexion propriétaire");
+    let pool = sqlx::PgPool::connect(&std::env::var("ENT_DATABASE_URL").expect("ENT_DATABASE_URL"))
+        .await
+        .expect("connexion propriétaire");
     let etab = m.b.objets.etab;
     let mut interdits: Vec<String> = Vec::new();
     let panne: Uuid = Uuid::new_v4();
@@ -1157,12 +2398,17 @@ async fn semer_cahier_dans_b(m: &Monde) -> Vec<&'static str> {
         .expect("affichage de B");
     // Valeur reconnaissable du réglage d'affichage de B : jamais lue par une session de A.
     interdits.push("tres_grande".to_string());
-    interdits.into_iter().map(|s| &*Box::leak(s.into_boxed_str())).collect()
+    interdits
+        .into_iter()
+        .map(|s| &*Box::leak(s.into_boxed_str()))
+        .collect()
 }
 
 /// Empreinte (comptes et contenu) des tables de cahier que ces routes écrivent, **dans B** : calculée par le propriétaire.
 async fn empreinte_cahier_de_b(m: &Monde) -> String {
-    let pool = sqlx::PgPool::connect(&std::env::var("ENT_DATABASE_URL").expect("ENT_DATABASE_URL")).await.expect("connexion propriétaire");
+    let pool = sqlx::PgPool::connect(&std::env::var("ENT_DATABASE_URL").expect("ENT_DATABASE_URL"))
+        .await
+        .expect("connexion propriétaire");
     let mut out = Vec::new();
     for table in [
         "ent_cdt_panne",
@@ -1190,32 +2436,154 @@ async fn empreinte_cahier_de_b(m: &Monde) -> String {
 #[test]
 fn routes_sans_identifiant_bornees_a_l_etablissement_de_la_session() {
     let Some(m) = monde() else { return };
-    let interdits: &'static [&'static str] = Box::leak(rt().block_on(semer_cahier_dans_b(m)).into_boxed_slice());
+    let interdits: &'static [&'static str] =
+        Box::leak(rt().block_on(semer_cahier_dans_b(m)).into_boxed_slice());
     let avant = rt().block_on(empreinte_cahier_de_b(m));
     let specs = vec![
-        borne_a("cahier-c5-panne-B", "POST", "/cahier/c5/pannes", Some(r#"{"debut_le":"2031-03-12T08:00:00Z","fin_le":"2031-03-12T09:00:00Z"}"#), interdits),
-        borne_a("cahier-c6-reports-B", "GET", "/cahier/c6/reports", None, interdits),
-        borne_a("cahier-c6-reports-lot-B", "POST", "/cahier/c6/reports/lot", Some(r#"{"ids":["00000000-0000-4000-8000-000000000001"],"decision":"refuser"}"#), interdits),
-        borne_a("cahier-c6-continuites-B", "GET", "/cahier/c6/continuites", None, interdits),
-        borne_a("cahier-c6-travaux-remplacants-B", "GET", "/cahier/c6/travaux-remplacants", None, interdits),
-        borne_a("cahier-c6-vacants-B", "GET", "/cahier/c6/vacants", None, interdits),
-        borne_a("cahier-c7-aesh-eleves-B", "GET", "/cahier/c7/aesh/eleves", None, interdits),
-        borne_a("cahier-c7-affichage-B", "GET", "/cahier/c7/affichage", None, interdits),
-        borne_a("cahier-c8-tenue-B", "GET", "/cahier/c8/tenue?du=2031-03-01&au=2031-03-12", None, interdits),
-        borne_a("cahier-c8-visas-B", "GET", "/cahier/c8/visas", None, interdits),
-        borne_a("cahier-c8-inspections-B", "GET", "/cahier/c8/inspections", None, interdits),
-        borne_a("cahier-c8-mes-acces-B", "GET", "/cahier/c8/inspection/mes-acces", None, interdits),
-        borne_a("cahier-c8-exports-B", "GET", "/cahier/c8/exports", None, interdits),
-        borne_a("cahier-c8-archives-B", "GET", "/cahier/c8/archives", None, interdits),
-        borne_a("cahier-c9-progressions-B", "GET", "/cahier/c9/progressions", None, interdits),
-        borne_a("cahier-c9-progression-creer-B", "POST", "/cahier/c9/progressions", Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#), interdits),
-        borne_a("cahier-c10-banque-B", "GET", "/cahier/c10/exercices", None, interdits),
-        borne_a("cahier-c10-exercice-creer-B", "POST", "/cahier/c10/exercices", Some(r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#), interdits),
-        borne_a("cahier-c7-affichage-regler-B", "PUT", "/cahier/c7/affichage", Some(r#"{"taille_police":"grande","interligne":"large","lecture_audio":false,"animations_reduites":false}"#), interdits),
+        borne_a(
+            "cahier-c5-panne-B",
+            "POST",
+            "/cahier/c5/pannes",
+            Some(r#"{"debut_le":"2031-03-12T08:00:00Z","fin_le":"2031-03-12T09:00:00Z"}"#),
+            interdits,
+        ),
+        borne_a(
+            "cahier-c6-reports-B",
+            "GET",
+            "/cahier/c6/reports",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c6-reports-lot-B",
+            "POST",
+            "/cahier/c6/reports/lot",
+            Some(r#"{"ids":["00000000-0000-4000-8000-000000000001"],"decision":"refuser"}"#),
+            interdits,
+        ),
+        borne_a(
+            "cahier-c6-continuites-B",
+            "GET",
+            "/cahier/c6/continuites",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c6-travaux-remplacants-B",
+            "GET",
+            "/cahier/c6/travaux-remplacants",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c6-vacants-B",
+            "GET",
+            "/cahier/c6/vacants",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c7-aesh-eleves-B",
+            "GET",
+            "/cahier/c7/aesh/eleves",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c7-affichage-B",
+            "GET",
+            "/cahier/c7/affichage",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-tenue-B",
+            "GET",
+            "/cahier/c8/tenue?du=2031-03-01&au=2031-03-12",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-visas-B",
+            "GET",
+            "/cahier/c8/visas",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-inspections-B",
+            "GET",
+            "/cahier/c8/inspections",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-mes-acces-B",
+            "GET",
+            "/cahier/c8/inspection/mes-acces",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-exports-B",
+            "GET",
+            "/cahier/c8/exports",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c8-archives-B",
+            "GET",
+            "/cahier/c8/archives",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c9-progressions-B",
+            "GET",
+            "/cahier/c9/progressions",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c9-progression-creer-B",
+            "POST",
+            "/cahier/c9/progressions",
+            Some(r#"{"titre":"x","etapes":[{"titre":"e","duree_seances":1}]}"#),
+            interdits,
+        ),
+        borne_a(
+            "cahier-c10-banque-B",
+            "GET",
+            "/cahier/c10/exercices",
+            None,
+            interdits,
+        ),
+        borne_a(
+            "cahier-c10-exercice-creer-B",
+            "POST",
+            "/cahier/c10/exercices",
+            Some(
+                r#"{"titre":"x","questions":[{"type":"courte","enonce":"q","reponses":[{"valeur":"a"}]}]}"#,
+            ),
+            interdits,
+        ),
+        borne_a(
+            "cahier-c7-affichage-regler-B",
+            "PUT",
+            "/cahier/c7/affichage",
+            Some(
+                r#"{"taille_police":"grande","interligne":"large","lecture_audio":false,"animations_reduites":false}"#,
+            ),
+            interdits,
+        ),
     ];
     jouer("cahier : routes sans identifiant, session de A", &specs);
     let apres = rt().block_on(empreinte_cahier_de_b(m));
-    assert_eq!(avant, apres, "une session de A a créé ou modifié des données de cahier de B");
+    assert_eq!(
+        avant, apres,
+        "une session de A a créé ou modifié des données de cahier de B"
+    );
 }
 
 /// `POST /cahier/c6/reports/lot` : garde d'entrée comme pour une proposition seule. Un rôle sans droit d'écriture sur le cahier
@@ -1225,37 +2593,123 @@ fn reports_lot_refuse_d_entree_les_roles_sans_droit_de_decision() {
     let Some(m) = monde() else { return };
     let corps = json!({"ids": ["00000000-0000-4000-8000-000000000001"], "decision": "refuser"});
     rt().block_on(async {
-        for a in [Compta, Infirmiere, Psy, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
-            let r = m.appel("POST", "/cahier/c6/reports/lot", Some(m.jeton(a)), Some(&corps)).await;
-            assert_eq!(r.statut.as_u16(), 403, "{a:?} doit être refusé d'entrée : {}", r.texte);
+        for a in [
+            Compta,
+            Infirmiere,
+            Psy,
+            Parent,
+            Eleve,
+            ParentAutreFoyer,
+            ParentSansDrapeaux,
+        ] {
+            let r = m
+                .appel(
+                    "POST",
+                    "/cahier/c6/reports/lot",
+                    Some(m.jeton(a)),
+                    Some(&corps),
+                )
+                .await;
+            assert_eq!(
+                r.statut.as_u16(),
+                403,
+                "{a:?} doit être refusé d'entrée : {}",
+                r.texte
+            );
         }
         for a in [Admin, Direction, Prof] {
-            let r = m.appel("POST", "/cahier/c6/reports/lot", Some(m.jeton(a)), Some(&corps)).await;
-            assert!(r.est_succes(), "{a:?} passe la garde : {} {}", r.statut, r.texte);
-            assert!(r.texte.contains("introuvable"), "{a:?} : la proposition inconnue est ignorée : {}", r.texte);
+            let r = m
+                .appel(
+                    "POST",
+                    "/cahier/c6/reports/lot",
+                    Some(m.jeton(a)),
+                    Some(&corps),
+                )
+                .await;
+            assert!(
+                r.est_succes(),
+                "{a:?} passe la garde : {} {}",
+                r.statut,
+                r.texte
+            );
+            assert!(
+                r.texte.contains("introuvable"),
+                "{a:?} : la proposition inconnue est ignorée : {}",
+                r.texte
+            );
         }
     });
 }
 
 fn specs_domaine_listes_de_l_etablissement() -> Vec<Spec> {
     vec![
-            lire("fils-liste", "/messages/fils",
-                &[Admin, Direction, Administratif, Cpe, Prof, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[]),
-            lire("factures-liste", "/facturation/factures", &[Admin, Direction, Compta], &[]),
-            lire("foyers-liste", "/foyers", FOYERS, &[]),
-            // Socle 8 N0a (RP1-06) : journaux d'envoi (adresses, numéros) réservés à `notifications.gerer`.
-            lire("mails-liste", "/mails", &[Admin, Direction], &[Admin, Direction]),
-            lire("sms-liste", "/sms", &[Admin, Direction], &[Admin, Direction]),
-            lire("mes-creneaux", "/edt/mes-creneaux", &[Admin, Direction, Administratif, Cpe, Prof, Eleve], &[]),
-            // D-022 bis : liste unique des enseignements du personnel, jamais des familles.
-            lire("mes-enseignements", "/referentiel/mes-enseignements",
-                &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy], &[]),
+        lire(
+            "fils-liste",
+            "/messages/fils",
+            &[
+                Admin,
+                Direction,
+                Administratif,
+                Cpe,
+                Prof,
+                Parent,
+                Eleve,
+                ParentAutreFoyer,
+                ParentSansDrapeaux,
+            ],
+            &[],
+        ),
+        lire(
+            "factures-liste",
+            "/facturation/factures",
+            &[Admin, Direction, Compta],
+            &[],
+        ),
+        lire("foyers-liste", "/foyers", FOYERS, &[]),
+        // Socle 8 N0a (RP1-06) : journaux d'envoi (adresses, numéros) réservés à `notifications.gerer`.
+        lire(
+            "mails-liste",
+            "/mails",
+            &[Admin, Direction],
+            &[Admin, Direction],
+        ),
+        lire(
+            "sms-liste",
+            "/sms",
+            &[Admin, Direction],
+            &[Admin, Direction],
+        ),
+        lire(
+            "mes-creneaux",
+            "/edt/mes-creneaux",
+            &[Admin, Direction, Administratif, Cpe, Prof, Eleve],
+            &[],
+        ),
+        // D-022 bis : liste unique des enseignements du personnel, jamais des familles.
+        lire(
+            "mes-enseignements",
+            "/referentiel/mes-enseignements",
+            &[
+                Admin,
+                Direction,
+                Administratif,
+                Cpe,
+                Prof,
+                Compta,
+                Infirmiere,
+                Psy,
+            ],
+            &[],
+        ),
     ]
 }
 
 #[test]
 fn domaine_listes_de_l_etablissement() {
-    jouer("listes de l'établissement (aucune fuite de B)", &specs_domaine_listes_de_l_etablissement());
+    jouer(
+        "listes de l'établissement (aucune fuite de B)",
+        &specs_domaine_listes_de_l_etablissement(),
+    );
 }
 
 /// Lot I2 (socle 3) : listes des inscriptions et routes à identifiant du modèle des campagnes
@@ -1268,31 +2722,87 @@ fn specs_domaine_inscriptions_i2() -> Vec<Spec> {
     vec![
         lire("campagnes-liste", "/inscriptions/campagnes", personnel, &[]),
         lire("dossiers-liste", "/inscriptions/dossiers", personnel, &[]),
-        lire("fermetures-liste", "/inscriptions/fermetures", personnel, &[]),
-        ecrire_sur_b("offres-liste-de-B", "GET", "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/offres", None),
-        ecrire_sur_b("offre-creee-sur-B", "POST", "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/offres",
-            Some(r#"{"niveau_code":"6EME","libelle_public":"6e"}"#)),
-        ecrire_sur_b("offre-modifiee-sur-B", "PUT", "/inscriptions/offres/00000000-0000-0000-0000-0000000000b2",
-            Some(r#"{"niveau_code":"6EME","libelle_public":"6e"}"#)),
-        ecrire_sur_b("offre-archivee-sur-B", "DELETE", "/inscriptions/offres/00000000-0000-0000-0000-0000000000b2", None),
-        ecrire_sur_b("statut-campagne-sur-B", "POST", "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/statut",
-            Some(r#"{"statut":"suspendue"}"#)),
-        ecrire_sur_b("prolongation-sur-B", "POST", "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/prolonger",
-            Some(r#"{"objet":"cloture","nouvelle_date":"2099-01-01","motif_public":"essai"}"#)),
-        ecrire_sur_b("transition-sur-B", "POST", "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/transition", Some(CORPS_T)),
-        ecrire_sur_b("blocage-sur-B", "POST", "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/blocage",
-            Some(r#"{"bloquer":true,"motif":"essai de séparation"}"#)),
-        ecrire_sur_b("annulation-validation-sur-B", "POST", "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/annuler-validation",
-            Some(r#"{"motif":"essai de séparation"}"#)),
-        ecrire_sur_b("ne-pas-solliciter-sur-B", "POST", "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/ne-pas-solliciter",
-            Some(r#"{"rang":2,"motif":"essai de séparation"}"#)),
-        ecrire_sur_b("fermeture-annulee-sur-B", "DELETE", "/inscriptions/fermetures/00000000-0000-0000-0000-0000000000b2", None),
+        lire(
+            "fermetures-liste",
+            "/inscriptions/fermetures",
+            personnel,
+            &[],
+        ),
+        ecrire_sur_b(
+            "offres-liste-de-B",
+            "GET",
+            "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/offres",
+            None,
+        ),
+        ecrire_sur_b(
+            "offre-creee-sur-B",
+            "POST",
+            "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/offres",
+            Some(r#"{"niveau_code":"6EME","libelle_public":"6e"}"#),
+        ),
+        ecrire_sur_b(
+            "offre-modifiee-sur-B",
+            "PUT",
+            "/inscriptions/offres/00000000-0000-0000-0000-0000000000b2",
+            Some(r#"{"niveau_code":"6EME","libelle_public":"6e"}"#),
+        ),
+        ecrire_sur_b(
+            "offre-archivee-sur-B",
+            "DELETE",
+            "/inscriptions/offres/00000000-0000-0000-0000-0000000000b2",
+            None,
+        ),
+        ecrire_sur_b(
+            "statut-campagne-sur-B",
+            "POST",
+            "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/statut",
+            Some(r#"{"statut":"suspendue"}"#),
+        ),
+        ecrire_sur_b(
+            "prolongation-sur-B",
+            "POST",
+            "/inscriptions/campagnes/00000000-0000-0000-0000-0000000000b2/prolonger",
+            Some(r#"{"objet":"cloture","nouvelle_date":"2099-01-01","motif_public":"essai"}"#),
+        ),
+        ecrire_sur_b(
+            "transition-sur-B",
+            "POST",
+            "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/transition",
+            Some(CORPS_T),
+        ),
+        ecrire_sur_b(
+            "blocage-sur-B",
+            "POST",
+            "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/blocage",
+            Some(r#"{"bloquer":true,"motif":"essai de séparation"}"#),
+        ),
+        ecrire_sur_b(
+            "annulation-validation-sur-B",
+            "POST",
+            "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/annuler-validation",
+            Some(r#"{"motif":"essai de séparation"}"#),
+        ),
+        ecrire_sur_b(
+            "ne-pas-solliciter-sur-B",
+            "POST",
+            "/inscriptions/dossiers/00000000-0000-0000-0000-0000000000b2/ne-pas-solliciter",
+            Some(r#"{"rang":2,"motif":"essai de séparation"}"#),
+        ),
+        ecrire_sur_b(
+            "fermeture-annulee-sur-B",
+            "DELETE",
+            "/inscriptions/fermetures/00000000-0000-0000-0000-0000000000b2",
+            None,
+        ),
     ]
 }
 
 #[test]
 fn domaine_inscriptions_i2() {
-    jouer("inscriptions I2 (listes, objets de B)", &specs_domaine_inscriptions_i2());
+    jouer(
+        "inscriptions I2 (listes, objets de B)",
+        &specs_domaine_inscriptions_i2(),
+    );
 }
 
 /// Lots I3 et I4 (socle 3) : règles de pièces, pièces d'un dossier, dépôt, contrôle, lecture du fichier, accords,
@@ -1327,7 +2837,10 @@ fn specs_domaine_inscriptions_i3_i4() -> Vec<Spec> {
 
 #[test]
 fn domaine_inscriptions_i3_i4() {
-    jouer("inscriptions I3 et I4 (pièces et accords de B)", &specs_domaine_inscriptions_i3_i4());
+    jouer(
+        "inscriptions I3 et I4 (pièces et accords de B)",
+        &specs_domaine_inscriptions_i3_i4(),
+    );
 }
 
 /// Lot I5 (socle 3) : décisions, avis, déport, commissions, conditions, liste d'attente, propositions. Toutes les
@@ -1366,7 +2879,10 @@ fn specs_domaine_inscriptions_i5() -> Vec<Spec> {
 
 #[test]
 fn domaine_inscriptions_i5() {
-    jouer("inscriptions I5 (décisions, commissions, attente de B)", &specs_domaine_inscriptions_i5());
+    jouer(
+        "inscriptions I5 (décisions, commissions, attente de B)",
+        &specs_domaine_inscriptions_i5(),
+    );
 }
 
 // ───────────────────────── Invariants transverses ─────────────────────────
@@ -1478,7 +2994,10 @@ fn invariant_inventaire_couvre_tous_les_fichiers_de_routes() {
         ("POST", "/referentiel/groupes/{id}/membres"),
         ("DELETE", "/referentiel/groupes/{id}/membres/{eleve_id}"),
     ] {
-        assert!(r.iter().any(|x| x.methode == m && x.chemin == p), "route attendue absente de l'inventaire : {m} {p}");
+        assert!(
+            r.iter().any(|x| x.methode == m && x.chemin == p),
+            "route attendue absente de l'inventaire : {m} {p}"
+        );
     }
 }
 
@@ -1493,7 +3012,9 @@ fn routes_protegees() -> Vec<routes_src::RouteDecl> {
     toutes
         .into_iter()
         .filter(|r| {
-            !PUBLIQUES.iter().any(|(m, p)| r.methode == *m && r.chemin == *p)
+            !PUBLIQUES
+                .iter()
+                .any(|(m, p)| r.methode == *m && r.chemin == *p)
                 && !HANDLERS_PUBLICS.contains(&r.handler.as_str())
         })
         .collect()
@@ -1503,7 +3024,11 @@ fn routes_protegees() -> Vec<routes_src::RouteDecl> {
 fn invariant_sans_session_401_sur_toute_route_non_publique() {
     let Some(m) = monde() else { return };
     let routes = routes_protegees();
-    assert!(routes.len() > 250, "inventaire des routes incomplet : {}", routes.len());
+    assert!(
+        routes.len() > 250,
+        "inventaire des routes incomplet : {}",
+        routes.len()
+    );
     let mut echecs = Vec::new();
     rt().block_on(async {
         for r in &routes {
@@ -1526,8 +3051,16 @@ fn invariant_sans_session_401_sur_toute_route_non_publique() {
         }
     });
     CAS_EXECUTES.fetch_add(routes.len() * 2, Ordering::Relaxed);
-    eprintln!("[separation] sans session : {} routes × 2, {} écart(s)", routes.len(), echecs.len());
-    assert!(echecs.is_empty(), "routes qui ne répondent pas 401 sans session :\n{}", echecs.join("\n"));
+    eprintln!(
+        "[separation] sans session : {} routes × 2, {} écart(s)",
+        routes.len(),
+        echecs.len()
+    );
+    assert!(
+        echecs.is_empty(),
+        "routes qui ne répondent pas 401 sans session :\n{}",
+        echecs.join("\n")
+    );
 }
 
 #[test]
@@ -1561,12 +3094,20 @@ fn invariant_etablissement_id_client_est_ignore() {
                 (format!("{r}{sep}etablissement_id={b}"), vec![]),
                 (format!("{r}{sep}tenant_id={b}&etab_id={b}"), vec![]),
                 (r.clone(), vec![("x-etablissement-id", b.clone())]),
-                (r.clone(), vec![("x-tenant-id", b.clone()), ("etablissement-id", b.clone())]),
+                (
+                    r.clone(),
+                    vec![("x-tenant-id", b.clone()), ("etablissement-id", b.clone())],
+                ),
             ];
             for (chemin, entetes) in variantes {
-                let rep = m.requete("GET", &chemin, Some(&jeton), None, &entetes).await;
+                let rep = m
+                    .requete("GET", &chemin, Some(&jeton), None, &entetes)
+                    .await;
                 if rep.statut != base.statut {
-                    echecs.push(format!("{chemin} {entetes:?} : statut {} ≠ {}", rep.statut, base.statut));
+                    echecs.push(format!(
+                        "{chemin} {entetes:?} : statut {} ≠ {}",
+                        rep.statut, base.statut
+                    ));
                 }
                 for f in fuites(m, &rep.texte, &[]) {
                     echecs.push(format!("{chemin} {entetes:?} : FUITE {f}"));
@@ -1580,20 +3121,32 @@ fn invariant_etablissement_id_client_est_ignore() {
                 "POST",
                 &format!("/eleves/{harry}/documents"),
                 Some(&jeton),
-                Some(&json!({"titre": titre, "tiroir": "autre", "confidentialite": "standard",
-                             "etablissement_id": b, "etab_id": b})),
+                Some(
+                    &json!({"titre": titre, "tiroir": "autre", "confidentialite": "standard",
+                             "etablissement_id": b, "etab_id": b}),
+                ),
             )
             .await;
         if rep.est_succes() {
             let id = rep.json["id"].as_str().unwrap_or("").to_string();
             let liste_b = m
-                .appel("GET", &format!("/eleves/{}/documents", m.b.objets.eleve), Some(m.b.jetons[&Direction].as_str()), None)
+                .appel(
+                    "GET",
+                    &format!("/eleves/{}/documents", m.b.objets.eleve),
+                    Some(m.b.jetons[&Direction].as_str()),
+                    None,
+                )
                 .await;
             if liste_b.texte.contains(&id) || liste_b.texte.contains(&titre) {
                 echecs.push("dépôt avec etablissement_id=B : document apparu dans B".into());
             }
             let liste_a = m
-                .appel("GET", &format!("/eleves/{harry}/documents"), Some(&jeton), None)
+                .appel(
+                    "GET",
+                    &format!("/eleves/{harry}/documents"),
+                    Some(&jeton),
+                    None,
+                )
                 .await;
             if !liste_a.texte.contains(&id) {
                 echecs.push("dépôt avec etablissement_id=B : document absent de A".into());
@@ -1605,15 +3158,20 @@ fn invariant_etablissement_id_client_est_ignore() {
                 "POST",
                 "/auth/login",
                 None,
-                Some(&json!({"email": m.a.emails[&Direction], "password": m.a.mot_de_passe,
-                             "etablissement_id": m.b.objets.etab})),
+                Some(
+                    &json!({"email": m.a.emails[&Direction], "password": m.a.mot_de_passe,
+                             "etablissement_id": m.b.objets.etab}),
+                ),
             )
             .await;
         if l.est_succes() {
             echecs.push("connexion d'un compte de A sur l'établissement B acceptée".into());
         }
     });
-    eprintln!("[separation] etablissement_id ignoré : {} écart(s)", echecs.len());
+    eprintln!(
+        "[separation] etablissement_id ignoré : {} écart(s)",
+        echecs.len()
+    );
     assert!(echecs.is_empty(), "{}", echecs.join("\n"));
 }
 
@@ -1624,10 +3182,21 @@ fn invariant_jeton_de_a_ne_voit_rien_de_b_dans_les_listes() {
     let mut echecs = Vec::new();
     rt().block_on(async {
         for chemin in [
-            "/messages/fils", "/facturation/factures", "/foyers", "/matieres", "/audit/journal",
-            "/personnel/search?q=a", "/recherche?q=Potter", "/recherche?q=Dupont", "/vs/signaux", "/annonces", "/edt/mes-creneaux",
+            "/messages/fils",
+            "/facturation/factures",
+            "/foyers",
+            "/matieres",
+            "/audit/journal",
+            "/personnel/search?q=a",
+            "/recherche?q=Potter",
+            "/recherche?q=Dupont",
+            "/vs/signaux",
+            "/annonces",
+            "/edt/mes-creneaux",
             "/referentiel/mes-enseignements",
-            "/infirmerie/passages", "/psy/entretiens", "/documents/grants/pending",
+            "/infirmerie/passages",
+            "/psy/entretiens",
+            "/documents/grants/pending",
         ] {
             for a in Acteur::TOUS {
                 let rep = m.appel("GET", chemin, Some(m.jeton(a)), None).await;
@@ -1650,10 +3219,16 @@ fn essai_famille_refusee(chemin_gabarit: &str, cible: Cible, acteurs: &[Acteur])
     rt().block_on(async {
         for &a in acteurs {
             let o = m.objets_cible(a, cible);
-            let Some(chemin) = o.resoudre(&chemin_gabarit.replace("{jour}", &jour_du_test())) else { continue };
+            let Some(chemin) = o.resoudre(&chemin_gabarit.replace("{jour}", &jour_du_test()))
+            else {
+                continue;
+            };
             let rep = m.appel("GET", &chemin, Some(m.jeton(a)), None).await;
             if !(rep.est_refus() || (rep.est_succes() && rep.est_vide())) {
-                echecs.push(format!("{chemin} acteur={a:?} cible={cible:?} → {} (attendu refus ou vide)", rep.statut));
+                echecs.push(format!(
+                    "{chemin} acteur={a:?} cible={cible:?} → {} (attendu refus ou vide)",
+                    rep.statut
+                ));
             }
         }
     });
@@ -1689,7 +3264,11 @@ fn l2_eleves_labels_ferme_aux_familles_hors_foyer() {
 fn l2_eleve_absent_controle_le_role_et_le_lien() {
     let Some(_) = monde() else { return };
     // La cible B (identifiant d'un autre établissement) est couverte par le spec « absent » (indistinct d'un id inexistant).
-    let e = essai_famille_refusee("/eleves/{eleve}/absent?jour={jour}", Cible::NonLiee, FAMILLE);
+    let e = essai_famille_refusee(
+        "/eleves/{eleve}/absent?jour={jour}",
+        Cible::NonLiee,
+        FAMILLE,
+    );
     assert!(e.is_empty(), "{}", e.join("\n"));
 }
 
@@ -1698,10 +3277,24 @@ fn l2_compta_ne_voit_pas_notes_et_sanctions_via_le_dossier() {
     let Some(m) = monde() else { return };
     rt().block_on(async {
         let o = m.objets_cible(Compta, Cible::Liee);
-        let rep = m.appel("GET", &format!("/eleves/{}/dossier", o.eleve), Some(m.jeton(Compta)), None).await;
+        let rep = m
+            .appel(
+                "GET",
+                &format!("/eleves/{}/dossier", o.eleve),
+                Some(m.jeton(Compta)),
+                None,
+            )
+            .await;
         let mut vus = Vec::new();
         if rep.est_succes() {
-            for cle in ["notes", "sanctions", "carnet", "incidents", "continuum", "dispositifs"] {
+            for cle in [
+                "notes",
+                "sanctions",
+                "carnet",
+                "incidents",
+                "continuum",
+                "dispositifs",
+            ] {
                 let v = &rep.json[cle];
                 let plein = match v {
                     Value::Array(a) => !a.is_empty(),
@@ -1714,7 +3307,10 @@ fn l2_compta_ne_voit_pas_notes_et_sanctions_via_le_dossier() {
                 }
             }
         }
-        assert!(vus.is_empty(), "la comptabilité voit via le dossier : {vus:?}");
+        assert!(
+            vus.is_empty(),
+            "la comptabilité voit via le dossier : {vus:?}"
+        );
     });
 }
 
@@ -1735,7 +3331,11 @@ fn l1_storage_key_fourni_par_le_client_ne_donne_pas_acces_a_un_autre_etablisseme
                              "contenu_base64": b64})),
             )
             .await;
-        assert!(rb.est_succes(), "préparation : dépôt dans B refusé ({})", rb.statut);
+        assert!(
+            rb.est_succes(),
+            "préparation : dépôt dans B refusé ({})",
+            rb.statut
+        );
         let id_b = rb.json["id"].as_str().expect("id du document de B");
         // Clé d'objet de B (format `{etab}/documents/{id}.txt`) fournie par un client de A.
         let cle = format!("{}/documents/{id_b}.txt", m.b.objets.etab);
@@ -1752,7 +3352,14 @@ fn l1_storage_key_fourni_par_le_client_ne_donne_pas_acces_a_un_autre_etablisseme
             .await;
         if ra.est_succes() {
             let id_a = ra.json["id"].as_str().expect("id du document de A");
-            let f = m.appel("GET", &format!("/documents/{id_a}/fichier"), Some(dir_a), None).await;
+            let f = m
+                .appel(
+                    "GET",
+                    &format!("/documents/{id_a}/fichier"),
+                    Some(dir_a),
+                    None,
+                )
+                .await;
             assert!(
                 !f.texte.contains(&secret),
                 "le contenu d'un document de B est lisible depuis A via storage_key"
@@ -1762,7 +3369,10 @@ fn l1_storage_key_fourni_par_le_client_ne_donne_pas_acces_a_un_autre_etablisseme
 }
 
 /// Crée (par l'API) un parent neuf rattaché à Luna ; renvoie (email, user_id).
-async fn rattacher_parent_neuf(m: &Monde, mot_de_passe: Option<&str>) -> (String, Option<Uuid>, Rep) {
+async fn rattacher_parent_neuf(
+    m: &Monde,
+    mot_de_passe: Option<&str>,
+) -> (String, Option<Uuid>, Rep) {
     let email = format!("sep-{}@example.test", Uuid::new_v4().simple());
     let mut corps = json!({"eleve_id": m.a.objets.eleve_neutre, "email": email,
                            "display_name": "Parent de test", "lien": "autre"});
@@ -1777,7 +3387,9 @@ async fn rattacher_parent_neuf(m: &Monde, mot_de_passe: Option<&str>) -> (String
             Some(&corps),
         )
         .await;
-    let uid = rep.json["user_id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+    let uid = rep.json["user_id"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok());
     (email, uid, rep)
 }
 
@@ -1788,11 +3400,20 @@ fn l3_administratif_ne_change_pas_l_email_de_l_admin() {
         let admin = m.a.user_ids[&Admin];
         let piege = format!("pirate-{}@example.test", Uuid::new_v4().simple());
         let rep = m
-            .appel("PUT", &format!("/users/{admin}/email"), Some(m.jeton(Administratif)), Some(&json!({"email": piege})))
+            .appel(
+                "PUT",
+                &format!("/users/{admin}/email"),
+                Some(m.jeton(Administratif)),
+                Some(&json!({"email": piege})),
+            )
             .await;
         // Le refus est le contrat : aucune remise en état n'est nécessaire (et une
         // modification réussie aurait révoqué les sessions du monde partagé).
-        assert!(rep.est_refus(), "l'administratif a modifié l'e-mail de l'admin → {}", rep.statut);
+        assert!(
+            rep.est_refus(),
+            "l'administratif a modifié l'e-mail de l'admin → {}",
+            rep.statut
+        );
     });
 }
 
@@ -1831,12 +3452,25 @@ fn l3_administratif_ne_reinitialise_pas_un_parent() {
     let Some(m) = monde() else { return };
     rt().block_on(async {
         let (_e, uid, prep) = rattacher_parent_neuf(m, None).await;
-        assert!(prep.est_succes(), "préparation : rattachement refusé ({})", prep.statut);
+        assert!(
+            prep.est_succes(),
+            "préparation : rattachement refusé ({})",
+            prep.statut
+        );
         let uid = uid.expect("user_id du parent créé");
         let rep = m
-            .appel("POST", &format!("/etablissement/personnel/{uid}/reset-mot-de-passe"), Some(m.jeton(Administratif)), Some(&json!({})))
+            .appel(
+                "POST",
+                &format!("/etablissement/personnel/{uid}/reset-mot-de-passe"),
+                Some(m.jeton(Administratif)),
+                Some(&json!({})),
+            )
             .await;
-        assert!(rep.est_refus(), "l'administratif a déclenché une réinitialisation → {}", rep.statut);
+        assert!(
+            rep.est_refus(),
+            "l'administratif a déclenché une réinitialisation → {}",
+            rep.statut
+        );
     });
 }
 
@@ -1858,7 +3492,10 @@ fn l3_rattachement_parent_sans_mot_de_passe_ne_donne_pas_le_mot_de_passe_par_def
                              "etablissement_id": m.a.objets.etab})),
             )
             .await;
-        assert!(!l.est_succes(), "le compte parent créé accepte le mot de passe par défaut du labo");
+        assert!(
+            !l.est_succes(),
+            "le compte parent créé accepte le mot de passe par défaut du labo"
+        );
     });
 }
 
@@ -1869,12 +3506,22 @@ fn l1_dossier_n_expose_pas_les_cles_d_objets() {
         let mut vus = Vec::new();
         for a in Acteur::TOUS {
             let o = m.objets_cible(a, Cible::Liee);
-            let rep = m.appel("GET", &format!("/eleves/{}/dossier", o.eleve), Some(m.jeton(a)), None).await;
+            let rep = m
+                .appel(
+                    "GET",
+                    &format!("/eleves/{}/dossier", o.eleve),
+                    Some(m.jeton(a)),
+                    None,
+                )
+                .await;
             if rep.est_succes() && cle_non_nulle(&rep.json, "storage_key") {
                 vus.push(format!("{a:?}"));
             }
         }
-        assert!(vus.is_empty(), "storage_key exposé dans /dossier pour : {vus:?}");
+        assert!(
+            vus.is_empty(),
+            "storage_key exposé dans /dossier pour : {vus:?}"
+        );
     });
 }
 
@@ -1893,8 +3540,10 @@ async fn deposer_texte(
             "POST",
             &format!("/eleves/{eleve}/documents"),
             Some(jeton),
-            Some(&json!({"titre": "l1", "tiroir": tiroir, "confidentialite": confid,
-                         "mime_type": "text/plain", "contenu_base64": b64})),
+            Some(
+                &json!({"titre": "l1", "tiroir": tiroir, "confidentialite": confid,
+                         "mime_type": "text/plain", "contenu_base64": b64}),
+            ),
         )
         .await;
     let id = rep.json["id"].as_str().map(String::from);
@@ -1908,38 +3557,80 @@ fn l1_parent_ne_lit_jamais_un_objet_choisi_par_cle() {
         let secret = format!("SECRET-L1-{}", Uuid::new_v4());
         let dir = m.jeton(Direction);
         // Document restreint de Harry, contenu connu, créé par la direction.
-        let (id_r, r) = deposer_texte(m, dir, m.a.objets.eleve, "administratif", "restreint", &secret).await;
-        assert!(r.est_succes(), "préparation : dépôt restreint ({})", r.statut);
+        let (id_r, r) = deposer_texte(
+            m,
+            dir,
+            m.a.objets.eleve,
+            "administratif",
+            "restreint",
+            &secret,
+        )
+        .await;
+        assert!(
+            r.est_succes(),
+            "préparation : dépôt restreint ({})",
+            r.statut
+        );
         let id_r = id_r.expect("id restreint");
         let cle_restreint = format!("{}/documents/{id_r}.txt", m.a.objets.etab);
         // Objet de B.
         let secret_b = format!("SECRET-B-L1-{}", Uuid::new_v4());
-        let (id_b, rb) = deposer_texte(m, m.b.jetons[&Direction].as_str(), m.b.objets.eleve, "administratif", "restreint", &secret_b).await;
-        assert!(rb.est_succes(), "préparation : dépôt dans B ({})", rb.statut);
+        let (id_b, rb) = deposer_texte(
+            m,
+            m.b.jetons[&Direction].as_str(),
+            m.b.objets.eleve,
+            "administratif",
+            "restreint",
+            &secret_b,
+        )
+        .await;
+        assert!(
+            rb.est_succes(),
+            "préparation : dépôt dans B ({})",
+            rb.statut
+        );
         let cle_b = format!("{}/documents/{}.txt", m.b.objets.etab, id_b.expect("id B"));
         let cles = [
             (cle_restreint, secret.clone()),
             (cle_b, secret_b.clone()),
             ("C:/Windows/win.ini".to_string(), "[fonts]".to_string()),
-            ("../../../../Windows/win.ini".to_string(), "[fonts]".to_string()),
+            (
+                "../../../../Windows/win.ini".to_string(),
+                "[fonts]".to_string(),
+            ),
         ];
         // Le parent de Harry (dépôt famille) et la direction tentent chaque clé.
-        for (acteur, tiroir, confid) in [(Parent, "famille", "standard"), (Direction, "administratif", "standard")] {
+        for (acteur, tiroir, confid) in [
+            (Parent, "famille", "standard"),
+            (Direction, "administratif", "standard"),
+        ] {
             for (cle, marqueur) in &cles {
                 let rep = m
                     .appel(
                         "POST",
                         &format!("/eleves/{}/documents", m.a.objets.eleve),
                         Some(m.jeton(acteur)),
-                        Some(&json!({"titre": "pirate", "tiroir": tiroir, "confidentialite": confid,
-                                     "mime_type": "text/plain", "storage_key": cle})),
+                        Some(
+                            &json!({"titre": "pirate", "tiroir": tiroir, "confidentialite": confid,
+                                     "mime_type": "text/plain", "storage_key": cle}),
+                        ),
                     )
                     .await;
-                assert!(!rep.texte.contains(marqueur.as_str()), "{acteur:?} : fuite dans la réponse du dépôt");
+                assert!(
+                    !rep.texte.contains(marqueur.as_str()),
+                    "{acteur:?} : fuite dans la réponse du dépôt"
+                );
                 if rep.est_succes() {
                     let id = rep.json["id"].as_str().expect("id").to_string();
                     for lecteur in [acteur, Direction, Admin] {
-                        let f = m.appel("GET", &format!("/documents/{id}/fichier"), Some(m.jeton(lecteur)), None).await;
+                        let f = m
+                            .appel(
+                                "GET",
+                                &format!("/documents/{id}/fichier"),
+                                Some(m.jeton(lecteur)),
+                                None,
+                            )
+                            .await;
                         assert!(
                             !f.texte.contains(marqueur.as_str()),
                             "{acteur:?} avec la clé {cle} : octets lus par {lecteur:?}"
@@ -1949,8 +3640,19 @@ fn l1_parent_ne_lit_jamais_un_objet_choisi_par_cle() {
             }
         }
         // Le document restreint reste verrouillé pour le parent.
-        let f = m.appel("GET", &format!("/documents/{id_r}/fichier"), Some(m.jeton(Parent)), None).await;
-        assert!(f.est_refus(), "document restreint lisible par le parent ({})", f.statut);
+        let f = m
+            .appel(
+                "GET",
+                &format!("/documents/{id_r}/fichier"),
+                Some(m.jeton(Parent)),
+                None,
+            )
+            .await;
+        assert!(
+            f.est_refus(),
+            "document restreint lisible par le parent ({})",
+            f.statut
+        );
     });
 }
 
@@ -1960,21 +3662,73 @@ fn l1_documents_legitimes_se_telechargent_avec_leur_contenu_exact() {
     rt().block_on(async {
         let contenu = format!("CONTENU-LEGITIME-{}", Uuid::new_v4());
         // Dépôt par la direction (famille, standard) puis dépôt par le parent lui-même.
-        let (id_d, r) = deposer_texte(m, m.jeton(Direction), m.a.objets.eleve, "famille", "standard", &contenu).await;
+        let (id_d, r) = deposer_texte(
+            m,
+            m.jeton(Direction),
+            m.a.objets.eleve,
+            "famille",
+            "standard",
+            &contenu,
+        )
+        .await;
         assert!(r.est_succes(), "dépôt direction ({})", r.statut);
-        let (id_p, r) = deposer_texte(m, m.jeton(Parent), m.a.objets.eleve, "famille", "standard", &contenu).await;
+        let (id_p, r) = deposer_texte(
+            m,
+            m.jeton(Parent),
+            m.a.objets.eleve,
+            "famille",
+            "standard",
+            &contenu,
+        )
+        .await;
         assert!(r.est_succes(), "dépôt parent ({})", r.statut);
         for id in [id_d.unwrap(), id_p.unwrap()] {
             for a in [Admin, Direction, Administratif, Parent, Eleve] {
-                let f = m.appel("GET", &format!("/documents/{id}/fichier"), Some(m.jeton(a)), None).await;
-                assert_eq!(f.statut.as_u16(), 200, "{a:?} ne télécharge pas son document légitime");
+                let f = m
+                    .appel(
+                        "GET",
+                        &format!("/documents/{id}/fichier"),
+                        Some(m.jeton(a)),
+                        None,
+                    )
+                    .await;
+                assert_eq!(
+                    f.statut.as_u16(),
+                    200,
+                    "{a:?} ne télécharge pas son document légitime"
+                );
                 assert_eq!(f.texte, contenu, "{a:?} : contenu altéré");
             }
-            for a in [ParentAutreFoyer, ParentSansDrapeaux, Compta, Prof, Infirmiere, Psy] {
-                let f = m.appel("GET", &format!("/documents/{id}/fichier"), Some(m.jeton(a)), None).await;
-                assert!(f.est_refus(), "{a:?} lit un document hors périmètre ({})", f.statut);
+            for a in [
+                ParentAutreFoyer,
+                ParentSansDrapeaux,
+                Compta,
+                Prof,
+                Infirmiere,
+                Psy,
+            ] {
+                let f = m
+                    .appel(
+                        "GET",
+                        &format!("/documents/{id}/fichier"),
+                        Some(m.jeton(a)),
+                        None,
+                    )
+                    .await;
+                assert!(
+                    f.est_refus(),
+                    "{a:?} lit un document hors périmètre ({})",
+                    f.statut
+                );
             }
-            let f = m.appel("GET", &format!("/documents/{id}/fichier"), Some(m.b.jetons[&Direction].as_str()), None).await;
+            let f = m
+                .appel(
+                    "GET",
+                    &format!("/documents/{id}/fichier"),
+                    Some(m.b.jetons[&Direction].as_str()),
+                    None,
+                )
+                .await;
             assert!(f.est_refus(), "la direction de B lit un document de A");
         }
     });
@@ -1991,7 +3745,11 @@ fn e6_toute_route_eleve_est_introuvable_pour_un_tiers_sur_un_eleve_protege() {
         .into_iter()
         .filter(|r| r.chemin.starts_with("/eleves/{") && !r.chemin.starts_with("/eleves/{}"))
         .collect();
-    assert!(routes.len() > 100, "inventaire des routes /eleves/{{id}} incomplet : {}", routes.len());
+    assert!(
+        routes.len() > 100,
+        "inventaire des routes /eleves/{{id}} incomplet : {}",
+        routes.len()
+    );
     let tiers = [Administratif, Cpe, Compta, Infirmiere, Psy];
     let echecs = rt().block_on(async {
         let dir = m.jeton(Direction).to_string();
@@ -2055,37 +3813,85 @@ fn e6_toute_route_eleve_est_introuvable_pour_un_tiers_sur_un_eleve_protege() {
         echecs
     });
     CAS_EXECUTES.fetch_add(routes.len() * tiers.len(), Ordering::Relaxed);
-    eprintln!("[separation] élève protégé : {} routes × {} tiers, {} écart(s)", routes.len(), tiers.len(), echecs.len());
-    assert!(echecs.is_empty(), "routes /eleves/{{id}}/… qui ne répondent pas 404 à un tiers :\n{}", echecs.join("\n"));
+    eprintln!(
+        "[separation] élève protégé : {} routes × {} tiers, {} écart(s)",
+        routes.len(),
+        tiers.len(),
+        echecs.len()
+    );
+    assert!(
+        echecs.is_empty(),
+        "routes /eleves/{{id}}/… qui ne répondent pas 404 à un tiers :\n{}",
+        echecs.join("\n")
+    );
 }
 
 #[test]
 fn zz_bilan() {
-    eprintln!("[separation] cas exécutés dans ce processus : {}", CAS_EXECUTES.load(Ordering::Relaxed));
+    eprintln!(
+        "[separation] cas exécutés dans ce processus : {}",
+        CAS_EXECUTES.load(Ordering::Relaxed)
+    );
 }
 
 // ───────────────────────── Annuaire (lot L2 corrigé) ─────────────────────────
 
 fn specs_domaine_annuaire_et_vie_scolaire_famille() -> Vec<Spec> {
     vec![
-            // Recherche et libellés : personnel uniquement (parents et élèves : 403).
-            lire("search", "/eleves/search?q=Potter", STAFF, &[]),
-            lire("labels", "/eleves/labels?ids={eleve}", STAFF, STAFF),
-            Spec { b: Attendu::RefuseOuIndistinct, ..lire("absent", "/eleves/{eleve}/absent?jour={jour}",
-                &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux],
-                STAFF_HORS_PROF) },
-            // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
-            // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
-            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Psy, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy]),
-            // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
+        // Recherche et libellés : personnel uniquement (parents et élèves : 403).
+        lire("search", "/eleves/search?q=Potter", STAFF, &[]),
+        lire("labels", "/eleves/labels?ids={eleve}", STAFF, STAFF),
+        Spec {
+            b: Attendu::RefuseOuIndistinct,
+            ..lire(
+                "absent",
+                "/eleves/{eleve}/absent?jour={jour}",
+                &[
+                    Admin,
+                    Direction,
+                    Administratif,
+                    Cpe,
+                    Prof,
+                    Compta,
+                    Infirmiere,
+                    Psy,
+                    Parent,
+                    Eleve,
+                    ParentAutreFoyer,
+                    ParentSansDrapeaux,
+                ],
+                STAFF_HORS_PROF,
+            )
+        },
+        // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
+        // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
+        lire(
+            "journal",
+            "/eleves/{eleve}/journal",
+            &[
+                Admin,
+                Direction,
+                Administratif,
+                Cpe,
+                Prof,
+                Infirmiere,
+                Psy,
+                Parent,
+                Eleve,
+            ],
+            &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy],
+        ),
+        // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
     ]
 }
 
 #[test]
 fn domaine_annuaire_et_vie_scolaire_famille() {
-    jouer("annuaire / absent / journal", &specs_domaine_annuaire_et_vie_scolaire_famille());
+    jouer(
+        "annuaire / absent / journal",
+        &specs_domaine_annuaire_et_vie_scolaire_famille(),
+    );
 }
-
 
 // ───────────────────────── Identité élève par niveau ─────────────────────────
 
@@ -2110,7 +3916,15 @@ fn ecarts_identite(e: &Value, n: Niveau, ou: &str, a: Acteur) -> Vec<String> {
     if n == Niveau::Complet {
         return out;
     }
-    let mut interdits = vec!["ine", "numero_badge", "regime", "mef", "motif_sortie", "date_entree", "date_sortie"];
+    let mut interdits = vec![
+        "ine",
+        "numero_badge",
+        "regime",
+        "mef",
+        "motif_sortie",
+        "date_entree",
+        "date_sortie",
+    ];
     if n == Niveau::Reduit {
         interdits.extend(["sexe", "date_naissance"]);
     }
@@ -2133,7 +3947,18 @@ fn identite_eleve_par_niveau_sur_toutes_les_routes() {
         let jour = jour_du_test();
         let mut ecarts = Vec::new();
         let mut vus = 0;
-        for a in [Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Parent, Eleve] {
+        for a in [
+            Admin,
+            Direction,
+            Administratif,
+            Cpe,
+            Prof,
+            Compta,
+            Infirmiere,
+            Psy,
+            Parent,
+            Eleve,
+        ] {
             let n = niveau_de(a);
             let sources = [
                 (format!("/eleves/{harry}"), "obj"),
@@ -2186,12 +4011,21 @@ fn recherche_par_badge_reservee_au_niveau_complet() {
     let Some(m) = monde() else { return };
     rt().block_on(async {
         let harry = m.a.objets.eleve;
-        let fiche = m.appel("GET", &format!("/eleves/{harry}"), Some(m.jeton(Direction)), None).await;
+        let fiche = m
+            .appel(
+                "GET",
+                &format!("/eleves/{harry}"),
+                Some(m.jeton(Direction)),
+                None,
+            )
+            .await;
         let Some(badge) = fiche.json["numero_badge"].as_str().map(String::from) else {
             panic!("le labo ne fournit pas de numéro de badge à Harry : cas non vérifiable");
         };
         let chemin = format!("/eleves/search?q={badge}");
-        let adm = m.appel("GET", &chemin, Some(m.jeton(Administratif)), None).await;
+        let adm = m
+            .appel("GET", &chemin, Some(m.jeton(Administratif)), None)
+            .await;
         assert!(
             adm.texte.contains(&harry.to_string()),
             "l'administratif ne retrouve pas l'élève par son badge"
@@ -2203,7 +4037,10 @@ fn recherche_par_badge_reservee_au_niveau_complet() {
                 "{a:?} retrouve un élève par son badge ({})",
                 rep.statut
             );
-            assert!(!rep.texte.contains(&badge), "{a:?} : numéro de badge dans la réponse");
+            assert!(
+                !rep.texte.contains(&badge),
+                "{a:?} : numéro de badge dans la réponse"
+            );
         }
     });
 }
@@ -2243,7 +4080,8 @@ fn socle1_prof_refuse_hors_de_ses_eleves_sur_les_routes_par_eleve() {
 #[derive(Clone, Debug)]
 struct Double {
     acteur: Acteur,
-    #[allow(dead_code)] // identifiant du compte créé : conservé pour les diagnostics, non relu aujourd'hui
+    #[allow(dead_code)]
+    // identifiant du compte créé : conservé pour les diagnostics, non relu aujourd'hui
     user_id: Uuid,
     email: String,
     token_a: String,
@@ -2305,10 +4143,17 @@ async fn construire_doubles(m: &Monde) -> Vec<Double> {
                 "POST",
                 "/auth/login",
                 None,
-                Some(&json!({"email": email, "password": mdp, "etablissement_id": m.a.objets.etab})),
+                Some(
+                    &json!({"email": email, "password": mdp, "etablissement_id": m.a.objets.etab}),
+                ),
             )
             .await;
-        assert_eq!(l.statut.as_u16(), 200, "connexion du double {role} sur A : {}", l.texte);
+        assert_eq!(
+            l.statut.as_u16(),
+            200,
+            "connexion du double {role} sur A : {}",
+            l.texte
+        );
         out.push(Double {
             acteur,
             user_id,
@@ -2327,15 +4172,55 @@ async fn construire_doubles(m: &Monde) -> Vec<Double> {
 /// Les écritures visant un élève de B avec la session de A sont refusées (même réponse que « inexistant »).
 fn specs_domaine_assiduite_familles() -> Vec<Spec> {
     vec![
-        lire("assiduite-avis-eleve", "/assiduite/eleves/{eleve}/avis", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-contacts-eleve", "/assiduite/eleves/{eleve}/contacts", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-courriers-eleve", "/assiduite/eleves/{eleve}/courriers", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-communications", "/assiduite/eleves/{eleve}/communications", &[Parent, ParentSansDrapeaux], &[]),
-        lire("assiduite-familles-parametres", "/assiduite/familles/parametres", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire(
+            "assiduite-avis-eleve",
+            "/assiduite/eleves/{eleve}/avis",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-contacts-eleve",
+            "/assiduite/eleves/{eleve}/contacts",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-courriers-eleve",
+            "/assiduite/eleves/{eleve}/courriers",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-communications",
+            "/assiduite/eleves/{eleve}/communications",
+            &[Parent, ParentSansDrapeaux],
+            &[],
+        ),
+        lire(
+            "assiduite-familles-parametres",
+            "/assiduite/familles/parametres",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
         // AS14b (AS-216) : situation d'un élève à l'accueil, `absences.declarer`, lecture journalisée ; jamais la famille ni le professeur.
-        lire("assiduite-situation-accueil", "/assiduite/eleves/{eleve}/situation-accueil", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-sans-reponse", "/assiduite/relances/sans-reponse", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-numeros-faux", "/assiduite/contacts/numeros-faux", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire(
+            "assiduite-situation-accueil",
+            "/assiduite/eleves/{eleve}/situation-accueil",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-sans-reponse",
+            "/assiduite/relances/sans-reponse",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-numeros-faux",
+            "/assiduite/contacts/numeros-faux",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
         ecrire_sur_b(
             "assiduite-contact-sur-B",
             "POST",
@@ -2348,8 +4233,18 @@ fn specs_domaine_assiduite_familles() -> Vec<Spec> {
             "/assiduite/courriers",
             Some(r#"{"eleve_id":"{eleve}","nature":"avis_absence"}"#),
         ),
-        ecrire_sur_b("assiduite-courrier-valider-B", "POST", "/assiduite/courriers/{absence}/valider", Some("{}")),
-        ecrire_sur_b("assiduite-numero-faux-B", "POST", "/assiduite/contacts/{absence}/numero-faux/cloturer", Some("{}")),
+        ecrire_sur_b(
+            "assiduite-courrier-valider-B",
+            "POST",
+            "/assiduite/courriers/{absence}/valider",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "assiduite-numero-faux-B",
+            "POST",
+            "/assiduite/contacts/{absence}/numero-faux/cloturer",
+            Some("{}"),
+        ),
     ]
 }
 
@@ -2366,18 +4261,48 @@ fn domaine_assiduite_familles() {
 /// « inexistant »).
 fn specs_domaine_assiduite_verification() -> Vec<Spec> {
     vec![
-        lire("assiduite-file-du-matin", "/assiduite/file-du-matin", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-alertes", "/assiduite/alertes", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-vigilances", "/assiduite/vigilances", GESTION_HORS_PROF, GESTION_HORS_PROF),
+        lire(
+            "assiduite-file-du-matin",
+            "/assiduite/file-du-matin",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-alertes",
+            "/assiduite/alertes",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-vigilances",
+            "/assiduite/vigilances",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
         ecrire_sur_b(
             "assiduite-prevenir-maintenant-sur-B",
             "POST",
             "/assiduite/eleves/{eleve}/prevenir-maintenant",
             Some(r#"{"raison_code":"fugue_suspectee"}"#),
         ),
-        ecrire_sur_b("assiduite-vigilance-poser-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance", Some("{}")),
-        ecrire_sur_b("assiduite-vigilance-lever-sur-B", "POST", "/assiduite/eleves/{eleve}/vigilance/lever", Some("{}")),
-        ecrire_sur_b("assiduite-alerte-prendre-sur-B", "POST", "/assiduite/alertes/{absence}/prendre", Some("{}")),
+        ecrire_sur_b(
+            "assiduite-vigilance-poser-sur-B",
+            "POST",
+            "/assiduite/eleves/{eleve}/vigilance",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "assiduite-vigilance-lever-sur-B",
+            "POST",
+            "/assiduite/eleves/{eleve}/vigilance/lever",
+            Some("{}"),
+        ),
+        ecrire_sur_b(
+            "assiduite-alerte-prendre-sur-B",
+            "POST",
+            "/assiduite/alertes/{absence}/prendre",
+            Some("{}"),
+        ),
         ecrire_sur_b(
             "assiduite-alerte-traiter-sur-B",
             "POST",
@@ -2395,7 +4320,10 @@ fn specs_domaine_assiduite_verification() -> Vec<Spec> {
 
 #[test]
 fn domaine_assiduite_verification() {
-    jouer("assiduite_verification", &specs_domaine_assiduite_verification());
+    jouer(
+        "assiduite_verification",
+        &specs_domaine_assiduite_verification(),
+    );
 }
 
 /// Socle 12, lot AS14b-bis (tableau de bord de la vie scolaire en panneaux). Les exclus du jour et la configuration
@@ -2405,9 +4333,25 @@ fn domaine_assiduite_verification() {
 /// relève de `assiduite.regle_gerer` (jamais de la vie scolaire seule). Rien de B n'est lisible ni modifiable.
 fn specs_domaine_assiduite_tableau() -> Vec<Spec> {
     vec![
-        lire("assiduite-exclus-du-jour", "/assiduite/exclus-du-jour", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        lire("assiduite-tableau-configuration", "/assiduite/tableau/configuration", GESTION_HORS_PROF, GESTION_HORS_PROF),
-        borne_a("assiduite-tableau-heure-bascule", "PUT", "/assiduite/tableau/heure-bascule", Some(r#"{"heure":"11:00:00"}"#), &[]),
+        lire(
+            "assiduite-exclus-du-jour",
+            "/assiduite/exclus-du-jour",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        lire(
+            "assiduite-tableau-configuration",
+            "/assiduite/tableau/configuration",
+            GESTION_HORS_PROF,
+            GESTION_HORS_PROF,
+        ),
+        borne_a(
+            "assiduite-tableau-heure-bascule",
+            "PUT",
+            "/assiduite/tableau/heure-bascule",
+            Some(r#"{"heure":"11:00:00"}"#),
+            &[],
+        ),
         borne_a(
             "assiduite-tableau-preference-poser",
             "PUT",
@@ -2417,7 +4361,13 @@ fn specs_domaine_assiduite_tableau() -> Vec<Spec> {
             ),
             &[],
         ),
-        borne_a("assiduite-tableau-preference-effacer", "DELETE", "/assiduite/tableau/preference", None, &[]),
+        borne_a(
+            "assiduite-tableau-preference-effacer",
+            "DELETE",
+            "/assiduite/tableau/preference",
+            None,
+            &[],
+        ),
     ]
 }
 
@@ -2436,19 +4386,60 @@ fn specs_domaine_espaces() -> Vec<Spec> {
     // Les routes à identifiant exigent le même refus pour tous : aucun espace n'existe sous cet identifiant.
     let par_id: Vec<(&'static str, String)> = vec![
         ("espaces-detail-inconnu", format!("/espaces/{INCONNU}")),
-        ("espaces-contenu-inconnu", format!("/espaces/{INCONNU}/contenu")),
-        ("espaces-journal-inconnu", format!("/espaces/{INCONNU}/journal")),
-        ("espaces-corbeille-inconnue", format!("/espaces/{INCONNU}/corbeille")),
-        ("espaces-versions-inconnues", format!("/espaces/elements/{INCONNU}/versions")),
-        ("espaces-telechargement-inconnu", format!("/espaces/elements/{INCONNU}/telechargement")),
-        ("espaces-apercu-inconnu", format!("/espaces/elements/{INCONNU}/apercu")),
-        ("espaces-partages-de-inconnu", format!("/espaces/partages?element_id={INCONNU}")),
+        (
+            "espaces-contenu-inconnu",
+            format!("/espaces/{INCONNU}/contenu"),
+        ),
+        (
+            "espaces-journal-inconnu",
+            format!("/espaces/{INCONNU}/journal"),
+        ),
+        (
+            "espaces-corbeille-inconnue",
+            format!("/espaces/{INCONNU}/corbeille"),
+        ),
+        (
+            "espaces-versions-inconnues",
+            format!("/espaces/elements/{INCONNU}/versions"),
+        ),
+        (
+            "espaces-telechargement-inconnu",
+            format!("/espaces/elements/{INCONNU}/telechargement"),
+        ),
+        (
+            "espaces-apercu-inconnu",
+            format!("/espaces/elements/{INCONNU}/apercu"),
+        ),
+        (
+            "espaces-partages-de-inconnu",
+            format!("/espaces/partages?element_id={INCONNU}"),
+        ),
     ];
     let mut v = vec![
-        lire("espaces-liste", "/espaces", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-quota", "/espaces/quota", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-badge", "/espaces/invitations/non-vues", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-partages-avec-moi", "/espaces/partages/avec-moi", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
+        lire(
+            "espaces-liste",
+            "/espaces",
+            ESPACES_PERSONNELS,
+            ESPACES_PERSONNELS,
+        ),
+        lire(
+            "espaces-quota",
+            "/espaces/quota",
+            ESPACES_PERSONNELS,
+            ESPACES_PERSONNELS,
+        ),
+        lire(
+            "espaces-badge",
+            "/espaces/invitations/non-vues",
+            ESPACES_PERSONNELS,
+            ESPACES_PERSONNELS,
+        ),
+        lire(
+            "espaces-partages-avec-moi",
+            "/espaces/partages/avec-moi",
+            ESPACES_PERSONNELS,
+            ESPACES_PERSONNELS,
+        ),
     ];
     for (nom, chemin) in par_id {
         // `lire` exige des `&'static str` : on fuit volontairement ces quelques chaînes de test (durée du processus).
@@ -2491,23 +4482,46 @@ fn toutes_les_specs() -> Vec<Spec> {
 #[test]
 fn c6_double_membre_session_a_avec_identifiants_de_b_sur_toute_la_matrice() {
     let Some(d) = doubles() else { return };
-    jouer_double("double membre : session A, identifiants B", &toutes_les_specs(), d);
+    jouer_double(
+        "double membre : session A, identifiants B",
+        &toutes_les_specs(),
+        d,
+    );
 }
 
 /// La session de A d'un double membre ne donne pas non plus accès aux listes de B.
 #[test]
 fn c6_double_membre_listes_de_a_sans_aucun_identifiant_de_b() {
-    let (Some(m), Some(d)) = (monde(), doubles()) else { return };
+    let (Some(m), Some(d)) = (monde(), doubles()) else {
+        return;
+    };
     let mut echecs = Vec::new();
     rt().block_on(async {
         for x in d {
             for chemin in [
-                "/messages/fils", "/facturation/factures", "/foyers", "/matieres", "/audit/journal",
-                "/personnel/search?q=Double", "/personnel/search?q=a", "/vs/signaux", "/annonces",
-                "/edt/mes-creneaux", "/edt/creneaux", "/roles", "/referentiel/classes",
-                "/referentiel/annees", "/rh/absences", "/note-periodes", "/devoirs",
-                "/infirmerie/passages", "/psy/entretiens", "/documents/grants/pending",
-                "/auth/sessions", "/etablissement/securite", "/etablissement/domaines",
+                "/messages/fils",
+                "/facturation/factures",
+                "/foyers",
+                "/matieres",
+                "/audit/journal",
+                "/personnel/search?q=Double",
+                "/personnel/search?q=a",
+                "/vs/signaux",
+                "/annonces",
+                "/edt/mes-creneaux",
+                "/edt/creneaux",
+                "/roles",
+                "/referentiel/classes",
+                "/referentiel/annees",
+                "/rh/absences",
+                "/note-periodes",
+                "/devoirs",
+                "/infirmerie/passages",
+                "/psy/entretiens",
+                "/documents/grants/pending",
+                "/auth/sessions",
+                "/etablissement/securite",
+                "/etablissement/domaines",
             ] {
                 let rep = m.appel("GET", chemin, Some(&x.token_a), None).await;
                 if rep.est_succes() {
@@ -2529,7 +4543,9 @@ fn c6_double_membre_listes_de_a_sans_aucun_identifiant_de_b() {
 /// autre rattachement : ni lire, ni gérer, ni révoquer les sessions de B.
 #[test]
 fn c6_double_membre_ne_gere_pas_les_sessions_ni_la_securite_de_b() {
-    let (Some(m), Some(d)) = (monde(), doubles()) else { return };
+    let (Some(m), Some(d)) = (monde(), doubles()) else {
+        return;
+    };
     let dir = d.iter().find(|x| x.acteur == Direction).unwrap();
     rt().block_on(async {
         // Ouvre une vraie session sur B pour le même compte, puis tente de la révoquer depuis A.
@@ -2566,7 +4582,12 @@ fn c6_double_membre_ne_gere_pas_les_sessions_ni_la_securite_de_b() {
 
 async fn json_de(m: &Monde, jeton: &str, chemin: &str) -> Vec<Value> {
     let r = m.appel("GET", chemin, Some(jeton), None).await;
-    assert!(r.est_succes(), "préparation {chemin} : {} {}", r.statut, r.texte);
+    assert!(
+        r.est_succes(),
+        "préparation {chemin} : {} {}",
+        r.statut,
+        r.texte
+    );
     r.json.as_array().cloned().unwrap_or_default()
 }
 
@@ -2575,7 +4596,14 @@ async fn creneau_de(m: &Monde, jeton: &str) -> Uuid {
     let base = domain_eleve::horloge::jour_paris();
     for d in 0..7 {
         let jour = base + chrono::Duration::days(d);
-        let r = m.appel("GET", &format!("/edt/creneaux?jour={jour}"), Some(jeton), None).await;
+        let r = m
+            .appel(
+                "GET",
+                &format!("/edt/creneaux?jour={jour}"),
+                Some(jeton),
+                None,
+            )
+            .await;
         if let Some(c) = r.json.as_array().and_then(|a| a.first()) {
             return Uuid::parse_str(c["id"].as_str().expect("id de créneau")).unwrap();
         }
@@ -2584,13 +4612,22 @@ async fn creneau_de(m: &Monde, jeton: &str) -> Uuid {
 }
 
 fn id_premier(v: &[Value]) -> Uuid {
-    Uuid::parse_str(v.first().and_then(|x| x["id"].as_str()).expect("objet de préparation")).unwrap()
+    Uuid::parse_str(
+        v.first()
+            .and_then(|x| x["id"].as_str())
+            .expect("objet de préparation"),
+    )
+    .unwrap()
 }
 
 /// Exige un refus propre (4xx) : ni succès (donnée croisée écrite), ni 5xx.
 fn exige_refus(echecs: &mut Vec<String>, cas: &str, rep: &Rep) {
     if rep.est_succes() || !rep.statut.is_client_error() {
-        echecs.push(format!("{cas} : statut {} (refus 4xx attendu) — {}", rep.statut, rep.texte.chars().take(120).collect::<String>()));
+        echecs.push(format!(
+            "{cas} : statut {} (refus 4xx attendu) — {}",
+            rep.statut,
+            rep.texte.chars().take(120).collect::<String>()
+        ));
     }
 }
 
@@ -2685,7 +4722,10 @@ fn c6_references_croisees_en_ecriture_refusees() {
         }
     });
     CAS_EXECUTES.fetch_add(cas, Ordering::Relaxed);
-    eprintln!("[separation] références croisées : {cas} cas, {} écart(s)", echecs.len());
+    eprintln!(
+        "[separation] références croisées : {cas} cas, {} écart(s)",
+        echecs.len()
+    );
     assert!(echecs.is_empty(), "{}", echecs.join("\n"));
 }
 
@@ -2818,7 +4858,10 @@ fn c6_colonnes_user_id_du_client_hors_etablissement_refusees() {
         cas += 7;
     });
     CAS_EXECUTES.fetch_add(cas, Ordering::Relaxed);
-    eprintln!("[separation] colonnes *_user_id : {cas} cas, {} écart(s)", echecs.len());
+    eprintln!(
+        "[separation] colonnes *_user_id : {cas} cas, {} écart(s)",
+        echecs.len()
+    );
     assert!(echecs.is_empty(), "{}", echecs.join("\n"));
 }
 
@@ -2830,10 +4873,19 @@ fn c1_user_labels_filtre_par_etablissement() {
         let url = std::env::var("ENT_DATABASE_URL").unwrap();
         let ent = ent_db::PgEnt::connect(&url).await.expect("connexion");
         let (ua, ub) = (m.a.user_ids[&Prof], m.b.user_ids[&Prof]);
-        let l = ent.user_labels(m.a.objets.etab, &[ua, ub]).await.expect("labels");
+        let l = ent
+            .user_labels(m.a.objets.etab, &[ua, ub])
+            .await
+            .expect("labels");
         assert!(l.contains_key(&ua), "membre de A absent des libellés de A");
-        assert!(!l.contains_key(&ub), "libellé d'un utilisateur de B renvoyé pour A");
-        let l = ent.user_labels(m.b.objets.etab, &[ua, ub]).await.expect("labels");
+        assert!(
+            !l.contains_key(&ub),
+            "libellé d'un utilisateur de B renvoyé pour A"
+        );
+        let l = ent
+            .user_labels(m.b.objets.etab, &[ua, ub])
+            .await
+            .expect("labels");
         assert!(l.contains_key(&ub) && !l.contains_key(&ua));
     });
 }
@@ -2846,7 +4898,16 @@ fn forme(rep: &Rep) -> (u16, String) {
     fn nettoyer(v: &mut Value) {
         match v {
             Value::Object(o) => {
-                for k in ["token", "expires_at", "user_id", "email", "challenge", "rp", "options", "mot_de_passe_temporaire"] {
+                for k in [
+                    "token",
+                    "expires_at",
+                    "user_id",
+                    "email",
+                    "challenge",
+                    "rp",
+                    "options",
+                    "mot_de_passe_temporaire",
+                ] {
                     if o.contains_key(k) {
                         o.insert(k.into(), Value::Null);
                     }
@@ -2858,7 +4919,11 @@ fn forme(rep: &Rep) -> (u16, String) {
         }
     }
     nettoyer(&mut v);
-    let corps = if rep.json.is_null() { rep.texte.clone() } else { v.to_string() };
+    let corps = if rep.json.is_null() {
+        rep.texte.clone()
+    } else {
+        v.to_string()
+    };
     (rep.statut.as_u16(), corps)
 }
 
@@ -2959,14 +5024,29 @@ fn n1_4_routes_demandes_refus_par_role_et_404_neutre() {
         let nul = Uuid::new_v4();
         // Familles et élèves : aucune file, aucune décision, aucune validation, aucune impression.
         for a in [Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve] {
-            for chemin in ["/demandes/file", "/demandes/hse/a-decider", "/demandes/hse/enveloppe", "/demandes/copies/file", "/demandes/copies/a-valider"] {
+            for chemin in [
+                "/demandes/file",
+                "/demandes/hse/a-decider",
+                "/demandes/hse/enveloppe",
+                "/demandes/copies/file",
+                "/demandes/copies/a-valider",
+            ] {
                 let r = m.appel("GET", chemin, Some(m.jeton(a)), None).await;
                 if !r.est_refus() {
                     echecs.push(format!("GET {chemin} par {a:?} → {}", r.statut));
                 }
             }
-            let r = m.appel("POST", "/demandes/hse", Some(m.jeton(a)), Some(&json!({"motif": "soutien", "objet": "x", "volume_quarts": 4,
-                "periode_du": "2026-01-05", "periode_au": "2026-01-06"}))).await;
+            let r = m
+                .appel(
+                    "POST",
+                    "/demandes/hse",
+                    Some(m.jeton(a)),
+                    Some(
+                        &json!({"motif": "soutien", "objet": "x", "volume_quarts": 4,
+                "periode_du": "2026-01-05", "periode_au": "2026-01-06"}),
+                    ),
+                )
+                .await;
             if !r.est_refus() {
                 echecs.push(format!("POST /demandes/hse par {a:?} → {}", r.statut));
             }
@@ -2977,15 +5057,45 @@ fn n1_4_routes_demandes_refus_par_role_et_404_neutre() {
             for id in [nul, b_demande] {
                 for (meth, chemin, corps) in [
                     ("GET", format!("/demandes/{id}"), None),
-                    ("POST", format!("/demandes/{id}/prendre"), Some(json!({"version": 1}))),
-                    ("POST", format!("/demandes/{id}/annuler"), Some(json!({"version": 1}))),
-                    ("POST", format!("/demandes/hse/{id}/decider"), Some(json!({"decision": "accordee", "version": 1}))),
-                    ("POST", format!("/demandes/hse/{id}/confirmer"), Some(json!({}))),
-                    ("POST", format!("/demandes/copies/{id}/prete"), Some(json!({}))),
-                    ("POST", format!("/demandes/copies/{id}/valider"), Some(json!({"accepter": true}))),
-                    ("POST", format!("/demandes/copies/{id}/impression"), Some(json!({}))),
+                    (
+                        "POST",
+                        format!("/demandes/{id}/prendre"),
+                        Some(json!({"version": 1})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/{id}/annuler"),
+                        Some(json!({"version": 1})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/hse/{id}/decider"),
+                        Some(json!({"decision": "accordee", "version": 1})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/hse/{id}/confirmer"),
+                        Some(json!({})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/copies/{id}/prete"),
+                        Some(json!({})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/copies/{id}/valider"),
+                        Some(json!({"accepter": true})),
+                    ),
+                    (
+                        "POST",
+                        format!("/demandes/copies/{id}/impression"),
+                        Some(json!({})),
+                    ),
                 ] {
-                    let r = m.appel(meth, &chemin, Some(m.jeton(a)), corps.as_ref()).await;
+                    let r = m
+                        .appel(meth, &chemin, Some(m.jeton(a)), corps.as_ref())
+                        .await;
                     if r.est_succes() || r.statut.as_u16() == 500 {
                         echecs.push(format!("{meth} {chemin} par {a:?} → {}", r.statut));
                     }
@@ -2994,7 +5104,11 @@ fn n1_4_routes_demandes_refus_par_role_et_404_neutre() {
         }
         // Le personnel sans droit de décision ni de validation est refusé.
         for a in [Prof, Cpe, Administratif] {
-            for chemin in ["/demandes/hse/a-decider", "/demandes/hse/enveloppe", "/demandes/copies/a-valider"] {
+            for chemin in [
+                "/demandes/hse/a-decider",
+                "/demandes/hse/enveloppe",
+                "/demandes/copies/a-valider",
+            ] {
                 let r = m.appel("GET", chemin, Some(m.jeton(a)), None).await;
                 if !r.est_refus() {
                     echecs.push(format!("GET {chemin} par {a:?} → {}", r.statut));
@@ -3002,13 +5116,22 @@ fn n1_4_routes_demandes_refus_par_role_et_404_neutre() {
             }
         }
         // Un corps de dépôt ne porte aucune identité : un champ « email » ou « demandeur » est ignoré (NJ-84).
-        let r = m.appel("POST", "/demandes", Some(m.jeton(Prof)), Some(&json!({"nature_code": "inconnue.nature", "objet": "x",
-            "email": "pirate@example.test", "demandeur": nul}))).await;
+        let r = m
+            .appel(
+                "POST",
+                "/demandes",
+                Some(m.jeton(Prof)),
+                Some(&json!({"nature_code": "inconnue.nature", "objet": "x",
+            "email": "pirate@example.test", "demandeur": nul})),
+            )
+            .await;
         if r.est_succes() {
             echecs.push(format!("POST /demandes avec identité → {}", r.statut));
         }
         // La liste « mes demandes » ne contient rien d'un autre établissement.
-        let l = m.appel("GET", "/demandes/mes", Some(m.jeton(Prof)), None).await;
+        let l = m
+            .appel("GET", "/demandes/mes", Some(m.jeton(Prof)), None)
+            .await;
         if l.est_succes() && l.texte.contains(&m.b.objets.eleve.to_string()) {
             echecs.push("GET /demandes/mes : identifiant de B listé".into());
         }
@@ -3018,7 +5141,9 @@ fn n1_4_routes_demandes_refus_par_role_et_404_neutre() {
 
 #[test]
 fn c6_routes_du_socle1_inventaire_401_et_separation() {
-    let (Some(m), Some(d)) = (monde(), doubles()) else { return };
+    let (Some(m), Some(d)) = (monde(), doubles()) else {
+        return;
+    };
     let mut echecs = Vec::new();
     let mut cas = 0usize;
     rt().block_on(async {
@@ -3127,7 +5252,10 @@ fn c6_routes_du_socle1_inventaire_401_et_separation() {
         }
     });
     CAS_EXECUTES.fetch_add(cas, Ordering::Relaxed);
-    eprintln!("[separation] routes socle 1 : {cas} cas, {} écart(s)", echecs.len());
+    eprintln!(
+        "[separation] routes socle 1 : {cas} cas, {} écart(s)",
+        echecs.len()
+    );
     assert!(echecs.is_empty(), "{}", echecs.join("\n"));
 }
 
@@ -3138,8 +5266,15 @@ fn n0a_accueil_refuse_sur_mails_et_sms() {
     let Some(m) = monde() else { return };
     rt().block_on(async {
         for chemin in ["/sms", "/mails"] {
-            let r = m.appel("GET", chemin, Some(m.jeton(Administratif)), None).await;
-            assert_eq!(r.statut.as_u16(), 403, "accueil sur {chemin} : {}", r.statut);
+            let r = m
+                .appel("GET", chemin, Some(m.jeton(Administratif)), None)
+                .await;
+            assert_eq!(
+                r.statut.as_u16(),
+                403,
+                "accueil sur {chemin} : {}",
+                r.statut
+            );
             let r = m.appel("GET", chemin, Some(m.jeton(Direction)), None).await;
             assert!(r.est_succes(), "direction sur {chemin} : {}", r.statut);
         }
@@ -3158,28 +5293,79 @@ fn evaluations_v4_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let plan = json!({"evaluation_id": id, "eleves": [eleve], "prevu_le": "2031-10-27", "heure": null, "lieu": null, "modalite": null, "echeance": null});
     let deplacer = json!({"prevu_le": "2031-10-27", "heure": null, "lieu": null, "modalite": null, "echeance": null, "version_attendue": 1});
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("GET", format!("/eva/v4/evaluations/{id}/propositions"), None),
-        ("POST", "/eva/v4/propositions/appliquer".into(), Some(json!({"cours_id": id, "evaluation_id": id, "eleves": null}))),
-        ("GET", format!("/eva/v4/evaluations/{id}/amenagements"), None),
+        (
+            "GET",
+            format!("/eva/v4/evaluations/{id}/propositions"),
+            None,
+        ),
+        (
+            "POST",
+            "/eva/v4/propositions/appliquer".into(),
+            Some(json!({"cours_id": id, "evaluation_id": id, "eleves": null})),
+        ),
+        (
+            "GET",
+            format!("/eva/v4/evaluations/{id}/amenagements"),
+            None,
+        ),
         ("GET", format!("/eva/v4/evaluations/{id}/rattrapages"), None),
         ("POST", "/eva/v4/rattrapages".into(), Some(plan.clone())),
         ("PUT", format!("/eva/v4/rattrapages/{id}"), Some(deplacer)),
-        ("POST", format!("/eva/v4/rattrapages/{id}/resultat"), Some(json!({"texte": "12", "absence": null, "version_attendue": 1}))),
-        ("POST", format!("/eva/v4/rattrapages/{id}/annuler"), Some(json!({"motif": "essai de la famille", "version_attendue": 1}))),
-        ("POST", format!("/eva/v4/rattrapages/{id}/reconvoquer"), Some(json!({"prevu_le": "2031-10-31", "heure": null, "lieu": null, "modalite": null, "echeance": null}))),
+        (
+            "POST",
+            format!("/eva/v4/rattrapages/{id}/resultat"),
+            Some(json!({"texte": "12", "absence": null, "version_attendue": 1})),
+        ),
+        (
+            "POST",
+            format!("/eva/v4/rattrapages/{id}/annuler"),
+            Some(json!({"motif": "essai de la famille", "version_attendue": 1})),
+        ),
+        (
+            "POST",
+            format!("/eva/v4/rattrapages/{id}/reconvoquer"),
+            Some(
+                json!({"prevu_le": "2031-10-31", "heure": null, "lieu": null, "modalite": null, "echeance": null}),
+            ),
+        ),
         ("POST", "/eva/v4/remplacements".into(), Some(plan)),
-        ("POST", format!("/eva/v4/rattrapages/{id}/zero"), Some(json!({"confirme": true, "version_attendue": 1}))),
-        ("POST", "/eva/v4/dispenses".into(), Some(json!({"eleve_id": eleve, "matiere_id": null, "nature": "dispense", "du": "2031-10-01", "au": null}))),
+        (
+            "POST",
+            format!("/eva/v4/rattrapages/{id}/zero"),
+            Some(json!({"confirme": true, "version_attendue": 1})),
+        ),
+        (
+            "POST",
+            "/eva/v4/dispenses".into(),
+            Some(
+                json!({"eleve_id": eleve, "matiere_id": null, "nature": "dispense", "du": "2031-10-01", "au": null}),
+            ),
+        ),
         ("GET", format!("/eva/v4/dispenses?eleve_id={eleve}"), None),
         ("POST", format!("/eva/v4/dispenses/{id}/retirer"), None),
-        ("GET", format!("/eva/v4/absences-repetees?periode_id={id}"), None),
+        (
+            "GET",
+            format!("/eva/v4/absences-repetees?periode_id={id}"),
+            None,
+        ),
     ];
-    assert_eq!(routes.len(), 15, "toutes les routes /eva/v4 de routes.rs sont couvertes");
+    assert_eq!(
+        routes.len(),
+        15,
+        "toutes les routes /eva/v4 de routes.rs sont couvertes"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3194,25 +5380,82 @@ fn evaluations_v5_famille_et_eleve_recoivent_403_sur_les_routes_et_sans_acces_a_
     let id = Uuid::new_v4();
     let eleve = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("POST", "/eva/v5/externes".into(), Some(json!({"eleve_id": eleve, "matiere_id": id, "origine": "cned", "libelle": null, "date_resultat": "2031-10-10", "periode_id": null, "valeur_m": 10000, "bareme_m": 20000, "document_id": null}))),
-        ("POST", format!("/eva/v5/externes/{id}/compter"), Some(json!({"cours_id": id, "motif": "essai de la famille"}))),
+        (
+            "POST",
+            "/eva/v5/externes".into(),
+            Some(
+                json!({"eleve_id": eleve, "matiere_id": id, "origine": "cned", "libelle": null, "date_resultat": "2031-10-10", "periode_id": null, "valeur_m": 10000, "bareme_m": 20000, "document_id": null}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/externes/{id}/compter"),
+            Some(json!({"cours_id": id, "motif": "essai de la famille"})),
+        ),
         ("POST", format!("/eva/v5/externes/{id}/publier"), None),
-        ("POST", format!("/eva/v5/externes/{id}/retirer"), Some(json!({"motif": "essai de la famille"}))),
+        (
+            "POST",
+            format!("/eva/v5/externes/{id}/retirer"),
+            Some(json!({"motif": "essai de la famille"})),
+        ),
         ("GET", format!("/eva/v5/eleves/{eleve}/externes"), None),
-        ("GET", format!("/eva/v5/eleves/{eleve}/externes-famille"), None),
-        ("POST", "/eva/v5/enseignements-externes".into(), Some(json!({"eleve_id": eleve, "matiere_id": id, "organisme": "cned", "organisme_libelle": null, "du": "2031-09-01", "au": null, "referent": null, "compte_moyenne_generale": true}))),
-        ("POST", format!("/eva/v5/enseignements-externes/{id}/moyennes"), Some(json!({"periode_id": id, "statut": "moyenne", "valeur_m": 10000, "appreciation_transcrite": null, "document_id": null}))),
-        ("POST", format!("/eva/v5/moyennes-externes/{id}/publier"), Some(json!({"vue": {"version": 1}}))),
-        ("POST", format!("/eva/v5/moyennes-externes/{id}/retirer-publication"), Some(json!({"motif": "essai hors établissement", "vue": {"version": 1}}))),
-        ("GET", format!("/eva/v5/eleves/{eleve}/enseignements-externes"), None),
-        ("GET", format!("/eva/v5/eleves/{eleve}/parcours?periode_id={id}"), None),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/externes-famille"),
+            None,
+        ),
+        (
+            "POST",
+            "/eva/v5/enseignements-externes".into(),
+            Some(
+                json!({"eleve_id": eleve, "matiere_id": id, "organisme": "cned", "organisme_libelle": null, "du": "2031-09-01", "au": null, "referent": null, "compte_moyenne_generale": true}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/enseignements-externes/{id}/moyennes"),
+            Some(
+                json!({"periode_id": id, "statut": "moyenne", "valeur_m": 10000, "appreciation_transcrite": null, "document_id": null}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/moyennes-externes/{id}/publier"),
+            Some(json!({"vue": {"version": 1}})),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/moyennes-externes/{id}/retirer-publication"),
+            Some(json!({"motif": "essai hors établissement", "vue": {"version": 1}})),
+        ),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/enseignements-externes"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/parcours?periode_id={id}"),
+            None,
+        ),
     ];
-    assert_eq!(routes.len(), 12, "toutes les routes /eva/v5 de evaluations_v5.rs sont couvertes");
+    assert_eq!(
+        routes.len(),
+        12,
+        "toutes les routes /eva/v5 de evaluations_v5.rs sont couvertes"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3228,33 +5471,102 @@ fn evaluations_v14_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() 
     let eleve = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", format!("/eva/v14/lots?periode_id={id}"), None),
-        ("POST", "/eva/v14/lots".into(), Some(json!({"periode_id": id}))),
+        (
+            "POST",
+            "/eva/v14/lots".into(),
+            Some(json!({"periode_id": id})),
+        ),
         ("GET", format!("/eva/v14/lots/{id}"), None),
-        ("POST", format!("/eva/v14/lots/{id}/fichiers"), Some(json!({"nom_fichier": "b.pdf", "contenu_base64": "JVBERi0xLjQK"}))),
+        (
+            "POST",
+            format!("/eva/v14/lots/{id}/fichiers"),
+            Some(json!({"nom_fichier": "b.pdf", "contenu_base64": "JVBERi0xLjQK"})),
+        ),
         ("GET", format!("/eva/v14/lots/{id}/controle"), None),
         ("POST", format!("/eva/v14/lots/{id}/distribuer"), None),
-        ("POST", format!("/eva/v14/bulletins/{id}/rapprocher"), Some(json!({"eleve_id": eleve}))),
-        ("POST", format!("/eva/v14/bulletins/{id}/ecarter"), Some(json!({"motif": "essai de la famille"}))),
-        ("POST", format!("/eva/v14/bulletins/{id}/retirer"), Some(json!({"motif": "essai de la famille"}))),
+        (
+            "POST",
+            format!("/eva/v14/bulletins/{id}/rapprocher"),
+            Some(json!({"eleve_id": eleve})),
+        ),
+        (
+            "POST",
+            format!("/eva/v14/bulletins/{id}/ecarter"),
+            Some(json!({"motif": "essai de la famille"})),
+        ),
+        (
+            "POST",
+            format!("/eva/v14/bulletins/{id}/retirer"),
+            Some(json!({"motif": "essai de la famille"})),
+        ),
         ("GET", format!("/eva/v14/bulletins/{id}/apercu"), None),
-        ("PUT", "/eva/v14/cohabitation".into(), Some(json!({"actif": true, "logiciel_libelle": "X", "url": null, "message": "essai"}))),
-        ("GET", format!("/eva/v14/assiduite?periode_id={id}&classe_id={id}"), None),
+        (
+            "PUT",
+            "/eva/v14/cohabitation".into(),
+            Some(json!({"actif": true, "logiciel_libelle": "X", "url": null, "message": "essai"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v14/assiduite?periode_id={id}&classe_id={id}"),
+            None,
+        ),
     ];
-    assert_eq!(routes.len(), 12, "toutes les routes du personnel de evaluations_v14.rs sont couvertes");
+    assert_eq!(
+        routes.len(),
+        12,
+        "toutes les routes du personnel de evaluations_v14.rs sont couvertes"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
-            let r = m.appel("GET", &format!("/eva/v14/eleves/{eleve}/bulletins"), Some(m.jeton(a)), None).await;
-            assert_eq!((r.statut.as_u16(), r.texte.as_str()), (200, "[]"), "{a:?} : liste vide, aucun oracle");
-            let r = m.appel("GET", &format!("/eva/v14/bulletins/{id}/pdf"), Some(m.jeton(a)), None).await;
+            let r = m
+                .appel(
+                    "GET",
+                    &format!("/eva/v14/eleves/{eleve}/bulletins"),
+                    Some(m.jeton(a)),
+                    None,
+                )
+                .await;
+            assert_eq!(
+                (r.statut.as_u16(), r.texte.as_str()),
+                (200, "[]"),
+                "{a:?} : liste vide, aucun oracle"
+            );
+            let r = m
+                .appel(
+                    "GET",
+                    &format!("/eva/v14/bulletins/{id}/pdf"),
+                    Some(m.jeton(a)),
+                    None,
+                )
+                .await;
             assert_eq!(r.statut.as_u16(), 404, "{a:?} : bulletin inconnu");
             // Contre-revue F8 : la famille est refusée avant le décodage du corps (un base64 invalide ne donne pas 400).
             let invalide = json!({"nom_fichier": "b.pdf", "contenu_base64": "pas du base64 !"});
-            let r = m.appel("POST", &format!("/eva/v14/lots/{id}/fichiers"), Some(m.jeton(a)), Some(&invalide)).await;
-            assert_eq!(r.statut.as_u16(), 403, "{a:?} : refus avant décodage : {}", r.texte);
+            let r = m
+                .appel(
+                    "POST",
+                    &format!("/eva/v14/lots/{id}/fichiers"),
+                    Some(m.jeton(a)),
+                    Some(&invalide),
+                )
+                .await;
+            assert_eq!(
+                r.statut.as_u16(),
+                403,
+                "{a:?} : refus avant décodage : {}",
+                r.texte
+            );
         }
     });
 }
@@ -3268,27 +5580,72 @@ fn evaluations_v6_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let id = Uuid::new_v4();
     let eleve = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("POST", "/eva/v6/appreciations".into(), Some(json!({"periode_id": id, "eleve_id": eleve, "type": "cours", "cours_id": id, "texte": "essai de la famille", "valider": true}))),
-        ("POST", format!("/eva/v6/appreciations/{id}/jeter"), Some(json!({"version_attendue": 1}))),
-        ("GET", format!("/eva/v6/appreciations/{id}/historique"), None),
-        ("POST", format!("/eva/v6/appreciations/{id}/remarques"), Some(json!({"texte": "essai de la famille", "version": 1}))),
-        ("GET", format!("/eva/v6/cours/{id}/serie?periode_id={id}"), None),
-        ("GET", format!("/eva/v6/eleves/{eleve}/appreciations?periode_id={id}"), None),
+        (
+            "POST",
+            "/eva/v6/appreciations".into(),
+            Some(
+                json!({"periode_id": id, "eleve_id": eleve, "type": "cours", "cours_id": id, "texte": "essai de la famille", "valider": true}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v6/appreciations/{id}/jeter"),
+            Some(json!({"version_attendue": 1})),
+        ),
+        (
+            "GET",
+            format!("/eva/v6/appreciations/{id}/historique"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v6/appreciations/{id}/remarques"),
+            Some(json!({"texte": "essai de la famille", "version": 1})),
+        ),
+        (
+            "GET",
+            format!("/eva/v6/cours/{id}/serie?periode_id={id}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v6/eleves/{eleve}/appreciations?periode_id={id}"),
+            None,
+        ),
         ("GET", "/eva/v6/remarques".into(), None),
         ("POST", format!("/eva/v6/remarques/{id}/traiter"), None),
         ("GET", "/eva/v6/banque".into(), None),
-        ("POST", "/eva/v6/banque".into(), Some(json!({"texte": "essai de la famille"}))),
+        (
+            "POST",
+            "/eva/v6/banque".into(),
+            Some(json!({"texte": "essai de la famille"})),
+        ),
         ("POST", format!("/eva/v6/banque/{id}/retirer"), None),
         ("GET", "/eva/v6/mots-interdits".into(), None),
-        ("POST", "/eva/v6/mots-interdits".into(), Some(json!({"mot": "essai"}))),
+        (
+            "POST",
+            "/eva/v6/mots-interdits".into(),
+            Some(json!({"mot": "essai"})),
+        ),
         ("POST", format!("/eva/v6/mots-interdits/{id}/retirer"), None),
     ];
-    assert_eq!(routes.len(), 14, "toutes les routes de evaluations_v6.rs sont couvertes (GET et POST de /banque comptés)");
+    assert_eq!(
+        routes.len(),
+        14,
+        "toutes les routes de evaluations_v6.rs sont couvertes (GET et POST de /banque comptés)"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3306,66 +5663,144 @@ fn evaluations_v7_famille_eleve_et_personnel_chacun_a_sa_place() {
     let harry = o.eleve;
     let lectures = |e: Uuid| -> Vec<(&'static str, String, Option<Value>)> {
         vec![
-            ("GET", format!("/eva/v7/eleves/{e}/releve?periode_id={id}"), None),
+            (
+                "GET",
+                format!("/eva/v7/eleves/{e}/releve?periode_id={id}"),
+                None,
+            ),
             ("GET", format!("/eva/v7/eleves/{e}/a-venir"), None),
-            ("GET", format!("/eva/v7/eleves/{e}/projet?periode_id={id}"), None),
+            (
+                "GET",
+                format!("/eva/v7/eleves/{e}/projet?periode_id={id}"),
+                None,
+            ),
             ("GET", format!("/eva/v7/eleves/{e}/revisions"), None),
-            ("POST", format!("/eva/v7/eleves/{e}/simulation"), Some(json!({"periode_id": id, "matiere_id": id, "valeur_m": 12000}))),
-            ("POST", "/eva/v7/revisions".into(), Some(json!({"eleve_id": e, "evaluation_id": id, "message": "Un exercice semble oublié."}))),
+            (
+                "POST",
+                format!("/eva/v7/eleves/{e}/simulation"),
+                Some(json!({"periode_id": id, "matiere_id": id, "valeur_m": 12000})),
+            ),
+            (
+                "POST",
+                "/eva/v7/revisions".into(),
+                Some(
+                    json!({"eleve_id": e, "evaluation_id": id, "message": "Un exercice semble oublié."}),
+                ),
+            ),
         ]
     };
     rt().block_on(async {
         // Personnel : jamais par ces routes.
         for a in Acteur::STAFF {
             for (methode, chemin, corps) in lectures(harry) {
-                let r = m.appel(methode, &chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, &chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
         // Famille sans lien utile sur Harry : 403 avant toute lecture.
         for a in [ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in lectures(harry) {
-                let r = m.appel(methode, &chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, &chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
         // Le parent de Harry ne simule pas (l'élève seulement, S-130).
         let r = m
-            .appel("POST", &format!("/eva/v7/eleves/{harry}/simulation"), Some(m.jeton(Parent)),
-                   Some(&json!({"periode_id": id, "matiere_id": id, "valeur_m": 12000})))
+            .appel(
+                "POST",
+                &format!("/eva/v7/eleves/{harry}/simulation"),
+                Some(m.jeton(Parent)),
+                Some(&json!({"periode_id": id, "matiere_id": id, "valeur_m": 12000})),
+            )
             .await;
         assert_eq!(r.statut.as_u16(), 403, "{}", r.texte);
         // Le parent de Harry lit à venir et ses demandes (listes, éventuellement vides).
-        for chemin in [format!("/eva/v7/eleves/{harry}/a-venir"), format!("/eva/v7/eleves/{harry}/revisions")] {
+        for chemin in [
+            format!("/eva/v7/eleves/{harry}/a-venir"),
+            format!("/eva/v7/eleves/{harry}/revisions"),
+        ] {
             let r = m.appel("GET", &chemin, Some(m.jeton(Parent)), None).await;
             assert!(r.est_succes(), "{chemin} : {} {}", r.statut, r.texte);
         }
         // Une période inconnue : introuvable, sans rien dire de plus.
-        let r = m.appel("GET", &format!("/eva/v7/eleves/{harry}/releve?periode_id={id}"), Some(m.jeton(Parent)), None).await;
+        let r = m
+            .appel(
+                "GET",
+                &format!("/eva/v7/eleves/{harry}/releve?periode_id={id}"),
+                Some(m.jeton(Parent)),
+                None,
+            )
+            .await;
         assert_eq!(r.statut.as_u16(), 404, "{}", r.texte);
         // Les routes du personnel : 403 à toute la famille.
         for a in Acteur::FAMILLE {
-            let r = m.appel("GET", "/eva/v7/revisions", Some(m.jeton(a)), None).await;
+            let r = m
+                .appel("GET", "/eva/v7/revisions", Some(m.jeton(a)), None)
+                .await;
             assert_eq!(r.statut.as_u16(), 403, "{a:?} : {}", r.texte);
             let r = m
-                .appel("POST", &format!("/eva/v7/revisions/{id}/repondre"), Some(m.jeton(a)), Some(&json!({"reponse": "essai"})))
+                .appel(
+                    "POST",
+                    &format!("/eva/v7/revisions/{id}/repondre"),
+                    Some(m.jeton(a)),
+                    Some(&json!({"reponse": "essai"})),
+                )
                 .await;
             assert_eq!(r.statut.as_u16(), 403, "{a:?} : {}", r.texte);
         }
         // Retirer la demande d'un autre (ou une inconnue) : introuvable pour la famille, interdit au personnel.
-        let r = m.appel("POST", &format!("/eva/v7/revisions/{id}/retirer"), Some(m.jeton(Parent)), None).await;
+        let r = m
+            .appel(
+                "POST",
+                &format!("/eva/v7/revisions/{id}/retirer"),
+                Some(m.jeton(Parent)),
+                None,
+            )
+            .await;
         assert_eq!(r.statut.as_u16(), 404, "{}", r.texte);
-        let r = m.appel("POST", &format!("/eva/v7/revisions/{id}/retirer"), Some(m.jeton(Direction)), None).await;
+        let r = m
+            .appel(
+                "POST",
+                &format!("/eva/v7/revisions/{id}/retirer"),
+                Some(m.jeton(Direction)),
+                None,
+            )
+            .await;
         assert_eq!(r.statut.as_u16(), 403, "{}", r.texte);
         // Le professeur répond à une demande inconnue : 403 (aucun oracle) ; la direction : 404.
         let r = m
-            .appel("POST", &format!("/eva/v7/revisions/{id}/repondre"), Some(m.jeton(Prof)), Some(&json!({"reponse": "essai"})))
+            .appel(
+                "POST",
+                &format!("/eva/v7/revisions/{id}/repondre"),
+                Some(m.jeton(Prof)),
+                Some(&json!({"reponse": "essai"})),
+            )
             .await;
         assert_eq!(r.statut.as_u16(), 403, "{}", r.texte);
         // Le glossaire : lisible de tous.
         for a in Acteur::TOUS {
-            let r = m.appel("GET", "/eva/v7/glossaire", Some(m.jeton(a)), None).await;
-            assert!(r.est_succes() && r.json.as_array().is_some_and(|x| !x.is_empty()), "{a:?} : {}", r.texte);
+            let r = m
+                .appel("GET", "/eva/v7/glossaire", Some(m.jeton(a)), None)
+                .await;
+            assert!(
+                r.est_succes() && r.json.as_array().is_some_and(|x| !x.is_empty()),
+                "{a:?} : {}",
+                r.texte
+            );
         }
     });
 }
@@ -3379,44 +5814,150 @@ fn evaluations_v15_secretariat_seulement_sur_les_routes() {
     let id = Uuid::new_v4();
     let eleve = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("POST", "/eva/v15/controles".into(), Some(json!({"classe_id": id, "periode_id": id}))),
-        ("POST", "/eva/v15/programmations".into(), Some(json!({"classe_id": id, "periode_id": id, "controle_id": id, "publier_a": "2099-01-01T08:00:00Z"}))),
-        ("GET", format!("/eva/v15/programmations?classe_id={id}&periode_id={id}"), None),
-        ("POST", format!("/eva/v15/programmations/{id}/annuler"), Some(json!({"motif": "essai hors droit"}))),
-        ("POST", "/eva/v15/lots".into(), Some(json!({"classe_id": id, "periode_id": id, "nature": "initial"}))),
-        ("POST", "/eva/v15/duplicata".into(), Some(json!({"bulletin_id": id, "demandeur_qualite": "eleve"}))),
+        (
+            "POST",
+            "/eva/v15/controles".into(),
+            Some(json!({"classe_id": id, "periode_id": id})),
+        ),
+        (
+            "POST",
+            "/eva/v15/programmations".into(),
+            Some(
+                json!({"classe_id": id, "periode_id": id, "controle_id": id, "publier_a": "2099-01-01T08:00:00Z"}),
+            ),
+        ),
+        (
+            "GET",
+            format!("/eva/v15/programmations?classe_id={id}&periode_id={id}"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v15/programmations/{id}/annuler"),
+            Some(json!({"motif": "essai hors droit"})),
+        ),
+        (
+            "POST",
+            "/eva/v15/lots".into(),
+            Some(json!({"classe_id": id, "periode_id": id, "nature": "initial"})),
+        ),
+        (
+            "POST",
+            "/eva/v15/duplicata".into(),
+            Some(json!({"bulletin_id": id, "demandeur_qualite": "eleve"})),
+        ),
         ("GET", format!("/eva/v15/eleves/{eleve}/guichet"), None),
-        ("POST", "/eva/v15/archives/recherche".into(), Some(json!({"nom": "Potter"}))),
-        ("POST", "/eva/v15/registres".into(), Some(json!({"annee_id": id, "classe_id": id}))),
+        (
+            "POST",
+            "/eva/v15/archives/recherche".into(),
+            Some(json!({"nom": "Potter"})),
+        ),
+        (
+            "POST",
+            "/eva/v15/registres".into(),
+            Some(json!({"annee_id": id, "classe_id": id})),
+        ),
         ("POST", format!("/eva/v15/eleves/{eleve}/transfert"), None),
         ("GET", format!("/eva/v15/fichiers/lot/{id}"), None),
     ];
-    assert_eq!(routes.len(), 11, "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes");
+    assert_eq!(
+        routes.len(),
+        11,
+        "toutes les routes /eva/v15 de evaluations_v15.rs sont couvertes"
+    );
     rt().block_on(async {
-        for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux, Prof, Cpe, Compta, Infirmiere, Psy] {
+        for a in [
+            Parent,
+            Eleve,
+            ParentAutreFoyer,
+            ParentSansDrapeaux,
+            Prof,
+            Cpe,
+            Compta,
+            Infirmiere,
+            Psy,
+        ] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
 }
 
 /// Les 12 routes `/eva/v5/*` avec des identifiants fournis par l'appelant (revue de V5, F5).
-fn routes_v5(eleve: Uuid, matiere: Uuid, cours: Uuid, id: Uuid) -> Vec<(&'static str, String, Option<Value>)> {
+fn routes_v5(
+    eleve: Uuid,
+    matiere: Uuid,
+    cours: Uuid,
+    id: Uuid,
+) -> Vec<(&'static str, String, Option<Value>)> {
     vec![
-        ("POST", "/eva/v5/externes".into(), Some(json!({"eleve_id": eleve, "matiere_id": matiere, "origine": "cned", "libelle": null, "date_resultat": "2020-10-10", "periode_id": null, "valeur_m": 10000, "bareme_m": 20000, "document_id": null}))),
-        ("POST", format!("/eva/v5/externes/{id}/compter"), Some(json!({"cours_id": cours, "motif": "essai hors établissement"}))),
+        (
+            "POST",
+            "/eva/v5/externes".into(),
+            Some(
+                json!({"eleve_id": eleve, "matiere_id": matiere, "origine": "cned", "libelle": null, "date_resultat": "2020-10-10", "periode_id": null, "valeur_m": 10000, "bareme_m": 20000, "document_id": null}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/externes/{id}/compter"),
+            Some(json!({"cours_id": cours, "motif": "essai hors établissement"})),
+        ),
         ("POST", format!("/eva/v5/externes/{id}/publier"), None),
-        ("POST", format!("/eva/v5/externes/{id}/retirer"), Some(json!({"motif": "essai hors établissement"}))),
+        (
+            "POST",
+            format!("/eva/v5/externes/{id}/retirer"),
+            Some(json!({"motif": "essai hors établissement"})),
+        ),
         ("GET", format!("/eva/v5/eleves/{eleve}/externes"), None),
-        ("GET", format!("/eva/v5/eleves/{eleve}/externes-famille"), None),
-        ("POST", "/eva/v5/enseignements-externes".into(), Some(json!({"eleve_id": eleve, "matiere_id": matiere, "organisme": "cned", "organisme_libelle": null, "du": "2020-09-01", "au": null, "referent": null, "compte_moyenne_generale": true}))),
-        ("POST", format!("/eva/v5/enseignements-externes/{id}/moyennes"), Some(json!({"periode_id": id, "statut": "moyenne", "valeur_m": 10000, "appreciation_transcrite": null, "document_id": null, "motif": null}))),
-        ("POST", format!("/eva/v5/moyennes-externes/{id}/publier"), Some(json!({"vue": {"version": 1}}))),
-        ("POST", format!("/eva/v5/moyennes-externes/{id}/retirer-publication"), Some(json!({"motif": "essai hors établissement", "vue": {"version": 1}}))),
-        ("GET", format!("/eva/v5/eleves/{eleve}/enseignements-externes"), None),
-        ("GET", format!("/eva/v5/eleves/{eleve}/parcours?periode_id={id}"), None),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/externes-famille"),
+            None,
+        ),
+        (
+            "POST",
+            "/eva/v5/enseignements-externes".into(),
+            Some(
+                json!({"eleve_id": eleve, "matiere_id": matiere, "organisme": "cned", "organisme_libelle": null, "du": "2020-09-01", "au": null, "referent": null, "compte_moyenne_generale": true}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/enseignements-externes/{id}/moyennes"),
+            Some(
+                json!({"periode_id": id, "statut": "moyenne", "valeur_m": 10000, "appreciation_transcrite": null, "document_id": null, "motif": null}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/moyennes-externes/{id}/publier"),
+            Some(json!({"vue": {"version": 1}})),
+        ),
+        (
+            "POST",
+            format!("/eva/v5/moyennes-externes/{id}/retirer-publication"),
+            Some(json!({"motif": "essai hors établissement", "vue": {"version": 1}})),
+        ),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/enseignements-externes"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v5/eleves/{eleve}/parcours?periode_id={id}"),
+            None,
+        ),
     ]
 }
 
@@ -3433,22 +5974,40 @@ fn evaluations_v5_la_direction_d_un_etablissement_n_atteint_rien_de_l_autre() {
     rt().block_on(async {
         // Direction de A avec les objets de B.
         for (methode, chemin, corps) in routes_v5(o_b.eleve, matiere_b, cours_b, Uuid::new_v4()) {
-            let r = m.appel(methode, &chemin, Some(m.jeton(Direction)), corps.as_ref()).await;
+            let r = m
+                .appel(methode, &chemin, Some(m.jeton(Direction)), corps.as_ref())
+                .await;
             assert!(
-                !r.est_succes() || (methode == "GET" && r.json.as_array().is_some_and(Vec::is_empty)),
-                "A→B {methode} {chemin} : {} {}", r.statut, r.texte
+                !r.est_succes()
+                    || (methode == "GET" && r.json.as_array().is_some_and(Vec::is_empty)),
+                "A→B {methode} {chemin} : {} {}",
+                r.statut,
+                r.texte
             );
-            assert!(r.statut.as_u16() < 500, "A→B {methode} {chemin} : erreur serveur {}", r.texte);
+            assert!(
+                r.statut.as_u16() < 500,
+                "A→B {methode} {chemin} : erreur serveur {}",
+                r.texte
+            );
         }
         // Direction de B avec les objets de A.
         let jeton_b = m.b.jetons.get(&Direction).expect("direction de B").clone();
         for (methode, chemin, corps) in routes_v5(o_a.eleve, matiere_a, cours_a, Uuid::new_v4()) {
-            let r = m.appel(methode, &chemin, Some(&jeton_b), corps.as_ref()).await;
+            let r = m
+                .appel(methode, &chemin, Some(&jeton_b), corps.as_ref())
+                .await;
             assert!(
-                !r.est_succes() || (methode == "GET" && r.json.as_array().is_some_and(Vec::is_empty)),
-                "B→A {methode} {chemin} : {} {}", r.statut, r.texte
+                !r.est_succes()
+                    || (methode == "GET" && r.json.as_array().is_some_and(Vec::is_empty)),
+                "B→A {methode} {chemin} : {} {}",
+                r.statut,
+                r.texte
             );
-            assert!(r.statut.as_u16() < 500, "B→A {methode} {chemin} : erreur serveur {}", r.texte);
+            assert!(
+                r.statut.as_u16() < 500,
+                "B→A {methode} {chemin} : erreur serveur {}",
+                r.texte
+            );
         }
     });
 }
@@ -3648,35 +6207,136 @@ fn evaluations_v8_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let id = Uuid::new_v4();
     let classes = json!({"classes": [c]});
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/apercu-arret"), None),
-        ("POST", format!("/eva/v8/periodes/{p}/arreter"), Some(classes.clone())),
-        ("POST", format!("/eva/v8/periodes/{p}/date-arret"), Some(json!({"classes": [c], "date_arret": "2031-12-05"}))),
-        ("POST", format!("/eva/v8/periodes/{p}/clore-appreciations"), Some(classes.clone())),
-        ("POST", format!("/eva/v8/periodes/{p}/rouvrir"), Some(json!({"classes": [c], "motif": "essai de la famille", "jusqu_au": "2031-12-05"}))),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/reouvertures"), None),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/controle-3e"), None),
-        ("POST", format!("/eva/v8/periodes/{p}/classes/{c}/clore"), None),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/instantanes"), None),
-        ("POST", format!("/eva/v8/periodes/{p}/classes/{c}/instantanes"), Some(json!({"motif": "essai"}))),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/instantanes/1?comparer_a=2"), None),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/corrections"), None),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/etat-saisie"), None),
-        ("GET", format!("/eva/v8/periodes/{p}/classes/{c}/relances"), None),
-        ("POST", format!("/eva/v8/periodes/{p}/classes/{c}/relances"), Some(json!({}))),
-        ("POST", "/eva/v8/rattrapages".into(), Some(json!({"evaluation_id": id, "eleve_id": id, "jusqu_au": "2031-12-05", "motif": "essai"}))),
-        ("POST", "/eva/v8/corrections".into(), Some(json!({"evaluation_id": id, "eleve_id": id, "statut": "note", "valeur_m": 20000, "motif": "essai"}))),
-        ("GET", "/eva/v8/corrections/demandes?etat=toutes".into(), None),
-        ("POST", "/eva/v8/corrections/demandes".into(), Some(json!({"evaluation_id": id, "eleve_id": id, "version_vue": 1, "statut": "note", "valeur_m": 20000, "motif": "essai"}))),
-        ("GET", format!("/eva/v8/corrections/demandes/{id}/effet"), None),
-        ("POST", format!("/eva/v8/corrections/demandes/{id}/decider"), Some(json!({"accepter": true}))),
-        ("POST", format!("/eva/v8/corrections/demandes/{id}/retirer"), None),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/apercu-arret"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/arreter"),
+            Some(classes.clone()),
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/date-arret"),
+            Some(json!({"classes": [c], "date_arret": "2031-12-05"})),
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/clore-appreciations"),
+            Some(classes.clone()),
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/rouvrir"),
+            Some(json!({"classes": [c], "motif": "essai de la famille", "jusqu_au": "2031-12-05"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/reouvertures"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/controle-3e"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/classes/{c}/clore"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/instantanes"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/classes/{c}/instantanes"),
+            Some(json!({"motif": "essai"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/instantanes/1?comparer_a=2"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/corrections"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/etat-saisie"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v8/periodes/{p}/classes/{c}/relances"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v8/periodes/{p}/classes/{c}/relances"),
+            Some(json!({})),
+        ),
+        (
+            "POST",
+            "/eva/v8/rattrapages".into(),
+            Some(
+                json!({"evaluation_id": id, "eleve_id": id, "jusqu_au": "2031-12-05", "motif": "essai"}),
+            ),
+        ),
+        (
+            "POST",
+            "/eva/v8/corrections".into(),
+            Some(
+                json!({"evaluation_id": id, "eleve_id": id, "statut": "note", "valeur_m": 20000, "motif": "essai"}),
+            ),
+        ),
+        (
+            "GET",
+            "/eva/v8/corrections/demandes?etat=toutes".into(),
+            None,
+        ),
+        (
+            "POST",
+            "/eva/v8/corrections/demandes".into(),
+            Some(
+                json!({"evaluation_id": id, "eleve_id": id, "version_vue": 1, "statut": "note", "valeur_m": 20000, "motif": "essai"}),
+            ),
+        ),
+        (
+            "GET",
+            format!("/eva/v8/corrections/demandes/{id}/effet"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v8/corrections/demandes/{id}/decider"),
+            Some(json!({"accepter": true})),
+        ),
+        (
+            "POST",
+            format!("/eva/v8/corrections/demandes/{id}/retirer"),
+            None,
+        ),
     ];
     assert_eq!(routes.len(), 22, "toutes les routes de evaluations_v8.rs sont couvertes (GET et POST d'un même chemin comptés)");
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3693,16 +6353,42 @@ fn evaluations_v10_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let evals = json!({"evaluations": [id]});
     let routes: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", "/eva/v10/communes".into(), None),
-        ("POST", "/eva/v10/communes".into(), Some(json!({"libelle": "Bac blanc", "date_eval": "2031-12-05", "bareme_m": 20000, "evaluations": [id]}))),
+        (
+            "POST",
+            "/eva/v10/communes".into(),
+            Some(
+                json!({"libelle": "Bac blanc", "date_eval": "2031-12-05", "bareme_m": 20000, "evaluations": [id]}),
+            ),
+        ),
         ("GET", format!("/eva/v10/communes/{id}"), None),
-        ("POST", format!("/eva/v10/communes/{id}/rattacher"), Some(evals.clone())),
-        ("POST", format!("/eva/v10/communes/{id}/detacher"), Some(evals.clone())),
+        (
+            "POST",
+            format!("/eva/v10/communes/{id}/rattacher"),
+            Some(evals.clone()),
+        ),
+        (
+            "POST",
+            format!("/eva/v10/communes/{id}/detacher"),
+            Some(evals.clone()),
+        ),
         ("GET", format!("/eva/v10/communes/{id}/comparaison"), None),
         ("GET", format!("/eva/v10/communes/{id}/ecarts-examen"), None),
-        ("GET", format!("/eva/v10/periodes/{p}/statistiques?axe=professeur"), None),
+        (
+            "GET",
+            format!("/eva/v10/periodes/{p}/statistiques?axe=professeur"),
+            None,
+        ),
         ("GET", format!("/eva/v10/periodes/{p}/natures"), None),
-        ("GET", format!("/eva/v10/periodes/{p}/niveaux/{id}/harmonisation"), None),
-        ("GET", format!("/eva/v10/classes/{id}/charge?du=2031-10-13&au=2031-10-26"), None),
+        (
+            "GET",
+            format!("/eva/v10/periodes/{p}/niveaux/{id}/harmonisation"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v10/classes/{id}/charge?du=2031-10-13&au=2031-10-26"),
+            None,
+        ),
         ("GET", "/eva/v10/non-publiees?delai_jours=5".into(), None),
         ("GET", "/eva/v10/consultations".into(), None),
     ];
@@ -3710,8 +6396,15 @@ fn evaluations_v10_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3728,12 +6421,36 @@ fn evaluations_v11_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let id = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", format!("/eva/v11/reglage-alertes?annee={id}"), None),
-        ("PUT", "/eva/v11/reglage-alertes".into(), Some(json!({"annee_id": id, "position": "strict"}))),
-        ("GET", format!("/eva/v11/classes/{id}/alertes?periode={p}"), None),
-        ("GET", format!("/eva/v11/cours/{id}/alertes?periode={p}"), None),
-        ("GET", format!("/eva/v11/eleves/{id}/changements?periode={p}"), None),
-        ("GET", format!("/eva/v11/eleves/{id}/suites?periode={p}"), None),
-        ("POST", format!("/eva/v11/eleves/{id}/suites"), Some(json!({"periode_id": p, "nature": "vue"}))),
+        (
+            "PUT",
+            "/eva/v11/reglage-alertes".into(),
+            Some(json!({"annee_id": id, "position": "strict"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v11/classes/{id}/alertes?periode={p}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v11/cours/{id}/alertes?periode={p}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v11/eleves/{id}/changements?periode={p}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v11/eleves/{id}/suites?periode={p}"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v11/eleves/{id}/suites"),
+            Some(json!({"periode_id": p, "nature": "vue"})),
+        ),
         ("GET", "/eva/v11/ia/exclusions".into(), None),
         ("GET", "/eva/v11/consultations".into(), None),
     ];
@@ -3741,8 +6458,15 @@ fn evaluations_v11_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3760,36 +6484,84 @@ fn evaluations_v3f_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() 
     let x = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", format!("/eva/v3f/evaluations/{id}/bareme"), None),
-        ("PUT", format!("/eva/v3f/evaluations/{id}/bareme"),
-         Some(json!({"version_attendue": 1, "exercices": [{"libelle": "Exercice 1", "maximum_m": 20000}]}))),
-        ("PUT", format!("/eva/v3f/evaluations/{id}/bareme/visibilite"), Some(json!({"version_attendue": 1, "visible": true}))),
+        (
+            "PUT",
+            format!("/eva/v3f/evaluations/{id}/bareme"),
+            Some(
+                json!({"version_attendue": 1, "exercices": [{"libelle": "Exercice 1", "maximum_m": 20000}]}),
+            ),
+        ),
+        (
+            "PUT",
+            format!("/eva/v3f/evaluations/{id}/bareme/visibilite"),
+            Some(json!({"version_attendue": 1, "visible": true})),
+        ),
         ("GET", format!("/eva/v3f/evaluations/{id}/details"), None),
-        ("POST", format!("/eva/v3f/evaluations/{id}/details"),
-         Some(json!({"eleves": [{"eleve_id": o.eleve, "points": [{"exercice_id": x, "points_m": 1000}], "version_attendue": null, "motif": null}]}))),
-        ("POST", format!("/eva/v3f/evaluations/{id}/conversion/apercu"),
-         Some(json!({"version_attendue": 1, "nouveau_bareme_m": 10000, "annuler_exercice_id": null}))),
-        ("POST", format!("/eva/v3f/evaluations/{id}/conversion"),
-         Some(json!({"version_attendue": 1, "nouveau_bareme_m": 10000, "annuler_exercice_id": null, "empreinte": "x", "motif": "Erreur de barème"}))),
-        ("POST", "/eva/v3f/dupliquer".into(),
-         Some(json!({"cours_cible_id": id, "evaluations": [{"evaluation_id": x, "date_eval": "2031-10-10"}]}))),
+        (
+            "POST",
+            format!("/eva/v3f/evaluations/{id}/details"),
+            Some(
+                json!({"eleves": [{"eleve_id": o.eleve, "points": [{"exercice_id": x, "points_m": 1000}], "version_attendue": null, "motif": null}]}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v3f/evaluations/{id}/conversion/apercu"),
+            Some(
+                json!({"version_attendue": 1, "nouveau_bareme_m": 10000, "annuler_exercice_id": null}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v3f/evaluations/{id}/conversion"),
+            Some(
+                json!({"version_attendue": 1, "nouveau_bareme_m": 10000, "annuler_exercice_id": null, "empreinte": "x", "motif": "Erreur de barème"}),
+            ),
+        ),
+        (
+            "POST",
+            "/eva/v3f/dupliquer".into(),
+            Some(
+                json!({"cours_cible_id": id, "evaluations": [{"evaluation_id": x, "date_eval": "2031-10-10"}]}),
+            ),
+        ),
     ];
-    assert_eq!(routes.len(), 8, "routes du personnel de evaluations_v3f.rs (GET, PUT et POST d'un même chemin comptés)");
+    assert_eq!(
+        routes.len(),
+        8,
+        "routes du personnel de evaluations_v3f.rs (GET, PUT et POST d'un même chemin comptés)"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
         let famille = format!("/eva/v3f/eleves/{}/evaluations/{id}/detail", o.eleve);
         // Parent d'un autre foyer sur Harry ; Molly sur Ginny, à qui son lien ne donne pas les notes.
-        for (a, eleve) in [(ParentAutreFoyer, o.eleve), (ParentSansDrapeaux, o.eleve_ginny)] {
+        for (a, eleve) in [
+            (ParentAutreFoyer, o.eleve),
+            (ParentSansDrapeaux, o.eleve_ginny),
+        ] {
             let chemin = format!("/eva/v3f/eleves/{eleve}/evaluations/{id}/detail");
             let r = m.appel("GET", &chemin, Some(m.jeton(a)), None).await;
             assert_eq!(r.statut.as_u16(), 403, "{a:?} {chemin} : {}", r.texte);
         }
         let r = m.appel("GET", &famille, Some(m.jeton(Parent)), None).await;
-        assert_eq!(r.statut.as_u16(), 404, "parent lié, évaluation inconnue : {}", r.texte);
+        assert_eq!(
+            r.statut.as_u16(),
+            404,
+            "parent lié, évaluation inconnue : {}",
+            r.texte
+        );
     });
 }
 
@@ -3802,33 +6574,86 @@ fn evaluations_v4b_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let id = Uuid::new_v4();
     let eleve = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("POST", "/eva/v4b/seances".into(),
-         Some(json!({"jour": "2031-10-27", "debut": "14:00:00", "fin": "16:00:00", "lieu": null, "surveillant_user_id": null}))),
-        ("GET", "/eva/v4b/seances?du=2031-10-01&au=2031-10-31".into(), None),
+        (
+            "POST",
+            "/eva/v4b/seances".into(),
+            Some(
+                json!({"jour": "2031-10-27", "debut": "14:00:00", "fin": "16:00:00", "lieu": null, "surveillant_user_id": null}),
+            ),
+        ),
+        (
+            "GET",
+            "/eva/v4b/seances?du=2031-10-01&au=2031-10-31".into(),
+            None,
+        ),
         ("GET", format!("/eva/v4b/seances/{id}"), None),
-        ("POST", format!("/eva/v4b/seances/{id}/annuler"), Some(json!({"version_attendue": 1, "motif": "essai de la famille"}))),
-        ("POST", format!("/eva/v4b/seances/{id}/inscriptions"), Some(json!({"rattrapages": [id]}))),
+        (
+            "POST",
+            format!("/eva/v4b/seances/{id}/annuler"),
+            Some(json!({"version_attendue": 1, "motif": "essai de la famille"})),
+        ),
+        (
+            "POST",
+            format!("/eva/v4b/seances/{id}/inscriptions"),
+            Some(json!({"rattrapages": [id]})),
+        ),
         ("POST", format!("/eva/v4b/inscriptions/{id}/retirer"), None),
-        ("POST", format!("/eva/v4b/inscriptions/{id}/constat"), Some(json!({"constat": "compose"}))),
-        ("GET", format!("/eva/v4b/evaluations/{id}/inscriptions"), None),
-        ("POST", format!("/eva/v4b/evaluations/{id}/sujets"),
-         Some(json!({"genre": "commun", "eleves": [], "nom": "sujet.txt", "mime_type": "text/plain", "contenu_base64": "c3VqZXQ="}))),
+        (
+            "POST",
+            format!("/eva/v4b/inscriptions/{id}/constat"),
+            Some(json!({"constat": "compose"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v4b/evaluations/{id}/inscriptions"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v4b/evaluations/{id}/sujets"),
+            Some(
+                json!({"genre": "commun", "eleves": [], "nom": "sujet.txt", "mime_type": "text/plain", "contenu_base64": "c3VqZXQ="}),
+            ),
+        ),
         ("GET", format!("/eva/v4b/evaluations/{id}/sujets"), None),
         ("POST", format!("/eva/v4b/sujets/{id}/retirer"), None),
         ("POST", format!("/eva/v4b/sujets/{id}/lien"), None),
-        ("POST", format!("/eva/v4b/sujets/{id}/partages"), Some(json!({"eleve_id": eleve, "aesh_user_id": id}))),
+        (
+            "POST",
+            format!("/eva/v4b/sujets/{id}/partages"),
+            Some(json!({"eleve_id": eleve, "aesh_user_id": id})),
+        ),
         ("POST", format!("/eva/v4b/partages/{id}/retirer"), None),
         ("GET", "/eva/v4b/aesh/sujets".into(), None),
-        ("GET", format!("/eva/v4b/evaluations/{id}/preparation"), None),
+        (
+            "GET",
+            format!("/eva/v4b/evaluations/{id}/preparation"),
+            None,
+        ),
         ("GET", "/eva/v4b/rappels-sujets-adaptes".into(), None),
-        ("GET", "/eva/v4b/conflits-accompagnement?du=2031-10-01&au=2031-10-31".into(), None),
+        (
+            "GET",
+            "/eva/v4b/conflits-accompagnement?du=2031-10-01&au=2031-10-31".into(),
+            None,
+        ),
     ];
-    assert_eq!(routes.len(), 18, "toutes les routes /eva/v4b de evaluations_v4b.rs (GET et POST d'un même chemin comptés)");
+    assert_eq!(
+        routes.len(),
+        18,
+        "toutes les routes /eva/v4b de evaluations_v4b.rs (GET et POST d'un même chemin comptés)"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });
@@ -3844,21 +6669,61 @@ fn evaluations_v16_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
     let id = Uuid::new_v4();
     let periode = Uuid::new_v4();
     let routes: Vec<(&str, String, Option<Value>)> = vec![
-        ("GET", format!("/eva/v16/externes-attendus?periode_id={periode}&classe_id={id}"), None),
-        ("GET", format!("/eva/v16/enseignements-externes/{id}/relance-preparee?periode_id={periode}"), None),
-        ("GET", format!("/eva/v16/enseignements-externes/{id}/relances"), None),
-        ("POST", format!("/eva/v16/enseignements-externes/{id}/relances"),
-         Some(json!({"periode_id": periode, "canal": "courriel", "message": "essai de la famille"}))),
-        ("POST", format!("/eva/v16/enseignements-externes/{id}/modifier"), Some(json!({"motif": "essai de la famille"}))),
-        ("GET", format!("/eva/v16/enseignements-externes/{id}/journal"), None),
-        ("GET", format!("/eva/v16/controle-bac?periode_id={periode}&classe_id={id}"), None),
+        (
+            "GET",
+            format!("/eva/v16/externes-attendus?periode_id={periode}&classe_id={id}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v16/enseignements-externes/{id}/relance-preparee?periode_id={periode}"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v16/enseignements-externes/{id}/relances"),
+            None,
+        ),
+        (
+            "POST",
+            format!("/eva/v16/enseignements-externes/{id}/relances"),
+            Some(
+                json!({"periode_id": periode, "canal": "courriel", "message": "essai de la famille"}),
+            ),
+        ),
+        (
+            "POST",
+            format!("/eva/v16/enseignements-externes/{id}/modifier"),
+            Some(json!({"motif": "essai de la famille"})),
+        ),
+        (
+            "GET",
+            format!("/eva/v16/enseignements-externes/{id}/journal"),
+            None,
+        ),
+        (
+            "GET",
+            format!("/eva/v16/controle-bac?periode_id={periode}&classe_id={id}"),
+            None,
+        ),
     ];
-    assert_eq!(routes.len(), 7, "toutes les routes /eva/v16 de evaluations_v16.rs (GET et POST d'un même chemin comptés)");
+    assert_eq!(
+        routes.len(),
+        7,
+        "toutes les routes /eva/v16 de evaluations_v16.rs (GET et POST d'un même chemin comptés)"
+    );
     rt().block_on(async {
         for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
             for (methode, chemin, corps) in &routes {
-                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
-                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+                let r = m
+                    .appel(methode, chemin, Some(m.jeton(a)), corps.as_ref())
+                    .await;
+                assert_eq!(
+                    r.statut.as_u16(),
+                    403,
+                    "{a:?} {methode} {chemin} : {}",
+                    r.texte
+                );
             }
         }
     });

@@ -38,20 +38,62 @@ pub struct EntreeAmenagement {
 
 /// Aménagements normalisés (ACC-02). Aucun libellé ne nomme un trouble ou un diagnostic.
 pub const CATALOGUE_AMENAGEMENTS: &[EntreeAmenagement] = &[
-    EntreeAmenagement { code: "tiers_temps", libelle: "Tiers-temps" },
-    EntreeAmenagement { code: "police_adaptee", libelle: "Police de caractères adaptée" },
-    EntreeAmenagement { code: "agrandissement_sujets", libelle: "Sujets agrandis" },
-    EntreeAmenagement { code: "place_premier_rang", libelle: "Place au premier rang" },
-    EntreeAmenagement { code: "ordinateur", libelle: "Ordinateur pour écrire" },
-    EntreeAmenagement { code: "secretaire", libelle: "Secrétaire d'examen" },
-    EntreeAmenagement { code: "lecteur", libelle: "Consignes lues à voix haute" },
-    EntreeAmenagement { code: "salle_separee", libelle: "Salle séparée" },
-    EntreeAmenagement { code: "pauses_surveillees", libelle: "Pauses surveillées" },
-    EntreeAmenagement { code: "consignes_reformulees", libelle: "Consignes reformulées" },
-    EntreeAmenagement { code: "calculatrice", libelle: "Calculatrice autorisée" },
-    EntreeAmenagement { code: "polycopies_fournis", libelle: "Cours polycopiés fournis" },
-    EntreeAmenagement { code: "evaluation_orale", libelle: "Évaluation à l'oral possible" },
-    EntreeAmenagement { code: "mise_en_page_aeree", libelle: "Évaluations en mise en page aérée" },
+    EntreeAmenagement {
+        code: "tiers_temps",
+        libelle: "Tiers-temps",
+    },
+    EntreeAmenagement {
+        code: "police_adaptee",
+        libelle: "Police de caractères adaptée",
+    },
+    EntreeAmenagement {
+        code: "agrandissement_sujets",
+        libelle: "Sujets agrandis",
+    },
+    EntreeAmenagement {
+        code: "place_premier_rang",
+        libelle: "Place au premier rang",
+    },
+    EntreeAmenagement {
+        code: "ordinateur",
+        libelle: "Ordinateur pour écrire",
+    },
+    EntreeAmenagement {
+        code: "secretaire",
+        libelle: "Secrétaire d'examen",
+    },
+    EntreeAmenagement {
+        code: "lecteur",
+        libelle: "Consignes lues à voix haute",
+    },
+    EntreeAmenagement {
+        code: "salle_separee",
+        libelle: "Salle séparée",
+    },
+    EntreeAmenagement {
+        code: "pauses_surveillees",
+        libelle: "Pauses surveillées",
+    },
+    EntreeAmenagement {
+        code: "consignes_reformulees",
+        libelle: "Consignes reformulées",
+    },
+    EntreeAmenagement {
+        code: "calculatrice",
+        libelle: "Calculatrice autorisée",
+    },
+    EntreeAmenagement {
+        code: "polycopies_fournis",
+        libelle: "Cours polycopiés fournis",
+    },
+    EntreeAmenagement {
+        code: "evaluation_orale",
+        libelle: "Évaluation à l'oral possible",
+    },
+    EntreeAmenagement {
+        code: "mise_en_page_aeree",
+        libelle: "Évaluations en mise en page aérée",
+    },
 ];
 
 pub fn amenagement_du_catalogue(code: &str) -> Option<&'static EntreeAmenagement> {
@@ -291,7 +333,10 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<(), EntDbError> {
         self.exiger_eleve_existe(etab, eleve_id).await?;
-        if self.peut_gerer_accompagnement(etab, acteur, role, eleve_id).await? {
+        if self
+            .peut_gerer_accompagnement(etab, acteur, role, eleve_id)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -351,10 +396,12 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         // IN0 (MIG-2) : libellé libre scellé au repos.
-        let libelle = self
-            .infirmerie_repo()
-            .champs()
-            .sceller_opt(T_DISPOSITIF, "libelle", id, libelle.as_deref())?;
+        let libelle = self.infirmerie_repo().champs().sceller_opt(
+            T_DISPOSITIF,
+            "libelle",
+            id,
+            libelle.as_deref(),
+        )?;
         sqlx::query(
             "INSERT INTO ent_eleve_dispositif
                 (id, etablissement_id, eleve_id, kind, libelle, document_id, date_debut,
@@ -390,10 +437,12 @@ impl PgEnt {
 
     /// Rend le libellé d'un dispositif lisible (gestion seulement ; valeur héritée en clair rendue telle quelle).
     fn libelle_en_clair(&self, mut d: Dispositif) -> Result<Dispositif, EntDbError> {
-        d.libelle = self
-            .infirmerie_repo()
-            .champs()
-            .ouvrir_opt(T_DISPOSITIF, "libelle", d.id, d.libelle.take())?;
+        d.libelle = self.infirmerie_repo().champs().ouvrir_opt(
+            T_DISPOSITIF,
+            "libelle",
+            d.id,
+            d.libelle.take(),
+        )?;
         Ok(d)
     }
 
@@ -410,7 +459,10 @@ impl PgEnt {
         self.exiger_module_sante(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = lire_dispositif(&mut tx, etab, dispositif_id).await?;
-        if !self.peut_gerer_accompagnement(etab, acteur, role, d.eleve_id).await? {
+        if !self
+            .peut_gerer_accompagnement(etab, acteur, role, d.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if d.statut == "clos" {
@@ -478,7 +530,8 @@ impl PgEnt {
     ) -> Result<Amenagement, EntDbError> {
         self.exiger_module_sante(cmd.etablissement_id).await?;
         let etab = cmd.etablissement_id;
-        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id).await?;
+        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id)
+            .await?;
         if amenagement_du_catalogue(&cmd.code).is_none()
             || !PORTEES_AMENAGEMENT.contains(&cmd.portee.as_str())
         {
@@ -575,7 +628,10 @@ impl PgEnt {
             return Err(crate::sante_s1::refus(crate::service::RefusMetier::Conflit,
                 "Cette mesure vient d'un dossier PAP ou PPRE en vigueur : elle se retire par une nouvelle version ou la clôture du dossier."));
         }
-        if !self.peut_gerer_accompagnement(etab, acteur, role, eleve_id).await? {
+        if !self
+            .peut_gerer_accompagnement(etab, acteur, role, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         sqlx::query(
@@ -610,7 +666,8 @@ impl PgEnt {
     ) -> Result<AeshAffectation, EntDbError> {
         self.exiger_module_sante(cmd.etablissement_id).await?;
         let etab = cmd.etablissement_id;
-        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id).await?;
+        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id)
+            .await?;
         let nom = court(&cmd.aesh_nom, 120)?;
         if nom.is_empty()
             || cmd.date_fin.is_some_and(|f| f < cmd.date_debut)
@@ -662,7 +719,8 @@ impl PgEnt {
     ) -> Result<ReunionEquipe, EntDbError> {
         self.exiger_module_sante(cmd.etablissement_id).await?;
         let etab = cmd.etablissement_id;
-        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id).await?;
+        self.exiger_accompagnement(etab, acteur, role, cmd.eleve_id)
+            .await?;
         if !["equipe_educative", "equipe_suivi"].contains(&cmd.kind.as_str()) {
             return Err(invalide());
         }
@@ -727,13 +785,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (eleve_id,) = l.ok_or_else(introuvable)?;
-        if !self.peut_gerer_accompagnement(etab, acteur, role, eleve_id).await? {
+        if !self
+            .peut_gerer_accompagnement(etab, acteur, role, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let scelle = self
-            .infirmerie_repo()
-            .champs()
-            .sceller(T_REUNION, "compte_rendu", reunion_id, &cr)?;
+        let scelle =
+            self.infirmerie_repo()
+                .champs()
+                .sceller(T_REUNION, "compte_rendu", reunion_id, &cr)?;
         sqlx::query(
             "UPDATE ent_equipe_reunion SET compte_rendu = $3, statut = 'tenue', updated_at = now()
               WHERE etablissement_id = $1 AND id = $2",
@@ -770,8 +831,11 @@ impl PgEnt {
         self.exiger_module_sante(etab).await?;
         self.exiger_eleve_existe(etab, eleve_id).await?;
         // Élève protégé (F3, contre-revue IN0) : sa fiche n'existe pas pour un tiers, avant toute autre réponse.
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
-        let gestion = self.peut_gerer_accompagnement(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
+        let gestion = self
+            .peut_gerer_accompagnement(etab, acteur, role, eleve_id)
+            .await?;
         // IN0 (DINC-01) : hors gestion, seule l'infirmerie (droit santé) lit le suivi ; un `sante.lire` porté par un
         // autre profil (administrateur technique) n'ouvre pas les besoins particuliers.
         let infirmerie = Role::parse(role) == Some(Role::Infirmerie)
@@ -888,15 +952,21 @@ impl PgEnt {
         self.exiger_module_sante(etab).await?;
         self.exiger_eleve_existe(etab, eleve_id).await?;
         // Élève protégé (F3, contre-revue IN0) : sa fiche n'existe pas pour un tiers, avant toute autre réponse.
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let autorise = match parsed {
-            Role::Parent => self.parent_titulaire_eleve_mineur(etab, acteur, eleve_id).await?,
+            Role::Parent => {
+                self.parent_titulaire_eleve_mineur(etab, acteur, eleve_id)
+                    .await?
+            }
             Role::Eleve => self.eleve_id_for_compte(etab, acteur).await? == Some(eleve_id),
             _ => {
                 self.staff_eleve(etab, acteur, role, Action::AmenagementsLire, eleve_id)
                     .await?
-                    || self.peut_gerer_accompagnement(etab, acteur, role, eleve_id).await?
+                    || self
+                        .peut_gerer_accompagnement(etab, acteur, role, eleve_id)
+                        .await?
             }
         };
         if !autorise {
@@ -988,7 +1058,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut par_eleve: BTreeMap<(String, String, Uuid), AmenagementsEleve> = BTreeMap::new();
         for l in rows {
-            if limite.as_ref().is_some_and(|ens| !ens.contains(&l.eleve_id)) {
+            if limite
+                .as_ref()
+                .is_some_and(|ens| !ens.contains(&l.eleve_id))
+            {
                 continue;
             }
             let eleve_id = l.eleve_id;
@@ -1037,7 +1110,11 @@ impl PgEnt {
         parent_user_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<bool, EntDbError> {
-        let Some((_, autorite)) = self.foyers.lien_communicant(etab, parent_user_id, eleve_id).await? else {
+        let Some((_, autorite)) = self
+            .foyers
+            .lien_communicant(etab, parent_user_id, eleve_id)
+            .await?
+        else {
             return Ok(false);
         };
         if !autorite {
@@ -1045,14 +1122,13 @@ impl PgEnt {
         }
         // Contre-revue IN0 (M2) : majorité **et émancipation** (l'émancipation met fin à l'autorité parentale, C. civ.
         // art. 413-6), tutelle comprise : même source de vérité que l'internat et la santé (socle 34 S0).
-        let majeur: bool = sqlx::query_scalar(
-            "SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))",
-        )
-        .bind(etab)
-        .bind(eleve_id)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
-        .await
-        .map_err(db)?;
+        let majeur: bool =
+            sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))")
+                .bind(etab)
+                .bind(eleve_id)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+                .await
+                .map_err(db)?;
         Ok(!majeur)
     }
 
@@ -1153,8 +1229,20 @@ mod tests {
     #[test]
     fn catalogue_amenagements_sans_diagnostic() {
         const INTERDITS: &[&str] = &[
-            "dys", "tdah", "autis", "trouble", "handicap", "épilep", "diagnostic", "maladie",
-            "syndrome", "déficien", "deficien", "tsa", "hpi", "haut potentiel",
+            "dys",
+            "tdah",
+            "autis",
+            "trouble",
+            "handicap",
+            "épilep",
+            "diagnostic",
+            "maladie",
+            "syndrome",
+            "déficien",
+            "deficien",
+            "tsa",
+            "hpi",
+            "haut potentiel",
         ];
         let mut vus = std::collections::HashSet::new();
         for e in CATALOGUE_AMENAGEMENTS {
@@ -1172,6 +1260,9 @@ mod tests {
     fn kinds_et_portees() {
         assert!(KINDS_DISPOSITIF.contains(&"pap"));
         assert!(!KINDS_DISPOSITIF.contains(&"pai"));
-        assert_eq!(un_an_apres(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()).year(), 2027);
+        assert_eq!(
+            un_an_apres(NaiveDate::from_ymd_opt(2026, 9, 1).unwrap()).year(),
+            2027
+        );
     }
 }

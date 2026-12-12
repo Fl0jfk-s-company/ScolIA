@@ -692,8 +692,16 @@ pub async fn integrer_declaration_tx(
             if reserve.adresse_a_proteger {
                 if let Some(a) = opt(&d.adresse) {
                     adresse_parquee = Some(
-                        parquer_adresse_tx(conn, etab, personne_id, &a, "declaration", Some(d.cle), actor)
-                            .await?,
+                        parquer_adresse_tx(
+                            conn,
+                            etab,
+                            personne_id,
+                            &a,
+                            "declaration",
+                            Some(d.cle),
+                            actor,
+                        )
+                        .await?,
                     );
                 }
             }
@@ -815,7 +823,11 @@ async fn creer_personne_declaree_tx(
         email: opt(&d.email).map(|e| e.to_lowercase()),
         telephone: opt(&d.telephone),
         telephone_2: None,
-        adresse: if reserve.adresse_a_proteger { None } else { adresse.clone() },
+        adresse: if reserve.adresse_a_proteger {
+            None
+        } else {
+            adresse.clone()
+        },
     };
     let id = creer_personne_tx(conn, etab, &saisie, source, actor).await?;
     if !reserve.est_vide() {
@@ -1296,7 +1308,8 @@ impl PgEnt {
     ) -> Result<LienResultat, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         self.dossier_exiger_eleve(etab, eleve_id).await?;
         saisie.valider()?;
         let personne_id = saisie
@@ -1321,7 +1334,8 @@ impl PgEnt {
     ) -> Result<LienResultat, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         self.dossier_exiger_eleve(etab, eleve_id).await?;
         ajout.lien.valider()?;
         let nouvelle = match (&ajout.nouvelle_personne, ajout.lien.personne_id) {
@@ -1468,7 +1482,8 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id).await?;
+        self.exiger_pas_de_conflit_personne(etab, actor, role, personne_id)
+            .await?;
         let mut p = self
             .preferences_personne_for_actor(etab, actor, role, personne_id)
             .await?;

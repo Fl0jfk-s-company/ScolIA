@@ -76,7 +76,10 @@ fn empreinte(cle: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CibleReponse {
     /// Un prestataire de l'annuaire, à l'adresse vérifiée qui a reçu le message.
-    Prestataire { prestataire_id: Uuid, adresse_id: Uuid },
+    Prestataire {
+        prestataire_id: Uuid,
+        adresse_id: Uuid,
+    },
     /// La cuisine de l'établissement.
     Restauration,
 }
@@ -85,7 +88,10 @@ pub enum CibleReponse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reponse {
     /// Clé valide : le dossier visé (usage unique : la clé est consommée).
-    Rattachee { sortie_id: Uuid, cible: CibleReponse },
+    Rattachee {
+        sortie_id: Uuid,
+        cible: CibleReponse,
+    },
     /// Tout le reste : clé inconnue, d'un autre établissement, expirée, révoquée ou déjà utilisée, adresse mal
     /// formée. Le message va en **file de tri humaine** ; la raison n'est donnée qu'au journal technique.
     ATrier(&'static str),
@@ -115,8 +121,13 @@ async fn uai_de(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, E
 
 impl PgEnt {
     /// Adresse d'expédition de l'établissement, déduite de son profil (jamais fournie par l'appelant).
-    pub async fn voyages_courrier_expediteur(&self, etab: Uuid) -> Result<Option<String>, EntDbError> {
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+    pub async fn voyages_courrier_expediteur(
+        &self,
+        etab: Uuid,
+    ) -> Result<Option<String>, EntDbError> {
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(db)?;
         let uai = uai_de(&mut t, etab).await?;
         t.commit().await.map_err(db)?;
         Ok(uai.as_deref().and_then(adresse_expedition))
@@ -134,9 +145,14 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, sortie, false).await?;
         let (droit, presta, adr) = match &cible {
-            CibleReponse::Prestataire { prestataire_id, adresse_id } => {
-                (Action::VoyagesPrestataires, Some(*prestataire_id), Some(*adresse_id))
-            }
+            CibleReponse::Prestataire {
+                prestataire_id,
+                adresse_id,
+            } => (
+                Action::VoyagesPrestataires,
+                Some(*prestataire_id),
+                Some(*adresse_id),
+            ),
             CibleReponse::Restauration => (Action::VoyagesModifier, None, None),
         };
         if !acces.gere(droit) {
@@ -197,9 +213,14 @@ impl PgEnt {
         let Some((cle, domaine)) = decouper_reponse(adresse) else {
             return Ok(Reponse::ATrier("adresse_mal_formee"));
         };
-        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab_du_sous_domaine).await.map_err(db)?;
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab_du_sous_domaine)
+            .await
+            .map_err(db)?;
         // Contrôle 1 : le sous-domaine est bien celui de l'établissement qui reçoit.
-        let attendu = uai_de(&mut t, etab_du_sous_domaine).await?.as_deref().and_then(sous_domaine);
+        let attendu = uai_de(&mut t, etab_du_sous_domaine)
+            .await?
+            .as_deref()
+            .and_then(sous_domaine);
         if attendu.as_deref() != Some(domaine.as_str()) {
             t.commit().await.map_err(db)?;
             return Ok(Reponse::ATrier("sous_domaine_autre_etablissement"));
@@ -214,7 +235,17 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let Some(CleLigne { id, sortie_id, objet, prestataire_id: presta, adresse_id: adr, expire_le: expire, utilisee_le: utilisee, revoquee_le: revoquee }) = ligne else {
+        let Some(CleLigne {
+            id,
+            sortie_id,
+            objet,
+            prestataire_id: presta,
+            adresse_id: adr,
+            expire_le: expire,
+            utilisee_le: utilisee,
+            revoquee_le: revoquee,
+        }) = ligne
+        else {
             t.commit().await.map_err(db)?;
             return Ok(Reponse::ATrier("cle_inconnue"));
         };
@@ -239,14 +270,21 @@ impl PgEnt {
             .map_err(db)?;
         t.commit().await.map_err(db)?;
         let cible = match (objet.as_str(), presta, adr) {
-            ("prestataire", Some(p), Some(ad)) => CibleReponse::Prestataire { prestataire_id: p, adresse_id: ad },
+            ("prestataire", Some(p), Some(ad)) => CibleReponse::Prestataire {
+                prestataire_id: p,
+                adresse_id: ad,
+            },
             _ => CibleReponse::Restauration,
         };
         Ok(Reponse::Rattachee { sortie_id, cible })
     }
 
     /// Révoque toutes les adresses de réponse encore **vivantes** (ni utilisées, ni expirées) d'une sortie (clôture, annulation).
-    pub async fn voyage_courrier_reponses_revoquer(&self, a: &Acteur<'_>, sortie: Uuid) -> Result<u64, EntDbError> {
+    pub async fn voyage_courrier_reponses_revoquer(
+        &self,
+        a: &Acteur<'_>,
+        sortie: Uuid,
+    ) -> Result<u64, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, sortie, false).await?;
         if !(acces.gere(Action::VoyagesPrestataires) || acces.gere(Action::VoyagesModifier)) {
@@ -274,8 +312,14 @@ mod tests {
 
     #[test]
     fn sous_domaine_et_adresses_derives_de_l_uai() {
-        assert_eq!(sous_domaine("0761713Z").as_deref(), Some("0761713z.scolia.fr"));
-        assert_eq!(adresse_expedition("0761713z").as_deref(), Some("ne-pas-repondre@0761713z.scolia.fr"));
+        assert_eq!(
+            sous_domaine("0761713Z").as_deref(),
+            Some("0761713z.scolia.fr")
+        );
+        assert_eq!(
+            adresse_expedition("0761713z").as_deref(),
+            Some("ne-pas-repondre@0761713z.scolia.fr")
+        );
         assert_eq!(sous_domaine("pas-un-uai"), None);
         assert_eq!(sous_domaine(""), None);
         // Un UAI qui tente d'injecter un autre domaine n'est jamais valide.
@@ -288,8 +332,14 @@ mod tests {
         let cle = "a".repeat(64);
         let adr = adresse_reponse("0761713Z", &cle).unwrap();
         assert_eq!(adr, format!("r-{cle}@0761713z.scolia.fr"));
-        assert_eq!(decouper_reponse(&adr), Some((cle.clone(), "0761713z.scolia.fr".into())));
-        assert_eq!(decouper_reponse(&adr.to_uppercase()), Some((cle.clone(), "0761713z.scolia.fr".into())));
+        assert_eq!(
+            decouper_reponse(&adr),
+            Some((cle.clone(), "0761713z.scolia.fr".into()))
+        );
+        assert_eq!(
+            decouper_reponse(&adr.to_uppercase()),
+            Some((cle.clone(), "0761713z.scolia.fr".into()))
+        );
         for mauvais in [
             format!("{cle}@0761713z.scolia.fr"),
             format!("r-{}@0761713z.scolia.fr", "g".repeat(64)),

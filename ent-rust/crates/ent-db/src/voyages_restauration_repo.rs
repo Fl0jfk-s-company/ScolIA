@@ -28,11 +28,12 @@ use crate::voyages::est_terminal;
 use crate::voyages_prestataires::adresse_valide;
 use crate::voyages_prestataires_repo::{journal_annuaire, nom_etablissement};
 use crate::voyages_repo::{
-    charger_avec_acces, journaliser, liste_participants, publier, refus, texte_opt, tx, Fait, SortieLigne,
+    charger_avec_acces, journaliser, liste_participants, publier, refus, texte_opt, tx, Fait,
+    SortieLigne,
 };
 use crate::voyages_restauration::{
-    categorie_valide, corps_avis, differences, ecarts_paniers, exacte, objet_avis, plafond_respecte, variante_valide,
-    Convive, EcartPanier, FaitsAvis, LigneTotal,
+    categorie_valide, corps_avis, differences, ecarts_paniers, exacte, objet_avis,
+    plafond_respecte, variante_valide, Convive, EcartPanier, FaitsAvis, LigneTotal,
 };
 
 const TENTATIVES_MAX: i32 = 3;
@@ -141,7 +142,12 @@ pub struct EcartVue {
 
 impl From<EcartPanier> for EcartVue {
     fn from(e: EcartPanier) -> Self {
-        Self { jour: e.jour, variante: e.variante, commandes: e.commandes, attribues: e.attribues }
+        Self {
+            jour: e.jour,
+            variante: e.variante,
+            commandes: e.commandes,
+            attribues: e.attribues,
+        }
     }
 }
 
@@ -192,7 +198,10 @@ fn sans_acces() -> EntDbError {
     introuvable()
 }
 
-async fn jours_de_la_sortie(conn: &mut PgConnection, s: &SortieLigne) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+async fn jours_de_la_sortie(
+    conn: &mut PgConnection,
+    s: &SortieLigne,
+) -> Result<(NaiveDate, NaiveDate), EntDbError> {
     sqlx::query_as(
         "SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date,
                 (($2::timestamptz - interval '1 microsecond') AT TIME ZONE 'Europe/Paris')::date",
@@ -217,10 +226,19 @@ async fn commande_de(
         "SELECT id, livraison_heure, livraison_lieu, numero_avis, rev, rev_transmise, statut
            FROM ent_sortie_repas_commande WHERE etablissement_id = $1 AND sortie_id = $2"
     };
-    sqlx::query_as(sql).bind(etab).bind(sortie).fetch_optional(conn).await.map_err(db)
+    sqlx::query_as(sql)
+        .bind(etab)
+        .bind(sortie)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)
 }
 
-async fn lignes_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Result<Vec<LigneRepasVue>, EntDbError> {
+async fn lignes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    commande: Uuid,
+) -> Result<Vec<LigneRepasVue>, EntDbError> {
     sqlx::query_as(
         "SELECT jour, categorie, variante, quantite FROM ent_sortie_repas_ligne
           WHERE etablissement_id = $1 AND commande_id = $2 ORDER BY jour, categorie, variante",
@@ -232,7 +250,11 @@ async fn lignes_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Resul
     .map_err(db)
 }
 
-async fn externes_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Result<Vec<ExterneVue>, EntDbError> {
+async fn externes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    commande: Uuid,
+) -> Result<Vec<ExterneVue>, EntDbError> {
     sqlx::query_as(
         "SELECT id, jour, libelle, nombre, variante FROM ent_sortie_repas_externe
           WHERE etablissement_id = $1 AND commande_id = $2 ORDER BY jour, libelle",
@@ -282,20 +304,30 @@ fn totaux(l: &[LigneRepasVue]) -> Vec<LigneTotal> {
 
 /// Paniers attribués qui comptent : participants qui partent encore, adultes, convives externes.
 fn comptes_attribues(att: &[AttributionVue], ext: &[ExterneVue]) -> Vec<(NaiveDate, String, i32)> {
-    let mut v: Vec<(NaiveDate, String, i32)> =
-        att.iter().filter(|a| !a.ignoree).map(|a| (a.jour, a.variante.clone(), 1)).collect();
+    let mut v: Vec<(NaiveDate, String, i32)> = att
+        .iter()
+        .filter(|a| !a.ignoree)
+        .map(|a| (a.jour, a.variante.clone(), 1))
+        .collect();
     v.extend(ext.iter().map(|e| (e.jour, e.variante.clone(), e.nombre)));
     v
 }
 
-async fn ecarts_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Result<Vec<EcartPanier>, EntDbError> {
+async fn ecarts_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    commande: Uuid,
+) -> Result<Vec<EcartPanier>, EntDbError> {
     let l = lignes_de(conn, etab, commande).await?;
     let a = attributions_de(conn, etab, commande).await?;
     let e = externes_de(conn, etab, commande).await?;
     Ok(ecarts_paniers(&totaux(&l), &comptes_attribues(&a, &e)))
 }
 
-async fn boite_restauration(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
+async fn boite_restauration(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Option<String>, EntDbError> {
     let r: Option<Option<String>> = sqlx::query_scalar(
         "SELECT boite_restauration_email FROM ent_sortie_reglage WHERE etablissement_id = $1",
     )
@@ -322,7 +354,9 @@ async fn vue_de(
     a: &Acteur<'_>,
     s: &SortieLigne,
 ) -> Result<RepasVue, EntDbError> {
-    let boite_configuree = boite_restauration(conn, a.etablissement_id).await?.is_some();
+    let boite_configuree = boite_restauration(conn, a.etablissement_id)
+        .await?
+        .is_some();
     let Some(cmd) = commande_de(conn, a.etablissement_id, s.id, false).await? else {
         return Ok(RepasVue {
             commande: None,
@@ -339,8 +373,13 @@ async fn vue_de(
     let lignes = lignes_de(conn, a.etablissement_id, cmd.id).await?;
     let externes = externes_de(conn, a.etablissement_id, cmd.id).await?;
     let attributions = attributions_de(conn, a.etablissement_id, cmd.id).await?;
-    let ecarts: Vec<EcartVue> =
-        ecarts_paniers(&totaux(&lignes), &comptes_attribues(&attributions, &externes)).into_iter().map(Into::into).collect();
+    let ecarts: Vec<EcartVue> = ecarts_paniers(
+        &totaux(&lignes),
+        &comptes_attribues(&attributions, &externes),
+    )
+    .into_iter()
+    .map(Into::into)
+    .collect();
     let mut propositions = Vec::new();
     let ignorees = attributions.iter().filter(|x| x.ignoree).count();
     if ignorees > 0 && cmd.statut == "passee" {
@@ -381,11 +420,12 @@ async fn composer_avis(
     motif: Option<&str>,
 ) -> Result<(String, String, i32), EntDbError> {
     let lignes = totaux(&lignes_de(conn, a.etablissement_id, cmd.id).await?);
-    let externes: Vec<(NaiveDate, String, i32, String)> = externes_de(conn, a.etablissement_id, cmd.id)
-        .await?
-        .into_iter()
-        .map(|e| (e.jour, e.variante, e.nombre, e.libelle))
-        .collect();
+    let externes: Vec<(NaiveDate, String, i32, String)> =
+        externes_de(conn, a.etablissement_id, cmd.id)
+            .await?
+            .into_iter()
+            .map(|e| (e.jour, e.variante, e.nombre, e.libelle))
+            .collect();
     // Convives nominatifs : participants qui partent encore (classe du jour de la sortie) et adultes.
     let participants = liste_participants(conn, a, s, &[]).await?;
     let mut convives: Vec<Convive> = Vec::new();
@@ -431,24 +471,39 @@ fn valider_saisie(s: &RepasSaisie, du: NaiveDate, au: NaiveDate) -> Result<(), E
     let mut vus = std::collections::HashSet::new();
     for l in &s.lignes {
         let v = l.variante.as_deref().unwrap_or("standard");
-        if !categorie_valide(&l.categorie) || !variante_valide(v) || !(0..=2000).contains(&l.quantite) {
+        if !categorie_valide(&l.categorie)
+            || !variante_valide(v)
+            || !(0..=2000).contains(&l.quantite)
+        {
             return Err(invalide());
         }
         if l.jour < du || l.jour > au {
-            return Err(refus(RefusMetier::Invalide, "Un jour de la commande est hors des dates de la sortie."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un jour de la commande est hors des dates de la sortie.",
+            ));
         }
         if !vus.insert((l.jour, l.categorie.clone(), v.to_string())) {
-            return Err(refus(RefusMetier::Invalide, "Une ligne de commande est en double."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une ligne de commande est en double.",
+            ));
         }
     }
     for e in &s.externes {
         let v = e.variante.as_deref().unwrap_or("standard");
-        if !variante_valide(v) || !(1..=500).contains(&e.nombre) || e.libelle.trim().is_empty() || e.libelle.chars().count() > 100
+        if !variante_valide(v)
+            || !(1..=500).contains(&e.nombre)
+            || e.libelle.trim().is_empty()
+            || e.libelle.chars().count() > 100
         {
             return Err(invalide());
         }
         if e.jour < du || e.jour > au {
-            return Err(refus(RefusMetier::Invalide, "Un jour de la commande est hors des dates de la sortie."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un jour de la commande est hors des dates de la sortie.",
+            ));
         }
     }
     Ok(())
@@ -458,7 +513,11 @@ fn valider_saisie(s: &RepasSaisie, du: NaiveDate, au: NaiveDate) -> Result<(), E
 
 impl PgEnt {
     /// Lecture de la commande de restauration d'une sortie (porteur ou `voyages.modifier`).
-    pub async fn voyage_repas_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<RepasVue, EntDbError> {
+    pub async fn voyage_repas_lire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<RepasVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_gestion(&acces)?;
@@ -468,13 +527,21 @@ impl PgEnt {
     }
 
     /// NX-38, NX-86 : écrit (crée ou remplace) les lignes de commande et les convives externes.
-    pub async fn voyage_repas_ecrire(&self, a: &Acteur<'_>, id: Uuid, saisie: RepasSaisie) -> Result<RepasVue, EntDbError> {
+    pub async fn voyage_repas_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        saisie: RepasSaisie,
+    ) -> Result<RepasVue, EntDbError> {
         let lieu = texte_opt(saisie.livraison_lieu.as_deref(), 300)?;
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
         if est_terminal(&s.etat) {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier n'est plus modifiable.",
+            ));
         }
         let (du, au) = jours_de_la_sortie(&mut t, &s).await?;
         valider_saisie(&saisie, du, au)?;
@@ -504,18 +571,22 @@ impl PgEnt {
                 c.id
             }
         };
-        sqlx::query("DELETE FROM ent_sortie_repas_ligne WHERE etablissement_id = $1 AND commande_id = $2")
-            .bind(a.etablissement_id)
-            .bind(cmd_id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM ent_sortie_repas_externe WHERE etablissement_id = $1 AND commande_id = $2")
-            .bind(a.etablissement_id)
-            .bind(cmd_id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_sortie_repas_ligne WHERE etablissement_id = $1 AND commande_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(cmd_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_sortie_repas_externe WHERE etablissement_id = $1 AND commande_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(cmd_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
         for l in &saisie.lignes {
             sqlx::query(
                 "INSERT INTO ent_sortie_repas_ligne (id, etablissement_id, commande_id, jour, categorie, variante, quantite)
@@ -582,7 +653,10 @@ impl PgEnt {
         s: AttributionSaisie,
     ) -> Result<RepasVue, EntDbError> {
         if s.participant_id.is_some() == s.encadrant_id.is_some() {
-            return Err(refus(RefusMetier::Invalide, "Un panier est attribué à un participant OU à un adulte."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un panier est attribué à un participant OU à un adulte.",
+            ));
         }
         let variante = s.variante.as_deref().unwrap_or("standard");
         if !variante_valide(variante) {
@@ -592,13 +666,21 @@ impl PgEnt {
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
         if est_terminal(&so.etat) {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier n'est plus modifiable.",
+            ));
         }
         let (du, au) = jours_de_la_sortie(&mut t, &so).await?;
         if s.jour < du || s.jour > au {
-            return Err(refus(RefusMetier::Invalide, "Ce jour est hors des dates de la sortie."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Ce jour est hors des dates de la sortie.",
+            ));
         }
-        let cmd = commande_de(&mut t, a.etablissement_id, id, true).await?.ok_or_else(introuvable)?;
+        let cmd = commande_de(&mut t, a.etablissement_id, id, true)
+            .await?
+            .ok_or_else(introuvable)?;
         if cmd.rev != s.rev || cmd.statut == "annulee" {
             return Err(conflit());
         }
@@ -615,7 +697,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !ok {
-                return Err(refus(RefusMetier::Invalide, "Ce participant n'est pas inscrit à la sortie."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Ce participant n'est pas inscrit à la sortie.",
+                ));
             }
         }
         if let Some(e) = s.encadrant_id {
@@ -629,7 +714,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !ok {
-                return Err(refus(RefusMetier::Invalide, "Cet adulte n'encadre pas la sortie."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Cet adulte n'encadre pas la sortie.",
+                ));
             }
         }
         let r = sqlx::query(
@@ -662,7 +750,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !plafond_respecte(&ecarts_de(&mut t, a.etablissement_id, cmd.id).await?) {
-            return Err(refus(RefusMetier::Conflit, "Tous les paniers commandés ce jour sont déjà attribués."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Tous les paniers commandés ce jour sont déjà attribués.",
+            ));
         }
         journaliser(&mut t, a, id, Fait::simple("repas_attribue")).await?;
         let v = vue_de(&mut t, a, &so).await?;
@@ -682,9 +773,14 @@ impl PgEnt {
         let (so, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
         if est_terminal(&so.etat) {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier n'est plus modifiable.",
+            ));
         }
-        let cmd = commande_de(&mut t, a.etablissement_id, id, true).await?.ok_or_else(introuvable)?;
+        let cmd = commande_de(&mut t, a.etablissement_id, id, true)
+            .await?
+            .ok_or_else(introuvable)?;
         if cmd.rev != rev {
             return Err(conflit());
         }
@@ -712,16 +808,31 @@ impl PgEnt {
     }
 
     /// Aperçu de l'avis qui partirait : même rendu que l'envoi (R-SV12).
-    pub async fn voyage_repas_apercu(&self, a: &Acteur<'_>, id: Uuid) -> Result<AvisApercu, EntDbError> {
+    pub async fn voyage_repas_apercu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<AvisApercu, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         garde_gestion(&acces)?;
-        let cmd = commande_de(&mut t, a.etablissement_id, id, false).await?.ok_or_else(introuvable)?;
+        let cmd = commande_de(&mut t, a.etablissement_id, id, false)
+            .await?
+            .ok_or_else(introuvable)?;
         let avenant = cmd.statut == "passee";
-        let (objet, corps, numero) = composer_avis(&mut t, a, &s, &cmd, avenant, Some("(à préciser)")).await?;
-        let boite_configuree = boite_restauration(&mut t, a.etablissement_id).await?.is_some();
+        let (objet, corps, numero) =
+            composer_avis(&mut t, a, &s, &cmd, avenant, Some("(à préciser)")).await?;
+        let boite_configuree = boite_restauration(&mut t, a.etablissement_id)
+            .await?
+            .is_some();
         t.commit().await.map_err(db)?;
-        Ok(AvisApercu { objet, corps, numero, avenant, boite_configuree })
+        Ok(AvisApercu {
+            objet,
+            corps,
+            numero,
+            avenant,
+            boite_configuree,
+        })
     }
 
     /// NX-38 : passe la commande (premier avis à la cuisine). Les paniers doivent être **exactement**
@@ -734,7 +845,10 @@ impl PgEnt {
         confirme: bool,
     ) -> Result<RepasVue, EntDbError> {
         if !confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez l'envoi après avoir lu l'aperçu."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez l'envoi après avoir lu l'aperçu.",
+            ));
         }
         self.repas_emettre(a, id, rev, false, None).await
     }
@@ -749,7 +863,10 @@ impl PgEnt {
         confirme: bool,
     ) -> Result<RepasVue, EntDbError> {
         if !confirme {
-            return Err(refus(RefusMetier::Invalide, "Confirmez l'envoi après avoir lu l'aperçu."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Confirmez l'envoi après avoir lu l'aperçu.",
+            ));
         }
         let motif = crate::voyages_repo::texte(motif, 500)?;
         self.repas_emettre(a, id, rev, true, Some(motif)).await
@@ -767,9 +884,14 @@ impl PgEnt {
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_gestion(&acces)?;
         if est_terminal(&s.etat) {
-            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Ce dossier n'est plus modifiable.",
+            ));
         }
-        let cmd = commande_de(&mut t, a.etablissement_id, id, true).await?.ok_or_else(introuvable)?;
+        let cmd = commande_de(&mut t, a.etablissement_id, id, true)
+            .await?
+            .ok_or_else(introuvable)?;
         if cmd.rev != rev {
             return Err(conflit());
         }
@@ -787,10 +909,18 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if cmd.rev <= cmd.rev_transmise && ignorees == 0 {
-                    return Err(refus(RefusMetier::Conflit, "Aucun changement à transmettre à la cuisine."));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "Aucun changement à transmettre à la cuisine.",
+                    ));
                 }
             }
-            _ => return Err(refus(RefusMetier::Conflit, "La commande n'est pas dans l'état attendu pour cet envoi.")),
+            _ => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "La commande n'est pas dans l'état attendu pour cet envoi.",
+                ))
+            }
         }
         let lignes = lignes_de(&mut t, a.etablissement_id, cmd.id).await?;
         if !lignes.iter().any(|l| l.quantite > 0) {
@@ -802,7 +932,8 @@ impl PgEnt {
                 "Les paniers attribués ne correspondent pas exactement aux paniers commandés.",
             ));
         }
-        let (objet, corps, numero) = composer_avis(&mut t, a, &s, &cmd, avenant, motif.as_deref()).await?;
+        let (objet, corps, numero) =
+            composer_avis(&mut t, a, &s, &cmd, avenant, motif.as_deref()).await?;
         sqlx::query(
             "INSERT INTO ent_sortie_repas_avis (id, etablissement_id, commande_id, numero, type, objet, corps, motif, cree_par_user_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
@@ -833,15 +964,35 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { motif: motif.as_deref(), ..Fait::simple(if avenant { "repas_avenant_emis" } else { "repas_commande_passee" }) },
+            Fait {
+                motif: motif.as_deref(),
+                ..Fait::simple(if avenant {
+                    "repas_avenant_emis"
+                } else {
+                    "repas_commande_passee"
+                })
+            },
         )
         .await?;
-        let ev = publier(&mut t, a, if avenant { "voyages.repas_avenant" } else { "voyages.repas_commande" }, id, json!({ "numero": numero }))
-            .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            if avenant {
+                "voyages.repas_avenant"
+            } else {
+                "voyages.repas_commande"
+            },
+            id,
+            json!({ "numero": numero }),
+        )
+        .await?;
         let v = vue_de(&mut t, a, &s).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
-        if let Err(e) = self.voyages_repas_avis_traiter(a.etablissement_id, 20).await {
+        if let Err(e) = self
+            .voyages_repas_avis_traiter(a.etablissement_id, 20)
+            .await
+        {
             tracing::warn!(erreur = %e, "voyages : envoi des avis de restauration reporté");
         }
         Ok(v)
@@ -851,7 +1002,11 @@ impl PgEnt {
     /// fatal ; après [`TENTATIVES_MAX`] essais, l'avis passe en `echec` (visible). Sans boîte : l'avis
     /// reste « sans destinataire » et repart dès que la direction a réglé la boîte. Retourne le nombre
     /// d'avis partis.
-    pub async fn voyages_repas_avis_traiter(&self, etab: Uuid, limite: i64) -> Result<usize, EntDbError> {
+    pub async fn voyages_repas_avis_traiter(
+        &self,
+        etab: Uuid,
+        limite: i64,
+    ) -> Result<usize, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let boite = boite_restauration(&mut t, etab).await?;
         let lignes: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
@@ -873,7 +1028,12 @@ impl PgEnt {
                     if self.mailer().is_ready() {
                         let r = self
                             .mailer()
-                            .send(OutgoingMail { to: adr.clone(), subject: objet, body_text: corps, attachments: vec![] })
+                            .send(OutgoingMail {
+                                to: adr.clone(),
+                                subject: objet,
+                                body_text: corps,
+                                attachments: vec![],
+                            })
                             .await;
                         ok = matches!(&r, Ok(rc) if self.envoi_reussi(rc));
                     }
@@ -918,7 +1078,12 @@ impl PgEnt {
             None => None,
             Some(b) => Some(
                 adresse_valide(b)
-                    .ok_or_else(|| refus(RefusMetier::Invalide, "Adresse de la boîte de restauration invalide."))?
+                    .ok_or_else(|| {
+                        refus(
+                            RefusMetier::Invalide,
+                            "Adresse de la boîte de restauration invalide.",
+                        )
+                    })?
                     .0,
             ),
         };
@@ -937,9 +1102,17 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journal_annuaire(&mut t, a, "reglage_restauration_modifie", "Boîte de restauration des sorties modifiée").await?;
+        journal_annuaire(
+            &mut t,
+            a,
+            "reglage_restauration_modifie",
+            "Boîte de restauration des sorties modifiée",
+        )
+        .await?;
         t.commit().await.map_err(db)?;
-        let _ = self.voyages_repas_avis_traiter(a.etablissement_id, 20).await;
+        let _ = self
+            .voyages_repas_avis_traiter(a.etablissement_id, 20)
+            .await;
         Ok(())
     }
 

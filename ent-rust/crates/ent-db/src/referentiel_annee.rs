@@ -127,7 +127,9 @@ impl PgEnt {
         if libelle.is_empty() || libelle.chars().count() > 40 || date_fin <= date_debut {
             return Err(invalide());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         // Sérialise les créations d'année d'un même établissement.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(a.etablissement_id)
@@ -195,7 +197,9 @@ impl PgEnt {
     ) -> Result<RapportOuverture, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         crate::ref_commun::contexte_etab(&mut tx, e).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(e)
@@ -241,13 +245,15 @@ impl PgEnt {
         .map_err(db)?;
         let saisies: Vec<PeriodeSaisie> = periodes
             .into_iter()
-            .map(|(code, libelle, kind, date_debut, date_fin)| PeriodeSaisie {
-                code,
-                libelle,
-                kind,
-                date_debut,
-                date_fin,
-            })
+            .map(
+                |(code, libelle, kind, date_debut, date_fin)| PeriodeSaisie {
+                    code,
+                    libelle,
+                    kind,
+                    date_debut,
+                    date_fin,
+                },
+            )
             .collect();
         if classes == 0 || verifier_couverture(&saisies, debut, fin).is_err() {
             return Err(invalide());
@@ -302,8 +308,14 @@ impl PgEnt {
         let mut events = Vec::new();
         if let Some(old) = ancienne {
             events.push(
-                publier_ref(&mut tx, a, "referentiel.annee_cloturee", old, json!({ "par": "ouverture", "forcer": forcer }))
-                    .await?,
+                publier_ref(
+                    &mut tx,
+                    a,
+                    "referentiel.annee_cloturee",
+                    old,
+                    json!({ "par": "ouverture", "forcer": forcer }),
+                )
+                .await?,
             );
         }
         events.push(
@@ -335,7 +347,9 @@ impl PgEnt {
     ) -> Result<AnneeDetail, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let e = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let statut: Option<String> = sqlx::query_scalar(
             "SELECT statut FROM ent_annee_scolaire
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -423,7 +437,9 @@ impl PgEnt {
             return Err(conflit());
         }
         let decalage = cible.date_debut.year() - source.date_debut.year();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         crate::ref_commun::contexte_etab(&mut tx, e).await?;
         let mut r = RapportReconduction {
             annee_cible_id: cible_id,
@@ -462,20 +478,27 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected() as i64;
-        let periodes: Vec<(Option<Uuid>, String, String, String, i16, NaiveDate, NaiveDate)> =
-            sqlx::query_as(
-                "SELECT niveau_id, code, libelle, kind, ordre, date_debut, date_fin FROM ent_periode
+        let periodes: Vec<(
+            Option<Uuid>,
+            String,
+            String,
+            String,
+            i16,
+            NaiveDate,
+            NaiveDate,
+        )> = sqlx::query_as(
+            "SELECT niveau_id, code, libelle, kind, ordre, date_debut, date_fin FROM ent_periode
                   WHERE etablissement_id = $1 AND annee_id = $2
                     AND (niveau_id IS NOT NULL OR periodisation_id IN (
                         SELECT c.periodisation_id FROM ent_periodisation_cible c
                          WHERE c.etablissement_id = $1 AND c.annee_id = $2
                            AND c.usage = 'evaluation' AND c.defaut))",
-            )
-            .bind(e)
-            .bind(source_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        )
+        .bind(e)
+        .bind(source_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         // Dates décalées d'années entières, puis continuité rétablie : une année bissextile
         // ne doit créer ni trou ni chevauchement (la fin = veille du début de la suivante).
         let mut periodes = periodes;
@@ -608,7 +631,9 @@ impl PgEnt {
         if annee.statut == "cloturee" {
             return Err(conflit());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let mut rapport = RapportLot {
             apercu,
             ..Default::default()
@@ -740,7 +765,8 @@ impl PgEnt {
             .map_err(db)?;
             items.extend(eleves.into_iter().map(|(id,)| (id, dst)));
         }
-        self.ref_affecter_lot(a, cible_id, &items, apercu, "montee").await
+        self.ref_affecter_lot(a, cible_id, &items, apercu, "montee")
+            .await
     }
 }
 
@@ -753,6 +779,9 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
         assert_eq!(decaler(d, 1), NaiveDate::from_ymd_opt(2027, 9, 1).unwrap());
         let bissextile = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
-        assert_eq!(decaler(bissextile, 1), NaiveDate::from_ymd_opt(2029, 2, 28).unwrap());
+        assert_eq!(
+            decaler(bissextile, 1),
+            NaiveDate::from_ymd_opt(2029, 2, 28).unwrap()
+        );
     }
 }

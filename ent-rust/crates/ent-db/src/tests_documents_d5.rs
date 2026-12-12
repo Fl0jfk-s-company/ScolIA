@@ -2400,7 +2400,14 @@ mod d5b {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    type LigneJournal = (String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
+    type LigneJournal = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
 
     const NORMAL: u8 = 0;
     const SILENCE: u8 = 1;
@@ -2470,7 +2477,8 @@ mod d5b {
 
     fn client(adresse: &str) -> Arc<dyn AnalyseurAntivirus> {
         Arc::new(
-            ClamAv::nouveau(adresse).avec_delais(Duration::from_millis(500), Duration::from_millis(400)),
+            ClamAv::nouveau(adresse)
+                .avec_delais(Duration::from_millis(500), Duration::from_millis(400)),
         )
     }
 
@@ -2491,7 +2499,12 @@ mod d5b {
             .ent
             .deposer_piece_for_actor(
                 &w.lily_a(),
-                w.depot("acte_naissance", SujetPiece::Eleve(eleve), None, vec![fichier]),
+                w.depot(
+                    "acte_naissance",
+                    SujetPiece::Eleve(eleve),
+                    None,
+                    vec![fichier],
+                ),
             )
             .await
             .expect("dépôt");
@@ -2527,7 +2540,12 @@ mod d5b {
             .await
             .unwrap();
         assert_eq!(
-            (b.analyses.recues, b.analyses.infectees, b.analyses.en_quarantaine, b.antivirus_indisponible),
+            (
+                b.analyses.recues,
+                b.analyses.infectees,
+                b.analyses.en_quarantaine,
+                b.antivirus_indisponible
+            ),
             (1, 1, 0, false)
         );
         assert_eq!(w.etat(sain).await, "recue");
@@ -2536,7 +2554,11 @@ mod d5b {
         assert!(w.octets_servis(infecte).await.is_none(), "jamais servie");
         {
             let vus = demon.recus.lock().unwrap();
-            assert_eq!(vus.len(), 2, "les deux fichiers ont bien été envoyés au démon");
+            assert_eq!(
+                vus.len(),
+                2,
+                "les deux fichiers ont bien été envoyés au démon"
+            );
             assert!(vus.iter().any(|o| contient(o, EICAR)));
         }
 
@@ -2655,15 +2677,29 @@ mod d5b {
         assert!(w.ent.objet_existe(&cle_infecte).await.unwrap());
 
         // Rétention non écoulée : rien n'est détruit.
-        let b = w.ent.purger_objets_pieces_infectees(w.m.etab, 7).await.unwrap();
+        let b = w
+            .ent
+            .purger_objets_pieces_infectees(w.m.etab, 7)
+            .await
+            .unwrap();
         assert_eq!((b.purges, b.echecs), (0, 0));
         assert!(w.ent.objet_existe(&cle_infecte).await.unwrap());
 
         // Rétention écoulée : l'objet infecté est détruit, jamais celui de la pièce saine.
-        let b = w.ent.purger_objets_pieces_infectees(w.m.etab, 0).await.unwrap();
+        let b = w
+            .ent
+            .purger_objets_pieces_infectees(w.m.etab, 0)
+            .await
+            .unwrap();
         assert_eq!((b.purges, b.echecs), (1, 0));
-        assert!(!w.ent.objet_existe(&cle_infecte).await.unwrap(), "détruit au magasin");
-        assert!(w.ent.objet_existe(&cle_saine).await.unwrap(), "pièce saine intacte");
+        assert!(
+            !w.ent.objet_existe(&cle_infecte).await.unwrap(),
+            "détruit au magasin"
+        );
+        assert!(
+            w.ent.objet_existe(&cle_saine).await.unwrap(),
+            "pièce saine intacte"
+        );
         let (supprime,): (bool,) = sqlx::query_as(
             "SELECT supprime_le IS NOT NULL FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
         )
@@ -2693,23 +2729,32 @@ mod d5b {
         ));
 
         // Journal : un fait, l'identifiant de la pièce, aucun nom de fichier ni clé d'objet.
-        let lignes: Vec<LigneJournal> =
-            sqlx::query_as(
-                "SELECT action, cible, motif, avant, apres, etat_apres FROM ent_doc_journal
+        let lignes: Vec<LigneJournal> = sqlx::query_as(
+            "SELECT action, cible, motif, avant, apres, etat_apres FROM ent_doc_journal
                   WHERE etablissement_id = $1 AND action = 'piece_objets_purges'",
-            )
-            .bind(w.m.etab)
-            .fetch_all(w.ent.pool_verif())
-            .await
-            .unwrap();
+        )
+        .bind(w.m.etab)
+        .fetch_all(w.ent.pool_verif())
+        .await
+        .unwrap();
         assert_eq!(lignes.len(), 1, "{lignes:?}");
         assert_eq!(lignes[0].1.as_deref(), Some(infecte.to_string().as_str()));
         let tout = format!("{lignes:?}");
-        assert!(!tout.contains(&cle_infecte), "pas de clé d'objet au journal");
-        assert!(!tout.contains(".pdf") && !tout.contains(".zip") && !tout.contains("pieces/"), "{tout}");
+        assert!(
+            !tout.contains(&cle_infecte),
+            "pas de clé d'objet au journal"
+        );
+        assert!(
+            !tout.contains(".pdf") && !tout.contains(".zip") && !tout.contains("pieces/"),
+            "{tout}"
+        );
 
         // Idempotent : une seconde passe ne fait rien et n'ajoute aucune ligne.
-        let b = w.ent.purger_objets_pieces_infectees(w.m.etab, 0).await.unwrap();
+        let b = w
+            .ent
+            .purger_objets_pieces_infectees(w.m.etab, 0)
+            .await
+            .unwrap();
         assert_eq!((b.purges, b.echecs), (0, 0));
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_doc_journal WHERE etablissement_id = $1 AND action = 'piece_objets_purges'",
@@ -2742,7 +2787,14 @@ mod d5b {
     /// PDF 1.5 façon Word : catalogue, pages et action piégée dans un flux d'objets, table xref en flux.
     fn pdf_flux_d_objets(piege: bool) -> Vec<u8> {
         let objets: [(u32, &str); 3] = [
-            (1, if piege { "<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>" } else { "<< /Type /Catalog /Pages 2 0 R >>" }),
+            (
+                1,
+                if piege {
+                    "<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>"
+                } else {
+                    "<< /Type /Catalog /Pages 2 0 R >>"
+                },
+            ),
             (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
             (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"),
         ];
@@ -2767,7 +2819,9 @@ mod d5b {
         v.extend_from_slice(&z);
         v.extend_from_slice(b"\nendstream\nendobj\n");
         if piege {
-            v.extend_from_slice(b"5 0 obj\n<< /S /JavaScript /JS (app.alert\\('piege'\\);) >>\nendobj\n");
+            v.extend_from_slice(
+                b"5 0 obj\n<< /S /JavaScript /JS (app.alert\\('piege'\\);) >>\nendobj\n",
+            );
         }
         let x = zlib_stocke(&[0, 0, 0, 0]);
         v.extend_from_slice(
@@ -2801,7 +2855,13 @@ mod d5b {
             .await
             .unwrap();
         assert!(lue.octets.starts_with(b"%PDF") && lue.nb_pages == 1);
-        for interdit in [&b"/JavaScript"[..], b"/JS", b"/OpenAction", b"ObjStm", b"/XRef"] {
+        for interdit in [
+            &b"/JavaScript"[..],
+            b"/JS",
+            b"/OpenAction",
+            b"ObjStm",
+            b"/XRef",
+        ] {
             assert!(
                 !contient(&lue.octets, interdit),
                 "{} subsiste",
@@ -2813,7 +2873,10 @@ mod d5b {
             .pieces_a_controler_for_actor(&w.adm(), 100)
             .await
             .unwrap();
-        let ligne = file.iter().find(|l| l.piece_id == id).expect("dans la file");
+        let ligne = file
+            .iter()
+            .find(|l| l.piece_id == id)
+            .expect("dans la file");
         let vu = ligne.desarmement.clone().unwrap_or_default();
         assert!(
             vu.contains("OpenAction") && vu.contains("JavaScript"),
@@ -2826,7 +2889,10 @@ mod d5b {
             .into_bytes();
         let dep = w
             .ent
-            .deposer_piece_for_actor(&w.lily_a(), w.depot("acte_naissance", s, None, vec![chiffre]))
+            .deposer_piece_for_actor(
+                &w.lily_a(),
+                w.depot("acte_naissance", s, None, vec![chiffre]),
+            )
             .await
             .unwrap();
         let r = w

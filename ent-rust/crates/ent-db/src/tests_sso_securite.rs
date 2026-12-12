@@ -222,7 +222,12 @@ async fn sso_rattachement_par_email_exige_email_verified_true() {
     }
     // MB0 (M5) : le SSO est toujours une session web (durée web, délai d'inactivité), jamais « mobile ».
     let (state, lien) = c.demarrer().await;
-    match c.ent.oidc_complete("code", &state, &lien).await.expect("SSO") {
+    match c
+        .ent
+        .oidc_complete("code", &state, &lien)
+        .await
+        .expect("SSO")
+    {
         LoginOutcome::Session(s) => {
             assert_eq!(s.client, ClientSession::Web);
             assert_eq!(s.assurance, AssuranceSession::Sso);

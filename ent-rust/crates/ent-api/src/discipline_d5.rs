@@ -15,14 +15,15 @@ use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_db::discipline_d3::{Decision, ExemplaireVue};
 use ent_db::discipline_d5::{
-    AjouterMembre, AuditionVue, Auditionner, Convoquer, DecisionConseil, DecisionConseilVue, DossierAppel,
-    DossierMembre, FormerRecours, MembreVue, MotifReport, OuvrirSeance, PlanifierSeance, RecoursVue, ReporterSeance,
-    SeanceDetail, SeanceVue, SiegeEntree, TachesConseil, TrancherRecours, VoteVue, Voter,
+    AjouterMembre, AuditionVue, Auditionner, Convoquer, DecisionConseil, DecisionConseilVue,
+    DossierAppel, DossierMembre, FormerRecours, MembreVue, MotifReport, OuvrirSeance,
+    PlanifierSeance, RecoursVue, ReporterSeance, SeanceDetail, SeanceVue, SiegeEntree,
+    TachesConseil, TrancherRecours, VoteVue, Voter,
 };
 use ent_db::discipline_d6::{AvisConseil, AvisVue, DecisionApresAvis, DecisionApresAvisVue};
 use ent_discipline::{
-    AuteurRecours, CategorieSanction, FormationConseil, InstanceSeance, IssueRecours, ModeRemise, MotifDeport,
-    NatureRecours, QualiteAudition, QualiteMembre, ServiceAnnexe, Sursis,
+    AuteurRecours, CategorieSanction, FormationConseil, InstanceSeance, IssueRecours, ModeRemise,
+    MotifDeport, NatureRecours, QualiteAudition, QualiteMembre, ServiceAnnexe, Sursis,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,37 +40,79 @@ pub fn routes() -> Router<AppState> {
         // Saisine du conseil (DIS-180)
         .route("/discipline/procedures/{id}/saisine-conseil", post(saisir))
         // Composition de l'instance (DIS-181, DIS-182)
-        .route("/discipline/conseil/membres", get(membres).post(ajouter_membre))
-        .route("/discipline/conseil/membres/{id}/fin", post(terminer_membre))
+        .route(
+            "/discipline/conseil/membres",
+            get(membres).post(ajouter_membre),
+        )
+        .route(
+            "/discipline/conseil/membres/{id}/fin",
+            post(terminer_membre),
+        )
         // Séances (DIS-183 à DIS-196)
         .route("/discipline/conseil/seances", post(planifier))
         .route("/discipline/conseil/seances/{id}", get(seance))
-        .route("/discipline/conseil/seances/{id}/composition", post(composition))
-        .route("/discipline/conseil/seances/{id}/convocations", post(convoquer))
+        .route(
+            "/discipline/conseil/seances/{id}/composition",
+            post(composition),
+        )
+        .route(
+            "/discipline/conseil/seances/{id}/convocations",
+            post(convoquer),
+        )
         .route("/discipline/conseil/seances/{id}/ouverture", post(ouvrir))
         .route("/discipline/conseil/seances/{id}/report", post(reporter))
         .route("/discipline/conseil/seances/{id}/annulation", post(annuler))
-        .route("/discipline/conseil/seances/{id}/auditions", post(auditionner))
+        .route(
+            "/discipline/conseil/seances/{id}/auditions",
+            post(auditionner),
+        )
         .route("/discipline/conseil/seances/{id}/votes", post(voter))
         .route("/discipline/conseil/seances/{id}/decisions", post(decider))
         .route("/discipline/conseil/seances/{id}/cloture", post(clore))
-        .route("/discipline/conseil/seances/{id}/pv/signature", post(signer_pv))
-        .route("/discipline/conseil/seances/{id}/copie-recteur", post(copie_recteur))
-        .route("/discipline/conseil/seances/{id}/procedures/{pid}/dossier", get(dossier_membre))
+        .route(
+            "/discipline/conseil/seances/{id}/pv/signature",
+            post(signer_pv),
+        )
+        .route(
+            "/discipline/conseil/seances/{id}/copie-recteur",
+            post(copie_recteur),
+        )
+        .route(
+            "/discipline/conseil/seances/{id}/procedures/{pid}/dossier",
+            get(dossier_membre),
+        )
         .route("/discipline/conseil/taches", get(taches))
         // Lot D6 (privé) : avis du conseil, décision du chef après avis.
         .route("/discipline/conseil/seances/{id}/avis", post(avis))
-        .route("/discipline/procedures/{id}/avis-conseil", get(avis_procedure))
-        .route("/discipline/procedures/{id}/decision-apres-avis", post(decider_apres_avis))
-        .route("/discipline/conseil/decisions-apres-avis", get(decisions_apres_avis))
+        .route(
+            "/discipline/procedures/{id}/avis-conseil",
+            get(avis_procedure),
+        )
+        .route(
+            "/discipline/procedures/{id}/decision-apres-avis",
+            post(decider_apres_avis),
+        )
+        .route(
+            "/discipline/conseil/decisions-apres-avis",
+            get(decisions_apres_avis),
+        )
         // Recours (DIS-200 à DIS-206)
-        .route("/discipline/sanctions/{id}/recours", get(recours_sanction).post(former_recours))
+        .route(
+            "/discipline/sanctions/{id}/recours",
+            get(recours_sanction).post(former_recours),
+        )
         .route("/discipline/recours/{id}/issue", post(trancher))
-        .route("/discipline/sanctions/{id}/dossier-appel", get(dossier_appel))
+        .route(
+            "/discipline/sanctions/{id}/dossier-appel",
+            get(dossier_appel),
+        )
 }
 
 fn code_inconnu(champ: &str) -> (StatusCode, String) {
-    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue"))
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("{champ} : valeur inconnue"),
+    )
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -84,10 +127,19 @@ fn lire_opt<T>(champ: &str, code: Option<&str>, parse: fn(&str) -> Option<T>) ->
 // Saisine et composition de l'instance
 // ---------------------------------------------------------------------------------------------------------------
 
-async fn saisir(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+async fn saisir(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Value>> {
     state
         .ent
-        .discipline_saisir_conseil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_saisir_conseil_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(|etat| Json(json!({ "procedure_id": id, "etat": etat })))
         .map_err(map_db)
@@ -105,7 +157,12 @@ async fn membres(
 ) -> Res<Json<Vec<MembreVue>>> {
     state
         .ent
-        .discipline_membres_conseil_for_actor(session.etablissement_id, session.user_id, &session.role, q.le)
+        .discipline_membres_conseil_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.le,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -134,7 +191,12 @@ async fn ajouter_membre(
     };
     state
         .ent
-        .discipline_ajouter_membre_conseil_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
+        .discipline_ajouter_membre_conseil_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -196,13 +258,22 @@ async fn planifier(
     };
     state
         .ent
-        .discipline_planifier_seance_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
+        .discipline_planifier_seance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn seance(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceDetail>> {
+async fn seance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SeanceDetail>> {
     state
         .ent
         .discipline_seance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -242,7 +313,13 @@ async fn composition(
         .collect::<Res<Vec<_>>>()?;
     state
         .ent
-        .discipline_arreter_composition_for_actor(session.etablissement_id, session.user_id, &session.role, id, entrees)
+        .discipline_arreter_composition_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            entrees,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -271,7 +348,13 @@ async fn convoquer(
     };
     state
         .ent
-        .discipline_convoquer_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_convoquer_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -289,10 +372,19 @@ async fn ouvrir(
     Path(id): Path<Uuid>,
     Json(e): Json<OuvertureEntree>,
 ) -> Res<Json<SeanceVue>> {
-    let cmd = OuvrirSeance { secretaire_user_id: e.secretaire_user_id, presents: e.presents };
+    let cmd = OuvrirSeance {
+        secretaire_user_id: e.secretaire_user_id,
+        presents: e.presents,
+    };
     state
         .ent
-        .discipline_ouvrir_seance_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_ouvrir_seance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -331,7 +423,13 @@ async fn reporter(
     };
     state
         .ent
-        .discipline_reporter_seance_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_reporter_seance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -350,7 +448,13 @@ async fn annuler(
 ) -> Res<Json<SeanceVue>> {
     state
         .ent
-        .discipline_annuler_seance_for_actor(session.etablissement_id, session.user_id, &session.role, id, &e.motif)
+        .discipline_annuler_seance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &e.motif,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -383,7 +487,13 @@ async fn auditionner(
     };
     state
         .ent
-        .discipline_auditionner_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_auditionner_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -421,7 +531,13 @@ async fn voter(
     };
     state
         .ent
-        .discipline_voter_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_voter_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -482,25 +598,49 @@ async fn decider(
     };
     state
         .ent
-        .discipline_conseil_decider_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_conseil_decider_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn clore(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceVue>> {
+async fn clore(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SeanceVue>> {
     state
         .ent
-        .discipline_clore_seance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_clore_seance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn signer_pv(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeanceVue>> {
+async fn signer_pv(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SeanceVue>> {
     state
         .ent
-        .discipline_signer_pv_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_signer_pv_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -513,7 +653,12 @@ async fn copie_recteur(
 ) -> Res<Json<SeanceVue>> {
     state
         .ent
-        .discipline_copie_recteur_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_copie_recteur_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -526,7 +671,13 @@ async fn dossier_membre(
 ) -> Res<Json<DossierMembre>> {
     state
         .ent
-        .discipline_dossier_membre_for_actor(session.etablissement_id, session.user_id, &session.role, id, pid)
+        .discipline_dossier_membre_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            pid,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -549,19 +700,38 @@ async fn avis(
     Path(id): Path<Uuid>,
     Json(e): Json<AvisEntree>,
 ) -> Res<(StatusCode, Json<AvisVue>)> {
-    let cmd = AvisConseil { procedure_id: e.procedure_id, vote_id: e.vote_id, motif_sans_sanction: e.motif_sans_sanction };
+    let cmd = AvisConseil {
+        procedure_id: e.procedure_id,
+        vote_id: e.vote_id,
+        motif_sans_sanction: e.motif_sans_sanction,
+    };
     state
         .ent
-        .discipline_conseil_avis_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_conseil_avis_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn avis_procedure(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AvisVue>> {
+async fn avis_procedure(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AvisVue>> {
     state
         .ent
-        .discipline_avis_procedure_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_avis_procedure_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -590,16 +760,29 @@ async fn decider_apres_avis(
     };
     state
         .ent
-        .discipline_decider_apres_avis_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_decider_apres_avis_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn decisions_apres_avis(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<AvisVue>>> {
+async fn decisions_apres_avis(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<AvisVue>>> {
     state
         .ent
-        .discipline_decisions_apres_avis_dues_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .discipline_decisions_apres_avis_dues_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -608,7 +791,11 @@ async fn decisions_apres_avis(State(state): State<AppState>, session: EntSession
 async fn taches(State(state): State<AppState>, session: EntSession) -> Res<Json<TachesConseil>> {
     state
         .ent
-        .discipline_taches_conseil_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .discipline_taches_conseil_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -639,7 +826,12 @@ async fn former_recours(
     };
     state
         .ent
-        .discipline_former_recours_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
+        .discipline_former_recours_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            cmd,
+        )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -652,7 +844,12 @@ async fn recours_sanction(
 ) -> Res<Json<Vec<RecoursVue>>> {
     state
         .ent
-        .discipline_recours_sanction_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_recours_sanction_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -680,7 +877,13 @@ async fn trancher(
     };
     state
         .ent
-        .discipline_trancher_recours_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
+        .discipline_trancher_recours_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            cmd,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -693,7 +896,12 @@ async fn dossier_appel(
 ) -> Res<Json<DossierAppel>> {
     state
         .ent
-        .discipline_dossier_appel_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .discipline_dossier_appel_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)

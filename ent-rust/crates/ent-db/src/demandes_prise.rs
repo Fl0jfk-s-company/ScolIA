@@ -18,13 +18,13 @@
 
 use crate::champs_chiffres::ChampsSensibles;
 use crate::demandes::{
-    ajouter_fait, charger_demande, charger_pour_acces, echeance_ouvree, nature, ouvrir_texte, personne_du_user,
-    publier_enveloppe, Acces, EnveloppeNeutre, EtatDemande, FaitNouveau, Lien, QuotasDemandes,
-    RefusDemande, SourcesDemandes, Statut, Urgence,
+    ajouter_fait, charger_demande, charger_pour_acces, echeance_ouvree, nature, ouvrir_texte,
+    personne_du_user, publier_enveloppe, Acces, EnveloppeNeutre, EtatDemande, FaitNouveau, Lien,
+    QuotasDemandes, RefusDemande, SourcesDemandes, Statut, Urgence,
 };
 use crate::demandes_echanges::{
-    ecrire_tx, est_responsable_de, prenom_initiale, service_public, valider_texte_message, DocumentsAbsents, Ecriture,
-    Fil, MessageEnvoye, MessageVu, PieceVue,
+    ecrire_tx, est_responsable_de, prenom_initiale, service_public, valider_texte_message,
+    DocumentsAbsents, Ecriture, Fil, MessageEnvoye, MessageVu, PieceVue,
 };
 use crate::demandes_files::{charger_graphe, jour_metier};
 use crate::demandes_routage::router_demande_existante;
@@ -41,9 +41,15 @@ use uuid::Uuid;
 /// Délai de réouverture après clôture (SN1-05, 30 jours par défaut ; réglage ADM à venir avec les écrans).
 pub const DELAI_REOUVERTURE_JOURS: i64 = 30;
 /// Motifs codés d'une réaffectation (jamais de texte libre dans le fait).
-pub const MOTIFS_REAFFECTATION: [&str; 5] = ["absence", "depart", "surcharge", "competence", "autre"];
+pub const MOTIFS_REAFFECTATION: [&str; 5] =
+    ["absence", "depart", "surcharge", "competence", "autre"];
 /// Motifs codés d'un transfert (§11.6).
-pub const MOTIFS_TRANSFERT: [&str; 4] = ["hors_de_notre_service", "releve_d_un_autre_service", "mauvaise_nature", "autre"];
+pub const MOTIFS_TRANSFERT: [&str; 4] = [
+    "hors_de_notre_service",
+    "releve_d_un_autre_service",
+    "mauvaise_nature",
+    "autre",
+];
 
 /// Destination d'une réaffectation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,7 +246,10 @@ pub(crate) async fn agents_absents(
     if agents.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let etats: Vec<String> = crate::absences_personnels::ETATS_DECIDES.iter().map(|s| s.to_string()).collect();
+    let etats: Vec<String> = crate::absences_personnels::ETATS_DECIDES
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let l: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT a.agent_id, max(ent_aujourdhui_etab($1, a.fin - interval '1 microsecond'))
            FROM ent_absp_absence a
@@ -258,7 +267,12 @@ pub(crate) async fn agents_absents(
     Ok(l.into_iter().collect())
 }
 
-async fn est_visee(conn: &mut PgConnection, etab: Uuid, demande: Uuid, personne: Uuid) -> Result<bool, RefusDemande> {
+async fn est_visee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    personne: Uuid,
+) -> Result<bool, RefusDemande> {
     let (v,): (bool,) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM ent_dem_personne_visee
                          WHERE etablissement_id = $1 AND demande_id = $2 AND personne_id = $3)",
@@ -271,7 +285,11 @@ async fn est_visee(conn: &mut PgConnection, etab: Uuid, demande: Uuid, personne:
     Ok(v)
 }
 
-async fn vises_de(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<Vec<Uuid>, RefusDemande> {
+async fn vises_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+) -> Result<Vec<Uuid>, RefusDemande> {
     let l: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT personne_id FROM ent_dem_personne_visee WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY cree_le",
     )
@@ -284,19 +302,34 @@ async fn vises_de(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<
 
 /// Un destinataire valide d'une attribution : **membre de la file** de la demande (jamais d'escalade de droits :
 /// on ne confie pas une demande à qui n'aurait pas le droit de la lire), non visé, non absent.
-async fn destinataire_valide(conn: &mut PgConnection, etab: Uuid, a: &Acces, demande: Uuid, agent: Uuid) -> Result<(), RefusDemande> {
+async fn destinataire_valide(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    a: &Acces,
+    demande: Uuid,
+    agent: Uuid,
+) -> Result<(), RefusDemande> {
     let jour = jour_metier(conn, etab).await?;
     let g = charger_graphe(conn, etab, jour).await?;
     let membre = g
         .membres
         .get(&a.ligne.file_id)
         .and_then(|ms| ms.iter().find(|m| m.agent_id == Some(agent)))
-        .ok_or(RefusDemande::Invalide("Cette personne n'est pas membre de la file de cette demande."))?;
+        .ok_or(RefusDemande::Invalide(
+            "Cette personne n'est pas membre de la file de cette demande.",
+        ))?;
     if est_visee(conn, etab, demande, membre.personne_id).await? {
-        return Err(RefusDemande::Invalide("Cette personne ne peut pas recevoir cette demande."));
+        return Err(RefusDemande::Invalide(
+            "Cette personne ne peut pas recevoir cette demande.",
+        ));
     }
-    if agents_absents(conn, etab, &[agent], jour).await?.contains_key(&agent) {
-        return Err(RefusDemande::Conflit("Cette personne est absente : choisissez un autre membre."));
+    if agents_absents(conn, etab, &[agent], jour)
+        .await?
+        .contains_key(&agent)
+    {
+        return Err(RefusDemande::Conflit(
+            "Cette personne est absente : choisissez un autre membre.",
+        ));
     }
     Ok(())
 }
@@ -367,7 +400,9 @@ async fn changer_attribution(
     .await?
     .rows_affected();
     if n != 1 {
-        return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+        return Err(RefusDemande::Conflit(
+            "La demande a changé entre-temps : rechargez-la.",
+        ));
     }
     if vers.is_some() {
         sqlx::query(
@@ -390,7 +425,12 @@ async fn changer_attribution(
     ajouter_fait(conn, etab, f).await?;
     let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, c.evenement);
     publier_enveloppe(conn, etab, types::DEMANDE_REAFFECTEE, &env, Some(user_id)).await?;
-    Ok(EtatDemande { id, numero: a.ligne.numero.clone(), statut: apres.code().into(), version: a.ligne.version + 1 })
+    Ok(EtatDemande {
+        id,
+        numero: a.ligne.numero.clone(),
+        statut: apres.code().into(),
+        version: a.ligne.version + 1,
+    })
 }
 
 impl PgEnt {
@@ -404,12 +444,19 @@ impl PgEnt {
         id: Uuid,
         version_attendue: i32,
     ) -> Result<(TenantTx<'static>, Acces, Role), RefusDemande> {
-        self.limiter("demandes.geste", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.geste",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let acces = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
         if acces.ligne.version != version_attendue {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         if statut_de(&acces.ligne.statut)?.est_final() {
             return Err(RefusDemande::Conflit("Cette demande est terminée."));
@@ -433,15 +480,21 @@ impl PgEnt {
         cible: Cible,
         motif: Option<&str>,
     ) -> Result<EtatDemande, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
-        if a.lien != Lien::Traitant || !est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await? {
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
+        if a.lien != Lien::Traitant
+            || !est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?
+        {
             return Err(RefusDemande::Interdit);
         }
         let motif = motif_code(motif, &MOTIFS_REAFFECTATION)?;
         let vers = match cible {
             Cible::Agent(ag) => {
                 if a.ligne.attribuee_a_agent_id == Some(ag) {
-                    return Err(RefusDemande::Conflit("Cette personne porte déjà la demande."));
+                    return Err(RefusDemande::Conflit(
+                        "Cette personne porte déjà la demande.",
+                    ));
                 }
                 destinataire_valide(&mut tx, etab, &a, id, ag).await?;
                 Some(ag)
@@ -460,7 +513,12 @@ impl PgEnt {
             &a,
             id,
             vers,
-            ChangeAttribution { fait: "reaffectee", motif, ref_id: None, evenement: "reaffectee" },
+            ChangeAttribution {
+                fait: "reaffectee",
+                motif,
+                ref_id: None,
+                evenement: "reaffectee",
+            },
         )
         .await?;
         tx.commit().await?;
@@ -482,16 +540,21 @@ impl PgEnt {
         a_agent: Uuid,
         note: Option<&str>,
     ) -> Result<EtatDemande, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
         if a.lien != Lien::Traitant {
             return Err(RefusDemande::Interdit);
         }
-        let porteur = a.ligne.attribuee_a_agent_id.is_some() && a.ligne.attribuee_a_agent_id == a.agent;
+        let porteur =
+            a.ligne.attribuee_a_agent_id.is_some() && a.ligne.attribuee_a_agent_id == a.agent;
         if !porteur && !est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await? {
             return Err(RefusDemande::Interdit);
         }
         if a.ligne.attribuee_a_agent_id == Some(a_agent) {
-            return Err(RefusDemande::Conflit("Cette personne porte déjà la demande."));
+            return Err(RefusDemande::Conflit(
+                "Cette personne porte déjà la demande.",
+            ));
         }
         destinataire_valide(&mut tx, etab, &a, id, a_agent).await?;
         let note = note.map(valider_texte_message).transpose()?;
@@ -502,11 +565,22 @@ impl PgEnt {
             &a,
             id,
             Some(a_agent),
-            ChangeAttribution { fait: "deleguee", motif: Some("delegation"), ref_id: None, evenement: "deleguee" },
+            ChangeAttribution {
+                fait: "deleguee",
+                motif: Some("delegation"),
+                ref_id: None,
+                evenement: "deleguee",
+            },
         )
         .await?;
         if let Some(t) = note {
-            let ec = Ecriture { fil: Fil::Interne, texte: &t, pieces: &[], corrige: None, complement: false };
+            let ec = Ecriture {
+                fil: Fil::Interne,
+                texte: &t,
+                pieces: &[],
+                corrige: None,
+                complement: false,
+            };
             ecrire_tx(&mut tx, etab, user_id, &DocumentsAbsents, id, &a, ec).await?;
         }
         tx.commit().await?;
@@ -525,12 +599,16 @@ impl PgEnt {
         id: Uuid,
         version_attendue: i32,
     ) -> Result<EtatDemande, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
-        let moi_agent = a.agent.filter(|_| a.lien == Lien::Traitant).ok_or(RefusDemande::Interdit)?;
-        let porteur = a
-            .ligne
-            .attribuee_a_agent_id
-            .ok_or(RefusDemande::Conflit("Cette demande n'est pas prise : prenez-la."))?;
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
+        let moi_agent = a
+            .agent
+            .filter(|_| a.lien == Lien::Traitant)
+            .ok_or(RefusDemande::Interdit)?;
+        let porteur = a.ligne.attribuee_a_agent_id.ok_or(RefusDemande::Conflit(
+            "Cette demande n'est pas prise : prenez-la.",
+        ))?;
         if porteur == moi_agent {
             return Err(RefusDemande::Conflit("Vous portez déjà cette demande."));
         }
@@ -557,7 +635,12 @@ impl PgEnt {
             &a,
             id,
             Some(moi_agent),
-            ChangeAttribution { fait: "reprise_deleguee", motif: Some("delegation"), ref_id: Some(deleg_id), evenement: "reprise_deleguee" },
+            ChangeAttribution {
+                fait: "reprise_deleguee",
+                motif: Some("delegation"),
+                ref_id: Some(deleg_id),
+                evenement: "reprise_deleguee",
+            },
         )
         .await?;
         tx.commit().await?;
@@ -597,7 +680,11 @@ impl PgEnt {
         tx.commit().await?;
         Ok(l.into_iter()
             .filter_map(|(agent_id, nb)| {
-                absents.get(&agent_id).map(|j| DemandesDAbsent { agent_id, nb_demandes: nb, absent_jusqu_au: *j })
+                absents.get(&agent_id).map(|j| DemandesDAbsent {
+                    agent_id,
+                    nb_demandes: nb,
+                    absent_jusqu_au: *j,
+                })
             })
             .collect())
     }
@@ -614,7 +701,12 @@ impl PgEnt {
         agent_absent: Uuid,
         cible: Cible,
     ) -> Result<u32, RefusDemande> {
-        self.limiter("demandes.geste", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.geste",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Interdit)?;
         if !role.is_staff() {
             return Err(RefusDemande::Interdit);
@@ -639,7 +731,9 @@ impl PgEnt {
         if rows.is_empty() {
             return Err(RefusDemande::Conflit("Aucune demande à réaffecter."));
         }
-        let absent = agents_absents(&mut tx, etab, &[agent_absent], jour).await?.contains_key(&agent_absent);
+        let absent = agents_absents(&mut tx, etab, &[agent_absent], jour)
+            .await?
+            .contains_key(&agent_absent);
         let mut n = 0u32;
         for (did,) in rows {
             let ligne = charger_demande(&mut tx, etab, did, true).await?;
@@ -651,7 +745,12 @@ impl PgEnt {
             if !absent && toujours_membre {
                 return Err(RefusDemande::Conflit("Cet agent n'est pas signalé absent."));
             }
-            let a = Acces { ligne, moi, agent: moi_agent, lien: Lien::Traitant };
+            let a = Acces {
+                ligne,
+                moi,
+                agent: moi_agent,
+                lien: Lien::Traitant,
+            };
             let vers = match cible {
                 Cible::Agent(ag) => {
                     destinataire_valide(&mut tx, etab, &a, did, ag).await?;
@@ -666,7 +765,12 @@ impl PgEnt {
                 &a,
                 did,
                 vers,
-                ChangeAttribution { fait: "reaffectee", motif: Some("absence"), ref_id: None, evenement: "reaffectee" },
+                ChangeAttribution {
+                    fait: "reaffectee",
+                    motif: Some("absence"),
+                    ref_id: None,
+                    evenement: "reaffectee",
+                },
             )
             .await?;
             n += 1;
@@ -694,33 +798,56 @@ impl PgEnt {
         vers_file: Uuid,
         motif: &str,
     ) -> Result<EtatDemande, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
         if a.lien != Lien::Traitant {
             return Err(RefusDemande::Interdit);
         }
-        if !a_la_main(&a, est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?) {
+        if !a_la_main(
+            &a,
+            est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?,
+        ) {
             return Err(RefusDemande::Interdit);
         }
         let statut = statut_de(&a.ligne.statut)?;
         if statut == Statut::EnAttenteDemandeur {
-            return Err(RefusDemande::Conflit("La demande attend la réponse du demandeur."));
+            return Err(RefusDemande::Conflit(
+                "La demande attend la réponse du demandeur.",
+            ));
         }
-        let motif = motif_code(Some(motif), &MOTIFS_TRANSFERT)?.ok_or(RefusDemande::Invalide("Le motif du transfert est obligatoire."))?;
+        let motif = motif_code(Some(motif), &MOTIFS_TRANSFERT)?.ok_or(RefusDemande::Invalide(
+            "Le motif du transfert est obligatoire.",
+        ))?;
         if vers_file == a.ligne.file_id {
-            return Err(RefusDemande::Invalide("La demande est déjà dans cette file."));
+            return Err(RefusDemande::Invalide(
+                "La demande est déjà dans cette file.",
+            ));
         }
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
-        let cible = g.files.get(&vers_file).ok_or(RefusDemande::Invalide("Cette file n'existe pas."))?;
+        let cible = g
+            .files
+            .get(&vers_file)
+            .ok_or(RefusDemande::Invalide("Cette file n'existe pas."))?;
         if rang_conf(&a.ligne.confidentialite) >= 2 && cible.type_ != "confidentielle" {
-            return Err(RefusDemande::Invalide("Cette demande est confidentielle : elle ne va qu'à une file confidentielle."));
+            return Err(RefusDemande::Invalide(
+                "Cette demande est confidentielle : elle ne va qu'à une file confidentielle.",
+            ));
         }
         let vises = vises_de(&mut tx, etab, id).await?;
         if g.membres_hors(vers_file, &vises).is_empty() {
-            return Err(RefusDemande::Conflit("Cette file n'a aucun destinataire possible."));
+            return Err(RefusDemande::Conflit(
+                "Cette file n'a aucun destinataire possible.",
+            ));
         }
         let decl = nature(&a.ligne.nature_code).ok_or(RefusDemande::Indisponible)?;
-        let (prise, _) = crate::demandes_routage::delais_effectifs(decl.delai_prise_jours, decl.delai_traitement_jours, None, cible);
+        let (prise, _) = crate::demandes_routage::delais_effectifs(
+            decl.delai_prise_jours,
+            decl.delai_traitement_jours,
+            None,
+            cible,
+        );
         let due = echeance_ouvree(&mut tx, etab, jour, prise, &cible.service_calendrier).await;
         let n = sqlx::query(
             "UPDATE ent_dem_demande SET file_id = $4, attribuee_a_agent_id = NULL, attribuee_le = NULL,
@@ -735,7 +862,9 @@ impl PgEnt {
         .await?
         .rows_affected();
         if n != 1 {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         // Le délai de prise en charge repart pour la nouvelle file ; l'échéance de traitement reste celle du dépôt.
         sqlx::query(
@@ -756,10 +885,23 @@ impl PgEnt {
         f.agent_avant = a.ligne.attribuee_a_agent_id;
         f.motif = Some(motif);
         ajouter_fait(&mut tx, etab, f).await?;
-        let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "transferee");
-        publier_enveloppe(&mut tx, etab, types::DEMANDE_TRANSFEREE, &env, Some(user_id)).await?;
+        let env =
+            EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "transferee");
+        publier_enveloppe(
+            &mut tx,
+            etab,
+            types::DEMANDE_TRANSFEREE,
+            &env,
+            Some(user_id),
+        )
+        .await?;
         tx.commit().await?;
-        Ok(EtatDemande { id, numero: a.ligne.numero, statut: "deposee".into(), version: a.ligne.version + 1 })
+        Ok(EtatDemande {
+            id,
+            numero: a.ligne.numero,
+            statut: "deposee".into(),
+            version: a.ligne.version + 1,
+        })
     }
 
     // ───────────── Consultation d'un collègue ─────────────
@@ -776,7 +918,12 @@ impl PgEnt {
         id: Uuid,
         c: ConsultationNouvelle,
     ) -> Result<Uuid, RefusDemande> {
-        self.limiter("demandes.geste", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.geste",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let a = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
@@ -786,18 +933,27 @@ impl PgEnt {
         if statut_de(&a.ligne.statut)?.est_final() {
             return Err(RefusDemande::Conflit("Cette demande est terminée."));
         }
-        if !a_la_main(&a, est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?) {
+        if !a_la_main(
+            &a,
+            est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?,
+        ) {
             return Err(RefusDemande::Interdit);
         }
         if rang_conf(&a.ligne.confidentialite) >= 2 {
-            return Err(RefusDemande::Invalide("Une demande confidentielle ne se partage pas avec un tiers."));
+            return Err(RefusDemande::Invalide(
+                "Une demande confidentielle ne se partage pas avec un tiers.",
+            ));
         }
         let question = c.question.trim();
         if question.is_empty() || question.chars().count() > 1000 || question.contains('\0') {
-            return Err(RefusDemande::Invalide("La question est obligatoire (1000 caractères au plus)."));
+            return Err(RefusDemande::Invalide(
+                "La question est obligatoire (1000 caractères au plus).",
+            ));
         }
         if c.delai_jours == 0 || c.delai_jours > 30 {
-            return Err(RefusDemande::Invalide("L'échéance de la consultation est de 1 à 30 jours ouvrés."));
+            return Err(RefusDemande::Invalide(
+                "L'échéance de la consultation est de 1 à 30 jours ouvrés.",
+            ));
         }
         // Le consulté : un agent actif, ni le demandeur, ni la personne visée, ni soi-même.
         let jour = jour_metier(&mut tx, etab).await?;
@@ -812,19 +968,25 @@ impl PgEnt {
         .bind(jour)
         .fetch_optional(&mut *tx)
         .await?;
-        let (cible_personne,) = cible.ok_or(RefusDemande::Invalide("Cette personne ne peut pas être consultée."))?;
+        let (cible_personne,) = cible.ok_or(RefusDemande::Invalide(
+            "Cette personne ne peut pas être consultée.",
+        ))?;
         if Some(cible_personne) == a.ligne.demandeur_personne_id
             || Some(cible_personne) == a.ligne.deposant_personne_id
             || Some(c.agent_id) == a.agent
             || est_visee(&mut tx, etab, id, cible_personne).await?
         {
-            return Err(RefusDemande::Invalide("Cette personne ne peut pas être consultée."));
+            return Err(RefusDemande::Invalide(
+                "Cette personne ne peut pas être consultée.",
+            ));
         }
-        let (cal,): (String,) = sqlx::query_as("SELECT service_calendrier FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(a.ligne.file_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let (cal,): (String,) = sqlx::query_as(
+            "SELECT service_calendrier FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(a.ligne.file_id)
+        .fetch_one(&mut *tx)
+        .await?;
         let echeance = echeance_ouvree(&mut tx, etab, jour, c.delai_jours, &cal).await;
         let cid = Uuid::new_v4();
         sqlx::query(
@@ -852,7 +1014,9 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await?;
             if !ok.0 {
-                return Err(RefusDemande::Invalide("Une des pièces à partager est introuvable."));
+                return Err(RefusDemande::Invalide(
+                    "Une des pièces à partager est introuvable.",
+                ));
             }
             sqlx::query(
                 "INSERT INTO ent_dem_consultation_partage (id, etablissement_id, consultation_id, piece_id) VALUES ($1, $2, $3, $4)",
@@ -869,7 +1033,12 @@ impl PgEnt {
         f.agent_apres = Some(c.agent_id);
         f.ref_id = Some(cid);
         ajouter_fait(&mut tx, etab, f).await?;
-        let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "consultation_demandee");
+        let env = EnveloppeNeutre::nouvelle(
+            id,
+            &a.ligne.numero,
+            &a.ligne.nature_code,
+            "consultation_demandee",
+        );
         publier_enveloppe(&mut tx, etab, types::DEMANDE_CONSULTEE, &env, Some(user_id)).await?;
         tx.commit().await?;
         Ok(cid)
@@ -919,7 +1088,9 @@ impl PgEnt {
             return Err(RefusDemande::Introuvable);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let moi = personne_du_user(&mut tx, etab, user_id).await.map_err(|_| RefusDemande::Introuvable)?;
+        let moi = personne_du_user(&mut tx, etab, user_id)
+            .await
+            .map_err(|_| RefusDemande::Introuvable)?;
         #[allow(clippy::type_complexity)]
         let c: Option<(Uuid, String, bool, NaiveDate, Option<DateTime<Utc>>, String, Option<String>, Option<String>, bool, String)> =
             sqlx::query_as(
@@ -937,7 +1108,11 @@ impl PgEnt {
             .await?;
         let (demande_id, question, partage, echeance, repondue, numero, objet, texte, scelle, _) =
             c.ok_or(RefusDemande::Introuvable)?;
-        let (objet, texte) = if partage { (objet, ouvrir_texte(demande_id, texte, scelle)?) } else { (None, None) };
+        let (objet, texte) = if partage {
+            (objet, ouvrir_texte(demande_id, texte, scelle)?)
+        } else {
+            (None, None)
+        };
         #[allow(clippy::type_complexity)]
         let ms: Vec<(Uuid, DateTime<Utc>, Uuid, String, String, bool, String)> = sqlx::query_as(
             "SELECT id, cree_le, auteur_personne_id, genre, texte, texte_scelle, visibilite
@@ -951,11 +1126,17 @@ impl PgEnt {
         let mut messages = Vec::new();
         for (mid, le, auteur, genre, t, s, _) in ms {
             let t = if s {
-                ChampsSensibles::depuis_env().ouvrir("ent_dem_message", "texte", mid, &t).map_err(|_| RefusDemande::Indisponible)?
+                ChampsSensibles::depuis_env()
+                    .ouvrir("ent_dem_message", "texte", mid, &t)
+                    .map_err(|_| RefusDemande::Indisponible)?
             } else {
                 t
             };
-            let libelle = if auteur == moi { "Vous".to_string() } else { prenom_initiale(&mut tx, etab, auteur).await? };
+            let libelle = if auteur == moi {
+                "Vous".to_string()
+            } else {
+                prenom_initiale(&mut tx, etab, auteur).await?
+            };
             messages.push(MessageVu {
                 id: mid,
                 le,
@@ -990,7 +1171,14 @@ impl PgEnt {
             messages,
             pieces: ps
                 .into_iter()
-                .map(|(id, role, le)| PieceVue { id, role, au_demandeur: false, deposee_par_moi: false, retiree: false, le })
+                .map(|(id, role, le)| PieceVue {
+                    id,
+                    role,
+                    au_demandeur: false,
+                    deposee_par_moi: false,
+                    retiree: false,
+                    le,
+                })
                 .collect(),
         })
     }
@@ -1006,7 +1194,12 @@ impl PgEnt {
         consultation_id: Uuid,
         texte: &str,
     ) -> Result<MessageEnvoye, RefusDemande> {
-        self.limiter("demandes.echange", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.echange",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (demande_id, consulte): (Uuid, Option<Uuid>) = sqlx::query_as(
@@ -1022,7 +1215,13 @@ impl PgEnt {
         if consulte.is_none() || consulte != a.agent {
             return Err(RefusDemande::Introuvable);
         }
-        let e = Ecriture { fil: Fil::Consultation(consultation_id), texte, pieces: &[], corrige: None, complement: false };
+        let e = Ecriture {
+            fil: Fil::Consultation(consultation_id),
+            texte,
+            pieces: &[],
+            corrige: None,
+            complement: false,
+        };
         let r = ecrire_tx(&mut tx, etab, user_id, &DocumentsAbsents, demande_id, &a, e).await?;
         let n = sqlx::query(
             "UPDATE ent_dem_consultation SET repondue_le = now() WHERE etablissement_id = $1 AND id = $2 AND repondue_le IS NULL",
@@ -1068,7 +1267,10 @@ impl PgEnt {
             if m.personne_id == a.moi || deja.contains(&m.personne_id) {
                 continue;
             }
-            out.push(MembreDesignable { personne_id: m.personne_id, libelle: prenom_initiale(&mut tx, etab, m.personne_id).await? });
+            out.push(MembreDesignable {
+                personne_id: m.personne_id,
+                libelle: prenom_initiale(&mut tx, etab, m.personne_id).await?,
+            });
         }
         tx.commit().await?;
         Ok(out)
@@ -1090,12 +1292,16 @@ impl PgEnt {
         version_attendue: i32,
         personne_id: Uuid,
     ) -> Result<EtatDemande, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
         if a.lien != Lien::Demandeur || a.ligne.confidentialite == "C0" {
             return Err(RefusDemande::Interdit);
         }
         if personne_id == a.moi {
-            return Err(RefusDemande::Invalide("Choisissez une personne du service."));
+            return Err(RefusDemande::Invalide(
+                "Choisissez une personne du service.",
+            ));
         }
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
@@ -1104,7 +1310,9 @@ impl PgEnt {
             .get(&a.ligne.file_id)
             .and_then(|ms| ms.iter().find(|m| m.personne_id == personne_id))
             .cloned()
-            .ok_or(RefusDemande::Invalide("Cette personne n'est pas dans le service qui traite la demande."))?;
+            .ok_or(RefusDemande::Invalide(
+                "Cette personne n'est pas dans le service qui traite la demande.",
+            ))?;
         if est_visee(&mut tx, etab, id, personne_id).await? {
             return Err(RefusDemande::Conflit("Cette personne est déjà désignée."));
         }
@@ -1121,13 +1329,15 @@ impl PgEnt {
         .await?;
         let vises = vises_de(&mut tx, etab, id).await?;
         // La personne visée ne porte plus la demande ; elle retourne dans la file (statut « reçue »).
-        let porteur_vise = a.ligne.attribuee_a_agent_id.is_some() && a.ligne.attribuee_a_agent_id == membre.agent_id;
-        let (urgence, site): (String, Option<Uuid>) =
-            sqlx::query_as("SELECT urgence, site_id FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let porteur_vise = a.ligne.attribuee_a_agent_id.is_some()
+            && a.ligne.attribuee_a_agent_id == membre.agent_id;
+        let (urgence, site): (String, Option<Uuid>) = sqlx::query_as(
+            "SELECT urgence, site_id FROM ent_dem_demande WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         let r = router_demande_existante(
             &mut tx,
             etab,
@@ -1140,7 +1350,9 @@ impl PgEnt {
             &vises,
         )
         .await?;
-        let res = r.resolution.ok_or(RefusDemande::Conflit("Aucune personne du service ne peut traiter cette demande."))?;
+        let res = r.resolution.ok_or(RefusDemande::Conflit(
+            "Aucune personne du service ne peut traiter cette demande.",
+        ))?;
         let file_change = res.file.id != a.ligne.file_id;
         let statut = statut_de(&a.ligne.statut)?;
         let (nouveau_statut, retire_prise) = if file_change || porteur_vise {
@@ -1172,7 +1384,9 @@ impl PgEnt {
         .await?
         .rows_affected();
         if n != 1 {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         // Le fait ne nomme pas la personne visée : il dit seulement qu'une désignation a eu lieu (R-DM47).
         let mut f = FaitNouveau::nouveau(id, "personne_visee_designee");
@@ -1189,14 +1403,35 @@ impl PgEnt {
             r2.file_apres = Some(res.file.id);
             r2.motif = Some(res.motif);
             ajouter_fait(&mut tx, etab, r2).await?;
-            let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "transferee");
-            publier_enveloppe(&mut tx, etab, types::DEMANDE_TRANSFEREE, &env, Some(user_id)).await?;
+            let env =
+                EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "transferee");
+            publier_enveloppe(
+                &mut tx,
+                etab,
+                types::DEMANDE_TRANSFEREE,
+                &env,
+                Some(user_id),
+            )
+            .await?;
         } else if retire_prise {
-            let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "reaffectee");
-            publier_enveloppe(&mut tx, etab, types::DEMANDE_REAFFECTEE, &env, Some(user_id)).await?;
+            let env =
+                EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "reaffectee");
+            publier_enveloppe(
+                &mut tx,
+                etab,
+                types::DEMANDE_REAFFECTEE,
+                &env,
+                Some(user_id),
+            )
+            .await?;
         }
         tx.commit().await?;
-        Ok(EtatDemande { id, numero: a.ligne.numero, statut: nouveau_statut.code().into(), version: a.ligne.version + 1 })
+        Ok(EtatDemande {
+            id,
+            numero: a.ligne.numero,
+            statut: nouveau_statut.code().into(),
+            version: a.ligne.version + 1,
+        })
     }
 
     // ───────────── Requalification ─────────────
@@ -1216,20 +1451,30 @@ impl PgEnt {
         version_attendue: i32,
         nouvelle_nature: &str,
     ) -> Result<Requalification, RefusDemande> {
-        let (mut tx, a, _) = self.debut_geste(etab, user_id, role, sources, id, version_attendue).await?;
+        let (mut tx, a, _) = self
+            .debut_geste(etab, user_id, role, sources, id, version_attendue)
+            .await?;
         if a.lien != Lien::Traitant {
             return Err(RefusDemande::Interdit);
         }
-        if !a_la_main(&a, est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?) {
+        if !a_la_main(
+            &a,
+            est_responsable_de(&mut tx, etab, a.ligne.file_id, a.moi).await?,
+        ) {
             return Err(RefusDemande::Interdit);
         }
-        let decl = nature(nouvelle_nature).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
+        let decl = nature(nouvelle_nature)
+            .ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
         if decl.code == a.ligne.nature_code {
-            return Err(RefusDemande::Invalide("La demande est déjà de cette nature."));
+            return Err(RefusDemande::Invalide(
+                "La demande est déjà de cette nature.",
+            ));
         }
         let nouvelle_conf = decl.confidentialite.code();
         if rang_conf(nouvelle_conf) < rang_conf(&a.ligne.confidentialite) {
-            return Err(RefusDemande::Invalide("Une demande ne devient jamais moins confidentielle."));
+            return Err(RefusDemande::Invalide(
+                "Une demande ne devient jamais moins confidentielle.",
+            ));
         }
         let jour = jour_metier(&mut tx, etab).await?;
         let (urgence, site, texte, texte_scelle, depose_jour): (String, Option<Uuid>, Option<String>, bool, Option<NaiveDate>) =
@@ -1257,12 +1502,18 @@ impl PgEnt {
         )
         .await?;
         if !r.proposee {
-            return Err(RefusDemande::Invalide("Cette démarche n'est pas proposée dans l'établissement."));
+            return Err(RefusDemande::Invalide(
+                "Cette démarche n'est pas proposée dans l'établissement.",
+            ));
         }
-        let res = r.resolution.ok_or(RefusDemande::Conflit("Aucune file ne peut recevoir cette demande."))?;
+        let res = r.resolution.ok_or(RefusDemande::Conflit(
+            "Aucune file ne peut recevoir cette demande.",
+        ))?;
         // Une nature C2+ ne va jamais vers une file non confidentielle (§10.5).
         if rang_conf(nouvelle_conf) >= 2 && res.file.type_ != "confidentielle" {
-            return Err(RefusDemande::Conflit("Aucune file confidentielle ne peut recevoir cette demande."));
+            return Err(RefusDemande::Conflit(
+                "Aucune file confidentielle ne peut recevoir cette demande.",
+            ));
         }
         let file_change = res.file.id != a.ligne.file_id;
 
@@ -1271,7 +1522,14 @@ impl PgEnt {
         // suspendue.
         let statut = statut_de(&a.ligne.statut)?;
         let depart = depose_jour.unwrap_or(jour);
-        let nouveau_traitement = echeance_ouvree(&mut tx, etab, depart, res.delai_traitement_jours, &res.file.service_calendrier).await;
+        let nouveau_traitement = echeance_ouvree(
+            &mut tx,
+            etab,
+            depart,
+            res.delai_traitement_jours,
+            &res.file.service_calendrier,
+        )
+        .await;
         let (ancien_traitement,): (Option<NaiveDate>,) = sqlx::query_as(
             "SELECT max(ent_aujourdhui_etab($1, due_le)) FROM ent_dem_echeance
               WHERE etablissement_id = $1 AND demande_id = $2 AND type = 'traitement' AND traitee_le IS NULL",
@@ -1284,11 +1542,16 @@ impl PgEnt {
         let prise_faite = a.ligne.attribuee_a_agent_id.is_some() && !file_change;
 
         // Scellement : tout texte déjà écrit en clair devient illisible sans clé dès que la demande est C2+.
-        sqlx::query("SELECT set_config('ent.dem_requalif', 'on', true)").execute(&mut *tx).await?;
-        let scelle_demande = rang_conf(nouvelle_conf) >= 2 && rang_conf(&a.ligne.confidentialite) < 2;
+        sqlx::query("SELECT set_config('ent.dem_requalif', 'on', true)")
+            .execute(&mut *tx)
+            .await?;
+        let scelle_demande =
+            rang_conf(nouvelle_conf) >= 2 && rang_conf(&a.ligne.confidentialite) < 2;
         let texte_apres = match (&texte, scelle_demande, texte_scelle) {
             (Some(t), true, false) => Some(
-                ChampsSensibles::depuis_env().sceller("ent_dem_demande", "texte", id, t).map_err(|_| RefusDemande::Indisponible)?,
+                ChampsSensibles::depuis_env()
+                    .sceller("ent_dem_demande", "texte", id, t)
+                    .map_err(|_| RefusDemande::Indisponible)?,
             ),
             _ => texte.clone(),
         };
@@ -1301,7 +1564,9 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await?;
             for (mid, t) in msgs {
-                let s = ChampsSensibles::depuis_env().sceller("ent_dem_message", "texte", mid, &t).map_err(|_| RefusDemande::Indisponible)?;
+                let s = ChampsSensibles::depuis_env()
+                    .sceller("ent_dem_message", "texte", mid, &t)
+                    .map_err(|_| RefusDemande::Indisponible)?;
                 sqlx::query(
                     "UPDATE ent_dem_message SET texte = $3, texte_scelle = true WHERE etablissement_id = $1 AND id = $2",
                 )
@@ -1343,9 +1608,13 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        sqlx::query("SELECT set_config('ent.dem_requalif', 'off', true)").execute(&mut *tx).await?;
+        sqlx::query("SELECT set_config('ent.dem_requalif', 'off', true)")
+            .execute(&mut *tx)
+            .await?;
         if n != 1 {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_dem_echeance SET traitee_le = now()
@@ -1356,10 +1625,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         if !prise_faite {
-            let due = echeance_ouvree(&mut tx, etab, depart, res.delai_prise_jours, &res.file.service_calendrier).await;
+            let due = echeance_ouvree(
+                &mut tx,
+                etab,
+                depart,
+                res.delai_prise_jours,
+                &res.file.service_calendrier,
+            )
+            .await;
             inserer_echeance(&mut tx, etab, id, "prise_en_charge", due, false).await?;
         }
-        inserer_echeance(&mut tx, etab, id, "traitement", nouveau_traitement, nouveau_statut == Statut::EnAttenteDemandeur).await?;
+        inserer_echeance(
+            &mut tx,
+            etab,
+            id,
+            "traitement",
+            nouveau_traitement,
+            nouveau_statut == Statut::EnAttenteDemandeur,
+        )
+        .await?;
 
         let mut f = FaitNouveau::nouveau(id, "requalifiee");
         f.auteur_personne = Some(a.moi);
@@ -1380,12 +1664,28 @@ impl PgEnt {
             r2.ref_id = res.ref_id;
             ajouter_fait(&mut tx, etab, r2).await?;
         }
-        let ev = if delai_change { "requalifiee_delai_change" } else { "requalifiee" };
+        let ev = if delai_change {
+            "requalifiee_delai_change"
+        } else {
+            "requalifiee"
+        };
         let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, decl.code, ev);
-        publier_enveloppe(&mut tx, etab, types::DEMANDE_REQUALIFIEE, &env, Some(user_id)).await?;
+        publier_enveloppe(
+            &mut tx,
+            etab,
+            types::DEMANDE_REQUALIFIEE,
+            &env,
+            Some(user_id),
+        )
+        .await?;
         tx.commit().await?;
         Ok(Requalification {
-            etat: EtatDemande { id, numero: a.ligne.numero, statut: nouveau_statut.code().into(), version: a.ligne.version + 1 },
+            etat: EtatDemande {
+                id,
+                numero: a.ligne.numero,
+                statut: nouveau_statut.code().into(),
+                version: a.ligne.version + 1,
+            },
             delai_change,
             file_change,
         })
@@ -1407,7 +1707,12 @@ impl PgEnt {
         version_attendue: i32,
         resolu: bool,
     ) -> Result<SuiteResolu, RefusDemande> {
-        self.limiter("demandes.geste", user_id, QuotasDemandes::depuis_env().geste).await?;
+        self.limiter(
+            "demandes.geste",
+            user_id,
+            QuotasDemandes::depuis_env().geste,
+        )
+        .await?;
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let a = charger_pour_acces(&mut tx, etab, user_id, role, sources, id, true).await?;
@@ -1418,7 +1723,9 @@ impl PgEnt {
             return Err(RefusDemande::Conflit("Cette demande n'est pas terminée."));
         }
         if a.ligne.version != version_attendue {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         let (deja,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_dem_fait WHERE etablissement_id = $1 AND demande_id = $2
@@ -1452,7 +1759,9 @@ impl PgEnt {
             f.auteur_personne = Some(a.moi);
             ajouter_fait(&mut tx, etab, f).await?;
             tx.commit().await?;
-            return Ok(SuiteResolu::HorsDelai { ancienne_demande: id });
+            return Ok(SuiteResolu::HorsDelai {
+                ancienne_demande: id,
+            });
         }
         // Réouverture : même demande, plus de prise (n'importe quel membre la reprend), délais repartis.
         let decl = nature(&a.ligne.nature_code).ok_or(RefusDemande::Indisponible)?;
@@ -1464,7 +1773,12 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await?;
         let prise = decl.delai_prise_jours;
-        let traitement = vise.and_then(|v| u16::try_from(v).ok()).map_or(decl.delai_traitement_jours, |v| v.min(decl.delai_traitement_jours)).max(prise);
+        let traitement = vise
+            .and_then(|v| u16::try_from(v).ok())
+            .map_or(decl.delai_traitement_jours, |v| {
+                v.min(decl.delai_traitement_jours)
+            })
+            .max(prise);
         let n = sqlx::query(
             "UPDATE ent_dem_demande
                 SET statut = 'rouverte', clos_le = NULL, issue = NULL, decision = NULL, conservation_jusqu_au = NULL,
@@ -1478,7 +1792,9 @@ impl PgEnt {
         .await?
         .rows_affected();
         if n != 1 {
-            return Err(RefusDemande::Conflit("La demande a changé entre-temps : rechargez-la."));
+            return Err(RefusDemande::Conflit(
+                "La demande a changé entre-temps : rechargez-la.",
+            ));
         }
         for (type_, j) in [("prise_en_charge", prise), ("traitement", traitement)] {
             let due = echeance_ouvree(&mut tx, etab, jour, j, &cal).await;
@@ -1496,7 +1812,12 @@ impl PgEnt {
         let env = EnveloppeNeutre::nouvelle(id, &a.ligne.numero, &a.ligne.nature_code, "rouverte");
         publier_enveloppe(&mut tx, etab, types::DEMANDE_ROUVERTE, &env, Some(user_id)).await?;
         tx.commit().await?;
-        Ok(SuiteResolu::Rouverte(EtatDemande { id, numero: a.ligne.numero, statut: "rouverte".into(), version: a.ligne.version + 1 }))
+        Ok(SuiteResolu::Rouverte(EtatDemande {
+            id,
+            numero: a.ligne.numero,
+            statut: "rouverte".into(),
+            version: a.ligne.version + 1,
+        }))
     }
 
     // ───────────── Les preuves du demandeur ─────────────
@@ -1548,17 +1869,22 @@ impl PgEnt {
         let statut = statut_de(&a.ligne.statut)?;
         let en_cours = matches!(
             statut,
-            Statut::Prise | Statut::EnAttenteTiers | Statut::EnValidation | Statut::Traitee | Statut::Rouverte
+            Statut::Prise
+                | Statut::EnAttenteTiers
+                | Statut::EnValidation
+                | Statut::Traitee
+                | Statut::Rouverte
         );
         // Prise : seulement si quelqu'un porte la demande et qu'elle est en traitement.
         let prise = match (a.ligne.attribuee_a_agent_id, attribuee_le) {
             (Some(agent), Some(le)) if en_cours || statut == Statut::EnAttenteDemandeur => {
-                let (personne,): (Uuid,) =
-                    sqlx::query_as("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
-                        .bind(etab)
-                        .bind(agent)
-                        .fetch_one(&mut *tx)
-                        .await?;
+                let (personne,): (Uuid,) = sqlx::query_as(
+                    "SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(agent)
+                .fetch_one(&mut *tx)
+                .await?;
                 let (par, nominatif) = if sp.nominatif {
                     (prenom_initiale(&mut tx, etab, personne).await?, true)
                 } else {
@@ -1588,7 +1914,10 @@ impl PgEnt {
             EtatSimple::Annulee => "annulée".to_string(),
         };
         // Retard : jamais caché (R-DM54). Suspendu pendant une attente du demandeur ; sans objet une fois terminé.
-        let retard = if matches!(etat, EtatSimple::Envoyee | EtatSimple::Vue | EtatSimple::EnCours) {
+        let retard = if matches!(
+            etat,
+            EtatSimple::Envoyee | EtatSimple::Vue | EtatSimple::EnCours
+        ) {
             let r: Option<(String, i64)> = sqlx::query_as(
                 "SELECT type, (ent_aujourdhui_etab($1, now()) - ent_aujourdhui_etab($1, due_le))::bigint
                    FROM ent_dem_echeance
@@ -1612,7 +1941,10 @@ impl PgEnt {
                     .bind(type_)
                     .fetch_one(&mut *tx)
                     .await?;
-                    Some(RetardMontre { jours: jours.max(0), responsable_prevenu: prevenu })
+                    Some(RetardMontre {
+                        jours: jours.max(0),
+                        responsable_prevenu: prevenu,
+                    })
                 }
             }
         } else {
@@ -1628,7 +1960,10 @@ impl PgEnt {
                 role: sp.role.clone(),
                 delai_indicatif_le: delai.map(|(d,)| d),
             },
-            vue: vue.map(|(le,)| PreuveVue { le, service: sp.qui() }),
+            vue: vue.map(|(le,)| PreuveVue {
+                le,
+                service: sp.qui(),
+            }),
             prise,
             retard,
         })
@@ -1686,13 +2021,18 @@ impl PgEnt {
         if !role.is_staff() || !(0..=365).contains(&jours) {
             return Err(RefusDemande::Interdit);
         }
-        let superviseur = self.a_action_etablissement(etab, user_id, role.as_str(), Action::DemandesFileSuperviser).await?;
+        let superviseur = self
+            .a_action_etablissement(etab, user_id, role.as_str(), Action::DemandesFileSuperviser)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let moi = personne_du_user(&mut tx, etab, user_id).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
-        let files: Vec<Uuid> =
-            if superviseur { g.files.keys().copied().collect() } else { fichiers_dirigees(&g, moi, sources.files_de(etab, moi)) };
+        let files: Vec<Uuid> = if superviseur {
+            g.files.keys().copied().collect()
+        } else {
+            fichiers_dirigees(&g, moi, sources.files_de(etab, moi))
+        };
         let l: Vec<(Uuid, String, String, String, Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT d.id, d.numero, d.nature_code, d.confidentialite, d.file_id, f.le
                FROM ent_dem_demande d
@@ -1730,17 +2070,32 @@ fn urgence_de(s: &str) -> Urgence {
 }
 
 /// Les files que cette personne **dirige** (responsable), parmi celles dont elle est membre.
-fn fichiers_dirigees(g: &crate::demandes_files::Graphe, moi: Uuid, mes_files: Vec<Uuid>) -> Vec<Uuid> {
+fn fichiers_dirigees(
+    g: &crate::demandes_files::Graphe,
+    moi: Uuid,
+    mes_files: Vec<Uuid>,
+) -> Vec<Uuid> {
     mes_files
         .into_iter()
-        .filter(|f| g.membres.get(f).is_some_and(|ms| ms.iter().any(|m| m.personne_id == moi && m.responsable)))
+        .filter(|f| {
+            g.membres
+                .get(f)
+                .is_some_and(|ms| ms.iter().any(|m| m.personne_id == moi && m.responsable))
+        })
         .collect()
 }
 
 /// Un motif codé parmi une liste fermée ; `None` accepté quand le motif est facultatif.
-fn motif_code(m: Option<&str>, permis: &[&'static str]) -> Result<Option<&'static str>, RefusDemande> {
+fn motif_code(
+    m: Option<&str>,
+    permis: &[&'static str],
+) -> Result<Option<&'static str>, RefusDemande> {
     match m {
         None => Ok(None),
-        Some(m) => permis.iter().find(|p| **p == m).map(|p| Some(*p)).ok_or(RefusDemande::Invalide("Motif inconnu.")),
+        Some(m) => permis
+            .iter()
+            .find(|p| **p == m)
+            .map(|p| Some(*p))
+            .ok_or(RefusDemande::Invalide("Motif inconnu.")),
     }
 }

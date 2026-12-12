@@ -9,12 +9,24 @@
 use super::contrat::*;
 use ent_events::types;
 
-const PRENOM: Variable = Variable { nom: "prenom", sensibilite: Sensibilite::C1 };
-const JOUR: Variable = Variable { nom: "jour", sensibilite: Sensibilite::C0 };
+const PRENOM: Variable = Variable {
+    nom: "prenom",
+    sensibilite: Sensibilite::C1,
+};
+const JOUR: Variable = Variable {
+    nom: "jour",
+    sensibilite: Sensibilite::C0,
+};
 /// Demi-journée de l'avis d'assiduité (socle 12, AS5) : « (matin) », « (après-midi) » ou vide.
-const PERIODE: Variable = Variable { nom: "periode", sensibilite: Sensibilite::C0 };
+const PERIODE: Variable = Variable {
+    nom: "periode",
+    sensibilite: Sensibilite::C0,
+};
 /// Sens de la décision d'assiduité (socle 12, AS5) : « justifiée » ou « non retenue ».
-const DECISION: Variable = Variable { nom: "decision", sensibilite: Sensibilite::C0 };
+const DECISION: Variable = Variable {
+    nom: "decision",
+    sensibilite: Sensibilite::C0,
+};
 
 /// L'élève est noté absent à l'appel (CN-01 : 20 minutes pour corriger avant de prévenir).
 pub const ABSENCE_CONSTATEE: NatureAvisDecl = NatureAvisDecl {
@@ -29,7 +41,11 @@ pub const ABSENCE_CONSTATEE: NatureAvisDecl = NatureAvisDecl {
     sensibilite: Sensibilite::C1,
     plancher: Plancher::UnExterne,
     canaux_defaut: &[Canal::InApp, Canal::Push],
-    escalade: Some(Escalade { si_non_lu_apres_min: 30, vers: Canal::Sms, sms_consenti: true }),
+    escalade: Some(Escalade {
+        si_non_lu_apres_min: 30,
+        vers: Canal::Sms,
+        sms_consenti: true,
+    }),
     delai_confirmation_min: Some(20),
     regroupement: Regroupement::FoyerDemiJournee,
     gabarit: Gabarit {
@@ -320,7 +336,6 @@ pub const ABSENCE_JUSTIFIEE: NatureAvisDecl = NatureAvisDecl {
     brique_u3_autorisee: false,
 };
 
-
 // ───────────────────────── Socle 12, lot AS5 : natures de l'assiduité (§14.5) ─────────────────────────
 
 /// Une absence déjà annoncée à la famille est corrigée (élève présent, localisé, séance annulée) : le démenti
@@ -542,7 +557,8 @@ pub const CONFLIT_HORS_LIGNE: NatureAvisDecl = NatureAvisDecl {
     gabarit: Gabarit {
         id: "vie_scolaire.conflit_hors_ligne",
         titre: "Conflit sur un appel hors ligne",
-        corps: "Un appel saisi hors ligne le {jour} est en conflit avec une autre saisie : à trancher.",
+        corps:
+            "Un appel saisi hors ligne le {jour} est en conflit avec une autre saisie : à trancher.",
         sms: "ScolIA : un appel est à trancher.",
         variables: &[JOUR],
     },
@@ -592,7 +608,6 @@ pub const ABSENCE_INQUIETANTE: NatureAvisDecl = NatureAvisDecl {
     brique_u3_autorisee: true,
 };
 
-
 // ───────────────────── Messagerie, lot M6 (`16_MESSAGERIE.md` §23, R-M15, R-M16) ─────────────────────
 //
 // Les natures de la messagerie sont déclarées ici, **avec des enveloppes neutres** : aucune variable, donc ni sujet, ni
@@ -622,7 +637,8 @@ pub const MESSAGERIE_NOUVEAU_MESSAGE: NatureAvisDecl = NatureAvisDecl {
     gabarit: Gabarit {
         id: "messagerie.nouveau_message",
         titre: "Nouveau message",
-        corps: "Un nouveau message vous attend dans la messagerie ScolIA. Connectez-vous pour le lire.",
+        corps:
+            "Un nouveau message vous attend dans la messagerie ScolIA. Connectez-vous pour le lire.",
         sms: "ScolIA : un nouveau message vous attend. Connectez-vous pour le lire.",
         variables: &[],
     },

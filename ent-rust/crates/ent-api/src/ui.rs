@@ -54112,16 +54112,29 @@ mod tests {
                 .map(str::trim)
                 .find(|d| d.starts_with("script-src"))
                 .expect("script-src");
-            assert!(script_src.starts_with("script-src 'sha256-"), "{script_src}");
+            assert!(
+                script_src.starts_with("script-src 'sha256-"),
+                "{script_src}"
+            );
             assert!(!script_src.contains("unsafe"), "{script_src}");
             assert!(csp.contains("object-src 'none'") && csp.contains("base-uri 'none'"));
             assert!(csp.contains("connect-src 'self'"));
-            for attr in [" onclick=", " onload=", " onerror=", " onchange=", " onsubmit=", "javascript:"] {
+            for attr in [
+                " onclick=",
+                " onload=",
+                " onerror=",
+                " onchange=",
+                " onsubmit=",
+                "javascript:",
+            ] {
                 assert!(!page.contains(attr), "attribut actif en ligne : {attr}");
             }
         }
         // L'empreinte change avec le script : une page modifiée ne réutilise pas l'ancienne.
-        assert_ne!(csp_pour("<script>a</script>"), csp_pour("<script>b</script>"));
+        assert_ne!(
+            csp_pour("<script>a</script>"),
+            csp_pour("<script>b</script>")
+        );
     }
 
     #[cfg(not(feature = "labo"))]

@@ -251,7 +251,9 @@ async fn ecrire_jours_ouvres(
         .await
         .map_err(db)?;
     for jour in JOURS {
-        let Some(dj) = v.get(jour).and_then(Value::as_array) else { continue };
+        let Some(dj) = v.get(jour).and_then(Value::as_array) else {
+            continue;
+        };
         let a = |d: &str| dj.iter().any(|x| x.as_str() == Some(d));
         sqlx::query(
             "INSERT INTO ent_etablissement_jour_ouvre (id, etablissement_id, jour, matin, apres_midi)
@@ -500,11 +502,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if !existe {
-                    let defaut: Value = sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
-                        .bind(a.etablissement_id)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
+                    let defaut: Value =
+                        sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
+                            .bind(a.etablissement_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
                     ecrire_jours_ouvres(&mut tx, a.etablissement_id, &defaut).await?;
                 }
             }

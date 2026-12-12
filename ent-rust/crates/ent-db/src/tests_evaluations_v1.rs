@@ -1396,7 +1396,8 @@ async fn eleve_protege_introuvable_pour_un_tiers_et_absent_de_la_grille() {
         .unwrap();
     assert_eq!(grille_dir.len(), 3);
     assert!(matches!(
-        ent.eva_v1_ecrire_resultat_for_actor(w.etab, w.direction, DIR, &note(ev, protege, 10_000)).await,
+        ent.eva_v1_ecrire_resultat_for_actor(w.etab, w.direction, DIR, &note(ev, protege, 10_000))
+            .await,
         Err(EntDbError::Forbidden)
     ));
     arreter(&ent, &w, w.t1, w.classe_a).await;
@@ -2050,14 +2051,24 @@ async fn reprise_idempotente_rapport_et_invariant() {
 /// Simule l'ANCIEN écrivain du statut d'une période (`ent_note_periode.statut`, gelé depuis V3b : la garde est suspendue
 /// le temps de l'écriture, comme l'était la base avant 472) pour éprouver la reprise de l'état des classes.
 async fn simuler_ancien_statut(ent: &PgEnt, note_periode: Uuid, statut: &str) {
-    exec(ent, "ALTER TABLE ent_note_periode DISABLE TRIGGER ent_note_periode_statut_fige", vec![]).await;
+    exec(
+        ent,
+        "ALTER TABLE ent_note_periode DISABLE TRIGGER ent_note_periode_statut_fige",
+        vec![],
+    )
+    .await;
     exec(
         ent,
         &format!("UPDATE ent_note_periode SET statut = '{statut}' WHERE id = $1"),
         vec![u(note_periode)],
     )
     .await;
-    exec(ent, "ALTER TABLE ent_note_periode ENABLE TRIGGER ent_note_periode_statut_fige", vec![]).await;
+    exec(
+        ent,
+        "ALTER TABLE ent_note_periode ENABLE TRIGGER ent_note_periode_statut_fige",
+        vec![],
+    )
+    .await;
 }
 
 /// Jeu « historique » riche : maths (4 devoirs) et français (3 devoirs), trois élèves, statuts variés,
@@ -2182,7 +2193,10 @@ async fn calcul_historique(
     classe: Uuid,
     note_periode: Uuid,
     eleves: &[Uuid],
-) -> (std::collections::HashMap<(Uuid, Uuid), i64>, std::collections::HashMap<Uuid, i64>) {
+) -> (
+    std::collections::HashMap<(Uuid, Uuid), i64>,
+    std::collections::HashMap<Uuid, i64>,
+) {
     use domain_eleve::evaluation::{
         moyenne_generale, moyenne_matiere, Arrondi, ReglesCalcul, ResultatCalcul, StatutResultat,
     };
@@ -2231,16 +2245,22 @@ async fn calcul_historique(
                 .iter()
                 .filter(|d| d.1 == m)
                 .filter_map(|d| {
-                    resultats.iter().find(|r| r.0 == d.0 && r.1 == e).map(|r| ResultatCalcul {
-                        statut: StatutResultat::parse(&r.2).unwrap_or(StatutResultat::NonNote),
-                        valeur: r.3,
-                        sur: d.3,
-                        coef: d.2,
-                    })
+                    resultats
+                        .iter()
+                        .find(|r| r.0 == d.0 && r.1 == e)
+                        .map(|r| ResultatCalcul {
+                            statut: StatutResultat::parse(&r.2).unwrap_or(StatutResultat::NonNote),
+                            valeur: r.3,
+                            sur: d.3,
+                            coef: d.2,
+                        })
                 })
                 .collect();
             if let Some(x) = moyenne_matiere(&calc, &regles) {
-                par_matiere.insert((e, m), (x.arrondie(Arrondi::Centieme) * 100.0).round() as i64);
+                par_matiere.insert(
+                    (e, m),
+                    (x.arrondie(Arrondi::Centieme) * 100.0).round() as i64,
+                );
                 pour_generale.push((x, coefs.get(&m).copied().unwrap_or(1.0)));
             }
         }
@@ -2263,7 +2283,8 @@ async fn test_d_or_les_moyennes_sont_identiques_avant_et_apres_la_bascule_des_le
     };
     let w = monde_v1(&ent, &cast).await;
     let anc = ancien_riche(&ent, &w).await;
-    let (avant_m, avant_g) = calcul_historique(&ent, w.etab, w.classe_a, anc.note_periode, &w.eleves_a).await;
+    let (avant_m, avant_g) =
+        calcul_historique(&ent, w.etab, w.classe_a, anc.note_periode, &w.eleves_a).await;
     let rapport = ent
         .eva_v1_reprendre_for_actor(w.etab, w.direction, DIR)
         .await
@@ -2299,16 +2320,31 @@ async fn test_d_or_les_moyennes_sont_identiques_avant_et_apres_la_bascule_des_le
                 .and_then(|x| x.moyenne)
                 .map(|x| (x * 100.0).round() as i64);
             assert_eq!(ancienne, moteur, "moteur V2, élève {e}, matière {m}");
-            assert_eq!(ancienne, lecteur, "vue de classe / conseil / bulletin, élève {e}, matière {m}");
+            assert_eq!(
+                ancienne, lecteur,
+                "vue de classe / conseil / bulletin, élève {e}, matière {m}"
+            );
             assert_eq!(ancienne, en_releve, "relevé, élève {e}, matière {m}");
             if ancienne.is_some() {
                 compares += 1;
             }
         }
         let g_anc = avant_g.get(&e).copied();
-        assert_eq!(g_anc, apres.generale.affichee_m.map(|x| x / 10), "moyenne générale (moteur), élève {e}");
-        assert_eq!(g_anc, apres_calc.generales.get(&e).map(|x| x.0 / 10), "moyenne générale (lecteurs), élève {e}");
-        assert_eq!(g_anc, releve.moyenne_generale.map(|x| (x * 100.0).round() as i64), "moyenne générale (relevé), élève {e}");
+        assert_eq!(
+            g_anc,
+            apres.generale.affichee_m.map(|x| x / 10),
+            "moyenne générale (moteur), élève {e}"
+        );
+        assert_eq!(
+            g_anc,
+            apres_calc.generales.get(&e).map(|x| x.0 / 10),
+            "moyenne générale (lecteurs), élève {e}"
+        );
+        assert_eq!(
+            g_anc,
+            releve.moyenne_generale.map(|x| (x * 100.0).round() as i64),
+            "moyenne générale (relevé), élève {e}"
+        );
         // Les coefficients de matière repris sont ceux de l'ancienne table (3 et 2).
         let coefs: Vec<i64> = apres.matieres.iter().map(|x| x.coef_m).collect();
         assert!(coefs.contains(&3000) && coefs.contains(&2000), "{coefs:?}");
@@ -2320,7 +2356,10 @@ async fn test_d_or_les_moyennes_sont_identiques_avant_et_apres_la_bascule_des_le
     // Lecture historique (mobile, famille) : seules les évaluations PUBLIÉES comptent ; le français (devoirs « publics
     // à la création » dans l'ancienne table) est publié : sa moyenne est celle de l'ancien calcul.
     for &e in &w.eleves_a {
-        let hist = ent.moyennes_eleve_periode(w.etab, e, anc.note_periode).await.unwrap();
+        let hist = ent
+            .moyennes_eleve_periode(w.etab, e, anc.note_periode)
+            .await
+            .unwrap();
         if let Some(fr) = hist.iter().find(|x| x.matiere_id == w.francais) {
             assert_eq!(
                 Some((fr.moyenne_sur_20 * 100.0).round() as i64),

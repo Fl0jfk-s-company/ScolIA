@@ -62,7 +62,8 @@ pub(crate) struct TravailC5 {
     pub public: String,
 }
 
-const SELECT_TRAVAIL_C5: &str = "SELECT id, cours_id, annee_id, titre, etat, visible_a, rendu, retard_accepte, echeance_le,
+const SELECT_TRAVAIL_C5: &str =
+    "SELECT id, cours_id, annee_id, titre, etat, visible_a, rendu, retard_accepte, echeance_le,
         cloture_ramassage_le, remise_par_groupe, inscription_groupes_jusqu_au, taille_groupe, public
    FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2";
 
@@ -80,7 +81,8 @@ pub(crate) struct RemiseRowC5 {
     pub brouillon_le: Option<DateTime<Utc>>,
 }
 
-pub(crate) const SELECT_REMISE_C5: &str = "SELECT id, travail_id, eleve_id, groupe_id, etat, dernier_depot_id, en_retard,
+pub(crate) const SELECT_REMISE_C5: &str =
+    "SELECT id, travail_id, eleve_id, groupe_id, etat, dernier_depot_id, en_retard,
         brouillon_texte, brouillon_commentaire, brouillon_le
    FROM ent_cdt_remise WHERE etablissement_id = $1";
 
@@ -93,7 +95,11 @@ pub(crate) struct FichierPret {
     pub sha256: String,
 }
 
-pub(crate) async fn charger_travail(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<TravailC5, EntDbError> {
+pub(crate) async fn charger_travail(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<TravailC5, EntDbError> {
     sqlx::query_as::<_, TravailC5>(SELECT_TRAVAIL_C5)
         .bind(etab)
         .bind(id)
@@ -195,7 +201,11 @@ fn travail_visible(t: &TravailC5) -> bool {
 }
 
 /// Texte, jamais vide après nettoyage, borné.
-fn texte_optionnel(t: &Option<String>, max: usize, message: &'static str) -> Result<Option<String>, EntDbError> {
+fn texte_optionnel(
+    t: &Option<String>,
+    max: usize,
+    message: &'static str,
+) -> Result<Option<String>, EntDbError> {
     match t.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) if s.chars().count() > max => Err(invalide(message)),
@@ -225,7 +235,10 @@ impl PgEnt {
         let etab = a.etablissement_id;
         let (eleve, famille) = match Role::parse(a.role) {
             Some(Role::Eleve) => {
-                let propre = self.eleve_du_compte(a).await?.ok_or(EntDbError::Forbidden)?;
+                let propre = self
+                    .eleve_du_compte(a)
+                    .await?
+                    .ok_or(EntDbError::Forbidden)?;
                 if eleve_id.is_some_and(|e| e != propre) {
                     return Err(EntDbError::Forbidden);
                 }
@@ -266,7 +279,11 @@ impl PgEnt {
     }
 
     /// Le responsable voit-il les notes de l'enfant (droit « voir les notes » du lien) ?
-    pub(crate) async fn cdt_parent_voit_notes(&self, a: &Acteur<'_>, eleve: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn cdt_parent_voit_notes(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+    ) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
                WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3
@@ -300,14 +317,17 @@ impl PgEnt {
                 return Err(invalide("format de fichier non accepté pour ce travail"));
             }
             let cle = ObjectStore::key_for(etab, "cahier-copie", Uuid::new_v4(), valide.extension);
-            let info = self.stocker_objet(etab, &cle, Some(valide.mime), octets).await?;
-            let (objet_id,): (Uuid,) =
-                sqlx::query_as("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
-                    .bind(etab)
-                    .bind(&cle)
-                    .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-                    .await
-                    .map_err(db)?;
+            let info = self
+                .stocker_objet(etab, &cle, Some(valide.mime), octets)
+                .await?;
+            let (objet_id,): (Uuid,) = sqlx::query_as(
+                "SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
+            )
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
             prets.push(FichierPret {
                 objet_id,
                 extension: valide.extension,
@@ -320,7 +340,12 @@ impl PgEnt {
     }
 
     /// Formats acceptés d'un travail (extensions).
-    pub(crate) async fn cdt_formats(&self, tx: &mut PgConnection, etab: Uuid, travail: Uuid) -> Result<Vec<String>, EntDbError> {
+    pub(crate) async fn cdt_formats(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        travail: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
         sqlx::query_scalar("SELECT format_code FROM ent_cdt_travail_format WHERE etablissement_id = $1 AND travail_id = $2 ORDER BY 1")
             .bind(etab)
             .bind(travail)
@@ -330,7 +355,13 @@ impl PgEnt {
     }
 
     /// Groupe actif de l'élève pour ce travail, avec membres et complétude.
-    async fn groupe_c5(&self, tx: &mut PgConnection, etab: Uuid, t: &TravailC5, eleve: Uuid) -> Result<Option<GroupeDto>, EntDbError> {
+    async fn groupe_c5(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        t: &TravailC5,
+        eleve: Uuid,
+    ) -> Result<Option<GroupeDto>, EntDbError> {
         let g: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT g.id, g.libelle FROM ent_cdt_groupe g
                JOIN ent_cdt_groupe_membre m ON m.etablissement_id = g.etablissement_id AND m.groupe_id = g.id
@@ -348,7 +379,14 @@ impl PgEnt {
         }
     }
 
-    async fn groupe_dto(&self, tx: &mut PgConnection, etab: Uuid, t: &TravailC5, id: Uuid, libelle: String) -> Result<GroupeDto, EntDbError> {
+    async fn groupe_dto(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        t: &TravailC5,
+        id: Uuid,
+        libelle: String,
+    ) -> Result<GroupeDto, EntDbError> {
         let membres: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT e.id, e.nom, e.prenom FROM ent_cdt_groupe_membre m
                JOIN ent_eleve e ON e.etablissement_id = m.etablissement_id AND e.id = m.eleve_id
@@ -360,13 +398,19 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let complet = t.taille_groupe.is_some_and(|n| membres.len() as i64 >= i64::from(n));
+        let complet = t
+            .taille_groupe
+            .is_some_and(|n| membres.len() as i64 >= i64::from(n));
         Ok(GroupeDto {
             id,
             libelle,
             membres: membres
                 .into_iter()
-                .map(|(eleve_id, nom, prenom)| MembreGroupeDto { eleve_id, nom, prenom })
+                .map(|(eleve_id, nom, prenom)| MembreGroupeDto {
+                    eleve_id,
+                    nom,
+                    prenom,
+                })
                 .collect(),
             complet,
         })
@@ -394,7 +438,13 @@ impl PgEnt {
         .map_err(db)
     }
 
-    async fn pieces_c5(&self, tx: &mut PgConnection, etab: Uuid, porteur: &str, id: Uuid) -> Result<Vec<PieceC5Dto>, EntDbError> {
+    async fn pieces_c5(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        porteur: &str,
+        id: Uuid,
+    ) -> Result<Vec<PieceC5Dto>, EntDbError> {
         let lignes: Vec<(Uuid, String, Option<String>, i64)> = sqlx::query_as(
             "SELECT p.id, p.nom, o.mime, o.taille FROM ent_cdt_piece_jointe p
                JOIN ent_objet o ON o.etablissement_id = p.etablissement_id AND o.id = p.objet_id
@@ -409,11 +459,21 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(id, nom, mime, taille)| PieceC5Dto { id, nom, mime, taille })
+            .map(|(id, nom, mime, taille)| PieceC5Dto {
+                id,
+                nom,
+                mime,
+                taille,
+            })
             .collect())
     }
 
-    async fn accuses_de(&self, tx: &mut PgConnection, etab: Uuid, r: &RemiseRowC5) -> Result<Vec<AccuseDto>, EntDbError> {
+    async fn accuses_de(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        r: &RemiseRowC5,
+    ) -> Result<Vec<AccuseDto>, EntDbError> {
         #[derive(FromRow)]
         struct Row {
             id: Uuid,
@@ -529,7 +589,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 match v {
-                    Some((st, Some(val), bareme)) if st == "note" => (Some(val), Some(bareme), None),
+                    Some((st, Some(val), bareme)) if st == "note" => {
+                        (Some(val), Some(bareme), None)
+                    }
                     Some((st, _, _)) if st != "note" => (None, None, Some(st)),
                     _ => (None, None, None),
                 }
@@ -543,7 +605,10 @@ impl PgEnt {
             modifie: r.version > 1,
             rendu_le: r.rendu_le,
             commentaire: r.commentaire,
-            criteres: criteres.into_iter().map(|(libelle, niveau)| CritereDto { libelle, niveau }).collect(),
+            criteres: criteres
+                .into_iter()
+                .map(|(libelle, niveau)| CritereDto { libelle, niveau })
+                .collect(),
             note_valeur: valeur,
             note_sur: sur,
             note_statut: statut,
@@ -567,7 +632,8 @@ impl PgEnt {
         let remise = self.cdt_remise_de(&mut tx, etab, &t, eleve).await?;
         // Le travail doit exister pour cet élève : publié, visible, dans son public — ou déjà porteur de sa remise
         // (R-C6 : il garde toujours ses propres remises et retours). Sinon : introuvable, jamais « interdit » (pas de sondage).
-        let concerne = travail_visible(&t) && eleve_dans_public(&mut tx, etab, &t, eleve, jour).await?;
+        let concerne =
+            travail_visible(&t) && eleve_dans_public(&mut tx, etab, &t, eleve, jour).await?;
         if !concerne && remise.is_none() {
             return Err(introuvable());
         }
@@ -577,23 +643,33 @@ impl PgEnt {
         let (effective, cloture, prolonge) = echeances_de(&mut tx, etab, &t, eleve).await?;
         let (echeance_jour, echeance_heure) = jour_heure_locaux(&mut tx, etab, effective).await?;
         let maintenant = Utc::now();
-        let (peut_deposer, raison) = fermeture(&t, effective, cloture, maintenant, famille, parti, concerne);
-        let statut: Option<String> = sqlx::query_scalar("SELECT ent_cdt_statut_eleve($1, $2, $3, $4, $5)")
-            .bind(etab)
-            .bind(t.id)
-            .bind(eleve)
-            .bind(effective)
-            .bind(&t.rendu)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (peut_deposer, raison) =
+            fermeture(&t, effective, cloture, maintenant, famille, parti, concerne);
+        let statut: Option<String> =
+            sqlx::query_scalar("SELECT ent_cdt_statut_eleve($1, $2, $3, $4, $5)")
+                .bind(etab)
+                .bind(t.id)
+                .bind(eleve)
+                .bind(effective)
+                .bind(&t.rendu)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let formats = self.cdt_formats(&mut tx, etab, t.id).await?;
         let groupe = self.groupe_c5(&mut tx, etab, &t, eleve).await?;
-        let note_ok = if famille { self.cdt_parent_voit_notes(a, eleve).await? } else { true };
+        let note_ok = if famille {
+            self.cdt_parent_voit_notes(a, eleve).await?
+        } else {
+            true
+        };
         let (depots, brouillon, retour, nb_depots) = match &remise {
             None => (vec![], None, None, 0),
             Some(r) => {
-                let accuses = if famille { vec![] } else { self.accuses_de(&mut tx, etab, r).await? };
+                let accuses = if famille {
+                    vec![]
+                } else {
+                    self.accuses_de(&mut tx, etab, r).await?
+                };
                 let nb: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cdt_depot WHERE etablissement_id = $1 AND remise_id = $2")
                     .bind(etab)
                     .bind(r.id)
@@ -641,7 +717,10 @@ impl PgEnt {
             eleve_id: eleve,
             titre: t.titre.clone(),
             rendu: t.rendu.clone(),
-            etat: remise.as_ref().map(|r| r.etat.clone()).unwrap_or_else(|| "aucune".into()),
+            etat: remise
+                .as_ref()
+                .map(|r| r.etat.clone())
+                .unwrap_or_else(|| "aucune".into()),
             statut,
             echeance_le: effective,
             echeance_jour,
@@ -658,7 +737,13 @@ impl PgEnt {
             depots,
             nb_depots,
             retour,
-            demande_delai: demande.map(|(id, etat, message, reponse, cree_le)| DelaiLuDto { id, etat, message, reponse, cree_le }),
+            demande_delai: demande.map(|(id, etat, message, reponse, cree_le)| DelaiLuDto {
+                id,
+                etat,
+                message,
+                reponse,
+                cree_le,
+            }),
             signalement_le: signalement,
         })
     }
@@ -693,11 +778,17 @@ impl PgEnt {
             let f = self.cdt_formats(&mut tx, etab, t.id).await?;
             (t, f)
         };
-        let prets = self.cdt_preparer_fichiers(etab, &body.fichiers, &formats).await?;
+        let prets = self
+            .cdt_preparer_fichiers(etab, &body.fichiers, &formats)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = self.cdt_remise_verrouiller(&mut tx, etab, &t, eleve).await?;
+        let r = self
+            .cdt_remise_verrouiller(&mut tx, etab, &t, eleve)
+            .await?;
         if r.etat == "deposee" {
-            return Err(conflit("un dépôt a déjà été fait : redéposez pour le remplacer"));
+            return Err(conflit(
+                "un dépôt a déjà été fait : redéposez pour le remplacer",
+            ));
         }
         let (n,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_cdt_piece_jointe WHERE etablissement_id = $1 AND porteur = 'remise' AND porteur_id = $2 AND retiree_le IS NULL",
@@ -727,7 +818,12 @@ impl PgEnt {
     }
 
     /// Retire une pièce du brouillon (jamais d'un dépôt : immuable).
-    pub async fn cdt_brouillon_retirer_piece(&self, a: &Acteur<'_>, travail_id: Uuid, piece_id: Uuid) -> Result<RemiseLueDto, EntDbError> {
+    pub async fn cdt_brouillon_retirer_piece(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        piece_id: Uuid,
+    ) -> Result<RemiseLueDto, EntDbError> {
         if Role::parse(a.role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -738,7 +834,10 @@ impl PgEnt {
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let t = charger_travail(&mut tx, etab, travail_id).await?;
-        let r = self.cdt_remise_de(&mut tx, etab, &t, eleve).await?.ok_or_else(introuvable)?;
+        let r = self
+            .cdt_remise_de(&mut tx, etab, &t, eleve)
+            .await?
+            .ok_or_else(introuvable)?;
         let n = sqlx::query(
             "UPDATE ent_cdt_piece_jointe SET retiree_le = now(), retiree_par_user_id = $4
               WHERE etablissement_id = $1 AND id = $2 AND porteur = 'remise' AND porteur_id = $3 AND retiree_le IS NULL",
@@ -782,7 +881,9 @@ impl PgEnt {
             None
         };
         if t.remise_par_groupe && groupe.is_none() {
-            return Err(conflit("ce travail se rend par groupe : rejoignez ou créez un groupe d'abord"));
+            return Err(conflit(
+                "ce travail se rend par groupe : rejoignez ou créez un groupe d'abord",
+            ));
         }
         if let Some(g) = groupe {
             sqlx::query(
@@ -796,13 +897,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            sqlx::query_as::<_, RemiseRowC5>(&format!("{SELECT_REMISE_C5} AND travail_id = $2 AND groupe_id = $3 FOR UPDATE"))
-                .bind(etab)
-                .bind(t.id)
-                .bind(g)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)
+            sqlx::query_as::<_, RemiseRowC5>(&format!(
+                "{SELECT_REMISE_C5} AND travail_id = $2 AND groupe_id = $3 FOR UPDATE"
+            ))
+            .bind(etab)
+            .bind(t.id)
+            .bind(g)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)
         } else {
             sqlx::query(
                 "INSERT INTO ent_cdt_remise (id, etablissement_id, travail_id, eleve_id) VALUES ($1, $2, $3, $4)
@@ -815,13 +918,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            sqlx::query_as::<_, RemiseRowC5>(&format!("{SELECT_REMISE_C5} AND travail_id = $2 AND eleve_id = $3 FOR UPDATE"))
-                .bind(etab)
-                .bind(t.id)
-                .bind(eleve)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)
+            sqlx::query_as::<_, RemiseRowC5>(&format!(
+                "{SELECT_REMISE_C5} AND travail_id = $2 AND eleve_id = $3 FOR UPDATE"
+            ))
+            .bind(etab)
+            .bind(t.id)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)
         }
     }
 
@@ -842,8 +947,17 @@ impl PgEnt {
         if famille || parti {
             return Err(EntDbError::Forbidden);
         }
-        self.cdt_deposer_pour(a, travail_id, eleve, body.texte, body.commentaire, body.fichiers, recu_le, false)
-            .await
+        self.cdt_deposer_pour(
+            a,
+            travail_id,
+            eleve,
+            body.texte,
+            body.commentaire,
+            body.fichiers,
+            recu_le,
+            false,
+        )
+        .await
     }
 
     /// Dépôt commun à l'élève et au professeur (« au nom de »).
@@ -874,16 +988,24 @@ impl PgEnt {
                 return Err(introuvable());
             }
             if !eleve_dans_public(&mut tx, etab, &t, eleve, jour).await? {
-                return Err(if au_nom_de { invalide("cet élève n'est pas dans le public du travail") } else { introuvable() });
+                return Err(if au_nom_de {
+                    invalide("cet élève n'est pas dans le public du travail")
+                } else {
+                    introuvable()
+                });
             }
             let f = self.cdt_formats(&mut tx, etab, t.id).await?;
             (t, f)
         };
         self.cdt_exiger_annee_ouverte(etab, t.annee_id).await?;
         // Contrôle puis rangement des fichiers AVANT la transaction : un fichier refusé ne laisse aucun dépôt (CC-32).
-        let prets = self.cdt_preparer_fichiers(etab, &fichiers, &formats).await?;
+        let prets = self
+            .cdt_preparer_fichiers(etab, &fichiers, &formats)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r = self.cdt_remise_verrouiller(&mut tx, etab, &t, eleve).await?;
+        let r = self
+            .cdt_remise_verrouiller(&mut tx, etab, &t, eleve)
+            .await?;
         let a_retour_rendu: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_cdt_retour WHERE etablissement_id = $1 AND remise_id = $2 AND etat = 'rendu')",
         )
@@ -897,7 +1019,11 @@ impl PgEnt {
             return Err(conflit("la copie a été rendue : le professeur doit rouvrir la remise pour un nouveau dépôt"));
         }
         let (effective, cloture, _) = {
-            let membre = if let Some(g) = r.groupe_id { self.echeance_de_groupe(&mut tx, etab, &t, g).await? } else { echeances_de(&mut tx, etab, &t, eleve).await? };
+            let membre = if let Some(g) = r.groupe_id {
+                self.echeance_de_groupe(&mut tx, etab, &t, g).await?
+            } else {
+                echeances_de(&mut tx, etab, &t, eleve).await?
+            };
             membre
         };
         let en_retard = !au_nom_de && recu_le > effective;
@@ -906,7 +1032,10 @@ impl PgEnt {
                 return Err(conflit("le ramassage de ce travail est clos"));
             }
             if en_retard && !t.retard_accepte {
-                return Err(refus(RefusMetier::Interdit, "l'échéance est dépassée et le retard n'est pas accepté"));
+                return Err(refus(
+                    RefusMetier::Interdit,
+                    "l'échéance est dépassée et le retard n'est pas accepté",
+                ));
             }
         }
         let (n_brouillon,): (i64,) = sqlx::query_as(
@@ -976,7 +1105,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        attacher_pieces(&mut tx, etab, "depot", depot_id, n_brouillon as i16, &prets, "copie").await?;
+        attacher_pieces(
+            &mut tx,
+            etab,
+            "depot",
+            depot_id,
+            n_brouillon as i16,
+            &prets,
+            "copie",
+        )
+        .await?;
         if r.etat == "a_refaire" {
             // Nouveau dépôt après réouverture : le retour rendu sur la copie précédente repasse en brouillon (sa version
             // reste lisible) ; il sera rendu à nouveau sur la nouvelle copie.
@@ -1017,7 +1155,11 @@ impl PgEnt {
         publier_cdt(
             &mut tx,
             a,
-            if premier { types::CAHIER_TRAVAIL_RENDU } else { types::CAHIER_REDEPOT },
+            if premier {
+                types::CAHIER_TRAVAIL_RENDU
+            } else {
+                types::CAHIER_REDEPOT
+            },
             t.id,
             Some(eleve),
             charge,
@@ -1031,7 +1173,10 @@ impl PgEnt {
             .map_err(db)?;
         let mut accuses = self.accuses_de(&mut tx, etab, &r2).await?;
         tx.commit().await.map_err(db)?;
-        let mut accuse = accuses.drain(..).find(|x| x.depot_id == depot_id).ok_or_else(introuvable)?;
+        let mut accuse = accuses
+            .drain(..)
+            .find(|x| x.depot_id == depot_id)
+            .ok_or_else(introuvable)?;
         accuse.en_retard = en_retard;
         Ok(accuse)
     }
@@ -1066,7 +1211,12 @@ impl PgEnt {
     }
 
     /// CC-32 : « je n'arrive pas à déposer » : prévient le professeur avec l'heure (preuve de bonne foi).
-    pub async fn cdt_depot_signaler(&self, a: &Acteur<'_>, travail_id: Uuid, body: SignalementBody) -> Result<DateTime<Utc>, EntDbError> {
+    pub async fn cdt_depot_signaler(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: SignalementBody,
+    ) -> Result<DateTime<Utc>, EntDbError> {
         if Role::parse(a.role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -1164,16 +1314,35 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_DELAI_DEMANDE, t.id, Some(eleve), json!({ "travail_id": t.id, "demande_id": id })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_DELAI_DEMANDE,
+            t.id,
+            Some(eleve),
+            json!({ "travail_id": t.id, "demande_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(DelaiLuDto { id, etat: "ouverte".into(), message, reponse: None, cree_le })
+        Ok(DelaiLuDto {
+            id,
+            etat: "ouverte".into(),
+            message,
+            reponse: None,
+            cree_le,
+        })
     }
 
     // ───────────────────────────── groupes ─────────────────────────────
 
     /// CDT-185 (composition) : le professeur compose les groupes d'un travail à remise par groupe ; un élève ne figure que
     /// dans un groupe ; seuls des élèves du public (R-C25). Recomposer remplace les groupes **sans remise** seulement.
-    pub async fn cdt_groupes_composer(&self, a: &Acteur<'_>, travail_id: Uuid, body: GroupesBody) -> Result<Vec<GroupeDto>, EntDbError> {
+    pub async fn cdt_groupes_composer(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: GroupesBody,
+    ) -> Result<Vec<GroupeDto>, EntDbError> {
         let etab = a.etablissement_id;
         let t = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1195,7 +1364,10 @@ impl PgEnt {
             if libelle.is_empty() || libelle.chars().count() > 80 {
                 return Err(invalide("libellé de groupe vide ou trop long"));
             }
-            if g.eleve_ids.is_empty() || t.taille_groupe.is_some_and(|n| g.eleve_ids.len() as i64 > i64::from(n)) {
+            if g.eleve_ids.is_empty()
+                || t.taille_groupe
+                    .is_some_and(|n| g.eleve_ids.len() as i64 > i64::from(n))
+            {
                 return Err(invalide("groupe vide ou plus grand que la taille fixée"));
             }
             for e in &g.eleve_ids {
@@ -1203,7 +1375,9 @@ impl PgEnt {
                     return Err(invalide("un élève ne peut figurer que dans un groupe"));
                 }
                 if !eleve_dans_public(&mut tx, etab, &t, *e, jour).await? {
-                    return Err(invalide("un élève hors du public du travail ne peut pas être ajouté"));
+                    return Err(invalide(
+                        "un élève hors du public du travail ne peut pas être ajouté",
+                    ));
                 }
             }
         }
@@ -1217,7 +1391,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if porteurs > 0 {
-            return Err(conflit("des remises de groupe existent : les groupes ne se recomposent plus"));
+            return Err(conflit(
+                "des remises de groupe existent : les groupes ne se recomposent plus",
+            ));
         }
         // Retrait logique des appartenances en cours (jamais de suppression).
         sqlx::query(
@@ -1252,13 +1428,25 @@ impl PgEnt {
                 .map_err(db)?;
             }
         }
-        publier_cdt(&mut tx, a, types::CAHIER_GROUPES_COMPOSES, t.id, None, json!({ "travail_id": t.id, "nb_groupes": body.groupes.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_GROUPES_COMPOSES,
+            t.id,
+            None,
+            json!({ "travail_id": t.id, "nb_groupes": body.groupes.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.cdt_groupes_actifs(a, travail_id).await
     }
 
     /// Groupes actifs d'un travail (professeur en saisie, ou élève du public pour s'inscrire).
-    pub async fn cdt_groupes_actifs(&self, a: &Acteur<'_>, travail_id: Uuid) -> Result<Vec<GroupeDto>, EntDbError> {
+    pub async fn cdt_groupes_actifs(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+    ) -> Result<Vec<GroupeDto>, EntDbError> {
         let etab = a.etablissement_id;
         let t = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1268,7 +1456,10 @@ impl PgEnt {
             let (eleve, _, parti) = self.cdt_proprietaire_remise(a, None).await?;
             let jour = self.jour_etab(etab).await?;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            if parti || !travail_visible(&t) || !eleve_dans_public(&mut tx, etab, &t, eleve, jour).await? {
+            if parti
+                || !travail_visible(&t)
+                || !eleve_dans_public(&mut tx, etab, &t, eleve, jour).await?
+            {
                 return Err(introuvable());
             }
         } else {
@@ -1291,7 +1482,12 @@ impl PgEnt {
     }
 
     /// Inscription libre : l'élève crée un groupe ou rejoint un groupe existant avant la date limite, dans la taille fixée.
-    pub async fn cdt_groupe_libre(&self, a: &Acteur<'_>, travail_id: Uuid, body: GroupeLibreBody) -> Result<GroupeDto, EntDbError> {
+    pub async fn cdt_groupe_libre(
+        &self,
+        a: &Acteur<'_>,
+        travail_id: Uuid,
+        body: GroupeLibreBody,
+    ) -> Result<GroupeDto, EntDbError> {
         if Role::parse(a.role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -1314,12 +1510,14 @@ impl PgEnt {
             _ => return Err(conflit("l'inscription dans les groupes n'est pas ouverte")),
         }
         // Verrou sur le travail : deux élèves qui rejoignent en même temps ne dépassent pas la taille fixée.
-        sqlx::query("SELECT 1 FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(t.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT 1 FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(t.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         if self.groupe_c5(&mut tx, etab, &t, eleve).await?.is_some() {
             return Err(conflit("vous êtes déjà dans un groupe"));
         }
@@ -1335,7 +1533,13 @@ impl PgEnt {
         if deja_remise {
             return Err(conflit("vous avez déjà commencé une remise individuelle"));
         }
-        let groupe_id = match (body.groupe_id, body.libelle.as_deref().map(str::trim).filter(|l| !l.is_empty())) {
+        let groupe_id = match (
+            body.groupe_id,
+            body.libelle
+                .as_deref()
+                .map(str::trim)
+                .filter(|l| !l.is_empty()),
+        ) {
             (Some(g), _) => {
                 let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_cdt_groupe WHERE etablissement_id = $1 AND travail_id = $2 AND id = $3)")
                     .bind(etab)
@@ -1373,7 +1577,11 @@ impl PgEnt {
                     .map_err(db)?;
                 id
             }
-            _ => return Err(invalide("indiquez le groupe à rejoindre ou le libellé du nouveau groupe")),
+            _ => {
+                return Err(invalide(
+                    "indiquez le groupe à rejoindre ou le libellé du nouveau groupe",
+                ))
+            }
         };
         sqlx::query("INSERT INTO ent_cdt_groupe_membre (etablissement_id, groupe_id, eleve_id, depuis) VALUES ($1, $2, $3, now())")
             .bind(etab)
@@ -1382,13 +1590,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let libelle: String = sqlx::query_scalar("SELECT libelle FROM ent_cdt_groupe WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(groupe_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        let dto = self.groupe_dto(&mut tx, etab, &t, groupe_id, libelle).await?;
+        let libelle: String = sqlx::query_scalar(
+            "SELECT libelle FROM ent_cdt_groupe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(groupe_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let dto = self
+            .groupe_dto(&mut tx, etab, &t, groupe_id, libelle)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1397,7 +1609,12 @@ impl PgEnt {
 
     /// Lien court vers une pièce d'une remise ou d'un retour, après contrôle des droits (R-C13). `motif` : lecture de la
     /// direction, journalisée (jamais d'accès sans motif).
-    pub async fn cdt_piece_lien(&self, a: &Acteur<'_>, piece_id: Uuid, motif: Option<&str>) -> Result<LienFichier, EntDbError> {
+    pub async fn cdt_piece_lien(
+        &self,
+        a: &Acteur<'_>,
+        piece_id: Uuid,
+        motif: Option<&str>,
+    ) -> Result<LienFichier, EntDbError> {
         let etab = a.etablissement_id;
         #[derive(FromRow)]
         struct P {
@@ -1421,21 +1638,26 @@ impl PgEnt {
         // Remise concernée selon le porteur.
         let remise: Uuid = match p.porteur.as_str() {
             "remise" => p.porteur_id,
-            "depot" => sqlx::query_scalar("SELECT remise_id FROM ent_cdt_depot WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(p.porteur_id)
-                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await
-                .map_err(db)?,
-            "retour" => sqlx::query_scalar("SELECT remise_id FROM ent_cdt_retour WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(p.porteur_id)
-                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-                .await
-                .map_err(db)?,
+            "depot" => sqlx::query_scalar(
+                "SELECT remise_id FROM ent_cdt_depot WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(p.porteur_id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?,
+            "retour" => sqlx::query_scalar(
+                "SELECT remise_id FROM ent_cdt_retour WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(p.porteur_id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?,
             _ => return Err(introuvable()),
         };
-        self.cdt_lecture_copie_autorisee(a, remise, &p.porteur, motif).await?;
+        self.cdt_lecture_copie_autorisee(a, remise, &p.porteur, motif)
+            .await?;
         let lien = self
             .presigner()
             .issue(
@@ -1445,7 +1667,10 @@ impl PgEnt {
                     etablissement_id: etab,
                     disposition: Disposition::Attachment,
                     filename: p.nom.clone(),
-                    mime: p.mime.clone().unwrap_or_else(|| "application/octet-stream".into()),
+                    mime: p
+                        .mime
+                        .clone()
+                        .unwrap_or_else(|| "application/octet-stream".into()),
                 },
                 ent_object::presign::now_unix(),
             )
@@ -1456,9 +1681,20 @@ impl PgEnt {
         if !self.objet_existe(&p.cle_objet).await? {
             return Err(EntDbError::FichierAbsent);
         }
-        self.tracer_acces_sensible(etab, a.user_id, a.role, None, "telechargement", "cahier_copie", &format!("Lien court vers une pièce de copie {piece_id}"))
-            .await?;
-        Ok(LienFichier { url: lien.url, expires_at: lien.expires_at })
+        self.tracer_acces_sensible(
+            etab,
+            a.user_id,
+            a.role,
+            None,
+            "telechargement",
+            "cahier_copie",
+            &format!("Lien court vers une pièce de copie {piece_id}"),
+        )
+        .await?;
+        Ok(LienFichier {
+            url: lien.url,
+            expires_at: lien.expires_at,
+        })
     }
 
     /// R-C13 : qui lit une pièce de copie. `porteur` : `remise` et `depot` (le travail de l'élève), `retour` (copie annotée).
@@ -1481,7 +1717,10 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         match Role::parse(a.role) {
             Some(Role::Eleve) => {
-                let moi = self.eleve_du_compte(a).await?.ok_or(EntDbError::Forbidden)?;
+                let moi = self
+                    .eleve_du_compte(a)
+                    .await?
+                    .ok_or(EntDbError::Forbidden)?;
                 let membre: bool = match (eleve, groupe) {
                     (Some(e), _) => e == moi,
                     (_, Some(g)) => sqlx::query_scalar(
@@ -1503,20 +1742,28 @@ impl PgEnt {
             }
             Some(Role::Parent) => {
                 // R-C37 : la copie annotée rendue seulement, jamais les dépôts.
-                let Some(e) = eleve else { return Err(EntDbError::Forbidden) };
+                let Some(e) = eleve else {
+                    return Err(EntDbError::Forbidden);
+                };
                 let (e, famille, _) = self.cdt_proprietaire_remise(a, Some(e)).await?;
-                if famille && porteur == "retour" && self.retour_rendu(etab, remise).await? && self.cdt_parent_voit_notes(a, e).await? {
+                if famille
+                    && porteur == "retour"
+                    && self.retour_rendu(etab, remise).await?
+                    && self.cdt_parent_voit_notes(a, e).await?
+                {
                     return Ok(());
                 }
                 Err(EntDbError::Forbidden)
             }
             _ => {
-                let cours: Uuid = sqlx::query_scalar("SELECT cours_id FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(travail)
-                    .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-                    .await
-                    .map_err(db)?;
+                let cours: Uuid = sqlx::query_scalar(
+                    "SELECT cours_id FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(travail)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(db)?;
                 if self.cdt_exiger_saisie(a, cours, None).await.is_ok() {
                     return Ok(());
                 }
@@ -1537,17 +1784,27 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
                     if saisie {
-                        self.journaliser_lecture_copie(etab, a.user_id, remise, "signalement du professeur").await?;
+                        self.journaliser_lecture_copie(
+                            etab,
+                            a.user_id,
+                            remise,
+                            "signalement du professeur",
+                        )
+                        .await?;
                         return Ok(());
                     }
                 }
                 // Direction : sur motif journalisé, jamais autrement.
                 if Role::parse(a.role) == Some(Role::Direction) {
-                    let motif = motif.map(str::trim).filter(|m| m.chars().count() >= 5).ok_or_else(|| invalide("un motif est obligatoire pour lire une copie"))?;
+                    let motif = motif
+                        .map(str::trim)
+                        .filter(|m| m.chars().count() >= 5)
+                        .ok_or_else(|| invalide("un motif est obligatoire pour lire une copie"))?;
                     if motif.chars().count() > 500 {
                         return Err(invalide("motif trop long"));
                     }
-                    self.journaliser_lecture_copie(etab, a.user_id, remise, motif).await?;
+                    self.journaliser_lecture_copie(etab, a.user_id, remise, motif)
+                        .await?;
                     return Ok(());
                 }
                 Err(EntDbError::Forbidden)
@@ -1556,7 +1813,13 @@ impl PgEnt {
     }
 
     /// Journal des lectures de copie sur motif (ajout seul, `ent_cdt_consultation`) : écrit **avant** de servir le lien.
-    async fn journaliser_lecture_copie(&self, etab: Uuid, user: Uuid, remise: Uuid, motif: &str) -> Result<(), EntDbError> {
+    async fn journaliser_lecture_copie(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        remise: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cdt_consultation (id, etablissement_id, qui_user_id, nature, objet_id, motif)
@@ -1585,7 +1848,11 @@ impl PgEnt {
 }
 
 /// Échéance d'un travail pour un groupe sans membre (cas dégénéré) : celle du travail.
-async fn echeances_sans_eleve(tx: &mut PgConnection, etab: Uuid, t: &TravailC5) -> Result<(DateTime<Utc>, DateTime<Utc>, bool), EntDbError> {
+async fn echeances_sans_eleve(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    t: &TravailC5,
+) -> Result<(DateTime<Utc>, DateTime<Utc>, bool), EntDbError> {
     let cloture: DateTime<Utc> = sqlx::query_scalar(
         "SELECT COALESCE($3, $4 + make_interval(days => COALESCE((SELECT r.cloture_ramassage_jours FROM ent_cdt_reglage r
                                                                     WHERE r.etablissement_id = $1 AND r.annee_id = $2), 14)))",

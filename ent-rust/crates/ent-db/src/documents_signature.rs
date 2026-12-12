@@ -25,7 +25,8 @@ pub enum ModeSignature {
 }
 
 impl ModeSignature {
-    pub const TOUS: [ModeSignature; 4] = [Self::Passkey, Self::CodeSms, Self::Guichet, Self::Papier];
+    pub const TOUS: [ModeSignature; 4] =
+        [Self::Passkey, Self::CodeSms, Self::Guichet, Self::Papier];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -98,7 +99,9 @@ impl Niveau {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::S1, Self::S2, Self::G, Self::G0, Self::P].into_iter().find(|n| n.code() == s)
+        [Self::S1, Self::S2, Self::G, Self::G0, Self::P]
+            .into_iter()
+            .find(|n| n.code() == s)
     }
     pub fn libelle(self) -> &'static str {
         match self {
@@ -127,7 +130,9 @@ impl RegleAccord {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Aucun, Self::Un, Self::Tous].into_iter().find(|r| r.code() == s)
+        [Self::Aucun, Self::Un, Self::Tous]
+            .into_iter()
+            .find(|r| r.code() == s)
     }
 }
 
@@ -145,7 +150,9 @@ impl Ordre {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Parallele, Self::Sequentiel].into_iter().find(|o| o.code() == s)
+        [Self::Parallele, Self::Sequentiel]
+            .into_iter()
+            .find(|o| o.code() == s)
     }
 }
 
@@ -169,9 +176,15 @@ impl RoleSignataire {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Titulaire, Self::Eleve, Self::Agent, Self::Etablissement, Self::Externe]
-            .into_iter()
-            .find(|r| r.code() == s)
+        [
+            Self::Titulaire,
+            Self::Eleve,
+            Self::Agent,
+            Self::Etablissement,
+            Self::Externe,
+        ]
+        .into_iter()
+        .find(|r| r.code() == s)
     }
     pub fn libelle(self) -> &'static str {
         match self {
@@ -306,7 +319,9 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
 /// La tablette sans confirmation (G0) n'est admise que si la nature le déclare **et** que le code SMS n'y est ni
 /// bloqué ni signalé faible : sinon la confirmation par code est obligatoire (E3).
 pub fn g0_autorise(n: &NatureSignature) -> bool {
-    n.g0_admis && n.modes_possibles.contains(&ModeSignature::CodeSms) && !n.modes_faibles.contains(&ModeSignature::CodeSms)
+    n.g0_admis
+        && n.modes_possibles.contains(&ModeSignature::CodeSms)
+        && !n.modes_faibles.contains(&ModeSignature::CodeSms)
 }
 
 pub fn nature_signature(code: &str) -> Option<&'static NatureSignature> {
@@ -321,10 +336,19 @@ pub fn verifier_nature_signature(n: &NatureSignature) -> Result<(), String> {
     if n.modes_defaut.is_empty() || n.modes_defaut.len() > 4 {
         return Err(format!("{} : menu par défaut de 1 à 4 modes", n.code));
     }
-    if n.modes_defaut.iter().any(|m| !n.modes_possibles.contains(m)) {
-        return Err(format!("{} : menu par défaut hors des modes possibles", n.code));
+    if n.modes_defaut
+        .iter()
+        .any(|m| !n.modes_possibles.contains(m))
+    {
+        return Err(format!(
+            "{} : menu par défaut hors des modes possibles",
+            n.code
+        ));
     }
-    if n.modes_faibles.iter().any(|m| !n.modes_possibles.contains(m)) {
+    if n.modes_faibles
+        .iter()
+        .any(|m| !n.modes_possibles.contains(m))
+    {
         return Err(format!("{} : mode faible hors des modes possibles", n.code));
     }
     for (i, m) in n.modes_defaut.iter().enumerate() {
@@ -378,8 +402,10 @@ pub fn valider_reglage(n: &NatureSignature, r: &ReglageMenu) -> Result<(), Erreu
     Ok(())
 }
 
-pub const MOTIF_BLOQUE: &str = "ce mode est trop faible pour cette nature de document : il est bloqué";
-pub const MOTIF_FAIBLE: &str = "ce mode est faible pour cette nature de document : la preuve le mentionnera";
+pub const MOTIF_BLOQUE: &str =
+    "ce mode est trop faible pour cette nature de document : il est bloqué";
+pub const MOTIF_FAIBLE: &str =
+    "ce mode est faible pour cette nature de document : la preuve le mentionnera";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChoixMenu {
@@ -465,7 +491,10 @@ pub fn lien_defi(
     nonce: &str,
 ) -> String {
     sha256_hex(
-        format!("scolia.defi.v1\n{defi}\n{empreinte}\n{signataire_id}\n{intention_sha256}\n{nonce}").as_bytes(),
+        format!(
+            "scolia.defi.v1\n{defi}\n{empreinte}\n{signataire_id}\n{intention_sha256}\n{nonce}"
+        )
+        .as_bytes(),
     )
 }
 
@@ -525,16 +554,28 @@ pub fn verifier_chaine(circuit_id: Uuid, entrees: &[EntreeLue]) -> Result<String
     for (i, l) in entrees.iter().enumerate() {
         let rang = i as i32 + 1;
         if l.entree.circuit_id != circuit_id {
-            return Err(RuptureChaine { rang, raison: "entrée d'un autre circuit" });
+            return Err(RuptureChaine {
+                rang,
+                raison: "entrée d'un autre circuit",
+            });
         }
         if l.entree.rang != rang {
-            return Err(RuptureChaine { rang, raison: "rang non consécutif" });
+            return Err(RuptureChaine {
+                rang,
+                raison: "rang non consécutif",
+            });
         }
         if l.entree.precedent != precedent {
-            return Err(RuptureChaine { rang, raison: "l'entrée ne scelle pas la précédente" });
+            return Err(RuptureChaine {
+                rang,
+                raison: "l'entrée ne scelle pas la précédente",
+            });
         }
         if sceller_entree(&l.entree) != l.entree_sha256 {
-            return Err(RuptureChaine { rang, raison: "sceau de l'entrée altéré" });
+            return Err(RuptureChaine {
+                rang,
+                raison: "sceau de l'entrée altéré",
+            });
         }
         precedent = l.entree_sha256.clone();
     }
@@ -594,7 +635,9 @@ impl ModeHorodatage {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Mutualise, Self::Propre].into_iter().find(|m| m.code() == s)
+        [Self::Mutualise, Self::Propre]
+            .into_iter()
+            .find(|m| m.code() == s)
     }
 }
 
@@ -634,7 +677,12 @@ pub trait FournisseurHorodatage: Send + Sync {
 pub struct HorodatageAucun;
 
 impl FournisseurHorodatage for HorodatageAucun {
-    fn service(&self, _: Uuid, _: ModeHorodatage, _: Option<&ConfigServiceHorodatage>) -> Option<Box<dyn ServiceHorodatage>> {
+    fn service(
+        &self,
+        _: Uuid,
+        _: ModeHorodatage,
+        _: Option<&ConfigServiceHorodatage>,
+    ) -> Option<Box<dyn ServiceHorodatage>> {
         None
     }
 }
@@ -647,7 +695,11 @@ pub struct ServiceRfc3161 {
 impl ServiceRfc3161 {
     pub fn new(c: &ConfigServiceHorodatage) -> Self {
         Self {
-            client: ent_object::rfc3161::ClientRfc3161::new(&c.url, c.identifiant.as_deref(), c.secret.as_deref()),
+            client: ent_object::rfc3161::ClientRfc3161::new(
+                &c.url,
+                c.identifiant.as_deref(),
+                c.secret.as_deref(),
+            ),
         }
     }
 }
@@ -657,10 +709,14 @@ impl ServiceHorodatage for ServiceRfc3161 {
         let o = Uuid::new_v4().into_bytes();
         let mut nonce = [0u8; 8];
         nonce.copy_from_slice(&o[..8]);
-        self.client.horodater(empreinte, nonce).map_err(|e| match e {
-            ent_object::rfc3161::ErreurRfc3161::Refuse(_) => ErreurHorodatage::Refuse(e.to_string()),
-            _ => ErreurHorodatage::Indisponible(e.to_string()),
-        })
+        self.client
+            .horodater(empreinte, nonce)
+            .map_err(|e| match e {
+                ent_object::rfc3161::ErreurRfc3161::Refuse(_) => {
+                    ErreurHorodatage::Refuse(e.to_string())
+                }
+                _ => ErreurHorodatage::Indisponible(e.to_string()),
+            })
     }
 }
 
@@ -713,13 +769,25 @@ mod tests {
     fn la_tablette_sans_confirmation_n_est_jamais_admise_ou_le_sms_est_faible() {
         for n in NATURES_SIGNATURE {
             if g0_autorise(n) {
-                assert!(n.modes_possibles.contains(&CodeSms) && !n.modes_faibles.contains(&CodeSms), "{}", n.code);
+                assert!(
+                    n.modes_possibles.contains(&CodeSms) && !n.modes_faibles.contains(&CodeSms),
+                    "{}",
+                    n.code
+                );
             }
         }
-        assert!(!g0_autorise(nature_signature("discipline.convocation").unwrap()));
-        assert!(!g0_autorise(nature_signature("inscriptions.finalisation_dossier").unwrap()));
-        assert!(!g0_autorise(nature_signature("rh.contrat_travail").unwrap()));
-        assert!(g0_autorise(nature_signature("inscriptions.attestation_inscription").unwrap()));
+        assert!(!g0_autorise(
+            nature_signature("discipline.convocation").unwrap()
+        ));
+        assert!(!g0_autorise(
+            nature_signature("inscriptions.finalisation_dossier").unwrap()
+        ));
+        assert!(!g0_autorise(
+            nature_signature("rh.contrat_travail").unwrap()
+        ));
+        assert!(g0_autorise(
+            nature_signature("inscriptions.attestation_inscription").unwrap()
+        ));
     }
 
     #[test]
@@ -727,13 +795,19 @@ mod tests {
         let conv = nature_signature("discipline.convocation").unwrap();
         // Code SMS : bloqué (trop faible pour une convocation).
         let m = menu(conv, None);
-        assert_eq!(evaluer_mode(conv, &m, CodeSms), Err(ErreurMode::Bloque(MOTIF_BLOQUE)));
+        assert_eq!(
+            evaluer_mode(conv, &m, CodeSms),
+            Err(ErreurMode::Bloque(MOTIF_BLOQUE))
+        );
         assert_eq!(m[0].mode, Guichet);
         assert!(m[0].defaut);
         // Passkey : admis mais signalé.
         assert_eq!(evaluer_mode(conv, &m, Passkey), Ok(Some(MOTIF_FAIBLE)));
         // Réglage de l'établissement : un seul choix ; le reste est « hors menu ».
-        let r = ReglageMenu { modes: vec![Papier], defaut: Papier };
+        let r = ReglageMenu {
+            modes: vec![Papier],
+            defaut: Papier,
+        };
         valider_reglage(conv, &r).unwrap();
         let m2 = menu(conv, Some(&r));
         assert_eq!(evaluer_mode(conv, &m2, Guichet), Err(ErreurMode::HorsMenu));
@@ -743,20 +817,50 @@ mod tests {
     #[test]
     fn reglage_refuse_les_menus_invalides() {
         let n = nature_signature("inscriptions.finalisation_dossier").unwrap();
-        let ok = ReglageMenu { modes: vec![Passkey, CodeSms, Guichet, Papier], defaut: Passkey };
+        let ok = ReglageMenu {
+            modes: vec![Passkey, CodeSms, Guichet, Papier],
+            defaut: Passkey,
+        };
         assert_eq!(valider_reglage(n, &ok), Ok(()));
-        assert_eq!(valider_reglage(n, &ReglageMenu { modes: vec![], defaut: Passkey }), Err(ErreurMode::NombreInvalide));
         assert_eq!(
-            valider_reglage(n, &ReglageMenu { modes: vec![Passkey, Passkey], defaut: Passkey }),
+            valider_reglage(
+                n,
+                &ReglageMenu {
+                    modes: vec![],
+                    defaut: Passkey
+                }
+            ),
+            Err(ErreurMode::NombreInvalide)
+        );
+        assert_eq!(
+            valider_reglage(
+                n,
+                &ReglageMenu {
+                    modes: vec![Passkey, Passkey],
+                    defaut: Passkey
+                }
+            ),
             Err(ErreurMode::Doublon)
         );
         assert_eq!(
-            valider_reglage(n, &ReglageMenu { modes: vec![Passkey], defaut: Papier }),
+            valider_reglage(
+                n,
+                &ReglageMenu {
+                    modes: vec![Passkey],
+                    defaut: Papier
+                }
+            ),
             Err(ErreurMode::DefautAbsent)
         );
         let rh = nature_signature("rh.contrat_travail").unwrap();
         assert!(matches!(
-            valider_reglage(rh, &ReglageMenu { modes: vec![CodeSms], defaut: CodeSms }),
+            valider_reglage(
+                rh,
+                &ReglageMenu {
+                    modes: vec![CodeSms],
+                    defaut: CodeSms
+                }
+            ),
             Err(ErreurMode::Bloque(_))
         ));
     }
@@ -776,7 +880,10 @@ mod tests {
             precedent: precedent.to_string(),
         };
         let s = sceller_entree(&e);
-        EntreeLue { entree: e, entree_sha256: s }
+        EntreeLue {
+            entree: e,
+            entree_sha256: s,
+        }
     }
 
     #[test]
@@ -791,9 +898,19 @@ mod tests {
         // Altération d'un champ : sceau invalide.
         let mut f = e2.clone();
         f.entree.niveau = "S1".into();
-        assert_eq!(verifier_chaine(c, &[e1.clone(), f, e3.clone()]).unwrap_err().rang, 2);
+        assert_eq!(
+            verifier_chaine(c, &[e1.clone(), f, e3.clone()])
+                .unwrap_err()
+                .rang,
+            2
+        );
         // Entrée supprimée : rang non consécutif.
-        assert_eq!(verifier_chaine(c, &[e1.clone(), e3.clone()]).unwrap_err().rang, 2);
+        assert_eq!(
+            verifier_chaine(c, &[e1.clone(), e3.clone()])
+                .unwrap_err()
+                .rang,
+            2
+        );
         // Entrée réordonnée.
         assert!(verifier_chaine(c, &[e2, e1.clone()]).is_err());
         // Autre circuit.
@@ -824,8 +941,14 @@ mod tests {
     #[test]
     fn fournisseur_sans_config_ne_rend_rien() {
         let f = FournisseurRfc3161::default();
-        assert!(f.service(Uuid::nil(), ModeHorodatage::Mutualise, None).is_none());
-        assert!(f.service(Uuid::nil(), ModeHorodatage::Propre, None).is_none());
-        assert!(HorodatageAucun.service(Uuid::nil(), ModeHorodatage::Propre, None).is_none());
+        assert!(f
+            .service(Uuid::nil(), ModeHorodatage::Mutualise, None)
+            .is_none());
+        assert!(f
+            .service(Uuid::nil(), ModeHorodatage::Propre, None)
+            .is_none());
+        assert!(HorodatageAucun
+            .service(Uuid::nil(), ModeHorodatage::Propre, None)
+            .is_none());
     }
 }

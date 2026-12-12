@@ -31,7 +31,10 @@ use ent_auth::{Action, Role};
 use ent_discipline::effacement as rx;
 use ent_discipline::evenements as ev;
 use ent_discipline::regles::Refus;
-use ent_discipline::{CategorieSanction, DecisionDemande, MotifConsultation, MotifEffacement, MotifGel, Origine, QualiteDemandeur};
+use ent_discipline::{
+    CategorieSanction, DecisionDemande, MotifConsultation, MotifEffacement, MotifGel, Origine,
+    QualiteDemandeur,
+};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -50,8 +53,14 @@ const PURGES_PAR_PASSAGE: i64 = 500;
 fn refus(r: Refus) -> EntDbError {
     use Refus::*;
     match r {
-        GelLeve | DemandeEnCours | DemandeDejaDecidee | ReponseEchue | RienAEffacer | FinScolariteDejaConstatee
-        | PasEffacee | ArchiveEliminee => EntDbError::Refus(RefusMetier::Conflit, r.message()),
+        GelLeve
+        | DemandeEnCours
+        | DemandeDejaDecidee
+        | ReponseEchue
+        | RienAEffacer
+        | FinScolariteDejaConstatee
+        | PasEffacee
+        | ArchiveEliminee => EntDbError::Refus(RefusMetier::Conflit, r.message()),
         DemandeurNonQualifie => EntDbError::Refus(RefusMetier::Interdit, r.message()),
         _ => refus_d1(r),
     }
@@ -70,12 +79,14 @@ async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, En
 }
 
 async fn exiger_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-    let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-        .bind(etab)
-        .bind(eleve)
-        .fetch_one(conn)
-        .await
-        .map_err(db)?;
+    let existe: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
     if existe {
         Ok(())
     } else {
@@ -85,8 +96,13 @@ async fn exiger_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
 
 /// Contre-revue M3 : un parent sous interdiction de communication (socle 4) n'accède à rien de la discipline de
 /// l'enfant, même s'il reste destinataire d'une procédure engagée avant l'interdiction.
-async fn exiger_communicant(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid)
-    -> Result<(), EntDbError> {
+async fn exiger_communicant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    role: &str,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     if Role::parse(role) != Some(Role::Parent) {
         return Ok(());
     }
@@ -179,7 +195,8 @@ pub struct DemandeVue {
     pub sanctions_effacees: Option<i16>,
 }
 
-const COLONNES_DEMANDE: &str = "id, eleve_id, qualite, demandee_le, nouvel_etablissement, reponse_due_le, decision, \
+const COLONNES_DEMANDE: &str =
+    "id, eleve_id, qualite, demandee_le, nouvel_etablissement, reponse_due_le, decision, \
                                 decision_motif, decidee_le, executee_le, sanctions_effacees";
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -386,12 +403,14 @@ pub(crate) async fn archiver_textes_tx(
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
-    let Some(eleve): Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_dis_sanction WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(sanction_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db)?
+    let Some(eleve): Option<Uuid> = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_dis_sanction WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(sanction_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?
     else {
         return Ok(());
     };
@@ -440,22 +459,34 @@ impl PgEnt {
         }
     }
 
-    async fn d7_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    async fn d7_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
         self.d7_staff(role).await?;
         self.exiger_action_etab(etab, acteur, role, action).await
     }
 
     /// Décider (gel, réponse à une demande, terme de la scolarité) : l'action et le profil direction.
     async fn d7_decider(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer).await?;
+        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)
     }
 
     // ── Gel (DIS-225) ───────────────────────────────────────────────────────────────────────────────────────
 
     /// Gèle le dossier d'un élève : l'effacement de ses sanctions et la purge de ses textes sont reportés.
-    pub async fn discipline_geler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: GelerDossier)
-        -> Result<GelVue, EntDbError> {
+    pub async fn discipline_geler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: GelerDossier,
+    ) -> Result<GelVue, EntDbError> {
         self.d7_decider(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -463,8 +494,11 @@ impl PgEnt {
         let debut = cmd.debut.unwrap_or(jour);
         let revue = rx::revue_gel(cmd.revue_le, debut, jour).map_err(refus)?;
         let motivation = rx::motivation(&cmd.motivation).map_err(refus)?;
-        let reference = ent_discipline::regles::texte_facultatif(cmd.reference.as_deref(), rx::bornes::REFERENCE_GEL)
-            .map_err(refus)?;
+        let reference = ent_discipline::regles::texte_facultatif(
+            cmd.reference.as_deref(),
+            rx::bornes::REFERENCE_GEL,
+        )
+        .map_err(refus)?;
         let id = Uuid::new_v4();
         let v: GelVue = sqlx::query_as(&format!(
             "INSERT INTO ent_dis_gel (id, etablissement_id, eleve_id, motif_code, reference, motivation, debut, revue_le,
@@ -483,26 +517,51 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "gel", id, "gel_pose", Some(acteur), Origine::Ecran, Some(cmd.motif.code())).await?;
-        publier(&mut tx, etab, ev::GEL_POSE, id, Some(cmd.eleve_id), json!({ "gel_id": id, "motif": cmd.motif.code() }),
-                acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "gel",
+            id,
+            "gel_pose",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.motif.code()),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::GEL_POSE,
+            id,
+            Some(cmd.eleve_id),
+            json!({ "gel_id": id, "motif": cmd.motif.code() }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Revoit (report de la revue) ou lève un gel.
-    pub async fn discipline_gel_geste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, geste: GesteGel)
-        -> Result<GelVue, EntDbError> {
+    pub async fn discipline_gel_geste_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        geste: GesteGel,
+    ) -> Result<GelVue, EntDbError> {
         self.d7_decider(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
-        let leve: Option<Option<DateTime<Utc>>> =
-            sqlx::query_scalar("SELECT leve_le FROM ent_dis_gel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-                .bind(etab)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let leve: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT leve_le FROM ent_dis_gel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         match leve {
             None => return Err(introuvable()),
             Some(Some(_)) => return Err(refus(Refus::GelLeve)),
@@ -538,8 +597,27 @@ impl PgEnt {
                 (v, "gel_leve", ev::GEL_LEVE)
             }
         };
-        journaliser(&mut tx, etab, "gel", id, action, Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, evenement, id, Some(v.eleve_id), json!({ "gel_id": id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "gel",
+            id,
+            action,
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            evenement,
+            id,
+            Some(v.eleve_id),
+            json!({ "gel_id": id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -652,9 +730,22 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let origine = if demandeur.is_some() { "en_ligne" } else { "saisie_direction" };
-        journaliser(&mut tx, etab, "demande_effacement", id, "demande_effacement", Some(acteur), Origine::Ecran,
-                    Some(origine)).await?;
+        let origine = if demandeur.is_some() {
+            "en_ligne"
+        } else {
+            "saisie_direction"
+        };
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_effacement",
+            id,
+            "demande_effacement",
+            Some(acteur),
+            Origine::Ecran,
+            Some(origine),
+        )
+        .await?;
         publier(&mut tx, etab, ev::DEMANDE_EFFACEMENT, id, Some(eleve),
                 json!({ "demande_id": id, "reponse_due_le": v.reponse_due_le.to_string(), "famille": true }), acteur)
             .await?;
@@ -693,7 +784,10 @@ impl PgEnt {
             (DecisionDemande::Acceptee, None)
         } else {
             let m = motif.ok_or(refus(Refus::MotivationTropCourte))?;
-            (DecisionDemande::Refusee, Some(rx::motivation(&m).map_err(refus)?))
+            (
+                DecisionDemande::Refusee,
+                Some(rx::motivation(&m).map_err(refus)?),
+            )
         };
         sqlx::query(
             "UPDATE ent_dis_demande_effacement SET decision = $3, decision_motif = $4, decidee_par = $5, decidee_le = now()
@@ -707,10 +801,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "demande_effacement", id, "demande_decidee", Some(acteur), Origine::Ecran,
-                    Some(decision.code())).await?;
-        publier(&mut tx, etab, ev::DEMANDE_EFFACEMENT_DECIDEE, id, Some(d.eleve_id),
-                json!({ "demande_id": id, "decision": decision.code(), "famille": true }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_effacement",
+            id,
+            "demande_decidee",
+            Some(acteur),
+            Origine::Ecran,
+            Some(decision.code()),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::DEMANDE_EFFACEMENT_DECIDEE,
+            id,
+            Some(d.eleve_id),
+            json!({ "demande_id": id, "decision": decision.code(), "famille": true }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         if accepter {
             self.d7_executer_demande(etab, id, Some(acteur)).await?;
@@ -732,8 +843,12 @@ impl PgEnt {
     }
 
     /// Demandes de l'élève connecté (élève majeur) ou d'un enfant (titulaire), pour suivre la réponse.
-    pub async fn discipline_mes_demandes_effacement_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<DemandeVue>, EntDbError> {
+    pub async fn discipline_mes_demandes_effacement_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DemandeVue>, EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
             return Err(interdit());
         }
@@ -790,11 +905,30 @@ impl PgEnt {
         if inseree.is_none() {
             return Err(refus(Refus::FinScolariteDejaConstatee));
         }
-        journaliser(&mut tx, etab, "fin_scolarite", id, "fin_scolarite", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::FIN_SCOLARITE_CONSTATEE, id, Some(eleve_id), json!({ "fin_scolarite_id": id }), acteur)
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "fin_scolarite",
+            id,
+            "fin_scolarite",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::FIN_SCOLARITE_CONSTATEE,
+            id,
+            Some(eleve_id),
+            json!({ "fin_scolarite_id": id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        self.d7_executer_fin_scolarite(etab, id, Some(acteur)).await?;
+        self.d7_executer_fin_scolarite(etab, id, Some(acteur))
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
             "SELECT id, eleve_id, terme_le, constatee_le, executee_le, sanctions_effacees FROM ent_dis_fin_scolarite
@@ -811,7 +945,12 @@ impl PgEnt {
 
     /// Exécute une demande acceptée (sauf gel) : chaque sanction visée est effacée en profondeur, l'exclusion
     /// définitive exceptée. Rend `true` si la demande est exécutée.
-    async fn d7_executer_demande(&self, etab: Uuid, id: Uuid, acteur: Option<Uuid>) -> Result<bool, EntDbError> {
+    async fn d7_executer_demande(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+        acteur: Option<Uuid>,
+    ) -> Result<bool, EntDbError> {
         let ligne: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT eleve_id, demandee_le FROM ent_dis_demande_effacement
               WHERE etablissement_id = $1 AND id = $2 AND decision IN ('acceptee', 'acceptee_silence') AND executee_le IS NULL",
@@ -824,7 +963,10 @@ impl PgEnt {
         let Some((eleve, le)) = ligne else {
             return Ok(false);
         };
-        let Some(n) = self.d7_effacer_eleve(etab, eleve, MotifEffacement::Demande, le, acteur).await? else {
+        let Some(n) = self
+            .d7_effacer_eleve(etab, eleve, MotifEffacement::Demande, le, acteur)
+            .await?
+        else {
             return Ok(false);
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -838,12 +980,27 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "demande_effacement", id, "demande_executee", acteur, Origine::Systeme, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "demande_effacement",
+            id,
+            "demande_executee",
+            acteur,
+            Origine::Systeme,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(true)
     }
 
-    async fn d7_executer_fin_scolarite(&self, etab: Uuid, id: Uuid, acteur: Option<Uuid>) -> Result<bool, EntDbError> {
+    async fn d7_executer_fin_scolarite(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+        acteur: Option<Uuid>,
+    ) -> Result<bool, EntDbError> {
         let ligne: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT eleve_id, terme_le FROM ent_dis_fin_scolarite
               WHERE etablissement_id = $1 AND id = $2 AND executee_le IS NULL",
@@ -856,7 +1013,10 @@ impl PgEnt {
         let Some((eleve, terme)) = ligne else {
             return Ok(false);
         };
-        let Some(n) = self.d7_effacer_eleve(etab, eleve, MotifEffacement::FinScolarite, terme, acteur).await? else {
+        let Some(n) = self
+            .d7_effacer_eleve(etab, eleve, MotifEffacement::FinScolarite, terme, acteur)
+            .await?
+        else {
             return Ok(false);
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -902,8 +1062,13 @@ impl PgEnt {
         drop(tx);
         let mut n: i16 = 0;
         for (id, categorie) in brique {
-            let visee = toutes || CategorieSanction::parse(&categorie).is_some_and(rx::visee_par_demande);
-            if visee && self.d3_effacer(etab, id, echeance, motif.code(), acteur).await? {
+            let visee =
+                toutes || CategorieSanction::parse(&categorie).is_some_and(rx::visee_par_demande);
+            if visee
+                && self
+                    .d3_effacer(etab, id, echeance, motif.code(), acteur)
+                    .await?
+            {
                 n += 1;
             }
         }
@@ -914,9 +1079,15 @@ impl PgEnt {
 
     /// Tableau de l'effacement : sanctions qui s'effacent d'ici `jusqu_au` (gel signalé), registre des effacements
     /// (preuve sans contenu), demandes ouvertes, gels actifs. Jamais un texte.
-    pub async fn discipline_effacements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jusqu_au: Option<NaiveDate>)
-        -> Result<TableauEffacements, EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer).await?;
+    pub async fn discipline_effacements_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jusqu_au: Option<NaiveDate>,
+    ) -> Result<TableauEffacements, EntDbError> {
+        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let borne = jusqu_au.unwrap_or(jour + Duration::days(90));
@@ -957,13 +1128,25 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let gels_a_revoir = gels_actifs.iter().filter(|g| g.revue_le <= jour).count();
-        Ok(TableauEffacements { a_venir, faits, demandes_ouvertes, gels_actifs, gels_a_revoir })
+        Ok(TableauEffacements {
+            a_venir,
+            faits,
+            demandes_ouvertes,
+            gels_actifs,
+            gels_a_revoir,
+        })
     }
 
     /// Attestation d'effacement d'une sanction (à la demande de la famille, DIS-228) : catégorie, dates et motif.
-    pub async fn discipline_attestation_effacement_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sanction_id: Uuid)
-        -> Result<AttestationEffacement, EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer).await?;
+    pub async fn discipline_attestation_effacement_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sanction_id: Uuid,
+    ) -> Result<AttestationEffacement, EntDbError> {
+        self.d7_exiger(etab, acteur, role, Action::DisciplineEffacementGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ligne: Option<(Uuid, String, NaiveDate, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
             "SELECT s.eleve_id, s.categorie, s.decision_le, s.efface_le, r.motif
@@ -979,8 +1162,12 @@ impl PgEnt {
         let (eleve, categorie, decision_le, efface_le, motif) = ligne.ok_or_else(introuvable)?;
         let efface_le = efface_le.ok_or(refus(Refus::PasEffacee))?;
         let motif = motif.unwrap_or_else(|| MotifEffacement::DelaiReglementaire.code().to_string());
-        let libelle = CategorieSanction::parse(&categorie).map(|c| c.libelle()).unwrap_or("Sanction");
-        let motif_libelle = MotifEffacement::parse(&motif).map(|m| m.libelle()).unwrap_or("Effacement");
+        let libelle = CategorieSanction::parse(&categorie)
+            .map(|c| c.libelle())
+            .unwrap_or("Sanction");
+        let motif_libelle = MotifEffacement::parse(&motif)
+            .map(|m| m.libelle())
+            .unwrap_or("Effacement");
         let texte = format!(
             "La sanction « {libelle} » décidée le {} a été effacée du dossier administratif de l'élève le {} ({}), en \
              application de l'article R511-13 IV du code de l'éducation. Elle ne figure plus dans aucun document \
@@ -989,8 +1176,17 @@ impl PgEnt {
             efface_le.format("%d/%m/%Y"),
             motif_libelle.to_lowercase(),
         );
-        journaliser(&mut tx, etab, "sanction", sanction_id, "attestation_effacement", Some(acteur), Origine::Ecran, None)
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "sanction",
+            sanction_id,
+            "attestation_effacement",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(AttestationEffacement {
             sanction_id,
@@ -1017,7 +1213,8 @@ impl PgEnt {
         eleve_id: Uuid,
         motif: MotifConsultation,
     ) -> Result<Vec<TexteArchive>, EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineArchivesConsulter).await?;
+        self.d7_exiger(etab, acteur, role, Action::DisciplineArchivesConsulter)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve(&mut tx, etab, eleve_id).await?;
         #[allow(clippy::type_complexity)]
@@ -1034,16 +1231,53 @@ impl PgEnt {
             .map_err(db)?;
         let champs = self.infirmerie_repo().champs();
         let mut out = Vec::with_capacity(lignes.len());
-        for (id, sanction_id, objet_type, objet_id, colonne, texte, archive_le, sort_final_le, elimine_le) in lignes {
+        for (
+            id,
+            sanction_id,
+            objet_type,
+            objet_id,
+            colonne,
+            texte,
+            archive_le,
+            sort_final_le,
+            elimine_le,
+        ) in lignes
+        {
             let texte = champs
                 .ouvrir_opt(TABLE_ARCHIVE, COLONNE_ARCHIVE, id, texte)
                 .map_err(EntDbError::Domain)?;
-            out.push(TexteArchive { sanction_id, objet_type, objet_id, colonne, texte, archive_le, sort_final_le, elimine_le });
+            out.push(TexteArchive {
+                sanction_id,
+                objet_type,
+                objet_id,
+                colonne,
+                texte,
+                archive_le,
+                sort_final_le,
+                elimine_le,
+            });
         }
-        journaliser(&mut tx, etab, "eleve", eleve_id, "archive_consultee", Some(acteur), Origine::Ecran, Some(motif.code()))
-            .await?;
-        publier(&mut tx, etab, ev::ARCHIVE_CONSULTEE, eleve_id, None,
-                json!({ "eleve_id": eleve_id, "motif": motif.code(), "textes": out.len() }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve",
+            eleve_id,
+            "archive_consultee",
+            Some(acteur),
+            Origine::Ecran,
+            Some(motif.code()),
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::ARCHIVE_CONSULTEE,
+            eleve_id,
+            None,
+            json!({ "eleve_id": eleve_id, "motif": motif.code(), "textes": out.len() }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(out)
     }
@@ -1054,9 +1288,15 @@ impl PgEnt {
     /// dans les incidents (avec le seul texte validé pour la famille), ses punitions, ses sanctions (les effacées
     /// réduites à leur trace), ses contestations, gels et demandes. **Jamais** un autre élève, un témoin, un
     /// signalant ni un fait interne (RGPD 15 §4). Tracé au journal.
-    pub async fn discipline_extraire_dossier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<ExtraitDossier, EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineDossierExtraire).await?;
+    pub async fn discipline_extraire_dossier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<ExtraitDossier, EntDbError> {
+        self.d7_exiger(etab, acteur, role, Action::DisciplineDossierExtraire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve(&mut tx, etab, eleve_id).await?;
         let observations: Vec<ExtraitObservation> = sqlx::query_as(
@@ -1135,9 +1375,31 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "eleve", eleve_id, "dossier_extrait", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::DOSSIER_EXTRAIT, eleve_id, None, json!({ "eleve_id": eleve_id }), acteur).await?;
-        let extrait_le: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(&mut *tx).await.map_err(db)?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve",
+            eleve_id,
+            "dossier_extrait",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::DOSSIER_EXTRAIT,
+            eleve_id,
+            None,
+            json!({ "eleve_id": eleve_id }),
+            acteur,
+        )
+        .await?;
+        let extrait_le: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(ExtraitDossier {
             eleve_id,
@@ -1154,9 +1416,15 @@ impl PgEnt {
 
     /// Journal des accès au dossier disciplinaire d'un élève (DIS-275) : qui a lu ou agi sur l'élève, ses incidents,
     /// ses procédures et ses sanctions ; codes seulement, jamais un texte.
-    pub async fn discipline_journal_acces_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<Vec<AccesDossier>, EntDbError> {
-        self.d7_exiger(etab, acteur, role, Action::DisciplineDossierExtraire).await?;
+    pub async fn discipline_journal_acces_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<AccesDossier>, EntDbError> {
+        self.d7_exiger(etab, acteur, role, Action::DisciplineDossierExtraire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve(&mut tx, etab, eleve_id).await?;
         let lignes: Vec<AccesDossier> = sqlx::query_as(
@@ -1178,7 +1446,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "eleve", eleve_id, "journal_acces_lu", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "eleve",
+            eleve_id,
+            "journal_acces_lu",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(lignes)
     }
@@ -1197,8 +1475,15 @@ impl PgEnt {
     ) -> Result<ContestationVue, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (eleve, _etat) =
-            crate::discipline_d3::acces_famille_procedure(&mut tx, etab, acteur, role, procedure_id, jour).await?;
+        let (eleve, _etat) = crate::discipline_d3::acces_famille_procedure(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            procedure_id,
+            jour,
+        )
+        .await?;
         exiger_communicant(&mut tx, etab, acteur, role, eleve).await?;
         let effacee: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_dis_sanction WHERE etablissement_id = $1 AND procedure_id = $2
@@ -1227,25 +1512,55 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "contestation_faits", id, "contestation_jointe", Some(acteur), Origine::Ecran, None)
-            .await?;
-        publier(&mut tx, etab, ev::CONTESTATION_JOINTE, id, Some(eleve),
-                json!({ "contestation_id": id, "procedure_id": procedure_id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "contestation_faits",
+            id,
+            "contestation_jointe",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::CONTESTATION_JOINTE,
+            id,
+            Some(eleve),
+            json!({ "contestation_id": id, "procedure_id": procedure_id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Contestations jointes à une procédure : la direction qui la conduit, ou la famille qui y accède.
-    pub async fn discipline_contestations_faits_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, procedure_id: Uuid)
-        -> Result<Vec<ContestationVue>, EntDbError> {
+    pub async fn discipline_contestations_faits_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        procedure_id: Uuid,
+    ) -> Result<Vec<ContestationVue>, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
         if matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let (eleve, _) =
-                crate::discipline_d3::acces_famille_procedure(&mut tx, etab, acteur, role, procedure_id, jour).await?;
+            let (eleve, _) = crate::discipline_d3::acces_famille_procedure(
+                &mut tx,
+                etab,
+                acteur,
+                role,
+                procedure_id,
+                jour,
+            )
+            .await?;
             exiger_communicant(&mut tx, etab, acteur, role, eleve).await?;
         } else {
-            self.d7_exiger(etab, acteur, role, Action::DisciplineProceduresEngager).await?;
+            self.d7_exiger(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
@@ -1264,7 +1579,11 @@ impl PgEnt {
     /// Passe quotidienne du lot D7, idempotente : le silence de deux mois vaut acceptation ; demandes acceptées et
     /// termes de scolarité exécutés (sauf gel) ; textes archivés éliminés au sort final ; observations et punitions
     /// purgées à leur durée (sauf gel), par paquets.
-    pub async fn discipline_d7_quotidienne(&self, etab: Uuid, jour: NaiveDate) -> Result<RapportD7, EntDbError> {
+    pub async fn discipline_d7_quotidienne(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<RapportD7, EntDbError> {
         let mut rapport = RapportD7::default();
         // 1. Silence de la direction : acceptation à l'échéance (R511-13 IV).
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1279,8 +1598,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (id, eleve) in &echues {
-            journaliser(&mut tx, etab, "demande_effacement", *id, "demande_decidee", None, Origine::Systeme,
-                        Some(DecisionDemande::AccepteeSilence.code())).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "demande_effacement",
+                *id,
+                "demande_decidee",
+                None,
+                Origine::Systeme,
+                Some(DecisionDemande::AccepteeSilence.code()),
+            )
+            .await?;
             tx.publier(ent_events::MetierEventDraft {
                 etablissement_id: etab,
                 type_name: ev::DEMANDE_EFFACEMENT_DECIDEE.into(),
@@ -1376,10 +1704,21 @@ impl PgEnt {
         .await
         .map_err(db)?
         .rows_affected();
-        let purges = rapport.observations_purgees + rapport.punitions_purgees + rapport.archives_eliminees;
+        let purges =
+            rapport.observations_purgees + rapport.punitions_purgees + rapport.archives_eliminees;
         if purges > 0 {
             // Événement agrégé, sans élève (DIS-320) ; le journal garde la trace codée.
-            journaliser(&mut tx, etab, "purge", etab, "purge_effectuee", None, Origine::Systeme, None).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "purge",
+                etab,
+                "purge_effectuee",
+                None,
+                Origine::Systeme,
+                None,
+            )
+            .await?;
             tx.publier(ent_events::MetierEventDraft {
                 etablissement_id: etab,
                 type_name: ev::PURGE_EFFECTUEE.into(),
@@ -1398,7 +1737,12 @@ impl PgEnt {
 }
 
 /// Nombre de sanctions de l'élève visées par un effacement (`toutes` : terme de la scolarité ; sinon : demande).
-async fn visees(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, toutes: bool) -> Result<i64, EntDbError> {
+async fn visees(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    toutes: bool,
+) -> Result<i64, EntDbError> {
     sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM ent_dis_sanction WHERE etablissement_id = $1 AND eleve_id = $2 AND efface_le IS NULL
                   AND ($3 OR categorie NOT IN ('exclusion_definitive', 'exclusion_definitive_service')))",

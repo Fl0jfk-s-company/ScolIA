@@ -36,16 +36,39 @@ pub mod bornes {
 }
 
 /// Motifs d'une ouverture en urgence (liste fermée, aussi en base).
-pub const MOTIFS_URGENCE: [&str; 6] = ["malaise", "blessure", "crise", "evacuation", "recherche_famille", "autre_urgence"];
+pub const MOTIFS_URGENCE: [&str; 6] = [
+    "malaise",
+    "blessure",
+    "crise",
+    "evacuation",
+    "recherche_famille",
+    "autre_urgence",
+];
 /// Fonctions du cercle de soins.
 pub const FONCTIONS_CERCLE: [&str; 4] = ["infirmier", "medecin", "remplacant", "referent_pai"];
 /// Catégories du journal des accès (aussi en base).
-pub const CATEGORIES_ACCES: [&str; 18] = ["fiche", "fiche_pdf", "pai", "pai_piece", "pai_organisation", "pai_a_reviser",
-    "passages", "fiche_urgence", "fiche_urgence_complete", "journal", "configuration", "dossier_dpo",
+pub const CATEGORIES_ACCES: [&str; 18] = [
+    "fiche",
+    "fiche_pdf",
+    "pai",
+    "pai_piece",
+    "pai_organisation",
+    "pai_a_reviser",
+    "passages",
+    "fiche_urgence",
+    "fiche_urgence_complete",
+    "journal",
+    "configuration",
+    "dossier_dpo",
     // Lot S2a (6410) : registre des mouvements, son export, « qui est à l'infirmerie ».
-    "registre", "registre_export", "mouvements",
+    "registre",
+    "registre_export",
+    "mouvements",
     // Lot S2c (6412) : consignes d'un élève ou du jour, export de la restauration, trousses.
-    "consignes", "consignes_export", "trousses"];
+    "consignes",
+    "consignes_export",
+    "trousses",
+];
 
 pub(crate) fn refus(nature: RefusMetier, m: &'static str) -> EntDbError {
     EntDbError::Refus(nature, m)
@@ -70,13 +93,23 @@ pub mod regles {
     }
 
     /// Un membre est actif au jour donné : non retiré et dans ses dates.
-    pub fn membre_actif(du: NaiveDate, au: Option<NaiveDate>, retire: bool, jour: NaiveDate) -> bool {
+    pub fn membre_actif(
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+        retire: bool,
+        jour: NaiveDate,
+    ) -> bool {
         !retire && du <= jour && au.is_none_or(|a| a >= jour)
     }
 
     /// Dates d'un membre du cercle : début au plus tôt aujourd'hui (aucune désignation rétroactive), fin après le
     /// début ; une remplaçante a une fin, un an au plus après le début.
-    pub fn dates_membre(fonction: &str, du: NaiveDate, au: Option<NaiveDate>, jour: NaiveDate) -> Result<(), &'static str> {
+    pub fn dates_membre(
+        fonction: &str,
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+        jour: NaiveDate,
+    ) -> Result<(), &'static str> {
         if du < jour {
             return Err("une désignation ne se date pas dans le passé");
         }
@@ -102,7 +135,9 @@ pub mod regles {
         match (fonction, role) {
             ("infirmier" | "remplacant", Some(Role::Infirmerie)) => true,
             ("medecin", Some(Role::Infirmerie | Role::Personnel)) => true,
-            ("referent_pai", Some(r)) => !matches!(r, Role::Parent | Role::Eleve | Role::Infirmerie | Role::Psy),
+            ("referent_pai", Some(r)) => {
+                !matches!(r, Role::Parent | Role::Eleve | Role::Infirmerie | Role::Psy)
+            }
             _ => false,
         }
     }
@@ -236,11 +271,18 @@ pub struct FiltreJournal {
 // ── Lectures internes ───────────────────────────────────────────────────────────────────────────────────────
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
 /// Niveau courant (`n0` sans ligne) et attestation en vigueur.
-async fn niveau_courant(conn: &mut PgConnection, etab: Uuid) -> Result<(String, Option<Uuid>), EntDbError> {
+async fn niveau_courant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<(String, Option<Uuid>), EntDbError> {
     let r: Option<(String, Option<Uuid>)> = sqlx::query_as(
         "SELECT niveau, attestation_id FROM ent_san_niveau WHERE etablissement_id = $1 FOR UPDATE",
     )
@@ -251,9 +293,16 @@ async fn niveau_courant(conn: &mut PgConnection, etab: Uuid) -> Result<(String, 
     Ok(r.unwrap_or_else(|| ("n0".into(), None)))
 }
 
-async fn journaliser_niveau(conn: &mut PgConnection, etab: Uuid, action: &str, avant: Option<&str>, apres: Option<&str>,
-                            attestation: Option<Uuid>, motif: Option<&str>, acteur: Option<Uuid>)
-    -> Result<(), EntDbError> {
+async fn journaliser_niveau(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    action: &str,
+    avant: Option<&str>,
+    apres: Option<&str>,
+    attestation: Option<Uuid>,
+    motif: Option<&str>,
+    acteur: Option<Uuid>,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_san_niveau_journal (id, etablissement_id, action, niveau_avant, niveau_apres, attestation_id,
                                              motif, acteur)
@@ -273,7 +322,11 @@ async fn journaliser_niveau(conn: &mut PgConnection, etab: Uuid, action: &str, a
     Ok(())
 }
 
-async fn cercle(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<MembreCercleVue>, EntDbError> {
+async fn cercle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<MembreCercleVue>, EntDbError> {
     sqlx::query_as(
         "SELECT c.id, c.user_id, u.display_name AS nom, c.fonction, c.du, c.au, c.retire_le,
                 (c.retire_le IS NULL AND c.du <= $2 AND (c.au IS NULL OR c.au >= $2)
@@ -292,7 +345,11 @@ async fn cercle(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<
 }
 
 /// Le compte est-il un soignant actif du cercle (infirmier ou remplaçante) ?
-pub(crate) async fn infirmier_du_cercle(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn infirmier_du_cercle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_san_cercle_membre c
                          WHERE c.etablissement_id = $1 AND c.user_id = $2 AND c.retire_le IS NULL
@@ -307,9 +364,18 @@ pub(crate) async fn infirmier_du_cercle(conn: &mut PgConnection, etab: Uuid, use
 }
 
 impl PgEnt {
-    pub(crate) async fn s1_exiger(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, action: Action)
-        -> Result<(), EntDbError> {
-        if self.a_action_etablissement_conn(conn, etab, acteur, role, action).await? {
+    pub(crate) async fn s1_exiger(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement_conn(conn, etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -320,8 +386,14 @@ impl PgEnt {
 
     /// Trace une lecture de santé dans `ent_san_acces`, **avant** de la servir : une erreur refuse la lecture
     /// (fail-closed). Aucun contenu : catégorie, élève, casquette. Validée dans sa propre transaction.
-    pub async fn tracer_acces_sante(&self, etab: Uuid, lecteur: Uuid, role: &str, eleve_id: Option<Uuid>,
-                                    categorie: &'static str) -> Result<(), EntDbError> {
+    pub async fn tracer_acces_sante(
+        &self,
+        etab: Uuid,
+        lecteur: Uuid,
+        role: &str,
+        eleve_id: Option<Uuid>,
+        categorie: &'static str,
+    ) -> Result<(), EntDbError> {
         debug_assert!(CATEGORIES_ACCES.contains(&categorie));
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -343,9 +415,15 @@ impl PgEnt {
     }
 
     /// Trace une ouverture en urgence (SAN-307) : motif, seuil sur 24 heures (signalé, jamais refusé).
-    pub(crate) async fn tracer_acces_sante_urgence(&self, etab: Uuid, lecteur: Uuid, role: &str, eleve_id: Uuid,
-                                                   categorie: &'static str, motif: &'static str)
-        -> Result<(), EntDbError> {
+    pub(crate) async fn tracer_acces_sante_urgence(
+        &self,
+        etab: Uuid,
+        lecteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        categorie: &'static str,
+        motif: &'static str,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_san_acces (id, etablissement_id, lecteur_id, casquette, categorie, eleve_id, contexte,
@@ -370,21 +448,36 @@ impl PgEnt {
     }
 
     /// Ouvrir en urgence la fiche minimale d'un élève (vie scolaire, SAN-307).
-    pub async fn sante_urgence_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                motif: &str) -> Result<crate::sante_acc::FicheUrgence, EntDbError> {
+    pub async fn sante_urgence_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        motif: &str,
+    ) -> Result<crate::sante_acc::FicheUrgence, EntDbError> {
         let Some(motif) = MOTIFS_URGENCE.iter().copied().find(|m| *m == motif) else {
             return Err(refus(RefusMetier::Invalide, "motif d'urgence inconnu"));
         };
-        self.fiche_urgence_interne(etab, acteur, role, eleve_id, Utc::now(), Some(motif)).await
+        self.fiche_urgence_interne(etab, acteur, role, eleve_id, Utc::now(), Some(motif))
+            .await
     }
 
     /// Journal des accès santé : l'infirmerie **du cercle** (titulaire ou remplaçante en fonction) et le DPO (rôle
     /// paramétrable portant `sante.journal.lire`). La lecture du journal est elle-même tracée.
-    pub async fn sante_journal_acces_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, filtre: FiltreJournal)
-        -> Result<Vec<LigneAccesSante>, EntDbError> {
+    pub async fn sante_journal_acces_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        filtre: FiltreJournal,
+    ) -> Result<Vec<LigneAccesSante>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteJournalLire).await?;
-        if Role::parse(role) == Some(Role::Infirmerie) && !infirmier_du_cercle(&mut tx, etab, acteur).await? {
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteJournalLire)
+            .await?;
+        if Role::parse(role) == Some(Role::Infirmerie)
+            && !infirmier_du_cercle(&mut tx, etab, acteur).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let lignes: Vec<LigneAccesSante> = sqlx::query_as(
@@ -402,15 +495,22 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, filtre.eleve_id, "journal").await?;
+        self.tracer_acces_sante(etab, acteur, role, filtre.eleve_id, "journal")
+            .await?;
         Ok(lignes)
     }
 
     /// Le cercle accuse réception d'un accès d'urgence (une fois).
-    pub async fn sante_urgence_accuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, acces_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn sante_urgence_accuser_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        acces_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteJournalLire).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteJournalLire)
+            .await?;
         if !infirmier_du_cercle(&mut tx, etab, acteur).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -433,7 +533,11 @@ impl PgEnt {
 
     // ── Niveaux (SAN-100 à 104, 113) ────────────────────────────────────────────────────────────────────────
 
-    async fn etat_module_tx(&self, conn: &mut PgConnection, etab: Uuid) -> Result<EtatModuleSante, EntDbError> {
+    async fn etat_module_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let jour = aujourdhui(conn, etab).await?;
         let n: Option<(String, DateTime<Utc>, Option<Uuid>, Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT niveau, depuis, attestation_id, demande, demande_le FROM ent_san_niveau WHERE etablissement_id = $1",
@@ -451,8 +555,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let membres = cercle(conn, etab, jour).await?;
-        let soignant = membres.iter().any(|m| m.actif && regles::soignant(&m.fonction) && m.fonction != "medecin");
-        let referent = membres.iter().any(|m| m.actif && m.fonction == "referent_pai");
+        let soignant = membres
+            .iter()
+            .any(|m| m.actif && regles::soignant(&m.fonction) && m.fonction != "medecin");
+        let referent = membres
+            .iter()
+            .any(|m| m.actif && m.fonction == "referent_pai");
         let urgences: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_san_acces WHERE etablissement_id = $1 AND contexte = 'urgence' AND vu_le IS NULL",
         )
@@ -489,23 +597,39 @@ impl PgEnt {
     }
 
     /// État du module : niveau, demande, attestations, cercle, journal de configuration (SAN-100, 113).
-    pub async fn sante_module_etat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<EtatModuleSante, EntDbError> {
+    pub async fn sante_module_etat_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleLire).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleLire)
+            .await?;
         let e = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Demander un niveau (SAN-101). N-2 : refusé, le cabinet hébergé HDS n'existe pas (R-S2).
-    pub async fn sante_module_demander_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, niveau: &str)
-        -> Result<EtatModuleSante, EntDbError> {
+    pub async fn sante_module_demander_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        niveau: &str,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer)
+            .await?;
         match niveau {
             "n1" => {}
-            "n2" => return Err(refus(RefusMetier::Conflit, "N-2 exige le cabinet hébergé HDS, qui n'existe pas encore")),
+            "n2" => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "N-2 exige le cabinet hébergé HDS, qui n'existe pas encore",
+                ))
+            }
             _ => return Err(refus(RefusMetier::Invalide, "niveau inconnu")),
         }
         let (courant, _) = niveau_courant(&mut tx, etab).await?;
@@ -525,29 +649,54 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_niveau(&mut tx, etab, "demande", Some("n0"), Some("n0"), None, None, Some(acteur)).await?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "demande",
+            Some("n0"),
+            Some("n0"),
+            None,
+            None,
+            Some(acteur),
+        )
+        .await?;
         let e = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Attester l'avis écrit du DPO pour un niveau (SAN-102). Personne par défaut : rôle paramétrable du DPO.
-    pub async fn sante_module_attester_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a: Attester)
-        -> Result<AttestationVue, EntDbError> {
+    pub async fn sante_module_attester_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        a: Attester,
+    ) -> Result<AttestationVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleAttester).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleAttester)
+            .await?;
         if !matches!(a.niveau.as_str(), "n1" | "n2") {
             return Err(refus(RefusMetier::Invalide, "niveau inconnu"));
         }
         if !matches!(a.avis.as_str(), "favorable" | "defavorable") {
-            return Err(refus(RefusMetier::Invalide, "avis inconnu (favorable ou défavorable)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "avis inconnu (favorable ou défavorable)",
+            ));
         }
         if !texte_ligne(&a.reference, 3, 120) {
-            return Err(refus(RefusMetier::Invalide, "référence de l'avis : 3 à 120 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "référence de l'avis : 3 à 120 caractères, sur une ligne",
+            ));
         }
         let jour = aujourdhui(&mut tx, etab).await?;
         if !regles::avis_date_valide(a.avis_le, jour) {
-            return Err(refus(RefusMetier::Invalide, "un avis du DPO n'est jamais futur et date d'un an au plus"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "un avis du DPO n'est jamais futur et date d'un an au plus",
+            ));
         }
         let id = Uuid::new_v4();
         let v: AttestationVue = sqlx::query_as(
@@ -568,24 +717,49 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (courant, _) = niveau_courant(&mut tx, etab).await?;
-        journaliser_niveau(&mut tx, etab, "attestation", Some(&courant), Some(&courant), Some(id), None, Some(acteur))
-            .await?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "attestation",
+            Some(&courant),
+            Some(&courant),
+            Some(id),
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Révoquer une attestation (DPO). Si elle est en vigueur, l'établissement revient en N-0 dans la même transaction.
-    pub async fn sante_module_revoquer_attestation_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                             attestation_id: Uuid, motif: &str)
-        -> Result<EtatModuleSante, EntDbError> {
+    pub async fn sante_module_revoquer_attestation_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        attestation_id: Uuid,
+        motif: &str,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleAttester).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleAttester)
+            .await?;
         if !texte_ligne(motif, 5, 300) {
-            return Err(refus(RefusMetier::Invalide, "motif : 5 à 300 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "motif : 5 à 300 caractères, sur une ligne",
+            ));
         }
         let (courant, en_vigueur) = niveau_courant(&mut tx, etab).await?;
         if en_vigueur == Some(attestation_id) {
-            self.revenir_n0(&mut tx, etab, &courant, acteur, "Attestation du DPO révoquée").await?;
+            self.revenir_n0(
+                &mut tx,
+                etab,
+                &courant,
+                acteur,
+                "Attestation du DPO révoquée",
+            )
+            .await?;
         }
         let n = sqlx::query(
             "UPDATE ent_san_attestation SET revoquee_le = now(), revoquee_par = $3, motif_revocation = $4
@@ -602,15 +776,30 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journaliser_niveau(&mut tx, etab, "revocation", None, None, Some(attestation_id), Some(motif.trim()),
-                           Some(acteur)).await?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "revocation",
+            None,
+            None,
+            Some(attestation_id),
+            Some(motif.trim()),
+            Some(acteur),
+        )
+        .await?;
         let e = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(e)
     }
 
-    async fn revenir_n0(&self, conn: &mut PgConnection, etab: Uuid, courant: &str, acteur: Uuid, motif: &str)
-        -> Result<(), EntDbError> {
+    async fn revenir_n0(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        courant: &str,
+        acteur: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         sqlx::query(
             "UPDATE ent_san_niveau SET niveau = 'n0', attestation_id = NULL, depuis = now(), modifie_par = $2
               WHERE etablissement_id = $1",
@@ -620,18 +809,39 @@ impl PgEnt {
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        journaliser_niveau(conn, etab, "desactivation", Some(courant), Some("n0"), None, Some(motif), Some(acteur)).await
+        journaliser_niveau(
+            conn,
+            etab,
+            "desactivation",
+            Some(courant),
+            Some("n0"),
+            None,
+            Some(motif),
+            Some(acteur),
+        )
+        .await
     }
 
     /// Activer N-1 (SAN-101) : attestation favorable du DPO en vigueur pour N-1 et cercle non vide (un soignant actif
     /// ou un référent PAI en mode sans infirmière). N-2 : refusé (R-S2).
-    pub async fn sante_module_activer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, niveau: &str)
-        -> Result<EtatModuleSante, EntDbError> {
+    pub async fn sante_module_activer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        niveau: &str,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer)
+            .await?;
         match niveau {
             "n1" => {}
-            "n2" => return Err(refus(RefusMetier::Conflit, "N-2 exige le cabinet hébergé HDS, qui n'existe pas encore")),
+            "n2" => {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "N-2 exige le cabinet hébergé HDS, qui n'existe pas encore",
+                ))
+            }
             _ => return Err(refus(RefusMetier::Invalide, "niveau inconnu")),
         }
         let (courant, _) = niveau_courant(&mut tx, etab).await?;
@@ -648,10 +858,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let Some(attestation) = attestation else {
-            return Err(refus(RefusMetier::Conflit, "N-1 exige l'avis favorable du DPO, attesté et non révoqué"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "N-1 exige l'avis favorable du DPO, attesté et non révoqué",
+            ));
         };
         let jour = aujourdhui(&mut tx, etab).await?;
-        if !cercle(&mut tx, etab, jour).await?.iter().any(|m| m.actif && m.fonction != "medecin") {
+        if !cercle(&mut tx, etab, jour)
+            .await?
+            .iter()
+            .any(|m| m.actif && m.fonction != "medecin")
+        {
             return Err(refus(RefusMetier::Conflit,
                              "le cercle de soins est vide : désigner une infirmière, une remplaçante ou un référent PAI"));
         }
@@ -668,20 +885,38 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_niveau(&mut tx, etab, "activation", Some(&courant), Some("n1"), Some(attestation), None, Some(acteur))
-            .await?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "activation",
+            Some(&courant),
+            Some("n1"),
+            Some(attestation),
+            None,
+            Some(acteur),
+        )
+        .await?;
         let e = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(e)
     }
 
     /// Désactiver (retour en N-0, SAN-104) ; retire aussi une demande en attente. Les données restent, illisibles.
-    pub async fn sante_module_desactiver_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, motif: &str)
-        -> Result<EtatModuleSante, EntDbError> {
+    pub async fn sante_module_desactiver_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        motif: &str,
+    ) -> Result<EtatModuleSante, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer)
+            .await?;
         if !texte_ligne(motif, 3, 300) {
-            return Err(refus(RefusMetier::Invalide, "motif : 3 à 300 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "motif : 3 à 300 caractères, sur une ligne",
+            ));
         }
         let (courant, _) = niveau_courant(&mut tx, etab).await?;
         if courant == "n0" {
@@ -696,12 +931,25 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected();
             if n == 0 {
-                return Err(refus(RefusMetier::Conflit, "le module est déjà en N-0, sans demande"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "le module est déjà en N-0, sans demande",
+                ));
             }
-            journaliser_niveau(&mut tx, etab, "demande_retiree", Some("n0"), Some("n0"), None, Some(motif.trim()),
-                               Some(acteur)).await?;
+            journaliser_niveau(
+                &mut tx,
+                etab,
+                "demande_retiree",
+                Some("n0"),
+                Some("n0"),
+                None,
+                Some(motif.trim()),
+                Some(acteur),
+            )
+            .await?;
         } else {
-            self.revenir_n0(&mut tx, etab, &courant, acteur, motif.trim()).await?;
+            self.revenir_n0(&mut tx, etab, &courant, acteur, motif.trim())
+                .await?;
         }
         let e = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
@@ -728,7 +976,11 @@ impl PgEnt {
 
     /// Labo et semis seulement : pose N-1 avec une attestation fictive, ou revient en N-0 (données fictives, R-S33).
     #[cfg_attr(not(any(test, feature = "labo")), allow(dead_code))]
-    pub(crate) async fn sante_niveau_labo(&self, etab: Uuid, actif: bool) -> Result<(), EntDbError> {
+    pub(crate) async fn sante_niveau_labo(
+        &self,
+        etab: Uuid,
+        actif: bool,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (courant, _) = niveau_courant(&mut tx, etab).await?;
         if actif && courant == "n0" {
@@ -752,7 +1004,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journaliser_niveau(&mut tx, etab, "semis", Some("n0"), Some("n1"), Some(a), None, None).await?;
+            journaliser_niveau(
+                &mut tx,
+                etab,
+                "semis",
+                Some("n0"),
+                Some("n1"),
+                Some(a),
+                None,
+                None,
+            )
+            .await?;
         } else if !actif && courant != "n0" {
             // L'attestation fictive du labo ne survit pas au retour en N-0 : révoquée aussitôt.
             let a: Option<Uuid> = sqlx::query_scalar(
@@ -775,7 +1037,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            journaliser_niveau(&mut tx, etab, "semis", Some(&courant), Some("n0"), None, None, None).await?;
+            journaliser_niveau(
+                &mut tx,
+                etab,
+                "semis",
+                Some(&courant),
+                Some("n0"),
+                None,
+                None,
+                None,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)
     }
@@ -783,10 +1055,16 @@ impl PgEnt {
     /// Labo seulement (feature `labo`, données fictives, R-S33) : la direction (`sante.module.gerer`) ouvre N-1 avec une
     /// attestation fictive, ou revient en N-0, pour les recettes HTTP qui éprouvent les routes de santé.
     #[cfg(feature = "labo")]
-    pub async fn sante_niveau_labo_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, actif: bool)
-        -> Result<bool, EntDbError> {
+    pub async fn sante_niveau_labo_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actif: bool,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleGerer)
+            .await?;
         tx.commit().await.map_err(db)?;
         self.sante_niveau_labo(etab, actif).await?;
         self.module_sante_actif(etab).await
@@ -796,18 +1074,28 @@ impl PgEnt {
 
     /// Ajouter un membre au cercle : un compte de l'établissement, jamais soi-même, au rôle admis pour la fonction ;
     /// un référent PAI seulement quand aucune infirmière ni remplaçante n'est en fonction (mode sans infirmière).
-    pub async fn sante_cercle_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: AjoutMembre)
-        -> Result<MembreCercleVue, EntDbError> {
+    pub async fn sante_cercle_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: AjoutMembre,
+    ) -> Result<MembreCercleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteCercleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteCercleGerer)
+            .await?;
         if !FONCTIONS_CERCLE.contains(&m.fonction.as_str()) {
             return Err(refus(RefusMetier::Invalide, "fonction inconnue"));
         }
         if m.user_id == acteur {
-            return Err(refus(RefusMetier::Interdit, "on ne s'inscrit pas soi-même dans le cercle de soins"));
+            return Err(refus(
+                RefusMetier::Interdit,
+                "on ne s'inscrit pas soi-même dans le cercle de soins",
+            ));
         }
         let jour = aujourdhui(&mut tx, etab).await?;
-        regles::dates_membre(&m.fonction, m.du, m.au, jour).map_err(|e| refus(RefusMetier::Invalide, e))?;
+        regles::dates_membre(&m.fonction, m.du, m.au, jour)
+            .map_err(|e| refus(RefusMetier::Invalide, e))?;
         let role_membre: Option<String> = sqlx::query_scalar(
             "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2",
         )
@@ -820,17 +1108,28 @@ impl PgEnt {
             return Err(introuvable());
         };
         if !regles::role_admis(&m.fonction, Role::parse(&role_membre)) {
-            return Err(refus(RefusMetier::Invalide, "ce compte ne peut pas tenir cette fonction du cercle"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "ce compte ne peut pas tenir cette fonction du cercle",
+            ));
         }
         let membres = cercle(&mut tx, etab, jour).await?;
         if m.fonction == "referent_pai"
-            && membres.iter().any(|x| x.actif && matches!(x.fonction.as_str(), "infirmier" | "remplacant"))
+            && membres
+                .iter()
+                .any(|x| x.actif && matches!(x.fonction.as_str(), "infirmier" | "remplacant"))
         {
             return Err(refus(RefusMetier::Conflit,
                              "un référent PAI se désigne seulement sans infirmière en fonction (mode sans infirmière)"));
         }
-        if membres.iter().any(|x| x.retire_le.is_none() && x.user_id == m.user_id && x.fonction == m.fonction) {
-            return Err(refus(RefusMetier::Conflit, "ce compte tient déjà cette fonction"));
+        if membres
+            .iter()
+            .any(|x| x.retire_le.is_none() && x.user_id == m.user_id && x.fonction == m.fonction)
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce compte tient déjà cette fonction",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -847,19 +1146,43 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser_niveau(&mut tx, etab, "cercle_ajout", None, None, None, Some(&m.fonction), Some(acteur)).await?;
-        let v = cercle(&mut tx, etab, jour).await?.into_iter().find(|x| x.id == id).ok_or_else(introuvable)?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "cercle_ajout",
+            None,
+            None,
+            None,
+            Some(&m.fonction),
+            Some(acteur),
+        )
+        .await?;
+        let v = cercle(&mut tx, etab, jour)
+            .await?
+            .into_iter()
+            .find(|x| x.id == id)
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Retirer un membre du cercle (motif, une fois).
-    pub async fn sante_cercle_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, membre_id: Uuid,
-                                                motif: &str) -> Result<(), EntDbError> {
+    pub async fn sante_cercle_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        membre_id: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteCercleGerer).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteCercleGerer)
+            .await?;
         if !texte_ligne(motif, 5, 300) {
-            return Err(refus(RefusMetier::Invalide, "motif : 5 à 300 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "motif : 5 à 300 caractères, sur une ligne",
+            ));
         }
         let n = sqlx::query(
             "UPDATE ent_san_cercle_membre SET retire_le = now(), retire_par = $3, motif_retrait = $4
@@ -876,14 +1199,29 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        journaliser_niveau(&mut tx, etab, "cercle_retrait", None, None, None, Some(motif.trim()), Some(acteur)).await?;
+        journaliser_niveau(
+            &mut tx,
+            etab,
+            "cercle_retrait",
+            None,
+            None,
+            None,
+            Some(motif.trim()),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
     // ── Majorité (R-S13) ────────────────────────────────────────────────────────────────────────────────────
 
-    async fn eleve_majeur_du_compte(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Uuid, EntDbError> {
+    async fn eleve_majeur_du_compte(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Uuid, EntDbError> {
         if Role::parse(role) != Some(Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
@@ -898,23 +1236,33 @@ impl PgEnt {
         let Some(eleve) = eleve else {
             return Err(EntDbError::Forbidden);
         };
-        let majeur: bool = sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))")
-            .bind(etab)
-            .bind(eleve)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+        let majeur: bool =
+            sqlx::query_scalar("SELECT ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))")
+                .bind(etab)
+                .bind(eleve)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db)?;
         if !majeur {
-            return Err(refus(RefusMetier::Conflit, "avant la majorité, l'accès suit l'autorité parentale"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "avant la majorité, l'accès suit l'autorité parentale",
+            ));
         }
         Ok(eleve)
     }
 
     /// Les accès que l'élève majeur a rouverts.
-    pub async fn sante_acces_majeur_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<AccesMajeurVue>, EntDbError> {
+    pub async fn sante_acces_majeur_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<AccesMajeurVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
+        let eleve = self
+            .eleve_majeur_du_compte(&mut tx, etab, acteur, role)
+            .await?;
         let v = sqlx::query_as(
             "SELECT id, user_id, ouvert_le, revoque_le FROM ent_san_acces_majeur
               WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY ouvert_le DESC, id",
@@ -929,10 +1277,17 @@ impl PgEnt {
     }
 
     /// L'élève majeur rouvre l'accès d'un compte lié (lien actif) à sa santé.
-    pub async fn sante_acces_majeur_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, user_id: Uuid)
-        -> Result<AccesMajeurVue, EntDbError> {
+    pub async fn sante_acces_majeur_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        user_id: Uuid,
+    ) -> Result<AccesMajeurVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
+        let eleve = self
+            .eleve_majeur_du_compte(&mut tx, etab, acteur, role)
+            .await?;
         let lie: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
@@ -968,10 +1323,17 @@ impl PgEnt {
     }
 
     /// L'élève majeur révoque un accès qu'il avait rouvert.
-    pub async fn sante_acces_majeur_revoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, acces_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn sante_acces_majeur_revoquer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        acces_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
+        let eleve = self
+            .eleve_majeur_du_compte(&mut tx, etab, acteur, role)
+            .await?;
         let n = sqlx::query(
             "UPDATE ent_san_acces_majeur SET revoque_le = now(), revoque_par = $4
               WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 AND revoque_le IS NULL",
@@ -994,13 +1356,19 @@ impl PgEnt {
 
     /// Ce que le DPO lit pour rendre son avis : niveau et attestations, cercle, ce que N-1 contient et ne contient
     /// jamais, matrice des droits santé par profil, données de santé indirectes des autres socles, hébergement.
-    pub async fn sante_dossier_dpo_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<DossierAvisDpo, EntDbError> {
+    pub async fn sante_dossier_dpo_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<DossierAvisDpo, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleLire).await?;
+        self.s1_exiger(&mut tx, etab, acteur, role, Action::SanteModuleLire)
+            .await?;
         let etat = self.etat_module_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "dossier_dpo").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "dossier_dpo")
+            .await?;
         Ok(DossierAvisDpo {
             etat,
             donnees_n1: vec![
@@ -1035,8 +1403,18 @@ impl PgEnt {
 
 /// Matrice des droits santé du modèle par défaut (dossier d'avis du DPO).
 pub fn matrice_sante() -> Vec<DroitParRole> {
-    let roles = [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Prof, Role::Infirmerie,
-                 Role::Psy, Role::Accueil, Role::Personnel, Role::Compta];
+    let roles = [
+        Role::Admin,
+        Role::Direction,
+        Role::Administratif,
+        Role::Cpe,
+        Role::Prof,
+        Role::Infirmerie,
+        Role::Psy,
+        Role::Accueil,
+        Role::Personnel,
+        Role::Compta,
+    ];
     roles
         .iter()
         .map(|r| {
@@ -1045,14 +1423,19 @@ pub fn matrice_sante() -> Vec<DroitParRole> {
                 // Toutes portées (lot S2a : le professeur envoie les élèves de ses classes).
                 .filter(|(a, _)| {
                     let c = a.code();
-                    c.starts_with("sante.") || c.starts_with("psy.") || c == "contraintes.lire"
+                    c.starts_with("sante.")
+                        || c.starts_with("psy.")
+                        || c == "contraintes.lire"
                         || c == "documents.lire_sante"
                 })
                 .map(|(a, _)| a.code())
                 .collect();
             droits.sort_unstable();
             droits.dedup();
-            DroitParRole { role: r.as_str(), droits }
+            DroitParRole {
+                role: r.as_str(),
+                droits,
+            }
         })
         .collect()
 }
@@ -1073,21 +1456,41 @@ mod tests {
         assert!(!avis_date_valide(d(2026, 12, 1), jour), "jamais futur");
         assert!(!avis_date_valide(d(2025, 11, 29), jour), "un an au plus");
         assert!(dates_membre("infirmier", jour, None, jour).is_ok());
-        assert!(dates_membre("infirmier", d(2026, 11, 29), None, jour).is_err(), "pas de désignation rétroactive");
-        assert!(dates_membre("remplacant", jour, None, jour).is_err(), "une remplaçante a une fin");
-        assert!(dates_membre("remplacant", jour, Some(d(2028, 1, 1)), jour).is_err(), "un an au plus");
+        assert!(
+            dates_membre("infirmier", d(2026, 11, 29), None, jour).is_err(),
+            "pas de désignation rétroactive"
+        );
+        assert!(
+            dates_membre("remplacant", jour, None, jour).is_err(),
+            "une remplaçante a une fin"
+        );
+        assert!(
+            dates_membre("remplacant", jour, Some(d(2028, 1, 1)), jour).is_err(),
+            "un an au plus"
+        );
         assert!(dates_membre("remplacant", jour, Some(d(2027, 2, 1)), jour).is_ok());
-        assert!(dates_membre("medecin", jour, Some(d(2026, 11, 1)), jour).is_err(), "fin avant le début");
+        assert!(
+            dates_membre("medecin", jour, Some(d(2026, 11, 1)), jour).is_err(),
+            "fin avant le début"
+        );
         assert!(membre_actif(jour, None, false, jour));
         assert!(!membre_actif(jour, None, true, jour));
         assert!(!membre_actif(d(2026, 12, 1), None, false, jour));
-        assert!(!membre_actif(d(2026, 11, 1), Some(d(2026, 11, 29)), false, jour));
+        assert!(!membre_actif(
+            d(2026, 11, 1),
+            Some(d(2026, 11, 29)),
+            false,
+            jour
+        ));
         assert!(role_admis("infirmier", Some(Role::Infirmerie)));
         assert!(!role_admis("infirmier", Some(Role::Direction)));
         assert!(role_admis("medecin", Some(Role::Personnel)));
         assert!(role_admis("referent_pai", Some(Role::Cpe)));
         assert!(!role_admis("referent_pai", Some(Role::Parent)));
-        assert!(!role_admis("referent_pai", Some(Role::Infirmerie)), "le référent PAI est non soignant");
+        assert!(
+            !role_admis("referent_pai", Some(Role::Infirmerie)),
+            "le référent PAI est non soignant"
+        );
         assert!(!role_admis("inconnue", Some(Role::Infirmerie)));
     }
 
@@ -1096,14 +1499,24 @@ mod tests {
         let m = matrice_sante();
         let de = |r: &str| m.iter().find(|x| x.role == r).unwrap().droits.clone();
         for r in ["admin", "direction", "administratif", "compta", "prof"] {
-            assert!(!de(r).iter().any(|c| matches!(*c, "sante.lire" | "sante.saisir" | "documents.lire_sante")),
-                    "{r} : {:?}", de(r));
+            assert!(
+                !de(r)
+                    .iter()
+                    .any(|c| matches!(*c, "sante.lire" | "sante.saisir" | "documents.lire_sante")),
+                "{r} : {:?}",
+                de(r)
+            );
         }
         assert!(de("direction").contains(&"sante.module.gerer"));
-        assert!(!de("direction").contains(&"sante.module.attester"), "personne n'atteste par défaut");
+        assert!(
+            !de("direction").contains(&"sante.module.attester"),
+            "personne n'atteste par défaut"
+        );
         assert!(!de("direction").contains(&"sante.journal.lire"));
         assert!(de("infirmerie").contains(&"sante.journal.lire"));
-        assert!(m.iter().all(|x| !x.droits.contains(&"sante.module.attester")));
+        assert!(m
+            .iter()
+            .all(|x| !x.droits.contains(&"sante.module.attester")));
         assert_eq!(CATEGORIES_ACCES.len(), 18);
     }
 
@@ -1111,12 +1524,26 @@ mod tests {
     /// nouveau chemin (route Leptos, mobile, IA, labo) passe par les mêmes commandes. Les tests sont exclus.
     #[test]
     fn un_seul_service_ecrit_la_sante() {
-        const PERMIS: [&str; 10] = ["ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
-                                  "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
-                                  "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
-                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs"];
-        const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
-                                   "ent_contrainte_publiee"];
+        const PERMIS: [&str; 10] = [
+            "ent-db/src/infirmerie_repo.rs",
+            "ent-db/src/sante_acc.rs",
+            "ent-db/src/sante_s1.rs",
+            "ent-db/src/sante_s2.rs",
+            "ent-db/src/sante_s2b.rs",
+            "ent-db/src/sante_s2c.rs",
+            "ent-db/src/sante_s3.rs",
+            "ent-db/src/sante_s3/renouvellement.rs",
+            "ent-db/src/sante_s3/inaptitudes.rs",
+            "ent-db/src/sante_s7.rs",
+        ];
+        const TABLES: [&str; 6] = [
+            "ent_san_",
+            "ent_pai_",
+            "ent_fiche_sante",
+            "ent_infirmerie_passage",
+            "ent_sante_",
+            "ent_contrainte_publiee",
+        ];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut fichiers = Vec::new();
         let mut pile = vec![racine.clone()];
@@ -1136,13 +1563,19 @@ mod tests {
         assert!(fichiers.len() > 100, "parcours des sources");
         let mut fautes = Vec::new();
         for f in fichiers {
-            let rel = f.strip_prefix(&racine).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = f
+                .strip_prefix(&racine)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             let rel = rel.trim_start_matches("crates/").to_string();
             if PERMIS.contains(&rel.as_str()) {
                 continue;
             }
             let texte = std::fs::read_to_string(&f).unwrap_or_default();
-            let mots: Vec<&str> = texte.split(|c: char| c.is_whitespace() || c == '"' || c == '(').filter(|m| !m.is_empty())
+            let mots: Vec<&str> = texte
+                .split(|c: char| c.is_whitespace() || c == '"' || c == '(')
+                .filter(|m| !m.is_empty())
                 .collect();
             for w in mots.windows(3) {
                 let (verbe, cible) = match (w[0], w[1]) {
@@ -1157,7 +1590,9 @@ mod tests {
                 }
             }
         }
-        assert!(fautes.is_empty(), "écritures santé hors du service (R-S32) : {fautes:?}");
+        assert!(
+            fautes.is_empty(),
+            "écritures santé hors du service (R-S32) : {fautes:?}"
+        );
     }
 }
-

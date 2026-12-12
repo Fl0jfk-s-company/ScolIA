@@ -25,8 +25,8 @@ use chrono::Utc;
 use ent_db::EntDbError;
 use ent_types::afaire::{
     AFaire, ApercuAction, CorpsPrise, CorpsReattribution, ExecutionAction, FileAfaire, MesFiles,
-    NiveauPrise, Orpheline, RapportRapprochement, ResultatAction, Supervision,
-    MESSAGE_DEJA_PRISE, MESSAGE_DEJA_TRAITEE,
+    NiveauPrise, Orpheline, RapportRapprochement, ResultatAction, Supervision, MESSAGE_DEJA_PRISE,
+    MESSAGE_DEJA_TRAITEE,
 };
 use uuid::Uuid;
 
@@ -139,7 +139,12 @@ async fn mes_files(
     session: EntSession,
 ) -> Result<Json<MesFiles>, (StatusCode, String)> {
     s.ent
-        .mes_files(session.etablissement_id, session.user_id, &session.role, Utc::now())
+        .mes_files(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(erreur)
@@ -297,7 +302,10 @@ mod tests {
     fn deja_prise_est_un_409_sans_nom() {
         let (code, texte) = erreur(EntDbError::ConflitDossier(MESSAGE_DEJA_PRISE));
         assert_eq!(code, StatusCode::CONFLICT);
-        assert_eq!(texte, "Cette tâche est déjà prise en charge par un collègue.");
+        assert_eq!(
+            texte,
+            "Cette tâche est déjà prise en charge par un collègue."
+        );
     }
 
     /// R-PO7, R-PO38 : « déjà traitée » est toujours le même code et le même texte.

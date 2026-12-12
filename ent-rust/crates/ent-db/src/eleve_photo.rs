@@ -17,8 +17,8 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
-    est_majeur_le, famille_peut_proposer_coordonnee, plan_poser_photo_eleve, valider_motif_photo, DomainError,
-    PoserPhotoEleve, SourcePhoto, StatutPhoto, PHOTOS_EN_ATTENTE_MAX,
+    est_majeur_le, famille_peut_proposer_coordonnee, plan_poser_photo_eleve, valider_motif_photo,
+    DomainError, PoserPhotoEleve, SourcePhoto, StatutPhoto, PHOTOS_EN_ATTENTE_MAX,
 };
 use ent_auth::{Action, Role};
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -107,7 +107,8 @@ impl From<PhotoRow> for PhotoVue {
     }
 }
 
-const COLONNES: &str = "id, eleve_id, source, statut, mime, taille_octets, prise_le, propose_par, propose_le, \
+const COLONNES: &str =
+    "id, eleve_id, source, statut, mime, taille_octets, prise_le, propose_par, propose_le, \
                         decide_par, decide_le, motif_code";
 
 /// L'élève est-il majeur ou émancipé à ce jour ? (la famille ne gère alors plus ses données propres)
@@ -161,7 +162,10 @@ impl PgEnt {
     ) -> Result<QualiteActeur, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         if parsed.is_staff() {
-            if !self.a_action_etablissement(etab, acteur, role, action_personnel).await? {
+            if !self
+                .a_action_etablissement(etab, acteur, role, action_personnel)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
@@ -203,9 +207,12 @@ impl PgEnt {
         eleve: Uuid,
         action_personnel: Action,
     ) -> Result<QualiteActeur, EntDbError> {
-        let q = self.qualite_sur_la_fiche(etab, acteur, role, eleve, action_personnel).await?;
+        let q = self
+            .qualite_sur_la_fiche(etab, acteur, role, eleve, action_personnel)
+            .await?;
         if q == QualiteActeur::Personnel {
-            self.exiger_pas_de_conflit(etab, acteur, role, eleve).await?;
+            self.exiger_pas_de_conflit(etab, acteur, role, eleve)
+                .await?;
         }
         Ok(q)
     }
@@ -262,12 +269,18 @@ impl PgEnt {
         .execute(&mut **tx)
         .await?;
         if r.rows_affected() != 1 {
-            return Err(EntDbError::ConflitDossier("cette photo n'est plus en attente de décision"));
+            return Err(EntDbError::ConflitDossier(
+                "cette photo n'est plus en attente de décision",
+            ));
         }
         Ok(())
     }
 
-    async fn refus_ouvert_tx(tx: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<bool, EntDbError> {
+    async fn refus_ouvert_tx(
+        tx: &mut PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<bool, EntDbError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve_photo_refus
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND leve_le IS NULL)",
@@ -279,7 +292,11 @@ impl PgEnt {
     }
 
     /// ELV-16 : propose (et, pour le personnel, valide aussitôt) une photo.
-    pub async fn proposer_photo(&self, role: &str, cmd: ProposerPhoto) -> Result<PhotoVue, EntDbError> {
+    pub async fn proposer_photo(
+        &self,
+        role: &str,
+        cmd: ProposerPhoto,
+    ) -> Result<PhotoVue, EntDbError> {
         self.proposer_photo_a(role, cmd, Utc::now()).await
     }
 
@@ -290,11 +307,18 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<PhotoVue, EntDbError> {
         let (etab, eleve, acteur) = (cmd.etablissement_id, cmd.eleve_id, cmd.acteur);
-        let qualite = self.qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer).await?;
+        let qualite = self
+            .qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer)
+            .await?;
         // D2 : signature binaire, liste blanche « photo », taille maximale configurable.
         let valide = self
             .politique_fichiers()
-            .valider(UsageFichier::Photo, "photo", Some(&cmd.content_type), &cmd.octets)
+            .valider(
+                UsageFichier::Photo,
+                "photo",
+                Some(&cmd.content_type),
+                &cmd.octets,
+            )
             .map_err(EntDbError::Fichier)?;
         let ext = plan_poser_photo_eleve(PoserPhotoEleve {
             etablissement_id: etab,
@@ -316,7 +340,9 @@ impl PgEnt {
             .bind(maintenant)
             .fetch_one(&mut *tx)
             .await?;
-        if qualite == QualiteActeur::Famille && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if qualite == QualiteActeur::Famille
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             // Une famille ne gère plus la photo d'un majeur ou d'un émancipé : elle n'a plus rien à y voir.
             return Err(DomainError::NotFound.into());
         }
@@ -338,15 +364,21 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if en_attente >= PHOTOS_EN_ATTENTE_MAX {
-            return Err(EntDbError::ConflitDossier("trop de photos en attente : en décider d'abord"));
+            return Err(EntDbError::ConflitDossier(
+                "trop de photos en attente : en décider d'abord",
+            ));
         }
         // F2 : l'objet est réécrit SANS métadonnées (EXIF, GPS, commentaires), pixels intacts.
         let propre = crate::photo_nettoyage::sans_metadonnees(valide.mime, &cmd.octets)
             .map_err(EntDbError::SaisieInvalide)?;
         // Objet immuable : une nouvelle photo = un nouvel objet `{etab}/trombi/{eleve}/{uuid}.{ext}`.
         let id = Uuid::new_v4();
-        let cle = format!("{etab}/trombi/{eleve}/{id}.{}", ent_object::sanitize_ext(&ext));
-        self.stocker_objet(etab, &cle, Some(valide.mime), &propre).await?;
+        let cle = format!(
+            "{etab}/trombi/{eleve}/{id}.{}",
+            ent_object::sanitize_ext(&ext)
+        );
+        self.stocker_objet(etab, &cle, Some(valide.mime), &propre)
+            .await?;
         // F2 : si la transaction échoue APRÈS l'écriture de l'objet, l'objet n'est référencé par rien :
         // il est retiré (sauf si la ligne existe, cas d'un commit dont la réponse s'est perdue).
         let suite = async {
@@ -399,11 +431,13 @@ impl PgEnt {
     async fn retirer_objet_orphelin(&self, etab: Uuid, photo: Uuid, cle: &str) {
         let existe = async {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_photo WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(photo)
-                .fetch_one(&mut *tx)
-                .await?;
+            let n: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM ent_eleve_photo WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(photo)
+            .fetch_one(&mut *tx)
+            .await?;
             Ok::<bool, EntDbError>(n > 0)
         }
         .await;
@@ -431,9 +465,16 @@ impl PgEnt {
     }
 
     async fn photo_tx(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<PhotoVue, EntDbError> {
-        let sql = format!("SELECT {COLONNES} FROM ent_eleve_photo WHERE etablissement_id = $1 AND id = $2");
-        let r: Option<PhotoRow> = sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(&mut *tx).await?;
-        r.map(PhotoVue::from).ok_or_else(|| DomainError::NotFound.into())
+        let sql = format!(
+            "SELECT {COLONNES} FROM ent_eleve_photo WHERE etablissement_id = $1 AND id = $2"
+        );
+        let r: Option<PhotoRow> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        r.map(PhotoVue::from)
+            .ok_or_else(|| DomainError::NotFound.into())
     }
 
     /// Verrouille la photo (et sa fiche) pour une décision ; `NotFound` si elle est absente ou
@@ -447,15 +488,29 @@ impl PgEnt {
         photo: Uuid,
     ) -> Result<PhotoVue, EntDbError> {
         let sql = format!("SELECT {COLONNES} FROM ent_eleve_photo WHERE etablissement_id = $1 AND id = $2 FOR UPDATE");
-        let r: Option<PhotoRow> = sqlx::query_as(&sql).bind(etab).bind(photo).fetch_optional(&mut **tx).await?;
+        let r: Option<PhotoRow> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(photo)
+            .fetch_optional(&mut **tx)
+            .await?;
         let vue: PhotoVue = r.ok_or(DomainError::NotFound)?.into();
-        self.exiger_eleve_visible(etab, acteur, role, vue.eleve_id).await?;
-        self.exiger_pas_de_conflit(etab, acteur, role, vue.eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, vue.eleve_id)
+            .await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, vue.eleve_id)
+            .await?;
         Ok(vue)
     }
 
-    async fn exiger_gestion_photo(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ElevesPhotoGerer).await? {
+    async fn exiger_gestion_photo(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesPhotoGerer)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -463,8 +518,15 @@ impl PgEnt {
     }
 
     /// ELV-16 : valide une photo proposée (la photo validée précédente est retirée).
-    pub async fn valider_photo(&self, role: &str, etab: Uuid, acteur: Uuid, photo: Uuid) -> Result<PhotoVue, EntDbError> {
-        self.valider_photo_a(role, etab, acteur, photo, Utc::now()).await
+    pub async fn valider_photo(
+        &self,
+        role: &str,
+        etab: Uuid,
+        acteur: Uuid,
+        photo: Uuid,
+    ) -> Result<PhotoVue, EntDbError> {
+        self.valider_photo_a(role, etab, acteur, photo, Utc::now())
+            .await
     }
 
     pub async fn valider_photo_a(
@@ -477,16 +539,32 @@ impl PgEnt {
     ) -> Result<PhotoVue, EntDbError> {
         self.exiger_gestion_photo(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let p = self.photo_a_decider(&mut tx, role, etab, acteur, photo).await?;
+        let p = self
+            .photo_a_decider(&mut tx, role, etab, acteur, photo)
+            .await?;
         if !StatutPhoto::parse(&p.statut).is_some_and(|s| s.peut_passer_a(StatutPhoto::Validee)) {
-            return Err(EntDbError::ConflitDossier("cette photo n'est plus en attente de décision"));
+            return Err(EntDbError::ConflitDossier(
+                "cette photo n'est plus en attente de décision",
+            ));
         }
         if Self::refus_ouvert_tx(&mut tx, etab, p.eleve_id).await? {
-            return Err(EntDbError::ConflitDossier("la photo administrative est refusée : lever le refus d'abord"));
+            return Err(EntDbError::ConflitDossier(
+                "la photo administrative est refusée : lever le refus d'abord",
+            ));
         }
         Self::valider_tx(&mut tx, etab, p.eleve_id, photo, acteur, maintenant).await?;
-        journaliser_tx(&mut tx, etab, Some(p.eleve_id), acteur, "eleve_photo", "photo_validee", "Photo validée", role, maintenant)
-            .await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(p.eleve_id),
+            acteur,
+            "eleve_photo",
+            "photo_validee",
+            "Photo validée",
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_photo_tx(&mut tx, etab, p.eleve_id, acteur, photo, "validee").await?;
         let vue = Self::photo_tx(&mut tx, etab, photo).await?;
         tx.commit().await?;
@@ -502,7 +580,16 @@ impl PgEnt {
         photo: Uuid,
         motif_code: &str,
     ) -> Result<PhotoVue, EntDbError> {
-        self.decider_sans_validation(role, etab, acteur, photo, motif_code, StatutPhoto::Rejetee, Utc::now()).await
+        self.decider_sans_validation(
+            role,
+            etab,
+            acteur,
+            photo,
+            motif_code,
+            StatutPhoto::Rejetee,
+            Utc::now(),
+        )
+        .await
     }
 
     /// ELV-16 : retire la photo validée (motif codé obligatoire) ; la fiche n'a plus de photo.
@@ -514,7 +601,16 @@ impl PgEnt {
         photo: Uuid,
         motif_code: &str,
     ) -> Result<PhotoVue, EntDbError> {
-        self.decider_sans_validation(role, etab, acteur, photo, motif_code, StatutPhoto::Retiree, Utc::now()).await
+        self.decider_sans_validation(
+            role,
+            etab,
+            acteur,
+            photo,
+            motif_code,
+            StatutPhoto::Retiree,
+            Utc::now(),
+        )
+        .await
     }
 
     pub async fn decider_sans_validation(
@@ -530,9 +626,13 @@ impl PgEnt {
         self.exiger_gestion_photo(etab, acteur, role).await?;
         let motif = valider_motif_photo(motif_code).map_err(invalide)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let p = self.photo_a_decider(&mut tx, role, etab, acteur, photo).await?;
+        let p = self
+            .photo_a_decider(&mut tx, role, etab, acteur, photo)
+            .await?;
         if !StatutPhoto::parse(&p.statut).is_some_and(|s| s.peut_passer_a(cible)) {
-            return Err(EntDbError::ConflitDossier("cette photo n'est pas dans l'état attendu"));
+            return Err(EntDbError::ConflitDossier(
+                "cette photo n'est pas dans l'état attendu",
+            ));
         }
         sqlx::query(
             "UPDATE ent_eleve_photo SET statut = $3, decide_par = $4, decide_le = $5, motif_code = $6
@@ -551,7 +651,18 @@ impl PgEnt {
         } else {
             ("photo_retiree", "Photo retirée")
         };
-        journaliser_tx(&mut tx, etab, Some(p.eleve_id), acteur, "eleve_photo", action, libelle, role, maintenant).await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(p.eleve_id),
+            acteur,
+            "eleve_photo",
+            action,
+            libelle,
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_photo_tx(&mut tx, etab, p.eleve_id, acteur, photo, cible.code()).await?;
         let vue = Self::photo_tx(&mut tx, etab, photo).await?;
         tx.commit().await?;
@@ -582,7 +693,11 @@ impl PgEnt {
             "SELECT {COLONNES} FROM ent_eleve_photo WHERE etablissement_id = $1 AND eleve_id = $2
               ORDER BY propose_le DESC, id"
         );
-        let l: Vec<PhotoRow> = sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *tx).await?;
+        let l: Vec<PhotoRow> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *tx)
+            .await?;
         Ok(l.into_iter().map(PhotoVue::from).collect())
     }
 
@@ -620,7 +735,8 @@ impl PgEnt {
         acteur: Uuid,
         eleve: Uuid,
     ) -> Result<(), EntDbError> {
-        self.enregistrer_refus_photo_a(role, etab, acteur, eleve, Utc::now()).await
+        self.enregistrer_refus_photo_a(role, etab, acteur, eleve, Utc::now())
+            .await
     }
 
     pub async fn enregistrer_refus_photo_a(
@@ -631,7 +747,9 @@ impl PgEnt {
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let qualite = self.qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer).await?;
+        let qualite = self
+            .qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer)
+            .await?;
         let source = match qualite {
             QualiteActeur::Personnel => "etablissement",
             QualiteActeur::Famille => "famille",
@@ -640,7 +758,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Self::verrouiller_fiche(&mut tx, etab, eleve).await?;
         if Self::refus_ouvert_tx(&mut tx, etab, eleve).await? {
-            return Err(EntDbError::ConflitDossier("le refus de la photo est déjà enregistré"));
+            return Err(EntDbError::ConflitDossier(
+                "le refus de la photo est déjà enregistré",
+            ));
         }
         let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
             .bind(etab)
@@ -648,7 +768,9 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await?;
         // M1 : la famille n'a plus rien à dire sur la photo d'un majeur ou d'un émancipé (404).
-        if qualite == QualiteActeur::Famille && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if qualite == QualiteActeur::Famille
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             return Err(DomainError::NotFound.into());
         }
         sqlx::query(
@@ -686,16 +808,33 @@ impl PgEnt {
         .bind(maintenant)
         .execute(&mut *tx)
         .await?;
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_photo", "photo_refus_enregistre", "Refus de la photo administrative", role, maintenant)
-            .await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_photo",
+            "photo_refus_enregistre",
+            "Refus de la photo administrative",
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_photo_tx(&mut tx, etab, eleve, acteur, Uuid::nil(), "refusee").await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// ELV-42 : lève le refus (révocable par la famille, l'élève ou le secrétariat).
-    pub async fn lever_refus_photo(&self, role: &str, etab: Uuid, acteur: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-        self.lever_refus_photo_a(role, etab, acteur, eleve, Utc::now()).await
+    pub async fn lever_refus_photo(
+        &self,
+        role: &str,
+        etab: Uuid,
+        acteur: Uuid,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.lever_refus_photo_a(role, etab, acteur, eleve, Utc::now())
+            .await
     }
 
     pub async fn lever_refus_photo_a(
@@ -706,7 +845,9 @@ impl PgEnt {
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let qualite = self.qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer).await?;
+        let qualite = self
+            .qualite_ecriture_fiche(etab, acteur, role, eleve, Action::ElevesPhotoGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Self::verrouiller_fiche(&mut tx, etab, eleve).await?;
         let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
@@ -714,7 +855,9 @@ impl PgEnt {
             .bind(maintenant)
             .fetch_one(&mut *tx)
             .await?;
-        if qualite == QualiteActeur::Famille && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if qualite == QualiteActeur::Famille
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             return Err(DomainError::NotFound.into());
         }
         // M1 : seul le personnel, ou la même source que celle qui a posé le refus, peut le lever.
@@ -738,15 +881,29 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(DomainError::NotFound.into());
         }
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_photo", "photo_refus_leve", "Refus de la photo administrative levé", role, maintenant)
-            .await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_photo",
+            "photo_refus_leve",
+            "Refus de la photo administrative levé",
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_photo_tx(&mut tx, etab, eleve, acteur, Uuid::nil(), "refus_leve").await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Élèves de `ids` qui ont refusé la photo administrative (silhouette dans les listes).
-    pub(crate) async fn eleves_refus_photo(&self, etab: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, EntDbError> {
+    pub(crate) async fn eleves_refus_photo(
+        &self,
+        etab: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, EntDbError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }

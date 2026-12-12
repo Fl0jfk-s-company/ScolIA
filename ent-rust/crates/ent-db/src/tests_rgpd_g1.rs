@@ -471,7 +471,14 @@ async fn g1_tableau_des_sanctions_a_effacer() {
     use ent_discipline::{AutoriteExterne, CategorieSanction};
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let decision = jour - chrono::Duration::days(30);
-    let avert = sanction(&ent, &cast, CategorieSanction::Avertissement, AutoriteExterne::Chef, decision).await;
+    let avert = sanction(
+        &ent,
+        &cast,
+        CategorieSanction::Avertissement,
+        AutoriteExterne::Chef,
+        decision,
+    )
+    .await;
     let definitive = sanction(
         &ent,
         &cast,
@@ -503,7 +510,10 @@ async fn g1_tableau_des_sanctions_a_effacer() {
         .await
         .unwrap();
     assert_eq!(
-        t.iter().find(|s| s.sanction_id == avert.sanction_id).unwrap().etat,
+        t.iter()
+            .find(|s| s.sanction_id == avert.sanction_id)
+            .unwrap()
+            .etat,
         "echue"
     );
     let (effacee,): (Option<chrono::DateTime<chrono::Utc>>,) =

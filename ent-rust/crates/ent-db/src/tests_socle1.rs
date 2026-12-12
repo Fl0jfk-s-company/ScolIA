@@ -40,24 +40,47 @@ async fn socle1_prof_ne_lit_que_ses_eleves() {
     assert!(suivis.contains(&harry) && !suivis.contains(&draco));
 
     // Notes et vie scolaire : ses élèves seulement.
-    assert!(ent.actor_can_read_notes(etab, rogue, prof, harry).await.unwrap());
-    assert!(!ent.actor_can_read_notes(etab, rogue, prof, draco).await.unwrap());
-    assert!(ent.actor_can_read_absences(etab, rogue, prof, harry).await.unwrap());
-    assert!(!ent.actor_can_read_absences(etab, rogue, prof, draco).await.unwrap());
+    assert!(ent
+        .actor_can_read_notes(etab, rogue, prof, harry)
+        .await
+        .unwrap());
+    assert!(!ent
+        .actor_can_read_notes(etab, rogue, prof, draco)
+        .await
+        .unwrap());
+    assert!(ent
+        .actor_can_read_absences(etab, rogue, prof, harry)
+        .await
+        .unwrap());
+    assert!(!ent
+        .actor_can_read_absences(etab, rogue, prof, draco)
+        .await
+        .unwrap());
     // Journal de l'élève.
     assert!(ent
         .list_journal_eleve_for_actor(etab, rogue, prof, harry, 10)
         .await
         .is_ok());
     assert!(matches!(
-        ent.list_journal_eleve_for_actor(etab, rogue, prof, draco, 10).await,
+        ent.list_journal_eleve_for_actor(etab, rogue, prof, draco, 10)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Les autres personnels gardent le périmètre de l'établissement.
     for p in [&cast.cpe, &cast.direction, &cast.administratif] {
         let r = p.role.as_str();
-        assert!(ent.actor_can_read_notes(etab, p.user_id, r, draco).await.unwrap(), "{r}");
-        assert!(ent.actor_can_read_absences(etab, p.user_id, r, draco).await.unwrap(), "{r}");
+        assert!(
+            ent.actor_can_read_notes(etab, p.user_id, r, draco)
+                .await
+                .unwrap(),
+            "{r}"
+        );
+        assert!(
+            ent.actor_can_read_absences(etab, p.user_id, r, draco)
+                .await
+                .unwrap(),
+            "{r}"
+        );
     }
 }
 
@@ -117,10 +140,12 @@ async fn socle1_justification_reservee_a_la_vie_scolaire_et_aux_responsables() {
     let etab = cast.etablissement_id;
     let harry = cast.eleve_lea_id;
     let rogue = cast.profs[0].user_id;
-    assert!(!ent
-        .actor_can_justifier_absence(etab, rogue, Role::Prof.as_str(), harry)
-        .await
-        .unwrap(), "un professeur, même de l'élève, ne justifie pas");
+    assert!(
+        !ent.actor_can_justifier_absence(etab, rogue, Role::Prof.as_str(), harry)
+            .await
+            .unwrap(),
+        "un professeur, même de l'élève, ne justifie pas"
+    );
     assert!(ent
         .actor_can_justifier_absence(etab, cast.cpe.user_id, Role::Cpe.as_str(), harry)
         .await
@@ -158,12 +183,18 @@ async fn socle1_messagerie_prof_limitee_a_ses_eleves_et_a_ses_fils() {
         .list_fils_for_actor(etab, rogue, prof, None, true, None)
         .await
         .unwrap();
-    assert!(!boite.iter().any(|f| f.id == fil_draco.id), "fil hors périmètre listé");
+    assert!(
+        !boite.iter().any(|f| f.id == fil_draco.id),
+        "fil hors périmètre listé"
+    );
     assert!(boite.iter().all(|f| f.eleve_id != draco));
     assert!(matches!(
-        ent.list_messages_for_actor(etab, rogue, prof, fil_draco.id).await,
+        ent.list_messages_for_actor(etab, rogue, prof, fil_draco.id)
+            .await,
         // M2 : 404 uniforme (même réponse qu'un fil absent), et non plus un 403.
-        Err(EntDbError::Domain(domain_eleve::DomainError::MsgFilIntrouvable))
+        Err(EntDbError::Domain(
+            domain_eleve::DomainError::MsgFilIntrouvable
+        ))
     ));
     let r = ent
         .ouvrir_fil_for_actor(
@@ -279,16 +310,28 @@ async fn socle1_remplacant_suit_la_classe_pendant_la_fenetre() {
     ent.poser_edt_exception_for_actor(Role::Direction.as_str(), cmd(remplacant))
         .await
         .unwrap();
-    assert!(ent.prof_suit_eleve_le(etab, remplacant, draco, jour).await.unwrap(), "le jour remplacé");
-    assert!(!ent.prof_suit_eleve(etab, remplacant, draco).await.unwrap(), "pas avant le jour (D12)");
-    for d in [-1, 1, 7, 30] {
-        assert!(!ent
-            .prof_suit_eleve_le(etab, remplacant, draco, jour + chrono::Duration::days(d))
+    assert!(
+        ent.prof_suit_eleve_le(etab, remplacant, draco, jour)
             .await
-            .unwrap(), "hors du jour remplacé (décalage {d})");
+            .unwrap(),
+        "le jour remplacé"
+    );
+    assert!(
+        !ent.prof_suit_eleve(etab, remplacant, draco).await.unwrap(),
+        "pas avant le jour (D12)"
+    );
+    for d in [-1, 1, 7, 30] {
+        assert!(
+            !ent.prof_suit_eleve_le(etab, remplacant, draco, jour + chrono::Duration::days(d))
+                .await
+                .unwrap(),
+            "hors du jour remplacé (décalage {d})"
+        );
     }
-    assert!(!ent
-        .prof_suit_eleve(etab, remplacant, cast.eleve_lea_id)
-        .await
-        .unwrap(), "seulement la classe remplacée");
+    assert!(
+        !ent.prof_suit_eleve(etab, remplacant, cast.eleve_lea_id)
+            .await
+            .unwrap(),
+        "seulement la classe remplacée"
+    );
 }

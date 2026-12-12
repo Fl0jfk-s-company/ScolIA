@@ -19,8 +19,8 @@ use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    conflit, db, inserer_avoirs, inserer_lignes, introuvable, lignes_existantes, publier_finance, AvoirAFaire,
-    LigneAFacturer,
+    conflit, db, inserer_avoirs, inserer_lignes, introuvable, lignes_existantes, publier_finance,
+    AvoirAFaire, LigneAFacturer,
 };
 use crate::outbox::Causalite;
 use crate::service::EntDbError;
@@ -82,7 +82,9 @@ pub(crate) async fn decider_tx(
     if !b.appliquer {
         let motif = b.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
         let Some(motif) = motif else {
-            return Err(crate::finances::invalide("un refus se motive (300 caractères)"));
+            return Err(crate::finances::invalide(
+                "un refus se motive (300 caractères)",
+            ));
         };
         sqlx::query(
             "UPDATE ent_fin_consequence SET statut = 'refusee', decide_par = $3, decide_le = now(), motif_refus = $4
@@ -97,10 +99,17 @@ pub(crate) async fn decider_tx(
         .map_err(db)?;
         journaliser_tx(
             conn,
-            &Acte::new(etab, Some(actor), role, Chemin::Comptes, "consequences.refuser", "consequence")
-                .objet(groupe)
-                .eleve(eleve)
-                .motif(motif),
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Comptes,
+                "consequences.refuser",
+                "consequence",
+            )
+            .objet(groupe)
+            .eleve(eleve)
+            .motif(motif),
         )
         .await?;
         return Ok(ResultatConsequencesDto {
@@ -135,7 +144,11 @@ pub(crate) async fn decider_tx(
     }
 
     // 1. Avoirs au payeur sortant (par pièce d'origine).
-    let ids_lignes: Vec<Uuid> = rows.iter().filter(|r| r.sens == "credit").map(|r| r.ligne_id).collect();
+    let ids_lignes: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.sens == "credit")
+        .map(|r| r.ligne_id)
+        .collect();
     let existantes = lignes_existantes(conn, etab, &ids_lignes).await?;
     let mut avoirs: Vec<AvoirAFaire> = Vec::new();
     let mut annee_avoir: Option<String> = None;
@@ -147,13 +160,21 @@ pub(crate) async fn decider_tx(
         // Jamais plus que ce qui reste à créditer sur la ligne : reste **signé** (M3), valable aussi pour une
         // ligne de réduction (total négatif) ; un reste de signe contraire ne laisse rien à créditer.
         let reste = l.total - l.deja_credite;
-        let disponible = if reste.signum() == l.total.signum() { reste.abs() } else { 0 };
+        let disponible = if reste.signum() == l.total.signum() {
+            reste.abs()
+        } else {
+            0
+        };
         let credit = signe * r.montant_centimes.min(disponible);
         avoirs.push(AvoirAFaire {
             origine: l.clone(),
             eleve_id: Some(r.eleve_id),
             credit,
-            libelle: format!("Changement de payeur au {} — {}", r.date_effet.format("%d/%m/%Y"), l.libelle),
+            libelle: format!(
+                "Changement de payeur au {} — {}",
+                r.date_effet.format("%d/%m/%Y"),
+                l.libelle
+            ),
             source_cle: format!("chgpayeur:{}", r.id),
             periode: None,
         });
@@ -228,7 +249,11 @@ pub(crate) async fn decider_tx(
             eleve_id: Some(r.eleve_id),
             article_id: src.article_id,
             categorie: src.categorie.clone().unwrap_or_else(|| "frais".into()),
-            libelle: format!("Changement de payeur au {} — {}", r.date_effet.format("%d/%m/%Y"), src.libelle),
+            libelle: format!(
+                "Changement de payeur au {} — {}",
+                r.date_effet.format("%d/%m/%Y"),
+                src.libelle
+            ),
             quantite: 1,
             unitaire: signe * r.montant_centimes,
             source_cle: format!("chgpayeur:{}", r.id),

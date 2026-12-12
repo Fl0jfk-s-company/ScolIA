@@ -103,8 +103,11 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
     ) -> Result<NaiveDate, EntDbError> {
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        self.aujourdhui_etablissement_conn(&mut tx, etablissement_id).await
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        self.aujourdhui_etablissement_conn(&mut tx, etablissement_id)
+            .await
     }
 
     /// Comme [`Self::aujourdhui_etablissement`], sur la connexion **déjà ouverte** de l'appelant (F7 : aucune connexion
@@ -114,7 +117,12 @@ impl PgEnt {
         conn: &mut sqlx::PgConnection,
         etablissement_id: Uuid,
     ) -> Result<NaiveDate, EntDbError> {
-        crate::tenant_tx::verifier_connexion_etablissement(&mut *conn, etablissement_id, "aujourdhui_etablissement_conn").await;
+        crate::tenant_tx::verifier_connexion_etablissement(
+            &mut *conn,
+            etablissement_id,
+            "aujourdhui_etablissement_conn",
+        )
+        .await;
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
             .bind(etablissement_id)
             .fetch_one(&mut *conn)
@@ -240,7 +248,9 @@ impl PgEnt {
         )
         .await?;
 
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let row: Option<(String, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT role, etat, date_fin FROM ent_membership
               WHERE etablissement_id = $1 AND user_id = $2 FOR UPDATE",
@@ -370,7 +380,9 @@ impl PgEnt {
                 ));
             }
         }
-        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         let row: Option<(String, String, Option<NaiveDate>)> = sqlx::query_as(
             "SELECT role, etat, date_fin FROM ent_membership
               WHERE etablissement_id = $1 AND user_id = $2 FOR UPDATE",

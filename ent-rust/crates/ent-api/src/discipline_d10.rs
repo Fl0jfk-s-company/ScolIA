@@ -15,12 +15,13 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::discipline_d10::{
     AlerteDetail, AlerteVue, BilanCa, BilanHarcelement, EleveSuiviVue, Indicateurs, LigneRegistre,
-    RappelFaitsEtablissement, RegleVigilanceVue, ReglerVigilance, SignalementExterneVue, SyntheseConseil,
-    TableauDeBord, TracerSignalementExterne,
+    RappelFaitsEtablissement, RegleVigilanceVue, ReglerVigilance, SignalementExterneVue,
+    SyntheseConseil, TableauDeBord, TracerSignalementExterne,
 };
 use ent_db::EntDbError;
 use ent_discipline::{
-    ClotureAlerte, DestinataireExterne, IndicateurVigilance, ObjetSignalementExterne, SensibiliteVigilance,
+    ClotureAlerte, DestinataireExterne, IndicateurVigilance, ObjetSignalementExterne,
+    SensibiliteVigilance,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -40,7 +41,10 @@ pub fn routes() -> Router<AppState> {
         // Alertes (DIS-238)
         .route("/discipline/alertes", get(alertes))
         .route("/discipline/alertes/{id}", get(alerte))
-        .route("/discipline/alertes/{id}/prise-en-charge", post(prendre_en_charge))
+        .route(
+            "/discipline/alertes/{id}/prise-en-charge",
+            post(prendre_en_charge),
+        )
         .route("/discipline/alertes/{id}/cloture", post(clore))
         // Suivre un élève (DIS-239)
         .route("/discipline/eleves-suivis", get(eleves_suivis))
@@ -55,12 +59,18 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/pilotage/indicateurs", get(indicateurs))
         .route("/discipline/pilotage/harcelement", get(bilan_harcelement))
         // Signalements externes (DIS-286, RG-17)
-        .route("/discipline/signalements-externes", get(signalements_externes).post(tracer))
+        .route(
+            "/discipline/signalements-externes",
+            get(signalements_externes).post(tracer),
+        )
         .route("/discipline/signalements-externes/rappels", get(rappels))
 }
 
 fn code_inconnu(champ: &str) -> (StatusCode, String) {
-    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue"))
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("{champ} : valeur inconnue"),
+    )
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -82,7 +92,11 @@ fn vide(r: Result<(), EntDbError>) -> Res<StatusCode> {
 // ── Règles de vigilance ────────────────────────────────────────────────────────────────────────────────────
 
 async fn regles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RegleVigilanceVue>>> {
-    json(st.ent.discipline_vigilance_regles_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .discipline_vigilance_regles_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -98,15 +112,22 @@ fn vrai() -> bool {
     true
 }
 
-async fn regler(State(st): State<AppState>, s: EntSession, Json(e): Json<ReglerEntree>)
-    -> Res<Json<RegleVigilanceVue>> {
+async fn regler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<ReglerEntree>,
+) -> Res<Json<RegleVigilanceVue>> {
     let cmd = ReglerVigilance {
         indicateur: lire("indicateur", &e.indicateur, IndicateurVigilance::parse)?,
         seuil: e.seuil,
         fenetre_jours: e.fenetre_jours,
         actif: e.actif,
     };
-    json(st.ent.discipline_vigilance_regler_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    json(
+        st.ent
+            .discipline_vigilance_regler_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -114,10 +135,17 @@ struct SensibiliteEntree {
     sensibilite: String,
 }
 
-async fn sensibilite(State(st): State<AppState>, s: EntSession, Json(e): Json<SensibiliteEntree>)
-    -> Res<Json<Vec<RegleVigilanceVue>>> {
+async fn sensibilite(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<SensibiliteEntree>,
+) -> Res<Json<Vec<RegleVigilanceVue>>> {
     let v = lire("sensibilite", &e.sensibilite, SensibiliteVigilance::parse)?;
-    json(st.ent.discipline_vigilance_sensibilite_for_actor(s.etablissement_id, s.user_id, &s.role, v).await)
+    json(
+        st.ent
+            .discipline_vigilance_sensibilite_for_actor(s.etablissement_id, s.user_id, &s.role, v)
+            .await,
+    )
 }
 
 #[derive(Serialize)]
@@ -126,8 +154,12 @@ struct Evaluation {
 }
 
 async fn evaluer(State(st): State<AppState>, s: EntSession) -> Res<Json<Evaluation>> {
-    json(st.ent.discipline_vigilance_evaluer_for_actor(s.etablissement_id, s.user_id, &s.role).await
-        .map(|alertes_creees| Evaluation { alertes_creees }))
+    json(
+        st.ent
+            .discipline_vigilance_evaluer_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map(|alertes_creees| Evaluation { alertes_creees }),
+    )
 }
 
 // ── Alertes ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -139,17 +171,51 @@ struct AlertesQuery {
     eleve_id: Option<Uuid>,
 }
 
-async fn alertes(State(st): State<AppState>, s: EntSession, Query(q): Query<AlertesQuery>)
-    -> Res<Json<Vec<AlerteVue>>> {
-    json(st.ent.discipline_alertes_for_actor(s.etablissement_id, s.user_id, &s.role, q.closes, q.eleve_id).await)
+async fn alertes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<AlertesQuery>,
+) -> Res<Json<Vec<AlerteVue>>> {
+    json(
+        st.ent
+            .discipline_alertes_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                q.closes,
+                q.eleve_id,
+            )
+            .await,
+    )
 }
 
-async fn alerte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDetail>> {
-    json(st.ent.discipline_alerte_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn alerte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AlerteDetail>> {
+    json(
+        st.ent
+            .discipline_alerte_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn prendre_en_charge(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.discipline_alerte_prendre_en_charge_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn prendre_en_charge(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_alerte_prendre_en_charge_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -157,16 +223,28 @@ struct ClotureEntree {
     cloture: String,
 }
 
-async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<ClotureEntree>)
-    -> Res<StatusCode> {
+async fn clore(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<ClotureEntree>,
+) -> Res<StatusCode> {
     let c = lire("cloture", &e.cloture, ClotureAlerte::parse)?;
-    vide(st.ent.discipline_alerte_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+    vide(
+        st.ent
+            .discipline_alerte_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+            .await,
+    )
 }
 
 // ── Suivre un élève ────────────────────────────────────────────────────────────────────────────────────────
 
 async fn eleves_suivis(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EleveSuiviVue>>> {
-    json(st.ent.discipline_eleves_suivis_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .discipline_eleves_suivis_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -174,13 +252,29 @@ struct SuivreEntree {
     jours: Option<i64>,
 }
 
-async fn suivre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<SuivreEntree>)
-    -> Res<(StatusCode, Json<EleveSuiviVue>)> {
-    cree(st.ent.discipline_suivre_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.jours).await)
+async fn suivre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<SuivreEntree>,
+) -> Res<(StatusCode, Json<EleveSuiviVue>)> {
+    cree(
+        st.ent
+            .discipline_suivre_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.jours)
+            .await,
+    )
 }
 
-async fn arreter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.discipline_arreter_suivi_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn arreter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_arreter_suivi_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 // ── Conseil de classe, tableau de bord ─────────────────────────────────────────────────────────────────────
@@ -191,13 +285,32 @@ struct PeriodeQuery {
     au: NaiveDate,
 }
 
-async fn synthese(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(q): Query<PeriodeQuery>)
-    -> Res<Json<SyntheseConseil>> {
-    json(st.ent.discipline_synthese_conseil_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.du, q.au).await)
+async fn synthese(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<PeriodeQuery>,
+) -> Res<Json<SyntheseConseil>> {
+    json(
+        st.ent
+            .discipline_synthese_conseil_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                q.du,
+                q.au,
+            )
+            .await,
+    )
 }
 
 async fn tableau_de_bord(State(st): State<AppState>, s: EntSession) -> Res<Json<TableauDeBord>> {
-    json(st.ent.discipline_tableau_de_bord_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .discipline_tableau_de_bord_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 // ── Pilotage sans nom ──────────────────────────────────────────────────────────────────────────────────────
@@ -207,23 +320,57 @@ struct AnneeQuery {
     annee: Option<i32>,
 }
 
-async fn registre(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>)
-    -> Res<Json<Vec<LigneRegistre>>> {
-    json(st.ent.discipline_registre_sanctions_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee).await)
+async fn registre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<Vec<LigneRegistre>>> {
+    json(
+        st.ent
+            .discipline_registre_sanctions_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                q.annee,
+            )
+            .await,
+    )
 }
 
-async fn bilan_ca(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>) -> Res<Json<BilanCa>> {
-    json(st.ent.discipline_bilan_ca_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee).await)
+async fn bilan_ca(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<BilanCa>> {
+    json(
+        st.ent
+            .discipline_bilan_ca_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee)
+            .await,
+    )
 }
 
-async fn indicateurs(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeQuery>)
-    -> Res<Json<Indicateurs>> {
-    json(st.ent.discipline_indicateurs_for_actor(s.etablissement_id, s.user_id, &s.role, q.du, q.au).await)
+async fn indicateurs(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<PeriodeQuery>,
+) -> Res<Json<Indicateurs>> {
+    json(
+        st.ent
+            .discipline_indicateurs_for_actor(s.etablissement_id, s.user_id, &s.role, q.du, q.au)
+            .await,
+    )
 }
 
-async fn bilan_harcelement(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>)
-    -> Res<Json<BilanHarcelement>> {
-    json(st.ent.discipline_bilan_harcelement_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee).await)
+async fn bilan_harcelement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<BilanHarcelement>> {
+    json(
+        st.ent
+            .discipline_bilan_harcelement_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee)
+            .await,
+    )
 }
 
 // ── Signalements externes ──────────────────────────────────────────────────────────────────────────────────
@@ -237,8 +384,11 @@ struct TracerEntree {
     reference: Option<String>,
 }
 
-async fn tracer(State(st): State<AppState>, s: EntSession, Json(e): Json<TracerEntree>)
-    -> Res<(StatusCode, Json<SignalementExterneVue>)> {
+async fn tracer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<TracerEntree>,
+) -> Res<(StatusCode, Json<SignalementExterneVue>)> {
     let cmd = TracerSignalementExterne {
         destinataire: lire("destinataire", &e.destinataire, DestinataireExterne::parse)?,
         objet: lire("objet", &e.objet, ObjetSignalementExterne::parse)?,
@@ -246,7 +396,16 @@ async fn tracer(State(st): State<AppState>, s: EntSession, Json(e): Json<TracerE
         signale_le: e.signale_le,
         reference: e.reference,
     };
-    cree(st.ent.discipline_tracer_signalement_externe_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_tracer_signalement_externe_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                cmd,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -254,11 +413,34 @@ struct ObjetQuery {
     objet_id: Option<Uuid>,
 }
 
-async fn signalements_externes(State(st): State<AppState>, s: EntSession, Query(q): Query<ObjetQuery>)
-    -> Res<Json<Vec<SignalementExterneVue>>> {
-    json(st.ent.discipline_signalements_externes_for_actor(s.etablissement_id, s.user_id, &s.role, q.objet_id).await)
+async fn signalements_externes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<ObjetQuery>,
+) -> Res<Json<Vec<SignalementExterneVue>>> {
+    json(
+        st.ent
+            .discipline_signalements_externes_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                q.objet_id,
+            )
+            .await,
+    )
 }
 
-async fn rappels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RappelFaitsEtablissement>>> {
-    json(st.ent.discipline_rappels_faits_etablissement_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+async fn rappels(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<RappelFaitsEtablissement>>> {
+    json(
+        st.ent
+            .discipline_rappels_faits_etablissement_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+            )
+            .await,
+    )
 }

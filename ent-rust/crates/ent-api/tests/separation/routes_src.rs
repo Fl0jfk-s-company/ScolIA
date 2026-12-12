@@ -31,6 +31,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/competences_c7.rs"),
     include_str!("../../src/bourses_b0.rs"),
     include_str!("../../src/orientation_or1.rs"),
+    include_str!("../../src/orientation_or2.rs"),
     include_str!("../../src/competences_c3.rs"),
     include_str!("../../src/cahier.rs"),
     include_str!("../../src/cahier_c3.rs"),
@@ -176,6 +177,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "competences_c7.rs",
     "bourses_b0.rs",
     "orientation_or1.rs",
+    "orientation_or2.rs",
     "competences_c3.rs",
     "cahier.rs",
     "cahier_c3.rs",
@@ -379,7 +381,10 @@ pub fn instancier(chemin: &str) -> String {
     let mut reste = chemin;
     while let Some(d) = reste.find('{') {
         out.push_str(&reste[..d]);
-        let f = reste[d..].find('}').map(|x| d + x).unwrap_or(reste.len() - 1);
+        let f = reste[d..]
+            .find('}')
+            .map(|x| d + x)
+            .unwrap_or(reste.len() - 1);
         let nom = &reste[d + 1..f];
         out.push_str(if nom.starts_with('*') { "x" } else { neutre });
         reste = &reste[f + 1..];

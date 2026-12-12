@@ -26,7 +26,9 @@ pub fn map_sqlx(scope: &str, err: sqlx::Error) -> DomainError {
                 DomainError::Infrastructure => {
                     tracing::error!(scope, sqlstate = %code, "erreur base de données");
                 }
-                _ => tracing::warn!(scope, sqlstate = %code, "erreur base classée en erreur de domaine"),
+                _ => {
+                    tracing::warn!(scope, sqlstate = %code, "erreur base classée en erreur de domaine")
+                }
             }
             return mapped;
         }
@@ -71,8 +73,13 @@ mod tests {
 
     #[test]
     fn classification_sqlstate() {
-        for c in ["22001", "22003", "22007", "22008", "22P02", "22021", "23514", "23502"] {
-            assert!(matches!(classer_sqlstate(c), DomainError::ValeurInvalide), "{c}");
+        for c in [
+            "22001", "22003", "22007", "22008", "22P02", "22021", "23514", "23502",
+        ] {
+            assert!(
+                matches!(classer_sqlstate(c), DomainError::ValeurInvalide),
+                "{c}"
+            );
         }
         for c in ["40001", "40P01"] {
             assert!(matches!(classer_sqlstate(c), DomainError::Reessayer), "{c}");
@@ -81,9 +88,15 @@ mod tests {
         for c in ["23505", "23001", "23P01"] {
             assert!(matches!(classer_sqlstate(c), DomainError::Conflit), "{c}");
         }
-        assert!(matches!(classer_sqlstate("23503"), DomainError::ReferenceInconnue));
+        assert!(matches!(
+            classer_sqlstate("23503"),
+            DomainError::ReferenceInconnue
+        ));
         for c in ["", "08006", "42P01", "53300", "57P01", "XX000"] {
-            assert!(matches!(classer_sqlstate(c), DomainError::Infrastructure), "{c}");
+            assert!(
+                matches!(classer_sqlstate(c), DomainError::Infrastructure),
+                "{c}"
+            );
         }
     }
 }

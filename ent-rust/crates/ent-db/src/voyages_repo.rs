@@ -71,23 +71,35 @@ pub(crate) fn texte_opt(v: Option<&str>, max: usize) -> Result<Option<String>, E
 ///   conservé est le libellé du code, complété du texte saisi s'il y en a un ;
 /// * `autre` : un texte est obligatoire ;
 /// * pas de code : un texte seul vaut `autre` (comme avant le lot V2a).
-pub(crate) fn contournement_motif(code: Option<&str>, texte_saisi: Option<&str>) -> Result<(&'static str, String), EntDbError> {
+pub(crate) fn contournement_motif(
+    code: Option<&str>,
+    texte_saisi: Option<&str>,
+) -> Result<(&'static str, String), EntDbError> {
     let t = texte_opt(texte_saisi, 1000)?;
-    let (code, libelle): (&'static str, &str) = match code.map(str::trim).filter(|c| !c.is_empty()) {
+    let (code, libelle): (&'static str, &str) = match code.map(str::trim).filter(|c| !c.is_empty())
+    {
         Some("transport_en_commun") => ("transport_en_commun", "Transport en commun"),
         Some("a_pied") => ("a_pied", "À pied"),
         Some("vehicule_etablissement") => ("vehicule_etablissement", "Véhicule de l'établissement"),
         Some("autre") | None => ("autre", ""),
-        Some(_) => return Err(refus(RefusMetier::Invalide, "Motif de contournement inconnu.")),
+        Some(_) => {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Motif de contournement inconnu.",
+            ))
+        }
     };
     if code == "autre" {
         let t = t.ok_or_else(|| refus(RefusMetier::Invalide, "Un motif est obligatoire."))?;
         return Ok((code, t));
     }
-    Ok((code, match t {
-        Some(x) => format!("{libelle} — {x}"),
-        None => libelle.to_string(),
-    }))
+    Ok((
+        code,
+        match t {
+            Some(x) => format!("{libelle} — {x}"),
+            None => libelle.to_string(),
+        },
+    ))
 }
 
 // ───────────────────────── Types ─────────────────────────
@@ -642,7 +654,10 @@ fn commandes_disponibles(s: &SortieLigne, acces: &Acces) -> Vec<CommandeDispo> {
 }
 
 impl PgEnt {
-    pub(crate) async fn voyages_droits(&self, a: &Acteur<'_>) -> Result<HashSet<Action>, EntDbError> {
+    pub(crate) async fn voyages_droits(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<HashSet<Action>, EntDbError> {
         let droits = self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
             .await?;
@@ -662,7 +677,10 @@ impl PgEnt {
     }
 }
 
-pub(crate) async fn personne_de(conn: &mut PgConnection, a: &Acteur<'_>) -> Result<Option<Uuid>, EntDbError> {
+pub(crate) async fn personne_de(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+) -> Result<Option<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL",
     )
@@ -1415,7 +1433,8 @@ impl PgEnt {
         version: i32,
         saisie: SortieSaisie,
     ) -> Result<SortieLigne, EntDbError> {
-        self.voyage_modifier_a(a, id, version, saisie, Utc::now()).await
+        self.voyage_modifier_a(a, id, version, saisie, Utc::now())
+            .await
     }
 
     /// Comme [`Self::voyage_modifier`], l'horloge en paramètre (F-e : testable à instant fixe).
@@ -1721,8 +1740,10 @@ impl PgEnt {
                 ));
             }
         }
-        if matches!(cmd, Commande::Autoriser | Commande::ValiderBudget | Commande::SignerDevis)
-            && p.version.is_none()
+        if matches!(
+            cmd,
+            Commande::Autoriser | Commande::ValiderBudget | Commande::SignerDevis
+        ) && p.version.is_none()
         {
             return Err(refus(
                 RefusMetier::Invalide,
@@ -1832,7 +1853,8 @@ impl PgEnt {
                 if !acces.a(Action::VoyagesAutoriser) {
                     return Err(interdit());
                 }
-                let evs = crate::voyages_prestataires_repo::signer_devis(self, &mut t, a, &s, &p).await?;
+                let evs =
+                    crate::voyages_prestataires_repo::signer_devis(self, &mut t, a, &s, &p).await?;
                 extra.extend(evs);
                 signature_faite = true;
                 etat = if ctx.a_budget() {
@@ -1850,7 +1872,8 @@ impl PgEnt {
                     if !acces.a(Action::VoyagesAutoriser) {
                         return Err(interdit());
                     }
-                    let (code, libelle) = contournement_motif(p.motif_code.as_deref(), motif.as_deref())?;
+                    let (code, libelle) =
+                        contournement_motif(p.motif_code.as_deref(), motif.as_deref())?;
                     contournement_code = Some(code);
                     contournement = Some(libelle);
                 } else {
@@ -2018,13 +2041,19 @@ impl PgEnt {
         .await?;
         // Clôture, refus ou annulation : le conducteur et son téléphone sont effacés (NJ-28).
         if est_terminal(&etat) {
-            crate::voyages_prestataires_repo::effacer_contacts_chauffeur(&mut t, a.etablissement_id, id).await?;
+            crate::voyages_prestataires_repo::effacer_contacts_chauffeur(
+                &mut t,
+                a.etablissement_id,
+                id,
+            )
+            .await?;
         }
         t.commit().await.map_err(db)?;
         extra.push(ev);
         self.diffuser_apres_commit(&extra);
         if signature_faite {
-            self.voyages_envois_apres_signature(a.etablissement_id).await;
+            self.voyages_envois_apres_signature(a.etablissement_id)
+                .await;
         }
         Ok(maj)
     }
@@ -2472,8 +2501,15 @@ impl PgEnt {
         motif_code: &str,
         motif_texte: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.voyage_participant_desister_a(a, id, participant_id, motif_code, motif_texte, Utc::now())
-            .await
+        self.voyage_participant_desister_a(
+            a,
+            id,
+            participant_id,
+            motif_code,
+            motif_texte,
+            Utc::now(),
+        )
+        .await
     }
 
     /// Horloge en paramètre (F-e).
@@ -2509,8 +2545,15 @@ impl PgEnt {
         motif_code: &str,
         motif_texte: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.voyage_participant_retirer_a(a, id, participant_id, motif_code, motif_texte, Utc::now())
-            .await
+        self.voyage_participant_retirer_a(
+            a,
+            id,
+            participant_id,
+            motif_code,
+            motif_texte,
+            Utc::now(),
+        )
+        .await
     }
 
     /// Horloge en paramètre (F-e).
@@ -2591,7 +2634,15 @@ impl PgEnt {
         // avoir est PROPOSÉ à chaque payeur ayant versé (jamais une écriture comptable). Refusé si un avoir a déjà
         // été retenu pour lui.
         if crate::voyages_argent_repo::ETATS_PAYANTS.contains(&actuel.as_str()) {
-            crate::voyages_argent_repo::avant_depart_participant(&mut t, a, &s, participant_id, vers, motif_code).await?;
+            crate::voyages_argent_repo::avant_depart_participant(
+                &mut t,
+                a,
+                &s,
+                participant_id,
+                vers,
+                motif_code,
+            )
+            .await?;
         }
         sqlx::query(
             "UPDATE ent_sortie_participant SET etat = $2, rang_attente = NULL, modifie_le = now() WHERE id = $1 AND etablissement_id = $3",
@@ -2738,7 +2789,18 @@ async fn fait_participant(
     motif_code: Option<&str>,
     motif_texte: Option<&str>,
 ) -> Result<(), EntDbError> {
-    fait_participant_a(conn, a, participant, type_fait, avant, apres, motif_code, motif_texte, Utc::now()).await
+    fait_participant_a(
+        conn,
+        a,
+        participant,
+        type_fait,
+        avant,
+        apres,
+        motif_code,
+        motif_texte,
+        Utc::now(),
+    )
+    .await
 }
 
 /// Fait daté d'un participant, instant passé en paramètre (F4).

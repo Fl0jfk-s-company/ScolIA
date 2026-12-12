@@ -2,8 +2,8 @@
 //! (feature `labo`) ; sans `ENT_DATABASE_URL`, ils sont ignorés.
 
 use super::*;
-use chrono::{Duration, NaiveDate};
 use crate::tests_paie_rh1::donner;
+use chrono::{Duration, NaiveDate};
 use uuid::Uuid;
 
 const DIR: &str = "direction";
@@ -45,68 +45,261 @@ async fn etudiant(ent: &PgEnt, etab: Uuid) -> Uuid {
 
 #[tokio::test]
 async fn crous_procedure_complete_et_liste_figee() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     let (vs, dir) = (cast.cpe.user_id, cast.direction.user_id);
     donner(&ent, etab, vs, &["postbac.crous"]).await;
     donner(&ent, etab, dir, &["postbac.crous", "postbac.crous.signer"]).await;
-    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, ent_aujourdhui())").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, ent_aujourdhui())")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
     let e = etudiant(&ent, etab).await;
     let ancien = aujourdhui() - Duration::days(45);
     // Sans déclaration de boursier : refus.
-    assert!(ent.postbac_justificatif_demander(etab, vs, "cpe", e, annee, None).await.is_err());
-    ent.postbac_boursier_declarer(etab, vs, "cpe", e, annee, "secretariat").await.unwrap();
-    assert!(ent.postbac_boursier_declarer(etab, vs, "cpe", e, annee, "inconnue").await.is_err());
+    assert!(ent
+        .postbac_justificatif_demander(etab, vs, "cpe", e, annee, None)
+        .await
+        .is_err());
+    ent.postbac_boursier_declarer(etab, vs, "cpe", e, annee, "secretariat")
+        .await
+        .unwrap();
+    assert!(ent
+        .postbac_boursier_declarer(etab, vs, "cpe", e, annee, "inconnue")
+        .await
+        .is_err());
     // Droit : la vie scolaire ne signe pas, ne dispense pas.
-    let liste = ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap();
-    assert_eq!(liste, ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap(), "une seule liste en préparation");
-    assert!(matches!(ent.postbac_liste_signer(etab, vs, "cpe", liste).await, Err(EntDbError::Forbidden)));
-    assert!(matches!(ent.postbac_dispense_enregistrer(etab, vs, "cpe", e, ancien, ancien, "autre", None).await, Err(EntDbError::Forbidden)));
+    let liste = ent
+        .postbac_liste_preparer(etab, vs, "cpe", annee)
+        .await
+        .unwrap();
+    assert_eq!(
+        liste,
+        ent.postbac_liste_preparer(etab, vs, "cpe", annee)
+            .await
+            .unwrap(),
+        "une seule liste en préparation"
+    );
+    assert!(matches!(
+        ent.postbac_liste_signer(etab, vs, "cpe", liste).await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(matches!(
+        ent.postbac_dispense_enregistrer(etab, vs, "cpe", e, ancien, ancien, "autre", None)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
     // Défaut d'assiduité sans procédure : refus ; procédure en cours : refus.
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, None).await.is_err());
-    let d = ent.postbac_justificatif_demander(etab, vs, "cpe", e, annee, Some(5)).await.unwrap();
+    assert!(ent
+        .postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, None)
+        .await
+        .is_err());
+    let d = ent
+        .postbac_justificatif_demander(etab, vs, "cpe", e, annee, Some(5))
+        .await
+        .unwrap();
     assert_eq!(d.echeance, aujourdhui() + Duration::days(5));
-    assert!(ent.postbac_justificatif_demander(etab, vs, "cpe", e, annee, None).await.is_err(), "une seule demande ouverte");
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, Some(d.id)).await.is_err());
+    assert!(
+        ent.postbac_justificatif_demander(etab, vs, "cpe", e, annee, None)
+            .await
+            .is_err(),
+        "une seule demande ouverte"
+    );
+    assert!(ent
+        .postbac_liste_ajouter(
+            etab,
+            vs,
+            "cpe",
+            liste,
+            e,
+            "defaut_assiduite",
+            ancien,
+            Some(d.id)
+        )
+        .await
+        .is_err());
     // Ni « sans réponse » ni « non justifié » avant l'échéance et sans réponse.
-    assert!(ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "sans_reponse").await.is_err());
-    assert!(ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "non_justifie").await.is_err());
+    assert!(ent
+        .postbac_justificatif_conclure(etab, vs, "cpe", d.id, "sans_reponse")
+        .await
+        .is_err());
+    assert!(ent
+        .postbac_justificatif_conclure(etab, vs, "cpe", d.id, "non_justifie")
+        .await
+        .is_err());
     // Échéance passée (la demande se réécrit seulement par la base d'essai) : sans réponse.
     sqlx::query("ALTER TABLE ent_postbac_justificatif_demande DISABLE TRIGGER ent_postbac_justificatif_conclusion").execute(ent.pool_verif()).await.unwrap();
-    sqlx::query("UPDATE ent_postbac_justificatif_demande SET echeance = $2 WHERE id = $1").bind(d.id).bind(aujourdhui() - Duration::days(1)).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_postbac_justificatif_demande SET echeance = $2 WHERE id = $1")
+        .bind(d.id)
+        .bind(aujourdhui() - Duration::days(1))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     sqlx::query("ALTER TABLE ent_postbac_justificatif_demande ENABLE TRIGGER ent_postbac_justificatif_conclusion").execute(ent.pool_verif()).await.unwrap();
-    ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "sans_reponse").await.unwrap();
-    assert!(ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "non_justifie").await.is_err(), "conclusion non modifiable");
+    ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "sans_reponse")
+        .await
+        .unwrap();
+    assert!(
+        ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "non_justifie")
+            .await
+            .is_err(),
+        "conclusion non modifiable"
+    );
     // Moins d'un mois : refus (R-PBA19) ; un mois et plus : accepté.
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", aujourdhui() - Duration::days(10), Some(d.id)).await.is_err());
-    let ligne = ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, Some(d.id)).await.unwrap();
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, Some(d.id)).await.is_err(), "doublon");
+    assert!(ent
+        .postbac_liste_ajouter(
+            etab,
+            vs,
+            "cpe",
+            liste,
+            e,
+            "defaut_assiduite",
+            aujourdhui() - Duration::days(10),
+            Some(d.id)
+        )
+        .await
+        .is_err());
+    let ligne = ent
+        .postbac_liste_ajouter(
+            etab,
+            vs,
+            "cpe",
+            liste,
+            e,
+            "defaut_assiduite",
+            ancien,
+            Some(d.id),
+        )
+        .await
+        .unwrap();
+    assert!(
+        ent.postbac_liste_ajouter(
+            etab,
+            vs,
+            "cpe",
+            liste,
+            e,
+            "defaut_assiduite",
+            ancien,
+            Some(d.id)
+        )
+        .await
+        .is_err(),
+        "doublon"
+    );
     // Autre étudiant : la demande ne vaut pas pour lui ; non boursier refusé.
     let autre = etudiant(&ent, etab).await;
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "abandon", ancien, None).await.is_err(), "non boursier");
-    ent.postbac_boursier_declarer(etab, vs, "cpe", autre, annee, "crous").await.unwrap();
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "defaut_assiduite", ancien, Some(d.id)).await.is_err());
+    assert!(
+        ent.postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "abandon", ancien, None)
+            .await
+            .is_err(),
+        "non boursier"
+    );
+    ent.postbac_boursier_declarer(etab, vs, "cpe", autre, annee, "crous")
+        .await
+        .unwrap();
+    assert!(ent
+        .postbac_liste_ajouter(
+            etab,
+            vs,
+            "cpe",
+            liste,
+            autre,
+            "defaut_assiduite",
+            ancien,
+            Some(d.id)
+        )
+        .await
+        .is_err());
     // Une dispense qui couvre la date exclut le signalement (R-PBA21), même à la signature.
-    let ab = ent.postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "abandon", ancien, None).await.unwrap();
-    ent.postbac_dispense_enregistrer(etab, dir, "direction", autre, ancien - Duration::days(2), ancien + Duration::days(2), "stage_etranger", None).await.unwrap();
-    assert!(ent.postbac_liste_signer(etab, dir, "direction", liste).await.is_err(), "dispense accordée depuis : la signature revérifie");
-    ent.postbac_liste_retirer(etab, vs, "cpe", ab).await.unwrap();
+    let ab = ent
+        .postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "abandon", ancien, None)
+        .await
+        .unwrap();
+    ent.postbac_dispense_enregistrer(
+        etab,
+        dir,
+        "direction",
+        autre,
+        ancien - Duration::days(2),
+        ancien + Duration::days(2),
+        "stage_etranger",
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        ent.postbac_liste_signer(etab, dir, "direction", liste)
+            .await
+            .is_err(),
+        "dispense accordée depuis : la signature revérifie"
+    );
+    ent.postbac_liste_retirer(etab, vs, "cpe", ab)
+        .await
+        .unwrap();
     // Signature par la direction, puis figée.
-    ent.postbac_liste_signer(etab, dir, DIR, liste).await.unwrap();
-    assert!(ent.postbac_liste_signer(etab, dir, DIR, liste).await.is_err());
-    assert!(ent.postbac_liste_retirer(etab, vs, "cpe", ligne).await.is_err(), "liste signée figée");
-    assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "alternance", ancien, None).await.is_err());
-    assert!(sqlx::query("UPDATE ent_postbac_liste_crous SET signe_le = NULL WHERE id = $1").bind(liste).execute(ent.pool_verif()).await.is_err());
-    assert!(sqlx::query("DELETE FROM ent_postbac_liste_crous_ligne WHERE id = $1").bind(ligne).execute(ent.pool_verif()).await.is_err());
+    ent.postbac_liste_signer(etab, dir, DIR, liste)
+        .await
+        .unwrap();
+    assert!(ent
+        .postbac_liste_signer(etab, dir, DIR, liste)
+        .await
+        .is_err());
+    assert!(
+        ent.postbac_liste_retirer(etab, vs, "cpe", ligne)
+            .await
+            .is_err(),
+        "liste signée figée"
+    );
+    assert!(ent
+        .postbac_liste_ajouter(etab, vs, "cpe", liste, autre, "alternance", ancien, None)
+        .await
+        .is_err());
+    assert!(
+        sqlx::query("UPDATE ent_postbac_liste_crous SET signe_le = NULL WHERE id = $1")
+            .bind(liste)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("DELETE FROM ent_postbac_liste_crous_ligne WHERE id = $1")
+            .bind(ligne)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
     // Transmission : après signature seulement, une fois.
-    ent.postbac_liste_transmettre(etab, dir, DIR, liste, None).await.unwrap();
-    assert!(ent.postbac_liste_transmettre(etab, dir, DIR, liste, None).await.is_err());
-    let (l, lignes) = ent.postbac_liste_lire(etab, vs, "cpe", liste).await.unwrap();
+    ent.postbac_liste_transmettre(etab, dir, DIR, liste, None)
+        .await
+        .unwrap();
+    assert!(ent
+        .postbac_liste_transmettre(etab, dir, DIR, liste, None)
+        .await
+        .is_err());
+    let (l, lignes) = ent
+        .postbac_liste_lire(etab, vs, "cpe", liste)
+        .await
+        .unwrap();
     assert!(l.signee && l.transmise);
     assert_eq!(lignes.len(), 1);
     // Après signature, une nouvelle liste en préparation peut s'ouvrir.
-    assert_ne!(ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap(), liste);
+    assert_ne!(
+        ent.postbac_liste_preparer(etab, vs, "cpe", annee)
+            .await
+            .unwrap(),
+        liste
+    );
     // Une liste vide ne se signe pas.
-    let vide = ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap();
-    assert!(ent.postbac_liste_signer(etab, dir, DIR, vide).await.is_err());
+    let vide = ent
+        .postbac_liste_preparer(etab, vs, "cpe", annee)
+        .await
+        .unwrap();
+    assert!(ent
+        .postbac_liste_signer(etab, dir, DIR, vide)
+        .await
+        .is_err());
 }

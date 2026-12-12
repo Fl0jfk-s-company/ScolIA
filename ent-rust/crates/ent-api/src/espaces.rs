@@ -15,9 +15,10 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_db::espaces::{
-    ApercuCorbeilleDossier, Collegue, Contenu, DemandeDepot, DemandePartage, DepotAutorise, EspaceDetail, EspaceResume,
-    InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
-    PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
+    ApercuCorbeilleDossier, Collegue, Contenu, DemandeDepot, DemandePartage, DepotAutorise,
+    DossierVue, EspaceDetail, EspaceResume, InvitationsNonVues, LienTelechargement, LigneCorbeille,
+    LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu, PartageVue, QuotaEspace,
+    ReponseDepot, ResultatDepot, VersionVue,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -45,21 +46,57 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces/partages", get(partages_de).post(partager))
         .route("/espaces/partages/{partage_id}", delete(retirer_partage))
         .route("/espaces/partages/{partage_id}/fin", post(modifier_fin))
-        .route("/espaces/partages/{partage_id}/quitter", post(quitter_partage))
+        .route(
+            "/espaces/partages/{partage_id}/quitter",
+            post(quitter_partage),
+        )
         // Dépôt direct à taille signée (ETR-114, ETR-161) : l'envoi local n'existe qu'en labo.
-        .route("/espaces/depots/{reservation_id}/finaliser", post(finaliser_depot))
+        .route(
+            "/espaces/depots/{reservation_id}/finaliser",
+            post(finaliser_depot),
+        )
         .route("/espaces/depots/{reservation_id}", delete(annuler_depot))
-        .route("/espaces/envoi/{jeton}", put(recevoir_envoi_local).layer(DefaultBodyLimit::max(CORPS_ENVOI_MAX)))
+        .route(
+            "/espaces/envoi/{jeton}",
+            put(recevoir_envoi_local).layer(DefaultBodyLimit::max(CORPS_ENVOI_MAX)),
+        )
         // Dossiers et éléments par identifiant (ETR-112, 118, 120, 122 à 125, 160 à 164).
-        .route("/espaces/dossiers/{dossier_id}/renommer", post(renommer_dossier))
-        .route("/espaces/dossiers/{dossier_id}/deplacer", post(deplacer_dossier))
-        .route("/espaces/dossiers/{dossier_id}/corbeille", post(corbeille_dossier))
-        .route("/espaces/elements/{element_id}/renommer", post(renommer_element))
-        .route("/espaces/elements/{element_id}/deplacer", post(deplacer_element))
-        .route("/espaces/elements/{element_id}/corbeille", post(corbeille_element))
-        .route("/espaces/elements/{element_id}/versions", get(versions).post(demander_version))
-        .route("/espaces/elements/{element_id}/versions/{numero}/restaurer", post(restaurer_version))
-        .route("/espaces/elements/{element_id}/telechargement", get(telechargement))
+        .route(
+            "/espaces/dossiers/{dossier_id}/renommer",
+            post(renommer_dossier),
+        )
+        .route(
+            "/espaces/dossiers/{dossier_id}/deplacer",
+            post(deplacer_dossier),
+        )
+        .route(
+            "/espaces/dossiers/{dossier_id}/corbeille",
+            post(corbeille_dossier),
+        )
+        .route(
+            "/espaces/elements/{element_id}/renommer",
+            post(renommer_element),
+        )
+        .route(
+            "/espaces/elements/{element_id}/deplacer",
+            post(deplacer_element),
+        )
+        .route(
+            "/espaces/elements/{element_id}/corbeille",
+            post(corbeille_element),
+        )
+        .route(
+            "/espaces/elements/{element_id}/versions",
+            get(versions).post(demander_version),
+        )
+        .route(
+            "/espaces/elements/{element_id}/versions/{numero}/restaurer",
+            post(restaurer_version),
+        )
+        .route(
+            "/espaces/elements/{element_id}/telechargement",
+            get(telechargement),
+        )
         .route("/espaces/elements/{element_id}/apercu", get(apercu))
         .route("/espaces/corbeille/restaurer", post(restaurer))
         // Un espace par identifiant.
@@ -67,25 +104,43 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces/{espace_id}/contenu", get(contenu))
         .route("/espaces/{espace_id}/journal", get(journal))
         .route("/espaces/{espace_id}/membres", post(ajouter_membre))
-        .route("/espaces/{espace_id}/membres/{personne_id}", delete(retirer_membre))
+        .route(
+            "/espaces/{espace_id}/membres/{personne_id}",
+            delete(retirer_membre),
+        )
         .route("/espaces/{espace_id}/quitter", post(quitter))
         .route("/espaces/{espace_id}/transfert", post(transferer))
         .route("/espaces/{espace_id}/dossiers", post(creer_dossier))
         .route("/espaces/{espace_id}/depots", post(demander_depot))
-        .route("/espaces/{espace_id}/corbeille", get(corbeille_lister).delete(vider_corbeille))
+        .route(
+            "/espaces/{espace_id}/corbeille",
+            get(corbeille_lister).delete(vider_corbeille),
+        )
 }
 
 // ───────────────────────── Espaces ─────────────────────────
 
 async fn lister(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EspaceResume>>> {
-    s.ent.espaces_lister(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+    s.ent
+        .espaces_lister(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn ouvrir_mon_espace(State(s): State<AppState>, se: EntSession) -> Res<Json<EspaceResume>> {
-    s.ent.espaces_ouvrir_mon_espace(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+    s.ent
+        .espaces_ouvrir_mon_espace(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn creer(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelEspace>) -> Res<(StatusCode, Json<EspaceResume>)> {
+async fn creer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(n): Json<NouvelEspace>,
+) -> Res<(StatusCode, Json<EspaceResume>)> {
     s.ent
         .espaces_creer_libre(se.etablissement_id, se.user_id, &se.role, n, Utc::now())
         .await
@@ -93,12 +148,29 @@ async fn creer(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelEs
         .map_err(map_db)
 }
 
-async fn detail(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<EspaceDetail>> {
-    s.ent.espaces_detail(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+async fn detail(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EspaceDetail>> {
+    s.ent
+        .espaces_detail(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn modifier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<ModifEspace>) -> Res<Json<EspaceResume>> {
-    s.ent.espaces_modifier(se.etablissement_id, se.user_id, &se.role, id, m, Utc::now()).await.map(Json).map_err(map_db)
+async fn modifier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<ModifEspace>,
+) -> Res<Json<EspaceResume>> {
+    s.ent
+        .espaces_modifier(se.etablissement_id, se.user_id, &se.role, id, m, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,16 +178,35 @@ struct Recherche {
     q: String,
 }
 
-async fn collegues(State(s): State<AppState>, se: EntSession, Query(r): Query<Recherche>) -> Res<Json<Vec<Collegue>>> {
-    s.ent.espaces_chercher_collegues(se.etablissement_id, se.user_id, &se.role, &r.q, Utc::now()).await.map(Json).map_err(map_db)
+async fn collegues(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(r): Query<Recherche>,
+) -> Res<Json<Vec<Collegue>>> {
+    s.ent
+        .espaces_chercher_collegues(se.etablissement_id, se.user_id, &se.role, &r.q, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn quota(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<QuotaEspace>>> {
-    s.ent.espaces_quota(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+    s.ent
+        .espaces_quota(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn invitations_non_vues(State(s): State<AppState>, se: EntSession) -> Res<Json<InvitationsNonVues>> {
-    s.ent.espaces_invitations_non_vues(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+async fn invitations_non_vues(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<InvitationsNonVues>> {
+    s.ent
+        .espaces_invitations_non_vues(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -126,18 +217,41 @@ struct Vu {
     partage_id: Option<Uuid>,
 }
 
-async fn marquer_vu(State(s): State<AppState>, se: EntSession, body: Option<Json<Vu>>) -> Res<Json<i64>> {
+async fn marquer_vu(
+    State(s): State<AppState>,
+    se: EntSession,
+    body: Option<Json<Vu>>,
+) -> Res<Json<i64>> {
     let v = body.map(|Json(v)| v).unwrap_or_default();
     s.ent
-        .espaces_marquer_vu(se.etablissement_id, se.user_id, &se.role, v.espace_id, v.partage_id, Utc::now())
+        .espaces_marquer_vu(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            v.espace_id,
+            v.partage_id,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn journal(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<Limite>) -> Res<Json<Vec<LigneJournal>>> {
+async fn journal(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<Limite>,
+) -> Res<Json<Vec<LigneJournal>>> {
     s.ent
-        .espaces_journal(se.etablissement_id, se.user_id, &se.role, id, q.limite.unwrap_or(100), Utc::now())
+        .espaces_journal(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            q.limite.unwrap_or(100),
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -151,7 +265,12 @@ struct Limite {
 
 // ───────────────────────── Membres ─────────────────────────
 
-async fn ajouter_membre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<NouveauMembre>) -> Res<StatusCode> {
+async fn ajouter_membre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<NouveauMembre>,
+) -> Res<StatusCode> {
     s.ent
         .espaces_membre_ajouter(se.etablissement_id, se.user_id, &se.role, id, m, Utc::now())
         .await
@@ -159,16 +278,35 @@ async fn ajouter_membre(State(s): State<AppState>, se: EntSession, Path(id): Pat
         .map_err(map_db)
 }
 
-async fn retirer_membre(State(s): State<AppState>, se: EntSession, Path((id, personne)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+async fn retirer_membre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, personne)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_membre_retirer(se.etablissement_id, se.user_id, &se.role, id, personne, Utc::now())
+        .espaces_membre_retirer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            personne,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn quitter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.espaces_quitter(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn quitter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_quitter(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,9 +314,21 @@ struct Transfert {
     vers_personne_id: Uuid,
 }
 
-async fn transferer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(t): Json<Transfert>) -> Res<StatusCode> {
+async fn transferer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(t): Json<Transfert>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_transferer_animation(se.etablissement_id, se.user_id, &se.role, id, t.vers_personne_id, Utc::now())
+        .espaces_transferer_animation(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            t.vers_personne_id,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -192,8 +342,24 @@ struct DossierQuery {
     dossier_id: Option<Uuid>,
 }
 
-async fn contenu(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<DossierQuery>) -> Res<Json<Contenu>> {
-    s.ent.espaces_parcourir(se.etablissement_id, se.user_id, &se.role, id, q.dossier_id, Utc::now()).await.map(Json).map_err(map_db)
+async fn contenu(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<DossierQuery>,
+) -> Res<Json<Contenu>> {
+    s.ent
+        .espaces_parcourir(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            q.dossier_id,
+            Utc::now(),
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -210,7 +376,15 @@ async fn creer_dossier(
     Json(n): Json<NouveauDossier>,
 ) -> Res<(StatusCode, Json<DossierVue>)> {
     s.ent
-        .espaces_dossier_creer(se.etablissement_id, se.user_id, &se.role, id, n.parent_id, &n.nom, Utc::now())
+        .espaces_dossier_creer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            n.parent_id,
+            &n.nom,
+            Utc::now(),
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -227,17 +401,41 @@ struct Deplacement {
     vers: Option<Uuid>,
 }
 
-async fn renommer_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(r): Json<Renommage>) -> Res<StatusCode> {
+async fn renommer_dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<Renommage>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_dossier_renommer(se.etablissement_id, se.user_id, &se.role, id, &r.nom, Utc::now())
+        .espaces_dossier_renommer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &r.nom,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn deplacer_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(d): Json<Deplacement>) -> Res<StatusCode> {
+async fn deplacer_dossier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<Deplacement>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_dossier_deplacer(se.etablissement_id, se.user_id, &se.role, id, d.vers, Utc::now())
+        .espaces_dossier_deplacer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            d.vers,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -257,29 +455,64 @@ async fn corbeille_dossier(
 ) -> Res<Json<ApercuCorbeilleDossier>> {
     let confirmer = body.map(|Json(c)| c.confirmer).unwrap_or(false);
     s.ent
-        .espaces_dossier_corbeille(se.etablissement_id, se.user_id, &se.role, id, confirmer, Utc::now())
+        .espaces_dossier_corbeille(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            confirmer,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn renommer_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(r): Json<Renommage>) -> Res<StatusCode> {
+async fn renommer_element(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<Renommage>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_element_renommer(se.etablissement_id, se.user_id, &se.role, id, &r.nom, Utc::now())
+        .espaces_element_renommer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &r.nom,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn deplacer_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(d): Json<Deplacement>) -> Res<StatusCode> {
+async fn deplacer_element(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<Deplacement>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_element_deplacer(se.etablissement_id, se.user_id, &se.role, id, d.vers, Utc::now())
+        .espaces_element_deplacer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            d.vers,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn corbeille_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn corbeille_element(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .espaces_element_corbeille(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -290,8 +523,17 @@ async fn corbeille_element(State(s): State<AppState>, se: EntSession, Path(id): 
 // ───────────────────────── Dépôts, versions, téléchargement ─────────────────────────
 
 /// Demande de dépôt : 200 avec l'URL d'envoi à taille signée, ou **409** « nom déjà pris » avec la proposition (jamais d'écrasement).
-async fn demander_depot(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(d): Json<DemandeDepot>) -> Res<Response> {
-    let r = s.ent.espaces_demander_depot(se.etablissement_id, se.user_id, &se.role, id, d, Utc::now()).await.map_err(map_db)?;
+async fn demander_depot(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(d): Json<DemandeDepot>,
+) -> Res<Response> {
+    let r = s
+        .ent
+        .espaces_demander_depot(se.etablissement_id, se.user_id, &se.role, id, d, Utc::now())
+        .await
+        .map_err(map_db)?;
     Ok(match r {
         ReponseDepot::Autorise(_) => (StatusCode::OK, Json(r)).into_response(),
         ReponseDepot::NomDejaPris { .. } => (StatusCode::CONFLICT, Json(r)).into_response(),
@@ -314,19 +556,52 @@ async fn demander_version(
     Json(d): Json<DemandeVersion>,
 ) -> Res<Json<DepotAutorise>> {
     s.ent
-        .espaces_demander_version(se.etablissement_id, se.user_id, &se.role, id, d.taille, d.mime, d.commentaire, Utc::now())
+        .espaces_demander_version(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            d.taille,
+            d.mime,
+            d.commentaire,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn finaliser_depot(State(s): State<AppState>, se: EntSession, Path(reservation): Path<Uuid>) -> Res<Json<ResultatDepot>> {
-    s.ent.espaces_finaliser_depot(se.etablissement_id, se.user_id, &se.role, reservation, Utc::now()).await.map(Json).map_err(map_db)
+async fn finaliser_depot(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(reservation): Path<Uuid>,
+) -> Res<Json<ResultatDepot>> {
+    s.ent
+        .espaces_finaliser_depot(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            reservation,
+            Utc::now(),
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn annuler_depot(State(s): State<AppState>, se: EntSession, Path(reservation): Path<Uuid>) -> Res<StatusCode> {
+async fn annuler_depot(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(reservation): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_annuler_depot(se.etablissement_id, se.user_id, &se.role, reservation, Utc::now())
+        .espaces_annuler_depot(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            reservation,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -342,33 +617,69 @@ async fn recevoir_envoi_local(
     corps: Bytes,
 ) -> Res<StatusCode> {
     use ent_db::presign::{now_unix, PresignError};
-    let claims = s.ent.presigner().verify_upload_local(&jeton, now_unix()).map_err(|e| match e {
-        PresignError::Expired => (StatusCode::GONE, "Lien d'envoi expiré.".to_string()),
-        PresignError::Disabled => (StatusCode::NOT_FOUND, "Introuvable.".to_string()),
-        _ => (StatusCode::FORBIDDEN, "Lien d'envoi invalide.".to_string()),
-    })?;
+    let claims = s
+        .ent
+        .presigner()
+        .verify_upload_local(&jeton, now_unix())
+        .map_err(|e| match e {
+            PresignError::Expired => (StatusCode::GONE, "Lien d'envoi expiré.".to_string()),
+            PresignError::Disabled => (StatusCode::NOT_FOUND, "Introuvable.".to_string()),
+            _ => (StatusCode::FORBIDDEN, "Lien d'envoi invalide.".to_string()),
+        })?;
     if claims.user_id != se.user_id || claims.etablissement_id != se.etablissement_id {
         return Err((StatusCode::FORBIDDEN, "Lien d'envoi invalide.".into()));
     }
     // L'en-tête annoncé doit égaler la taille signée (comme le fait le fournisseur S3).
-    let annonce = headers.get(axum::http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let annonce = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
     if annonce != Some(claims.taille) {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "La taille annoncée ne correspond pas à la taille signée.".into()));
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "La taille annoncée ne correspond pas à la taille signée.".into(),
+        ));
     }
     s.ent
-        .espaces_recevoir_envoi_local(se.etablissement_id, se.user_id, &claims.key, claims.taille, corps.to_vec(), Utc::now())
+        .espaces_recevoir_envoi_local(
+            se.etablissement_id,
+            se.user_id,
+            &claims.key,
+            claims.taille,
+            corps.to_vec(),
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn versions(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<VersionVue>>> {
-    s.ent.espaces_versions(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+async fn versions(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<VersionVue>>> {
+    s.ent
+        .espaces_versions(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn restaurer_version(State(s): State<AppState>, se: EntSession, Path((id, numero)): Path<(Uuid, i32)>) -> Res<Json<ResultatDepot>> {
+async fn restaurer_version(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, numero)): Path<(Uuid, i32)>,
+) -> Res<Json<ResultatDepot>> {
     s.ent
-        .espaces_version_restaurer(se.etablissement_id, se.user_id, &se.role, id, numero, Utc::now())
+        .espaces_version_restaurer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            numero,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -387,7 +698,14 @@ async fn telechargement(
     Query(q): Query<VersionQuery>,
 ) -> Res<Json<LienTelechargement>> {
     s.ent
-        .espaces_lien_telechargement(se.etablissement_id, se.user_id, &se.role, id, q.version, Utc::now())
+        .espaces_lien_telechargement(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            q.version,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -401,7 +719,14 @@ async fn apercu(
     Query(q): Query<VersionQuery>,
 ) -> Res<Json<LienTelechargement>> {
     s.ent
-        .espaces_lien_apercu(se.etablissement_id, se.user_id, &se.role, id, q.version, Utc::now())
+        .espaces_lien_apercu(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            q.version,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -409,8 +734,16 @@ async fn apercu(
 
 // ───────────────────────── Corbeille ─────────────────────────
 
-async fn corbeille_lister(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LigneCorbeille>>> {
-    s.ent.espaces_corbeille_lister(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+async fn corbeille_lister(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneCorbeille>>> {
+    s.ent
+        .espaces_corbeille_lister(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -419,21 +752,44 @@ struct Restauration {
     id: Uuid,
 }
 
-async fn restaurer(State(s): State<AppState>, se: EntSession, Json(r): Json<Restauration>) -> Res<StatusCode> {
+async fn restaurer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(r): Json<Restauration>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_restaurer(se.etablissement_id, se.user_id, &se.role, &r.genre, r.id, Utc::now())
+        .espaces_restaurer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &r.genre,
+            r.id,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn vider_corbeille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<(usize, usize)>> {
-    s.ent.espaces_vider_corbeille(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+async fn vider_corbeille(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<(usize, usize)>> {
+    s.ent
+        .espaces_vider_corbeille(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 // ───────────────────────── Partages ─────────────────────────
 
-async fn partager(State(s): State<AppState>, se: EntSession, Json(d): Json<DemandePartage>) -> Res<(StatusCode, Json<Vec<PartageVue>>)> {
+async fn partager(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<DemandePartage>,
+) -> Res<(StatusCode, Json<Vec<PartageVue>>)> {
     s.ent
         .espaces_partager(se.etablissement_id, se.user_id, &se.role, d, Utc::now())
         .await
@@ -449,20 +805,46 @@ struct CibleQuery {
     dossier_id: Option<Uuid>,
 }
 
-async fn partages_de(State(s): State<AppState>, se: EntSession, Query(q): Query<CibleQuery>) -> Res<Json<Vec<PartageVue>>> {
+async fn partages_de(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<CibleQuery>,
+) -> Res<Json<Vec<PartageVue>>> {
     s.ent
-        .espaces_partages_de(se.etablissement_id, se.user_id, &se.role, q.element_id, q.dossier_id, Utc::now())
+        .espaces_partages_de(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            q.element_id,
+            q.dossier_id,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn partages_avec_moi(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PartageRecu>>> {
-    s.ent.espaces_partages_avec_moi(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+async fn partages_avec_moi(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<PartageRecu>>> {
+    s.ent
+        .espaces_partages_avec_moi(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn retirer_partage(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.espaces_partage_retirer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn retirer_partage(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_partage_retirer(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -471,14 +853,34 @@ struct FinPartage {
     fin: Option<NaiveDate>,
 }
 
-async fn modifier_fin(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(f): Json<FinPartage>) -> Res<StatusCode> {
+async fn modifier_fin(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(f): Json<FinPartage>,
+) -> Res<StatusCode> {
     s.ent
-        .espaces_partage_modifier_fin(se.etablissement_id, se.user_id, &se.role, id, f.fin, Utc::now())
+        .espaces_partage_modifier_fin(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            f.fin,
+            Utc::now(),
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
-async fn quitter_partage(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.espaces_partage_quitter(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn quitter_partage(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_partage_quitter(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

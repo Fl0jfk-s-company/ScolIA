@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{DomainError, Eleve, EleveInvitation, InvitationStatut};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EleveCompte {
@@ -26,7 +26,9 @@ impl PgEleveCompteRepo {
         eleve_id: Uuid,
         user_id: Uuid,
     ) -> Result<EleveCompte, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id, created_at)
@@ -61,7 +63,11 @@ impl PgEleveCompteRepo {
         )
         .bind(etablissement_id)
         .bind(user_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(|r| r.0))
@@ -80,7 +86,11 @@ impl PgEleveCompteRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.is_some())
@@ -92,7 +102,9 @@ impl PgEleveCompteRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<Option<Uuid>, DomainError> {
-        let mut txw = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row: Option<(Uuid,)> = sqlx::query_as(
             r#"
             DELETE FROM ent_eleve_compte
@@ -135,14 +147,20 @@ impl PgEleveCompteRepo {
         .bind(etablissement_id)
         .bind(limit)
         .bind(voit_proteges)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(SansCompteRow::into_eleve).collect())
     }
 
     pub async fn insert_invitation(&self, inv: &EleveInvitation) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, inv.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, inv.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_invitation (
@@ -184,7 +202,11 @@ impl PgEleveCompteRepo {
         )
         .bind(etablissement_id)
         .bind(limit)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows

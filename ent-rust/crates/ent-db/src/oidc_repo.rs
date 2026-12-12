@@ -123,10 +123,7 @@ impl PgOidcRepo {
 
     /// Crée ou met à jour un fournisseur (clé : établissement + slug).
     /// Les endpoints résolus par découverte sont fournis par l'appelant.
-    pub async fn upsert_provider(
-        &self,
-        p: OidcProviderUpsert<'_>,
-    ) -> Result<Uuid, sqlx::Error> {
+    pub async fn upsert_provider(&self, p: OidcProviderUpsert<'_>) -> Result<Uuid, sqlx::Error> {
         let id: (Uuid,) = sqlx::query_as(
             r#"
             INSERT INTO ent_oidc_provider (
@@ -229,7 +226,10 @@ impl PgOidcRepo {
         Ok(row.map(provider_from_row))
     }
 
-    pub async fn get_provider_by_id(&self, id: Uuid) -> Result<Option<OidcProviderRow>, sqlx::Error> {
+    pub async fn get_provider_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<OidcProviderRow>, sqlx::Error> {
         let sql = format!("{PROVIDER_SELECT} WHERE id = $1");
         let row: Option<ProviderCols> = sqlx::query_as(&sql)
             .bind(id)
@@ -244,13 +244,12 @@ impl PgOidcRepo {
         etablissement_id: Uuid,
         slug: &str,
     ) -> Result<bool, sqlx::Error> {
-        let res = sqlx::query(
-            "DELETE FROM ent_oidc_provider WHERE etablissement_id = $1 AND slug = $2",
-        )
-        .bind(etablissement_id)
-        .bind(slug)
-        .execute(&self.pool)
-        .await?;
+        let res =
+            sqlx::query("DELETE FROM ent_oidc_provider WHERE etablissement_id = $1 AND slug = $2")
+                .bind(etablissement_id)
+                .bind(slug)
+                .execute(&self.pool)
+                .await?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -327,7 +326,15 @@ impl PgOidcRepo {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(
-            |(id, provider_id, etablissement_id, code_verifier, nonce, redirect_uri, binding_hash)| {
+            |(
+                id,
+                provider_id,
+                etablissement_id,
+                code_verifier,
+                nonce,
+                redirect_uri,
+                binding_hash,
+            )| {
                 OidcStateRow {
                     id,
                     provider_id,

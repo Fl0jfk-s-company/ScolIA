@@ -61,7 +61,12 @@ async fn brouillon(m: &Monde, total_centimes: i64, numero_client: &str) -> (Uuid
 async fn emettre(m: &Monde, id: Uuid) -> Rep {
     let dir = m.jeton(Direction).to_string();
     let rep = m
-        .appel("POST", &format!("/facturation/factures/{id}/emettre"), Some(&dir), None)
+        .appel(
+            "POST",
+            &format!("/facturation/factures/{id}/emettre"),
+            Some(&dir),
+            None,
+        )
         .await;
     assert!(rep.est_succes(), "émission : {} {}", rep.statut, rep.texte);
     rep
@@ -76,7 +81,9 @@ async fn facture_emise(m: &Monde, total: i64) -> Uuid {
 /// Mandat SEPA actif du foyer de Harry (créé au besoin).
 async fn mandat_actif(m: &Monde) -> Uuid {
     let dir = m.jeton(Direction).to_string();
-    let liste = m.appel("GET", "/facturation/sepa/mandats", Some(&dir), None).await;
+    let liste = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&dir), None)
+        .await;
     if let Some(a) = liste.json.as_array() {
         for x in a {
             if x["foyer_id"].as_str() == Some(&m.a.objets.foyer.to_string())
@@ -143,8 +150,14 @@ fn f0_fd05_numero_attribue_par_le_serveur() {
     rt().block_on(async {
         let (id1, rep) = brouillon(m, 1000, "CM-20261110").await;
         let provisoire = rep.json["facture"]["numero"].as_str().unwrap().to_string();
-        assert_ne!(provisoire, "CM-20261110", "FD-05 : numéro du client conservé");
-        assert!(provisoire.starts_with("BRO-"), "numéro provisoire attendu : {provisoire}");
+        assert_ne!(
+            provisoire, "CM-20261110",
+            "FD-05 : numéro du client conservé"
+        );
+        assert!(
+            provisoire.starts_with("BRO-"),
+            "numéro provisoire attendu : {provisoire}"
+        );
         // Même numéro demandé deux fois le même jour : plus de collision.
         let (id2, _) = brouillon(m, 2000, "CM-20261110").await;
 
@@ -153,12 +166,22 @@ fn f0_fd05_numero_attribue_par_le_serveur() {
         let n1 = e1.json["numero"].as_str().unwrap().to_string();
         let n2 = e2.json["numero"].as_str().unwrap().to_string();
         let motif = |n: &str| {
-            n.len() == 12 && n.starts_with('F') && n[1..5].chars().all(|c| c.is_ascii_digit())
-                && &n[5..6] == "-" && n[6..].chars().all(|c| c.is_ascii_digit())
+            n.len() == 12
+                && n.starts_with('F')
+                && n[1..5].chars().all(|c| c.is_ascii_digit())
+                && &n[5..6] == "-"
+                && n[6..].chars().all(|c| c.is_ascii_digit())
         };
-        assert!(motif(&n1) && motif(&n2), "série F<année>-<6 chiffres> : {n1} / {n2}");
+        assert!(
+            motif(&n1) && motif(&n2),
+            "série F<année>-<6 chiffres> : {n1} / {n2}"
+        );
         let rang = |n: &str| n[6..].parse::<i64>().unwrap();
-        assert_eq!(rang(&n2), rang(&n1) + 1, "FD-05 : série continue ({n1} → {n2})");
+        assert_eq!(
+            rang(&n2),
+            rang(&n1) + 1,
+            "FD-05 : série continue ({n1} → {n2})"
+        );
     });
 }
 
@@ -247,7 +270,12 @@ fn f0_fd06_prelevement_ouvert_ne_solde_pas_la_facture() {
         let id = facture_emise(m, 10_000).await;
         let mandat = mandat_actif(m).await;
         let prev = prelever(m, id, mandat, 6_000).await;
-        assert!(prev.est_succes(), "prélèvement : {} {}", prev.statut, prev.texte);
+        assert!(
+            prev.est_succes(),
+            "prélèvement : {} {}",
+            prev.statut,
+            prev.texte
+        );
 
         let enc = m
             .appel(
@@ -257,7 +285,12 @@ fn f0_fd06_prelevement_ouvert_ne_solde_pas_la_facture() {
                 Some(&json!({ "montant_centimes": 4_000, "moyen": "cheque" })),
             )
             .await;
-        assert!(enc.est_succes(), "encaissement : {} {}", enc.statut, enc.texte);
+        assert!(
+            enc.est_succes(),
+            "encaissement : {} {}",
+            enc.statut,
+            enc.texte
+        );
         assert_eq!(
             statut_facture(id).await,
             "emise",
@@ -272,12 +305,22 @@ fn f0_fd06_prelevement_ouvert_ne_solde_pas_la_facture() {
                 Some(&json!({ "montant_centimes": 1, "moyen": "especes" })),
             )
             .await;
-        assert!(!trop.est_succes(), "dépassement accepté : {} {}", trop.statut, trop.texte);
+        assert!(
+            !trop.est_succes(),
+            "dépassement accepté : {} {}",
+            trop.statut,
+            trop.texte
+        );
 
         // Le prélèvement s'exécute ensuite : c'est lui qui solde.
         let prev_id = uuid_de(&prev.json["id"]);
         let exe = m
-            .appel("POST", &format!("/facturation/sepa/prelevements/{prev_id}/executer"), Some(&dir), None)
+            .appel(
+                "POST",
+                &format!("/facturation/sepa/prelevements/{prev_id}/executer"),
+                Some(&dir),
+                None,
+            )
             .await;
         assert!(exe.est_succes(), "exécution : {} {}", exe.statut, exe.texte);
         assert_eq!(statut_facture(id).await, "soldee");
@@ -343,7 +386,12 @@ fn f0_fd04_prelevement_historique_refuse_sur_facture_a_echeances() {
                 ]})),
             )
             .await;
-        assert!(ech.est_succes(), "échéancier : {} {}", ech.statut, ech.texte);
+        assert!(
+            ech.est_succes(),
+            "échéancier : {} {}",
+            ech.statut,
+            ech.texte
+        );
         let rep = prelever(m, id, mandat, 4_000).await;
         assert!(
             !rep.est_succes(),
@@ -363,7 +411,12 @@ fn f0_fd04_export_historique_limite_a_ses_prelevements() {
         let id = facture_emise(m, 2_000).await;
         let mandat = mandat_actif(m).await;
         let prev = prelever(m, id, mandat, 500).await;
-        assert!(prev.est_succes(), "prélèvement : {} {}", prev.statut, prev.texte);
+        assert!(
+            prev.est_succes(),
+            "prélèvement : {} {}",
+            prev.statut,
+            prev.texte
+        );
         // Un second prélèvement, rattaché artificiellement à une échéance : hors périmètre.
         let prev_id = uuid_de(&prev.json["id"]);
         let p = pool().await;
@@ -376,14 +429,24 @@ fn f0_fd04_export_historique_limite_a_ses_prelevements() {
                 Some(&json!({ "debut": jour, "fin": jour, "format": "csv" })),
             )
             .await;
-        assert!(r.est_succes(), "export historique : {} {}", r.statut, r.texte);
-        assert!(r.texte.contains(&prev.json["end_to_end_id"].as_str().unwrap().to_string()),
-            "le prélèvement historique pré-notifié doit être exporté : {}", r.texte);
-        let (st,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_sepa_prelevement WHERE id = $1")
-            .bind(prev_id)
-            .fetch_one(&p)
-            .await
-            .expect("statut");
+        assert!(
+            r.est_succes(),
+            "export historique : {} {}",
+            r.statut,
+            r.texte
+        );
+        assert!(
+            r.texte
+                .contains(&prev.json["end_to_end_id"].as_str().unwrap().to_string()),
+            "le prélèvement historique pré-notifié doit être exporté : {}",
+            r.texte
+        );
+        let (st,): (String,) =
+            sqlx::query_as("SELECT statut FROM ent_fac_sepa_prelevement WHERE id = $1")
+                .bind(prev_id)
+                .fetch_one(&p)
+                .await
+                .expect("statut");
         assert_eq!(st, "exporte");
         p.close().await;
     });
@@ -407,7 +470,12 @@ fn f0_fd03_export_sepa_en_post_sans_iban_dans_l_url() {
                 None,
             )
             .await;
-        assert_eq!(get.statut.as_u16(), 405, "FD-03 : l'export SEPA répond encore en GET ({})", get.statut);
+        assert_eq!(
+            get.statut.as_u16(),
+            405,
+            "FD-03 : l'export SEPA répond encore en GET ({})",
+            get.statut
+        );
         let avec_cdtr = m
             .appel(
                 "POST",
@@ -672,7 +740,13 @@ fn f0_fd16_consommation_negative_refusee() {
                 })),
             )
             .await;
-        assert_eq!(rep.statut.as_u16(), 400, "FD-16 : consommation négative acceptée ({} {})", rep.statut, rep.texte);
+        assert_eq!(
+            rep.statut.as_u16(),
+            400,
+            "FD-16 : consommation négative acceptée ({} {})",
+            rep.statut,
+            rep.texte
+        );
     });
     // Et sur le chemin historique : quantité ou montant négatif.
     rt().block_on(async {
@@ -703,12 +777,28 @@ fn f0_fd27_secretariat_lecture_seule_par_defaut() {
     let Some(m) = monde() else { return };
     rt().block_on(async {
         let adm = m.jeton(Administratif).to_string();
-        let lecture = m.appel("GET", "/facturation/factures", Some(&adm), None).await;
-        assert_eq!(lecture.statut.as_u16(), 403, "F1 : pas de liste de tous les comptes pour le secrétariat ({})", lecture.statut);
-        let guichet = m
-            .appel("GET", "/finances/guichet/recherche?nom=Martin&prenom=Jean&auth=presentiel", Some(&adm), None)
+        let lecture = m
+            .appel("GET", "/facturation/factures", Some(&adm), None)
             .await;
-        assert!(guichet.est_succes(), "F1 : le secrétariat a la vue guichet ({})", guichet.statut);
+        assert_eq!(
+            lecture.statut.as_u16(),
+            403,
+            "F1 : pas de liste de tous les comptes pour le secrétariat ({})",
+            lecture.statut
+        );
+        let guichet = m
+            .appel(
+                "GET",
+                "/finances/guichet/recherche?nom=Martin&prenom=Jean&auth=presentiel",
+                Some(&adm),
+                None,
+            )
+            .await;
+        assert!(
+            guichet.est_succes(),
+            "F1 : le secrétariat a la vue guichet ({})",
+            guichet.statut
+        );
         let ecriture = m
             .appel(
                 "POST",
@@ -720,7 +810,12 @@ fn f0_fd27_secretariat_lecture_seule_par_defaut() {
                 })),
             )
             .await;
-        assert_eq!(ecriture.statut.as_u16(), 403, "FD-27 : le secrétariat crée une facture ({})", ecriture.statut);
+        assert_eq!(
+            ecriture.statut.as_u16(),
+            403,
+            "FD-27 : le secrétariat crée une facture ({})",
+            ecriture.statut
+        );
         let id = facture_emise(m, 100).await;
         let enc = m
             .appel(
@@ -730,11 +825,26 @@ fn f0_fd27_secretariat_lecture_seule_par_defaut() {
                 Some(&json!({ "montant_centimes": 100, "moyen": "especes" })),
             )
             .await;
-        assert_eq!(enc.statut.as_u16(), 403, "FD-27 : le secrétariat encaisse ({})", enc.statut);
+        assert_eq!(
+            enc.statut.as_u16(),
+            403,
+            "FD-27 : le secrétariat encaisse ({})",
+            enc.statut
+        );
         let bourses = m
-            .appel("POST", "/bourses/types", Some(&adm), Some(&json!({ "code": "F0", "libelle": "F0" })))
+            .appel(
+                "POST",
+                "/bourses/types",
+                Some(&adm),
+                Some(&json!({ "code": "F0", "libelle": "F0" })),
+            )
             .await;
-        assert_eq!(bourses.statut.as_u16(), 403, "FD-27 : le secrétariat gère les bourses ({})", bourses.statut);
+        assert_eq!(
+            bourses.statut.as_u16(),
+            403,
+            "FD-27 : le secrétariat gère les bourses ({})",
+            bourses.statut
+        );
     });
 }
 
@@ -778,9 +888,19 @@ fn f0_r_f36_consultation_nominative_journalisee() {
         let id = facture_emise(m, 100).await;
         let dir = m.jeton(Direction).to_string();
         let avant = nb_traces().await;
-        let rep = m.appel("GET", &format!("/facturation/factures/{id}"), Some(&dir), None).await;
+        let rep = m
+            .appel(
+                "GET",
+                &format!("/facturation/factures/{id}"),
+                Some(&dir),
+                None,
+            )
+            .await;
         assert!(rep.est_succes(), "lecture : {} {}", rep.statut, rep.texte);
-        assert!(nb_traces().await > avant, "R-F36 : lecture nominative non journalisée");
+        assert!(
+            nb_traces().await > avant,
+            "R-F36 : lecture nominative non journalisée"
+        );
     });
 }
 
@@ -809,21 +929,56 @@ fn f0_matrice_routes_financieres_refusees_aux_non_autorises() {
         for acteur in [Parent, Eleve, Prof] {
             let jeton = m.jeton(acteur).to_string();
             for (methode, chemin, corps) in [
-                ("POST", "/facturation/sepa/export".to_string(), json!({ "debut": jour, "fin": jour })),
-                ("POST", format!("/facturation/factures/{id}/encaisser"), json!({ "montant_centimes": 1, "moyen": "especes" })),
-                ("POST", format!("/facturation/factures/{id}/emettre"), json!({})),
+                (
+                    "POST",
+                    "/facturation/sepa/export".to_string(),
+                    json!({ "debut": jour, "fin": jour }),
+                ),
+                (
+                    "POST",
+                    format!("/facturation/factures/{id}/encaisser"),
+                    json!({ "montant_centimes": 1, "moyen": "especes" }),
+                ),
+                (
+                    "POST",
+                    format!("/facturation/factures/{id}/emettre"),
+                    json!({}),
+                ),
             ] {
                 let rep = m.appel(methode, &chemin, Some(&jeton), Some(&corps)).await;
-                assert!(rep.est_refus(), "{acteur:?} {methode} {chemin} → {}", rep.statut);
+                assert!(
+                    rep.est_refus(),
+                    "{acteur:?} {methode} {chemin} → {}",
+                    rep.statut
+                );
             }
         }
         // Autre établissement : la facture de A est invisible pour la direction de B.
         let dir_b = m.b.jetons.get(&Direction).cloned().expect("direction de B");
-        let rep = m.appel("GET", &format!("/facturation/factures/{id}"), Some(&dir_b), None).await;
-        assert!(rep.est_refus(), "direction de B lit une facture de A ({})", rep.statut);
         let rep = m
-            .appel("POST", "/facturation/sepa/export", Some(&dir_b), Some(&json!({ "debut": jour, "fin": jour })))
+            .appel(
+                "GET",
+                &format!("/facturation/factures/{id}"),
+                Some(&dir_b),
+                None,
+            )
             .await;
-        assert!(!rep.texte.contains(&id.to_string()), "export de B contenant une pièce de A");
+        assert!(
+            rep.est_refus(),
+            "direction de B lit une facture de A ({})",
+            rep.statut
+        );
+        let rep = m
+            .appel(
+                "POST",
+                "/facturation/sepa/export",
+                Some(&dir_b),
+                Some(&json!({ "debut": jour, "fin": jour })),
+            )
+            .await;
+        assert!(
+            !rep.texte.contains(&id.to_string()),
+            "export de B contenant une pièce de A"
+        );
     });
 }

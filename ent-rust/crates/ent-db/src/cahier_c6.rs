@@ -39,7 +39,11 @@ const TRAITEES_VISIBLES_JOURS: i64 = 30;
 const MAX_COURS_CONTINUITE: usize = 15;
 
 fn systeme(etab: Uuid) -> Acteur<'static> {
-    Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "systeme" }
+    Acteur {
+        etablissement_id: etab,
+        user_id: Uuid::nil(),
+        role: "systeme",
+    }
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -64,11 +68,19 @@ struct SeanceMini {
 
 impl SeanceMini {
     fn dto(&self) -> SeanceReportDto {
-        SeanceReportDto { seance_id: self.id, jour: self.jour, heure_debut: self.heure_debut.format("%H:%M").to_string() }
+        SeanceReportDto {
+            seance_id: self.id,
+            jour: self.jour,
+            heure_debut: self.heure_debut.format("%H:%M").to_string(),
+        }
     }
 }
 
-async fn seance_mini(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceMini, EntDbError> {
+async fn seance_mini(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<SeanceMini, EntDbError> {
     sqlx::query_as("SELECT id, jour, heure_debut, statut FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
@@ -81,17 +93,25 @@ async fn seance_mini(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Sean
 impl PgEnt {
     /// Le compte écrit-il au niveau de l'établissement (direction, administration) ?
     async fn cdt_direction_ecrit(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
-        Ok(matches!(Role::parse(a.role), Some(Role::Admin | Role::Direction))
-            && self
-                .droits_effectifs(a.etablissement_id, a.user_id, a.role)
-                .await?
-                .iter()
-                .any(|d| d.action == Action::CahierEcrire && d.portee == Portee::Etablissement))
+        Ok(
+            matches!(Role::parse(a.role), Some(Role::Admin | Role::Direction))
+                && self
+                    .droits_effectifs(a.etablissement_id, a.user_id, a.role)
+                    .await?
+                    .iter()
+                    .any(|d| d.action == Action::CahierEcrire && d.portee == Portee::Etablissement),
+        )
     }
 
     /// Droit sur un cours : intervenant en saisie à la date, ou direction.
-    async fn cdt_exiger_saisie_ou_direction(&self, a: &Acteur<'_>, cours: Uuid) -> Result<(), EntDbError> {
-        if self.cdt_exiger_saisie(a, cours, None).await.is_ok() || self.cdt_direction_ecrit(a).await? {
+    async fn cdt_exiger_saisie_ou_direction(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+    ) -> Result<(), EntDbError> {
+        if self.cdt_exiger_saisie(a, cours, None).await.is_ok()
+            || self.cdt_direction_ecrit(a).await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -132,7 +152,15 @@ impl PgEnt {
         .map_err(db)?;
         if !crees.is_empty() {
             // Un événement par détection (une grève de 40 séances = une proposition groupée, un avis) ; identifiants seulement.
-            publier_cdt(&mut tx, &systeme(etab), types::CAHIER_REPORT_PROPOSE, crees[0].0, None, json!({ "nb": crees.len() })).await?;
+            publier_cdt(
+                &mut tx,
+                &systeme(etab),
+                types::CAHIER_REPORT_PROPOSE,
+                crees[0].0,
+                None,
+                json!({ "nb": crees.len() }),
+            )
+            .await?;
         }
         // Propositions de travail non traitées à l'heure de la séance : appliquées seules, jamais en avançant l'échéance.
         let echues: Vec<ReportRow> = sqlx::query_as(
@@ -147,15 +175,29 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for r in echues {
-            let Some(vers) = r.vers_seance_id else { continue };
+            let Some(vers) = r.vers_seance_id else {
+                continue;
+            };
             // Un échec isolé (échéance qui serait avancée) laisse la proposition ouverte pour le professeur.
-            sqlx::query("SAVEPOINT report_auto").execute(&mut *tx).await.map_err(db)?;
-            match self.appliquer_report(&mut tx, etab, &r, vers, None, true, false).await {
+            sqlx::query("SAVEPOINT report_auto")
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            match self
+                .appliquer_report(&mut tx, etab, &r, vers, None, true, false)
+                .await
+            {
                 Ok(()) => {
-                    sqlx::query("RELEASE SAVEPOINT report_auto").execute(&mut *tx).await.map_err(db)?;
+                    sqlx::query("RELEASE SAVEPOINT report_auto")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
                 }
                 Err(_) => {
-                    sqlx::query("ROLLBACK TO SAVEPOINT report_auto").execute(&mut *tx).await.map_err(db)?;
+                    sqlx::query("ROLLBACK TO SAVEPOINT report_auto")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
                 }
             }
         }
@@ -191,17 +233,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if !appartient {
-            return Err(invalide("la séance d'arrivée n'est pas une séance de ce cours"));
+            return Err(invalide(
+                "la séance d'arrivée n'est pas une séance de ce cours",
+            ));
         }
         match r.objet.as_str() {
             REPORT_TRAVAIL => {
-                let (nouvelle,): (DateTime<Utc>,) = sqlx::query_as("SELECT ent_cdt_instant_local($1, $2, $3)")
-                    .bind(etab)
-                    .bind(cible.jour)
-                    .bind(cible.heure_debut)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
+                let (nouvelle,): (DateTime<Utc>,) =
+                    sqlx::query_as("SELECT ent_cdt_instant_local($1, $2, $3)")
+                        .bind(etab)
+                        .bind(cible.jour)
+                        .bind(cible.heure_debut)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
                 let (ancienne, etat): (DateTime<Utc>, String) =
                     sqlx::query_as("SELECT echeance_le, etat FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                         .bind(etab)
@@ -215,7 +260,9 @@ impl PgEnt {
                 }
                 // Jamais une échéance avancée sans accord explicite ; jamais seule.
                 if nouvelle < ancienne && (auto || !confirmer_avance) {
-                    return Err(conflit("ce report avancerait l'échéance : confirmez-le explicitement"));
+                    return Err(conflit(
+                        "ce report avancerait l'échéance : confirmez-le explicitement",
+                    ));
                 }
                 sqlx::query(
                     "INSERT INTO ent_cdt_travail_version (id, etablissement_id, travail_id, version, titre, consigne, duree_estimee_min,
@@ -253,7 +300,9 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if deja {
-                    return Err(conflit("la séance d'arrivée a déjà une entrée : rien n'est écrasé"));
+                    return Err(conflit(
+                        "la séance d'arrivée a déjà une entrée : rien n'est écrasé",
+                    ));
                 }
                 sqlx::query(
                     "INSERT INTO ent_cdt_entree_version (id, etablissement_id, entree_id, version, titre, contenu, etat, auteur_user_id,
@@ -306,7 +355,11 @@ impl PgEnt {
         // Un seul avis par changement effectif, identifiants seulement.
         publier_cdt(
             tx,
-            &Acteur { etablissement_id: etab, user_id: par.unwrap_or_default(), role: if auto { "systeme" } else { "prof" } },
+            &Acteur {
+                etablissement_id: etab,
+                user_id: par.unwrap_or_default(),
+                role: if auto { "systeme" } else { "prof" },
+            },
             types::CAHIER_REPORT_APPLIQUE,
             r.objet_id,
             None,
@@ -347,10 +400,18 @@ impl PgEnt {
             propositions.push(self.report_dto(&mut tx, etab, r).await?);
         }
         let nb_ouvertes = propositions.iter().filter(|p| p.etat == "proposee").count() as i32;
-        Ok(ReportsDto { propositions, nb_ouvertes })
+        Ok(ReportsDto {
+            propositions,
+            nb_ouvertes,
+        })
     }
 
-    async fn report_dto(&self, tx: &mut PgConnection, etab: Uuid, r: &ReportRow) -> Result<ReportDto, EntDbError> {
+    async fn report_dto(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        r: &ReportRow,
+    ) -> Result<ReportDto, EntDbError> {
         let origine = seance_mini(tx, etab, r.origine_seance_id).await?;
         let vers = match r.vers_seance_id {
             Some(v) => Some(seance_mini(tx, etab, v).await?),
@@ -401,12 +462,22 @@ impl PgEnt {
     }
 
     /// CDT-148 : accepter (avec la séance proposée ou une autre), modifier ou refuser une proposition.
-    pub async fn cdt_report_traiter(&self, a: &Acteur<'_>, id: Uuid, body: ReportDecisionBody) -> Result<ReportDto, EntDbError> {
+    pub async fn cdt_report_traiter(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        body: ReportDecisionBody,
+    ) -> Result<ReportDto, EntDbError> {
         let etab = a.etablissement_id;
         if !["accepter", "refuser"].contains(&body.decision.as_str()) {
             return Err(invalide("décision : accepter ou refuser"));
         }
-        let motif = body.motif.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
+        let motif = body
+            .motif
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string);
         if motif.as_ref().is_some_and(|m| m.chars().count() > 500) {
             return Err(invalide("motif trop long"));
         }
@@ -448,8 +519,20 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         } else {
-            let vers = body.vers_seance_id.or(r.vers_seance_id).ok_or_else(|| invalide("aucune séance d'arrivée : indiquez-en une"))?;
-            self.appliquer_report(&mut tx, etab, &r, vers, Some(a.user_id), false, body.confirmer_avance).await?;
+            let vers = body
+                .vers_seance_id
+                .or(r.vers_seance_id)
+                .ok_or_else(|| invalide("aucune séance d'arrivée : indiquez-en une"))?;
+            self.appliquer_report(
+                &mut tx,
+                etab,
+                &r,
+                vers,
+                Some(a.user_id),
+                false,
+                body.confirmer_avance,
+            )
+            .await?;
         }
         let r2: ReportRow = sqlx::query_as(
             "SELECT id, cours_id, objet, objet_id, origine_seance_id, vers_seance_id, etat, traite_le FROM ent_cdt_report WHERE etablissement_id = $1 AND id = $2",
@@ -466,7 +549,11 @@ impl PgEnt {
 
     /// CDT-149 : traiter en lot (grève, fermeture) : même décision sur plusieurs propositions ; ce qui ne peut pas être appliqué
     /// (échéance avancée, séance d'arrivée absente, accès) reste ouvert, avec sa raison.
-    pub async fn cdt_reports_lot(&self, a: &Acteur<'_>, body: ReportsLotBody) -> Result<ReportsLotDto, EntDbError> {
+    pub async fn cdt_reports_lot(
+        &self,
+        a: &Acteur<'_>,
+        body: ReportsLotBody,
+    ) -> Result<ReportsLotDto, EntDbError> {
         // Garde d'entrée comme pour une proposition seule : un rôle sans droit d'écriture sur le cahier est refusé (403) avant
         // tout traitement, pas par identifiant « ignoré ».
         if !(self.cahier_droit_ecrire_global(a).await? || self.cdt_direction_ecrit(a).await?) {
@@ -475,18 +562,40 @@ impl PgEnt {
         if body.ids.is_empty() || body.ids.len() > 400 {
             return Err(invalide("de 1 à 400 propositions à la fois"));
         }
-        let mut sortie = ReportsLotDto { appliques: 0, refuses: 0, ignores: vec![] };
+        let mut sortie = ReportsLotDto {
+            appliques: 0,
+            refuses: 0,
+            ignores: vec![],
+        };
         let vus: HashSet<Uuid> = body.ids.iter().copied().collect();
         for id in vus {
             let r = self
-                .cdt_report_traiter(a, id, ReportDecisionBody { decision: body.decision.clone(), vers_seance_id: None, confirmer_avance: false, motif: None })
+                .cdt_report_traiter(
+                    a,
+                    id,
+                    ReportDecisionBody {
+                        decision: body.decision.clone(),
+                        vers_seance_id: None,
+                        confirmer_avance: false,
+                        motif: None,
+                    },
+                )
                 .await;
             match r {
                 Ok(_) if body.decision == "refuser" => sortie.refuses += 1,
                 Ok(_) => sortie.appliques += 1,
-                Err(EntDbError::Forbidden) => sortie.ignores.push(ReportIgnoreDto { id, raison: "accès refusé".into() }),
-                Err(EntDbError::Refus(_, m)) => sortie.ignores.push(ReportIgnoreDto { id, raison: m.to_string() }),
-                Err(EntDbError::Domain(_)) => sortie.ignores.push(ReportIgnoreDto { id, raison: "proposition introuvable".into() }),
+                Err(EntDbError::Forbidden) => sortie.ignores.push(ReportIgnoreDto {
+                    id,
+                    raison: "accès refusé".into(),
+                }),
+                Err(EntDbError::Refus(_, m)) => sortie.ignores.push(ReportIgnoreDto {
+                    id,
+                    raison: m.to_string(),
+                }),
+                Err(EntDbError::Domain(_)) => sortie.ignores.push(ReportIgnoreDto {
+                    id,
+                    raison: "proposition introuvable".into(),
+                }),
                 Err(e) => return Err(e),
             }
         }
@@ -497,13 +606,23 @@ impl PgEnt {
 
     /// L'acteur est-il habilité à ouvrir ou clore une continuité pour cet élève ? Absence longue : PP de sa classe, CPE,
     /// direction ; exclusion temporaire : vie scolaire (CPE) et direction seulement.
-    async fn cdt_peut_continuite(&self, a: &Acteur<'_>, eleve: Uuid, nature: &str, jour: NaiveDate) -> Result<bool, EntDbError> {
+    async fn cdt_peut_continuite(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+        nature: &str,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
         let role = Role::parse(a.role);
         if matches!(role, Some(Role::Admin | Role::Direction)) {
             return Ok(true);
         }
         if role == Some(Role::Cpe) {
-            return Ok(self.droits_effectifs(a.etablissement_id, a.user_id, a.role).await?.iter().any(|d| d.action == Action::CahierLire));
+            return Ok(self
+                .droits_effectifs(a.etablissement_id, a.user_id, a.role)
+                .await?
+                .iter()
+                .any(|d| d.action == Action::CahierLire));
         }
         if nature == CONTINUITE_EXCLUSION || role != Some(Role::Prof) {
             return Ok(false);
@@ -531,7 +650,11 @@ impl PgEnt {
     }
 
     /// CDT-205, 208 : ouvre une continuité pour un élève (période, cours). Aucun motif n'est stocké ni servi.
-    pub async fn cdt_continuite_ouvrir(&self, a: &Acteur<'_>, body: ContinuiteBody) -> Result<ContinuiteDto, EntDbError> {
+    pub async fn cdt_continuite_ouvrir(
+        &self,
+        a: &Acteur<'_>,
+        body: ContinuiteBody,
+    ) -> Result<ContinuiteDto, EntDbError> {
         let etab = a.etablissement_id;
         if ![CONTINUITE_ABSENCE_LONGUE, CONTINUITE_EXCLUSION].contains(&body.nature.as_str()) {
             return Err(invalide("nature : absence_longue ou exclusion"));
@@ -547,19 +670,26 @@ impl PgEnt {
         cours.dedup();
         let jour = self.jour_etab(etab).await?;
         if body.du < jour - Duration::days(60) || body.du > jour + Duration::days(365) {
-            return Err(invalide("début de continuité hors des bornes (60 jours passés, un an à venir)"));
+            return Err(invalide(
+                "début de continuité hors des bornes (60 jours passés, un an à venir)",
+            ));
         }
-        if !self.cdt_peut_continuite(a, body.eleve_id, &body.nature, jour).await? {
+        if !self
+            .cdt_peut_continuite(a, body.eleve_id, &body.nature, jour)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (nom, prenom): (String, String) = sqlx::query_as("SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(body.eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        let (nom, prenom): (String, String) = sqlx::query_as(
+            "SELECT nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(body.eleve_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         // Les cours indiqués sont ceux de l'élève au début de la période.
         let n: i64 = sqlx::query_scalar(
             "SELECT count(DISTINCT c) FROM unnest($2::uuid[]) AS u(c)
@@ -590,7 +720,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if chevauche {
-            return Err(conflit("une continuité est déjà ouverte pour cet élève sur ces cours à ces dates"));
+            return Err(conflit(
+                "une continuité est déjà ouverte pour cet élève sur ces cours à ces dates",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_cdt_continuite (id, etablissement_id, eleve_id, du, au, ouverte_par_user_id, nature) VALUES ($1, $2, $3, $4, $5, $6, $7)")
@@ -613,7 +745,15 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        publier_cdt(&mut tx, a, types::CAHIER_CONTINUITE_OUVERTE, id, Some(body.eleve_id), json!({ "continuite_id": id, "nb_cours": cours.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_CONTINUITE_OUVERTE,
+            id,
+            Some(body.eleve_id),
+            json!({ "continuite_id": id, "nb_cours": cours.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ContinuiteDto {
             id,
@@ -629,7 +769,12 @@ impl PgEnt {
     }
 
     /// CDT-207 : clore une continuité à une date.
-    pub async fn cdt_continuite_clore(&self, a: &Acteur<'_>, id: Uuid, body: ContinuiteCloreBody) -> Result<(), EntDbError> {
+    pub async fn cdt_continuite_clore(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        body: ContinuiteCloreBody,
+    ) -> Result<(), EntDbError> {
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -661,13 +806,24 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_CONTINUITE_CLOSE, id, Some(eleve), json!({ "continuite_id": id })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_CONTINUITE_CLOSE,
+            id,
+            Some(eleve),
+            json!({ "continuite_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Continuités ouvertes ou récentes que l'acteur peut gérer. La nature (exclusion) n'est servie qu'à la vie scolaire.
-    pub async fn cdt_continuites_lister(&self, a: &Acteur<'_>) -> Result<Vec<ContinuiteDto>, EntDbError> {
+    pub async fn cdt_continuites_lister(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<ContinuiteDto>, EntDbError> {
         let etab = a.etablissement_id;
         let role = Role::parse(a.role);
         let vie_scolaire = matches!(role, Some(Role::Admin | Role::Direction | Role::Cpe));
@@ -699,26 +855,42 @@ impl PgEnt {
                 .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
                 .await
                 .map_err(db)?;
-            sortie.push(ContinuiteDto { id, eleve_id, nom, prenom, du, au, cours_ids: cours, nature: vie_scolaire.then_some(nature), close });
+            sortie.push(ContinuiteDto {
+                id,
+                eleve_id,
+                nom,
+                prenom,
+                du,
+                au,
+                cours_ids: cours,
+                nature: vie_scolaire.then_some(nature),
+                close,
+            });
         }
         Ok(sortie)
     }
 
     /// Bandeau d'un cours (professeur en saisie, ou direction) : élèves en continuité à distance, **sans motif** ; poste vacant ;
     /// suppléance en cours ; copies en attente de décision.
-    pub async fn cdt_cours_bandeau(&self, a: &Acteur<'_>, cours: Uuid) -> Result<BandeauCoursDto, EntDbError> {
+    pub async fn cdt_cours_bandeau(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+    ) -> Result<BandeauCoursDto, EntDbError> {
         self.cdt_exiger_saisie_ou_direction(a, cours).await?;
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // La direction passe le contrôle de saisie sans cours précis : un cours d'un autre établissement (ou inexistant) est
         // introuvable, jamais un bandeau vide en 200.
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cours WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(cours)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cours WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(cours)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
         }
@@ -768,13 +940,24 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-                if deja { 0 } else { copies_en_attente(&mut tx, etab, cours).await? }
+                if deja {
+                    0
+                } else {
+                    copies_en_attente(&mut tx, etab, cours).await?
+                }
             }
             None => 0,
         };
         Ok(BandeauCoursDto {
             cours_id: cours,
-            eleves_en_continuite: eleves.into_iter().map(|(eleve_id, nom, prenom)| EleveContinuiteDto { eleve_id, nom, prenom }).collect(),
+            eleves_en_continuite: eleves
+                .into_iter()
+                .map(|(eleve_id, nom, prenom)| EleveContinuiteDto {
+                    eleve_id,
+                    nom,
+                    prenom,
+                })
+                .collect(),
             poste_vacant: vacant,
             suppleance_en_cours: suppleance.is_some(),
             copies_a_decider: a_decider,
@@ -804,12 +987,25 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(VacantsDto { cours: lignes.into_iter().map(|(cours_id, libelle, cible)| CoursVacantDto { cours_id, libelle, cible }).collect() })
+        Ok(VacantsDto {
+            cours: lignes
+                .into_iter()
+                .map(|(cours_id, libelle, cible)| CoursVacantDto {
+                    cours_id,
+                    libelle,
+                    cible,
+                })
+                .collect(),
+        })
     }
 
     /// CDT-209 : la direction publie un travail pour un ou plusieurs cours **vacants** (jamais pour un cours dont un
     /// intervenant est en saisie). Le travail porte le contexte « poste vacant ».
-    pub async fn cdt_vacant_publier(&self, a: &Acteur<'_>, body: TravailC2Body) -> Result<Vec<Uuid>, EntDbError> {
+    pub async fn cdt_vacant_publier(
+        &self,
+        a: &Acteur<'_>,
+        body: TravailC2Body,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         if !self.cdt_direction_ecrit(a).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -826,7 +1022,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if !vacant {
-                return Err(conflit("ce cours a un intervenant en saisie : le poste n'est pas vacant"));
+                return Err(conflit(
+                    "ce cours a un intervenant en saisie : le poste n'est pas vacant",
+                ));
             }
         }
         let crees = self.cdt_travaux_creer_avec(a, body, true).await?;
@@ -844,7 +1042,12 @@ impl PgEnt {
 
     /// CDT-?? §12.2 et §12.3 : travail déposé pour **une séance** précise — « en son absence » (titulaire ou direction) ou
     /// « à distance » (séance annulée par une fermeture) — publié à l'heure de la séance ; échéance : la séance suivante du cours.
-    pub async fn cdt_travail_seance(&self, a: &Acteur<'_>, seance_id: Uuid, body: TravailSeanceBody) -> Result<TravailSeanceDto, EntDbError> {
+    pub async fn cdt_travail_seance(
+        &self,
+        a: &Acteur<'_>,
+        seance_id: Uuid,
+        body: TravailSeanceBody,
+    ) -> Result<TravailSeanceDto, EntDbError> {
         let etab = a.etablissement_id;
         if ![CONTEXTE_ABSENCE, CONTEXTE_DISTANCE].contains(&body.contexte.as_str()) {
             return Err(invalide("contexte : absence_professeur ou distance"));
@@ -853,32 +1056,48 @@ impl PgEnt {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             seance_mini(&mut tx, etab, seance_id).await?
         };
-        let cours: Uuid = sqlx::query_scalar::<_, Option<Uuid>>("SELECT ent_cdt_cours_de_seance($1, $2)")
-            .bind(etab)
-            .bind(seance_id)
-            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-            .await
-            .map_err(db)?
-            .ok_or_else(|| conflit("cette séance n'est rattachée à aucun cours"))?;
+        let cours: Uuid =
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT ent_cdt_cours_de_seance($1, $2)")
+                .bind(etab)
+                .bind(seance_id)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(db)?
+                .ok_or_else(|| conflit("cette séance n'est rattachée à aucun cours"))?;
         self.cdt_exiger_saisie_ou_direction(a, cours).await?;
         let jour = self.jour_etab(etab).await?;
         if seance.jour < jour {
-            return Err(conflit("cette séance est passée : utilisez le cahier du cours"));
+            return Err(conflit(
+                "cette séance est passée : utilisez le cahier du cours",
+            ));
         }
         match (body.contexte.as_str(), seance.statut.as_str()) {
-            (CONTEXTE_DISTANCE, "annulee") | (CONTEXTE_ABSENCE, "prevue") | (CONTEXTE_ABSENCE, "remplacee") => {}
-            (CONTEXTE_DISTANCE, _) => return Err(conflit("un travail à distance se dépose pour une séance annulée")),
-            _ => return Err(conflit("cette séance est annulée : déposez un travail à distance")),
+            (CONTEXTE_DISTANCE, "annulee")
+            | (CONTEXTE_ABSENCE, "prevue")
+            | (CONTEXTE_ABSENCE, "remplacee") => {}
+            (CONTEXTE_DISTANCE, _) => {
+                return Err(conflit(
+                    "un travail à distance se dépose pour une séance annulée",
+                ))
+            }
+            _ => {
+                return Err(conflit(
+                    "cette séance est annulée : déposez un travail à distance",
+                ))
+            }
         }
-        let suivante: Option<Uuid> = sqlx::query_scalar("SELECT ent_cdt_prochaine_seance($1, $2, $3)")
-            .bind(etab)
-            .bind(cours)
-            .bind(seance_id)
-            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-            .await
-            .map_err(db)?;
+        let suivante: Option<Uuid> =
+            sqlx::query_scalar("SELECT ent_cdt_prochaine_seance($1, $2, $3)")
+                .bind(etab)
+                .bind(cours)
+                .bind(seance_id)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(db)?;
         let Some(suivante) = suivante else {
-            return Err(conflit("aucune séance ultérieure du cours : l'échéance ne peut pas être posée"));
+            return Err(conflit(
+                "aucune séance ultérieure du cours : l'échéance ne peut pas être posée",
+            ));
         };
         let corps = TravailC2Body {
             cours_ids: vec![cours],
@@ -912,22 +1131,41 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let visible_a: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT visible_a FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(t.id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_TRAVAIL_ABSENCE_DEPOSE, t.id, None, json!({ "travail_id": t.id, "seance_id": seance_id, "contexte": body.contexte })).await?;
+        let visible_a: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT visible_a FROM ent_cdt_travail WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(t.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_TRAVAIL_ABSENCE_DEPOSE,
+            t.id,
+            None,
+            json!({ "travail_id": t.id, "seance_id": seance_id, "contexte": body.contexte }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(TravailSeanceDto { travail_id: t.id, seance_id, visible_a, contexte: body.contexte })
+        Ok(TravailSeanceDto {
+            travail_id: t.id,
+            seance_id,
+            visible_a,
+            contexte: body.contexte,
+        })
     }
 
     // ───────────────────────────── remplaçant, suppléant ─────────────────────────────
 
     /// CDT-203 : vue du remplaçant désigné d'une séance : le cahier du cours (entrées publiées passées), les élèves avec les
     /// seuls aménagements utiles (pastilles). Ni copies, ni retours. Plus aucun droit le lendemain (CC-23).
-    pub async fn cdt_remplacement_vue(&self, a: &Acteur<'_>, seance_id: Uuid) -> Result<RemplacementVueDto, EntDbError> {
+    pub async fn cdt_remplacement_vue(
+        &self,
+        a: &Acteur<'_>,
+        seance_id: Uuid,
+    ) -> Result<RemplacementVueDto, EntDbError> {
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
         let (seance, remplacant): (SeanceMini, Option<Uuid>) = {
@@ -941,16 +1179,21 @@ impl PgEnt {
                 .map_err(db)?;
             (s, r)
         };
-        if remplacant != Some(a.user_id) || seance.statut == "annulee" || seance.jour < jour || !self.cahier_droit_ecrire_global(a).await? {
+        if remplacant != Some(a.user_id)
+            || seance.statut == "annulee"
+            || seance.jour < jour
+            || !self.cahier_droit_ecrire_global(a).await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let cours: Uuid = sqlx::query_scalar::<_, Option<Uuid>>("SELECT ent_cdt_cours_de_seance($1, $2)")
-            .bind(etab)
-            .bind(seance_id)
-            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-            .await
-            .map_err(|_| EntDbError::Forbidden)?
-            .ok_or(EntDbError::Forbidden)?;
+        let cours: Uuid =
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT ent_cdt_cours_de_seance($1, $2)")
+                .bind(etab)
+                .bind(seance_id)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(|_| EntDbError::Forbidden)?
+                .ok_or(EntDbError::Forbidden)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entrees: Vec<(NaiveDate, NaiveTime, Uuid, Option<String>, String)> = sqlx::query_as(
             "SELECT s.jour, s.heure_debut, s.id, e.titre, e.contenu FROM ent_cdt_entree e
@@ -976,14 +1219,20 @@ impl PgEnt {
         .map_err(db)?;
         drop(tx);
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
-        let mut pastilles = self.cdt_amenagements_utiles(etab, &ids, seance.jour).await?;
+        let mut pastilles = self
+            .cdt_amenagements_utiles(etab, &ids, seance.jour)
+            .await?;
         Ok(RemplacementVueDto {
             seance: seance.dto(),
             cours_id: cours,
             entrees: entrees
                 .into_iter()
                 .map(|(jour, h, sid, titre, contenu)| EntreeRemplacementDto {
-                    seance: SeanceReportDto { seance_id: sid, jour, heure_debut: h.format("%H:%M").to_string() },
+                    seance: SeanceReportDto {
+                        seance_id: sid,
+                        jour,
+                        heure_debut: h.format("%H:%M").to_string(),
+                    },
                     titre,
                     contenu,
                 })
@@ -994,14 +1243,24 @@ impl PgEnt {
                     eleve_id,
                     nom,
                     prenom,
-                    pastilles: pastilles.remove(&eleve_id).unwrap_or_default().iter().map(|p| p.pastille()).collect(),
+                    pastilles: pastilles
+                        .remove(&eleve_id)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|p| p.pastille())
+                        .collect(),
                 })
                 .collect(),
         })
     }
 
     /// Le compte est-il suppléant nommé de ce cours (même pas encore en poste) ? Renvoie (début, saisie ouverte aujourd'hui).
-    async fn suppleance_de(&self, a: &Acteur<'_>, cours: Uuid, jour: NaiveDate) -> Result<Option<(NaiveDate, bool)>, EntDbError> {
+    async fn suppleance_de(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Option<(NaiveDate, bool)>, EntDbError> {
         let etab = a.etablissement_id;
         sqlx::query_as(
             "SELECT i.du, (i.saisie AND i.du <= $4 AND (i.au IS NULL OR i.au >= $4) AND (i.droits IS NULL OR 'cahier' = ANY(i.droits)))
@@ -1024,7 +1283,11 @@ impl PgEnt {
 
     /// CDT-202, 255 : « où en était le cours » — le suppléant nommé lit le cahier dès sa nomination (lecture seule, pas de
     /// copies) ; à sa prise de poste la saisie s'ouvre et le nombre de copies en attente apparaît.
-    pub async fn cdt_suppleance_accueil(&self, a: &Acteur<'_>, cours: Uuid) -> Result<SuppleanceAccueilDto, EntDbError> {
+    pub async fn cdt_suppleance_accueil(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+    ) -> Result<SuppleanceAccueilDto, EntDbError> {
         let etab = a.etablissement_id;
         let jour = self.jour_etab(etab).await?;
         let Some((_du, saisie)) = self.suppleance_de(a, cours, jour).await? else {
@@ -1054,20 +1317,33 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let copies = if saisie { copies_en_attente(&mut tx, etab, cours).await? } else { 0 };
+        let copies = if saisie {
+            copies_en_attente(&mut tx, etab, cours).await?
+        } else {
+            0
+        };
         Ok(SuppleanceAccueilDto {
             cours_id: cours,
             entrees: entrees
                 .into_iter()
                 .map(|(j, h, sid, titre, contenu)| EntreeRemplacementDto {
-                    seance: SeanceReportDto { seance_id: sid, jour: j, heure_debut: h.format("%H:%M").to_string() },
+                    seance: SeanceReportDto {
+                        seance_id: sid,
+                        jour: j,
+                        heure_debut: h.format("%H:%M").to_string(),
+                    },
                     titre,
                     contenu,
                 })
                 .collect(),
             travaux_en_cours: travaux
                 .into_iter()
-                .map(|(id, titre, echeance_jour, n)| TravailEnCoursDto { id, titre, echeance_jour, nb_remises: n as i32 })
+                .map(|(id, titre, echeance_jour, n)| TravailEnCoursDto {
+                    id,
+                    titre,
+                    echeance_jour,
+                    nb_remises: n as i32,
+                })
                 .collect(),
             copies_en_attente: copies,
             saisie_ouverte: saisie,
@@ -1076,13 +1352,27 @@ impl PgEnt {
 
     /// CDT-256, CC-69 : décision sur les copies en attente à l'ouverture d'une suppléance : « je corrige », « le titulaire
     /// corrigera », « rendues sans correction ». Aucune ne reste sans décision ; la décision est tracée.
-    pub async fn cdt_copies_decider(&self, a: &Acteur<'_>, cours: Uuid, body: CopiesDecisionBody) -> Result<CopiesDecisionDto, EntDbError> {
+    pub async fn cdt_copies_decider(
+        &self,
+        a: &Acteur<'_>,
+        cours: Uuid,
+        body: CopiesDecisionBody,
+    ) -> Result<CopiesDecisionDto, EntDbError> {
         let etab = a.etablissement_id;
-        if !["je_corrige", "titulaire_corrigera", "rendues_sans_correction"].contains(&body.decision.as_str()) {
-            return Err(invalide("décision : je_corrige, titulaire_corrigera ou rendues_sans_correction"));
+        if ![
+            "je_corrige",
+            "titulaire_corrigera",
+            "rendues_sans_correction",
+        ]
+        .contains(&body.decision.as_str())
+        {
+            return Err(invalide(
+                "décision : je_corrige, titulaire_corrigera ou rendues_sans_correction",
+            ));
         }
         let jour = self.jour_etab(etab).await?;
-        let suppleant_en_poste = matches!(self.suppleance_de(a, cours, jour).await?, Some((_, true)));
+        let suppleant_en_poste =
+            matches!(self.suppleance_de(a, cours, jour).await?, Some((_, true)));
         if !suppleant_en_poste && !self.cdt_direction_ecrit(a).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1117,7 +1407,15 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-                publier_cdt(&mut tx, a, types::CAHIER_COPIE_RENDUE, *travail, *eleve, json!({ "travail_id": travail, "remise_id": remise })).await?;
+                publier_cdt(
+                    &mut tx,
+                    a,
+                    types::CAHIER_COPIE_RENDUE,
+                    *travail,
+                    *eleve,
+                    json!({ "travail_id": travail, "remise_id": remise }),
+                )
+                .await?;
             }
         }
         sqlx::query("INSERT INTO ent_cdt_copies_decision (id, etablissement_id, cours_id, decision, nb_copies, decide_par_user_id) VALUES ($1, $2, $3, $4, $5, $6)")
@@ -1130,14 +1428,28 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        publier_cdt(&mut tx, a, types::CAHIER_COPIES_REATTRIBUEES, cours, None, json!({ "cours_id": cours, "decision": body.decision, "nb": en_attente.len() })).await?;
+        publier_cdt(
+            &mut tx,
+            a,
+            types::CAHIER_COPIES_REATTRIBUEES,
+            cours,
+            None,
+            json!({ "cours_id": cours, "decision": body.decision, "nb": en_attente.len() }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(CopiesDecisionDto { decision: body.decision, nb_copies: en_attente.len() as i32 })
+        Ok(CopiesDecisionDto {
+            decision: body.decision,
+            nb_copies: en_attente.len() as i32,
+        })
     }
 
     /// CDT-258 : les travaux donnés par un **remplaçant** pour une séance du titulaire (à garder, modifier ou retirer par les
     /// fonctions ordinaires du cahier).
-    pub async fn cdt_travaux_de_remplacants(&self, a: &Acteur<'_>) -> Result<Vec<TravailDeRemplacantDto>, EntDbError> {
+    pub async fn cdt_travaux_de_remplacants(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<TravailDeRemplacantDto>, EntDbError> {
         if !self.cahier_droit_ecrire_global(a).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1159,18 +1471,28 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(travail_id, titre, sid, j, h, donne_par)| TravailDeRemplacantDto {
-                travail_id,
-                titre,
-                seance: SeanceReportDto { seance_id: sid, jour: j, heure_debut: h.format("%H:%M").to_string() },
-                donne_par,
-            })
+            .map(
+                |(travail_id, titre, sid, j, h, donne_par)| TravailDeRemplacantDto {
+                    travail_id,
+                    titre,
+                    seance: SeanceReportDto {
+                        seance_id: sid,
+                        jour: j,
+                        heure_debut: h.format("%H:%M").to_string(),
+                    },
+                    donne_par,
+                },
+            )
             .collect())
     }
 }
 
 /// Copies déposées sans retour rendu d'un cours.
-async fn copies_en_attente(tx: &mut PgConnection, etab: Uuid, cours: Uuid) -> Result<i32, EntDbError> {
+async fn copies_en_attente(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    cours: Uuid,
+) -> Result<i32, EntDbError> {
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_cdt_remise r JOIN ent_cdt_travail t ON t.etablissement_id = r.etablissement_id AND t.id = r.travail_id
           WHERE r.etablissement_id = $1 AND t.cours_id = $2 AND r.dernier_depot_id IS NOT NULL

@@ -53,7 +53,10 @@ pub enum CounterOutcome {
     Unchanged,
     Unknown,
     /// Compteur reçu ≤ compteur stocké : clonage possible, authentification à refuser.
-    Regressed { stored: u64, received: u64 },
+    Regressed {
+        stored: u64,
+        received: u64,
+    },
 }
 
 pub struct PgPasskeyRepo {
@@ -80,10 +83,12 @@ impl PgPasskeyRepo {
         let cred_id = credential_id_b64(passkey.cred_id());
         let payload = serde_json::to_value(passkey).unwrap_or(serde_json::Value::Null);
         let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('passkey:' || $1::uuid::text, 0))")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('passkey:' || $1::uuid::text, 0))",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
         let (n,): (i64,) =
             sqlx::query_as("SELECT count(*) FROM ent_passkey_credential WHERE user_id = $1")
                 .bind(user_id)
@@ -121,15 +126,16 @@ impl PgPasskeyRepo {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<CredentialID>, sqlx::Error> {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            r#"SELECT cred_id FROM ent_passkey_credential WHERE user_id = $1"#,
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<(String,)> =
+            sqlx::query_as(r#"SELECT cred_id FROM ent_passkey_credential WHERE user_id = $1"#)
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(s,)| serde_json::from_value::<CredentialID>(serde_json::Value::String(s)).ok())
+            .filter_map(|(s,)| {
+                serde_json::from_value::<CredentialID>(serde_json::Value::String(s)).ok()
+            })
             .collect())
     }
 
@@ -156,13 +162,15 @@ impl PgPasskeyRepo {
         let rows = self.list_cred_rows(user_id).await?;
         Ok(rows
             .into_iter()
-            .map(|(id, user_id, _cred, _pk, name, created_at, last_used_at)| PasskeyRow {
-                id,
-                user_id,
-                name,
-                created_at,
-                last_used_at,
-            })
+            .map(
+                |(id, user_id, _cred, _pk, name, created_at, last_used_at)| PasskeyRow {
+                    id,
+                    user_id,
+                    name,
+                    created_at,
+                    last_used_at,
+                },
+            )
             .collect())
     }
 
@@ -189,10 +197,7 @@ impl PgPasskeyRepo {
     }
 
     /// Met à jour le compteur d'usage d'un credential (anti-clonage).
-    pub async fn update_credential(
-        &self,
-        passkey: &Passkey,
-    ) -> Result<(), sqlx::Error> {
+    pub async fn update_credential(&self, passkey: &Passkey) -> Result<(), sqlx::Error> {
         let cred_id = credential_id_b64(passkey.cred_id());
         let payload = serde_json::to_value(passkey).unwrap_or(serde_json::Value::Null);
         sqlx::query(
@@ -239,7 +244,10 @@ impl PgPasskeyRepo {
         let new = u64::from(res.counter());
         if (new > 0 || stored > 0) && new <= stored {
             tx.rollback().await?;
-            return Ok(CounterOutcome::Regressed { stored, received: new });
+            return Ok(CounterOutcome::Regressed {
+                stored,
+                received: new,
+            });
         }
         let changed = ent_auth::PasskeyEngine::apply_counter(&mut pk, res).unwrap_or(false);
         let payload = serde_json::to_value(&pk).unwrap_or(serde_json::Value::Null);
@@ -251,7 +259,11 @@ impl PgPasskeyRepo {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(if changed { CounterOutcome::Updated } else { CounterOutcome::Unchanged })
+        Ok(if changed {
+            CounterOutcome::Updated
+        } else {
+            CounterOutcome::Unchanged
+        })
     }
 
     /// Supprime une passkey d'un compte. Renvoie `false` si absente.
@@ -273,9 +285,9 @@ impl PgPasskeyRepo {
     /// inutilisable ou incohérent selon l'établissement.
     pub async fn delete_all_for_user(&self, user_id: Uuid) -> Result<u64, sqlx::Error> {
         let res = sqlx::query(r#"DELETE FROM ent_passkey_credential WHERE user_id = $1"#)
-        .bind(user_id)
-        .execute(&self.pool)
-        .await?;
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
         Ok(res.rows_affected())
     }
 
@@ -321,14 +333,14 @@ impl PgPasskeyRepo {
     ) -> Result<Option<ChallengeRow>, sqlx::Error> {
         let row: Option<(Uuid, Uuid, Uuid, serde_json::Value, DateTime<Utc>, String)> =
             sqlx::query_as(
-            r#"DELETE FROM ent_passkey_challenge
+                r#"DELETE FROM ent_passkey_challenge
                WHERE token_hash = $1 AND kind = $2 AND expires_at > now()
                RETURNING id, etablissement_id, user_id, state, expires_at, client"#,
-        )
-        .bind(token_hash)
-        .bind(kind)
-        .fetch_optional(&self.pool)
-        .await?;
+            )
+            .bind(token_hash)
+            .bind(kind)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row.map(
             |(id, etablissement_id, user_id, state, expires_at, client)| ChallengeRow {
                 id,

@@ -114,10 +114,11 @@ impl PgEnt {
     // ───────────────────────────── Lots individuels (R-M13, CM-79) ─────────────────────────────
 
     async fn empreinte_sql(&self, etab: Uuid, contenu: &str) -> Result<String, EntDbError> {
-        let (h,): (String,) = sqlx::query_as("SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')")
-            .bind(contenu)
-            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
-            .await?;
+        let (h,): (String,) =
+            sqlx::query_as("SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')")
+                .bind(contenu)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await?;
         Ok(h)
     }
 
@@ -136,7 +137,10 @@ impl PgEnt {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
-        if !self.a_action_etablissement(etab, user, role, Action::MessagerieLotEnvoyer).await? {
+        if !self
+            .a_action_etablissement(etab, user, role, Action::MessagerieLotEnvoyer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut eleves = eleves;
@@ -158,9 +162,16 @@ impl PgEnt {
         }
         let (mut nb_fils, mut hors_droits, mut exclus) = (0usize, 0usize, 0usize);
         for e in &eleves {
-            match self.apercu_destinataires_for_actor(etab, user, role, *e).await {
+            match self
+                .apercu_destinataires_for_actor(etab, user, role, *e)
+                .await
+            {
                 Ok(a) if a.decision.est_permis() => {
-                    nb_fils += if a.destinataire_est_l_eleve { 1 } else { a.conversations.len() };
+                    nb_fils += if a.destinataire_est_l_eleve {
+                        1
+                    } else {
+                        a.conversations.len()
+                    };
                     exclus += a.exclus;
                 }
                 Ok(_) | Err(EntDbError::Forbidden) => hors_droits += 1,
@@ -175,7 +186,9 @@ impl PgEnt {
                 "ce lot créerait plus de 30 conversations (un fil par foyer) : utilisez une annonce ou une diffusion",
             ));
         }
-        let empreinte = self.empreinte_sql(etab, &contenu_lot(sujet, corps, &eleves)).await?;
+        let empreinte = self
+            .empreinte_sql(etab, &contenu_lot(sujet, corps, &eleves))
+            .await?;
         let id = Uuid::new_v4();
         // F7 : une seule horloge, celle de la base (l'expiration est relue contre `now()` de la base à la confirmation).
         let expire = self.maintenant_base(etab).await? + Duration::minutes(LOT_VALIDITE_MINUTES);
@@ -229,7 +242,8 @@ impl PgEnt {
         corps: &str,
     ) -> Result<Vec<Uuid>, EntDbError> {
         let maintenant = self.maintenant_base(etab).await?;
-        self.confirmer_lot_a(etab, user, role, lot, sujet, corps, maintenant).await
+        self.confirmer_lot_a(etab, user, role, lot, sujet, corps, maintenant)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -243,7 +257,10 @@ impl PgEnt {
         corps: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        if !self.a_action_etablissement(etab, user, role, Action::MessagerieLotEnvoyer).await? {
+        if !self
+            .a_action_etablissement(etab, user, role, Action::MessagerieLotEnvoyer)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let ligne: Option<(String, String, DateTime<Utc>)> = sqlx::query_as(
@@ -270,8 +287,14 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         let eleves: Vec<Uuid> = eleves.into_iter().map(|(e,)| e).collect();
-        if self.empreinte_sql(etab, &contenu_lot(sujet, corps, &eleves)).await? != empreinte {
-            return Err(conflit("le texte a changé depuis l'aperçu : refaites l'aperçu"));
+        if self
+            .empreinte_sql(etab, &contenu_lot(sujet, corps, &eleves))
+            .await?
+            != empreinte
+        {
+            return Err(conflit(
+                "le texte a changé depuis l'aperçu : refaites l'aperçu",
+            ));
         }
         // Une seule confirmation : on réserve le lot avant d'écrire quoi que ce soit.
         let pris = {
@@ -295,9 +318,16 @@ impl PgEnt {
         let mut a_joindre = Vec::new();
         let mut total = 0usize;
         for e in &eleves {
-            if let Ok(a) = self.apercu_destinataires_for_actor(etab, user, role, *e).await {
+            if let Ok(a) = self
+                .apercu_destinataires_for_actor(etab, user, role, *e)
+                .await
+            {
                 if a.decision.est_permis() {
-                    let n = if a.destinataire_est_l_eleve { 1 } else { a.conversations.len() };
+                    let n = if a.destinataire_est_l_eleve {
+                        1
+                    } else {
+                        a.conversations.len()
+                    };
                     if n > 0 {
                         total += n;
                         a_joindre.push(*e);
@@ -306,7 +336,9 @@ impl PgEnt {
             }
         }
         if total > LOT_MAX_FILS {
-            return Err(conflit("ce lot dépasse 30 conversations : refaites l'aperçu"));
+            return Err(conflit(
+                "ce lot dépasse 30 conversations : refaites l'aperçu",
+            ));
         }
         let mut crees: Vec<Uuid> = Vec::new();
         for e in a_joindre {
@@ -328,12 +360,14 @@ impl PgEnt {
             crees.extend(fils.into_iter().map(|f| f.fil.id));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query("UPDATE ent_msg_fil SET lot_id = $3 WHERE etablissement_id = $1 AND id = ANY($2)")
-            .bind(etab)
-            .bind(&crees)
-            .bind(lot)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE ent_msg_fil SET lot_id = $3 WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&crees)
+        .bind(lot)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.publier_m4(
             etab,
@@ -387,7 +421,10 @@ impl PgEnt {
         }
         match portee {
             PorteeModele::Etablissement => {
-                if !self.a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer).await? {
+                if !self
+                    .a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer)
+                    .await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
             }
@@ -402,7 +439,10 @@ impl PgEnt {
         if titre.is_empty() || sujet.is_empty() || corps.is_empty() {
             return Err(EntDbError::Domain(DomainError::MessageVide));
         }
-        if titre.chars().count() > 120 || sujet.chars().count() > 200 || corps.chars().count() > 20_000 {
+        if titre.chars().count() > 120
+            || sujet.chars().count() > 200
+            || corps.chars().count() > 20_000
+        {
             return Err(EntDbError::Domain(DomainError::MessageTropLong));
         }
         let (code, boite) = match portee {
@@ -486,7 +526,8 @@ impl PgEnt {
     ) -> Result<(domain_eleve::Message, Option<DateTime<Utc>>), EntDbError> {
         // F7 : la remise est comparée ensuite à `now()` de la base : même horloge.
         let maintenant = self.maintenant_base(cmd.etablissement_id).await?;
-        self.repondre_programme_a(role, cmd, programme_le, maintenant).await
+        self.repondre_programme_a(role, cmd, programme_le, maintenant)
+            .await
     }
 
     pub(crate) async fn repondre_programme_a(
@@ -507,7 +548,13 @@ impl PgEnt {
         }
         let etab = cmd.etablissement_id;
         let envoye = self
-            .repondre_fil_programme_a(role, cmd, OptionsEnvoiMessage::default(), maintenant, Some(programme_le))
+            .repondre_fil_programme_a(
+                role,
+                cmd,
+                OptionsEnvoiMessage::default(),
+                maintenant,
+                Some(programme_le),
+            )
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query("UPDATE ent_msg SET programme_le = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -525,7 +572,9 @@ impl PgEnt {
     /// Règle 4 : l'instant des délais de la messagerie (15 min de correction, 10 min de retrait) est celui de la
     /// base, comme `created_at` et `remise_prevue_le` (jamais l'horloge de l'application).
     async fn maintenant_base(&self, etab: Uuid) -> Result<DateTime<Utc>, EntDbError> {
-        Ok(sqlx::query_scalar("SELECT now()").fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?).await?)
+        Ok(sqlx::query_scalar("SELECT now()")
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await?)
     }
 
     async fn message_de_l_auteur(
@@ -534,7 +583,17 @@ impl PgEnt {
         user: Uuid,
         role: &str,
         message: Uuid,
-    ) -> Result<(Uuid, String, i32, DateTime<Utc>, Option<DateTime<Utc>>, bool), EntDbError> {
+    ) -> Result<
+        (
+            Uuid,
+            String,
+            i32,
+            DateTime<Utc>,
+            Option<DateTime<Utc>>,
+            bool,
+        ),
+        EntDbError,
+    > {
         let ligne: Option<(Uuid, Uuid, String, i32, DateTime<Utc>, Option<DateTime<Utc>>, bool)> = sqlx::query_as(
             "SELECT fil_id, auteur_user_id, corps, version, created_at, remise_prevue_le, retire_le IS NOT NULL
                FROM ent_msg WHERE etablissement_id = $1 AND id = $2",
@@ -546,7 +605,11 @@ impl PgEnt {
         let (fil_id, auteur, corps, version, cree, remise, retire) =
             ligne.ok_or(EntDbError::Domain(DomainError::NotFound))?;
         // Règle 3 : un différé d'autrui est un 404, identique à un identifiant inconnu, avant tout jugement d'auteur.
-        if self.messages.message_differe_d_autrui(etab, message, user).await? {
+        if self
+            .messages
+            .message_differe_d_autrui(etab, message, user)
+            .await?
+        {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
         // Le message n'existe pour l'acteur que si le fil lui est lisible.
@@ -578,7 +641,8 @@ impl PgEnt {
         nouveau_corps: &str,
     ) -> Result<(), EntDbError> {
         let maintenant = self.maintenant_base(etab).await?;
-        self.corriger_message_fil_a(etab, user, role, message, nouveau_corps, maintenant).await
+        self.corriger_message_fil_a(etab, user, role, message, nouveau_corps, maintenant)
+            .await
     }
 
     pub(crate) async fn corriger_message_fil_a(
@@ -590,7 +654,8 @@ impl PgEnt {
         nouveau_corps: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (fil_id, ancien, version, cree, remise, _) = self.message_de_l_auteur(etab, user, role, message).await?;
+        let (fil_id, ancien, version, cree, remise, _) =
+            self.message_de_l_auteur(etab, user, role, message).await?;
         let corps = nouveau_corps.trim();
         if corps.is_empty() {
             return Err(EntDbError::Domain(DomainError::MessageVide));
@@ -604,7 +669,9 @@ impl PgEnt {
         // Différé : personne n'a pu le lire, la correction reste libre jusqu'à la remise.
         let non_remis = remise.is_some_and(|r| r > maintenant);
         if !non_remis && maintenant - cree > Duration::minutes(CORRECTION_MINUTES) {
-            return Err(conflit("le délai de correction (15 minutes) est dépassé : envoyez un nouveau message"));
+            return Err(conflit(
+                "le délai de correction (15 minutes) est dépassé : envoyez un nouveau message",
+            ));
         }
         let (lu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_msg_accuse a
@@ -616,7 +683,9 @@ impl PgEnt {
         .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         if lu {
-            return Err(conflit("ce message a déjà été lu : envoyez un nouveau message"));
+            return Err(conflit(
+                "ce message a déjà été lu : envoyez un nouveau message",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
@@ -665,7 +734,8 @@ impl PgEnt {
         motif_code: Option<&str>,
     ) -> Result<(), EntDbError> {
         let maintenant = self.maintenant_base(etab).await?;
-        self.retirer_message_a(etab, user, role, message, motif_code, maintenant).await
+        self.retirer_message_a(etab, user, role, message, motif_code, maintenant)
+            .await
     }
 
     pub(crate) async fn retirer_message_a(
@@ -677,7 +747,8 @@ impl PgEnt {
         motif_code: Option<&str>,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let (fil_id, _, _, cree, remise, _) = self.message_de_l_auteur(etab, user, role, message).await?;
+        let (fil_id, _, _, cree, remise, _) =
+            self.message_de_l_auteur(etab, user, role, message).await?;
         let effectif = remise.map_or(cree, |r| r.max(cree));
         if maintenant - effectif > Duration::minutes(RETRAIT_MINUTES) {
             return Err(conflit(
@@ -686,7 +757,9 @@ impl PgEnt {
         }
         let motif = motif_code.unwrap_or("erreur_auteur");
         if !motif.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-            || !motif.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            || !motif
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
             || motif.len() > 40
         {
             return Err(refus("motif de retrait invalide"));
@@ -803,10 +876,12 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<Vec<BrouillonVu>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query("DELETE FROM ent_msg_brouillon WHERE etablissement_id = $1 AND expire_le < now()")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "DELETE FROM ent_msg_brouillon WHERE etablissement_id = $1 AND expire_le < now()",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await?;
         let v = sqlx::query_as::<_, BrouillonVu>(
             "SELECT id, fil_id, eleve_id, sujet, corps, maj_le FROM ent_msg_brouillon
               WHERE etablissement_id = $1 AND auteur_user_id = $2 ORDER BY maj_le DESC",
@@ -863,7 +938,12 @@ impl PgEnt {
         let fil = if let Some(f) = b.fil_id {
             self.repondre_fil_for_actor(
                 role,
-                RepondreFil { etablissement_id: etab, fil_id: f, corps: b.corps.clone(), actor_user_id: user },
+                RepondreFil {
+                    etablissement_id: etab,
+                    fil_id: f,
+                    corps: b.corps.clone(),
+                    actor_user_id: user,
+                },
             )
             .await?;
             f
@@ -882,9 +962,13 @@ impl PgEnt {
                     OptionsEnvoiMessage::default(),
                 )
                 .await?;
-            ouverts.first().map(|o| o.fil.id).ok_or(refus("aucun fil créé"))?
+            ouverts
+                .first()
+                .map(|o| o.fil.id)
+                .ok_or(refus("aucun fil créé"))?
         };
-        self.supprimer_brouillon_for_actor(etab, user, brouillon).await?;
+        self.supprimer_brouillon_for_actor(etab, user, brouillon)
+            .await?;
         Ok(fil)
     }
 
@@ -978,7 +1062,9 @@ impl PgEnt {
             .bind(sujet)
             .fetch_one(&mut *tx)
             .await?;
-        let nouveau = nouveau.ok_or(conflit("ce message ne peut pas servir de point de scission"))?;
+        let nouveau = nouveau.ok_or(conflit(
+            "ce message ne peut pas servir de point de scission",
+        ))?;
         tx.commit().await?;
         self.publier_m4(
             etab,

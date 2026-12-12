@@ -177,9 +177,24 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         ),
         // Accords des responsables sans compte (socle 3, I4) : lien à usage unique + code à six chiffres ; le jeton
         // du lien est l'identifiant du seau, le code est de plus limité par demande (cinq essais, en base).
-        "/accords/{id}/consulter" => r("ACCORD_CONSULTER", Some(Quota::new(30, 900)), Some(Quota::new(20, 900)), Some("jeton")),
-        "/accords/{id}/code" => r("ACCORD_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
-        "/accords/{id}/repondre" => r("ACCORD_REPONDRE", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
+        "/accords/{id}/consulter" => r(
+            "ACCORD_CONSULTER",
+            Some(Quota::new(30, 900)),
+            Some(Quota::new(20, 900)),
+            Some("jeton"),
+        ),
+        "/accords/{id}/code" => r(
+            "ACCORD_CODE",
+            Some(Quota::new(10, 900)),
+            Some(Quota::new(5, 900)),
+            Some("jeton"),
+        ),
+        "/accords/{id}/repondre" => r(
+            "ACCORD_REPONDRE",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(10, 900)),
+            Some("jeton"),
+        ),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
@@ -289,10 +304,17 @@ mod tests_pf2 {
     #[test]
     fn le_seau_d_un_contact_porte_sur_le_contact_normalise() {
         let a = identifiant_limite("contact", "Marie.Durand@Exemple.fr");
-        for v in [" marie.durand@exemple.fr ", "marie.durand+rgpd@exemple.fr", "MARIE.DURAND+x@EXEMPLE.FR"] {
+        for v in [
+            " marie.durand@exemple.fr ",
+            "marie.durand+rgpd@exemple.fr",
+            "MARIE.DURAND+x@EXEMPLE.FR",
+        ] {
             assert_eq!(identifiant_limite("contact", v), a, "{v}");
         }
-        assert_eq!(identifiant_limite("contact", "+33 6 12 34 56 78"), identifiant_limite("contact", "06.12.34.56.78"));
+        assert_eq!(
+            identifiant_limite("contact", "+33 6 12 34 56 78"),
+            identifiant_limite("contact", "06.12.34.56.78")
+        );
         // Les autres champs ne sont pas touchés.
         assert_eq!(identifiant_limite("email", " A@B.fr "), " A@B.fr ");
     }

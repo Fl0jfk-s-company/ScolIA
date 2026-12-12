@@ -198,7 +198,10 @@ async fn reprise_pieces(args: &[String]) -> i32 {
                 },
                 None => return erreur_reprise("--table attend une valeur"),
             },
-            "--lot" => match valeur().and_then(|v| v.parse::<i64>().ok()).filter(|n| *n >= 1) {
+            "--lot" => match valeur()
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|n| *n >= 1)
+            {
                 Some(n) => options.taille_lot = n,
                 None => return erreur_reprise("--lot attend un entier >= 1"),
             },
@@ -239,7 +242,10 @@ async fn reprise_pieces(args: &[String]) -> i32 {
             return erreur_reprise("--analyser exige CLAMAV_ADDR (fermé par défaut : sans antivirus, rien ne sort de quarantaine)");
         };
         let bilan = match etab {
-            Some(e) => ent.analyser_pieces_messagerie_etablissement(e, av, 500).await,
+            Some(e) => {
+                ent.analyser_pieces_messagerie_etablissement(e, av, 500)
+                    .await
+            }
             None => ent.analyser_pieces_messagerie_tache(av, 500).await,
         };
         match bilan {
@@ -259,7 +265,11 @@ async fn reprise_pieces(args: &[String]) -> i32 {
         "Total : {} pièce(s) en échec, {} avec octets encore en base{}",
         echecs,
         restantes,
-        if options.simulation { " (simulation : rien n'a été écrit)" } else { "" }
+        if options.simulation {
+            " (simulation : rien n'a été écrit)"
+        } else {
+            ""
+        }
     );
     i32::from(echecs > 0) * 2
 }
@@ -303,7 +313,11 @@ async fn run_api() {
                 fournisseur = sms.fournisseur(),
                 reel = sms.is_live(),
                 "SMS : {}",
-                if sms.is_live() { "envoi réel" } else { "mode simulé" }
+                if sms.is_live() {
+                    "envoi réel"
+                } else {
+                    "mode simulé"
+                }
             );
         }
     }
@@ -329,7 +343,9 @@ async fn run_api() {
                 // Socle 3 (I5) : publie les décisions dont l'heure programmée par la direction est venue
                 // (aucune décision n'est prise ici), puis expédie les messages qu'elles mettent en file.
                 match ent.publier_decisions_echues_tache(chrono::Utc::now()).await {
-                    Ok(n) if n > 0 => tracing::info!(n, "décisions d'inscription publiées à l'heure programmée"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(n, "décisions d'inscription publiées à l'heure programmée")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                 }
@@ -361,7 +377,9 @@ async fn run_api() {
         tokio::spawn(async move {
             loop {
                 match ent.structure_fermetures_levees_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(fermetures = n, "levées programmées exécutées"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(fermetures = n, "levées programmées exécutées")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("levées programmées de fermetures : {e}"),
                 }
@@ -423,7 +441,9 @@ async fn run_api() {
         tokio::spawn(async move {
             loop {
                 match ent.discipline_effacement_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(sanctions = n, "sanctions effacées (R511-13 IV)"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(sanctions = n, "sanctions effacées (R511-13 IV)")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des sanctions : {e}"),
                 }
@@ -499,7 +519,9 @@ async fn run_api() {
         tokio::spawn(async move {
             loop {
                 match ent.accueil_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(visites = n, "anonymisation du registre des visiteurs"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(visites = n, "anonymisation du registre des visiteurs")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("anonymisation du registre des visiteurs : {e}"),
                 }
@@ -520,11 +542,7 @@ async fn run_api() {
             tokio::spawn(async move {
                 loop {
                     if let Err(e) = ent
-                        .emettre_rappels_rdv(
-                            chrono::Utc::now(),
-                            chrono::Duration::hours(24),
-                            None,
-                        )
+                        .emettre_rappels_rdv(chrono::Utc::now(), chrono::Duration::hours(24), None)
                         .await
                     {
                         tracing::warn!(error = %e, "rappels de rendez-vous en échec");
@@ -562,7 +580,9 @@ async fn run_api() {
                 // Lot E6 (ELV-22) : détection des doublons, une fois par jour et par établissement
                 // (le passage du jour est mémorisé en base ; les appels suivants ne font rien).
                 match ent.tache_doublons_eleves().await {
-                    Ok(n) if n > 0 => tracing::info!(etablissements = n, "détection des doublons d'élèves"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(etablissements = n, "détection des doublons d'élèves")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                 }
@@ -581,11 +601,23 @@ async fn run_api() {
             tokio::time::sleep(std::time::Duration::from_secs(120)).await;
             loop {
                 match ent.passages_quotidiens(None).await {
-                    Ok(b) if b.acomptes_alertes + b.exports_purges + b.photos_orphelines + b.exports_orphelins + b.periodes_arretees + b.publications_automatiques + b.fin_de_periode + b.erreurs > 0 => {
+                    Ok(b)
+                        if b.acomptes_alertes
+                            + b.exports_purges
+                            + b.photos_orphelines
+                            + b.exports_orphelins
+                            + b.periodes_arretees
+                            + b.publications_automatiques
+                            + b.fin_de_periode
+                            + b.erreurs
+                            > 0 =>
+                    {
                         tracing::info!(?b, "passages quotidiens des voyages et balayage des objets")
                     }
                     Ok(_) => {}
-                    Err(e) => tracing::warn!("passages quotidiens des voyages et balayage des objets : {e}"),
+                    Err(e) => tracing::warn!(
+                        "passages quotidiens des voyages et balayage des objets : {e}"
+                    ),
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
@@ -596,142 +628,168 @@ async fn run_api() {
     // DÉDIÉE toutes les 5 minutes : une publication programmée sort au plus 6 minutes après l'heure choisie
     // (`passages_quotidiens::RETARD_MAX_PUBLICATION_PROGRAMMEE_SECONDES`). Idempotent. Désactivable
     // (`ENT_PUBLICATIONS_EVALUATIONS=0`).
-    let publications_evaluations = (!valeur_desactivante(&std::env::var("ENT_PUBLICATIONS_EVALUATIONS").unwrap_or_default())).then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(150)).await;
-            loop {
-                match ent.eva_v3_publications_automatiques_tous(chrono::Utc::now()).await {
-                    Ok(b) if b.programmees + b.delai_max + b.rappels > 0 => {
-                        tracing::info!(?b, "publications automatiques des évaluations")
+    let publications_evaluations =
+        (!valeur_desactivante(&std::env::var("ENT_PUBLICATIONS_EVALUATIONS").unwrap_or_default()))
+            .then(|| {
+                let ent = state.ent.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(150)).await;
+                    loop {
+                        match ent
+                            .eva_v3_publications_automatiques_tous(chrono::Utc::now())
+                            .await
+                        {
+                            Ok(b) if b.programmees + b.delai_max + b.rappels > 0 => {
+                                tracing::info!(?b, "publications automatiques des évaluations")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                tracing::warn!("publications automatiques des évaluations : {e}")
+                            }
+                        }
+                        // Lot V15 (EVA-247) : mises en ligne programmées des bulletins, même cadence.
+                        match ent
+                            .eva_v15_publications_programmees_tous(chrono::Utc::now())
+                            .await
+                        {
+                            Ok(b) if b.executees + b.echouees > 0 => {
+                                tracing::info!(?b, "mises en ligne programmées des bulletins")
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                tracing::warn!("mises en ligne programmées des bulletins : {e}")
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
                     }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("publications automatiques des évaluations : {e}"),
-                }
-                // Lot V15 (EVA-247) : mises en ligne programmées des bulletins, même cadence.
-                match ent.eva_v15_publications_programmees_tous(chrono::Utc::now()).await {
-                    Ok(b) if b.executees + b.echouees > 0 => tracing::info!(?b, "mises en ligne programmées des bulletins"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("mises en ligne programmées des bulletins : {e}"),
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-            }
-        })
-    });
+                })
+            });
 
     // Socle 29 (P2) : rapprochement de l'index des tâches (reprise initiale, appels non faits,
     // réparation des événements perdus). Idempotent, toutes les 10 minutes ; l'affichage ne dépend
     // jamais de lui (revérification à la lecture, R-PO3). Désactivable (`ENT_AFAIRE_RAPPROCHEMENT=0`).
-    let rapprochement_afaire = (std::env::var("ENT_AFAIRE_RAPPROCHEMENT").as_deref() != Ok("0")).then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(90)).await;
-            loop {
-                match ent.rapprocher_afaire_tous(chrono::Utc::now()).await {
-                    Ok(n) if n > 0 => tracing::info!(ecarts = n, "rapprochement de l'index des tâches"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("rapprochement de l'index des tâches : {e}"),
+    let rapprochement_afaire = (std::env::var("ENT_AFAIRE_RAPPROCHEMENT").as_deref() != Ok("0"))
+        .then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+                loop {
+                    match ent.rapprocher_afaire_tous(chrono::Utc::now()).await {
+                        Ok(n) if n > 0 => {
+                            tracing::info!(ecarts = n, "rapprochement de l'index des tâches")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("rapprochement de l'index des tâches : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(600)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 15 (A2) : purge programmée des pièces et du fil des absences de personnel à leur date de
     // conservation (jamais sous gel), une fois par heure et par établissement (le jour dépend du fuseau de
     // chaque établissement). Idempotente. Désactivable (`ENT_TACHES_ABSENCES=0`).
-    let taches_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(90)).await;
-            loop {
-                // Impact des absences à venir : rattrape une nouvelle version d'EDT (CAP-46).
-                match ent.recalculer_impacts_a_venir().await {
-                    Ok(b) if b.a_revoir > 0 => tracing::info!(?b, "impacts d'absences à revoir"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
-                }
-                match ent.purger_echeances(None).await {
-                    Ok(b) if b.pieces_purgees > 0 || b.messages_supprimes > 0 => {
-                        tracing::info!(?b, "purge des pièces d'absences de personnel")
+    let taches_absences =
+        (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+                loop {
+                    // Impact des absences à venir : rattrape une nouvelle version d'EDT (CAP-46).
+                    match ent.recalculer_impacts_a_venir().await {
+                        Ok(b) if b.a_revoir > 0 => {
+                            tracing::info!(?b, "impacts d'absences à revoir")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                     }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("purge des pièces d'absences de personnel : {e}"),
+                    match ent.purger_echeances(None).await {
+                        Ok(b) if b.pieces_purgees > 0 || b.messages_supprimes > 0 => {
+                            tracing::info!(?b, "purge des pièces d'absences de personnel")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("purge des pièces d'absences de personnel : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 15 (A4) : expiration des sollicitations de remplacement (20 minutes le jour même), envoi de celles
     // que la plage calme avait différées, alerte d'accusé manquant. Chaque minute, idempotente.
-    let sollicitations_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(45)).await;
-            loop {
-                match ent.traiter_sollicitations().await {
-                    Ok(b) if b.expirees > 0 || b.accuses_manquants > 0 => {
-                        tracing::info!(?b, "sollicitations de remplacement")
+    let sollicitations_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0")
+        .then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+                loop {
+                    match ent.traiter_sollicitations().await {
+                        Ok(b) if b.expirees > 0 || b.accuses_manquants > 0 => {
+                            tracing::info!(?b, "sollicitations de remplacement")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("sollicitations de remplacement : {e}"),
                     }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("sollicitations de remplacement : {e}"),
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 27 (G5) : alertes H-24 et H-6 avant l'échéance de notification à la CNIL d'une violation non réglée.
     // Toutes les 5 minutes, idempotente (une alerte par palier et par violation).
-    let violations_echeances = (std::env::var("ENT_TACHES_VIOLATIONS").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(75)).await;
-            loop {
-                match ent.violations_echeances_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "alertes d'échéance CNIL envoyées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("alertes d'échéance CNIL : {e}"),
+    let violations_echeances = (std::env::var("ENT_TACHES_VIOLATIONS").unwrap_or_default() != "0")
+        .then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(75)).await;
+                loop {
+                    match ent.violations_echeances_tache().await {
+                        Ok(n) if n > 0 => tracing::info!(n, "alertes d'échéance CNIL envoyées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("alertes d'échéance CNIL : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(300)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 15 (A5) : état du remplacement des absences longues (« nommé » → « en cours » → « terminé »), une
     // seule notification par étape. Chaque minute, idempotente.
-    let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(50)).await;
-            loop {
-                match ent.avancer_etats_remplacement().await {
-                    Ok(b) if b.etapes_changees > 0 => tracing::info!(?b, "état du remplacement"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("état du remplacement : {e}"),
+    let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0")
+        .then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(50)).await;
+                loop {
+                    match ent.avancer_etats_remplacement().await {
+                        Ok(b) if b.etapes_changees > 0 => {
+                            tracing::info!(?b, "état du remplacement")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("état du remplacement : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 15 (A6) : remontée hebdomadaire du remplacement de courte durée. Chaque heure, idempotente : elle ne
     // prépare que la semaine passée, une seule fois (S-1516 : lundi, paramétrable plus tard).
-    let remontees_rcd = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(70)).await;
-            loop {
-                match ent.preparer_remontees_hebdomadaires().await {
-                    Ok(b) if b.preparees > 0 => tracing::info!(?b, "remontées RCD préparées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("remontées RCD : {e}"),
+    let remontees_rcd =
+        (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(70)).await;
+                loop {
+                    match ent.preparer_remontees_hebdomadaires().await {
+                        Ok(b) if b.preparees > 0 => tracing::info!(?b, "remontées RCD préparées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("remontées RCD : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-            }
-        })
-    });
+            })
+        });
 
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
@@ -740,33 +798,36 @@ async fn run_api() {
 
     // Socle 15 (A7) : heures constatées depuis les appels faits (socle 12) et file DSN J+5. Toutes les cinq minutes,
     // idempotentes : une heure déjà constatée n'est jamais recréée.
-    let heures_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
-        let ent = state.ent.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(90)).await;
-            loop {
-                match ent.constater_heures_assurees().await {
-                    Ok(b) if b.constatees > 0 => tracing::info!(?b, "heures constatées"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("heures constatées : {e}"),
+    let heures_absences =
+        (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0").then(|| {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+                loop {
+                    match ent.constater_heures_assurees().await {
+                        Ok(b) if b.constatees > 0 => tracing::info!(?b, "heures constatées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("heures constatées : {e}"),
+                    }
+                    if let Err(e) = ent.preparer_dsn_planifie().await {
+                        tracing::warn!("file DSN : {e}");
+                    }
+                    // A8 : rattrapages dus (création manquante, créneaux assurés par l'appel, relance J+10, échéance).
+                    // A9 : une fermeture de l'établissement neutralise les absences du jour (impacts « sans objet »).
+                    if let Err(e) = ent.neutraliser_absences_fermees().await {
+                        tracing::warn!("fermeture : {e}");
+                    }
+                    match ent.suivre_rattrapages().await {
+                        Ok(b) if b.crees + b.relances + b.alertes_echeance + b.soldes > 0 => {
+                            tracing::info!(?b, "rattrapages suivis")
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("rattrapages : {e}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(300)).await;
                 }
-                if let Err(e) = ent.preparer_dsn_planifie().await {
-                    tracing::warn!("file DSN : {e}");
-                }
-                // A8 : rattrapages dus (création manquante, créneaux assurés par l'appel, relance J+10, échéance).
-                // A9 : une fermeture de l'établissement neutralise les absences du jour (impacts « sans objet »).
-                if let Err(e) = ent.neutraliser_absences_fermees().await {
-                    tracing::warn!("fermeture : {e}");
-                }
-                match ent.suivre_rattrapages().await {
-                    Ok(b) if b.crees + b.relances + b.alertes_echeance + b.soldes > 0 => tracing::info!(?b, "rattrapages suivis"),
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("rattrapages : {e}"),
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-            }
-        })
-    });
+            })
+        });
 
     // Socle 7 (D5b) : analyse antivirus des pièces en quarantaine et purge des objets des pièces infectées.
     // Fermé par défaut : sans `CLAMAV_ADDR`, l'analyse n'est pas lancée et aucune pièce ne sort de quarantaine.
@@ -817,7 +878,9 @@ async fn run_api() {
                 // Socle 27 (G3a, E1) : destruction des pièces d'identité des demandes de droits closes, demandée
                 // à la clôture et rejouée tant que le magasin ne l'a pas confirmée.
                 match ent.droits_destruction_pieces_tache().await {
-                    Ok(n) if n > 0 => tracing::info!(n, "pièces d'identité de demandes de droits détruites"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(n, "pièces d'identité de demandes de droits détruites")
+                    }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
                 }
@@ -839,7 +902,11 @@ async fn run_api() {
                 }
                 match ent.acces_purger_a(chrono::Utc::now()).await {
                     Ok(r) if !r.purgees.is_empty() || !r.differees.is_empty() => {
-                        tracing::info!(purgees = r.purgees.len(), differees = r.differees.len(), "purge des traces d'accès")
+                        tracing::info!(
+                            purgees = r.purgees.len(),
+                            differees = r.differees.len(),
+                            "purge des traces d'accès"
+                        )
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("purge des traces d'accès : {e}"),
@@ -853,7 +920,10 @@ async fn run_api() {
                 }
                 // Messagerie (M5) : originaux des pièces refusées (infectées 7 jours, rejetées 30 jours par défaut).
                 let (j_inf, j_rej) = ent_db::retention_pieces_msg_depuis_env();
-                match ent.purger_pieces_messagerie_refusees_tache(j_inf, j_rej).await {
+                match ent
+                    .purger_pieces_messagerie_refusees_tache(j_inf, j_rej)
+                    .await
+                {
                     Ok(b) if b.purges > 0 || b.echecs > 0 => {
                         tracing::info!(?b, "originaux de pièces de messagerie refusées purgés")
                     }
@@ -862,7 +932,9 @@ async fn run_api() {
                 }
                 // Socle 3 (I3) : fichiers des dossiers d'inscription non aboutis, après le délai de recours.
                 match ent
-                    .purger_pieces_non_aboutis_tache(ent_db::inscriptions_pieces::PURGE_NON_ABOUTIS_JOURS)
+                    .purger_pieces_non_aboutis_tache(
+                        ent_db::inscriptions_pieces::PURGE_NON_ABOUTIS_JOURS,
+                    )
                     .await
                 {
                     Ok(b) if b.dossiers > 0 || b.echecs > 0 => {
@@ -909,9 +981,9 @@ async fn run_api() {
         listener,
         app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("serve");
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .expect("serve");
     purge_periodique.abort();
     if let Some(t) = expediteur_inscriptions {
         t.abort();
@@ -984,7 +1056,10 @@ fn taches_voyages_objets_actives() -> bool {
 }
 
 fn valeur_desactivante(v: &str) -> bool {
-    matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "non" | "off")
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "non" | "off"
+    )
 }
 
 fn taches_eleves_actives() -> bool {

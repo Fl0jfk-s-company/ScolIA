@@ -562,10 +562,17 @@ async fn administration_des_domaines() {
                 Some(json!({ "domaine": domaine })),
             )
             .await;
-        assert_eq!(r.statut, StatusCode::FORBIDDEN, "ajout par l'admin : {domaine}");
+        assert_eq!(
+            r.statut,
+            StatusCode::FORBIDDEN,
+            "ajout par l'admin : {domaine}"
+        );
     }
     assert_eq!(m.ent.resoudre_domaine(&nouveau).await.unwrap(), None);
-    assert_eq!(m.ent.resoudre_domaine("college-b.scolia.fr").await.unwrap(), None);
+    assert_eq!(
+        m.ent.resoudre_domaine("college-b.scolia.fr").await.unwrap(),
+        None
+    );
     for domaine in [&m.hote_a, &m.hote_b] {
         let r = m
             .appel(
@@ -576,13 +583,22 @@ async fn administration_des_domaines() {
                 None,
             )
             .await;
-        assert_eq!(r.statut, StatusCode::FORBIDDEN, "retrait par l'admin : {domaine}");
+        assert_eq!(
+            r.statut,
+            StatusCode::FORBIDDEN,
+            "retrait par l'admin : {domaine}"
+        );
     }
     assert_eq!(m.ent.resoudre_domaine(&m.hote_a).await.unwrap(), Some(m.a));
     assert_eq!(m.ent.resoudre_domaine(&m.hote_b).await.unwrap(), Some(m.b));
 
     // Slug immuable pour l'admin ; le nom affiché se renomme.
-    let fiche = m.ent.etablissement_info(m.a).await.unwrap().expect("fiche A");
+    let fiche = m
+        .ent
+        .etablissement_info(m.a)
+        .await
+        .unwrap()
+        .expect("fiche A");
     let r = m
         .appel(
             "PUT",
@@ -603,7 +619,12 @@ async fn administration_des_domaines() {
         )
         .await;
     assert_eq!(r.statut, StatusCode::OK, "{:?}", r.corps);
-    let apres = m.ent.etablissement_info(m.a).await.unwrap().expect("fiche A");
+    let apres = m
+        .ent
+        .etablissement_info(m.a)
+        .await
+        .unwrap()
+        .expect("fiche A");
     assert_eq!(apres.slug, fiche.slug);
     assert_eq!(apres.nom, "Établissement A renommé");
 
@@ -618,19 +639,36 @@ async fn administration_des_domaines() {
     assert_eq!(m.ent.resoudre_domaine(&nouveau).await.unwrap(), Some(m.a));
     assert!(matches!(
         m.ent.ajouter_domaine_plateforme(m.a, &m.hote_b).await,
-        Err(ent_db::EntDbError::Domain(domain_eleve::DomainError::Conflit))
+        Err(ent_db::EntDbError::Domain(
+            domain_eleve::DomainError::Conflit
+        ))
     ));
-    for reserve in ["scolia.fr", "app.scolia.fr", "www.scolia.fr", "pas un domaine"] {
+    for reserve in [
+        "scolia.fr",
+        "app.scolia.fr",
+        "www.scolia.fr",
+        "pas un domaine",
+    ] {
         assert!(
             matches!(
                 m.ent.ajouter_domaine_plateforme(m.a, reserve).await,
-                Err(ent_db::EntDbError::Domain(domain_eleve::DomainError::ValeurInvalide))
+                Err(ent_db::EntDbError::Domain(
+                    domain_eleve::DomainError::ValeurInvalide
+                ))
             ),
             "{reserve}"
         );
     }
-    assert!(m.ent.retirer_domaine_plateforme(m.a, &nouveau).await.unwrap());
-    assert!(!m.ent.retirer_domaine_plateforme(m.a, &m.hote_b).await.unwrap());
+    assert!(m
+        .ent
+        .retirer_domaine_plateforme(m.a, &nouveau)
+        .await
+        .unwrap());
+    assert!(!m
+        .ent
+        .retirer_domaine_plateforme(m.a, &m.hote_b)
+        .await
+        .unwrap());
     assert_eq!(m.ent.resoudre_domaine(&nouveau).await.unwrap(), None);
     assert_eq!(m.ent.resoudre_domaine(&m.hote_b).await.unwrap(), Some(m.b));
 

@@ -1105,7 +1105,12 @@ async fn m1_nj_36_nj_29_la_piece_d_un_fil_non_lisible_est_refusee() {
         "NJ-29 : attachement par un non-participant (404 uniforme, M5)"
     );
     // La clé d'une pièce est dérivée du serveur : `{établissement}/messages/{pièce}.…`, jamais fournie.
-    assert!(crate::service::object_key_is_owned(etab, "messages", meta.id, &format!("{etab}/messages/{}.pdf", meta.id)));
+    assert!(crate::service::object_key_is_owned(
+        etab,
+        "messages",
+        meta.id,
+        &format!("{etab}/messages/{}.pdf", meta.id)
+    ));
     assert!(!crate::service::object_key_is_owned(
         etab,
         "messages",
@@ -1180,4 +1185,3 @@ async fn m1_nj_59_un_parent_ne_voit_pas_les_participants_ni_l_existence_d_un_aut
     );
     let _ = DomainError::NotFound;
 }
-

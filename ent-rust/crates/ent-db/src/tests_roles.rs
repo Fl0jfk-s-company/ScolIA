@@ -8,13 +8,20 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_brain_p0(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+        e.install_brain_p0();
+    })
+    .await;
     ent.activer_module_sante_test(cast.etablissement_id).await;
     Some((ent, cast))
 }
 
 fn droit(action: Action, portee: Portee) -> Droit {
-    Droit { action, portee, cibles: vec![] }
+    Droit {
+        action,
+        portee,
+        cibles: vec![],
+    }
 }
 
 fn saisie(nom: &str, droits: Vec<Droit>) -> RoleSaisie {
@@ -41,18 +48,34 @@ async fn roles_professeur_de_theatre_voit_son_atelier_sans_les_notes() {
     // L'établissement crée l'atelier Théâtre, y inscrit Draco, nomme Rogue responsable.
     let code = format!("THEA-{}", &Uuid::new_v4().simple().to_string()[..6]);
     let g = ent
-        .referentiel_creer_groupe(Role::Administratif.as_str(), etab, None, &code, Some("Atelier théâtre"), None)
+        .referentiel_creer_groupe(
+            Role::Administratif.as_str(),
+            etab,
+            None,
+            &code,
+            Some("Atelier théâtre"),
+            None,
+        )
         .await
         .unwrap();
-    ent.referentiel_affecter_eleve_groupe(Role::Administratif.as_str(), etab, g.id, draco, Some(today_utc()))
-        .await
-        .unwrap();
+    ent.referentiel_affecter_eleve_groupe(
+        Role::Administratif.as_str(),
+        etab,
+        g.id,
+        draco,
+        Some(today_utc()),
+    )
+    .await
+    .unwrap();
     ent.definir_responsables_groupe_for_actor(etab, dir.0, dir.1, g.id, &[rogue])
         .await
         .unwrap();
 
     // Avant le rôle : Rogue ne voit pas Draco (hors de ses classes).
-    assert!(!ent.actor_can_read_absences(etab, rogue, prof, draco).await.unwrap());
+    assert!(!ent
+        .actor_can_read_absences(etab, rogue, prof, draco)
+        .await
+        .unwrap());
 
     let role = ent
         .creer_role_for_actor(
@@ -75,10 +98,22 @@ async fn roles_professeur_de_theatre_voit_son_atelier_sans_les_notes() {
         .unwrap();
 
     // Cumul : ses classes (profil) + son atelier (rôle), sans les notes de l'atelier.
-    assert!(ent.actor_can_read_absences(etab, rogue, prof, draco).await.unwrap());
-    assert!(ent.actor_can_access_msg_fil(etab, rogue, prof, draco).await.unwrap());
-    assert!(!ent.actor_can_read_notes(etab, rogue, prof, draco).await.unwrap());
-    assert!(ent.actor_can_read_notes(etab, rogue, prof, harry).await.unwrap());
+    assert!(ent
+        .actor_can_read_absences(etab, rogue, prof, draco)
+        .await
+        .unwrap());
+    assert!(ent
+        .actor_can_access_msg_fil(etab, rogue, prof, draco)
+        .await
+        .unwrap());
+    assert!(!ent
+        .actor_can_read_notes(etab, rogue, prof, draco)
+        .await
+        .unwrap());
+    assert!(ent
+        .actor_can_read_notes(etab, rogue, prof, harry)
+        .await
+        .unwrap());
     let vs = ent
         .eleves_autorises(etab, rogue, prof, Action::AbsencesLire)
         .await
@@ -91,8 +126,13 @@ async fn roles_professeur_de_theatre_voit_son_atelier_sans_les_notes() {
         .retirer_role_for_actor(etab, dir.0, dir.1, role.id, rogue)
         .await
         .unwrap());
-    assert!(!ent.actor_can_read_absences(etab, rogue, prof, draco).await.unwrap());
-    ent.supprimer_role_for_actor(etab, dir.0, dir.1, role.id).await.unwrap();
+    assert!(!ent
+        .actor_can_read_absences(etab, rogue, prof, draco)
+        .await
+        .unwrap());
+    ent.supprimer_role_for_actor(etab, dir.0, dir.1, role.id)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -108,15 +148,31 @@ async fn roles_garde_fous_escalade_familles_et_cibles() {
 
     // Sans « roles.gerer » : refusé.
     let r = ent
-        .creer_role_for_actor(etab, adm.0, adm.1, saisie("Accueil", vec![droit(Action::AbsencesLire, Portee::Etablissement)]))
+        .creer_role_for_actor(
+            etab,
+            adm.0,
+            adm.1,
+            saisie(
+                "Accueil",
+                vec![droit(Action::AbsencesLire, Portee::Etablissement)],
+            ),
+        )
         .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
 
     // Portée interdite pour une action d'administration.
     let r = ent
-        .creer_role_for_actor(etab, dir.0, dir.1, saisie("x", vec![droit(Action::RolesGerer, Portee::MesClasses)]))
+        .creer_role_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            saisie("x", vec![droit(Action::RolesGerer, Portee::MesClasses)]),
+        )
         .await;
-    assert!(matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))), "{r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))),
+        "{r:?}"
+    );
 
     // Délégation : la direction donne à la CPE la gestion des rôles + l'absentéisme.
     let gestion = ent
@@ -124,36 +180,64 @@ async fn roles_garde_fous_escalade_familles_et_cibles() {
             etab,
             dir.0,
             dir.1,
-            saisie("Gestion VS", vec![droit(Action::RolesGerer, Portee::Etablissement)]),
+            saisie(
+                "Gestion VS",
+                vec![droit(Action::RolesGerer, Portee::Etablissement)],
+            ),
         )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None)
+        .await
+        .unwrap();
     // La CPE crée un rôle qu'elle couvre (absences) : accepté…
     let ok = ent
-        .creer_role_for_actor(etab, cpe.0, cpe.1, saisie("Accueil", vec![droit(Action::AbsencesLire, Portee::Etablissement)]))
+        .creer_role_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            saisie(
+                "Accueil",
+                vec![droit(Action::AbsencesLire, Portee::Etablissement)],
+            ),
+        )
         .await
         .unwrap();
     // … mais pas un rôle donnant la politique de sécurité ou la saisie de notes (escalade).
     for a in [Action::SecuritePolitique, Action::NotesSaisir] {
         let r = ent
-            .creer_role_for_actor(etab, cpe.0, cpe.1, saisie("Escalade", vec![droit(a, Portee::Etablissement)]))
+            .creer_role_for_actor(
+                etab,
+                cpe.0,
+                cpe.1,
+                saisie("Escalade", vec![droit(a, Portee::Etablissement)]),
+            )
             .await;
         assert!(matches!(r, Err(EntDbError::Forbidden)), "{a:?} : {r:?}");
     }
     // Ni s'attribuer un rôle qu'elle ne couvre pas.
     let sup = ent
-        .creer_role_for_actor(etab, dir.0, dir.1, saisie("Notes", vec![droit(Action::NotesSaisir, Portee::Etablissement)]))
+        .creer_role_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            saisie(
+                "Notes",
+                vec![droit(Action::NotesSaisir, Portee::Etablissement)],
+            ),
+        )
         .await
         .unwrap();
     assert!(matches!(
-        ent.attribuer_role_for_actor(etab, cpe.0, cpe.1, sup.id, cpe.0, None).await,
+        ent.attribuer_role_for_actor(etab, cpe.0, cpe.1, sup.id, cpe.0, None)
+            .await,
         Err(EntDbError::Forbidden)
     ));
 
     // Familles et élèves : jamais de rôle libre.
     assert!(matches!(
-        ent.attribuer_role_for_actor(etab, dir.0, dir.1, ok.id, cast.parent_lea.user_id, None).await,
+        ent.attribuer_role_for_actor(etab, dir.0, dir.1, ok.id, cast.parent_lea.user_id, None)
+            .await,
         Err(EntDbError::Domain(DomainError::ValeurInvalide))
     ));
     // Cible désignée d'un autre établissement (ou inconnue) : refusée.
@@ -162,16 +246,32 @@ async fn roles_garde_fous_escalade_familles_et_cibles() {
             etab,
             dir.0,
             dir.1,
-            saisie("Désigné", vec![Droit { action: Action::NotesLire, portee: Portee::Designes, cibles: vec![Uuid::new_v4()] }]),
+            saisie(
+                "Désigné",
+                vec![Droit {
+                    action: Action::NotesLire,
+                    portee: Portee::Designes,
+                    cibles: vec![Uuid::new_v4()],
+                }],
+            ),
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))), "{r:?}");
+    assert!(
+        matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))),
+        "{r:?}"
+    );
     // Un autre établissement ne voit pas ces rôles.
     let autre = Uuid::new_v4();
-    assert!(ent.list_roles_for_actor(autre, dir.0, dir.1).await.unwrap().is_empty());
+    assert!(ent
+        .list_roles_for_actor(autre, dir.0, dir.1)
+        .await
+        .unwrap()
+        .is_empty());
 
     for id in [ok.id, sup.id, gestion.id] {
-        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id).await.unwrap();
+        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id)
+            .await
+            .unwrap();
     }
 }
 
@@ -190,21 +290,48 @@ async fn roles_portee_designee_sur_une_classe() {
         .await
         .unwrap();
     let c5a = classes.iter().find(|c| c.code == "5A").expect("5A").id;
-    assert!(!ent.actor_can_read_notes(etab, compta.0, compta.1, draco).await.unwrap());
+    assert!(!ent
+        .actor_can_read_notes(etab, compta.0, compta.1, draco)
+        .await
+        .unwrap());
     let role = ent
         .creer_role_for_actor(
             etab,
             dir.0,
             dir.1,
-            saisie("Notes 5A", vec![Droit { action: Action::NotesLire, portee: Portee::Designes, cibles: vec![c5a] }]),
+            saisie(
+                "Notes 5A",
+                vec![Droit {
+                    action: Action::NotesLire,
+                    portee: Portee::Designes,
+                    cibles: vec![c5a],
+                }],
+            ),
         )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, role.id, compta.0, None).await.unwrap();
-    assert!(ent.actor_can_read_notes(etab, compta.0, compta.1, draco).await.unwrap(), "5A désignée");
-    assert!(!ent.actor_can_read_notes(etab, compta.0, compta.1, harry).await.unwrap(), "4B non désignée");
-    ent.supprimer_role_for_actor(etab, dir.0, dir.1, role.id).await.unwrap();
-    assert!(!ent.actor_can_read_notes(etab, compta.0, compta.1, draco).await.unwrap());
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, role.id, compta.0, None)
+        .await
+        .unwrap();
+    assert!(
+        ent.actor_can_read_notes(etab, compta.0, compta.1, draco)
+            .await
+            .unwrap(),
+        "5A désignée"
+    );
+    assert!(
+        !ent.actor_can_read_notes(etab, compta.0, compta.1, harry)
+            .await
+            .unwrap(),
+        "4B non désignée"
+    );
+    ent.supprimer_role_for_actor(etab, dir.0, dir.1, role.id)
+        .await
+        .unwrap();
+    assert!(!ent
+        .actor_can_read_notes(etab, compta.0, compta.1, draco)
+        .await
+        .unwrap());
 }
 
 // ─────────────────────── R2 : domaines sensibles ───────────────────────
@@ -243,11 +370,13 @@ async fn r2_infirmiere_vacataire_cantonnee_a_une_classe() {
 
     // Sans le rôle : refusé partout, y compris les listes.
     assert!(matches!(
-        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, draco).await,
+        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, draco)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.list_passages_infirmerie_for_actor(etab, vac.0, vac.1, None, None).await,
+        ent.list_passages_infirmerie_for_actor(etab, vac.0, vac.1, None, None)
+            .await,
         Err(EntDbError::Forbidden)
     ));
 
@@ -265,7 +394,11 @@ async fn r2_infirmiere_vacataire_cantonnee_a_une_classe() {
             dir.1,
             saisie(
                 "Infirmière vacataire",
-                vec![Droit { action: Action::SanteLire, portee: Portee::Designes, cibles: vec![c5a] }],
+                vec![Droit {
+                    action: Action::SanteLire,
+                    portee: Portee::Designes,
+                    cibles: vec![c5a]
+                }],
             ),
         )
         .await
@@ -274,24 +407,36 @@ async fn r2_infirmiere_vacataire_cantonnee_a_une_classe() {
         &ent,
         etab,
         "Infirmière vacataire",
-        &[Droit { action: Action::SanteLire, portee: Portee::Designes, cibles: vec![c5a] }],
+        &[Droit {
+            action: Action::SanteLire,
+            portee: Portee::Designes,
+            cibles: vec![c5a],
+        }],
     )
     .await;
     attribuer_en_base(&ent, etab, role.id, vac.0).await;
 
     // Lecture : seulement la classe désignée (5A = Draco), pas 4B (Harry).
-    assert!(ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, draco).await.is_ok());
+    assert!(ent
+        .get_fiche_sante_for_actor(etab, vac.0, vac.1, draco)
+        .await
+        .is_ok());
     assert!(matches!(
-        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, harry).await,
+        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, harry)
+            .await,
         Err(EntDbError::Forbidden)
     ));
-    assert!(ent.get_pai_for_actor(etab, vac.0, vac.1, draco).await.is_ok());
+    assert!(ent
+        .get_pai_for_actor(etab, vac.0, vac.1, draco)
+        .await
+        .is_ok());
     assert!(matches!(
         ent.get_pai_for_actor(etab, vac.0, vac.1, harry).await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.list_passages_infirmerie_for_actor(etab, vac.0, vac.1, Some(harry), None).await,
+        ent.list_passages_infirmerie_for_actor(etab, vac.0, vac.1, Some(harry), None)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Liste du jour : filtrée sur la portée.
@@ -300,7 +445,10 @@ async fn r2_infirmiere_vacataire_cantonnee_a_une_classe() {
         .await
         .unwrap();
     assert!(!jour.is_empty());
-    assert!(jour.iter().all(|p| p.eleve_id == draco), "fuite hors portée");
+    assert!(
+        jour.iter().all(|p| p.eleve_id == draco),
+        "fuite hors portée"
+    );
     // Lire n'est pas saisir : la saisie reste refusée.
     let r = ent
         .creer_passage_infirmerie_for_actor(
@@ -332,7 +480,8 @@ async fn r2_infirmiere_vacataire_cantonnee_a_une_classe() {
     // Retrait : effet immédiat.
     retirer_en_base(&ent, etab, role.id, vac.0).await;
     assert!(matches!(
-        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, draco).await,
+        ent.get_fiche_sante_for_actor(etab, vac.0, vac.1, draco)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Le rôle porte un droit que la direction ne détient pas : elle ne le supprime pas non plus (pas d'escalade).
@@ -353,19 +502,23 @@ async fn r2_psy_sanctions_documents_audit_sans_role_refuses_puis_ouverts() {
     // Profils historiques inchangés (aucun rôle paramétré) : la CPE n'a ni psy,
     // ni documents ; la compta n'a ni sanctions, ni audit.
     assert!(matches!(
-        ent.get_dossier_psy_for_actor(etab, cpe.0, cpe.1, draco).await,
+        ent.get_dossier_psy_for_actor(etab, cpe.0, cpe.1, draco)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.list_grants_pending_pour_acteur(etab, cpe.0, cpe.1).await,
+        ent.list_grants_pending_pour_acteur(etab, cpe.0, cpe.1)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.discipline_membres_commission_for_actor(etab, compta.0, compta.1, None).await,
+        ent.discipline_membres_commission_for_actor(etab, compta.0, compta.1, None)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     assert!(matches!(
-        ent.list_journal_domaine_for_actor(etab, compta.0, compta.1, "consultation", 10).await,
+        ent.list_journal_domaine_for_actor(etab, compta.0, compta.1, "consultation", 10)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // … et la CPE garde ses sanctions, la direction son audit.
@@ -393,7 +546,10 @@ async fn r2_psy_sanctions_documents_audit_sans_role_refuses_puis_ouverts() {
     )
     .await;
     attribuer_en_base(&ent, etab, role.id, compta.0).await;
-    assert!(ent.get_dossier_psy_for_actor(etab, compta.0, compta.1, draco).await.is_ok());
+    assert!(ent
+        .get_dossier_psy_for_actor(etab, compta.0, compta.1, draco)
+        .await
+        .is_ok());
     assert!(ent
         .discipline_membres_commission_for_actor(etab, compta.0, compta.1, None)
         .await
@@ -402,7 +558,10 @@ async fn r2_psy_sanctions_documents_audit_sans_role_refuses_puis_ouverts() {
         .list_journal_domaine_for_actor(etab, compta.0, compta.1, "consultation", 10)
         .await
         .is_ok());
-    assert!(ent.list_grants_pending_pour_acteur(etab, compta.0, compta.1).await.is_ok());
+    assert!(ent
+        .list_grants_pending_pour_acteur(etab, compta.0, compta.1)
+        .await
+        .is_ok());
     // psy.lire n'ouvre pas la saisie psy.
     let r = ent
         .upsert_dossier_psy_for_actor(
@@ -422,29 +581,65 @@ async fn r2_psy_sanctions_documents_audit_sans_role_refuses_puis_ouverts() {
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
     retirer_en_base(&ent, etab, role.id, compta.0).await;
     assert!(matches!(
-        ent.get_dossier_psy_for_actor(etab, compta.0, compta.1, draco).await,
+        ent.get_dossier_psy_for_actor(etab, compta.0, compta.1, draco)
+            .await,
         Err(EntDbError::Forbidden)
     ));
 
     // Anti-escalade : la CPE (roles.gerer délégué) ne peut pas donner santé/psy/audit.
     let gestion = ent
-        .creer_role_for_actor(etab, dir.0, dir.1, saisie("Gestion R2", vec![droit(Action::RolesGerer, Portee::Etablissement)]))
+        .creer_role_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            saisie(
+                "Gestion R2",
+                vec![droit(Action::RolesGerer, Portee::Etablissement)],
+            ),
+        )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None).await.unwrap();
-    for a in [Action::SanteLire, Action::SanteSaisir, Action::PsyLire, Action::PsySaisir, Action::AuditLire, Action::DocumentsLire] {
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None)
+        .await
+        .unwrap();
+    for a in [
+        Action::SanteLire,
+        Action::SanteSaisir,
+        Action::PsyLire,
+        Action::PsySaisir,
+        Action::AuditLire,
+        Action::DocumentsLire,
+    ] {
         let r = ent
-            .creer_role_for_actor(etab, cpe.0, cpe.1, saisie("Escalade R2", vec![droit(a, Portee::Etablissement)]))
+            .creer_role_for_actor(
+                etab,
+                cpe.0,
+                cpe.1,
+                saisie("Escalade R2", vec![droit(a, Portee::Etablissement)]),
+            )
             .await;
         assert!(matches!(r, Err(EntDbError::Forbidden)), "{a:?} : {r:?}");
     }
     // Elle peut en revanche déléguer ce qu'elle a (commissions de vie scolaire).
     let ok = ent
-        .creer_role_for_actor(etab, cpe.0, cpe.1, saisie("Commissions déléguées", vec![droit(Action::DisciplineCommissionGerer, Portee::Etablissement)]))
+        .creer_role_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            saisie(
+                "Commissions déléguées",
+                vec![droit(
+                    Action::DisciplineCommissionGerer,
+                    Portee::Etablissement,
+                )],
+            ),
+        )
         .await
         .unwrap();
     for id in [ok.id, gestion.id] {
-        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id).await.unwrap();
+        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id)
+            .await
+            .unwrap();
     }
 }
 
@@ -453,19 +648,59 @@ async fn r2_psy_sanctions_documents_audit_sans_role_refuses_puis_ouverts() {
 /// Les 13 contrôles `role_can_*` de gestion et l'action qui les porte.
 fn controles_r2() -> Vec<(&'static str, Action, fn(&str) -> bool)> {
     vec![
-        ("facturation", Action::FacturationGerer, PgEnt::role_can_manage_facturation),
-        ("bourses", Action::BoursesGerer, PgEnt::role_can_manage_bourses),
+        (
+            "facturation",
+            Action::FacturationGerer,
+            PgEnt::role_can_manage_facturation,
+        ),
+        (
+            "bourses",
+            Action::BoursesGerer,
+            PgEnt::role_can_manage_bourses,
+        ),
         ("edt", Action::EdtGerer, PgEnt::role_can_manage_edt),
-        ("annonces", Action::AnnoncesPublier, PgEnt::role_can_publier_annonces),
+        (
+            "annonces",
+            Action::AnnoncesPublier,
+            PgEnt::role_can_publier_annonces,
+        ),
         ("repas", Action::RepasGerer, PgEnt::role_can_manage_repas),
-        ("scan repas", Action::RepasScanner, PgEnt::role_can_scan_repas),
-        ("internat", Action::InternatGerer, PgEnt::role_can_gerer_internat),
-        ("sorties", Action::SortiesGerer, PgEnt::role_can_gerer_sorties),
-        ("contrôle sortie", Action::SortiesControler, PgEnt::role_can_controle_sortie),
+        (
+            "scan repas",
+            Action::RepasScanner,
+            PgEnt::role_can_scan_repas,
+        ),
+        (
+            "internat",
+            Action::InternatGerer,
+            PgEnt::role_can_gerer_internat,
+        ),
+        (
+            "sorties",
+            Action::SortiesGerer,
+            PgEnt::role_can_gerer_sorties,
+        ),
+        (
+            "contrôle sortie",
+            Action::SortiesControler,
+            PgEnt::role_can_controle_sortie,
+        ),
         ("élèves", Action::ElevesGerer, PgEnt::role_can_manage_eleves),
-        ("matières", Action::MatieresGerer, PgEnt::role_can_manage_matieres),
-        ("conseils", Action::ConseilsGerer, PgEnt::role_can_gerer_conseil_classe),
-        ("docs à signer", Action::DocsSignerPublier, PgEnt::role_can_publier_docs_a_signer),
+        (
+            "matières",
+            Action::MatieresGerer,
+            PgEnt::role_can_manage_matieres,
+        ),
+        (
+            "conseils",
+            Action::ConseilsGerer,
+            PgEnt::role_can_gerer_conseil_classe,
+        ),
+        (
+            "docs à signer",
+            Action::DocsSignerPublier,
+            PgEnt::role_can_publier_docs_a_signer,
+        ),
     ]
 }
 
@@ -573,8 +808,12 @@ async fn r2_role_accueil_obtient_exactement_ses_droits() {
         // Exactement ces deux droits…
         assert!(PgEnt::role_can_controle_sortie(base));
         assert!(PgEnt::role_can_publier_annonces(base));
-        ent.publier_annonce_for_actor(base, annonce("Fermeture")).await.unwrap();
-        ent.list_controles_sortie_jour_for_actor(etab, base, jour).await.unwrap();
+        ent.publier_annonce_for_actor(base, annonce("Fermeture"))
+            .await
+            .unwrap();
+        ent.list_controles_sortie_jour_for_actor(etab, base, jour)
+            .await
+            .unwrap();
         // … et pas un de plus (sorties.gerer, EDT, élèves, docs à signer, internat).
         assert!(!PgEnt::role_can_gerer_sorties(base));
         assert!(!PgEnt::role_can_manage_edt(base));
@@ -599,14 +838,18 @@ async fn r2_role_accueil_obtient_exactement_ses_droits() {
     .unwrap();
 
     // Retrait : effet immédiat à la requête suivante.
-    ent.retirer_role_for_actor(etab, dir.0, dir.1, accueil.id, user).await.unwrap();
+    ent.retirer_role_for_actor(etab, dir.0, dir.1, accueil.id, user)
+        .await
+        .unwrap();
     ent.avec_acteur(etab, user, base, async {
         assert!(!PgEnt::role_can_controle_sortie(base));
         assert!(!PgEnt::role_can_publier_annonces(base));
     })
     .await
     .unwrap();
-    ent.supprimer_role_for_actor(etab, dir.0, dir.1, accueil.id).await.unwrap();
+    ent.supprimer_role_for_actor(etab, dir.0, dir.1, accueil.id)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -640,11 +883,16 @@ async fn r2_comptable_adjoint_lit_sans_emettre() {
             etab,
             dir.0,
             dir.1,
-            saisie("Comptable adjoint", vec![droit(Action::FacturationLire, Portee::Etablissement)]),
+            saisie(
+                "Comptable adjoint",
+                vec![droit(Action::FacturationLire, Portee::Etablissement)],
+            ),
         )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, lecteur.id, user, None).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, lecteur.id, user, None)
+        .await
+        .unwrap();
     ent.avec_acteur(etab, user, base, async {
         // Lit…
         ent.list_rappels_for_actor(etab, base).await.unwrap();
@@ -658,8 +906,12 @@ async fn r2_comptable_adjoint_lit_sans_emettre() {
     })
     .await
     .unwrap();
-    ent.retirer_role_for_actor(etab, dir.0, dir.1, lecteur.id, user).await.unwrap();
-    ent.supprimer_role_for_actor(etab, dir.0, dir.1, lecteur.id).await.unwrap();
+    ent.retirer_role_for_actor(etab, dir.0, dir.1, lecteur.id, user)
+        .await
+        .unwrap();
+    ent.supprimer_role_for_actor(etab, dir.0, dir.1, lecteur.id)
+        .await
+        .unwrap();
 
     // `facturation.gerer` inclut la lecture.
     let gestion = ent
@@ -667,18 +919,25 @@ async fn r2_comptable_adjoint_lit_sans_emettre() {
             etab,
             dir.0,
             dir.1,
-            saisie("Facturation", vec![droit(Action::FacturationGerer, Portee::Etablissement)]),
+            saisie(
+                "Facturation",
+                vec![droit(Action::FacturationGerer, Portee::Etablissement)],
+            ),
         )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, user, None).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, user, None)
+        .await
+        .unwrap();
     ent.avec_acteur(etab, user, base, async {
         ent.list_rappels_for_actor(etab, base).await.unwrap();
         ent.creer_taux_tva_for_actor(base, tva("B")).await.unwrap();
     })
     .await
     .unwrap();
-    ent.supprimer_role_for_actor(etab, dir.0, dir.1, gestion.id).await.unwrap();
+    ent.supprimer_role_for_actor(etab, dir.0, dir.1, gestion.id)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -692,11 +951,23 @@ async fn r2_garde_fous_portee_et_escalade() {
     let cpe = (cast.cpe.user_id, cast.cpe.role.as_str());
 
     // Les actions de gestion n'acceptent que l'établissement entier.
-    for a in [Action::FacturationGerer, Action::EdtGerer, Action::ElevesGerer] {
+    for a in [
+        Action::FacturationGerer,
+        Action::EdtGerer,
+        Action::ElevesGerer,
+    ] {
         let r = ent
-            .creer_role_for_actor(etab, dir.0, dir.1, saisie("x", vec![droit(a, Portee::MesClasses)]))
+            .creer_role_for_actor(
+                etab,
+                dir.0,
+                dir.1,
+                saisie("x", vec![droit(a, Portee::MesClasses)]),
+            )
             .await;
-        assert!(matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))), "{a:?} : {r:?}");
+        assert!(
+            matches!(r, Err(EntDbError::Domain(DomainError::ValeurInvalide))),
+            "{a:?} : {r:?}"
+        );
     }
     // La CPE reçoit la gestion des rôles, mais ne peut donner que ce qu'elle a.
     let gestion = ent
@@ -704,28 +975,48 @@ async fn r2_garde_fous_portee_et_escalade() {
             etab,
             dir.0,
             dir.1,
-            saisie("Gestion VS", vec![droit(Action::RolesGerer, Portee::Etablissement)]),
+            saisie(
+                "Gestion VS",
+                vec![droit(Action::RolesGerer, Portee::Etablissement)],
+            ),
         )
         .await
         .unwrap();
-    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None)
+        .await
+        .unwrap();
     let ok = ent
         .creer_role_for_actor(
             etab,
             cpe.0,
             cpe.1,
-            saisie("Sorties", vec![droit(Action::SortiesGerer, Portee::Etablissement)]),
+            saisie(
+                "Sorties",
+                vec![droit(Action::SortiesGerer, Portee::Etablissement)],
+            ),
         )
         .await
         .unwrap();
-    for a in [Action::FacturationGerer, Action::FacturationLire, Action::BoursesGerer, Action::ElevesGerer] {
+    for a in [
+        Action::FacturationGerer,
+        Action::FacturationLire,
+        Action::BoursesGerer,
+        Action::ElevesGerer,
+    ] {
         let r = ent
-            .creer_role_for_actor(etab, cpe.0, cpe.1, saisie("Escalade", vec![droit(a, Portee::Etablissement)]))
+            .creer_role_for_actor(
+                etab,
+                cpe.0,
+                cpe.1,
+                saisie("Escalade", vec![droit(a, Portee::Etablissement)]),
+            )
             .await;
         assert!(matches!(r, Err(EntDbError::Forbidden)), "{a:?} : {r:?}");
     }
     for id in [ok.id, gestion.id] {
-        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id).await.unwrap();
+        ent.supprimer_role_for_actor(etab, dir.0, dir.1, id)
+            .await
+            .unwrap();
     }
 }
 

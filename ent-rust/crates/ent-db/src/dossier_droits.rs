@@ -18,8 +18,8 @@
 
 use super::*;
 use crate::champs_chiffres::ChampsSensibles;
-use ent_auth::{vue_personnel, vue_titulaire, DroitsPersonnel, Masquage, VueGroupes};
 use crate::tenant_tx::TenantTx;
+use ent_auth::{vue_personnel, vue_titulaire, DroitsPersonnel, Masquage, VueGroupes};
 
 const TABLE_INTERDICTION: &str = "ent_eleve_interdiction";
 
@@ -195,7 +195,9 @@ impl PgEnt {
         role: &str,
         r: Responsable,
     ) -> Result<Responsable, EntDbError> {
-        let (vue, _) = self.vue_groupes_eleve(etab, actor, role, r.eleve_id).await?;
+        let (vue, _) = self
+            .vue_groupes_eleve(etab, actor, role, r.eleve_id)
+            .await?;
         Ok(appliquer_vue(r, &vue))
     }
 
@@ -212,10 +214,22 @@ impl PgEnt {
                 .autoriser_eleve(etab, actor, role, Action::ResponsablesLire, eleve_id)
                 .await?,
             adresses_lire: self
-                .autoriser_eleve(etab, actor, role, Action::ResponsablesAdressesLire, eleve_id)
+                .autoriser_eleve(
+                    etab,
+                    actor,
+                    role,
+                    Action::ResponsablesAdressesLire,
+                    eleve_id,
+                )
                 .await?,
             juridique_lire: self
-                .autoriser_eleve(etab, actor, role, Action::ResponsablesJuridiqueLire, eleve_id)
+                .autoriser_eleve(
+                    etab,
+                    actor,
+                    role,
+                    Action::ResponsablesJuridiqueLire,
+                    eleve_id,
+                )
                 .await?,
             protege_lire: self
                 .autoriser_eleve(etab, actor, role, Action::ResponsablesProtegeLire, eleve_id)
@@ -292,8 +306,12 @@ impl PgEnt {
         if !parsed.is_staff() {
             return Ok((vue_personnel(DroitsPersonnel::default(), false), None));
         }
-        let droits = self.droits_personnel_eleve(etab, actor, role, eleve_id).await?;
-        let conflit = self.conflit_interet_eleve(etab, actor, role, eleve_id).await?;
+        let droits = self
+            .droits_personnel_eleve(etab, actor, role, eleve_id)
+            .await?;
+        let conflit = self
+            .conflit_interet_eleve(etab, actor, role, eleve_id)
+            .await?;
         Ok((vue_personnel(droits, conflit.is_some()), None))
     }
 
@@ -309,9 +327,13 @@ impl PgEnt {
         let (vue, mon_lien) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;
         // Les codes de droits à demander n'ont de sens que pour le personnel et pour un titulaire :
         // un élève (ou un compte sans lien) ne reçoit aucune explication de masquage.
-        let sait_expliquer = mon_lien.is_some()
-            || Role::parse(role).map(Role::is_staff).unwrap_or(false);
-        let masquages = if sait_expliquer { vue.masquages.clone() } else { Vec::new() };
+        let sait_expliquer =
+            mon_lien.is_some() || Role::parse(role).map(Role::is_staff).unwrap_or(false);
+        let masquages = if sait_expliquer {
+            vue.masquages.clone()
+        } else {
+            Vec::new()
+        };
         let mut sortie = LectureDossierAdmin {
             vue: vue.clone(),
             masquages,
@@ -333,7 +355,9 @@ impl PgEnt {
                 if en_conflit.is_empty() {
                     None
                 } else {
-                    let d = self.droits_personnel_eleve(etab, actor, role, eleve_id).await?;
+                    let d = self
+                        .droits_personnel_eleve(etab, actor, role, eleve_id)
+                        .await?;
                     Some((en_conflit, vue_personnel(d, true)))
                 }
             } else {
@@ -367,10 +391,14 @@ impl PgEnt {
                     .collect(),
             };
             if let Some((_, v)) = &vue_conflit {
-                self.tracer_lecture_conflit(etab, actor, role, eleve_id, v).await?;
+                self.tracer_lecture_conflit(etab, actor, role, eleve_id, v)
+                    .await?;
             }
         } else if let Some(mien) = mon_lien {
-            mon_personne = self.responsables_bruts(etab, eleve_id).await?.iter()
+            mon_personne = self
+                .responsables_bruts(etab, eleve_id)
+                .await?
+                .iter()
                 .find(|r| r.lien_id == mien)
                 .map(|r| r.personne.id);
         }
@@ -416,7 +444,10 @@ impl PgEnt {
         // Un motif ou une référence protégés ouverts (F4) sont une consultation sensible tracée.
         if mon_lien.is_none()
             && (sortie.interdictions.iter().any(|i| i.motif.is_some())
-                || sortie.responsables.iter().any(|r| r.suspension_motif.is_some()))
+                || sortie
+                    .responsables
+                    .iter()
+                    .any(|r| r.suspension_motif.is_some()))
         {
             self.tracer_acces_sensible(
                 etab,
@@ -548,7 +579,10 @@ impl PgEnt {
         let mut out: std::collections::HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
         // Socle 2, E7 : la mesure `adresse_protegee` d'un élève ferme F2 pour les personnes qui lui
         // sont liées, pour qui n'a pas G6 (même lien direct : la mesure vise l'adresse, pas l'élève).
-        if !self.a_action_etablissement(etab, actor, role, Action::ElevesConfidentielGerer).await? {
+        if !self
+            .a_action_etablissement(etab, actor, role, Action::ElevesConfidentielGerer)
+            .await?
+        {
             let protegees: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT DISTINCT x.personne_id FROM (
                     SELECT personne_id, eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1
@@ -654,11 +688,14 @@ impl PgEnt {
         eleve_id: Uuid,
     ) -> Result<Vec<InterdictionVue>, EntDbError> {
         let _ = self.dossier_exiger_eleve(etab, eleve_id).await?;
-        let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
+        let lecture = self
+            .lecture_dossier_admin(etab, actor, role, eleve_id)
+            .await?;
         if !lecture.vue.r || Role::parse(role) == Some(Role::Parent) {
             return Err(EntDbError::Forbidden);
         }
-        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
+        self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue)
+            .await?;
         if lecture.interdictions.iter().any(|i| i.motif.is_some()) {
             self.tracer_acces_sensible(
                 etab,
@@ -684,9 +721,11 @@ impl PgEnt {
         eleve_id: Uuid,
         saisie: &InterdictionSaisie,
     ) -> Result<Uuid, EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire)
+            .await?;
         let _ = self.dossier_exiger_eleve(etab, eleve_id).await?;
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         let mut objet: Vec<String> = Vec::new();
         for o in &saisie.objet {
             let o = o.trim();
@@ -714,7 +753,9 @@ impl PgEnt {
             .filter(|s| !s.is_empty());
         if let Some(l) = libelle {
             if l.chars().count() > 120 {
-                return Err(invalide("nom de la personne visée trop long (120 caractères au plus)"));
+                return Err(invalide(
+                    "nom de la personne visée trop long (120 caractères au plus)",
+                ));
             }
         }
         if saisie.personne_id.is_none() && libelle.is_none() {
@@ -741,7 +782,9 @@ impl PgEnt {
             }
         };
         if saisie.au.map(|a| a < du).unwrap_or(false) {
-            return Err(invalide("date de fin de l'interdiction antérieure à son début"));
+            return Err(invalide(
+                "date de fin de l'interdiction antérieure à son début",
+            ));
         }
         let id = Uuid::new_v4();
         let scelle = match motif {
@@ -806,10 +849,13 @@ impl PgEnt {
         interdiction_id: Uuid,
         motif: &str,
     ) -> Result<(), EntDbError> {
-        self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire).await?;
+        self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire)
+            .await?;
         let motif = motif.trim();
         if motif.is_empty() || motif.chars().count() > 300 {
-            return Err(invalide("motif de levée obligatoire (300 caractères au plus)"));
+            return Err(invalide(
+                "motif de levée obligatoire (300 caractères au plus)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let row: Option<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -825,7 +871,8 @@ impl PgEnt {
         if levee.is_some() {
             return Err(EntDbError::ConflitDossier("interdiction déjà levée"));
         }
-        self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve_id)
+            .await?;
         sqlx::query(
             "UPDATE ent_eleve_interdiction
                 SET levee_le = now(), levee_par = $3, levee_motif = $4
@@ -1033,18 +1080,23 @@ impl PgEnt {
         .map_err(db)?;
         let mut out: Vec<ConflitInteretVu> = declarations
             .into_iter()
-            .map(|(id, user_id, eleve_id, nature, origine)| ConflitInteretVu {
-                declaration_id: Some(id),
-                user_id,
-                eleve_id,
-                origine,
-                nature: Some(nature),
-                acces_30j: 0,
-                dernier_acces: None,
-            })
+            .map(
+                |(id, user_id, eleve_id, nature, origine)| ConflitInteretVu {
+                    declaration_id: Some(id),
+                    user_id,
+                    eleve_id,
+                    origine,
+                    nature: Some(nature),
+                    acces_30j: 0,
+                    dernier_acces: None,
+                },
+            )
             .collect();
         for (user_id, eleve_id, n, dernier) in acces {
-            if let Some(l) = out.iter_mut().find(|l| l.user_id == user_id && l.eleve_id == eleve_id) {
+            if let Some(l) = out
+                .iter_mut()
+                .find(|l| l.user_id == user_id && l.eleve_id == eleve_id)
+            {
                 l.acces_30j = n;
                 l.dernier_acces = dernier;
             } else {

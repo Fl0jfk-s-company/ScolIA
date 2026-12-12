@@ -26,7 +26,10 @@ async fn connecter() -> Option<PgEnt> {
 
 async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
     let email = format!("p8-{role}-{}@ent.local", Uuid::new_v4().simple());
-    ent.register_user(&email, MDP, Some(&format!("Nom {role}")), etab, role).await.expect("compte").id
+    ent.register_user(&email, MDP, Some(&format!("Nom {role}")), etab, role)
+        .await
+        .expect("compte")
+        .id
 }
 
 async fn agent_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
@@ -45,7 +48,11 @@ fn est_interdit(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Forbidden)
 }
 fn est_invalide(e: &EntDbError) -> bool {
-    matches!(e, EntDbError::Refus(RefusMetier::Invalide, _) | EntDbError::Domain(DomainError::ValeurInvalide))
+    matches!(
+        e,
+        EntDbError::Refus(RefusMetier::Invalide, _)
+            | EntDbError::Domain(DomainError::ValeurInvalide)
+    )
 }
 fn est_conflit(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Refus(RefusMetier::Conflit, _))
@@ -95,13 +102,25 @@ impl Cadre {
         let annee = ent.referentiel_annee_courante_assuree(etab).await.unwrap();
         let sfx = Uuid::new_v4().simple().to_string()[..6].to_string();
         let classe = ent
-            .referentiel_creer_classe("administratif", etab, Some(annee.id), &format!("P8{sfx}"), Some("4e"), Some("4EME"))
+            .referentiel_creer_classe(
+                "administratif",
+                etab,
+                Some(annee.id),
+                &format!("P8{sfx}"),
+                Some("4e"),
+                Some("4EME"),
+            )
             .await
             .unwrap()
             .id;
         let m1 = ent
             .create_matiere(
-                CreateMatiere { etablissement_id: etab, code: format!("A{sfx}"), libelle: "Maths".into(), source_nomenclature: None },
+                CreateMatiere {
+                    etablissement_id: etab,
+                    code: format!("A{sfx}"),
+                    libelle: "Maths".into(),
+                    source_nomenclature: None,
+                },
                 None,
             )
             .await
@@ -109,7 +128,12 @@ impl Cadre {
             .id;
         let m2 = ent
             .create_matiere(
-                CreateMatiere { etablissement_id: etab, code: format!("B{sfx}"), libelle: "Histoire".into(), source_nomenclature: None },
+                CreateMatiere {
+                    etablissement_id: etab,
+                    code: format!("B{sfx}"),
+                    libelle: "Histoire".into(),
+                    source_nomenclature: None,
+                },
                 None,
             )
             .await
@@ -117,7 +141,12 @@ impl Cadre {
             .id;
         let m3 = ent
             .create_matiere(
-                CreateMatiere { etablissement_id: etab, code: format!("C{sfx}"), libelle: "Sport".into(), source_nomenclature: None },
+                CreateMatiere {
+                    etablissement_id: etab,
+                    code: format!("C{sfx}"),
+                    libelle: "Sport".into(),
+                    source_nomenclature: None,
+                },
                 None,
             )
             .await
@@ -135,7 +164,11 @@ impl Cadre {
                         classe_id: Some(classe),
                         matiere_id: Some(m),
                         heures_hebdo: Some(3.0),
-                        titulaire: t.map(|agent_id| TitulaireInitialBody { agent_id, du: Some(annee.date_debut), heures_hebdo: Some(3.0) }),
+                        titulaire: t.map(|agent_id| TitulaireInitialBody {
+                            agent_id,
+                            du: Some(annee.date_debut),
+                            heures_hebdo: Some(3.0),
+                        }),
                         ..Default::default()
                     },
                 )
@@ -143,9 +176,29 @@ impl Cadre {
                 .unwrap();
             ids.push(s.id);
         }
-        let acteur = Acteur { etablissement_id: etab, user_id: dir, role: "direction" };
-        let (suivante, _) = ent.ref_preparer_annee_suivante(&acteur, annee.id, false).await.unwrap();
-        Some(Cadre { ent, etab, jour, dir, prof, a, b, annee: annee.id, suivante: suivante.id, s_a: ids[0], s_b: ids[1], s_vacant: ids[2] })
+        let acteur = Acteur {
+            etablissement_id: etab,
+            user_id: dir,
+            role: "direction",
+        };
+        let (suivante, _) = ent
+            .ref_preparer_annee_suivante(&acteur, annee.id, false)
+            .await
+            .unwrap();
+        Some(Cadre {
+            ent,
+            etab,
+            jour,
+            dir,
+            prof,
+            a,
+            b,
+            annee: annee.id,
+            suivante: suivante.id,
+            s_a: ids[0],
+            s_b: ids[1],
+            s_vacant: ids[2],
+        })
     }
     fn corps(&self) -> ReconduireRepartitionBody {
         ReconduireRepartitionBody {
@@ -171,7 +224,11 @@ async fn apercu_sans_ecriture_et_decisions() {
         eprintln!("skip P8: ENT_DATABASE_URL");
         return;
     };
-    let r = c.ent.apercu_reconduction_for_actor(c.etab, c.dir, "direction", &c.corps()).await.unwrap();
+    let r = c
+        .ent
+        .apercu_reconduction_for_actor(c.etab, c.dir, "direction", &c.corps())
+        .await
+        .unwrap();
     assert!(!r.appliquee);
     assert_eq!(r.reconduits, 3);
     assert_eq!(r.titulaires_reconduits, 1);
@@ -184,13 +241,27 @@ async fn apercu_sans_ecriture_et_decisions() {
     // Sélection : seul un service ; les autres sont laissés de côté.
     let mut b = c.corps();
     b.services = Some(vec![c.s_a]);
-    let r = c.ent.apercu_reconduction_for_actor(c.etab, c.dir, "direction", &b).await.unwrap();
+    let r = c
+        .ent
+        .apercu_reconduction_for_actor(c.etab, c.dir, "direction", &b)
+        .await
+        .unwrap();
     assert_eq!(r.reconduits, 1);
-    assert_eq!(r.lignes.iter().filter(|l| l.decision == "laisse_de_cote").count(), 2);
+    assert_eq!(
+        r.lignes
+            .iter()
+            .filter(|l| l.decision == "laisse_de_cote")
+            .count(),
+        2
+    );
     // Années incohérentes.
     let mut b = c.corps();
     b.cible_annee_id = c.annee;
-    let e = c.ent.apercu_reconduction_for_actor(c.etab, c.dir, "direction", &b).await.unwrap_err();
+    let e = c
+        .ent
+        .apercu_reconduction_for_actor(c.etab, c.dir, "direction", &b)
+        .await
+        .unwrap_err();
     assert!(est_invalide(&e));
 }
 
@@ -200,18 +271,29 @@ async fn reconduction_titulaires_vacants_rejouable_et_comparaison() {
         eprintln!("skip P8: ENT_DATABASE_URL");
         return;
     };
-    let r = c.ent.reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps()).await.unwrap();
+    let r = c
+        .ent
+        .reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps())
+        .await
+        .unwrap();
     assert!(r.appliquee);
     assert_eq!(r.reconduits, 3);
     assert_eq!(c.n_services_cible().await, 3);
-    let nouveau_a = r.lignes.iter().find(|l| l.service_id == c.s_a).unwrap().nouveau_service_id.unwrap();
-    let (etat, source): (String, String) =
-        sqlx::query_as("SELECT etat, source FROM ent_service_enseignement WHERE etablissement_id = $1 AND id = $2")
-            .bind(c.etab)
-            .bind(nouveau_a)
-            .fetch_one(c.ent.pool())
-            .await
-            .unwrap();
+    let nouveau_a = r
+        .lignes
+        .iter()
+        .find(|l| l.service_id == c.s_a)
+        .unwrap()
+        .nouveau_service_id
+        .unwrap();
+    let (etat, source): (String, String) = sqlx::query_as(
+        "SELECT etat, source FROM ent_service_enseignement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(c.etab)
+    .bind(nouveau_a)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
     assert_eq!((etat.as_str(), source.as_str()), ("prevu", "reconduction"));
     let (origine, agent): (String, Uuid) = sqlx::query_as(
         "SELECT origine, agent_id FROM ent_service_intervenant WHERE etablissement_id = $1 AND service_id = $2",
@@ -223,7 +305,13 @@ async fn reconduction_titulaires_vacants_rejouable_et_comparaison() {
     .unwrap();
     assert_eq!((origine.as_str(), agent), ("reconduction", c.a));
     // Le titulaire parti n'est pas reconduit : service vacant, aucune intervention.
-    let nouveau_b = r.lignes.iter().find(|l| l.service_id == c.s_b).unwrap().nouveau_service_id.unwrap();
+    let nouveau_b = r
+        .lignes
+        .iter()
+        .find(|l| l.service_id == c.s_b)
+        .unwrap()
+        .nouveau_service_id
+        .unwrap();
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_service_intervenant WHERE etablissement_id = $1 AND service_id = $2")
         .bind(c.etab)
         .bind(nouveau_b)
@@ -232,12 +320,23 @@ async fn reconduction_titulaires_vacants_rejouable_et_comparaison() {
         .unwrap();
     assert_eq!(n, 0);
     // Rejouable : rien n'est dupliqué.
-    let r2 = c.ent.reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps()).await.unwrap();
+    let r2 = c
+        .ent
+        .reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps())
+        .await
+        .unwrap();
     assert_eq!((r2.reconduits, r2.deja_presents), (0, 3));
     assert_eq!(c.n_services_cible().await, 3);
     // Comparaison N / N+1.
-    let k = c.ent.comparaison_repartition_for_actor(c.etab, c.dir, "direction", c.annee, c.suivante).await.unwrap();
-    assert_eq!((k.services_source, k.services_cible, k.vacants_cible), (3, 3, 2));
+    let k = c
+        .ent
+        .comparaison_repartition_for_actor(c.etab, c.dir, "direction", c.annee, c.suivante)
+        .await
+        .unwrap();
+    assert_eq!(
+        (k.services_source, k.services_cible, k.vacants_cible),
+        (3, 3, 2)
+    );
     assert_eq!((k.non_reconduits, k.nouveaux), (0, 0));
     let la = k.agents.iter().find(|l| l.agent_id == c.a).unwrap();
     assert_eq!((la.services_source, la.services_cible), (1, 1));
@@ -260,21 +359,48 @@ async fn droits_cloisonnement_et_ouverture() {
         eprintln!("skip P8: ENT_DATABASE_URL");
         return;
     };
-    let e = c.ent.reconduire_repartition_for_actor(c.etab, c.prof, "prof", &c.corps()).await.unwrap_err();
+    let e = c
+        .ent
+        .reconduire_repartition_for_actor(c.etab, c.prof, "prof", &c.corps())
+        .await
+        .unwrap_err();
     assert!(est_interdit(&e));
-    let e = c.ent.apercu_reconduction_for_actor(c.etab, c.prof, "prof", &c.corps()).await.unwrap_err();
+    let e = c
+        .ent
+        .apercu_reconduction_for_actor(c.etab, c.prof, "prof", &c.corps())
+        .await
+        .unwrap_err();
     assert!(est_interdit(&e));
     let autre = Uuid::new_v4();
     let dir2 = compte(&c.ent, autre, "direction").await;
-    let e = c.ent.apercu_reconduction_for_actor(autre, dir2, "direction", &c.corps()).await.unwrap_err();
+    let e = c
+        .ent
+        .apercu_reconduction_for_actor(autre, dir2, "direction", &c.corps())
+        .await
+        .unwrap_err();
     assert!(est_introuvable(&e));
     // Ouverture : confirmation obligatoire, année courante seulement.
-    c.ent.reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps()).await.unwrap();
-    let mut o = OuvrirRepartitionBody { annee_id: c.suivante, services: None, confirmer: false };
-    let e = c.ent.ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o).await.unwrap_err();
+    c.ent
+        .reconduire_repartition_for_actor(c.etab, c.dir, "direction", &c.corps())
+        .await
+        .unwrap();
+    let mut o = OuvrirRepartitionBody {
+        annee_id: c.suivante,
+        services: None,
+        confirmer: false,
+    };
+    let e = c
+        .ent
+        .ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o)
+        .await
+        .unwrap_err();
     assert!(est_invalide(&e));
     o.confirmer = true;
-    let e = c.ent.ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o).await.unwrap_err();
+    let e = c
+        .ent
+        .ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o)
+        .await
+        .unwrap_err();
     assert!(est_conflit(&e), "l'année en préparation ne s'ouvre pas");
     // Sur l'année courante : un service prévu s'ouvre, un identifiant inconnu est ignoré.
     let prevu = c
@@ -287,11 +413,13 @@ async fn droits_cloisonnement_et_ouverture() {
                 annee_id: Some(c.annee),
                 matiere_libelle: Some("Latin".into()),
                 classe_id: Some(
-                    sqlx::query_scalar("SELECT classe_id FROM ent_service_enseignement WHERE id = $1")
-                        .bind(c.s_a)
-                        .fetch_one(c.ent.pool())
-                        .await
-                        .unwrap(),
+                    sqlx::query_scalar(
+                        "SELECT classe_id FROM ent_service_enseignement WHERE id = $1",
+                    )
+                    .bind(c.s_a)
+                    .fetch_one(c.ent.pool())
+                    .await
+                    .unwrap(),
                 ),
                 etat: Some("prevu".into()),
                 du: Some(c.jour + Duration::days(0)),
@@ -300,13 +428,22 @@ async fn droits_cloisonnement_et_ouverture() {
         )
         .await
         .unwrap();
-    let o = OuvrirRepartitionBody { annee_id: c.annee, services: Some(vec![prevu.id, Uuid::new_v4()]), confirmer: true };
-    let r = c.ent.ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o).await.unwrap();
-    assert_eq!((r.ouverts, r.vacants, r.ignores), (1, 1, 1));
-    let etat: String = sqlx::query_scalar("SELECT etat FROM ent_service_enseignement WHERE id = $1")
-        .bind(prevu.id)
-        .fetch_one(c.ent.pool())
+    let o = OuvrirRepartitionBody {
+        annee_id: c.annee,
+        services: Some(vec![prevu.id, Uuid::new_v4()]),
+        confirmer: true,
+    };
+    let r = c
+        .ent
+        .ouvrir_repartition_for_actor(c.etab, c.dir, "direction", &o)
         .await
         .unwrap();
+    assert_eq!((r.ouverts, r.vacants, r.ignores), (1, 1, 1));
+    let etat: String =
+        sqlx::query_scalar("SELECT etat FROM ent_service_enseignement WHERE id = $1")
+            .bind(prevu.id)
+            .fetch_one(c.ent.pool())
+            .await
+            .unwrap();
     assert_eq!(etat, "ouvert");
 }

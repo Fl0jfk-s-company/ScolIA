@@ -99,19 +99,30 @@ pub struct TenantTx<'c> {
 /// effet en release (aucune requête ajoutée) ni quand la RLS est coupée (`RlsMode::Off` ne pose pas la variable) ; une
 /// erreur de lecture de la variable ne change rien (le contrôle ne bloque jamais).
 #[cfg(debug_assertions)]
-pub(crate) async fn verifier_connexion_etablissement(conn: &mut PgConnection, etab: Uuid, appelant: &str) {
+pub(crate) async fn verifier_connexion_etablissement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    appelant: &str,
+) {
     verifier_connexion_etablissement_mode(conn, etab, appelant, RlsMode::from_env()).await;
 }
 
 /// Même contrôle avec le mode de RLS donné (testable sans toucher à l'environnement du processus).
 #[cfg(debug_assertions)]
-pub(crate) async fn verifier_connexion_etablissement_mode(conn: &mut PgConnection, etab: Uuid, appelant: &str, mode: RlsMode) {
+pub(crate) async fn verifier_connexion_etablissement_mode(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    appelant: &str,
+    mode: RlsMode,
+) {
     if mode == RlsMode::Off {
         return;
     }
-    if let Ok(pose) = sqlx::query_scalar::<_, Option<String>>("SELECT current_setting('app.etablissement_id', true)")
-        .fetch_one(&mut *conn)
-        .await
+    if let Ok(pose) = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT current_setting('app.etablissement_id', true)",
+    )
+    .fetch_one(&mut *conn)
+    .await
     {
         assert_eq!(
             pose.as_deref(),
@@ -124,7 +135,12 @@ pub(crate) async fn verifier_connexion_etablissement_mode(conn: &mut PgConnectio
 /// Release : aucun contrôle (voir la version de débogage).
 #[cfg(not(debug_assertions))]
 #[inline]
-pub(crate) async fn verifier_connexion_etablissement(_conn: &mut PgConnection, _etab: Uuid, _appelant: &str) {}
+pub(crate) async fn verifier_connexion_etablissement(
+    _conn: &mut PgConnection,
+    _etab: Uuid,
+    _appelant: &str,
+) {
+}
 
 impl TenantTx<'static> {
     /// Ouvre la transaction et pose l'établissement (selon `ENT_RLS_MODE`).
@@ -156,7 +172,10 @@ impl TenantTx<'static> {
 impl TenantTx<'static> {
     /// Lecture **cohérente** : une seule transaction `REPEATABLE READ` en lecture seule (un seul instant pour toutes les
     /// lectures, ex. l'état d'un dossier et son rang). L'isolation se pose avant toute requête, puis l'établissement.
-    pub async fn begin_lecture_coherente(pool: &PgPool, etablissement_id: Uuid) -> Result<Self, sqlx::Error> {
+    pub async fn begin_lecture_coherente(
+        pool: &PgPool,
+        etablissement_id: Uuid,
+    ) -> Result<Self, sqlx::Error> {
         let mode = RlsMode::from_env();
         let mut tx = pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -412,7 +431,10 @@ mod tests {
         assert!(RlsMode::verifier_demarrage(None, false).is_err());
         assert!(RlsMode::verifier_demarrage(Some("permissif"), false).is_err());
         assert!(RlsMode::verifier_demarrage(Some("stricte"), true).is_err());
-        assert_eq!(RlsMode::verifier_demarrage(Some("strict"), false), Ok(RlsMode::Strict));
+        assert_eq!(
+            RlsMode::verifier_demarrage(Some("strict"), false),
+            Ok(RlsMode::Strict)
+        );
         assert_eq!(RlsMode::verifier_demarrage(None, true), Ok(RlsMode::Off));
         assert_eq!(RlsMode::parse(Some("Permissif")), RlsMode::Permissif);
         assert_eq!(RlsMode::parse(Some(" STRICT ")), RlsMode::Strict);
@@ -460,8 +482,14 @@ mod tests {
                 .await
                 .expect("idem pour les fonctions qui écrivent");
         forcer_mode_test(None);
-        assert!(lignes.iter().any(|l| l.0 == b), "l'établissement suivant est traité");
-        assert!(lignes.iter().all(|l| l.0 != a), "l'établissement en erreur est écarté");
+        assert!(
+            lignes.iter().any(|l| l.0 == b),
+            "l'établissement suivant est traité"
+        );
+        assert!(
+            lignes.iter().all(|l| l.0 != a),
+            "l'établissement en erreur est écarté"
+        );
         assert!(appels.iter().any(|l| l.0 == b));
         assert!(echecs_par_etablissement() >= avant + 2, "échecs comptés");
         sqlx::query("DELETE FROM ent_etablissement WHERE id = ANY($1)")

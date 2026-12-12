@@ -128,7 +128,11 @@ pub(crate) fn minutes_union(mut v: Vec<Intervalle>) -> i64 {
 }
 
 /// Découpe `[debut, fin)` selon la coupure : (partie matin, partie après-midi).
-pub(crate) fn ventiler(debut: i64, fin: i64, coupure: i64) -> (Option<Intervalle>, Option<Intervalle>) {
+pub(crate) fn ventiler(
+    debut: i64,
+    fin: i64,
+    coupure: i64,
+) -> (Option<Intervalle>, Option<Intervalle>) {
     let matin = (debut.min(coupure), fin.min(coupure));
     let apres = (debut.max(coupure), fin.max(coupure));
     (
@@ -277,7 +281,11 @@ pub fn heure_paris(maintenant: DateTime<Utc>) -> NaiveDateTime {
         .and_hms_opt(1, 0, 0)
         .expect("heure");
     let utc = maintenant.naive_utc();
-    let decalage = if utc >= debut_ete && utc < fin_ete { 2 } else { 1 };
+    let decalage = if utc >= debut_ete && utc < fin_ete {
+        2
+    } else {
+        1
+    };
     utc + Duration::hours(decalage)
 }
 
@@ -313,7 +321,10 @@ mod tests {
     fn matin_et_apres_midi_sont_deux_demi_journees() {
         let r = RegleAssiduite::default();
         let dj = deriver_demi_journees(
-            &[seance((9, 0), (10, 0), false), seance((14, 0), (15, 0), false)],
+            &[
+                seance((9, 0), (10, 0), false),
+                seance((14, 0), (15, 0), false),
+            ],
             &r,
         );
         assert_eq!(dj.len(), 2);
@@ -377,7 +388,10 @@ mod tests {
     fn minutes_cumulees_sur_plusieurs_seances() {
         let r = RegleAssiduite::default();
         let dj = deriver_demi_journees(
-            &[seance((8, 0), (8, 20), false), seance((9, 0), (9, 20), false)],
+            &[
+                seance((8, 0), (8, 20), false),
+                seance((9, 0), (9, 20), false),
+            ],
             &r,
         );
         assert_eq!(dj[0].minutes, 40);
@@ -388,13 +402,19 @@ mod tests {
     fn chevauchement_non_double_compte() {
         let r = RegleAssiduite::default();
         let dj = deriver_demi_journees(
-            &[seance((8, 0), (9, 0), false), seance((8, 30), (9, 30), false)],
+            &[
+                seance((8, 0), (9, 0), false),
+                seance((8, 30), (9, 30), false),
+            ],
             &r,
         );
         assert_eq!(dj[0].minutes, 90);
         // Doublon exact.
         let dj = deriver_demi_journees(
-            &[seance((8, 0), (8, 40), false), seance((8, 0), (8, 40), false)],
+            &[
+                seance((8, 0), (8, 40), false),
+                seance((8, 0), (8, 40), false),
+            ],
             &r,
         );
         assert_eq!(dj[0].minutes, 40);
@@ -482,24 +502,86 @@ mod tests {
         // Journée entière annoncée.
         assert!(seance_couverte(j, t(8, 0), t(9, 0), j, None, j, None));
         // Jour hors période.
-        assert!(!seance_couverte(j, t(8, 0), t(9, 0), d(2026, 11, 6), None, d(2026, 11, 7), None));
+        assert!(!seance_couverte(
+            j,
+            t(8, 0),
+            t(9, 0),
+            d(2026, 11, 6),
+            None,
+            d(2026, 11, 7),
+            None
+        ));
         // Bornes incluses.
-        assert!(seance_couverte(j, t(8, 0), t(9, 0), j, Some(t(8, 0)), j, Some(t(9, 0))));
+        assert!(seance_couverte(
+            j,
+            t(8, 0),
+            t(9, 0),
+            j,
+            Some(t(8, 0)),
+            j,
+            Some(t(9, 0))
+        ));
         // Séance qui commence avant l'heure de début annoncée.
-        assert!(!seance_couverte(j, t(8, 0), t(9, 0), j, Some(t(8, 30)), j, None));
+        assert!(!seance_couverte(
+            j,
+            t(8, 0),
+            t(9, 0),
+            j,
+            Some(t(8, 30)),
+            j,
+            None
+        ));
         // Séance qui finit après l'heure de fin annoncée.
-        assert!(!seance_couverte(j, t(9, 0), t(10, 0), j, None, j, Some(t(9, 30))));
+        assert!(!seance_couverte(
+            j,
+            t(9, 0),
+            t(10, 0),
+            j,
+            None,
+            j,
+            Some(t(9, 30))
+        ));
         // Période sur plusieurs jours : heures de début/fin ne pèsent que sur les extrémités.
         let (a, b) = (d(2026, 11, 4), d(2026, 11, 6));
-        assert!(seance_couverte(j, t(8, 0), t(9, 0), a, Some(t(15, 0)), b, Some(t(10, 0))));
-        assert!(!seance_couverte(a, t(8, 0), t(9, 0), a, Some(t(15, 0)), b, Some(t(10, 0))));
-        assert!(!seance_couverte(b, t(10, 0), t(11, 0), a, Some(t(15, 0)), b, Some(t(10, 0))));
+        assert!(seance_couverte(
+            j,
+            t(8, 0),
+            t(9, 0),
+            a,
+            Some(t(15, 0)),
+            b,
+            Some(t(10, 0))
+        ));
+        assert!(!seance_couverte(
+            a,
+            t(8, 0),
+            t(9, 0),
+            a,
+            Some(t(15, 0)),
+            b,
+            Some(t(10, 0))
+        ));
+        assert!(!seance_couverte(
+            b,
+            t(10, 0),
+            t(11, 0),
+            a,
+            Some(t(15, 0)),
+            b,
+            Some(t(10, 0))
+        ));
     }
 
     #[test]
     fn bornes_de_mois() {
-        assert_eq!(bornes_mois(d(2026, 11, 17)), (d(2026, 11, 1), d(2026, 12, 1)));
-        assert_eq!(bornes_mois(d(2026, 12, 31)), (d(2026, 12, 1), d(2027, 1, 1)));
+        assert_eq!(
+            bornes_mois(d(2026, 11, 17)),
+            (d(2026, 11, 1), d(2026, 12, 1))
+        );
+        assert_eq!(
+            bornes_mois(d(2026, 12, 31)),
+            (d(2026, 12, 1), d(2027, 1, 1))
+        );
         assert_eq!(bornes_mois(d(2028, 2, 29)), (d(2028, 2, 1), d(2028, 3, 1)));
     }
 

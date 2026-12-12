@@ -96,16 +96,28 @@ impl SignataireDemande {
         }
     }
     pub fn personne(role: RoleSignataire, personne_id: Uuid) -> Self {
-        Self { personne_id: Some(personne_id), ..Self::vide(role) }
+        Self {
+            personne_id: Some(personne_id),
+            ..Self::vide(role)
+        }
     }
     pub fn agent(role: RoleSignataire, agent_id: Uuid) -> Self {
-        Self { agent_id: Some(agent_id), ..Self::vide(role) }
+        Self {
+            agent_id: Some(agent_id),
+            ..Self::vide(role)
+        }
     }
     pub fn eleve(eleve_id: Uuid) -> Self {
-        Self { eleve_id: Some(eleve_id), ..Self::vide(RoleSignataire::Eleve) }
+        Self {
+            eleve_id: Some(eleve_id),
+            ..Self::vide(RoleSignataire::Eleve)
+        }
     }
     pub fn externe(e: Externe) -> Self {
-        Self { externe: Some(e), ..Self::vide(RoleSignataire::Externe) }
+        Self {
+            externe: Some(e),
+            ..Self::vide(RoleSignataire::Externe)
+        }
     }
 }
 
@@ -255,7 +267,10 @@ pub(crate) async fn charger_circuit(
     })
 }
 
-pub(crate) async fn jour_etab(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, EntDbError> {
     let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
         .bind(etab)
         .fetch_one(conn)
@@ -364,7 +379,11 @@ pub(crate) async fn signataire_est_l_individu(
     Ok(r.is_some_and(|x| x.0))
 }
 
-async fn nom_signataire(conn: &mut PgConnection, etab: Uuid, signataire_id: Uuid) -> Result<String, EntDbError> {
+async fn nom_signataire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    signataire_id: Uuid,
+) -> Result<String, EntDbError> {
     let r: Option<(Option<String>,)> = sqlx::query_as(
         "SELECT COALESCE(s.externe_nom,
                          NULLIF(btrim(COALESCE(p.prenom, '') || ' ' || p.nom), ''),
@@ -632,18 +651,26 @@ impl PgEnt {
         menu_modes: Option<ReglageMenu>,
         horodatage: Option<bool>,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
         let n = nature_signature(nature_code)
             .ok_or_else(|| refus(RefusMetier::Invalide, "nature sans circuit de signature"))?;
         if let Some(r) = &menu_modes {
             valider_reglage(n, r).map_err(|e| match e {
                 ErreurMode::Bloque(m) => refus(RefusMetier::Invalide, m),
-                ErreurMode::NombreInvalide => refus(RefusMetier::Invalide, "le menu compte de 1 à 4 modes"),
+                ErreurMode::NombreInvalide => {
+                    refus(RefusMetier::Invalide, "le menu compte de 1 à 4 modes")
+                }
                 ErreurMode::Doublon => refus(RefusMetier::Invalide, "mode en double"),
-                _ => refus(RefusMetier::Invalide, "le mode par défaut doit figurer au menu"),
+                _ => refus(
+                    RefusMetier::Invalide,
+                    "le mode par défaut doit figurer au menu",
+                ),
             })?;
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         if let Some(r) = &menu_modes {
             sqlx::query("DELETE FROM ent_doc_signature_menu WHERE etablissement_id = $1 AND nature_code = $2")
                 .bind(a.etablissement_id)
@@ -666,7 +693,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             }
-            journaliser(&mut tx, a, None, None, "signature_menu_modifie", (None, None), Some(nature_code), None).await?;
+            journaliser(
+                &mut tx,
+                a,
+                None,
+                None,
+                "signature_menu_modifie",
+                (None, None),
+                Some(nature_code),
+                None,
+            )
+            .await?;
         }
         if let Some(actif) = horodatage {
             sqlx::query(
@@ -698,11 +735,18 @@ impl PgEnt {
     }
 
     /// Réglage actuel d'une nature : menu avec avertissements, horodatage, service d'horodatage.
-    pub async fn reglage_signature_for_actor(&self, a: &Acteur<'_>, nature_code: &str) -> Result<VueReglage, EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
+    pub async fn reglage_signature_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        nature_code: &str,
+    ) -> Result<VueReglage, EntDbError> {
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
         let n = nature_signature(nature_code)
             .ok_or_else(|| refus(RefusMetier::Invalide, "nature sans circuit de signature"))?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r = reglage_menu(&mut tx, a.etablissement_id, nature_code).await?;
         let actif = horodatage_actif(&mut tx, a.etablissement_id, n).await?;
         let svc: Option<(String, bool)> = sqlx::query_as(
@@ -730,36 +774,60 @@ impl PgEnt {
         actif: bool,
         propre: Option<ConfigServiceHorodatage>,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
         let (url, identifiant, secret) = match (mode, propre) {
             (ModeHorodatage::Mutualise, _) => (None, None, None),
             (ModeHorodatage::Propre, Some(c)) => {
                 if !c.url.starts_with("https://") || c.url.len() > 300 {
-                    return Err(refus(RefusMetier::Invalide, "adresse du service d'horodatage : HTTPS exigé"));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "adresse du service d'horodatage : HTTPS exigé",
+                    ));
                 }
                 // M6 : jamais le réseau interne (résolution DNS comprise).
                 let a_verifier = c.url.clone();
-                let verdict = tokio::task::spawn_blocking(move || ent_object::rfc3161::adresse_publique(&a_verifier))
-                    .await
-                    .map_err(|_| refus(RefusMetier::Conflit, "vérification de l'adresse interrompue"))?;
+                let verdict = tokio::task::spawn_blocking(move || {
+                    ent_object::rfc3161::adresse_publique(&a_verifier)
+                })
+                .await
+                .map_err(|_| {
+                    refus(
+                        RefusMetier::Conflit,
+                        "vérification de l'adresse interrompue",
+                    )
+                })?;
                 if verdict.is_err() {
-                    return Err(refus(RefusMetier::Invalide, "adresse du service d'horodatage : adresse publique exigée"));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "adresse du service d'horodatage : adresse publique exigée",
+                    ));
                 }
                 (Some(c.url), c.identifiant, c.secret)
             }
             (ModeHorodatage::Propre, None) => {
-                return Err(refus(RefusMetier::Invalide, "adresse du service d'horodatage manquante"))
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "adresse du service d'horodatage manquante",
+                ))
             }
         };
         let scelle = match &secret {
             Some(s) if !s.is_empty() => Some(
                 ChampsSensibles::depuis_env()
-                    .sceller("ent_doc_horodatage_service", "secret_scelle", a.etablissement_id, s)
+                    .sceller(
+                        "ent_doc_horodatage_service",
+                        "secret_scelle",
+                        a.etablissement_id,
+                        s,
+                    )
                     .map_err(EntDbError::Domain)?,
             ),
             _ => None,
         };
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_doc_horodatage_service (etablissement_id, mode, actif, url, identifiant, secret_scelle, maj_par)
              VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -800,11 +868,14 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<ReleveHorodatage, EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
         if au < du {
             return Err(invalide());
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r = sqlx::query(
             "SELECT count(*) FILTER (WHERE etat = 'recu_non_verifie' AND mode = 'mutualise') AS mutu,
                     count(*) FILTER (WHERE etat = 'recu_non_verifie' AND mode = 'propre') AS propre,
@@ -832,28 +903,51 @@ impl PgEnt {
     // ─────────────── Lancement ───────────────
 
     /// **Lance un circuit** sur la version courante d'un document émis (DCT-59). Droit `documents.signatures.gerer`.
-    pub async fn lancer_circuit_for_actor(&self, a: &Acteur<'_>, d: DemandeCircuit) -> Result<CircuitLance, EntDbError> {
+    pub async fn lancer_circuit_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        d: DemandeCircuit,
+    ) -> Result<CircuitLance, EntDbError> {
         self.lancer_interne(a, d, true).await
     }
 
     /// Entrée **des modules** (voyages, stages, inscriptions, discipline, RH…) : ils ont déjà contrôlé leur propre
     /// droit métier ; la brique contrôle le reste (document émis, nature déclarée, menu, signataires, mineurs).
     /// Ne s'appelle jamais depuis une route sans contrôle de droit propre du module.
-    pub async fn lancer_circuit_service(&self, a: &Acteur<'_>, d: DemandeCircuit) -> Result<CircuitLance, EntDbError> {
+    pub async fn lancer_circuit_service(
+        &self,
+        a: &Acteur<'_>,
+        d: DemandeCircuit,
+    ) -> Result<CircuitLance, EntDbError> {
         self.lancer_interne(a, d, false).await
     }
 
-    async fn lancer_interne(&self, a: &Acteur<'_>, d: DemandeCircuit, controle_droit: bool) -> Result<CircuitLance, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    async fn lancer_interne(
+        &self,
+        a: &Acteur<'_>,
+        d: DemandeCircuit,
+        controle_droit: bool,
+    ) -> Result<CircuitLance, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let l = r_doc(&mut tx, a.etablissement_id, d.document_id).await?;
         if controle_droit {
-            self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, l.eleve_id).await?;
+            self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, l.eleve_id)
+                .await?;
         }
-        let n = nature_signature(&l.nature_code)
-            .ok_or_else(|| refus(RefusMetier::Invalide, "cette nature de document ne se signe pas"))?;
+        let n = nature_signature(&l.nature_code).ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "cette nature de document ne se signe pas",
+            )
+        })?;
         if l.etat != "emis" || l.version_id.is_none() {
-            return Err(refus(RefusMetier::Conflit, "seul un document émis se signe"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "seul un document émis se signe",
+            ));
         }
         let version_id = l.version_id.ok_or_else(introuvable)?;
         let (deja,): (i64,) = sqlx::query_as(
@@ -865,33 +959,49 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja > 0 {
-            return Err(refus(RefusMetier::Conflit, "un circuit est déjà ouvert sur cette version"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "un circuit est déjà ouvert sur cette version",
+            ));
         }
         let reglage = reglage_menu(&mut tx, a.etablissement_id, n.code).await?;
         let menu_eff = menu(n, reglage.as_ref());
-        let defaut = menu_eff.iter().find(|c| c.defaut).map(|c| c.mode).ok_or_else(invalide)?;
+        let defaut = menu_eff
+            .iter()
+            .find(|c| c.defaut)
+            .map(|c| c.mode)
+            .ok_or_else(invalide)?;
         let horodater = horodatage_actif(&mut tx, a.etablissement_id, n).await?;
 
         // Signataires : ceux de l'émetteur, puis ceux que la brique calcule.
         let mut tous: Vec<SignataireDemande> = Vec::new();
         let mut eleve_majeur = false;
         if d.titulaires_de_l_eleve {
-            let eleve = l.eleve_id.ok_or_else(|| refus(RefusMetier::Invalide, "ce document n'a pas d'élève"))?;
-            let naissance: Option<(Option<NaiveDate>,)> =
-                sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                    .bind(a.etablissement_id)
-                    .bind(eleve)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
-            eleve_majeur = naissance.and_then(|x| x.0).is_some_and(|nn| est_majeur(nn, jour));
+            let eleve = l
+                .eleve_id
+                .ok_or_else(|| refus(RefusMetier::Invalide, "ce document n'a pas d'élève"))?;
+            let naissance: Option<(Option<NaiveDate>,)> = sqlx::query_as(
+                "SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(eleve)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            eleve_majeur = naissance
+                .and_then(|x| x.0)
+                .is_some_and(|nn| est_majeur(nn, jour));
             if eleve_majeur {
                 tous.push(SignataireDemande::eleve(eleve));
             } else {
                 if n.regle != RegleAccord::Aucun {
-                    let titulaires = titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour).await?;
+                    let titulaires =
+                        titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour).await?;
                     if titulaires.is_empty() {
-                        return Err(refus(RefusMetier::Conflit, "aucun titulaire en droit de signer pour cet élève"));
+                        return Err(refus(
+                            RefusMetier::Conflit,
+                            "aucun titulaire en droit de signer pour cet élève",
+                        ));
                     }
                     for t in titulaires {
                         if let Some(p) = t.personne_id {
@@ -906,7 +1016,10 @@ impl PgEnt {
         }
         tous.extend(d.signataires.iter().cloned());
         if tous.is_empty() || tous.len() > 20 {
-            return Err(refus(RefusMetier::Invalide, "un circuit compte de 1 à 20 signataires"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "un circuit compte de 1 à 20 signataires",
+            ));
         }
 
         // M1 : les titulaires désignés sont titulaires **en droit de cet élève** ; l'élève signataire est celui du document.
@@ -914,14 +1027,23 @@ impl PgEnt {
             match s.role {
                 RoleSignataire::Titulaire => {
                     let (Some(p), Some(e)) = (s.personne_id, l.eleve_id) else {
-                        return Err(refus(RefusMetier::Invalide, "un titulaire se désigne par sa personne, pour l'élève du document"));
+                        return Err(refus(
+                            RefusMetier::Invalide,
+                            "un titulaire se désigne par sa personne, pour l'élève du document",
+                        ));
                     };
                     if !titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour).await? {
-                        return Err(refus(RefusMetier::Conflit, "cette personne n'est pas titulaire en droit de l'élève du document"));
+                        return Err(refus(
+                            RefusMetier::Conflit,
+                            "cette personne n'est pas titulaire en droit de l'élève du document",
+                        ));
                     }
                 }
                 RoleSignataire::Eleve if s.eleve_id != l.eleve_id || l.eleve_id.is_none() => {
-                    return Err(refus(RefusMetier::Invalide, "l'élève signataire doit être l'élève du document"));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "l'élève signataire doit être l'élève du document",
+                    ));
                 }
                 _ => {}
             }
@@ -930,24 +1052,32 @@ impl PgEnt {
         for s in &tous {
             if s.role == RoleSignataire::Eleve {
                 let eleve = s.eleve_id.ok_or_else(invalide)?;
-                let naissance: Option<(Option<NaiveDate>,)> =
-                    sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                        .bind(a.etablissement_id)
-                        .bind(eleve)
-                        .fetch_optional(&mut *tx)
-                        .await
-                        .map_err(db)?;
-                let majeur = naissance.and_then(|x| x.0).is_some_and(|nn| est_majeur(nn, jour));
+                let naissance: Option<(Option<NaiveDate>,)> = sqlx::query_as(
+                    "SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(a.etablissement_id)
+                .bind(eleve)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                let majeur = naissance
+                    .and_then(|x| x.0)
+                    .is_some_and(|nn| est_majeur(nn, jour));
                 let a_titulaire = tous.iter().any(|t| t.role == RoleSignataire::Titulaire);
                 if !majeur && !a_titulaire {
-                    return Err(refus(RefusMetier::Conflit, "un élève mineur ne signe pas seul : ses titulaires signent avec lui"));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "un élève mineur ne signe pas seul : ses titulaires signent avec lui",
+                    ));
                 }
             }
         }
         let _ = eleve_majeur;
 
         let ordre = d.ordre.unwrap_or(n.ordre);
-        let echeance = d.echeance.unwrap_or_else(|| jour + Duration::days(n.echeance_jours));
+        let echeance = d
+            .echeance
+            .unwrap_or_else(|| jour + Duration::days(n.echeance_jours));
         if echeance < jour {
             return Err(refus(RefusMetier::Invalide, "échéance passée"));
         }
@@ -977,9 +1107,17 @@ impl PgEnt {
         let mut liens = Vec::new();
         for (i, s) in tous.iter().enumerate() {
             // Un seul porteur d'identité, cohérent avec le rôle.
-            let porteurs = [s.personne_id.is_some(), s.agent_id.is_some(), s.eleve_id.is_some(), s.externe.is_some()];
+            let porteurs = [
+                s.personne_id.is_some(),
+                s.agent_id.is_some(),
+                s.eleve_id.is_some(),
+                s.externe.is_some(),
+            ];
             if porteurs.iter().filter(|x| **x).count() != 1 {
-                return Err(refus(RefusMetier::Invalide, "un signataire est une personne, un agent, un élève ou un externe"));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "un signataire est une personne, un agent, un élève ou un externe",
+                ));
             }
             let modes: Vec<ModeSignature> = match (&s.modes, s.choix_par) {
                 (Some(m), _) => m.clone(),
@@ -995,7 +1133,10 @@ impl PgEnt {
                 return Err(refus(RefusMetier::Invalide, "1 à 4 modes par signataire"));
             }
             if s.choix_par == ChoixPar::Emetteur && modes.len() != 1 {
-                return Err(refus(RefusMetier::Invalide, "quand l'émetteur choisit, un seul mode"));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "quand l'émetteur choisit, un seul mode",
+                ));
             }
             for (j, m) in modes.iter().enumerate() {
                 if modes[..j].contains(m) {
@@ -1006,11 +1147,19 @@ impl PgEnt {
                     _ => refus(RefusMetier::Invalide, "mode hors du menu de cette nature"),
                 })?;
             }
-            if s.role == RoleSignataire::Externe && modes.contains(&ModeSignature::Passkey) && s.personne_id.is_none() {
-                return Err(refus(RefusMetier::Invalide, "un externe sans compte ne signe pas par passkey"));
+            if s.role == RoleSignataire::Externe
+                && modes.contains(&ModeSignature::Passkey)
+                && s.personne_id.is_none()
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "un externe sans compte ne signe pas par passkey",
+                ));
             }
             if s.role == RoleSignataire::Etablissement || s.role == RoleSignataire::Agent {
-                let agent = s.agent_id.ok_or_else(|| refus(RefusMetier::Invalide, "agent attendu"))?;
+                let agent = s
+                    .agent_id
+                    .ok_or_else(|| refus(RefusMetier::Invalide, "agent attendu"))?;
                 let (ok,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)",
                 )
@@ -1043,7 +1192,8 @@ impl PgEnt {
                 let jeton = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
                 let h = sha256_hex(jeton.as_bytes());
                 liens.push((sid, jeton));
-                let exp: DateTime<Utc> = Utc::now() + Duration::days((echeance - jour).num_days().max(1) + 1);
+                let exp: DateTime<Utc> =
+                    Utc::now() + Duration::days((echeance - jour).num_days().max(1) + 1);
                 (Some(h), Some(exp))
             } else {
                 (None, None)
@@ -1116,18 +1266,31 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
-        Ok(CircuitLance { circuit_id, signataires: ids, horodater, liens_externes: liens })
+        Ok(CircuitLance {
+            circuit_id,
+            signataires: ids,
+            horodater,
+            liens_externes: liens,
+        })
     }
 
     // ─────────────── Gestion ───────────────
 
     /// Annule un circuit ouvert (DCT-73) : motif obligatoire, signataires retirés.
-    pub async fn annuler_circuit_for_actor(&self, a: &Acteur<'_>, circuit_id: Uuid, motif: &str) -> Result<(), EntDbError> {
+    pub async fn annuler_circuit_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        circuit_id: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         let motif = texte(motif, 3, 500)?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, true).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         if c.etat != "ouvert" {
             return Err(refus(RefusMetier::Conflit, "circuit déjà clos"));
         }
@@ -1144,24 +1307,32 @@ impl PgEnt {
         circuit_id: Uuid,
         nouvelle_echeance: NaiveDate,
     ) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, true).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         if c.etat != "ouvert" {
             return Err(refus(RefusMetier::Conflit, "circuit déjà clos"));
         }
         if nouvelle_echeance < jour || c.echeance.is_some_and(|e| nouvelle_echeance <= e) {
-            return Err(refus(RefusMetier::Invalide, "la nouvelle échéance doit être future et postérieure à l'ancienne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la nouvelle échéance doit être future et postérieure à l'ancienne",
+            ));
         }
-        sqlx::query("UPDATE ent_doc_circuit SET echeance = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(circuit_id)
-            .bind(nouvelle_echeance)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_doc_circuit SET echeance = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(circuit_id)
+        .bind(nouvelle_echeance)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // Les liens des signataires externes suivent l'échéance (jamais raccourcis : garde de la base).
         sqlx::query(
             "UPDATE ent_doc_signataire SET lien_expire_le = GREATEST(lien_expire_le, ($3::date + 1)::timestamptz)
@@ -1199,9 +1370,14 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         let motif = texte(motif, 3, 500)?;
         if nouveau.role == RoleSignataire::Externe {
-            return Err(refus(RefusMetier::Invalide, "remplacement d'un externe : lancer un nouveau circuit"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "remplacement d'un externe : lancer un nouveau circuit",
+            ));
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let ancien: Option<(Uuid, i16, String, String, String, bool, String)> = sqlx::query_as(
             "SELECT circuit_id, rang, role, libelle_role, etat, requis, choix_par
                FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1211,14 +1387,21 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (circuit_id, rang, role, libelle, etat, requis, choix) = ancien.ok_or_else(introuvable)?;
+        let (circuit_id, rang, role, libelle, etat, requis, choix) =
+            ancien.ok_or_else(introuvable)?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, true).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         if c.etat != "ouvert" || !matches!(etat.as_str(), "attendu" | "invite" | "papier_depose") {
-            return Err(refus(RefusMetier::Conflit, "ce signataire ne peut plus être remplacé"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce signataire ne peut plus être remplacé",
+            ));
         }
-        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await? == Some(a.user_id) {
+        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?
+            == Some(a.user_id)
+        {
             return Err(interdit());
         }
         if nouveau.role.code() != role {
@@ -1298,7 +1481,9 @@ impl PgEnt {
             Some(m) => Some(texte(m, 3, 500)?),
             None => None,
         };
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let s: Option<(Uuid, String, String, bool)> = sqlx::query_as(
             "SELECT circuit_id, role, etat, requis FROM ent_doc_signataire
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1309,12 +1494,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (circuit_id, role, etat, requis) = s.ok_or_else(introuvable)?;
-        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await? != Some(a.user_id) {
+        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?
+            != Some(a.user_id)
+        {
             return Err(interdit());
         }
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, true).await?;
         if c.etat != "ouvert" || etat != "invite" {
-            return Err(refus(RefusMetier::Conflit, "ce document n'attend plus votre signature"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce document n'attend plus votre signature",
+            ));
         }
         sqlx::query(
             "UPDATE ent_doc_signataire SET etat = 'refuse', refus_motif = $3 WHERE etablissement_id = $1 AND id = $2",
@@ -1369,7 +1559,17 @@ impl PgEnt {
             .await?,
         ];
         if bloquant {
-            evts.push(clore_circuit(&mut tx, a, &c, "refuse", "refus d'un signataire requis", None).await?);
+            evts.push(
+                clore_circuit(
+                    &mut tx,
+                    a,
+                    &c,
+                    "refuse",
+                    "refus d'un signataire requis",
+                    None,
+                )
+                .await?,
+            );
         }
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
@@ -1378,8 +1578,16 @@ impl PgEnt {
 
     /// Expire les circuits ouverts dont l'échéance est strictement antérieure à `jour` (tâche de fond ; le jour est
     /// passé par l'appelant, jamais lu ici). Retourne le nombre de circuits expirés.
-    pub async fn expirer_circuits_echus(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
-        let a = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "systeme" };
+    pub async fn expirer_circuits_echus(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: Uuid::nil(),
+            role: "systeme",
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_doc_circuit WHERE etablissement_id = $1 AND etat = 'ouvert' AND echeance < $2 FOR UPDATE",
@@ -1402,11 +1610,19 @@ impl PgEnt {
     // ─────────────── Lectures ───────────────
 
     /// Un circuit et ses signataires : le personnel (`gerer`) ou l'un de ses signataires.
-    pub async fn circuit_for_actor(&self, a: &Acteur<'_>, circuit_id: Uuid) -> Result<VueCircuit, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn circuit_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        circuit_id: Uuid,
+    ) -> Result<VueCircuit, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, false).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        let gere = self.doc_peut_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        let gere = self
+            .doc_peut_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         if !gere && !est_signataire_du_circuit(&mut tx, a, circuit_id).await? {
             return Err(introuvable());
         }
@@ -1416,21 +1632,30 @@ impl PgEnt {
     }
 
     /// Suivi des circuits d'un document (DCT-62).
-    pub async fn circuits_du_document_for_actor(&self, a: &Acteur<'_>, document_id: Uuid) -> Result<Vec<VueCircuit>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let eleve: Option<(Option<Uuid>,)> =
-            sqlx::query_as("SELECT eleve_id FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(document_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+    pub async fn circuits_du_document_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        document_id: Uuid,
+    ) -> Result<Vec<VueCircuit>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let eleve: Option<(Option<Uuid>,)> = sqlx::query_as(
+            "SELECT eleve_id FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(document_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let Some((eleve,)) = eleve else {
             // Document d'un autre établissement ou inexistant : rien à suivre, rien à révéler.
-            self.exiger_action_documents(a, Action::DocumentsSignaturesGerer).await?;
+            self.exiger_action_documents(a, Action::DocumentsSignaturesGerer)
+                .await?;
             return Ok(Vec::new());
         };
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_doc_circuit WHERE etablissement_id = $1 AND document_id = $2 ORDER BY lance_le DESC",
         )
@@ -1450,18 +1675,30 @@ impl PgEnt {
 
     /// **Mes documents à signer** (DCT-81) : famille, élève, agent ; échéance d'abord. Le droit du titulaire est relu au
     /// jour (lien actif) ; le **parapheur** (signataires de l'établissement) en est une variante.
-    pub async fn mes_documents_a_signer_for_actor(&self, a: &Acteur<'_>) -> Result<Vec<LigneASigner>, EntDbError> {
+    pub async fn mes_documents_a_signer_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<LigneASigner>, EntDbError> {
         self.lignes_a_signer(a, false).await
     }
 
     /// **Parapheur** de la direction (DCT, §9.6) : ce qui attend la signature de l'établissement pour l'agent connecté,
     /// trié par échéance, avec la formule de délégation. Signature **à l'unité** (le lot est au lot D7).
-    pub async fn parapheur_for_actor(&self, a: &Acteur<'_>) -> Result<Vec<LigneASigner>, EntDbError> {
+    pub async fn parapheur_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<LigneASigner>, EntDbError> {
         self.lignes_a_signer(a, true).await
     }
 
-    async fn lignes_a_signer(&self, a: &Acteur<'_>, parapheur: bool) -> Result<Vec<LigneASigner>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    async fn lignes_a_signer(
+        &self,
+        a: &Acteur<'_>,
+        parapheur: bool,
+    ) -> Result<Vec<LigneASigner>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let lignes = sqlx::query(
             "SELECT s.id AS sid, s.circuit_id, s.role, s.choix_par, s.personne_id, d.eleve_id, d.id AS did,
@@ -1492,13 +1729,16 @@ impl PgEnt {
             let eleve: Option<Uuid> = r.get("eleve_id");
             if role == "titulaire" {
                 match (personne, eleve) {
-                    (Some(p), Some(e)) if titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour).await? => {}
+                    (Some(p), Some(e))
+                        if titulaire_en_droit(&mut tx, a.etablissement_id, p, e, jour).await? => {}
                     _ => continue,
                 }
             }
             let nature: String = r.get("nature_code");
             let formule = if role == "etablissement" {
-                let pouvoir = self.peut_signer_compte(a.etablissement_id, a.user_id, &nature).await?;
+                let pouvoir = self
+                    .peut_signer_compte(a.etablissement_id, a.user_id, &nature)
+                    .await?;
                 if !pouvoir.autorise {
                     continue;
                 }
@@ -1506,7 +1746,11 @@ impl PgEnt {
             } else {
                 None
             };
-            let titre: String = if parapheur { r.get("titre") } else { r.get("titre_neutre") };
+            let titre: String = if parapheur {
+                r.get("titre")
+            } else {
+                r.get("titre_neutre")
+            };
             out.push(LigneASigner {
                 signataire_id: sid,
                 circuit_id: r.get("circuit_id"),
@@ -1532,7 +1776,11 @@ struct LigneDoc {
     version_id: Option<Uuid>,
 }
 
-async fn r_doc(conn: &mut PgConnection, etab: Uuid, document_id: Uuid) -> Result<LigneDoc, EntDbError> {
+async fn r_doc(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    document_id: Uuid,
+) -> Result<LigneDoc, EntDbError> {
     let r = sqlx::query(
         "SELECT d.nature_code, d.eleve_id, d.etat, v.id AS vid
            FROM ent_doc_document d
@@ -1614,7 +1862,11 @@ pub(crate) async fn est_signataire_du_circuit(
     Ok(ok)
 }
 
-async fn vue_circuit(conn: &mut PgConnection, etab: Uuid, c: &LigneCircuit) -> Result<VueCircuit, EntDbError> {
+async fn vue_circuit(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    c: &LigneCircuit,
+) -> Result<VueCircuit, EntDbError> {
     let r = sqlx::query(
         "SELECT pdf_signe_sha256, preuve_sha256 FROM ent_doc_circuit WHERE etablissement_id = $1 AND id = $2",
     )

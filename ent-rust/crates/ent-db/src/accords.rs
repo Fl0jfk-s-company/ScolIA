@@ -29,8 +29,19 @@ use crate::service::EntDbError;
 pub const NATURES: [&str; 4] = ["information", "collecte", "autorisation", "consentement"];
 pub const REGLES: [&str; 5] = ["un", "tous", "eleve_seul", "eleve_et_titulaires", "soi"];
 pub const PREUVES: [&str; 3] = ["S0", "S1", "S2"];
-pub const VALIDITES: [&str; 5] = ["annee_scolaire", "jusqu_a", "evenement", "scolarite", "sans_terme"];
-pub const DROITS_LIEN: [&str; 4] = ["signer_quotidien", "signer_documents", "repondre_formulaires", "autoriser_sorties"];
+pub const VALIDITES: [&str; 5] = [
+    "annee_scolaire",
+    "jusqu_a",
+    "evenement",
+    "scolarite",
+    "sans_terme",
+];
+pub const DROITS_LIEN: [&str; 4] = [
+    "signer_quotidien",
+    "signer_documents",
+    "repondre_formulaires",
+    "autoriser_sorties",
+];
 /// Usage technique des décisions reprises de l'ancien module (`ent_formulaire`, 193) : l'ancien texte n'avait pas d'usages.
 pub const USAGE_REPRISE: &str = "reprise_ancien_module";
 
@@ -87,7 +98,10 @@ impl Verdict {
 
 /// Qualités qui décident **pour** l'élève, à la place ou avec les titulaires de l'autorité parentale.
 fn est_qualite_titulaire(q: &str) -> bool {
-    matches!(q, "titulaire" | "tuteur" | "service_gardien" | "delegataire_image" | "curateur_assiste")
+    matches!(
+        q,
+        "titulaire" | "tuteur" | "service_gardien" | "delegataire_image" | "curateur_assiste"
+    )
 }
 
 /// Une décision retenue pour un usage : la **dernière** de ce décideur, encore qualifiée à la date.
@@ -127,21 +141,36 @@ pub fn calculer_verdict(e: &EntreeVerdict<'_>) -> Verdict {
         return Verdict::Protege;
     }
     if e.usage_mission {
-        return if e.protege && e.usage_image { Verdict::Protege } else { Verdict::NonRequis };
+        return if e.protege && e.usage_image {
+            Verdict::Protege
+        } else {
+            Verdict::NonRequis
+        };
     }
     let d = &e.decisions;
     let refus = |f: &dyn Fn(&str) -> bool| d.iter().any(|x| f(x.qualite) && !x.accorde);
     let accords_valides = |f: &dyn Fn(&str) -> bool| {
-        d.iter().filter(|x| f(x.qualite) && x.accorde && !x.expiree && !x.sans_preuve).count()
+        d.iter()
+            .filter(|x| f(x.qualite) && x.accorde && !x.expiree && !x.sans_preuve)
+            .count()
     };
-    let perimes = |f: &dyn Fn(&str) -> bool| d.iter().filter(|x| f(x.qualite) && x.accorde && x.expiree).count();
-    let sans_preuve = |f: &dyn Fn(&str) -> bool| d.iter().any(|x| f(x.qualite) && x.accorde && !x.expiree && x.sans_preuve);
+    let perimes = |f: &dyn Fn(&str) -> bool| {
+        d.iter()
+            .filter(|x| f(x.qualite) && x.accorde && x.expiree)
+            .count()
+    };
+    let sans_preuve = |f: &dyn Fn(&str) -> bool| {
+        d.iter()
+            .any(|x| f(x.qualite) && x.accorde && !x.expiree && x.sans_preuve)
+    };
 
     // Sujet adulte (personnel, parent, élève majeur) : la personne décide pour elle-même.
     let seul = |q: &str| matches!(q, "personne_soi" | "eleve_majeur");
     if e.regle == "soi" || e.regle == "eleve_seul" || e.decide_seul {
         // Un élève qui décide seul : ses parents ne comptent plus (R-FC12) ; une règle `eleve_seul` ne regarde que lui.
-        let propre = |q: &str| seul(q) || (e.regle == "eleve_seul" && matches!(q, "eleve_cosignataire" | "eleve_avis"));
+        let propre = |q: &str| {
+            seul(q) || (e.regle == "eleve_seul" && matches!(q, "eleve_cosignataire" | "eleve_avis"))
+        };
         if refus(&propre) {
             return Verdict::Refuse;
         }
@@ -154,13 +183,18 @@ pub fn calculer_verdict(e: &EntreeVerdict<'_>) -> Verdict {
         if perimes(&propre) > 0 {
             return Verdict::Expire;
         }
-        return if e.a_renouveler { Verdict::ARenouveler } else { Verdict::EnAttente };
+        return if e.a_renouveler {
+            Verdict::ARenouveler
+        } else {
+            Verdict::EnAttente
+        };
     }
 
     // Mineur (ou majeur qui ne décide pas seul) : titulaires + avis de l'enfant + co-signature.
     // Avis de l'enfant (R-FC8, CK-04) : à partir de l'âge fixé, son refus l'emporte ; son accord ne suffit pas.
     let avis_actif = e.nature == "consentement"
-        && e.avis_des_ans.is_some_and(|a| e.age_eleve.is_some_and(|age| age >= i32::from(a)));
+        && e.avis_des_ans
+            .is_some_and(|a| e.age_eleve.is_some_and(|age| age >= i32::from(a)));
     if avis_actif && refus(&|q| q == "eleve_avis") {
         return Verdict::Refuse;
     }
@@ -169,8 +203,16 @@ pub fn calculer_verdict(e: &EntreeVerdict<'_>) -> Verdict {
         return Verdict::Refuse;
     }
     let tit = |q: &str| est_qualite_titulaire(q);
-    let (nb_ok, nb_refus, nb_perimes) = (accords_valides(&tit), d.iter().filter(|x| tit(x.qualite) && !x.accorde).count(), perimes(&tit));
-    let attente = if e.a_renouveler { Verdict::ARenouveler } else { Verdict::EnAttente };
+    let (nb_ok, nb_refus, nb_perimes) = (
+        accords_valides(&tit),
+        d.iter().filter(|x| tit(x.qualite) && !x.accorde).count(),
+        perimes(&tit),
+    );
+    let attente = if e.a_renouveler {
+        Verdict::ARenouveler
+    } else {
+        Verdict::EnAttente
+    };
     match e.regle {
         "tous" => {
             if nb_refus > 0 {
@@ -191,7 +233,11 @@ pub fn calculer_verdict(e: &EntreeVerdict<'_>) -> Verdict {
         // contredisent : désaccord, la présomption tombe (R-FC7).
         _ => {
             if nb_refus > 0 {
-                return if nb_ok > 0 { Verdict::Desaccord } else { Verdict::Refuse };
+                return if nb_ok > 0 {
+                    Verdict::Desaccord
+                } else {
+                    Verdict::Refuse
+                };
             }
             if nb_ok > 0 {
                 return if cosign && accords_valides(&|q| q == "eleve_cosignataire") == 0 {
@@ -222,7 +268,11 @@ pub fn regle_ne_baisse_pas(catalogue: &str, choisie: &str) -> bool {
 
 /// Une nature « consentement » ne porte jamais sur un usage nécessaire à la mission (R-FC1), et une « collecte » ne
 /// demande jamais une donnée facultative : ici, le contrôle porte sur la déclaration des usages.
-pub fn controle_nature_usages(nature: &str, usages_mission: usize, usages_total: usize) -> Result<(), &'static str> {
+pub fn controle_nature_usages(
+    nature: &str,
+    usages_mission: usize,
+    usages_total: usize,
+) -> Result<(), &'static str> {
     if nature == "consentement" && usages_total > 0 && usages_mission == usages_total {
         return Err(
             "ceci relève de la mission de l'établissement : utilisez une collecte ou une information, pas un consentement",
@@ -236,14 +286,21 @@ pub fn controle_nature_usages(nature: &str, usages_mission: usize, usages_total:
 
 /// Un usage d'**image** (la protection d'un élève s'applique à tout usage d'image hors personnels, R-FC11).
 pub fn usage_d_image(objet_code: &str, usage_code: &str) -> bool {
-    matches!(objet_code, "droit_image" | "publication_productions" | "mention_nominative" | "voix")
-        && usage_code != "interne_personnels"
+    matches!(
+        objet_code,
+        "droit_image" | "publication_productions" | "mention_nominative" | "voix"
+    ) && usage_code != "interne_personnels"
 }
 
 /// Objets dont le catalogue exige l'accord de **tous** les titulaires (FD-17 : « un seul accord suffit toujours » est faux
 /// pour l'image, la voix, la mention nominative, l'enregistrement d'un cours et le voyage à l'étranger).
-pub const OBJETS_EXIGEANT_TOUS: [&str; 5] =
-    ["droit_image", "voix", "mention_nominative", "enregistrement_visio", "voyage_etranger"];
+pub const OBJETS_EXIGEANT_TOUS: [&str; 5] = [
+    "droit_image",
+    "voix",
+    "mention_nominative",
+    "enregistrement_visio",
+    "voyage_etranger",
+];
 
 /// Un objet exige la règle `tous` s'il est du catalogue ci-dessus **ou** s'il porte sur l'image d'un élève (famille de
 /// désaccord `image`, y compris un objet propre à l'établissement).
@@ -254,7 +311,12 @@ pub fn objet_exige_tous(code: &str, desaccord_objet: Option<&str>) -> bool {
 /// Règle **effective** du calcul : un objet qui exige `tous` ne se calcule jamais avec `un`, même si une ligne ancienne (reprise,
 /// objet créé avant la correction) porte encore `un` en base. Défense en profondeur : la création et le relèvement de règle
 /// refusent déjà cet état.
-pub fn regle_effective<'a>(regle: &'a str, code: &str, desaccord_objet: Option<&str>, sujet_type: &str) -> &'a str {
+pub fn regle_effective<'a>(
+    regle: &'a str,
+    code: &str,
+    desaccord_objet: Option<&str>,
+    sujet_type: &str,
+) -> &'a str {
     if sujet_type == "eleve" && regle == "un" && objet_exige_tous(code, desaccord_objet) {
         "tous"
     } else {
@@ -273,7 +335,13 @@ pub fn decision_expiree(
 ) -> bool {
     use chrono::Datelike;
     // L'année scolaire commence le 1er septembre (CK-36 : expiré au 31 août).
-    let annee = |d: NaiveDate| if d.month() >= 9 { d.year() } else { d.year() - 1 };
+    let annee = |d: NaiveDate| {
+        if d.month() >= 9 {
+            d.year()
+        } else {
+            d.year() - 1
+        }
+    };
     match validite {
         "annee_scolaire" => annee(decide_le) != annee(jour),
         "jusqu_a" => valide_jusqu_au.is_some_and(|fin| jour > fin),
@@ -546,7 +614,12 @@ mod tests {
     use super::*;
 
     fn d(qualite: &'static str, accorde: bool) -> DecisionLue<'static> {
-        DecisionLue { qualite, accorde, expiree: false, sans_preuve: false }
+        DecisionLue {
+            qualite,
+            accorde,
+            expiree: false,
+            sans_preuve: false,
+        }
     }
 
     fn base(regle: &'static str, decisions: Vec<DecisionLue<'static>>) -> EntreeVerdict<'static> {
@@ -570,10 +643,21 @@ mod tests {
         // R-FC3 : sans aucune décision, quelle que soit la règle, rien n'est autorisé.
         for regle in REGLES {
             let v = calculer_verdict(&base(regle, vec![]));
-            assert!(!v.permet(), "{regle} sans décision ne doit jamais permettre : {v:?}");
+            assert!(
+                !v.permet(),
+                "{regle} sans décision ne doit jamais permettre : {v:?}"
+            );
         }
         assert!(Verdict::Autorise.permet() && Verdict::NonRequis.permet());
-        for v in [Verdict::Refuse, Verdict::EnAttente, Verdict::Desaccord, Verdict::Expire, Verdict::ARenouveler, Verdict::Protege, Verdict::Inconnu] {
+        for v in [
+            Verdict::Refuse,
+            Verdict::EnAttente,
+            Verdict::Desaccord,
+            Verdict::Expire,
+            Verdict::ARenouveler,
+            Verdict::Protege,
+            Verdict::Inconnu,
+        ] {
             assert!(!v.permet(), "{v:?}");
         }
     }
@@ -582,20 +666,40 @@ mod tests {
     fn ck03_image_regle_tous_un_seul_accord_en_attente() {
         let v = calculer_verdict(&base("tous", vec![d("titulaire", true)]));
         assert_eq!(v, Verdict::EnAttente);
-        let v = calculer_verdict(&base("tous", vec![d("titulaire", true), d("titulaire", true)]));
+        let v = calculer_verdict(&base(
+            "tous",
+            vec![d("titulaire", true), d("titulaire", true)],
+        ));
         assert_eq!(v, Verdict::Autorise);
     }
 
     #[test]
     fn ck04_les_deux_parents_acceptent_l_enfant_de_13_ans_refuse() {
-        let v = calculer_verdict(&base("tous", vec![d("titulaire", true), d("titulaire", true), d("eleve_avis", false)]));
+        let v = calculer_verdict(&base(
+            "tous",
+            vec![
+                d("titulaire", true),
+                d("titulaire", true),
+                d("eleve_avis", false),
+            ],
+        ));
         assert_eq!(v, Verdict::Refuse, "l'avis de l'enfant prioritaire");
         // CK-05 : en dessous de l'âge, l'avis n'est pas demandé et ne compte pas.
-        let mut e = base("tous", vec![d("titulaire", true), d("titulaire", true), d("eleve_avis", false)]);
+        let mut e = base(
+            "tous",
+            vec![
+                d("titulaire", true),
+                d("titulaire", true),
+                d("eleve_avis", false),
+            ],
+        );
         e.age_eleve = Some(9);
         assert_eq!(calculer_verdict(&e), Verdict::Autorise);
         // L'accord de l'enfant ne suffit pas sans les titulaires.
-        assert_eq!(calculer_verdict(&base("tous", vec![d("eleve_avis", true)])), Verdict::EnAttente);
+        assert_eq!(
+            calculer_verdict(&base("tous", vec![d("eleve_avis", true)])),
+            Verdict::EnAttente
+        );
     }
 
     #[test]
@@ -616,7 +720,11 @@ mod tests {
         e.usage_mission = true;
         assert_eq!(calculer_verdict(&e), Verdict::NonRequis);
         e.protege = true;
-        assert_eq!(calculer_verdict(&e), Verdict::Protege, "R-FC11 : même un usage de mission d'image reste protégé");
+        assert_eq!(
+            calculer_verdict(&e),
+            Verdict::Protege,
+            "R-FC11 : même un usage de mission d'image reste protégé"
+        );
         // Hors image, un élève protégé reste non concerné.
         e.usage_image = false;
         assert_eq!(calculer_verdict(&e), Verdict::NonRequis);
@@ -630,11 +738,19 @@ mod tests {
     fn ck19_majeur_decide_seul_les_parents_cessent() {
         let mut e = base("tous", vec![d("titulaire", true), d("titulaire", true)]);
         e.decide_seul = true;
-        assert_eq!(calculer_verdict(&e), Verdict::EnAttente, "les accords des parents ne comptent plus");
+        assert_eq!(
+            calculer_verdict(&e),
+            Verdict::EnAttente,
+            "les accords des parents ne comptent plus"
+        );
         e.decisions.push(d("eleve_majeur", true));
         assert_eq!(calculer_verdict(&e), Verdict::Autorise);
         e.decisions = vec![d("titulaire", false), d("eleve_majeur", true)];
-        assert_eq!(calculer_verdict(&e), Verdict::Autorise, "le refus d'un parent ne pèse plus sur un majeur");
+        assert_eq!(
+            calculer_verdict(&e),
+            Verdict::Autorise,
+            "le refus d'un parent ne pèse plus sur un majeur"
+        );
     }
 
     #[test]
@@ -648,7 +764,11 @@ mod tests {
         s.nature = "information";
         assert_eq!(calculer_verdict(&s), Verdict::Autorise);
         s.decisions = vec![d("titulaire", true)];
-        assert_eq!(calculer_verdict(&s), Verdict::EnAttente, "un titulaire ne décide pas à la place de l'élève");
+        assert_eq!(
+            calculer_verdict(&s),
+            Verdict::EnAttente,
+            "un titulaire ne décide pas à la place de l'élève"
+        );
     }
 
     #[test]
@@ -662,33 +782,73 @@ mod tests {
 
     #[test]
     fn expire_a_renouveler_et_reprise_sans_preuve() {
-        let mut e = base("tous", vec![DecisionLue { qualite: "titulaire", accorde: true, expiree: true, sans_preuve: false }]);
+        let mut e = base(
+            "tous",
+            vec![DecisionLue {
+                qualite: "titulaire",
+                accorde: true,
+                expiree: true,
+                sans_preuve: false,
+            }],
+        );
         e.titulaires_attendus = 1;
         assert_eq!(calculer_verdict(&e), Verdict::Expire);
         let mut r = base("un", vec![]);
         r.a_renouveler = true;
-        assert_eq!(calculer_verdict(&r), Verdict::ARenouveler, "CK-30 : usage ajouté, accord antérieur sur les autres usages");
-        let i = base("un", vec![DecisionLue { qualite: "titulaire", accorde: true, expiree: false, sans_preuve: true }]);
-        assert_eq!(calculer_verdict(&i), Verdict::Inconnu, "R-FC43 : jamais accordé sans preuve");
+        assert_eq!(
+            calculer_verdict(&r),
+            Verdict::ARenouveler,
+            "CK-30 : usage ajouté, accord antérieur sur les autres usages"
+        );
+        let i = base(
+            "un",
+            vec![DecisionLue {
+                qualite: "titulaire",
+                accorde: true,
+                expiree: false,
+                sans_preuve: true,
+            }],
+        );
+        assert_eq!(
+            calculer_verdict(&i),
+            Verdict::Inconnu,
+            "R-FC43 : jamais accordé sans preuve"
+        );
     }
 
     #[test]
     fn un_refus_expire_ou_non_reste_un_refus() {
-        let e = base("un", vec![DecisionLue { qualite: "titulaire", accorde: false, expiree: true, sans_preuve: false }]);
+        let e = base(
+            "un",
+            vec![DecisionLue {
+                qualite: "titulaire",
+                accorde: false,
+                expiree: true,
+                sans_preuve: false,
+            }],
+        );
         assert_eq!(calculer_verdict(&e), Verdict::Refuse);
     }
 
     #[test]
     fn regles_ne_baissent_pas() {
-        assert!(regle_ne_baisse_pas("tous", "tous") && regle_ne_baisse_pas("tous", "eleve_et_titulaires"));
+        assert!(
+            regle_ne_baisse_pas("tous", "tous")
+                && regle_ne_baisse_pas("tous", "eleve_et_titulaires")
+        );
         assert!(!regle_ne_baisse_pas("tous", "un"));
-        assert!(regle_ne_baisse_pas("un", "tous") && !regle_ne_baisse_pas("eleve_et_titulaires", "un"));
+        assert!(
+            regle_ne_baisse_pas("un", "tous") && !regle_ne_baisse_pas("eleve_et_titulaires", "un")
+        );
         assert!(regle_ne_baisse_pas("soi", "soi") && !regle_ne_baisse_pas("soi", "un"));
     }
 
     #[test]
     fn nature_et_usages_de_mission() {
-        assert!(controle_nature_usages("consentement", 1, 1).is_err(), "R-FC1 : un consentement ne porte pas sur la mission seule");
+        assert!(
+            controle_nature_usages("consentement", 1, 1).is_err(),
+            "R-FC1 : un consentement ne porte pas sur la mission seule"
+        );
         assert!(controle_nature_usages("consentement", 1, 3).is_ok());
         assert!(controle_nature_usages("collecte", 1, 2).is_err());
         assert!(controle_nature_usages("collecte", 2, 2).is_ok());
@@ -700,22 +860,73 @@ mod tests {
         let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
         let maintenant = Utc::now();
         // Accord de juin 2027 : valable jusqu'au 31 août 2027 (CK-36), expiré au 1er septembre.
-        assert!(!decision_expiree("annee_scolaire", j(2027, 6, 10), j(2027, 8, 31), None, None, maintenant));
-        assert!(decision_expiree("annee_scolaire", j(2027, 6, 10), j(2027, 9, 1), None, None, maintenant));
+        assert!(!decision_expiree(
+            "annee_scolaire",
+            j(2027, 6, 10),
+            j(2027, 8, 31),
+            None,
+            None,
+            maintenant
+        ));
+        assert!(decision_expiree(
+            "annee_scolaire",
+            j(2027, 6, 10),
+            j(2027, 9, 1),
+            None,
+            None,
+            maintenant
+        ));
         // Accord d'octobre : valable jusqu'à fin août suivant.
-        assert!(!decision_expiree("annee_scolaire", j(2026, 10, 1), j(2027, 8, 31), None, None, maintenant));
-        assert!(decision_expiree("jusqu_a", j(2026, 10, 1), j(2027, 1, 2), Some(j(2027, 1, 1)), None, maintenant));
-        assert!(!decision_expiree("sans_terme", j(2020, 1, 1), j(2030, 1, 1), None, None, maintenant));
+        assert!(!decision_expiree(
+            "annee_scolaire",
+            j(2026, 10, 1),
+            j(2027, 8, 31),
+            None,
+            None,
+            maintenant
+        ));
+        assert!(decision_expiree(
+            "jusqu_a",
+            j(2026, 10, 1),
+            j(2027, 1, 2),
+            Some(j(2027, 1, 1)),
+            None,
+            maintenant
+        ));
+        assert!(!decision_expiree(
+            "sans_terme",
+            j(2020, 1, 1),
+            j(2030, 1, 1),
+            None,
+            None,
+            maintenant
+        ));
         let fin = maintenant - chrono::Duration::hours(1);
-        assert!(decision_expiree("evenement", j(2026, 10, 1), j(2026, 10, 2), None, Some(fin), maintenant));
+        assert!(decision_expiree(
+            "evenement",
+            j(2026, 10, 1),
+            j(2026, 10, 2),
+            None,
+            Some(fin),
+            maintenant
+        ));
     }
 
     #[test]
     fn empreinte_sans_separateur_ambigu() {
         // FD-18 : ("a|b", "c") et ("a", "b|c") ne collisionnent plus.
-        assert_ne!(empreinte_encodee(&["a|b", "c"]), empreinte_encodee(&["a", "b|c"]));
-        assert_ne!(empreinte_encodee(&["ab", "c"]), empreinte_encodee(&["a", "bc"]));
-        assert_eq!(empreinte_encodee(&["x", "y"]), empreinte_encodee(&["x", "y"]));
+        assert_ne!(
+            empreinte_encodee(&["a|b", "c"]),
+            empreinte_encodee(&["a", "b|c"])
+        );
+        assert_ne!(
+            empreinte_encodee(&["ab", "c"]),
+            empreinte_encodee(&["a", "bc"])
+        );
+        assert_eq!(
+            empreinte_encodee(&["x", "y"]),
+            empreinte_encodee(&["x", "y"])
+        );
         assert_eq!(empreinte_encodee(&["x"]).len(), 64);
     }
 

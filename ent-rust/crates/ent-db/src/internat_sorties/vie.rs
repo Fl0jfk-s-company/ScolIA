@@ -651,7 +651,8 @@ impl PgEnt {
         let Some((eleve, masque, a_revoir, pp)) = r else {
             return Err(DomainError::NotFound.into());
         };
-        self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, eleve).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, eleve)
+            .await?;
         if masque.is_some() {
             return Err(conflit("ce fait est masqué : plus aucun geste"));
         }
@@ -1801,7 +1802,8 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if gestion {
-            self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, eleve).await?;
+            self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, eleve)
+                .await?;
         }
         let (_, debut, fin) = temps_ligne_tx(&mut tx, etab, id, true).await?;
         if (propre && maintenant >= debut) || maintenant >= fin {
@@ -2190,7 +2192,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
         let v = vigilance_tx(&mut tx, etab, id).await?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, v.1).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, actor, role, v.1)
+            .await?;
         if v.5.is_some_and(|a| a < jour) {
             return Err(conflit("cette vigilance est terminée"));
         }

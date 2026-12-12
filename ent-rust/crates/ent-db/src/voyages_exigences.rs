@@ -104,14 +104,28 @@ pub fn etat_signature(
     regle_tous: bool,
 ) -> EtatSignature {
     let qualifies: Vec<&DecisionSignataire> = dernieres.iter().filter(|d| d.qualifie).collect();
-    if qualifies.iter().any(|d| matches!(d.decision, Decision::Refuse | Decision::Retire)) {
+    if qualifies
+        .iter()
+        .any(|d| matches!(d.decision, Decision::Refuse | Decision::Retire))
+    {
         return EtatSignature::Refusee;
     }
-    let acceptations = qualifies.iter().filter(|d| d.decision == Decision::Accepte).count();
-    let suffisant = if regle_tous { titulaires_qualifies > 0 && acceptations >= titulaires_qualifies } else { acceptations >= 1 };
+    let acceptations = qualifies
+        .iter()
+        .filter(|d| d.decision == Decision::Accepte)
+        .count();
+    let suffisant = if regle_tous {
+        titulaires_qualifies > 0 && acceptations >= titulaires_qualifies
+    } else {
+        acceptations >= 1
+    };
     if suffisant {
         EtatSignature::Remplie
-    } else if dernieres.iter().any(|d| !d.qualifie && d.decision == Decision::Accepte) && acceptations == 0 {
+    } else if dernieres
+        .iter()
+        .any(|d| !d.qualifie && d.decision == Decision::Accepte)
+        && acceptations == 0
+    {
         EtatSignature::ARevoir
     } else {
         EtatSignature::Attendue
@@ -134,7 +148,8 @@ pub fn est_satisfaite(etat: &str) -> bool {
 
 /// Cause de blocage d'un participant : un refus, un désaccord non levé ou une signature à revoir.
 pub fn est_cause_de_blocage(code: &str, etat: &str, bloquante: bool) -> bool {
-    bloquante && (matches!(etat, "refusee" | "a_revoir") || (code == DESACCORD && etat == "attendue"))
+    bloquante
+        && (matches!(etat, "refusee" | "a_revoir") || (code == DESACCORD && etat == "attendue"))
 }
 
 /// Nouvel état d'un participant d'après ses exigences `(code, bloquante, état)` ; `None` si son état actuel
@@ -145,7 +160,10 @@ pub fn etat_participant(actuel: &str, exigences: &[(&str, bool, &str)]) -> Optio
         return None;
     }
     let bloquantes: Vec<&(&str, bool, &str)> = exigences.iter().filter(|e| e.1).collect();
-    if bloquantes.iter().any(|(c, b, e)| est_cause_de_blocage(c, e, *b)) {
+    if bloquantes
+        .iter()
+        .any(|(c, b, e)| est_cause_de_blocage(c, e, *b))
+    {
         Some("bloque")
     } else if bloquantes.iter().all(|(_, _, e)| est_satisfaite(e)) {
         Some("pret")
@@ -170,15 +188,47 @@ pub fn seuils_dus(jours_avant: i64, deja: &[&str]) -> Vec<(&'static str, bool)> 
         .map(|(nom, _)| *nom)
         .collect();
     let n = dus.len();
-    dus.into_iter().enumerate().map(|(i, s)| (s, i + 1 < n)).collect()
+    dus.into_iter()
+        .enumerate()
+        .map(|(i, s)| (s, i + 1 < n))
+        .collect()
 }
 
 /// Pays de l'Union européenne et de l'Espace économique européen (noms usuels, minuscules sans accents).
 const PAYS_UE_EEE: &[&str] = &[
-    "allemagne", "autriche", "belgique", "bulgarie", "chypre", "croatie", "danemark", "espagne", "estonie",
-    "finlande", "france", "grece", "hongrie", "irlande", "italie", "lettonie", "lituanie", "luxembourg", "malte",
-    "pays-bas", "pologne", "portugal", "roumanie", "slovaquie", "slovenie", "suede", "tchequie", "republique tcheque",
-    "islande", "liechtenstein", "norvege", "pays bas", "rep. tcheque",
+    "allemagne",
+    "autriche",
+    "belgique",
+    "bulgarie",
+    "chypre",
+    "croatie",
+    "danemark",
+    "espagne",
+    "estonie",
+    "finlande",
+    "france",
+    "grece",
+    "hongrie",
+    "irlande",
+    "italie",
+    "lettonie",
+    "lituanie",
+    "luxembourg",
+    "malte",
+    "pays-bas",
+    "pologne",
+    "portugal",
+    "roumanie",
+    "slovaquie",
+    "slovenie",
+    "suede",
+    "tchequie",
+    "republique tcheque",
+    "islande",
+    "liechtenstein",
+    "norvege",
+    "pays bas",
+    "rep. tcheque",
 ];
 
 fn sans_accents(s: &str) -> String {
@@ -220,16 +270,29 @@ mod tests {
     use super::*;
 
     fn d(s: u128, qualifie: bool, decision: Decision) -> DecisionSignataire {
-        DecisionSignataire { signataire: Uuid::from_u128(s), qualifie, decision }
+        DecisionSignataire {
+            signataire: Uuid::from_u128(s),
+            qualifie,
+            decision,
+        }
     }
 
     #[test]
     fn obligatoire_sans_autorisation_facultative_avec() {
-        assert!(requises("obligatoire", false, false).is_empty(), "gratuite et sans autorisation parentale");
-        assert_eq!(requises("facultative", false, false), vec![(AUTORISATION, true)]);
+        assert!(
+            requises("obligatoire", false, false).is_empty(),
+            "gratuite et sans autorisation parentale"
+        );
+        assert_eq!(
+            requises("facultative", false, false),
+            vec![(AUTORISATION, true)]
+        );
         // Image et soins : consentements distincts, jamais bloquants ; l'assurance n'est jamais exigée.
         let v = requises("facultative", true, true);
-        assert_eq!(v, vec![(AUTORISATION, true), (SOINS, false), (IMAGE, false)]);
+        assert_eq!(
+            v,
+            vec![(AUTORISATION, true), (SOINS, false), (IMAGE, false)]
+        );
         assert!(v.iter().all(|(c, _)| *c != "assurance"));
         assert_eq!(requises("obligatoire", true, false), vec![(IMAGE, false)]);
     }
@@ -240,31 +303,80 @@ mod tests {
         // CV-04 / règle de prudence : un accord, un refus de l'autre : refusée.
         let v = [d(1, true, Decision::Accepte), d(2, true, Decision::Refuse)];
         assert_eq!(etat_signature(&v, 2, false), EtatSignature::Refusee);
-        assert_eq!(etat_signature(&[d(1, true, Decision::Accepte)], 2, false), EtatSignature::Remplie);
+        assert_eq!(
+            etat_signature(&[d(1, true, Decision::Accepte)], 2, false),
+            EtatSignature::Remplie
+        );
         // Règle « tous » (étranger) : les deux titulaires doivent accepter.
-        assert_eq!(etat_signature(&[d(1, true, Decision::Accepte)], 2, true), EtatSignature::Attendue);
-        assert_eq!(etat_signature(&[d(1, true, Decision::Accepte), d(2, true, Decision::Accepte)], 2, true), EtatSignature::Remplie);
+        assert_eq!(
+            etat_signature(&[d(1, true, Decision::Accepte)], 2, true),
+            EtatSignature::Attendue
+        );
+        assert_eq!(
+            etat_signature(
+                &[d(1, true, Decision::Accepte), d(2, true, Decision::Accepte)],
+                2,
+                true
+            ),
+            EtatSignature::Remplie
+        );
         // Retrait = refus.
-        assert_eq!(etat_signature(&[d(1, true, Decision::Retire)], 2, false), EtatSignature::Refusee);
+        assert_eq!(
+            etat_signature(&[d(1, true, Decision::Retire)], 2, false),
+            EtatSignature::Refusee
+        );
     }
 
     #[test]
     fn signataire_sans_autorite_signature_a_revoir_cv_06() {
         // La seule acceptation vient d'un titulaire qui a perdu l'autorité : à revoir, jamais « remplie ».
-        assert_eq!(etat_signature(&[d(1, false, Decision::Accepte)], 1, false), EtatSignature::ARevoir);
+        assert_eq!(
+            etat_signature(&[d(1, false, Decision::Accepte)], 1, false),
+            EtatSignature::ARevoir
+        );
         // Un autre titulaire a accepté : remplie malgré tout.
-        assert_eq!(etat_signature(&[d(1, false, Decision::Accepte), d(2, true, Decision::Accepte)], 1, false), EtatSignature::Remplie);
+        assert_eq!(
+            etat_signature(
+                &[
+                    d(1, false, Decision::Accepte),
+                    d(2, true, Decision::Accepte)
+                ],
+                1,
+                false
+            ),
+            EtatSignature::Remplie
+        );
         // Un refus d'un ancien titulaire n'est plus pris en compte (il n'est plus qualifié).
-        assert_eq!(etat_signature(&[d(1, false, Decision::Refuse)], 1, false), EtatSignature::Attendue);
+        assert_eq!(
+            etat_signature(&[d(1, false, Decision::Refuse)], 1, false),
+            EtatSignature::Attendue
+        );
     }
 
     #[test]
     fn la_derogation_ne_leve_jamais_un_refus_ni_une_exigence_legale() {
-        assert_eq!(avec_derogation(EtatSignature::Attendue, IMAGE, true), "derogee");
-        assert_eq!(avec_derogation(EtatSignature::Attendue, SOINS, true), "derogee");
-        assert_eq!(avec_derogation(EtatSignature::Attendue, AUTORISATION, true), "attendue", "légale : jamais");
-        assert_eq!(avec_derogation(EtatSignature::Refusee, IMAGE, true), "refusee", "un refus ne se déroge pas");
-        assert_eq!(avec_derogation(EtatSignature::ARevoir, DESACCORD, true), "a_revoir");
+        assert_eq!(
+            avec_derogation(EtatSignature::Attendue, IMAGE, true),
+            "derogee"
+        );
+        assert_eq!(
+            avec_derogation(EtatSignature::Attendue, SOINS, true),
+            "derogee"
+        );
+        assert_eq!(
+            avec_derogation(EtatSignature::Attendue, AUTORISATION, true),
+            "attendue",
+            "légale : jamais"
+        );
+        assert_eq!(
+            avec_derogation(EtatSignature::Refusee, IMAGE, true),
+            "refusee",
+            "un refus ne se déroge pas"
+        );
+        assert_eq!(
+            avec_derogation(EtatSignature::ARevoir, DESACCORD, true),
+            "a_revoir"
+        );
         assert!(est_derogeable(SOINS) && est_derogeable(IMAGE));
         assert!(!est_derogeable(AUTORISATION) && !est_derogeable(DESACCORD));
     }
@@ -272,16 +384,54 @@ mod tests {
     #[test]
     fn etat_du_participant_pret_bloque_ou_en_attente() {
         let ok = [(AUTORISATION, true, "remplie"), (IMAGE, false, "attendue")];
-        assert_eq!(etat_participant("inscrit", &ok), Some("pret"), "le droit à l'image ne bloque pas");
-        assert_eq!(etat_participant("inscrit", &[(AUTORISATION, true, "attendue")]), Some("inscrit"), "en attente n'est pas bloqué");
-        assert_eq!(etat_participant("inscrit", &[(AUTORISATION, true, "refusee")]), Some("bloque"));
-        assert_eq!(etat_participant("pret", &[(AUTORISATION, true, "a_revoir")]), Some("bloque"));
-        assert_eq!(etat_participant("pret", &[(AUTORISATION, true, "remplie"), (DESACCORD, true, "attendue")]), Some("bloque"), "CV-04");
-        assert_eq!(etat_participant("bloque", &[(AUTORISATION, true, "remplie"), (DESACCORD, true, "levee")]), Some("pret"));
+        assert_eq!(
+            etat_participant("inscrit", &ok),
+            Some("pret"),
+            "le droit à l'image ne bloque pas"
+        );
+        assert_eq!(
+            etat_participant("inscrit", &[(AUTORISATION, true, "attendue")]),
+            Some("inscrit"),
+            "en attente n'est pas bloqué"
+        );
+        assert_eq!(
+            etat_participant("inscrit", &[(AUTORISATION, true, "refusee")]),
+            Some("bloque")
+        );
+        assert_eq!(
+            etat_participant("pret", &[(AUTORISATION, true, "a_revoir")]),
+            Some("bloque")
+        );
+        assert_eq!(
+            etat_participant(
+                "pret",
+                &[
+                    (AUTORISATION, true, "remplie"),
+                    (DESACCORD, true, "attendue")
+                ]
+            ),
+            Some("bloque"),
+            "CV-04"
+        );
+        assert_eq!(
+            etat_participant(
+                "bloque",
+                &[(AUTORISATION, true, "remplie"), (DESACCORD, true, "levee")]
+            ),
+            Some("pret")
+        );
         // Sans exigence bloquante (sortie obligatoire) : prêt.
         assert_eq!(etat_participant("inscrit", &[]), Some("pret"));
         // Les états hors du moteur ne sont jamais touchés.
-        for e in ["parti", "desiste", "retire", "rentre", "liste_attente", "propose", "absent_depart"] {
+        for e in [
+            "parti",
+            "desiste",
+            "retire",
+            "rentre",
+            "liste_attente",
+            "propose",
+            "absent_depart",
+        ] {
             assert_eq!(etat_participant(e, &ok), None, "{e}");
         }
     }
@@ -293,7 +443,10 @@ mod tests {
         assert_eq!(seuils_dus(15, &["J-21"]), vec![]);
         assert_eq!(seuils_dus(10, &["J-21"]), vec![("J-10", false)]);
         // Panne : on se réveille à J-4, rien n'est parti : seule J-5 envoie, J-21 et J-10 sont omises.
-        assert_eq!(seuils_dus(4, &[]), vec![("J-21", true), ("J-10", true), ("J-5", false)]);
+        assert_eq!(
+            seuils_dus(4, &[]),
+            vec![("J-21", true), ("J-10", true), ("J-5", false)]
+        );
         assert_eq!(seuils_dus(4, &["J-21", "J-10", "J-5"]), vec![]);
         assert!(seuils_dus(-1, &[]).is_empty(), "rien après le départ");
         assert_eq!(seuils_dus(0, &["J-21", "J-10"]), vec![("J-5", false)]);
@@ -301,10 +454,27 @@ mod tests {
 
     #[test]
     fn transfert_hors_ue_signale_et_pays_inconnu_traite_comme_hors_ue() {
-        for ue in ["France", "Italie", "Allemagne", "Grèce", "Pays-Bas", "Norvège", "ISLANDE", " Espagne "] {
+        for ue in [
+            "France",
+            "Italie",
+            "Allemagne",
+            "Grèce",
+            "Pays-Bas",
+            "Norvège",
+            "ISLANDE",
+            " Espagne ",
+        ] {
             assert!(!hors_ue(ue), "{ue}");
         }
-        for hors in ["Royaume-Uni", "Suisse", "Maroc", "États-Unis", "Narnia", "", "Turquie"] {
+        for hors in [
+            "Royaume-Uni",
+            "Suisse",
+            "Maroc",
+            "États-Unis",
+            "Narnia",
+            "",
+            "Turquie",
+        ] {
             assert!(hors_ue(hors), "{hors}");
         }
     }
@@ -314,7 +484,19 @@ mod tests {
         for ok in ["nom", "prenom", "classe", "date_naissance", "sexe"] {
             assert!(champ_liste_valide(ok));
         }
-        for ko in ["ine", "email", "telephone", "telephone_parent", "email_parent", "adresse", "sante", "pai", "regime", "photo", ""] {
+        for ko in [
+            "ine",
+            "email",
+            "telephone",
+            "telephone_parent",
+            "email_parent",
+            "adresse",
+            "sante",
+            "pai",
+            "regime",
+            "photo",
+            "",
+        ] {
             assert!(!champ_liste_valide(ko), "{ko}");
         }
     }
@@ -323,8 +505,17 @@ mod tests {
     fn date_de_signature_papier_plausible() {
         let j = NaiveDate::from_ymd_opt(2027, 3, 10).unwrap();
         assert!(date_signature_plausible(j, j));
-        assert!(date_signature_plausible(NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(), j));
-        assert!(!date_signature_plausible(NaiveDate::from_ymd_opt(2027, 3, 11).unwrap(), j), "dans le futur");
-        assert!(!date_signature_plausible(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(), j), "trop ancienne");
+        assert!(date_signature_plausible(
+            NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(),
+            j
+        ));
+        assert!(
+            !date_signature_plausible(NaiveDate::from_ymd_opt(2027, 3, 11).unwrap(), j),
+            "dans le futur"
+        );
+        assert!(
+            !date_signature_plausible(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(), j),
+            "trop ancienne"
+        );
     }
 }

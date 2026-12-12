@@ -1044,12 +1044,28 @@ async fn g3c_e1_demandeur_sans_compte_autre_parent_protege_avec_compte() {
         .await
         .expect("saisie");
     let d = ent
-        .droits_verifier_identite(etab, dir, DIR, d.id, "mandat", true, Some("pièce vue au guichet"), None)
+        .droits_verifier_identite(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            "mandat",
+            true,
+            Some("pièce vue au guichet"),
+            None,
+        )
         .await
         .expect("identité");
     // Sans compte, la qualité n'est pas constatable par le lien : la direction l'arbitre (motif tracé).
     let d = ent
-        .droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
+        .droits_arbitrer_identite(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            true,
+            "livret de famille vu au guichet",
+        )
         .await
         .expect("arbitrage");
     let e = ent
@@ -1365,7 +1381,13 @@ async fn g3c_m1_pas_de_remise_d_une_demande_refusee() {
         .expect("remissible avant le refus");
     let cred = assertion(&mut cle, &defi.options);
     let v = ent
-        .droits_refuser(etab, dir, DIR, d.id, "demande manifestement excessive (R-RG17)")
+        .droits_refuser(
+            etab,
+            dir,
+            DIR,
+            d.id,
+            "demande manifestement excessive (R-RG17)",
+        )
         .await
         .expect("refus motivé");
     assert_eq!(v.etat, "refusee");
@@ -1460,7 +1482,11 @@ async fn g3c_m2_remises_concurrentes_une_seule_passe() {
     );
     let (faite, refus) = match (a, b) {
         (Ok(f), Err(e)) | (Err(e), Ok(f)) => (f, e),
-        (a, b) => panic!("une seule remise doit passer : {:?} / {:?}", a.is_ok(), b.is_ok()),
+        (a, b) => panic!(
+            "une seule remise doit passer : {:?} / {:?}",
+            a.is_ok(),
+            b.is_ok()
+        ),
     };
     assert!(
         matches!(refus, EntDbError::ConflitDossier(_)),

@@ -97,7 +97,13 @@ pub struct ReglagePlageCalme {
 impl Default for ReglagePlageCalme {
     /// Défaut national (référentiel du numérique responsable, exigences 8 et 9).
     fn default() -> Self {
-        Self { plage_calme: true, debut_heure: 20, fin_heure: 7, weekend: true, motif: None }
+        Self {
+            plage_calme: true,
+            debut_heure: 20,
+            fin_heure: 7,
+            weekend: true,
+            motif: None,
+        }
     }
 }
 
@@ -135,13 +141,15 @@ impl PgEnt {
         .bind(etablissement_id)
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
         .await?;
-        Ok(l.map(|(plage_calme, debut_heure, fin_heure, weekend, motif)| ReglagePlageCalme {
-            plage_calme,
-            debut_heure,
-            fin_heure,
-            weekend,
-            motif,
-        })
+        Ok(l.map(
+            |(plage_calme, debut_heure, fin_heure, weekend, motif)| ReglagePlageCalme {
+                plage_calme,
+                debut_heure,
+                fin_heure,
+                weekend,
+                motif,
+            },
+        )
         .unwrap_or_default())
     }
 
@@ -155,18 +163,31 @@ impl PgEnt {
         saisie: ReglagePlageCalmeSaisie,
     ) -> Result<ReglagePlageCalme, EntDbError> {
         if !self
-            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::NotificationsGerer)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::NotificationsGerer,
+            )
             .await?
         {
             return Err(EntDbError::Forbidden);
         }
         if !(12..=23).contains(&saisie.debut_heure) || !(0..=11).contains(&saisie.fin_heure) {
-            return Err(EntDbError::SaisieInvalide("plage calme : heures hors limites"));
+            return Err(EntDbError::SaisieInvalide(
+                "plage calme : heures hors limites",
+            ));
         }
         let motif: Option<String> = saisie
             .motif
             .as_deref()
-            .map(|m| m.trim().chars().filter(|c| !c.is_control()).take(300).collect::<String>())
+            .map(|m| {
+                m.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(300)
+                    .collect::<String>()
+            })
             .filter(|m| !m.is_empty());
         let reduite = !saisie.plage_calme
             || saisie.debut_heure > 20
@@ -252,7 +273,8 @@ impl PgEnt {
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<Vec<LienAVerifier>, EntDbError> {
-        self.exiger_remise_interdire(etablissement_id, actor_user_id, role).await?;
+        self.exiger_remise_interdire(etablissement_id, actor_user_id, role)
+            .await?;
         let rows: Vec<(Uuid, Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT l.id, l.eleve_id, i.id, l.created_at
                FROM ent_eleve_lien l
@@ -272,12 +294,14 @@ impl PgEnt {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(lien_id, eleve_id, interdiction_id, cree_le)| LienAVerifier {
-                lien_id,
-                eleve_id,
-                interdiction_id,
-                cree_le,
-            })
+            .map(
+                |(lien_id, eleve_id, interdiction_id, cree_le)| LienAVerifier {
+                    lien_id,
+                    eleve_id,
+                    interdiction_id,
+                    cree_le,
+                },
+            )
             .collect())
     }
 
@@ -294,12 +318,21 @@ impl PgEnt {
         confirmer: bool,
         motif: Option<&str>,
     ) -> Result<(), EntDbError> {
-        self.exiger_remise_interdire(etablissement_id, actor_user_id, role).await?;
+        self.exiger_remise_interdire(etablissement_id, actor_user_id, role)
+            .await?;
         let motif: Option<String> = motif
-            .map(|m| m.trim().chars().filter(|c| !c.is_control()).take(300).collect::<String>())
+            .map(|m| {
+                m.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(300)
+                    .collect::<String>()
+            })
             .filter(|m| !m.is_empty());
         if motif.is_none() {
-            return Err(EntDbError::SaisieInvalide("motif de la décision obligatoire"));
+            return Err(EntDbError::SaisieInvalide(
+                "motif de la décision obligatoire",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let eleve: Option<(Uuid,)> = sqlx::query_as(
@@ -328,7 +361,11 @@ impl PgEnt {
         .bind(etablissement_id)
         .bind(lien_id)
         .bind(interdiction_id)
-        .bind(if confirmer { "confirme" } else { "maintenu_inactif" })
+        .bind(if confirmer {
+            "confirme"
+        } else {
+            "maintenu_inactif"
+        })
         .bind(&motif)
         .bind(actor_user_id)
         .execute(&mut *tx)
@@ -353,7 +390,12 @@ impl PgEnt {
         role: &str,
     ) -> Result<(), EntDbError> {
         if self
-            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::RemiseInterdire)
+            .a_action_etablissement(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::RemiseInterdire,
+            )
             .await?
         {
             Ok(())
@@ -386,11 +428,15 @@ impl PgEnt {
         }
         let (eleves, par_eleve) = self.destinataires_annonce(&a).await?;
         let responsables: BTreeSet<Uuid> = par_eleve.values().flatten().copied().collect();
-        let sans = eleves.iter().filter(|e| par_eleve.get(e).is_none_or(|u| u.is_empty())).count();
+        let sans = eleves
+            .iter()
+            .filter(|e| par_eleve.get(e).is_none_or(|u| u.is_empty()))
+            .count();
         a.apercu_nb_eleves = Some(eleves.len() as i32);
         a.apercu_nb_responsables = Some(responsables.len() as i32);
         repo.insert(&a).await?;
-        self.publier_msg_event_annonce(&a, types::ANNONCE_APERCU, a.auteur_user_id).await?;
+        self.publier_msg_event_annonce(&a, types::ANNONCE_APERCU, a.auteur_user_id)
+            .await?;
         Ok(ApercuAnnonce {
             nb_eleves: eleves.len() as i32,
             nb_responsables: responsables.len() as i32,
@@ -417,23 +463,30 @@ impl PgEnt {
             .await?
             .ok_or(DomainError::NotFound)?;
         if a.statut != StatutAnnonce::Apercu {
-            return Err(EntDbError::ConflitDossier("annonce déjà confirmée ou retirée"));
+            return Err(EntDbError::ConflitDossier(
+                "annonce déjà confirmée ou retirée",
+            ));
         }
-        if !repo.confirmer(etablissement_id, annonce_id, actor_user_id).await? {
-            return Err(EntDbError::ConflitDossier("annonce déjà confirmée ou retirée"));
+        if !repo
+            .confirmer(etablissement_id, annonce_id, actor_user_id)
+            .await?
+        {
+            return Err(EntDbError::ConflitDossier(
+                "annonce déjà confirmée ou retirée",
+            ));
         }
-        let a = Annonce { statut: StatutAnnonce::Publiee, ..a };
-        self.publier_msg_event_annonce(&a, types::ANNONCE_PUBLIEE, actor_user_id).await?;
+        let a = Annonce {
+            statut: StatutAnnonce::Publiee,
+            ..a
+        };
+        self.publier_msg_event_annonce(&a, types::ANNONCE_PUBLIEE, actor_user_id)
+            .await?;
         self.enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
             etablissement_id,
             eleve_id: None,
             domaine: "communication".into(),
             action: "annonce_publiee".into(),
-            libelle: format!(
-                "Annonce « {} » diffusée ({})",
-                a.titre,
-                a.audience.as_str()
-            ),
+            libelle: format!("Annonce « {} » diffusée ({})", a.titre, a.audience.as_str()),
             payload: json!({
                 "annonce_id": a.id,
                 "audience": a.audience.as_str(),
@@ -464,7 +517,8 @@ impl PgEnt {
         let etab = cmd.etablissement_id;
         let actor = cmd.actor_user_id;
         let apercu = self.apercu_annonce_for_actor(role, cmd).await?;
-        self.confirmer_annonce_for_actor(role, etab, actor, apercu.annonce.id).await
+        self.confirmer_annonce_for_actor(role, etab, actor, apercu.annonce.id)
+            .await
     }
 
     /// Retire une annonce publiée : plus visible des familles, envois en attente annulés,
@@ -480,7 +534,12 @@ impl PgEnt {
         if !Self::role_can_publier_annonces(role) {
             return Err(EntDbError::Forbidden);
         }
-        let motif: String = motif.trim().chars().filter(|c| !c.is_control()).take(300).collect();
+        let motif: String = motif
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(300)
+            .collect();
         if motif.is_empty() {
             return Err(EntDbError::SaisieInvalide("motif du retrait obligatoire"));
         }
@@ -489,8 +548,13 @@ impl PgEnt {
             .get(etablissement_id, annonce_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        if !repo.retirer(etablissement_id, annonce_id, actor_user_id, &motif).await? {
-            return Err(EntDbError::ConflitDossier("annonce non publiée ou déjà retirée"));
+        if !repo
+            .retirer(etablissement_id, annonce_id, actor_user_id, &motif)
+            .await?
+        {
+            return Err(EntDbError::ConflitDossier(
+                "annonce non publiée ou déjà retirée",
+            ));
         }
         let mut txw = TenantTx::begin(self.pool(), etablissement_id).await?;
         sqlx::query(
@@ -512,8 +576,12 @@ impl PgEnt {
         .execute(&mut *txw)
         .await?;
         txw.commit().await?;
-        let a = Annonce { statut: StatutAnnonce::Retiree, ..a };
-        self.publier_msg_event_annonce(&a, types::ANNONCE_RETIREE, actor_user_id).await?;
+        let a = Annonce {
+            statut: StatutAnnonce::Retiree,
+            ..a
+        };
+        self.publier_msg_event_annonce(&a, types::ANNONCE_RETIREE, actor_user_id)
+            .await?;
         Ok(a)
     }
 
@@ -577,13 +645,19 @@ impl PgEnt {
                 // D'abord LA SEULE classe de l'année courante (un code se répète d'une année à l'autre : une classe
                 // d'une année passée, avec encore des affectations, ne passe pas devant) ; à défaut, la seule qui a des
                 // élèves affectés aujourd'hui ; sinon ambiguïté.
-                let courantes: Vec<Uuid> =
-                    many.iter().filter(|(_, _, courante)| *courante).map(|(id, _, _)| *id).collect();
+                let courantes: Vec<Uuid> = many
+                    .iter()
+                    .filter(|(_, _, courante)| *courante)
+                    .map(|(id, _, _)| *id)
+                    .collect();
                 if let [id] = courantes.as_slice() {
                     return Ok(Some(*id));
                 }
-                let actives: Vec<Uuid> =
-                    many.iter().filter(|(_, active, _)| *active).map(|(id, _, _)| *id).collect();
+                let actives: Vec<Uuid> = many
+                    .iter()
+                    .filter(|(_, active, _)| *active)
+                    .map(|(id, _, _)| *id)
+                    .collect();
                 match actives.as_slice() {
                     [id] => Ok(Some(*id)),
                     _ => Err(EntDbError::SaisieInvalide("classe ambiguë : précisez-la")),

@@ -138,7 +138,10 @@ struct Preuves {
 fn mode_refus(e: ErreurMode) -> EntDbError {
     match e {
         ErreurMode::Bloque(m) => refus(RefusMetier::Conflit, m),
-        _ => refus(RefusMetier::Conflit, "ce mode de signature n'est pas proposé pour ce signataire"),
+        _ => refus(
+            RefusMetier::Conflit,
+            "ce mode de signature n'est pas proposé pour ce signataire",
+        ),
     }
 }
 
@@ -164,11 +167,17 @@ async fn preparer(
     let circuit_id: Uuid = s.get("circuit_id");
     let circuit = charger_circuit(conn, a.etablissement_id, circuit_id, true).await?;
     if circuit.etat != "ouvert" || etat != etat_attendu {
-        return Err(refus(RefusMetier::Conflit, "ce document n'attend plus cette signature"));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "ce document n'attend plus cette signature",
+        ));
     }
     let jour = jour_etab(conn, a.etablissement_id).await?;
     if circuit.echeance.is_some_and(|e| e < jour) {
-        return Err(refus(RefusMetier::Conflit, "l'échéance de signature est dépassée"));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "l'échéance de signature est dépassée",
+        ));
     }
     let nature = nature_signature(&circuit.nature_code)
         .ok_or_else(|| refus(RefusMetier::Invalide, "nature sans circuit de signature"))?;
@@ -183,7 +192,10 @@ async fn preparer(
     .await
     .map_err(db)?;
     if !autorise {
-        return Err(refus(RefusMetier::Conflit, "ce mode de signature n'est pas proposé à ce signataire"));
+        return Err(refus(
+            RefusMetier::Conflit,
+            "ce mode de signature n'est pas proposé à ce signataire",
+        ));
     }
     // Le mode doit rester admissible aujourd'hui (réglage modifié depuis le lancement : un mode devenu bloqué l'est).
     let reglage = reglage_menu(conn, a.etablissement_id, nature.code).await?;
@@ -240,13 +252,21 @@ async fn exiger_le_signataire(
         "titulaire" => {
             let (pers, el) = (p.personne_id, p.eleve_id);
             match (pers, el) {
-                (Some(pe), Some(el)) if titulaire_en_droit(conn, a.etablissement_id, pe, el, jour).await? => {}
-                _ => return Err(refus(RefusMetier::Conflit, "votre lien avec l'élève ne vous permet plus de signer")),
+                (Some(pe), Some(el))
+                    if titulaire_en_droit(conn, a.etablissement_id, pe, el, jour).await? => {}
+                _ => {
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "votre lien avec l'élève ne vous permet plus de signer",
+                    ))
+                }
             }
             Ok(None)
         }
         "etablissement" => {
-            let pouvoir = pg.peut_signer_compte(a.etablissement_id, a.user_id, &p.circuit.nature_code).await?;
+            let pouvoir = pg
+                .peut_signer_compte(a.etablissement_id, a.user_id, &p.circuit.nature_code)
+                .await?;
             if !pouvoir.autorise {
                 return Err(interdit());
             }
@@ -343,12 +363,14 @@ async fn ecrire_signature(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    sqlx::query("UPDATE ent_doc_signataire SET etat = 'signe' WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(signataire_id)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "UPDATE ent_doc_signataire SET etat = 'signe' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(signataire_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
     // « Un parent suffit » : les autres titulaires ne bloquent plus.
     if p.role == "titulaire" && p.circuit.regle == "un" {
         sqlx::query(
@@ -465,10 +487,16 @@ async fn circuit_complet(
 
 /// Comparaison en temps constant de deux empreintes hexadécimales (F1).
 fn egal_en_temps_constant(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
-fn credential_en_texte(c: &PublicKeyCredential) -> Result<(String, String, String, String), EntDbError> {
+fn credential_en_texte(
+    c: &PublicKeyCredential,
+) -> Result<(String, String, String, String), EntDbError> {
     let v = serde_json::to_value(c).map_err(|_| invalide())?;
     let s = |p: &str| v.pointer(p).and_then(|x| x.as_str()).map(str::to_string);
     match (
@@ -484,8 +512,15 @@ fn credential_en_texte(c: &PublicKeyCredential) -> Result<(String, String, Strin
 
 impl PgEnt {
     /// E4 : droit `action` sur le sujet du document auquel le signataire appartient.
-    async fn exiger_sur_signataire(&self, a: &Acteur<'_>, action: Action, signataire_id: Uuid) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    async fn exiger_sur_signataire(
+        &self,
+        a: &Acteur<'_>,
+        action: Action,
+        signataire_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let eleve = eleve_du_signataire(&mut tx, a.etablissement_id, signataire_id).await;
         tx.commit().await.map_err(db)?;
         self.exiger_sur_sujet(a, action, eleve?).await
@@ -500,15 +535,23 @@ impl PgEnt {
         a: &Acteur<'_>,
         signataire_id: Uuid,
     ) -> Result<DefiPasskey, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let p = preparer(&mut tx, a, signataire_id, ModeSignature::Passkey, "invite").await?;
         exiger_le_signataire(self, &mut tx, a, signataire_id, &p).await?;
-        let passkeys = PgPasskeyRepo::new(self.pool().clone()).list_passkeys(a.user_id).await.map_err(|e| {
-            tracing::error!(error = %e, "signature : lecture des passkeys");
-            EntDbError::Domain(domain_eleve::DomainError::Infrastructure)
-        })?;
+        let passkeys = PgPasskeyRepo::new(self.pool().clone())
+            .list_passkeys(a.user_id)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "signature : lecture des passkeys");
+                EntDbError::Domain(domain_eleve::DomainError::Infrastructure)
+            })?;
         if passkeys.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "aucune passkey enregistrée : choisissez le code par SMS"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucune passkey enregistrée : choisissez le code par SMS",
+            ));
         }
         let (rcr, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;
         let options = serde_json::to_value(&rcr).map_err(|_| invalide())?;
@@ -546,7 +589,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DefiPasskey { defi_id, options, intention, empreinte: p.empreinte })
+        Ok(DefiPasskey {
+            defi_id,
+            options,
+            intention,
+            empreinte: p.empreinte,
+        })
     }
 
     /// Termine la signature par passkey : assertion vérifiée (vérification utilisateur exigée), compteur appliqué,
@@ -559,7 +607,9 @@ impl PgEnt {
         credential: &PublicKeyCredential,
     ) -> Result<SignatureFaite, EntDbError> {
         // 1. Brûler le défi (transaction propre, validée quoi qu'il arrive ensuite).
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let d = sqlx::query(
             "SELECT signataire_id, circuit_id, version_id, etat_webauthn, lien_sha256, demande_par, consomme_le,
                     (expire_le > now()) AS vivant
@@ -579,37 +629,57 @@ impl PgEnt {
             return Err(interdit());
         }
         if consomme.is_some() || !vivant {
-            return Err(refus(RefusMetier::Conflit, "défi expiré ou déjà utilisé : recommencez"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "défi expiré ou déjà utilisé : recommencez",
+            ));
         }
-        sqlx::query("UPDATE ent_doc_defi SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(defi_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_doc_defi SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(defi_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let etat_txt: String = d.get("etat_webauthn");
         let lien: Option<String> = d.get("lien_sha256");
         let version_defi: Uuid = d.get("version_id");
         tx.commit().await.map_err(db)?;
 
         // 2. Vérifier l'assertion (hors transaction) et appliquer le compteur.
-        let etat: ent_auth::PasskeyAuthentication =
-            serde_json::from_str(&etat_txt).map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
-        let resultat = self.passkey_engine()?.finish_authentication(credential, &etat)?;
-        match PgPasskeyRepo::new(self.pool().clone()).apply_authentication(&resultat).await.map_err(|_| {
-            EntDbError::Domain(domain_eleve::DomainError::Infrastructure)
-        })? {
-            CounterOutcome::Regressed { .. } => return Err(EntDbError::Passkey(ent_auth::PasskeyError::PossibleCompromise)),
-            CounterOutcome::Unknown => return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish)),
+        let etat: ent_auth::PasskeyAuthentication = serde_json::from_str(&etat_txt)
+            .map_err(|_| EntDbError::Passkey(ent_auth::PasskeyError::BadState))?;
+        let resultat = self
+            .passkey_engine()?
+            .finish_authentication(credential, &etat)?;
+        match PgPasskeyRepo::new(self.pool().clone())
+            .apply_authentication(&resultat)
+            .await
+            .map_err(|_| EntDbError::Domain(domain_eleve::DomainError::Infrastructure))?
+        {
+            CounterOutcome::Regressed { .. } => {
+                return Err(EntDbError::Passkey(
+                    ent_auth::PasskeyError::PossibleCompromise,
+                ))
+            }
+            CounterOutcome::Unknown => {
+                return Err(EntDbError::Passkey(ent_auth::PasskeyError::AuthFinish))
+            }
             CounterOutcome::Updated | CounterOutcome::Unchanged => {}
         }
         let (cid, client, auth, sig) = credential_en_texte(credential)?;
 
         // 3. Écrire la signature.
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let p = preparer(&mut tx, a, signataire_id, ModeSignature::Passkey, "invite").await?;
         if p.circuit.version_id != version_defi {
-            return Err(refus(RefusMetier::Conflit, "le document a changé depuis le défi : recommencez"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le document a changé depuis le défi : recommencez",
+            ));
         }
         exiger_le_signataire(self, &mut tx, a, signataire_id, &p).await?;
         let pr = Preuves {
@@ -622,12 +692,24 @@ impl PgEnt {
             compte: Some(a.user_id),
             ..Default::default()
         };
-        let (sid, complet, evts) =
-            ecrire_signature(self, &mut tx, a, ctx, signataire_id, &p, ModeSignature::Passkey, Niveau::S2, pr).await?;
+        let (sid, complet, evts) = ecrire_signature(
+            self,
+            &mut tx,
+            a,
+            ctx,
+            signataire_id,
+            &p,
+            ModeSignature::Passkey,
+            Niveau::S2,
+            pr,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
         if complet {
-            let _ = self.horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage).await;
+            let _ = self
+                .horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage)
+                .await;
         }
         Ok(SignatureFaite {
             signature_id: sid,
@@ -647,7 +729,9 @@ impl PgEnt {
         mode: ModeSignature,
         guichet: bool,
     ) -> Result<DefiCode, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let p = preparer(&mut tx, a, signataire_id, mode, "invite").await?;
         if !guichet {
             exiger_le_signataire(self, &mut tx, a, signataire_id, &p).await?;
@@ -662,7 +746,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if recents >= CODES_PAR_HEURE {
-            return Err(refus(RefusMetier::Conflit, "trop de codes demandés : réessayez plus tard"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "trop de codes demandés : réessayez plus tard",
+            ));
         }
         let telephone = telephone_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?;
         let code = generer_code_numerique();
@@ -692,11 +779,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let texte_sms = format!("ScolIA : votre code de signature est {code}. Ne le communiquez à personne.");
+        let texte_sms =
+            format!("ScolIA : votre code de signature est {code}. Ne le communiquez à personne.");
         port.envoyer(&telephone, &texte_sms).await.map_err(|_| {
-            refus(RefusMetier::Conflit, "envoi du code impossible pour le moment")
+            refus(
+                RefusMetier::Conflit,
+                "envoi du code impossible pour le moment",
+            )
         })?;
-        Ok(DefiCode { defi_id, canal_masque: canal, intention, empreinte: p.empreinte })
+        Ok(DefiCode {
+            defi_id,
+            canal_masque: canal,
+            intention,
+            empreinte: p.empreinte,
+        })
     }
 
     /// Envoie un code à usage unique au téléphone enregistré du signataire (mode « code SMS »).
@@ -706,7 +802,8 @@ impl PgEnt {
         port: &dyn EnvoiCodeSignature,
         signataire_id: Uuid,
     ) -> Result<DefiCode, EntDbError> {
-        self.creer_defi_code(a, port, signataire_id, ModeSignature::CodeSms, false).await
+        self.creer_defi_code(a, port, signataire_id, ModeSignature::CodeSms, false)
+            .await
     }
 
     /// Vérifie un code dans la transaction courante : compte l'essai (même en cas d'échec : le compteur est validé),
@@ -756,7 +853,10 @@ impl PgEnt {
             return Err(interdit());
         }
         if consomme.is_some() || !vivant || tentatives >= CODE_ESSAIS_MAX {
-            return Err(refus(RefusMetier::Conflit, "code expiré, déjà utilisé ou trop d'essais : demandez-en un nouveau"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "code expiré, déjà utilisé ou trop d'essais : demandez-en un nouveau",
+            ));
         }
         let attendu: String = d.get("code_sha256");
         let canal: String = d.get("canal_masque");
@@ -779,8 +879,17 @@ impl PgEnt {
                 .fetch_one(&mut *conn)
                 .await
                 .map_err(db)?;
-                journaliser(conn, a, Some(doc), None, "signature_bloquee", (None, None), Some(&signataire_id.to_string()), Some("trop d'échecs de code"))
-                    .await?;
+                journaliser(
+                    conn,
+                    a,
+                    Some(doc),
+                    None,
+                    "signature_bloquee",
+                    (None, None),
+                    Some(&signataire_id.to_string()),
+                    Some("trop d'échecs de code"),
+                )
+                .await?;
                 alertes.push(
                     publier(
                         conn,
@@ -795,12 +904,14 @@ impl PgEnt {
             }
             return Ok(None);
         }
-        sqlx::query("UPDATE ent_doc_defi SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(defi_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_doc_defi SET consomme_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(defi_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
         Ok(Some((canal, d.get("lien_sha256"))))
     }
 
@@ -813,11 +924,16 @@ impl PgEnt {
         signataire_id: Uuid,
         code: &str,
     ) -> Result<SignatureFaite, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let p = preparer(&mut tx, a, signataire_id, ModeSignature::CodeSms, "invite").await?;
         exiger_le_signataire(self, &mut tx, a, signataire_id, &p).await?;
         let mut alertes = Vec::new();
-        let Some((canal, lien)) = Self::verifier_code_tx(&mut tx, a, defi_id, signataire_id, code, None, &mut alertes).await? else {
+        let Some((canal, lien)) =
+            Self::verifier_code_tx(&mut tx, a, defi_id, signataire_id, code, None, &mut alertes)
+                .await?
+        else {
             // L'essai raté est compté et VALIDÉ, puis on refuse.
             tx.commit().await.map_err(db)?;
             self.diffuser_apres_commit(&alertes);
@@ -830,12 +946,24 @@ impl PgEnt {
             compte: Some(a.user_id),
             ..Default::default()
         };
-        let (sid, complet, evts) =
-            ecrire_signature(self, &mut tx, a, ctx, signataire_id, &p, ModeSignature::CodeSms, Niveau::S1, pr).await?;
+        let (sid, complet, evts) = ecrire_signature(
+            self,
+            &mut tx,
+            a,
+            ctx,
+            signataire_id,
+            &p,
+            ModeSignature::CodeSms,
+            Niveau::S1,
+            pr,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
         if complet {
-            let _ = self.horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage).await;
+            let _ = self
+                .horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage)
+                .await;
         }
         Ok(SignatureFaite {
             signature_id: sid,
@@ -857,7 +985,11 @@ impl PgEnt {
     ) -> Result<(Uuid, DefiCode), EntDbError> {
         let (sid, circuit) = self.externe_resoudre(etab, jeton).await?;
         let _ = circuit;
-        let a = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "externe" };
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: Uuid::nil(),
+            role: "externe",
+        };
         let defi = self.creer_defi_code_externe(&a, port, sid).await?;
         Ok((sid, defi))
     }
@@ -891,7 +1023,8 @@ impl PgEnt {
         signataire_id: Uuid,
     ) -> Result<DefiCode, EntDbError> {
         // Même mécanique que le code d'un titulaire ; le « demandeur » est le signataire lui-même (identifiant nul).
-        self.creer_defi_code(a, port, signataire_id, ModeSignature::CodeSms, true).await
+        self.creer_defi_code(a, port, signataire_id, ModeSignature::CodeSms, true)
+            .await
     }
 
     /// Termine la signature d'un externe par lien + code (S1).
@@ -904,22 +1037,53 @@ impl PgEnt {
         code: &str,
     ) -> Result<SignatureFaite, EntDbError> {
         let (sid, _) = self.externe_resoudre(etab, jeton).await?;
-        let a = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "externe" };
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: Uuid::nil(),
+            role: "externe",
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = preparer(&mut tx, &a, sid, ModeSignature::CodeSms, "invite").await?;
         let mut alertes = Vec::new();
-        let Some((canal, lien)) = Self::verifier_code_tx(&mut tx, &a, defi_id, sid, code, Some(a.user_id), &mut alertes).await? else {
+        let Some((canal, lien)) = Self::verifier_code_tx(
+            &mut tx,
+            &a,
+            defi_id,
+            sid,
+            code,
+            Some(a.user_id),
+            &mut alertes,
+        )
+        .await?
+        else {
             tx.commit().await.map_err(db)?;
             self.diffuser_apres_commit(&alertes);
             return Err(refus(RefusMetier::Conflit, "code incorrect"));
         };
-        let pr = Preuves { defi_id: Some(defi_id), lien, canal_masque: Some(canal), ..Default::default() };
-        let (signature_id, complet, evts) =
-            ecrire_signature(self, &mut tx, &a, ctx, sid, &p, ModeSignature::CodeSms, Niveau::S1, pr).await?;
+        let pr = Preuves {
+            defi_id: Some(defi_id),
+            lien,
+            canal_masque: Some(canal),
+            ..Default::default()
+        };
+        let (signature_id, complet, evts) = ecrire_signature(
+            self,
+            &mut tx,
+            &a,
+            ctx,
+            sid,
+            &p,
+            ModeSignature::CodeSms,
+            Niveau::S1,
+            pr,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
         if complet {
-            let _ = self.horodater_circuit(etab, p.circuit.id, ctx.horodatage).await;
+            let _ = self
+                .horodater_circuit(etab, p.circuit.id, ctx.horodatage)
+                .await;
         }
         Ok(SignatureFaite {
             signature_id,
@@ -938,8 +1102,10 @@ impl PgEnt {
         port: &dyn EnvoiCodeSignature,
         signataire_id: Uuid,
     ) -> Result<DefiCode, EntDbError> {
-        self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, signataire_id).await?;
-        self.creer_defi_code(a, port, signataire_id, ModeSignature::Guichet, true).await
+        self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, signataire_id)
+            .await?;
+        self.creer_defi_code(a, port, signataire_id, ModeSignature::Guichet, true)
+            .await
     }
 
     /// **Constate** une signature au guichet (DCT-69) : agent identifié (`documents.signatures.constater`), identité
@@ -951,41 +1117,91 @@ impl PgEnt {
         ctx: &ContexteSignature<'_>,
         c: ConstatGuichet,
     ) -> Result<SignatureFaite, EntDbError> {
-        self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, c.signataire_id).await?;
+        self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, c.signataire_id)
+            .await?;
         let identite = c.identite_vue.trim().to_string();
-        if !["carte_identite", "passeport", "titre_sejour", "permis", "carte_professionnelle", "autre"]
-            .contains(&identite.as_str())
+        if ![
+            "carte_identite",
+            "passeport",
+            "titre_sejour",
+            "permis",
+            "carte_professionnelle",
+            "autre",
+        ]
+        .contains(&identite.as_str())
         {
-            return Err(refus(RefusMetier::Invalide, "type de pièce d'identité vue inconnu"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "type de pièce d'identité vue inconnu",
+            ));
         }
-        if c.trace.as_ref().is_some_and(|t| t.len() > TRACE_MAX_OCTETS || !t.starts_with(b"\x89PNG\r\n\x1a\n")) {
-            return Err(refus(RefusMetier::Invalide, "tracé : PNG de 300 Ko au plus"));
+        if c.trace
+            .as_ref()
+            .is_some_and(|t| t.len() > TRACE_MAX_OCTETS || !t.starts_with(b"\x89PNG\r\n\x1a\n"))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "tracé : PNG de 300 Ko au plus",
+            ));
         }
         let mut trace_cle = None;
         let mut trace_sha = None;
         if let Some(t) = &c.trace {
-            let cle = ent_object::ObjectStore::key_for(a.etablissement_id, "signatures", Uuid::new_v4(), "png");
+            let cle = ent_object::ObjectStore::key_for(
+                a.etablissement_id,
+                "signatures",
+                Uuid::new_v4(),
+                "png",
+            );
             let info = self.objet_put(&cle, t).await?;
             trace_sha = Some(info.sha256.clone());
             trace_cle = Some((cle, info));
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let p = preparer(&mut tx, a, c.signataire_id, ModeSignature::Guichet, "invite").await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let p = preparer(
+            &mut tx,
+            a,
+            c.signataire_id,
+            ModeSignature::Guichet,
+            "invite",
+        )
+        .await?;
         if !matches!(p.role.as_str(), "titulaire" | "eleve" | "externe") {
-            return Err(refus(RefusMetier::Conflit, "le guichet ne sert que les familles, les élèves et les externes"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le guichet ne sert que les familles, les élèves et les externes",
+            ));
         }
-        if signataire_est_l_individu(&mut tx, a.etablissement_id, c.signataire_id, a.user_id).await? {
-            return Err(refus(RefusMetier::Conflit, "un agent ne constate pas sa propre signature"));
+        if signataire_est_l_individu(&mut tx, a.etablissement_id, c.signataire_id, a.user_id)
+            .await?
+        {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "un agent ne constate pas sa propre signature",
+            ));
         }
         let (niveau, confirmation, defi, lien) = match &c.confirmation {
             Some((defi_id, code)) => {
                 let mut alertes = Vec::new();
-                let Some((_, lien)) =
-                    Self::verifier_code_tx(&mut tx, a, *defi_id, c.signataire_id, code, Some(a.user_id), &mut alertes).await?
+                let Some((_, lien)) = Self::verifier_code_tx(
+                    &mut tx,
+                    a,
+                    *defi_id,
+                    c.signataire_id,
+                    code,
+                    Some(a.user_id),
+                    &mut alertes,
+                )
+                .await?
                 else {
                     tx.commit().await.map_err(db)?;
                     self.diffuser_apres_commit(&alertes);
-                    return Err(refus(RefusMetier::Conflit, "code de confirmation incorrect"));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "code de confirmation incorrect",
+                    ));
                 };
                 (Niveau::G, "code", Some(*defi_id), lien)
             }
@@ -1002,7 +1218,8 @@ impl PgEnt {
             }
         };
         if let Some((cle, info)) = &trace_cle {
-            crate::objets::enregistrer_objet(&mut *tx, a.etablissement_id, info, Some("image/png")).await?;
+            crate::objets::enregistrer_objet(&mut *tx, a.etablissement_id, info, Some("image/png"))
+                .await?;
             let _ = cle;
         }
         let pr = Preuves {
@@ -1056,13 +1273,20 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&evts);
         if complet {
-            let _ = self.horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage).await;
+            let _ = self
+                .horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage)
+                .await;
         }
         let avertissement = match niveau {
             Niveau::G0 => Some("tablette sans confirmation : signature simple".to_string()),
             _ => p.avertissement.map(str::to_string),
         };
-        Ok(SignatureFaite { signature_id: sid, niveau, circuit_complet: complet, avertissement })
+        Ok(SignatureFaite {
+            signature_id: sid,
+            niveau,
+            circuit_complet: complet,
+            avertissement,
+        })
     }
 
     // ─────────────── Papier (P) ───────────────
@@ -1075,26 +1299,57 @@ impl PgEnt {
         signataire_id: Uuid,
         octets: &[u8],
     ) -> Result<(), EntDbError> {
-        if self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id).await.is_err() {
-            self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, signataire_id).await?;
+        if self
+            .exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id)
+            .await
+            .is_err()
+        {
+            self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, signataire_id)
+                .await?;
         }
         if octets.is_empty() || octets.len() > PAPIER_MAX_OCTETS {
-            return Err(refus(RefusMetier::Invalide, "scan vide ou trop volumineux (15 Mio au plus)"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "scan vide ou trop volumineux (15 Mio au plus)",
+            ));
         }
         let pdf = if octets.starts_with(b"%PDF-") {
             ent_pdf::piece::desarmer_pdf(octets)
-                .map_err(|_| refus(RefusMetier::Invalide, "PDF refusé : enregistrez-le sans mot de passe ou prenez une photo"))?
+                .map_err(|_| {
+                    refus(
+                        RefusMetier::Invalide,
+                        "PDF refusé : enregistrez-le sans mot de passe ou prenez une photo",
+                    )
+                })?
                 .octets
         } else {
             ent_pdf::piece::images_en_pdf(&[octets])
-                .map_err(|_| refus(RefusMetier::Invalide, "fichier refusé : PDF, JPEG ou PNG attendu"))?
+                .map_err(|_| {
+                    refus(
+                        RefusMetier::Invalide,
+                        "fichier refusé : PDF, JPEG ou PNG attendu",
+                    )
+                })?
                 .pdf
         };
-        let cle = ent_object::ObjectStore::key_for(a.etablissement_id, "signatures", Uuid::new_v4(), "pdf");
+        let cle = ent_object::ObjectStore::key_for(
+            a.etablissement_id,
+            "signatures",
+            Uuid::new_v4(),
+            "pdf",
+        );
         let info = self.objet_put(&cle, &pdf).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let p = preparer(&mut tx, a, signataire_id, ModeSignature::Papier, "invite").await?;
-        crate::objets::enregistrer_objet(&mut *tx, a.etablissement_id, &info, Some("application/pdf")).await?;
+        crate::objets::enregistrer_objet(
+            &mut *tx,
+            a.etablissement_id,
+            &info,
+            Some("application/pdf"),
+        )
+        .await?;
         sqlx::query(
             "UPDATE ent_doc_signataire SET etat = 'papier_depose', papier_cle_objet = $3, papier_depose_le = now()
               WHERE etablissement_id = $1 AND id = $2",
@@ -1121,9 +1376,16 @@ impl PgEnt {
     }
 
     /// Lit le scan déposé pour le contrôle (personnel qui gère les signatures seulement ; consultation journalisée).
-    pub async fn lire_papier_for_actor(&self, a: &Acteur<'_>, signataire_id: Uuid) -> Result<Vec<u8>, EntDbError> {
-        self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn lire_papier_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        signataire_id: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r: Option<(Option<String>, Uuid)> = sqlx::query_as(
             "SELECT s.papier_cle_objet, c.document_id FROM ent_doc_signataire s
                JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
@@ -1136,7 +1398,17 @@ impl PgEnt {
         .map_err(db)?;
         let (cle, doc) = r.ok_or_else(introuvable)?;
         let cle = cle.ok_or_else(introuvable)?;
-        journaliser(&mut tx, a, Some(doc), None, "papier_consulte", (None, None), Some(&signataire_id.to_string()), None).await?;
+        journaliser(
+            &mut tx,
+            a,
+            Some(doc),
+            None,
+            "papier_consulte",
+            (None, None),
+            Some(&signataire_id.to_string()),
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.objet_get(&cle).await
     }
@@ -1150,11 +1422,24 @@ impl PgEnt {
         signataire_id: Uuid,
         decision: DecisionPapier,
     ) -> Result<Option<SignatureFaite>, EntDbError> {
-        self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let p = preparer(&mut tx, a, signataire_id, ModeSignature::Papier, "papier_depose").await?;
+        self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let p = preparer(
+            &mut tx,
+            a,
+            signataire_id,
+            ModeSignature::Papier,
+            "papier_depose",
+        )
+        .await?;
         if signataire_est_l_individu(&mut tx, a.etablissement_id, signataire_id, a.user_id).await? {
-            return Err(refus(RefusMetier::Conflit, "on ne contrôle pas son propre papier"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "on ne contrôle pas son propre papier",
+            ));
         }
         let (cle,): (Option<String>,) = sqlx::query_as(
             "SELECT papier_cle_objet FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2",
@@ -1192,13 +1477,14 @@ impl PgEnt {
                 Ok(None)
             }
             DecisionPapier::Valider => {
-                let (sha,): (String,) =
-                    sqlx::query_as("SELECT sha256 FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
-                        .bind(a.etablissement_id)
-                        .bind(&cle)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
+                let (sha,): (String,) = sqlx::query_as(
+                    "SELECT sha256 FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2",
+                )
+                .bind(a.etablissement_id)
+                .bind(&cle)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
                 let pr = Preuves {
                     constate_par: Some(a.user_id),
                     papier_cle: Some(cle),
@@ -1220,7 +1506,9 @@ impl PgEnt {
                 tx.commit().await.map_err(db)?;
                 self.diffuser_apres_commit(&evts);
                 if complet {
-                    let _ = self.horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage).await;
+                    let _ = self
+                        .horodater_circuit(a.etablissement_id, p.circuit.id, ctx.horodatage)
+                        .await;
                 }
                 Ok(Some(SignatureFaite {
                     signature_id: sid,
@@ -1235,8 +1523,14 @@ impl PgEnt {
     // ─────────────── Lecture de ce qu'on signe ───────────────
 
     /// La **version exacte** que le signataire va signer (journalisée comme consultation) : « ce que la personne a vu ».
-    pub async fn lire_version_a_signer_for_actor(&self, a: &Acteur<'_>, signataire_id: Uuid) -> Result<Vec<u8>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn lire_version_a_signer_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        signataire_id: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT circuit_id, etat FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2",
         )
@@ -1246,7 +1540,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (circuit_id, etat) = r.ok_or_else(introuvable)?;
-        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await? != Some(a.user_id)
+        if compte_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?
+            != Some(a.user_id)
             || !matches!(etat.as_str(), "invite" | "papier_depose" | "signe")
         {
             return Err(introuvable());
@@ -1279,7 +1574,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let o = self.objet_get(&cle).await?;
         if sha256_hex(&o) != sha {
-            return Err(refus(RefusMetier::Conflit, "le fichier ne correspond plus à son empreinte"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le fichier ne correspond plus à son empreinte",
+            ));
         }
         Ok(o)
     }
@@ -1292,10 +1590,14 @@ impl PgEnt {
         circuit_id: Uuid,
         piece: PieceCircuit,
     ) -> Result<Vec<u8>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, false).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        let gere = self.doc_peut_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        let gere = self
+            .doc_peut_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         if !gere && !est_signataire_du_circuit(&mut tx, a, circuit_id).await? {
             return Err(introuvable());
         }
@@ -1333,7 +1635,10 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let o = self.objet_get(&cle).await?;
         if sha256_hex(&o) != sha {
-            return Err(refus(RefusMetier::Conflit, "le fichier ne correspond plus à son empreinte"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "le fichier ne correspond plus à son empreinte",
+            ));
         }
         Ok(o)
     }
@@ -1341,11 +1646,18 @@ impl PgEnt {
     // ─────────────── Vérification interne (DCT-79) ───────────────
 
     /// Recalcule la chaîne, les liens de défi et l'empreinte de la version d'un circuit ; écrit le résultat au journal.
-    pub async fn verifier_signatures_for_actor(&self, a: &Acteur<'_>, circuit_id: Uuid) -> Result<RapportVerification, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn verifier_signatures_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        circuit_id: Uuid,
+    ) -> Result<RapportVerification, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let c = charger_circuit(&mut tx, a.etablissement_id, circuit_id, false).await?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         let lignes = sqlx::query(
             "SELECT g.signataire_id, g.version_id, g.rang_chaine, g.empreinte_signee, g.methode, g.niveau, g.intention_sha256,
                     g.horodatage_serveur, g.lien_sha256, g.precedent_sha256, g.entree_sha256, g.defi_id
@@ -1429,7 +1741,14 @@ impl PgEnt {
             Some(c.document_id),
             None,
             "signatures_verifiees",
-            (None, Some(if rapport.chaine_valide && empreinte_ok && liens_ok { "conforme" } else { "non_conforme" })),
+            (
+                None,
+                Some(if rapport.chaine_valide && empreinte_ok && liens_ok {
+                    "conforme"
+                } else {
+                    "non_conforme"
+                }),
+            ),
             Some(&circuit_id.to_string()),
             None,
         )
@@ -1466,13 +1785,20 @@ impl PgEnt {
         let empreinte: String = v.get("empreinte_sha256");
         let numero_version: i32 = v.get("numero_version");
         let eleve_id: Option<Uuid> = v.get("eleve_id");
-        let numero = match (v.get::<Option<String>, _>("serie_code"), v.get::<Option<i32>, _>("numero_annee"), v.get::<Option<i32>, _>("numero")) {
+        let numero = match (
+            v.get::<Option<String>, _>("serie_code"),
+            v.get::<Option<i32>, _>("numero_annee"),
+            v.get::<Option<i32>, _>("numero"),
+        ) {
             (Some(s), Some(an), Some(nu)) => numero_affiche(an, &s, nu),
             _ => "sans numéro".to_string(),
         };
         let original = self.objet_get(&cle_version).await?;
         if sha256_hex(&original) != empreinte {
-            return Err(refus(RefusMetier::Conflit, "la version à signer ne correspond plus à son empreinte"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "la version à signer ne correspond plus à son empreinte",
+            ));
         }
         let signatures = sqlx::query(
             "SELECT g.id, g.signataire_id, g.rang_chaine, g.methode, g.niveau, g.horodatage_serveur, g.entree_sha256,
@@ -1487,7 +1813,10 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let tete: String = signatures.last().map(|l| l.get("entree_sha256")).ok_or_else(invalide)?;
+        let tete: String = signatures
+            .last()
+            .map(|l| l.get("entree_sha256"))
+            .ok_or_else(invalide)?;
         let mut blocs: Vec<String> = Vec::new();
         for l in &signatures {
             let sid: Uuid = l.get("signataire_id");
@@ -1505,23 +1834,36 @@ impl PgEnt {
                 horodatage_canonique(quand)
             );
             if let Some(p) = l.get::<Option<String>, _>("passkey_credential_id") {
-                ligne.push_str(&format!(" — clé d'accès {}", p.chars().take(16).collect::<String>()));
+                ligne.push_str(&format!(
+                    " — clé d'accès {}",
+                    p.chars().take(16).collect::<String>()
+                ));
             }
             if let Some(c) = l.get::<Option<String>, _>("code_canal_masque") {
                 ligne.push_str(&format!(" — code envoyé au {c}"));
             }
             if let Some(i) = l.get::<Option<String>, _>("identite_vue") {
-                ligne.push_str(&format!(" — identité vue : {i} ; confirmation : {}", l.get::<Option<String>, _>("confirmation").unwrap_or_default()));
+                ligne.push_str(&format!(
+                    " — identité vue : {i} ; confirmation : {}",
+                    l.get::<Option<String>, _>("confirmation")
+                        .unwrap_or_default()
+                ));
             }
             if let Some(f) = l.get::<Option<String>, _>("formule_delegation") {
                 ligne.push_str(&format!(" — {f}"));
             }
             blocs.push(ligne);
-            blocs.push(format!("   sceau de l'entrée : {}", l.get::<String, _>("entree_sha256")));
+            blocs.push(format!(
+                "   sceau de l'entrée : {}",
+                l.get::<String, _>("entree_sha256")
+            ));
         }
         // PDF signé : l'original (jamais modifié) suivi d'une page de signatures, puis le cachet.
         let mut lignes_page = vec![
-            format!("Document : {} — {numero} — version {numero_version}", n.libelle),
+            format!(
+                "Document : {} — {numero} — version {numero_version}",
+                n.libelle
+            ),
             format!("Empreinte SHA-256 du document signé : {empreinte}"),
             String::new(),
         ];
@@ -1529,7 +1871,9 @@ impl PgEnt {
         lignes_page.push(String::new());
         lignes_page.push(format!("Tête de la chaîne des signatures : {tete}"));
         lignes_page.push("La vérification se fait sur la page publique de vérification, avec le code imprimé sur le document ou en y déposant ce PDF.".to_string());
-        let pdf_signe = ent_pdf::ajouter_page_signatures(&original, "Signatures électroniques", &lignes_page).ok();
+        let pdf_signe =
+            ent_pdf::ajouter_page_signatures(&original, "Signatures électroniques", &lignes_page)
+                .ok();
         // M8 : jamais de « complet » silencieux sans PDF signé : le dossier de preuve le dit explicitement.
         let mention_pdf_signe = if pdf_signe.is_some() {
             None
@@ -1539,11 +1883,15 @@ impl PgEnt {
         let (mut cle_signe, mut sha_signe) = (None, None);
         if let Some(pdf) = &pdf_signe {
             let scelle = ctx.moteur.cachet.sceller(etab, pdf).map_err(|_| {
-                refus(RefusMetier::Conflit, "cachet de l'établissement indisponible : signature impossible")
+                refus(
+                    RefusMetier::Conflit,
+                    "cachet de l'établissement indisponible : signature impossible",
+                )
             })?;
             let cle = ent_object::ObjectStore::key_for(etab, "signatures", Uuid::new_v4(), "pdf");
             let info = self.objet_put(&cle, &scelle.octets).await?;
-            crate::objets::enregistrer_objet(&mut *conn, etab, &info, Some("application/pdf")).await?;
+            crate::objets::enregistrer_objet(&mut *conn, etab, &info, Some("application/pdf"))
+                .await?;
             cle_signe = Some(cle);
             sha_signe = Some(info.sha256);
         }
@@ -1555,8 +1903,13 @@ impl PgEnt {
         })
         .avec_pied("ScolIA — chemin de preuve des signatures");
         d.titre("Chemin de preuve des signatures");
-        d.paragraphe(&format!("Document : {} — {numero} — version {numero_version}", n.libelle));
-        d.paragraphe(&format!("Empreinte SHA-256 complète du document signé : {empreinte}"));
+        d.paragraphe(&format!(
+            "Document : {} — {numero} — version {numero_version}",
+            n.libelle
+        ));
+        d.paragraphe(&format!(
+            "Empreinte SHA-256 complète du document signé : {empreinte}"
+        ));
         if let Some(s) = &sha_signe {
             d.paragraphe(&format!("Empreinte SHA-256 du PDF signé (avec page de signatures, avant cachet) : voir le PDF signé ; empreinte du fichier remis : {s}"));
         }
@@ -1569,7 +1922,9 @@ impl PgEnt {
         if let Some(m) = mention_pdf_signe {
             d.paragraphe(m);
         }
-        d.paragraphe(&format!("Tête de la chaîne (chaque entrée scelle la précédente) : {tete}"));
+        d.paragraphe(&format!(
+            "Tête de la chaîne (chaque entrée scelle la précédente) : {tete}"
+        ));
         d.paragraphe(&format!(
             "Horodatage qualifié : {}",
             if circuit.horodater {
@@ -1580,10 +1935,18 @@ impl PgEnt {
         ));
         d.paragraphe("Les signatures par clé d'accès, par code, au guichet ou sur papier sont des signatures électroniques simples ou renforcées, au sens du règlement eIDAS : ce ne sont pas des signatures qualifiées. La force de la preuve repose sur ce dossier, l'empreinte du document et le cachet de l'établissement.");
         let preuve_octets = d.octets();
-        let scelle = ctx.moteur.cachet.sceller(etab, &preuve_octets).map_err(|_| {
-            refus(RefusMetier::Conflit, "cachet de l'établissement indisponible : signature impossible")
-        })?;
-        let cle_preuve = ent_object::ObjectStore::key_for(etab, "signatures", Uuid::new_v4(), "pdf");
+        let scelle = ctx
+            .moteur
+            .cachet
+            .sceller(etab, &preuve_octets)
+            .map_err(|_| {
+                refus(
+                    RefusMetier::Conflit,
+                    "cachet de l'établissement indisponible : signature impossible",
+                )
+            })?;
+        let cle_preuve =
+            ent_object::ObjectStore::key_for(etab, "signatures", Uuid::new_v4(), "pdf");
         let info = self.objet_put(&cle_preuve, &scelle.octets).await?;
         crate::objets::enregistrer_objet(&mut *conn, etab, &info, Some("application/pdf")).await?;
         sqlx::query(
@@ -1612,12 +1975,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if circuit.horodater {
-            let svc: Option<(String, bool)> =
-                sqlx::query_as("SELECT mode, actif FROM ent_doc_horodatage_service WHERE etablissement_id = $1")
-                    .bind(etab)
-                    .fetch_optional(&mut *conn)
-                    .await
-                    .map_err(db)?;
+            let svc: Option<(String, bool)> = sqlx::query_as(
+                "SELECT mode, actif FROM ent_doc_horodatage_service WHERE etablissement_id = $1",
+            )
+            .bind(etab)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
             if let Some((mode, true)) = svc {
                 sqlx::query(
                     "INSERT INTO ent_doc_horodatage (id, etablissement_id, circuit_id, empreinte_horodatee, mode)
@@ -1719,11 +2083,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let service = fournisseur.service(etab, mode_h, config.as_ref());
         let resultat = match service {
-            None => Err(ErreurHorodatage::Indisponible("aucun service d'horodatage disponible".into())),
+            None => Err(ErreurHorodatage::Indisponible(
+                "aucun service d'horodatage disponible".into(),
+            )),
             Some(service) => {
                 let mut brut = [0u8; 32];
                 for (i, o) in brut.iter_mut().enumerate() {
-                    *o = u8::from_str_radix(&empreinte[2 * i..2 * i + 2], 16).map_err(|_| invalide())?;
+                    *o = u8::from_str_radix(&empreinte[2 * i..2 * i + 2], 16)
+                        .map_err(|_| invalide())?;
                 }
                 tokio::task::spawn_blocking(move || service.horodater(&brut))
                     .await
@@ -1774,9 +2141,22 @@ impl PgEnt {
                     .fetch_one(&mut *tx)
                     .await
                     .map_err(db)?;
-                    let systeme = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "systeme" };
-                    journaliser(&mut tx, &systeme, Some(doc), None, "horodatage_en_echec", (None, Some("echec")), Some(&circuit_id.to_string()), None)
-                        .await?;
+                    let systeme = Acteur {
+                        etablissement_id: etab,
+                        user_id: Uuid::nil(),
+                        role: "systeme",
+                    };
+                    journaliser(
+                        &mut tx,
+                        &systeme,
+                        Some(doc),
+                        None,
+                        "horodatage_en_echec",
+                        (None, Some("echec")),
+                        Some(&circuit_id.to_string()),
+                        None,
+                    )
+                    .await?;
                     evts.push(
                         publier(
                             &mut tx,
@@ -1799,10 +2179,17 @@ impl PgEnt {
 
     /// Remet en attente un horodatage en `echec` (reprise après correction du service) : `documents.signatures.gerer`
     /// sur le sujet du document.
-    pub async fn relancer_horodatage_for_actor(&self, a: &Acteur<'_>, circuit_id: Uuid) -> Result<(), EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn relancer_horodatage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        circuit_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let eleve = eleve_du_circuit(&mut tx, a.etablissement_id, circuit_id).await?;
-        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve).await?;
+        self.exiger_sur_sujet(a, Action::DocumentsSignaturesGerer, eleve)
+            .await?;
         let n = sqlx::query(
             "UPDATE ent_doc_horodatage SET etat = 'en_attente', tentatives = 0, derniere_erreur = NULL
               WHERE etablissement_id = $1 AND circuit_id = $2 AND etat = 'echec'",
@@ -1814,7 +2201,10 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(refus(RefusMetier::Conflit, "aucun horodatage en échec pour ce circuit"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucun horodatage en échec pour ce circuit",
+            ));
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -1877,13 +2267,24 @@ async fn telephone_du_signataire(
     let tel: Option<String> = match scelle {
         Some(s) => Some(
             ChampsSensibles::depuis_env()
-                .ouvrir("ent_doc_signataire", "externe_contact_scelle", signataire_id, &s)
+                .ouvrir(
+                    "ent_doc_signataire",
+                    "externe_contact_scelle",
+                    signataire_id,
+                    &s,
+                )
                 .map_err(EntDbError::Domain)?,
         ),
         None => r.get("telephone"),
     };
-    match tel.map(|t| t.trim().to_string()).filter(|t| t.chars().filter(char::is_ascii_digit).count() >= 8) {
+    match tel
+        .map(|t| t.trim().to_string())
+        .filter(|t| t.chars().filter(char::is_ascii_digit).count() >= 8)
+    {
         Some(t) => Ok(t),
-        None => Err(refus(RefusMetier::Conflit, "aucun téléphone enregistré pour ce signataire : choisissez un autre mode")),
+        None => Err(refus(
+            RefusMetier::Conflit,
+            "aucun téléphone enregistré pour ce signataire : choisissez un autre mode",
+        )),
     }
 }

@@ -10,29 +10,23 @@ use crate::note_repo::SaisirNote;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Utc};
-use domain_eleve::{
-    annee_relative, annee_scolaire_de, annees_continuum, debut_annee_scolaire, today_utc, CreateEleve,
-    CreerCarnetEntree, CreerDevoir, CreerNotePeriode, CreerPassageInfirmerie,
-    AbsenceStatut, AffecterEleveInternat, AjouterDossierConseil, CarnetCategorie, ChangeRegime,
-    ChoisirOptionN1, CreerCahierTexte, CreerChambreInternat,
-    CreerConseilClasse, CreerFacture, DeciderDossierConseil,
-    CreerInfoCompChamp, CreerMandatSepa, CreerRdvPsy, CreerSuiviInternat,
-    DeclareAbsence, DemanderGrant, DemanderSortieExceptionnelle, DocConfidentialite, DocTiroir,
-    EcheanceCmd, EncaisserFacture,
-    EntretienPsyKind, FactureStatut, MandatSepaStatut,
-    DispenseVsMotif, DispenseVsStatut, PoserDispenseVs,
-    UpsertAutorisationSortie,
-    LigneFactureCmd, MonteeRapide, MoyenPaiement, OptionAnneeStatut, OptionNature,
-    NotePeriodeStatut, OuvrirCampagneReinscription, OuvrirFil, PassageInfirmerieMotif,
-    RepondreFil,
-    SortieCreneau,
-    PointerPresenceInternat, PoserEcheancier,
-    PublierDocASigner, RepasActiviteKind, SaisirAppreciation, UpsertDossierPsy,
-    UpsertFicheSante, UpsertInfoCompValeur, UpsertMenuCantine, UpsertPai, UpsertQuotientFoyer,
-    UpsertInscriptionSuivi,
-    PoserDispenseRepas, DispenseSource,
-};
 use domain_eleve::Devoir;
+use domain_eleve::{
+    annee_relative, annee_scolaire_de, annees_continuum, debut_annee_scolaire, today_utc,
+    AbsenceStatut, AffecterEleveInternat, AjouterDossierConseil, CarnetCategorie, ChangeRegime,
+    ChoisirOptionN1, CreateEleve, CreerCahierTexte, CreerCarnetEntree, CreerChambreInternat,
+    CreerConseilClasse, CreerDevoir, CreerFacture, CreerInfoCompChamp, CreerMandatSepa,
+    CreerNotePeriode, CreerPassageInfirmerie, CreerRdvPsy, CreerSuiviInternat,
+    DeciderDossierConseil, DeclareAbsence, DemanderGrant, DemanderSortieExceptionnelle,
+    DispenseSource, DispenseVsMotif, DispenseVsStatut, DocConfidentialite, DocTiroir, EcheanceCmd,
+    EncaisserFacture, EntretienPsyKind, FactureStatut, LigneFactureCmd, MandatSepaStatut,
+    MonteeRapide, MoyenPaiement, NotePeriodeStatut, OptionAnneeStatut, OptionNature,
+    OuvrirCampagneReinscription, OuvrirFil, PassageInfirmerieMotif, PointerPresenceInternat,
+    PoserDispenseRepas, PoserDispenseVs, PoserEcheancier, PublierDocASigner, RepasActiviteKind,
+    RepondreFil, SaisirAppreciation, SortieCreneau, UpsertAutorisationSortie, UpsertDossierPsy,
+    UpsertFicheSante, UpsertInfoCompValeur, UpsertInscriptionSuivi, UpsertMenuCantine, UpsertPai,
+    UpsertQuotientFoyer,
+};
 use ent_auth::{AuthError, Role};
 use uuid::Uuid;
 
@@ -161,7 +155,11 @@ impl PgEnt {
         r
     }
 
-    async fn seed_labo_cast_etab(&self, etab: Uuid, jour: NaiveDate) -> Result<LaboCast, EntDbError> {
+    async fn seed_labo_cast_etab(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<LaboCast, EntDbError> {
         let suffix = etab.simple().to_string();
         let short = &suffix[..8];
         // Messagerie (M0b, D24) : le labo reste déterministe à toute heure ; la plage calme
@@ -234,13 +232,8 @@ impl PgEnt {
         for (i, name) in PROFS_SEED.iter().enumerate() {
             let n = i + 1;
             profs.push(
-                self.register_login(
-                    &format!("prof{n}-{short}@ent.lab"),
-                    Role::Prof,
-                    name,
-                    etab,
-                )
-                .await?,
+                self.register_login(&format!("prof{n}-{short}@ent.lab"), Role::Prof, name, etab)
+                    .await?,
             );
         }
 
@@ -248,13 +241,8 @@ impl PgEnt {
         for (i, name) in ["Remus Lupin", "Severus Rogue"].iter().enumerate() {
             let n = i + 1;
             cpes.push(
-                self.register_login(
-                    &format!("cpe{n}-{short}@ent.lab"),
-                    Role::Cpe,
-                    name,
-                    etab,
-                )
-                .await?,
+                self.register_login(&format!("cpe{n}-{short}@ent.lab"), Role::Cpe, name, etab)
+                    .await?,
             );
         }
 
@@ -276,13 +264,8 @@ impl PgEnt {
         for (i, name) in ["Sybille Trelawney", "Firenze"].iter().enumerate() {
             let n = i + 1;
             psys.push(
-                self.register_login(
-                    &format!("psy{n}-{short}@ent.lab"),
-                    Role::Psy,
-                    name,
-                    etab,
-                )
-                .await?,
+                self.register_login(&format!("psy{n}-{short}@ent.lab"), Role::Psy, name, etab)
+                    .await?,
             );
         }
 
@@ -290,9 +273,7 @@ impl PgEnt {
         let entree = debut_annee_scolaire(jour);
 
         // Référentiel repas + type bourse (configurable établissement).
-        use domain_eleve::{
-            CreerBourseType, CreerRepasActivite, RepasActiviteKind,
-        };
+        use domain_eleve::{CreerBourseType, CreerRepasActivite, RepasActiviteKind};
         let act_midi = self
             .creer_repas_activite(CreerRepasActivite {
                 etablissement_id: etab,
@@ -355,10 +336,7 @@ impl PgEnt {
                     .await?;
                 // Mobile lab (SMS dry-run) — unique par parent.
                 let _ = self
-                    .set_user_telephone(
-                        p.user_id,
-                        &format!("06{:08}", 12_000_000 + idx as i32),
-                    )
+                    .set_user_telephone(p.user_id, &format!("06{:08}", 12_000_000 + idx as i32))
                     .await;
                 p
             };
@@ -400,13 +378,8 @@ impl PgEnt {
                 .await?;
 
             // Continuité : snapshot N (année courante) depuis la projection.
-            self.sync_scolarite_courante(
-                etab,
-                eleve.id,
-                entree,
-                Some(admin.user_id.to_string()),
-            )
-            .await?;
+            self.sync_scolarite_courante(etab, eleve.id, entree, Some(admin.user_id.to_string()))
+                .await?;
 
             // Options : académique + interne pour les premiers dossiers.
             if idx < 4 {
@@ -526,9 +499,7 @@ impl PgEnt {
                 .await?;
 
                 // Grille midi lun–ven (DP) + bourse acceptée avec procuration.
-                use domain_eleve::{
-                    AffecterBourse, DeciderBourse, JoursMasque, PoserGrilleRepas,
-                };
+                use domain_eleve::{AffecterBourse, DeciderBourse, JoursMasque, PoserGrilleRepas};
                 self.poser_grille_repas(PoserGrilleRepas {
                     etablissement_id: etab,
                     eleve_id: eleve.id,
@@ -564,8 +535,7 @@ impl PgEnt {
                 self.enregistrer_scolarite_annee(EnregistrerScolariteAnnee {
                     etablissement_id: etab,
                     eleve_id: eleve.id,
-                    annee_scolaire: annee_relative(&annee_scolaire_de(jour), -1)
-                        .expect("N-1"),
+                    annee_scolaire: annee_relative(&annee_scolaire_de(jour), -1).expect("N-1"),
                     niveau: Some("5e".into()),
                     mef: Some("MEF5".into()),
                     classe: Some("5A".into()),
@@ -668,7 +638,9 @@ impl PgEnt {
         // Seulement s'il reste des données héritées non reprises : le semis est rejoué par chaque test (établissement
         // partagé) ; une reprise à chaque appel serialiserait les tests (verrou, ALTER TABLE) et ajouterait une
         // exécution et un événement à chacun.
-        let mut tx_lecture = TenantTx::begin(self.pool(), etab).await.map_err(crate::evaluations::db)?;
+        let mut tx_lecture = TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(crate::evaluations::db)?;
         let a_reprendre: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_devoir_archive d WHERE d.etablissement_id = $1
                              AND NOT EXISTS (SELECT 1 FROM eva_evaluation e WHERE e.id = d.id AND e.etablissement_id = d.etablissement_id))
@@ -686,7 +658,9 @@ impl PgEnt {
         // L'année précédente existe parce que la période T0 (démo bulletin, fermée) la précède : elle est
         // ici **explicite** — close, datée de ses vraies bornes — et non une année « préparation »
         // parasite qui doublerait les classes de l'année courante (4B, 5A) dans les recherches.
-        let mut tx_cloture = TenantTx::begin(self.pool(), etab).await.map_err(crate::evaluations::db)?;
+        let mut tx_cloture = TenantTx::begin(self.pool(), etab)
+            .await
+            .map_err(crate::evaluations::db)?;
         sqlx::query(
             "UPDATE ent_annee_scolaire SET cloturee_le = now()
               WHERE etablissement_id = $1 AND date_fin < $2 AND NOT courante AND cloturee_le IS NULL",
@@ -1094,8 +1068,9 @@ impl PgEnt {
                     eleve_id: harry.id,
                     jour,
                     motif: PassageInfirmerieMotif::Malaise,
-                    note_soins: "Malaise léger en cours d'EPS — repos 20 min, hydratation, parent prévenu."
-                        .into(),
+                    note_soins:
+                        "Malaise léger en cours d'EPS — repos 20 min, hydratation, parent prévenu."
+                            .into(),
                     visible_famille: true,
                     actor_user_id: inf.user_id,
                 },
@@ -1140,12 +1115,7 @@ impl PgEnt {
         .await?;
 
         if self
-            .get_fiche_sante_for_actor(
-                etab,
-                inf.user_id,
-                Role::Infirmerie.as_str(),
-                harry.id,
-            )
+            .get_fiche_sante_for_actor(etab, inf.user_id, Role::Infirmerie.as_str(), harry.id)
             .await?
             .is_none()
         {
@@ -1168,12 +1138,7 @@ impl PgEnt {
         }
 
         if self
-            .get_pai_for_actor(
-                etab,
-                inf.user_id,
-                Role::Infirmerie.as_str(),
-                harry.id,
-            )
+            .get_pai_for_actor(etab, inf.user_id, Role::Infirmerie.as_str(), harry.id)
             .await?
             .is_none()
         {
@@ -1246,7 +1211,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "REGLEMENT_LAB".into(),
                     titre: "Règlement intérieur — signature requise".into(),
-                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne.".into(),
+                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(30)),
                     actor_user_id: cpe.user_id,
@@ -1262,7 +1228,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "CHARTE_LAB".into(),
                     titre: "Charte numérique — signature requise".into(),
-                    corps: "Merci de lire et signer la charte d'usage des outils numériques.".into(),
+                    corps: "Merci de lire et signer la charte d'usage des outils numériques."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(21)),
                     actor_user_id: cpe.user_id,
@@ -1273,12 +1240,7 @@ impl PgEnt {
 
         const CARNET_AUDIT_TITRE: &str = "AUDIT: Rappel conduite";
         let carnet_harry = self
-            .list_carnet_for_actor(
-                etab,
-                cpe.user_id,
-                Role::Cpe.as_str(),
-                harry.id,
-            )
+            .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), harry.id)
             .await?;
         if !carnet_harry.iter().any(|c| c.titre == CARNET_AUDIT_TITRE) {
             self.creer_carnet_entree(CreerCarnetEntree {
@@ -1495,7 +1457,8 @@ impl PgEnt {
             }
         }
 
-        const DISPENSE_REPAS_HARRY_CAUSE: domain_eleve::CauseDispense = domain_eleve::CauseDispense::RendezVous;
+        const DISPENSE_REPAS_HARRY_CAUSE: domain_eleve::CauseDispense =
+            domain_eleve::CauseDispense::RendezVous;
         if let Some(act_midi) = self
             .list_repas_activites(etab)
             .await?
@@ -1515,9 +1478,7 @@ impl PgEnt {
                 break;
             }
             if let Some(j_disp) = jour_dispense {
-                let dispenses_harry = self
-                    .list_dispenses_repas_eleve(etab, harry.id)
-                    .await?;
+                let dispenses_harry = self.list_dispenses_repas_eleve(etab, harry.id).await?;
                 if !dispenses_harry.iter().any(|d| {
                     !d.annulee
                         && d.activite_id == act_midi.id
@@ -1669,12 +1630,11 @@ impl PgEnt {
             )
             .await?;
         }
-        let opts_np1 = self
-            .options_continuum_eleve(etab, harry.id, &np1)
-            .await?;
-        if !opts_np1.iter().any(|o| {
-            o.code == "LV1_ANG" && o.statut == OptionAnneeStatut::Retenue
-        }) {
+        let opts_np1 = self.options_continuum_eleve(etab, harry.id, &np1).await?;
+        if !opts_np1
+            .iter()
+            .any(|o| o.code == "LV1_ANG" && o.statut == OptionAnneeStatut::Retenue)
+        {
             self.choisir_option_n1(
                 ChoisirOptionN1 {
                     etablissement_id: etab,
@@ -1693,12 +1653,7 @@ impl PgEnt {
 
         // --- Grant PAP en attente (prof Rogue → doc restreint Harry)
         let docs_meta = self
-            .list_documents_meta_eleve_for_actor(
-                etab,
-                administratif.user_id,
-                role_admini,
-                harry.id,
-            )
+            .list_documents_meta_eleve_for_actor(etab, administratif.user_id, role_admini, harry.id)
             .await?;
         if let Some((pap, _)) = docs_meta
             .iter()
@@ -1723,7 +1678,10 @@ impl PgEnt {
         }
 
         // --- Photo trombi + 2 champs info-comp
-        if self.get_eleve(etab, harry.id).await?.is_some_and(|e| e.photo_key.is_none())
+        if self
+            .get_eleve(etab, harry.id)
+            .await?
+            .is_some_and(|e| e.photo_key.is_none())
         {
             let _ = self
                 .poser_photo_eleve_for_actor(
@@ -1792,12 +1750,7 @@ impl PgEnt {
             .await?
         };
         let (_champs_eleve, valeurs_ic) = self
-            .list_info_comp_eleve_for_actor(
-                etab,
-                administratif.user_id,
-                role_admini,
-                harry.id,
-            )
+            .list_info_comp_eleve_for_actor(etab, administratif.user_id, role_admini, harry.id)
             .await?;
         if !valeurs_ic
             .iter()
@@ -1834,7 +1787,8 @@ impl PgEnt {
 
         // --- Parent multi-enfants : Ron + Ginny → même compte Molly (foyer Weasley)
         let role_admin = Role::Admin.as_str();
-        let weasley_seed = labo_eleve_prenom(eleves, "Ron").zip(labo_eleve_prenom(eleves, "Ginny"))
+        let weasley_seed = labo_eleve_prenom(eleves, "Ron")
+            .zip(labo_eleve_prenom(eleves, "Ginny"))
             .map(|(ron, ginny)| {
                 (
                     ron.parent.clone(),
@@ -1857,9 +1811,7 @@ impl PgEnt {
         )) = weasley_seed
         {
             let molly_user = molly_persona.user_id;
-            let deja = self
-                .lien_parent_eleve(etab, molly_user, ginny_id)
-                .await?;
+            let deja = self.lien_parent_eleve(etab, molly_user, ginny_id).await?;
             if deja.is_none() {
                 if ginny_old_parent != molly_user {
                     if let Some(old) = self
@@ -1955,9 +1907,10 @@ impl PgEnt {
                 true,
             )
             .await?;
-        if !dispenses_harry.iter().any(|d| {
-            d.motif == DispenseVsMotif::Eps && d.statut == DispenseVsStatut::Active
-        }) {
+        if !dispenses_harry
+            .iter()
+            .any(|d| d.motif == DispenseVsMotif::Eps && d.statut == DispenseVsStatut::Active)
+        {
             self.poser_dispense_vs_for_actor(
                 Role::Cpe.as_str(),
                 PoserDispenseVs {
@@ -1973,12 +1926,7 @@ impl PgEnt {
             .await?;
         }
         let recap_sortie = self
-            .get_recap_sortie_for_actor(
-                etab,
-                harry.parent.user_id,
-                Role::Parent.as_str(),
-                harry.id,
-            )
+            .get_recap_sortie_for_actor(etab, harry.parent.user_id, Role::Parent.as_str(), harry.id)
             .await?;
         let autorisation_incomplete = recap_sortie
             .autorisation
@@ -2100,13 +2048,7 @@ impl PgEnt {
                     .await;
             }
             let recap = self
-                .get_recap_internat_for_actor(
-                    etab,
-                    cpe.user_id,
-                    role_cpe,
-                    neville.id,
-                    nuit,
-                )
+                .get_recap_internat_for_actor(etab, cpe.user_id, role_cpe, neville.id, nuit)
                 .await?;
             if !recap
                 .suivis_famille
@@ -2237,7 +2179,8 @@ impl PgEnt {
 
         // --- File admin inscriptions : 1 dossier à l'étape « pièces » (Cedric, sans toucher Harry)
         const INSCRIPTION_FILE_ELEVE: &str = "Cedric";
-        const INSCRIPTION_FILE_COMMENT: &str = "Seed audit — dossier en attente de pièces (démo /inscriptions).";
+        const INSCRIPTION_FILE_COMMENT: &str =
+            "Seed audit — dossier en attente de pièces (démo /inscriptions).";
         if let Some(cedric) = labo_eleve_prenom(eleves, INSCRIPTION_FILE_ELEVE) {
             let annee_insc = annee_scolaire_de(jour);
             let deja = self
@@ -2335,7 +2278,6 @@ impl PgEnt {
                 })
                 .await?;
             }
-
         }
 
         // --- Bulletin démo : période T0 fermée (T1 reste ouverte pour la saisie)
@@ -2353,14 +2295,9 @@ impl PgEnt {
             )
             .await?;
         if periode_t0.statut.autorise_saisie_notes()
-            && !self
-                .notes_for_eleve(etab, harry.id)
-                .await?
-                .iter()
-                .any(|n| {
-                    n.periode_id == Some(periode_t0.id)
-                        && n.libelle.as_deref() == Some(T0_NOTE_LIB)
-                })
+            && !self.notes_for_eleve(etab, harry.id).await?.iter().any(|n| {
+                n.periode_id == Some(periode_t0.id) && n.libelle.as_deref() == Some(T0_NOTE_LIB)
+            })
         {
             self.saisir_note(SaisirNote {
                 etablissement_id: etab,
@@ -2388,12 +2325,7 @@ impl PgEnt {
             periode_t0
         };
         let docs_harry_bul = self
-            .list_documents_meta_eleve_for_actor(
-                etab,
-                administratif.user_id,
-                role_admini,
-                harry.id,
-            )
+            .list_documents_meta_eleve_for_actor(etab, administratif.user_id, role_admini, harry.id)
             .await?;
         let bulletin_t0_code = format!("BULLETIN_{}", periode_t0.code);
         if !docs_harry_bul
@@ -2462,18 +2394,16 @@ impl PgEnt {
             let carnet_cho = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_AUDIT_TITRE)
-            {
+            if !carnet_cho.iter().any(|c| c.titre == CHO_CARNET_AUDIT_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
                     date_entree: jour,
                     categorie: CarnetCategorie::Information,
                     titre: CHO_CARNET_AUDIT_TITRE.into(),
-                    corps: "Seed labo lot A — entrée carnet visible famille pour audit portail Cho."
-                        .into(),
+                    corps:
+                        "Seed labo lot A — entrée carnet visible famille pour audit portail Cho."
+                            .into(),
                     visible_famille: true,
                     actor_user_id: cpe.user_id,
                 })
@@ -2485,12 +2415,12 @@ impl PgEnt {
         let mandats_sepa = self
             .list_mandats_sepa_for_actor(etab, compta.user_id, role_compta)
             .await?;
-        let harry_mandat_seed = mandats_sepa.iter().any(|m| {
-            m.foyer_id == harry.foyer_id && m.rum == rum_harry_sepa
-        });
-        let harry_mandat_actif = mandats_sepa.iter().any(|m| {
-            m.foyer_id == harry.foyer_id && m.statut == MandatSepaStatut::Actif
-        });
+        let harry_mandat_seed = mandats_sepa
+            .iter()
+            .any(|m| m.foyer_id == harry.foyer_id && m.rum == rum_harry_sepa);
+        let harry_mandat_actif = mandats_sepa
+            .iter()
+            .any(|m| m.foyer_id == harry.foyer_id && m.statut == MandatSepaStatut::Actif);
         if !harry_mandat_seed && !harry_mandat_actif {
             let _ = self
                 .creer_mandat_sepa_for_actor(
@@ -2654,10 +2584,7 @@ impl PgEnt {
                 .get_facture_for_actor(etab, compta.user_id, role_compta, facture_harry_2_id)
                 .await?;
             if echeances_h2.is_empty() {
-                let montant_rappel = facture_h2
-                    .total_centimes
-                    .saturating_sub(encaisse_h2)
-                    .max(1);
+                let montant_rappel = facture_h2.total_centimes.saturating_sub(encaisse_h2).max(1);
                 let _ = self
                     .poser_echeancier_for_actor(
                         role_compta,
@@ -2675,12 +2602,7 @@ impl PgEnt {
                     .await;
             }
             let _ = self
-                .lancer_rappels_echeances_for_actor(
-                    etab,
-                    role_compta,
-                    compta.user_id,
-                    jour,
-                )
+                .lancer_rappels_echeances_for_actor(etab, role_compta, compta.user_id, jour)
                 .await;
         }
 
@@ -2763,16 +2685,13 @@ impl PgEnt {
 
         const HARRY_SORTIE_EXCEPT_MOTIF: &str = "Seed labo lot AD-A — RDV médical jour J";
         let recap_harry_sortie = self
-            .get_recap_sortie_for_actor(
-                etab,
-                harry.parent.user_id,
-                Role::Parent.as_str(),
-                harry.id,
-            )
+            .get_recap_sortie_for_actor(etab, harry.parent.user_id, Role::Parent.as_str(), harry.id)
             .await?;
-        if !recap_harry_sortie.demandes_ouvertes.iter().any(|d| {
-            d.jour == jour && d.motif == HARRY_SORTIE_EXCEPT_MOTIF
-        }) {
+        if !recap_harry_sortie
+            .demandes_ouvertes
+            .iter()
+            .any(|d| d.jour == jour && d.motif == HARRY_SORTIE_EXCEPT_MOTIF)
+        {
             let _ = self
                 .demander_sortie_exceptionnelle_for_actor(
                     Role::Parent.as_str(),
@@ -2827,12 +2746,7 @@ impl PgEnt {
         }
 
         let docs_harry_t0_ensure = self
-            .list_documents_meta_eleve_for_actor(
-                etab,
-                administratif.user_id,
-                role_admini,
-                harry.id,
-            )
+            .list_documents_meta_eleve_for_actor(etab, administratif.user_id, role_admini, harry.id)
             .await?;
         if !docs_harry_t0_ensure
             .iter()
@@ -2877,10 +2791,7 @@ impl PgEnt {
 
         if let Some(ron) = labo_eleve_prenom(eleves, "Ron") {
             let absence_ron_nj = jour - Duration::days(3);
-            if !self
-                .eleve_est_absent(etab, ron.id, absence_ron_nj)
-                .await?
-            {
+            if !self.eleve_est_absent(etab, ron.id, absence_ron_nj).await? {
                 let motifs = self.list_motifs_absence(etab).await?;
                 let motif_code = motifs
                     .iter()
@@ -2981,7 +2892,12 @@ impl PgEnt {
             "Seed labo AF-A — trimestre solide, poursuite des efforts.";
         let role_cpe_conseil = Role::Cpe.as_str();
         let conseils_harry_classe = self
-            .list_conseils_classe_for_actor(etab, admin.user_id, role_cpe_conseil, Some(&harry.classe))
+            .list_conseils_classe_for_actor(
+                etab,
+                admin.user_id,
+                role_cpe_conseil,
+                Some(&harry.classe),
+            )
             .await?;
         let conseil_harry_af = if let Some(c) = conseils_harry_classe
             .iter()
@@ -3004,25 +2920,28 @@ impl PgEnt {
             .await?
         };
         let dossiers_conseil_af = self
-            .list_dossiers_conseil_for_actor(etab, admin.user_id, role_cpe_conseil, conseil_harry_af.id)
-            .await?;
-        let dossier_harry_af = if let Some(d) = dossiers_conseil_af
-            .iter()
-            .find(|d| d.eleve_id == harry.id)
-        {
-            d.clone()
-        } else {
-            self.ajouter_dossier_conseil_for_actor(
-                Role::Prof.as_str(),
-                AjouterDossierConseil {
-                    etablissement_id: etab,
-                    conseil_id: conseil_harry_af.id,
-                    eleve_id: harry.id,
-                    actor_user_id: prof_rogue.user_id,
-                },
+            .list_dossiers_conseil_for_actor(
+                etab,
+                admin.user_id,
+                role_cpe_conseil,
+                conseil_harry_af.id,
             )
-            .await?
-        };
+            .await?;
+        let dossier_harry_af =
+            if let Some(d) = dossiers_conseil_af.iter().find(|d| d.eleve_id == harry.id) {
+                d.clone()
+            } else {
+                self.ajouter_dossier_conseil_for_actor(
+                    Role::Prof.as_str(),
+                    AjouterDossierConseil {
+                        etablissement_id: etab,
+                        conseil_id: conseil_harry_af.id,
+                        eleve_id: harry.id,
+                        actor_user_id: prof_rogue.user_id,
+                    },
+                )
+                .await?
+            };
         if dossier_harry_af.decided_at.is_none() {
             let _ = self
                 .decider_dossier_conseil_for_actor(
@@ -3173,7 +3092,8 @@ impl PgEnt {
                         heure_fin: NaiveTime::from_hms_opt(11, 45, 0).unwrap(),
                         kind: EntretienPsyKind::Individuel,
                         motif: RDV_PSY_AG_AUDIT.into(),
-                        note_interne: "Seed labo lot AG-A — créneau J+10 pour audit API psy.".into(),
+                        note_interne: "Seed labo lot AG-A — créneau J+10 pour audit API psy."
+                            .into(),
                         signale_famille: true,
                         actor_user_id: psy.user_id,
                     },
@@ -3221,7 +3141,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "REGLEMENT_LAB".into(),
                     titre: "Règlement intérieur — signature requise".into(),
-                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne.".into(),
+                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(30)),
                     actor_user_id: cpe.user_id,
@@ -3237,7 +3158,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "CHARTE_LAB".into(),
                     titre: "Charte numérique — signature requise".into(),
-                    corps: "Merci de lire et signer la charte d'usage des outils numériques.".into(),
+                    corps: "Merci de lire et signer la charte d'usage des outils numériques."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(21)),
                     actor_user_id: cpe.user_id,
@@ -3429,8 +3351,7 @@ impl PgEnt {
             let luna_deja_carnet_ah = carnet_luna
                 .iter()
                 .any(|c| c.titre.starts_with(LUNA_CARNET_AH_PREFIX));
-            if !luna_deja_carnet_ah
-                && !carnet_luna.iter().any(|c| c.titre == LUNA_CARNET_AI_TITRE)
+            if !luna_deja_carnet_ah && !carnet_luna.iter().any(|c| c.titre == LUNA_CARNET_AI_TITRE)
             {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
@@ -3626,9 +3547,10 @@ impl PgEnt {
                 true,
             )
             .await?;
-        if !dispenses_harry_aj.iter().any(|d| {
-            d.motif == DispenseVsMotif::Eps && d.statut == DispenseVsStatut::Active
-        }) {
+        if !dispenses_harry_aj
+            .iter()
+            .any(|d| d.motif == DispenseVsMotif::Eps && d.statut == DispenseVsStatut::Active)
+        {
             self.poser_dispense_vs_for_actor(
                 Role::Cpe.as_str(),
                 PoserDispenseVs {
@@ -3697,12 +3619,7 @@ impl PgEnt {
         };
         if facture_draco_aj.statut == FactureStatut::Brouillon {
             let _ = self
-                .emettre_facture_for_actor(
-                    etab,
-                    facture_draco_aj.id,
-                    compta.user_id,
-                    role_compta,
-                )
+                .emettre_facture_for_actor(etab, facture_draco_aj.id, compta.user_id, role_compta)
                 .await?;
         }
 
@@ -3809,9 +3726,7 @@ impl PgEnt {
                 .emettre_facture_for_actor(etab, facture_harry_2_id, compta.user_id, role_compta)
                 .await?;
         }
-        let reste_h2_ak = facture_h2_ak
-            .total_centimes
-            .saturating_sub(enc_h2_ak);
+        let reste_h2_ak = facture_h2_ak.total_centimes.saturating_sub(enc_h2_ak);
         debug_assert!(
             reste_h2_ak > 0 || facture_h2_ak.total_centimes == 0,
             "LAB-HARRY-2 seed audit : reste à payer attendu > 0"
@@ -3825,9 +3740,8 @@ impl PgEnt {
         let fils_harry = self
             .list_fils_for_actor(etab, cpe.user_id, role_cpe, Some(harry.id), false, None)
             .await?;
-        let fil_cpe_audit_id = if let Some(f) = fils_harry
-            .iter()
-            .find(|f| f.sujet == FIL_CPE_AUDIT_SUJET)
+        let fil_cpe_audit_id = if let Some(f) =
+            fils_harry.iter().find(|f| f.sujet == FIL_CPE_AUDIT_SUJET)
         {
             f.id
         } else {
@@ -3993,9 +3907,9 @@ impl PgEnt {
             let carnet_cedric_am = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cedric.id)
                 .await?;
-            let cedric_a_carnet_recent = carnet_cedric_am.iter().any(|c| {
-                c.visible_famille && c.date_entree >= seuil_carnet_recent
-            });
+            let cedric_a_carnet_recent = carnet_cedric_am
+                .iter()
+                .any(|c| c.visible_famille && c.date_entree >= seuil_carnet_recent);
             if !cedric_a_carnet_recent {
                 const CEDRIC_CARNET_AM_TITRE: &str = "AUDIT AM-A: Suivi positif Cedric (famille)";
                 self.creer_carnet_entree(CreerCarnetEntree {
@@ -4057,12 +3971,7 @@ impl PgEnt {
         let fin_as_pai_am = NaiveDate::from_ymd_opt(debut_as.year() + 1, 7, 5)
             .unwrap_or_else(|| debut_as + Duration::days(300));
         match self
-            .get_pai_for_actor(
-                etab,
-                inf.user_id,
-                Role::Infirmerie.as_str(),
-                harry.id,
-            )
+            .get_pai_for_actor(etab, inf.user_id, Role::Infirmerie.as_str(), harry.id)
             .await?
         {
             None => {
@@ -4138,12 +4047,7 @@ impl PgEnt {
         };
         if facture_draco_am.statut == FactureStatut::Brouillon {
             let _ = self
-                .emettre_facture_for_actor(
-                    etab,
-                    facture_draco_am.id,
-                    compta.user_id,
-                    role_compta,
-                )
+                .emettre_facture_for_actor(etab, facture_draco_am.id, compta.user_id, role_compta)
                 .await?;
         }
 
@@ -4235,7 +4139,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "REGLEMENT_LAB".into(),
                     titre: "Règlement intérieur — signature requise".into(),
-                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne.".into(),
+                    corps: "Merci de prendre connaissance du règlement et de le signer en ligne."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(30)),
                     actor_user_id: cpe.user_id,
@@ -4251,7 +4156,8 @@ impl PgEnt {
                     eleve_id: harry.id,
                     code: "CHARTE_LAB".into(),
                     titre: "Charte numérique — signature requise".into(),
-                    corps: "Merci de lire et signer la charte d'usage des outils numériques.".into(),
+                    corps: "Merci de lire et signer la charte d'usage des outils numériques."
+                        .into(),
                     annee_scolaire: annee.clone(),
                     echeance: Some(jour + Duration::days(21)),
                     actor_user_id: cpe.user_id,
@@ -4561,9 +4467,9 @@ impl PgEnt {
             let carnet_cedric_ap = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cedric.id)
                 .await?;
-            let cedric_a_carnet_recent = carnet_cedric_ap.iter().any(|c| {
-                c.visible_famille && c.date_entree >= seuil_carnet_recent_ap
-            });
+            let cedric_a_carnet_recent = carnet_cedric_ap
+                .iter()
+                .any(|c| c.visible_famille && c.date_entree >= seuil_carnet_recent_ap);
             if !cedric_a_carnet_recent {
                 const CEDRIC_CARNET_AP_TITRE: &str = "AUDIT AP-A: Suivi positif Cedric (famille)";
                 self.creer_carnet_entree(CreerCarnetEntree {
@@ -4601,12 +4507,7 @@ impl PgEnt {
         }
 
         let docs_harry_t0_ap = self
-            .list_documents_meta_eleve_for_actor(
-                etab,
-                administratif.user_id,
-                role_admini,
-                harry.id,
-            )
+            .list_documents_meta_eleve_for_actor(etab, administratif.user_id, role_admini, harry.id)
             .await?;
         if !docs_harry_t0_ap
             .iter()
@@ -4627,12 +4528,12 @@ impl PgEnt {
         let mandats_sepa_ap = self
             .list_mandats_sepa_for_actor(etab, compta.user_id, role_compta)
             .await?;
-        let harry_mandat_seed_ap = mandats_sepa_ap.iter().any(|m| {
-            m.foyer_id == harry.foyer_id && m.rum == rum_harry_sepa_ap
-        });
-        let harry_mandat_actif_ap = mandats_sepa_ap.iter().any(|m| {
-            m.foyer_id == harry.foyer_id && m.statut == MandatSepaStatut::Actif
-        });
+        let harry_mandat_seed_ap = mandats_sepa_ap
+            .iter()
+            .any(|m| m.foyer_id == harry.foyer_id && m.rum == rum_harry_sepa_ap);
+        let harry_mandat_actif_ap = mandats_sepa_ap
+            .iter()
+            .any(|m| m.foyer_id == harry.foyer_id && m.statut == MandatSepaStatut::Actif);
         if !harry_mandat_seed_ap && !harry_mandat_actif_ap {
             let _ = self
                 .creer_mandat_sepa_for_actor(
@@ -4681,10 +4582,7 @@ impl PgEnt {
             let carnet_ron = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron
-                .iter()
-                .any(|c| c.titre == RON_CARNET_AQ_TITRE)
-            {
+            if !carnet_ron.iter().any(|c| c.titre == RON_CARNET_AQ_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -4721,36 +4619,22 @@ impl PgEnt {
 
         if facture_harry.statut == FactureStatut::Brouillon {
             facture_harry = self
-                .emettre_facture_for_actor(
-                    etab,
-                    facture_harry.id,
-                    compta.user_id,
-                    role_compta,
-                )
+                .emettre_facture_for_actor(etab, facture_harry.id, compta.user_id, role_compta)
                 .await?;
         }
         let (_, _, _, enc_harry_1_aq, _, _, _) = self
             .get_facture_for_actor(etab, compta.user_id, role_compta, facture_harry.id)
             .await?;
-        let mut reste_lab_harry_aq = facture_harry
-            .total_centimes
-            .saturating_sub(enc_harry_1_aq);
+        let mut reste_lab_harry_aq = facture_harry.total_centimes.saturating_sub(enc_harry_1_aq);
         let (mut facture_h2_aq, _, _, enc_harry_2_aq, _, _, _) = self
             .get_facture_for_actor(etab, compta.user_id, role_compta, facture_harry_2_id)
             .await?;
         if facture_h2_aq.statut == FactureStatut::Brouillon {
             facture_h2_aq = self
-                .emettre_facture_for_actor(
-                    etab,
-                    facture_harry_2_id,
-                    compta.user_id,
-                    role_compta,
-                )
+                .emettre_facture_for_actor(etab, facture_harry_2_id, compta.user_id, role_compta)
                 .await?;
         }
-        let reste_h2_aq = facture_h2_aq
-            .total_centimes
-            .saturating_sub(enc_harry_2_aq);
+        let reste_h2_aq = facture_h2_aq.total_centimes.saturating_sub(enc_harry_2_aq);
         if reste_lab_harry_aq == 0 && reste_h2_aq > 0 {
             reste_lab_harry_aq = reste_h2_aq;
         } else if reste_lab_harry_aq == 0 && reste_h2_aq == 0 && facture_h2_aq.total_centimes > 0 {
@@ -4821,12 +4705,7 @@ impl PgEnt {
             let fin_as_pai_ar = NaiveDate::from_ymd_opt(debut_as.year() + 1, 7, 5)
                 .unwrap_or_else(|| debut_as + Duration::days(300));
             if self
-                .get_pai_for_actor(
-                    etab,
-                    inf.user_id,
-                    Role::Infirmerie.as_str(),
-                    neville.id,
-                )
+                .get_pai_for_actor(etab, inf.user_id, Role::Infirmerie.as_str(), neville.id)
                 .await?
                 .is_none()
             {
@@ -5336,10 +5215,7 @@ impl PgEnt {
             let carnet_cho_av = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_av
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_AV_TITRE)
-            {
+            if !carnet_cho_av.iter().any(|c| c.titre == CHO_CARNET_AV_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -5912,10 +5788,7 @@ impl PgEnt {
             let carnet_ron_ba = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron_ba
-                .iter()
-                .any(|c| c.titre == RON_CARNET_BA_TITRE)
-            {
+            if !carnet_ron_ba.iter().any(|c| c.titre == RON_CARNET_BA_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -6480,10 +6353,7 @@ impl PgEnt {
             let carnet_cho_bf = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_bf
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_BF_TITRE)
-            {
+            if !carnet_cho_bf.iter().any(|c| c.titre == CHO_CARNET_BF_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -7232,10 +7102,7 @@ impl PgEnt {
             let carnet_ron_bl = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron_bl
-                .iter()
-                .any(|c| c.titre == RON_CARNET_BL_TITRE)
-            {
+            if !carnet_ron_bl.iter().any(|c| c.titre == RON_CARNET_BL_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -7353,10 +7220,7 @@ impl PgEnt {
             let carnet_cho_bm = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_bm
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_BM_TITRE)
-            {
+            if !carnet_cho_bm.iter().any(|c| c.titre == CHO_CARNET_BM_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -7853,10 +7717,7 @@ impl PgEnt {
             let carnet_ron_bq = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron_bq
-                .iter()
-                .any(|c| c.titre == RON_CARNET_BQ_TITRE)
-            {
+            if !carnet_ron_bq.iter().any(|c| c.titre == RON_CARNET_BQ_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -7955,10 +7816,7 @@ impl PgEnt {
             let carnet_cho_br = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_br
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_BR_TITRE)
-            {
+            if !carnet_cho_br.iter().any(|c| c.titre == CHO_CARNET_BR_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -9444,16 +9302,11 @@ impl PgEnt {
         // carnet Seamus (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         if let Some(luna) = labo_eleve_prenom(eleves, "Luna") {
             const LUNA_NOTE_CG_LIB: &str = "Luna CG-A";
-            if !self
-                .notes_for_eleve(etab, luna.id)
-                .await?
-                .iter()
-                .any(|n| {
-                    n.libelle
-                        .as_deref()
-                        .is_some_and(|l| l.contains(LUNA_NOTE_CG_LIB))
-                })
-            {
+            if !self.notes_for_eleve(etab, luna.id).await?.iter().any(|n| {
+                n.libelle
+                    .as_deref()
+                    .is_some_and(|l| l.contains(LUNA_NOTE_CG_LIB))
+            }) {
                 self.saisir_note(SaisirNote {
                     etablissement_id: etab,
                     eleve_id: luna.id,
@@ -9504,10 +9357,7 @@ impl PgEnt {
             let carnet_cho_cg = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_cg
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_CG_TITRE)
-            {
+            if !carnet_cho_cg.iter().any(|c| c.titre == CHO_CARNET_CG_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -9550,16 +9400,11 @@ impl PgEnt {
         // --- Bot CH-A lot CH (zone exclusive CH-A) : note Harry, devoir Draco, carnet Ron (famille),
         // carnet Hermione (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         const HARRY_NOTE_CH_LIB: &str = "Harry CH-A";
-        if !self
-            .notes_for_eleve(etab, harry.id)
-            .await?
-            .iter()
-            .any(|n| {
-                n.libelle
-                    .as_deref()
-                    .is_some_and(|l| l.contains(HARRY_NOTE_CH_LIB))
-            })
-        {
+        if !self.notes_for_eleve(etab, harry.id).await?.iter().any(|n| {
+            n.libelle
+                .as_deref()
+                .is_some_and(|l| l.contains(HARRY_NOTE_CH_LIB))
+        }) {
             self.saisir_note(SaisirNote {
                 etablissement_id: etab,
                 eleve_id: harry.id,
@@ -9758,16 +9603,11 @@ impl PgEnt {
         // carnet Ron (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         if let Some(cho) = labo_eleve_prenom(eleves, "Cho") {
             const CHO_NOTE_CJ_LIB: &str = "Cho CJ-A";
-            if !self
-                .notes_for_eleve(etab, cho.id)
-                .await?
-                .iter()
-                .any(|n| {
-                    n.libelle
-                        .as_deref()
-                        .is_some_and(|l| l.contains(CHO_NOTE_CJ_LIB))
-                })
-            {
+            if !self.notes_for_eleve(etab, cho.id).await?.iter().any(|n| {
+                n.libelle
+                    .as_deref()
+                    .is_some_and(|l| l.contains(CHO_NOTE_CJ_LIB))
+            }) {
                 self.saisir_note(SaisirNote {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -9842,10 +9682,7 @@ impl PgEnt {
             let carnet_ron_cj = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron_cj
-                .iter()
-                .any(|c| c.titre == RON_CARNET_CJ_TITRE)
-            {
+            if !carnet_ron_cj.iter().any(|c| c.titre == RON_CARNET_CJ_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -9864,16 +9701,11 @@ impl PgEnt {
         // --- Bot CK-A lot CK (zone exclusive CK-A) : note Draco, devoir Harry, carnet Neville (famille),
         // carnet Cedric (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         const DRACO_NOTE_CK_LIB: &str = "Draco CK-A";
-        if !self
-            .notes_for_eleve(etab, draco.id)
-            .await?
-            .iter()
-            .any(|n| {
-                n.libelle
-                    .as_deref()
-                    .is_some_and(|l| l.contains(DRACO_NOTE_CK_LIB))
-            })
-        {
+        if !self.notes_for_eleve(etab, draco.id).await?.iter().any(|n| {
+            n.libelle
+                .as_deref()
+                .is_some_and(|l| l.contains(DRACO_NOTE_CK_LIB))
+        }) {
             self.saisir_note(SaisirNote {
                 etablissement_id: etab,
                 eleve_id: draco.id,
@@ -9968,16 +9800,11 @@ impl PgEnt {
         // carnet Seamus (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         if let Some(ginny) = labo_eleve_prenom(eleves, "Ginny") {
             const GINNY_NOTE_CL_LIB: &str = "Ginny CL-A";
-            if !self
-                .notes_for_eleve(etab, ginny.id)
-                .await?
-                .iter()
-                .any(|n| {
-                    n.libelle
-                        .as_deref()
-                        .is_some_and(|l| l.contains(GINNY_NOTE_CL_LIB))
-                })
-            {
+            if !self.notes_for_eleve(etab, ginny.id).await?.iter().any(|n| {
+                n.libelle
+                    .as_deref()
+                    .is_some_and(|l| l.contains(GINNY_NOTE_CL_LIB))
+            }) {
                 self.saisir_note(SaisirNote {
                     etablissement_id: etab,
                     eleve_id: ginny.id,
@@ -10028,10 +9855,7 @@ impl PgEnt {
             let carnet_cho_cl = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), cho.id)
                 .await?;
-            if !carnet_cho_cl
-                .iter()
-                .any(|c| c.titre == CHO_CARNET_CL_TITRE)
-            {
+            if !carnet_cho_cl.iter().any(|c| c.titre == CHO_CARNET_CL_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -10287,16 +10111,11 @@ impl PgEnt {
         // carnet Ron (famille) ; ré-ensure commission Harry jour J (sans absence jour J, garde abs=1 com=1).
         if let Some(cho) = labo_eleve_prenom(eleves, "Cho") {
             const CHO_NOTE_CO_LIB: &str = "Cho CO-A";
-            if !self
-                .notes_for_eleve(etab, cho.id)
-                .await?
-                .iter()
-                .any(|n| {
-                    n.libelle
-                        .as_deref()
-                        .is_some_and(|l| l.contains(CHO_NOTE_CO_LIB))
-                })
-            {
+            if !self.notes_for_eleve(etab, cho.id).await?.iter().any(|n| {
+                n.libelle
+                    .as_deref()
+                    .is_some_and(|l| l.contains(CHO_NOTE_CO_LIB))
+            }) {
                 self.saisir_note(SaisirNote {
                     etablissement_id: etab,
                     eleve_id: cho.id,
@@ -10371,10 +10190,7 @@ impl PgEnt {
             let carnet_ron_co = self
                 .list_carnet_for_actor(etab, cpe.user_id, Role::Cpe.as_str(), ron.id)
                 .await?;
-            if !carnet_ron_co
-                .iter()
-                .any(|c| c.titre == RON_CARNET_CO_TITRE)
-            {
+            if !carnet_ron_co.iter().any(|c| c.titre == RON_CARNET_CO_TITRE) {
                 self.creer_carnet_entree(CreerCarnetEntree {
                     etablissement_id: etab,
                     eleve_id: ron.id,
@@ -10428,8 +10244,15 @@ impl PgEnt {
         date_fin: NaiveDate,
         actor_user_id: &str,
     ) -> Result<domain_eleve::NotePeriode, EntDbError> {
-        self.ensure_note_periode_lab(etab, "T1", "Trimestre 1", date_debut, date_fin, actor_user_id)
-            .await
+        self.ensure_note_periode_lab(
+            etab,
+            "T1",
+            "Trimestre 1",
+            date_debut,
+            date_fin,
+            actor_user_id,
+        )
+        .await
     }
 
     async fn ensure_note_periode_lab(
@@ -10496,7 +10319,9 @@ impl PgEnt {
 }
 
 fn labo_eleve_prenom<'a>(eleves: &'a [LaboEleve], prenom: &str) -> Option<&'a LaboEleve> {
-    eleves.iter().find(|e| e.prenom.eq_ignore_ascii_case(prenom))
+    eleves
+        .iter()
+        .find(|e| e.prenom.eq_ignore_ascii_case(prenom))
 }
 
 /// Lundi de la semaine calendaire du jour (ISO).
@@ -10505,13 +10330,14 @@ fn debut_semaine_lundi(jour: NaiveDate) -> NaiveDate {
 }
 
 /// PDF minimal valide pour justificatif d'absence seed.
-const PDF_JUSTIF_MINIMAL: &[u8] = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n";
+const PDF_JUSTIF_MINIMAL: &[u8] =
+    b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n";
 
 /// PNG 1×1 px (trombi seed).
 const LABO_PNG_1X1: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-    0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
-    0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8,
-    0xcf, 0xc0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0xd4, 0xef, 0x00, 0x00,
-    0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x05, 0xfe, 0xd4, 0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];

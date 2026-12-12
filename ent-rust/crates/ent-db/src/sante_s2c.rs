@@ -65,7 +65,12 @@ pub enum AudienceConsigne {
 }
 
 impl AudienceConsigne {
-    pub const TOUTES: [Self; 4] = [Self::Restauration, Self::Professeurs, Self::Sorties, Self::InternatNuit];
+    pub const TOUTES: [Self; 4] = [
+        Self::Restauration,
+        Self::Professeurs,
+        Self::Sorties,
+        Self::InternatNuit,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -88,7 +93,9 @@ pub struct EntreeCatalogue {
     pub audiences: &'static [AudienceConsigne],
 }
 
-use AudienceConsigne::{InternatNuit as NUI, Professeurs as PRO, Restauration as RST, Sorties as SOR};
+use AudienceConsigne::{
+    InternatNuit as NUI, Professeurs as PRO, Restauration as RST, Sorties as SOR,
+};
 
 macro_rules! c {
     ($code:literal, $libelle:literal, [$($a:ident),*]) => {
@@ -99,44 +106,168 @@ macro_rules! c {
 /// Catalogue des consignes (S2 : §9.3 et §30.9). Toute addition passe par le référent du produit (Q-S3) et par le
 /// lint « aucune maladie » (R-S4) ; la base refuse tout code absent (6412, test de concordance).
 pub const CATALOGUE: &[EntreeCatalogue] = &[
-    c!("repas_sans_arachide", "Repas : servir sans arachide", [RST, SOR, NUI]),
-    c!("repas_sans_fruits_a_coque", "Repas : servir sans fruits à coque", [RST, SOR, NUI]),
-    c!("repas_sans_lait", "Repas : servir sans lait ni produits laitiers", [RST, SOR, NUI]),
-    c!("repas_sans_oeuf", "Repas : servir sans œuf", [RST, SOR, NUI]),
-    c!("repas_sans_gluten", "Repas : servir sans gluten", [RST, SOR, NUI]),
-    c!("repas_sans_poisson", "Repas : servir sans poisson ni fruits de mer", [RST, SOR, NUI]),
-    c!("repas_panier", "Repas : panier repas fourni par la famille, à garder au frais", [RST, SOR, NUI]),
-    c!("pai_alimentaire", "Repas : suivre les consignes du chef de cuisine pour cet élève", [RST]),
-    c!("pas_de_nourriture_partagee", "Ne rien lui faire goûter, aucun partage de nourriture", [RST, PRO, SOR, NUI]),
-    c!("passage_prioritaire_cantine", "Le laisser passer en priorité à la cantine", [RST]),
-    c!("repas_a_heure_fixe", "Lui permettre de manger à heure fixe", [RST, SOR, NUI]),
-    c!("collation_autorisee_en_classe", "Autoriser une collation en classe", [PRO, SOR]),
-    c!("trousse_urgence", "Trousse d'urgence : la garder à portée, l'emporter en sortie", [RST, PRO, SOR, NUI]),
+    c!(
+        "repas_sans_arachide",
+        "Repas : servir sans arachide",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_sans_fruits_a_coque",
+        "Repas : servir sans fruits à coque",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_sans_lait",
+        "Repas : servir sans lait ni produits laitiers",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_sans_oeuf",
+        "Repas : servir sans œuf",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_sans_gluten",
+        "Repas : servir sans gluten",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_sans_poisson",
+        "Repas : servir sans poisson ni fruits de mer",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "repas_panier",
+        "Repas : panier repas fourni par la famille, à garder au frais",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "pai_alimentaire",
+        "Repas : suivre les consignes du chef de cuisine pour cet élève",
+        [RST]
+    ),
+    c!(
+        "pas_de_nourriture_partagee",
+        "Ne rien lui faire goûter, aucun partage de nourriture",
+        [RST, PRO, SOR, NUI]
+    ),
+    c!(
+        "passage_prioritaire_cantine",
+        "Le laisser passer en priorité à la cantine",
+        [RST]
+    ),
+    c!(
+        "repas_a_heure_fixe",
+        "Lui permettre de manger à heure fixe",
+        [RST, SOR, NUI]
+    ),
+    c!(
+        "collation_autorisee_en_classe",
+        "Autoriser une collation en classe",
+        [PRO, SOR]
+    ),
+    c!(
+        "trousse_urgence",
+        "Trousse d'urgence : la garder à portée, l'emporter en sortie",
+        [RST, PRO, SOR, NUI]
+    ),
     c!("sortie_avec_trousse", "Sortie : emporter sa trousse", [SOR]),
-    c!("nuitee_avec_trousse", "Nuitée : la trousse reste auprès de l'adulte référent", [SOR, NUI]),
-    c!("appeler_15_d_abord", "En cas de malaise : appeler le 15 d'abord, puis l'infirmerie", [RST, PRO, SOR, NUI]),
-    c!("prevenir_infirmerie", "Prévenir l'infirmerie au moindre doute", [RST, PRO, SOR, NUI]),
-    c!("prevenir_infirmerie_malaise", "En cas de malaise : prévenir l'infirmerie", [RST, PRO, SOR, NUI]),
-    c!("ne_pas_laisser_seul_en_crise", "En cas de malaise : ne jamais le laisser seul", [RST, PRO, SOR, NUI]),
+    c!(
+        "nuitee_avec_trousse",
+        "Nuitée : la trousse reste auprès de l'adulte référent",
+        [SOR, NUI]
+    ),
+    c!(
+        "appeler_15_d_abord",
+        "En cas de malaise : appeler le 15 d'abord, puis l'infirmerie",
+        [RST, PRO, SOR, NUI]
+    ),
+    c!(
+        "prevenir_infirmerie",
+        "Prévenir l'infirmerie au moindre doute",
+        [RST, PRO, SOR, NUI]
+    ),
+    c!(
+        "prevenir_infirmerie_malaise",
+        "En cas de malaise : prévenir l'infirmerie",
+        [RST, PRO, SOR, NUI]
+    ),
+    c!(
+        "ne_pas_laisser_seul_en_crise",
+        "En cas de malaise : ne jamais le laisser seul",
+        [RST, PRO, SOR, NUI]
+    ),
     c!("ne_pas_courir", "Ne pas le faire courir", [PRO, SOR]),
-    c!("pas_effort_intense", "Pas d'effort physique intense", [PRO, SOR]),
-    c!("pas_d_activite_en_hauteur", "Pas d'activité en hauteur", [PRO, SOR]),
+    c!(
+        "pas_effort_intense",
+        "Pas d'effort physique intense",
+        [PRO, SOR]
+    ),
+    c!(
+        "pas_d_activite_en_hauteur",
+        "Pas d'activité en hauteur",
+        [PRO, SOR]
+    ),
     c!("pas_de_piscine", "Pas de piscine", [PRO, SOR]),
-    c!("surveillance_rapprochee_piscine", "Piscine : surveillance rapprochée", [PRO, SOR]),
-    c!("acces_eau_libre", "Le laisser boire librement", [PRO, SOR, NUI]),
-    c!("acces_toilettes_libre", "Le laisser aller aux toilettes sans attendre", [PRO, SOR, NUI]),
+    c!(
+        "surveillance_rapprochee_piscine",
+        "Piscine : surveillance rapprochée",
+        [PRO, SOR]
+    ),
+    c!(
+        "acces_eau_libre",
+        "Le laisser boire librement",
+        [PRO, SOR, NUI]
+    ),
+    c!(
+        "acces_toilettes_libre",
+        "Le laisser aller aux toilettes sans attendre",
+        [PRO, SOR, NUI]
+    ),
     c!("pauses_autorisees", "Autoriser des pauses", [PRO, SOR]),
-    c!("eviter_chaleur", "Éviter l'exposition prolongée à la chaleur", [PRO, SOR]),
-    c!("exposition_soleil_limitee", "Limiter l'exposition au soleil", [PRO, SOR]),
-    c!("eviter_latex", "Ne pas utiliser de gants ni de ballons en latex", [RST, PRO, SOR, NUI]),
-    c!("eviter_lumieres_clignotantes", "Éviter les lumières clignotantes (écrans, spectacles)", [PRO, SOR, NUI]),
+    c!(
+        "eviter_chaleur",
+        "Éviter l'exposition prolongée à la chaleur",
+        [PRO, SOR]
+    ),
+    c!(
+        "exposition_soleil_limitee",
+        "Limiter l'exposition au soleil",
+        [PRO, SOR]
+    ),
+    c!(
+        "eviter_latex",
+        "Ne pas utiliser de gants ni de ballons en latex",
+        [RST, PRO, SOR, NUI]
+    ),
+    c!(
+        "eviter_lumieres_clignotantes",
+        "Éviter les lumières clignotantes (écrans, spectacles)",
+        [PRO, SOR, NUI]
+    ),
     c!("place_proche_sortie", "Le placer près de la porte", [PRO]),
     c!("ascenseur", "Autoriser l'ascenseur", [PRO, SOR, NUI]),
-    c!("accompagnement_escaliers", "L'accompagner dans les escaliers", [PRO, SOR, NUI]),
+    c!(
+        "accompagnement_escaliers",
+        "L'accompagner dans les escaliers",
+        [PRO, SOR, NUI]
+    ),
     // R-S51 (CS-67) : lue par la discipline à la saisie d'une confiscation (port `consigne_active`).
-    c!("telephone_suivi_medical_autorise", "Téléphone autorisé pour son suivi : ne pas le confisquer", [PRO, SOR, NUI]),
-    c!("traitement_a_heure_fixe_en_sortie", "Sortie : respecter l'heure convenue avec la famille et l'infirmerie", [SOR]),
-    c!("sortie_libre_lieu_refuge", "Le laisser rejoindre le lieu calme convenu", [PRO, SOR, NUI]),
+    c!(
+        "telephone_suivi_medical_autorise",
+        "Téléphone autorisé pour son suivi : ne pas le confisquer",
+        [PRO, SOR, NUI]
+    ),
+    c!(
+        "traitement_a_heure_fixe_en_sortie",
+        "Sortie : respecter l'heure convenue avec la famille et l'infirmerie",
+        [SOR]
+    ),
+    c!(
+        "sortie_libre_lieu_refuge",
+        "Le laisser rejoindre le lieu calme convenu",
+        [PRO, SOR, NUI]
+    ),
 ];
 
 pub fn du_catalogue(code: &str) -> Option<&'static EntreeCatalogue> {
@@ -148,15 +279,42 @@ fn libelle(code: &str) -> &'static str {
 }
 
 /// Motifs codés d'une consigne manuelle (sans PAI) : jamais de texte libre.
-pub const MOTIFS_MANUELLE: [&str; 4] = ["pai_en_preparation", "certificat_attendu", "arrivee_recente", "mesure_temporaire"];
+pub const MOTIFS_MANUELLE: [&str; 4] = [
+    "pai_en_preparation",
+    "certificat_attendu",
+    "arrivee_recente",
+    "mesure_temporaire",
+];
 pub const NATURES_TROUSSE: [&str; 3] = ["eleve", "collective", "ppms"];
 pub const ETATS_TROUSSE: [&str; 4] = ["presente", "sortie", "manquante", "retiree"];
 pub const CONSERVATIONS: [&str; 2] = ["ambiante", "froid"];
 /// Trousse de premiers secours (protocole national de 2000) : éléments contrôlés à l'inventaire.
-pub const ELEMENTS_TROUSSE: [&str; 13] = ["compresses", "pansements", "bandes", "sparadrap", "gants", "ciseaux",
-    "pince_a_echardes", "couverture_survie", "antiseptique", "poche_froid", "thermometre", "savon", "fiche_conduite"];
-pub const THEMES_PROTOCOLE: [&str; 9] = ["malaise", "plaie", "chute", "gene_respiratoire", "reaction_alimentaire_grave",
-    "perte_de_connaissance", "brulure", "saignement_de_nez", "autre"];
+pub const ELEMENTS_TROUSSE: [&str; 13] = [
+    "compresses",
+    "pansements",
+    "bandes",
+    "sparadrap",
+    "gants",
+    "ciseaux",
+    "pince_a_echardes",
+    "couverture_survie",
+    "antiseptique",
+    "poche_froid",
+    "thermometre",
+    "savon",
+    "fiche_conduite",
+];
+pub const THEMES_PROTOCOLE: [&str; 9] = [
+    "malaise",
+    "plaie",
+    "chute",
+    "gene_respiratoire",
+    "reaction_alimentaire_grave",
+    "perte_de_connaissance",
+    "brulure",
+    "saignement_de_nez",
+    "autre",
+];
 /// Contextes d'une fiche d'urgence : chacun lit l'audience correspondante.
 pub const CONTEXTES_FICHE: [&str; 4] = ["classe", "sortie", "nuit", "accompagnement"];
 /// Alerte de péremption d'une trousse : J-30.
@@ -166,22 +324,87 @@ pub const MANUELLE_MOIS: u32 = 3;
 
 pub const CONSIGNE_GENERALE: &str = "En cas d'urgence vitale : appeler le 15 (ou le 112), suivre les consignes du \
                                      médecin régulateur, puis prévenir l'infirmerie et la direction.";
-pub const CONSIGNE_SANS_CIBLE: &str = "Interdiction de remise sans personne nommée : ne remettre l'élève à \
+pub const CONSIGNE_SANS_CIBLE: &str =
+    "Interdiction de remise sans personne nommée : ne remettre l'élève à \
                                        personne sans l'accord de la direction.";
 pub const CONDUITE_DANS_LA_TROUSSE: &str = "Conduite à tenir : dans la trousse de l'élève.";
 
 /// Lint R-S4 : aucun nom de maladie, de médicament ou d'organe dans un code, un libellé ou un lieu de trousse.
 pub mod lint {
     /// Racines interdites (début de mot, sans accent).
-    const RACINES: &[&str] = &["asthm", "allerg", "anaphyl", "diabet", "insulin", "glyc", "epilep", "convuls", "cardi",
-        "poumon", "pulmon", "renal", "hemophil", "drepanocyt", "mucovisc", "cancer", "leucem", "tumeur", "autis",
-        "tdah", "hyperactiv", "dyslex", "depress", "anxi", "anorex", "boulim", "psych", "suicid", "scolios", "migrain",
-        "eczema", "coeliaq", "celiaq", "crohn", "hepat", "grossess", "enceinte", "contracept", "adrenalin", "epinephr",
-        "epipen", "anapen", "jext", "ventolin", "salbutam", "cortico", "ritalin", "methylphen", "paracetam", "ibupro",
-        "doliprane", "antibio", "medicament", "pathologi", "maladi", "handicap", "seizure", "vih", "sida", "glucagon",
-        "dextro", "injecteur", "seringue", "inhalat", "bronch", "antihistamin", "nebulis"];
+    const RACINES: &[&str] = &[
+        "asthm",
+        "allerg",
+        "anaphyl",
+        "diabet",
+        "insulin",
+        "glyc",
+        "epilep",
+        "convuls",
+        "cardi",
+        "poumon",
+        "pulmon",
+        "renal",
+        "hemophil",
+        "drepanocyt",
+        "mucovisc",
+        "cancer",
+        "leucem",
+        "tumeur",
+        "autis",
+        "tdah",
+        "hyperactiv",
+        "dyslex",
+        "depress",
+        "anxi",
+        "anorex",
+        "boulim",
+        "psych",
+        "suicid",
+        "scolios",
+        "migrain",
+        "eczema",
+        "coeliaq",
+        "celiaq",
+        "crohn",
+        "hepat",
+        "grossess",
+        "enceinte",
+        "contracept",
+        "adrenalin",
+        "epinephr",
+        "epipen",
+        "anapen",
+        "jext",
+        "ventolin",
+        "salbutam",
+        "cortico",
+        "ritalin",
+        "methylphen",
+        "paracetam",
+        "ibupro",
+        "doliprane",
+        "antibio",
+        "medicament",
+        "pathologi",
+        "maladi",
+        "handicap",
+        "seizure",
+        "vih",
+        "sida",
+        "glucagon",
+        "dextro",
+        "injecteur",
+        "seringue",
+        "inhalat",
+        "bronch",
+        "antihistamin",
+        "nebulis",
+    ];
     /// Racines cherchées **partout** dans le mot (hypoglycémie, antiallergique…).
-    const DEDANS: &[&str] = &["glyc", "allerg", "diabet", "insulin", "asthm", "epilep", "anaphyl"];
+    const DEDANS: &[&str] = &[
+        "glyc", "allerg", "diabet", "insulin", "asthm", "epilep", "anaphyl",
+    ];
     /// Mots entiers interdits (trop courts pour une racine).
     const MOTS: &[&str] = &["rein", "reins", "coeur", "foie", "cerveau"];
 
@@ -208,7 +431,11 @@ pub mod lint {
         let t = sans_accent(texte);
         t.split(|c: char| !c.is_alphanumeric())
             .filter(|m| !m.is_empty())
-            .find(|m| MOTS.contains(m) || RACINES.iter().any(|r| m.starts_with(r)) || DEDANS.iter().any(|r| m.contains(r)))
+            .find(|m| {
+                MOTS.contains(m)
+                    || RACINES.iter().any(|r| m.starts_with(r))
+                    || DEDANS.iter().any(|r| m.contains(r))
+            })
             .map(str::to_string)
     }
 }
@@ -238,11 +465,15 @@ pub mod regles {
         }
         match p.source.as_str() {
             "manuelle" => {
-                let motif = p.motif_manuelle.as_deref().ok_or("Motif obligatoire pour une consigne sans PAI.")?;
+                let motif = p
+                    .motif_manuelle
+                    .as_deref()
+                    .ok_or("Motif obligatoire pour une consigne sans PAI.")?;
                 if !MOTIFS_MANUELLE.contains(&motif) {
                     return Err("Motif hors liste.");
                 }
-                let au = p.au.ok_or("Une consigne sans PAI a une fin (3 mois au plus).")?;
+                let au =
+                    p.au.ok_or("Une consigne sans PAI a une fin (3 mois au plus).")?;
                 if au > fin_manuelle_max(du) {
                     return Err("Une consigne sans PAI dure 3 mois au plus.");
                 }
@@ -258,14 +489,19 @@ pub mod regles {
                     return Err("Le motif est réservé aux consignes sans PAI.");
                 }
             }
-            "certificat" => return Err("Les consignes tirées d'un certificat arrivent avec les inaptitudes (lot S4)."),
+            "certificat" => {
+                return Err(
+                    "Les consignes tirées d'un certificat arrivent avec les inaptitudes (lot S4).",
+                )
+            }
             _ => return Err("Source inconnue."),
         }
         Ok(())
     }
 
     pub fn fin_manuelle_max(du: NaiveDate) -> NaiveDate {
-        du.checked_add_months(Months::new(MANUELLE_MOIS)).unwrap_or(du)
+        du.checked_add_months(Months::new(MANUELLE_MOIS))
+            .unwrap_or(du)
     }
 
     /// Échéance d'une trousse au jour donné.
@@ -463,10 +699,22 @@ pub struct NumeroUrgence {
 }
 
 pub const NUMEROS_URGENCE: [NumeroUrgence; 4] = [
-    NumeroUrgence { numero: "15", libelle: "SAMU" },
-    NumeroUrgence { numero: "112", libelle: "Urgences, numéro européen" },
-    NumeroUrgence { numero: "18", libelle: "Pompiers" },
-    NumeroUrgence { numero: "114", libelle: "Urgences par SMS (personnes sourdes ou malentendantes)" },
+    NumeroUrgence {
+        numero: "15",
+        libelle: "SAMU",
+    },
+    NumeroUrgence {
+        numero: "112",
+        libelle: "Urgences, numéro européen",
+    },
+    NumeroUrgence {
+        numero: "18",
+        libelle: "Pompiers",
+    },
+    NumeroUrgence {
+        numero: "114",
+        libelle: "Urgences par SMS (personnes sourdes ou malentendantes)",
+    },
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -588,8 +836,12 @@ impl Lecteur {
 }
 
 /// Soignant actif du cercle (infirmier, remplaçante ou médecin).
-pub(crate) async fn soignant_du_cercle(conn: &mut PgConnection, etab: Uuid, user: Uuid, fonctions: &[&str])
-    -> Result<bool, EntDbError> {
+pub(crate) async fn soignant_du_cercle(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    fonctions: &[&str],
+) -> Result<bool, EntDbError> {
     let f: Vec<String> = fonctions.iter().map(|s| s.to_string()).collect();
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_san_cercle_membre c
@@ -611,7 +863,12 @@ pub(crate) const SOIGNANTS: [&str; 3] = ["infirmier", "remplacant", "medecin"];
 pub(crate) const INFIRMERIE: [&str; 2] = ["infirmier", "remplacant"];
 
 /// Élèves accompagnés ce jour par l'AESH `user` (CS-37).
-async fn eleves_aesh(conn: &mut PgConnection, etab: Uuid, user: Uuid, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+async fn eleves_aesh(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT a.eleve_id FROM ent_aesh_affectation a
            JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
@@ -629,7 +886,11 @@ async fn eleves_aesh(conn: &mut PgConnection, etab: Uuid, user: Uuid, jour: Naiv
 
 /// L'élève et les fiches fusionnées dans la sienne (chaîne comprise) : la santé ne **suit** pas une fusion (SD-16,
 /// rien n'est réécrit), mais elle se **lit** depuis la fiche conservée tant que l'infirmerie n'a pas republié.
-pub(crate) async fn dossiers_de(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn dossiers_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "WITH RECURSIVE d(id) AS (SELECT $2::uuid
                                   UNION SELECT x.id FROM ent_eleve x JOIN d ON x.fusionne_dans = d.id
@@ -643,8 +904,15 @@ pub(crate) async fn dossiers_de(conn: &mut PgConnection, etab: Uuid, eleve_id: U
     .map_err(db)
 }
 
-pub(crate) async fn jour_etab(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
-    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
+pub(crate) async fn jour_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
 const COLONNES_CONSIGNE: &str = "c.id, c.eleve_id, c.code,
@@ -656,8 +924,11 @@ const COLONNES_CONSIGNE: &str = "c.id, c.eleve_id, c.code,
 /// ce PAI est en vigueur (contre-revue S2c, constat 5 : la fin du PAI éteint ses consignes). S3a : le registre v2
 /// (`ent_san_pai`) fait foi dès qu'il connaît le PAI (la reprise garde l'identifiant) ; sinon l'ancien `ent_pai`.
 pub(crate) fn en_vigueur(j: &str) -> String {
-    format!("c.retire_le IS NULL AND c.du <= {j} AND (c.au IS NULL OR c.au >= {j})
-         AND (c.source <> 'pai' OR {})", pai_en_vigueur("c.etablissement_id", "c.source_ref", j))
+    format!(
+        "c.retire_le IS NULL AND c.du <= {j} AND (c.au IS NULL OR c.au >= {j})
+         AND (c.source <> 'pai' OR {})",
+        pai_en_vigueur("c.etablissement_id", "c.source_ref", j)
+    )
 }
 
 /// Le PAI `id` (registre v2, ou ancien PAI pas encore repris) est-il en vigueur au jour `j` ?
@@ -677,8 +948,12 @@ pub(crate) fn pai_en_vigueur(etab: &str, id: &str, j: &str) -> String {
 const COLONNES_TROUSSE_COURTE: &str =
     "t.id, t.eleve_id, t.lieu, t.portee_par_eleve, t.conservation, t.etat, t.peremption";
 
-async fn trousses_eleves(conn: &mut PgConnection, etab: Uuid, eleves: &[Uuid], cercle: bool)
-    -> Result<Vec<TrousseCourte>, EntDbError> {
+async fn trousses_eleves(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: &[Uuid],
+    cercle: bool,
+) -> Result<Vec<TrousseCourte>, EntDbError> {
     let mut l: Vec<TrousseCourte> = sqlx::query_as(&format!(
         "SELECT {COLONNES_TROUSSE_COURTE} FROM ent_san_trousse t
           WHERE t.etablissement_id = $1 AND t.eleve_id = ANY ($2) AND t.etat <> 'retiree'
@@ -697,8 +972,14 @@ async fn trousses_eleves(conn: &mut PgConnection, etab: Uuid, eleves: &[Uuid], c
     Ok(l)
 }
 
-pub(crate) async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve_id: Option<Uuid>,
-                   acteur: Option<Uuid>) -> Result<(), EntDbError> {
+pub(crate) async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    id: Uuid,
+    eleve_id: Option<Uuid>,
+    acteur: Option<Uuid>,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -715,17 +996,26 @@ pub(crate) async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &s
 
 fn lieu_valide(lieu: &str) -> Result<String, EntDbError> {
     if !texte_ligne(lieu, 1, 120) {
-        return Err(refus(RefusMetier::Invalide, "Lieu : une ligne, 120 caractères au plus."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Lieu : une ligne, 120 caractères au plus.",
+        ));
     }
     if lint::mot_medical(lieu).is_some() {
-        return Err(refus(RefusMetier::Invalide,
-                         "Le lieu dit où est la trousse, jamais pourquoi : aucun mot médical (R-S4)."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Le lieu dit où est la trousse, jamais pourquoi : aucun mot médical (R-S4).",
+        ));
     }
     Ok(lieu.trim().to_string())
 }
 
 /// Un texte de protocole cite-t-il un élève de l'établissement (prénom et nom, dans un sens ou l'autre) ?
-async fn cite_un_eleve(conn: &mut PgConnection, etab: Uuid, texte: &str) -> Result<bool, EntDbError> {
+async fn cite_un_eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    texte: &str,
+) -> Result<bool, EntDbError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_eleve e
                          WHERE e.etablissement_id = $1 AND length(btrim(e.nom)) >= 2 AND length(btrim(e.prenom)) >= 2
@@ -741,8 +1031,14 @@ async fn cite_un_eleve(conn: &mut PgConnection, etab: Uuid, texte: &str) -> Resu
 
 impl PgEnt {
     /// Ce que l'acteur lit pour cet élève (§9.1). Hors cercle, seul le personnel lit ; l'élève doit lui être visible.
-    async fn s2c_lecteur(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Option<Uuid>, jour: NaiveDate)
-        -> Result<Lecteur, EntDbError> {
+    async fn s2c_lecteur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Option<Uuid>,
+        jour: NaiveDate,
+    ) -> Result<Lecteur, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cercle = soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?;
         let aesh = match eleve_id {
@@ -750,7 +1046,11 @@ impl PgEnt {
             None => !eleves_aesh(&mut tx, etab, acteur, jour).await?.is_empty(),
         };
         tx.commit().await.map_err(db)?;
-        let mut l = Lecteur { cercle, aesh, audiences: Vec::new() };
+        let mut l = Lecteur {
+            cercle,
+            aesh,
+            audiences: Vec::new(),
+        };
         if cercle || !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Ok(l);
         }
@@ -759,8 +1059,14 @@ impl PgEnt {
             l.audiences.push(AudienceConsigne::Restauration);
         }
         let professeur = match eleve_id {
-            Some(e) => self.autoriser_eleve(etab, acteur, role, Action::ContraintesLire, e).await?,
-            None => self.a_action_quelconque(etab, acteur, role, Action::ContraintesLire).await?,
+            Some(e) => {
+                self.autoriser_eleve(etab, acteur, role, Action::ContraintesLire, e)
+                    .await?
+            }
+            None => {
+                self.a_action_quelconque(etab, acteur, role, Action::ContraintesLire)
+                    .await?
+            }
         };
         if professeur {
             l.audiences.push(AudienceConsigne::Professeurs);
@@ -782,7 +1088,12 @@ impl PgEnt {
         Ok(j)
     }
 
-    async fn s2c_eleve_existe(&self, conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<(), EntDbError> {
+    async fn s2c_eleve_existe(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
         )
@@ -791,7 +1102,11 @@ impl PgEnt {
         .fetch_one(conn)
         .await
         .map_err(db)?;
-        if ok { Ok(()) } else { Err(introuvable()) }
+        if ok {
+            Ok(())
+        } else {
+            Err(introuvable())
+        }
     }
 
     // ── Consignes ──────────────────────────────────────────────────────────────────────────────────────────
@@ -799,10 +1114,17 @@ impl PgEnt {
     /// Publier une consigne (SAN-200) : soignant du cercle, catalogue fermé, audiences permises, dates ; manuelle avec
     /// motif codé et 3 mois au plus (S-184, CS-34) ; PAI : le PAI actif de l'élève. Une seule consigne en vigueur par
     /// code et par élève.
-    pub async fn sante_consigne_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, p: PublierConsigne)
-        -> Result<ConsigneVue, EntDbError> {
+    pub async fn sante_consigne_publier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        p: PublierConsigne,
+    ) -> Result<ConsigneVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
@@ -836,14 +1158,20 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            let fin_pai = pai.ok_or(refus(RefusMetier::Invalide, "Aucun PAI actif de cet élève sous cette référence."))?;
+            let fin_pai = pai.ok_or(refus(
+                RefusMetier::Invalide,
+                "Aucun PAI actif de cet élève sous cette référence.",
+            ))?;
             // Une consigne tirée d'un PAI ne lui survit pas.
             if let Some(f) = fin_pai {
                 if au.is_none_or(|a| a > f) {
                     au = Some(f);
                 }
                 if f < du {
-                    return Err(refus(RefusMetier::Invalide, "Le PAI se termine avant le début de la consigne."));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "Le PAI se termine avant le début de la consigne.",
+                    ));
                 }
             }
         }
@@ -897,7 +1225,15 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        evenement(&mut tx, etab, types::CONSIGNE_PUBLIEE, id, Some(p.eleve_id), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::CONSIGNE_PUBLIEE,
+            id,
+            Some(p.eleve_id),
+            Some(acteur),
+        )
+        .await?;
         let v: ConsigneLigne = sqlx::query_as(&format!(
             "SELECT {COLONNES_CONSIGNE} FROM ent_san_consigne c WHERE c.etablissement_id = $1 AND c.id = $2"
         ))
@@ -911,10 +1247,17 @@ impl PgEnt {
     }
 
     /// Retirer une consigne (SAN-201) : retrait daté, une fois ; l'historique reste au cercle.
-    pub async fn sante_consigne_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<ConsigneVue, EntDbError> {
+    pub async fn sante_consigne_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<ConsigneVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
@@ -937,7 +1280,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        evenement(&mut tx, etab, types::CONSIGNE_RETIREE, id, Some(eleve_id), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::CONSIGNE_RETIREE,
+            id,
+            Some(eleve_id),
+            Some(acteur),
+        )
+        .await?;
         let v: ConsigneLigne = sqlx::query_as(&format!(
             "SELECT {COLONNES_CONSIGNE} FROM ent_san_consigne c WHERE c.etablissement_id = $1 AND c.id = $2"
         ))
@@ -952,16 +1303,24 @@ impl PgEnt {
 
     /// Consignes d'un élève (SAN-202, 217) : le cercle voit l'historique et les sources ; l'AESH de l'élève voit toutes
     /// les consignes en vigueur ; les autres adultes, celles de leur audience, sans source. Lecture tracée.
-    pub async fn sante_consignes_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<ConsignesEleve, EntDbError> {
+    pub async fn sante_consignes_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<ConsignesEleve, EntDbError> {
         let jour = self.s2c_n1(etab).await?;
-        let l = self.s2c_lecteur(etab, acteur, role, Some(eleve_id), jour).await?;
+        let l = self
+            .s2c_lecteur(etab, acteur, role, Some(eleve_id), jour)
+            .await?;
         if !l.lit_quelque_chose() {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_eleve_existe(&mut tx, etab, eleve_id).await?;
-        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve_id)
+            .await?;
         let tout = l.cercle || l.aesh;
         let dossiers = dossiers_de(&mut tx, etab, eleve_id).await?;
         let audiences: Vec<&str> = l.audiences.iter().map(|a| a.as_str()).collect();
@@ -987,7 +1346,8 @@ impl PgEnt {
         .map_err(db)?;
         let trousses = trousses_eleves(&mut tx, etab, &dossiers, l.cercle).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "consignes").await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "consignes")
+            .await?;
         Ok(ConsignesEleve {
             eleve_id,
             cercle: l.cercle,
@@ -998,40 +1358,64 @@ impl PgEnt {
 
     /// Liste du jour d'une audience (SAN-203 ; restauration, internat, sorties, professeurs pour leurs élèves ; `aesh`
     /// pour les élèves accompagnés ce jour). Le cercle lit toute audience. Lecture tracée.
-    pub async fn sante_consignes_du_jour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, audience: &str)
-        -> Result<ListeDuJour, EntDbError> {
+    pub async fn sante_consignes_du_jour_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        audience: &str,
+    ) -> Result<ListeDuJour, EntDbError> {
         let jour = self.s2c_n1(etab).await?;
         let l = self.s2c_lecteur(etab, acteur, role, None, jour).await?;
-        let (filtre, limite): (Option<AudienceConsigne>, Option<HashSet<Uuid>>) = if audience == "aesh" {
-            if !l.aesh {
-                return Err(EntDbError::Forbidden);
-            }
-            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let e = eleves_aesh(&mut tx, etab, acteur, jour).await?;
-            tx.commit().await.map_err(db)?;
-            (None, Some(e.into_iter().collect()))
-        } else {
-            let a = AudienceConsigne::parse(audience).ok_or(refus(RefusMetier::Invalide, "Audience inconnue."))?;
-            if !l.cercle && !l.audiences.contains(&a) {
-                return Err(EntDbError::Forbidden);
-            }
-            let limite = if a == AudienceConsigne::Professeurs && !l.cercle {
-                self.eleves_autorises(etab, acteur, role, Action::ContraintesLire).await?
+        let (filtre, limite): (Option<AudienceConsigne>, Option<HashSet<Uuid>>) =
+            if audience == "aesh" {
+                if !l.aesh {
+                    return Err(EntDbError::Forbidden);
+                }
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let e = eleves_aesh(&mut tx, etab, acteur, jour).await?;
+                tx.commit().await.map_err(db)?;
+                (None, Some(e.into_iter().collect()))
             } else {
-                None
+                let a = AudienceConsigne::parse(audience)
+                    .ok_or(refus(RefusMetier::Invalide, "Audience inconnue."))?;
+                if !l.cercle && !l.audiences.contains(&a) {
+                    return Err(EntDbError::Forbidden);
+                }
+                let limite = if a == AudienceConsigne::Professeurs && !l.cercle {
+                    self.eleves_autorises(etab, acteur, role, Action::ContraintesLire)
+                        .await?
+                } else {
+                    None
+                };
+                (Some(a), limite)
             };
-            (Some(a), limite)
-        };
-        let (eleves, masques) = self.s2c_liste(etab, acteur, role, jour, filtre, limite.as_ref(), l.cercle).await?;
-        self.tracer_acces_sante(etab, acteur, role, None, "consignes").await?;
-        Ok(ListeDuJour { audience: audience.to_string(), jour, eleves, masques })
+        let (eleves, masques) = self
+            .s2c_liste(etab, acteur, role, jour, filtre, limite.as_ref(), l.cercle)
+            .await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes")
+            .await?;
+        Ok(ListeDuJour {
+            audience: audience.to_string(),
+            jour,
+            eleves,
+            masques,
+        })
     }
 
     /// Liste nominative d'une audience ; les élèves à fiche protégée que l'acteur ne doit pas voir (E6) en sont
     /// retirés et seulement comptés (contre-revue S2c, constat 2).
     #[allow(clippy::too_many_arguments)]
-    async fn s2c_liste(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate, filtre: Option<AudienceConsigne>,
-                       limite: Option<&HashSet<Uuid>>, cercle: bool) -> Result<(Vec<LigneDuJour>, usize), EntDbError> {
+    async fn s2c_liste(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+        filtre: Option<AudienceConsigne>,
+        limite: Option<&HashSet<Uuid>>,
+        cercle: bool,
+    ) -> Result<(Vec<LigneDuJour>, usize), EntDbError> {
         #[derive(sqlx::FromRow)]
         struct L {
             #[sqlx(flatten)]
@@ -1062,10 +1446,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let tous: Vec<Uuid> = lignes.iter().map(|x| x.c.eleve_id).collect::<HashSet<_>>().into_iter().collect();
+        let tous: Vec<Uuid> = lignes
+            .iter()
+            .map(|x| x.c.eleve_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
         let profil = self.profil_champs_conn(&mut tx, etab, acteur, role).await?;
-        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &tous).await?;
-        let lignes: Vec<L> = lignes.into_iter().filter(|x| !caches.contains(&x.c.eleve_id)).collect();
+        let caches = self
+            .proteges_caches_conn(&mut tx, etab, role, &profil, &tous)
+            .await?;
+        let lignes: Vec<L> = lignes
+            .into_iter()
+            .filter(|x| !caches.contains(&x.c.eleve_id))
+            .collect();
         let ids: Vec<Uuid> = tous.into_iter().filter(|e| !caches.contains(e)).collect();
         let trousses = trousses_eleves(&mut tx, etab, &ids, cercle).await?;
         tx.commit().await.map_err(db)?;
@@ -1079,7 +1473,11 @@ impl PgEnt {
                     prenom: x.prenom,
                     classe: x.classe,
                     consignes: Vec::new(),
-                    trousses: trousses.iter().filter(|t| t.eleve_id == Some(e)).cloned().collect(),
+                    trousses: trousses
+                        .iter()
+                        .filter(|t| t.eleve_id == Some(e))
+                        .cloned()
+                        .collect(),
                 })
                 .consignes
                 .push(x.c.vue(cercle));
@@ -1089,15 +1487,31 @@ impl PgEnt {
 
     /// Export de la liste « restauration » pour le prestataire (SAN-205, CS-56) : nom, classe, consignes, lieu de la
     /// trousse ; **sans source** ; validité du jour imprimée ; tracé et publié (`sante.consignes_exportees`).
-    pub async fn sante_consignes_export_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<ExportConsignes, EntDbError> {
+    pub async fn sante_consignes_export_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ExportConsignes, EntDbError> {
         let jour = self.s2c_n1(etab).await?;
         if !Role::parse(role).is_some_and(|r| r.is_staff())
-            || !self.a_action_etablissement(etab, acteur, role, Action::RepasGerer).await? {
+            || !self
+                .a_action_etablissement(etab, acteur, role, Action::RepasGerer)
+                .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let (eleves, masques) =
-            self.s2c_liste(etab, acteur, role, jour, Some(AudienceConsigne::Restauration), None, false).await?;
+        let (eleves, masques) = self
+            .s2c_liste(
+                etab,
+                acteur,
+                role,
+                jour,
+                Some(AudienceConsigne::Restauration),
+                None,
+                false,
+            )
+            .await?;
         let c = crate::sante_s2::regles::champ_csv;
         let mut out = format!(
             "{}\r\nNom;Prénom;Classe;Consignes;Trousse\r\n",
@@ -1105,19 +1519,47 @@ impl PgEnt {
                        jour.format("%d/%m/%Y")))
         );
         for e in &eleves {
-            let consignes = e.consignes.iter().map(|x| x.libelle).collect::<Vec<_>>().join(" / ");
-            let trousse = e.trousses.iter().map(|t| t.lieu.as_str()).collect::<Vec<_>>().join(" / ");
-            out.push_str(&format!("{};{};{};{};{}\r\n", c(&e.nom), c(&e.prenom), c(e.classe.as_deref().unwrap_or("")),
-                                  c(&consignes), c(&trousse)));
+            let consignes = e
+                .consignes
+                .iter()
+                .map(|x| x.libelle)
+                .collect::<Vec<_>>()
+                .join(" / ");
+            let trousse = e
+                .trousses
+                .iter()
+                .map(|t| t.lieu.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ");
+            out.push_str(&format!(
+                "{};{};{};{};{}\r\n",
+                c(&e.nom),
+                c(&e.prenom),
+                c(e.classe.as_deref().unwrap_or("")),
+                c(&consignes),
+                c(&trousse)
+            ));
         }
         if masques > 0 {
             out.push_str(&format!("{}\r\n", c(&format!(
                 "{masques} autre(s) élève(s) à fiche protégée : consignes à demander directement à l'infirmerie."))));
         }
-        let empreinte: String = Sha256::digest(out.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-        self.tracer_acces_sante(etab, acteur, role, None, "consignes_export").await?;
+        let empreinte: String = Sha256::digest(out.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes_export")
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        evenement(&mut tx, etab, types::CONSIGNES_EXPORTEES, Uuid::new_v4(), None, Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::CONSIGNES_EXPORTEES,
+            Uuid::new_v4(),
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ExportConsignes {
             nom_fichier: format!("restauration-{}.csv", jour.format("%Y-%m-%d")),
@@ -1129,7 +1571,12 @@ impl PgEnt {
 
     /// Port pour la discipline (R-S51, CS-67) et les autres socles : la consigne `code` est-elle en vigueur pour
     /// l'élève ce jour ? Aucune autre donnée. N-1 inactif : faux.
-    pub async fn sante_consigne_active(&self, etab: Uuid, eleve_id: Uuid, code: &str) -> Result<bool, EntDbError> {
+    pub async fn sante_consigne_active(
+        &self,
+        etab: Uuid,
+        eleve_id: Uuid,
+        code: &str,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // N-1 inactif : aucune consigne ; toute autre erreur remonte (jamais « pas de consigne » sur une panne).
         match exiger_n1(&mut tx, etab).await {
@@ -1159,10 +1606,16 @@ impl PgEnt {
     /// Alerte de l'infirmerie : fiches fusionnées dans une autre qui portent encore des consignes en vigueur ou des
     /// trousses. Elles restent lues depuis la fiche conservée ; l'infirmière les republie (ou les retire) sur la fiche
     /// conservée, puis retire l'ancienne. Cercle seulement ; lecture tracée.
-    pub async fn sante_fusions_a_reprendre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<FusionAReprendre>, EntDbError> {
+    pub async fn sante_fusions_a_reprendre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<FusionAReprendre>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
@@ -1184,8 +1637,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let l: Vec<FusionAReprendre> = l.into_iter().filter(|f| f.consignes + f.trousses > 0).collect();
-        self.tracer_acces_sante(etab, acteur, role, None, "consignes").await?;
+        let l: Vec<FusionAReprendre> = l
+            .into_iter()
+            .filter(|f| f.consignes + f.trousses > 0)
+            .collect();
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes")
+            .await?;
         Ok(l)
     }
 
@@ -1193,30 +1650,61 @@ impl PgEnt {
 
     /// Fiche d'urgence v2 (SAN-207) : cercle, AESH de l'élève, ou personnel ayant `sante.urgence_lire` sur l'élève.
     /// Joignables autorisés seulement ; consignes de l'audience du contexte ; trousses ; numéros ; filigrane. Tracée.
-    pub async fn sante_fiche_urgence_v2_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid,
-                                                  contexte: &str) -> Result<FicheUrgenceV2, EntDbError> {
-        self.fiche_urgence_v2(etab, acteur, role, eleve_id, contexte, false).await
+    pub async fn sante_fiche_urgence_v2_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        contexte: &str,
+    ) -> Result<FicheUrgenceV2, EntDbError> {
+        self.fiche_urgence_v2(etab, acteur, role, eleve_id, contexte, false)
+            .await
     }
 
     /// Fiche d'urgence minimale d'un participant de sortie pour son encadrant (S7-min) : l'appelant a déjà prouvé que
     /// l'acteur encadre la sortie et que l'élève y participe ; le lecteur est limité à l'audience « sorties ».
-    pub(crate) async fn sante_fiche_urgence_sortie(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<FicheUrgenceV2, EntDbError> {
-        self.fiche_urgence_v2(etab, acteur, role, eleve_id, "sortie", true).await
+    pub(crate) async fn sante_fiche_urgence_sortie(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<FicheUrgenceV2, EntDbError> {
+        self.fiche_urgence_v2(etab, acteur, role, eleve_id, "sortie", true)
+            .await
     }
 
-    async fn fiche_urgence_v2(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid, contexte: &str,
-                              encadrant_de_sortie: bool) -> Result<FicheUrgenceV2, EntDbError> {
+    async fn fiche_urgence_v2(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        contexte: &str,
+        encadrant_de_sortie: bool,
+    ) -> Result<FicheUrgenceV2, EntDbError> {
         let jour = self.s2c_n1(etab).await?;
-        let audience_ctx = regles::audience_du_contexte(contexte)
-            .ok_or(refus(RefusMetier::Invalide, "Contexte inconnu : classe, sortie, nuit ou accompagnement."))?;
+        let audience_ctx = regles::audience_du_contexte(contexte).ok_or(refus(
+            RefusMetier::Invalide,
+            "Contexte inconnu : classe, sortie, nuit ou accompagnement.",
+        ))?;
         let l = if encadrant_de_sortie {
-            Lecteur { cercle: false, aesh: false, audiences: vec![AudienceConsigne::Sorties] }
+            Lecteur {
+                cercle: false,
+                aesh: false,
+                audiences: vec![AudienceConsigne::Sorties],
+            }
         } else {
-            self.s2c_lecteur(etab, acteur, role, Some(eleve_id), jour).await?
+            self.s2c_lecteur(etab, acteur, role, Some(eleve_id), jour)
+                .await?
         };
-        let encadrant = !encadrant_de_sortie && !l.cercle && !l.aesh
-            && self.staff_eleve(etab, acteur, role, Action::SanteUrgenceLire, eleve_id).await?;
+        let encadrant = !encadrant_de_sortie
+            && !l.cercle
+            && !l.aesh
+            && self
+                .staff_eleve(etab, acteur, role, Action::SanteUrgenceLire, eleve_id)
+                .await?;
         if !(l.cercle || l.aesh || encadrant || encadrant_de_sortie) {
             return Err(EntDbError::Forbidden);
         }
@@ -1227,7 +1715,10 @@ impl PgEnt {
         let filtre: Option<AudienceConsigne> = if l.cercle || l.aesh {
             None
         } else {
-            let a = audience_ctx.ok_or(refus(RefusMetier::Invalide, "Contexte réservé à l'accompagnant de l'élève."))?;
+            let a = audience_ctx.ok_or(refus(
+                RefusMetier::Invalide,
+                "Contexte réservé à l'accompagnant de l'élève.",
+            ))?;
             if !l.audiences.contains(&a) {
                 return Err(EntDbError::Forbidden);
             }
@@ -1236,7 +1727,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_eleve_existe(&mut tx, etab, eleve_id).await?;
         if !encadrant_de_sortie {
-            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve_id).await?;
+            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve_id)
+                .await?;
         }
         let (nom, prenom, classe, naissance): (String, String, Option<String>, Option<NaiveDate>) = sqlx::query_as(
             "SELECT nom, prenom, classe, date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
@@ -1265,9 +1757,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let trousses = trousses_eleves(&mut tx, etab, &dossiers, l.cercle).await?;
-        let soins_suspendus = crate::sante_s3::soins_suspendus_de(&mut tx, etab, &dossiers, jour).await?;
-        let adultes_formes = crate::sante_s3::adultes_formes_de(&mut tx, etab, &dossiers, jour).await?;
-        let (interdites, sans_cible) = crate::sante_s2b::interdictions(&mut tx, etab, eleve_id, jour).await?;
+        let soins_suspendus =
+            crate::sante_s3::soins_suspendus_de(&mut tx, etab, &dossiers, jour).await?;
+        let adultes_formes =
+            crate::sante_s3::adultes_formes_de(&mut tx, etab, &dossiers, jour).await?;
+        let (interdites, sans_cible) =
+            crate::sante_s2b::interdictions(&mut tx, etab, eleve_id, jour).await?;
         let filigrane: String = sqlx::query_scalar(&format!(
             "SELECT 'Fiche confidentielle, ' || COALESCE((SELECT u.display_name FROM ent_user u WHERE u.id = $2), 'lecteur')
                     || ', ' || to_char(now() AT TIME ZONE {FUSEAU}, 'DD/MM/YYYY HH24:MI')"
@@ -1278,12 +1773,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let joignables = self.s2b_joignables(etab, eleve_id, jour, &interdites).await?;
-        let trousse_code = consignes.iter().any(|c| matches!(c.code.as_str(),
-            "trousse_urgence" | "sortie_avec_trousse" | "nuitee_avec_trousse"));
+        let joignables = self
+            .s2b_joignables(etab, eleve_id, jour, &interdites)
+            .await?;
+        let trousse_code = consignes.iter().any(|c| {
+            matches!(
+                c.code.as_str(),
+                "trousse_urgence" | "sortie_avec_trousse" | "nuitee_avec_trousse"
+            )
+        });
         let conduite = (trousse_code || !trousses.is_empty()).then_some(CONDUITE_DANS_LA_TROUSSE);
         // Fail-closed : la trace précède la réponse.
-        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "fiche_urgence").await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "fiche_urgence")
+            .await?;
         Ok(FicheUrgenceV2 {
             eleve_id,
             nom,
@@ -1298,8 +1800,11 @@ impl PgEnt {
             conduite_a_tenir: conduite,
             consigne_direction: sans_cible.then_some(CONSIGNE_SANS_CIBLE),
             adultes_formes,
-            soins_suspendus: soins_suspendus
-                .then_some(if l.cercle { crate::sante_s3::SOINS_SUSPENDUS } else { crate::sante_s3::APPELER_LE_15 }),
+            soins_suspendus: soins_suspendus.then_some(if l.cercle {
+                crate::sante_s3::SOINS_SUSPENDUS
+            } else {
+                crate::sante_s3::APPELER_LE_15
+            }),
             numeros: &NUMEROS_URGENCE,
             consigne_generale: CONSIGNE_GENERALE,
             filigrane,
@@ -1308,33 +1813,59 @@ impl PgEnt {
 
     // ── Trousses ───────────────────────────────────────────────────────────────────────────────────────────
 
-    async fn s2c_infirmerie(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<(), EntDbError> {
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(conn, etab, acteur, &INFIRMERIE).await? {
+    async fn s2c_infirmerie(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(conn, etab, acteur, &INFIRMERIE).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(conn, etab).await
     }
 
     /// Enregistrer une trousse (SAN-214) : élève, collective ou PPMS ; lieu sans mot médical ; contenu jamais saisi.
-    pub async fn sante_trousse_enregistrer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, t: EnregistrerTrousse)
-        -> Result<TrousseVue, EntDbError> {
+    pub async fn sante_trousse_enregistrer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        t: EnregistrerTrousse,
+    ) -> Result<TrousseVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_infirmerie(&mut tx, etab, acteur, role).await?;
-        if !NATURES_TROUSSE.contains(&t.nature.as_str()) || (t.nature == "eleve") != t.eleve_id.is_some() {
-            return Err(refus(RefusMetier::Invalide, "Nature de trousse : élève (avec l'élève), collective ou PPMS."));
+        if !NATURES_TROUSSE.contains(&t.nature.as_str())
+            || (t.nature == "eleve") != t.eleve_id.is_some()
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Nature de trousse : élève (avec l'élève), collective ou PPMS.",
+            ));
         }
         if t.portee_par_eleve && t.nature != "eleve" {
-            return Err(refus(RefusMetier::Invalide, "Seule une trousse d'élève peut être portée par l'élève."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Seule une trousse d'élève peut être portée par l'élève.",
+            ));
         }
         let conservation = t.conservation.unwrap_or_else(|| "ambiante".into());
         if !CONSERVATIONS.contains(&conservation.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Conservation : ambiante ou froid."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Conservation : ambiante ou froid.",
+            ));
         }
         let lieu = lieu_valide(&t.lieu)?;
         let jour = jour_etab(&mut tx, etab).await?;
         if t.peremption.is_some_and(|p| p < jour) {
-            return Err(refus(RefusMetier::Invalide, "Trousse déjà périmée : à renouveler avant de l'enregistrer."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Trousse déjà périmée : à renouveler avant de l'enregistrer.",
+            ));
         }
         if let Some(e) = t.eleve_id {
             self.s2c_eleve_existe(&mut tx, etab, e).await?;
@@ -1353,7 +1884,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if doublon {
-            return Err(refus(RefusMetier::Conflit, "Cette trousse est déjà enregistrée à ce lieu."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette trousse est déjà enregistrée à ce lieu.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1373,16 +1907,40 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        trousse_journal(&mut tx, etab, id, "enregistree", Some("presente"), Some(&lieu), t.peremption, acteur).await?;
-        evenement(&mut tx, etab, types::TROUSSE_ENREGISTREE, id, t.eleve_id, Some(acteur)).await?;
+        trousse_journal(
+            &mut tx,
+            etab,
+            id,
+            "enregistree",
+            Some("presente"),
+            Some(&lieu),
+            t.peremption,
+            acteur,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::TROUSSE_ENREGISTREE,
+            id,
+            t.eleve_id,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s2c_trousse(etab, id).await
     }
 
     /// Modifier une trousse (lieu, péremption renouvelée, état) : chaque changement est journalisé ; « retirée » est
     /// définitif.
-    pub async fn sante_trousse_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid,
-                                                  m: ModifierTrousse) -> Result<TrousseVue, EntDbError> {
+    pub async fn sante_trousse_modifier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        m: ModifierTrousse,
+    ) -> Result<TrousseVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_infirmerie(&mut tx, etab, acteur, role).await?;
         let avant: Option<(String, String, Option<NaiveDate>, Option<Uuid>)> = sqlx::query_as(
@@ -1395,7 +1953,10 @@ impl PgEnt {
         .map_err(db)?;
         let (etat, lieu, peremption, eleve_id) = avant.ok_or_else(introuvable)?;
         if etat == "retiree" {
-            return Err(refus(RefusMetier::Conflit, "Trousse retirée : enregistrez-en une nouvelle."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Trousse retirée : enregistrez-en une nouvelle.",
+            ));
         }
         let jour = jour_etab(&mut tx, etab).await?;
         let mut change = false;
@@ -1415,7 +1976,10 @@ impl PgEnt {
         }
         if let Some(p) = m.peremption {
             if p < jour {
-                return Err(refus(RefusMetier::Invalide, "Une nouvelle date de péremption est dans le futur."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Une nouvelle date de péremption est dans le futur.",
+                ));
             }
             if Some(p) != peremption {
                 sqlx::query("UPDATE ent_san_trousse SET peremption = $3, maj_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -1425,13 +1989,17 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
-                trousse_journal(&mut tx, etab, id, "peremption", None, None, Some(p), acteur).await?;
+                trousse_journal(&mut tx, etab, id, "peremption", None, None, Some(p), acteur)
+                    .await?;
                 change = true;
             }
         }
         if let Some(e) = m.etat.as_deref() {
             if !ETATS_TROUSSE.contains(&e) {
-                return Err(refus(RefusMetier::Invalide, "État : présente, sortie, manquante ou retirée."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "État : présente, sortie, manquante ou retirée.",
+                ));
             }
             if e != etat {
                 sqlx::query("UPDATE ent_san_trousse SET etat = $3, maj_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -1446,15 +2014,29 @@ impl PgEnt {
             }
         }
         if change {
-            evenement(&mut tx, etab, types::TROUSSE_MODIFIEE, id, eleve_id, Some(acteur)).await?;
+            evenement(
+                &mut tx,
+                etab,
+                types::TROUSSE_MODIFIEE,
+                id,
+                eleve_id,
+                Some(acteur),
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
         self.s2c_trousse(etab, id).await
     }
 
     /// Inventaire d'une trousse collective ou PPMS (SAN-216) : éléments manquants codés ; conforme si rien ne manque.
-    pub async fn sante_trousse_inventaire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid,
-                                                    inv: Inventaire) -> Result<TrousseVue, EntDbError> {
+    pub async fn sante_trousse_inventaire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        inv: Inventaire,
+    ) -> Result<TrousseVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_infirmerie(&mut tx, etab, acteur, role).await?;
         let t: Option<(String, String)> = sqlx::query_as(
@@ -1467,7 +2049,10 @@ impl PgEnt {
         .map_err(db)?;
         let (nature, etat) = t.ok_or_else(introuvable)?;
         if nature == "eleve" {
-            return Err(refus(RefusMetier::Invalide, "L'inventaire concerne la trousse collective ou PPMS."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'inventaire concerne la trousse collective ou PPMS.",
+            ));
         }
         if etat == "retiree" {
             return Err(refus(RefusMetier::Conflit, "Trousse retirée."));
@@ -1475,8 +2060,14 @@ impl PgEnt {
         let mut manquants = inv.manquants.clone();
         manquants.sort();
         manquants.dedup();
-        if manquants.iter().any(|m| !ELEMENTS_TROUSSE.contains(&m.as_str())) {
-            return Err(refus(RefusMetier::Invalide, "Élément hors liste de la trousse de premiers secours."));
+        if manquants
+            .iter()
+            .any(|m| !ELEMENTS_TROUSSE.contains(&m.as_str()))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Élément hors liste de la trousse de premiers secours.",
+            ));
         }
         let inv_id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_san_trousse_inventaire (id, etablissement_id, trousse_id, conforme, par)
@@ -1505,14 +2096,20 @@ impl PgEnt {
 
     /// Trousses de l'établissement pour l'infirmerie (échéances, dernier inventaire). `a_renouveler` : seulement les
     /// périmées et celles à J-30. Lecture tracée.
-    pub async fn sante_trousses_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a_renouveler: bool)
-        -> Result<Vec<TrousseVue>, EntDbError> {
+    pub async fn sante_trousses_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        a_renouveler: bool,
+    ) -> Result<Vec<TrousseVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2c_infirmerie(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         let l = trousses_lignes(&mut tx, etab, None).await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "trousses").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "trousses")
+            .await?;
         Ok(l.into_iter()
             .filter(|t| t.etat != "retiree")
             .map(|t| trousse_vue(t, jour))
@@ -1525,12 +2122,19 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, etab).await?;
         let l = trousses_lignes(&mut tx, etab, Some(id)).await?;
         tx.commit().await.map_err(db)?;
-        l.into_iter().next().map(|t| trousse_vue(t, jour)).ok_or_else(introuvable)
+        l.into_iter()
+            .next()
+            .map(|t| trousse_vue(t, jour))
+            .ok_or_else(introuvable)
     }
 
     /// Passage quotidien (SAN-215) : avis U0 à la famille d'une trousse d'élève périmée ou à J-30, une fois par date
     /// de péremption (clé d'idempotence). N-1 inactif : rien. Rend le nombre d'avis nouveaux.
-    pub async fn sante_trousses_peremptions_au(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+    pub async fn sante_trousses_peremptions_au(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         match exiger_n1(&mut tx, etab).await {
             Ok(()) => {}
@@ -1585,16 +2189,26 @@ impl PgEnt {
 
     /// Écrire un protocole générique ou une nouvelle version (SAN-211) : soignant du cercle ; aucun nom d'élève ;
     /// version figée avec empreinte ; elle attend la validation du médecin.
-    pub async fn sante_protocole_ecrire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, p: EcrireProtocole)
-        -> Result<ProtocoleVue, EntDbError> {
+    pub async fn sante_protocole_ecrire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        p: EcrireProtocole,
+    ) -> Result<ProtocoleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
         let n = p.contenu.trim().chars().count();
         if !(10..=8000).contains(&n) {
-            return Err(refus(RefusMetier::Invalide, "Contenu : 10 à 8 000 caractères."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Contenu : 10 à 8 000 caractères.",
+            ));
         }
         let (protocole_id, titre, version) = match p.protocole_id {
             Some(pid) => {
@@ -1628,22 +2242,30 @@ impl PgEnt {
                 }
                 let titre = p.titre.as_deref().unwrap_or("");
                 if !texte_ligne(titre, 3, 120) {
-                    return Err(refus(RefusMetier::Invalide, "Titre : une ligne, 3 à 120 caractères."));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "Titre : une ligne, 3 à 120 caractères.",
+                    ));
                 }
                 let titre = titre.trim().to_string();
                 let pid = Uuid::new_v4();
-                let r = sqlx::query("INSERT INTO ent_san_protocole (id, etablissement_id, theme, titre, cree_par)
-                                     VALUES ($1, $2, $3, $4, $5)")
-                    .bind(pid)
-                    .bind(etab)
-                    .bind(theme)
-                    .bind(&titre)
-                    .bind(acteur)
-                    .execute(&mut *tx)
-                    .await;
+                let r = sqlx::query(
+                    "INSERT INTO ent_san_protocole (id, etablissement_id, theme, titre, cree_par)
+                                     VALUES ($1, $2, $3, $4, $5)",
+                )
+                .bind(pid)
+                .bind(etab)
+                .bind(theme)
+                .bind(&titre)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await;
                 if let Err(sqlx::Error::Database(d)) = &r {
                     if d.is_unique_violation() {
-                        return Err(refus(RefusMetier::Conflit, "Un protocole porte déjà ce titre."));
+                        return Err(refus(
+                            RefusMetier::Conflit,
+                            "Un protocole porte déjà ce titre.",
+                        ));
                     }
                 }
                 r.map_err(db)?;
@@ -1651,7 +2273,10 @@ impl PgEnt {
             }
         };
         if cite_un_eleve(&mut tx, etab, &format!("{titre}\n{}", p.contenu)).await? {
-            return Err(refus(RefusMetier::Invalide, "Un protocole est générique : aucun nom d'élève."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un protocole est générique : aucun nom d'élève.",
+            ));
         }
         let empreinte = regles::empreinte_protocole(&titre, &p.contenu);
         let identique: bool = sqlx::query_scalar(
@@ -1665,7 +2290,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if identique {
-            return Err(refus(RefusMetier::Conflit, "Version identique à la dernière : rien à enregistrer."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Version identique à la dernière : rien à enregistrer.",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_san_protocole_version (id, etablissement_id, protocole_id, version, contenu, empreinte, ecrit_par)
@@ -1681,16 +2309,32 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evenement(&mut tx, etab, types::PROTOCOLE_MODIFIE, protocole_id, None, Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PROTOCOLE_MODIFIE,
+            protocole_id,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s2c_protocole(etab, protocole_id, true).await
     }
 
     /// Valider la dernière version d'un protocole (SAN-212) : médecin du cercle (R4311-7) ; une fois.
-    pub async fn sante_protocole_valider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, protocole_id: Uuid,
-                                                   version: i32) -> Result<ProtocoleVue, EntDbError> {
+    pub async fn sante_protocole_valider_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        protocole_id: Uuid,
+        version: i32,
+    ) -> Result<ProtocoleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &["medecin"]).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &["medecin"]).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
@@ -1731,7 +2375,10 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "Version déjà validée."));
         }
         if version != derniere {
-            return Err(refus(RefusMetier::Conflit, "Une version plus récente existe : validez la dernière."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Une version plus récente existe : validez la dernière.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_san_protocole_version SET valide_par = $4, valide_le = now()
@@ -1744,16 +2391,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evenement(&mut tx, etab, types::PROTOCOLE_VALIDE, protocole_id, None, Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PROTOCOLE_VALIDE,
+            protocole_id,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s2c_protocole(etab, protocole_id, true).await
     }
 
     /// Archiver un protocole (il n'est plus affiché ; ses versions restent).
-    pub async fn sante_protocole_archiver_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, protocole_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn sante_protocole_archiver_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        protocole_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff())
+            || !soignant_du_cercle(&mut tx, etab, acteur, &SOIGNANTS).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         exiger_n1(&mut tx, etab).await?;
@@ -1771,15 +2433,27 @@ impl PgEnt {
         if n == 0 {
             return Err(introuvable());
         }
-        evenement(&mut tx, etab, types::PROTOCOLE_MODIFIE, protocole_id, None, Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PROTOCOLE_MODIFIE,
+            protocole_id,
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Protocoles affichables (SAN-213) : tout personnel lit la version **validée** ; le cercle voit aussi la version
     /// en attente de validation. Aucune donnée personnelle : pas de trace d'accès.
-    pub async fn sante_protocoles_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<ProtocoleVue>, EntDbError> {
+    pub async fn sante_protocoles_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ProtocoleVue>, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -1804,16 +2478,22 @@ impl PgEnt {
         Ok(out)
     }
 
-    async fn s2c_protocole(&self, etab: Uuid, id: Uuid, cercle: bool) -> Result<ProtocoleVue, EntDbError> {
+    async fn s2c_protocole(
+        &self,
+        etab: Uuid,
+        id: Uuid,
+        cercle: bool,
+    ) -> Result<ProtocoleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (theme, titre): (String, String) =
-            sqlx::query_as("SELECT theme, titre FROM ent_san_protocole WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-                .ok_or_else(introuvable)?;
+        let (theme, titre): (String, String) = sqlx::query_as(
+            "SELECT theme, titre FROM ent_san_protocole WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let versions: Vec<VersionProtocole> = sqlx::query_as(
             "SELECT id, version, contenu, empreinte, ecrit_le, valide_le FROM ent_san_protocole_version
               WHERE etablissement_id = $1 AND protocole_id = $2 ORDER BY version DESC",
@@ -1830,13 +2510,27 @@ impl PgEnt {
         } else {
             None
         };
-        Ok(ProtocoleVue { id, theme, titre, en_vigueur, a_valider })
+        Ok(ProtocoleVue {
+            id,
+            theme,
+            titre,
+            en_vigueur,
+            a_valider,
+        })
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn trousse_journal(conn: &mut PgConnection, etab: Uuid, trousse_id: Uuid, nature: &str, etat: Option<&str>,
-                         lieu: Option<&str>, peremption: Option<NaiveDate>, par: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn trousse_journal(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    trousse_id: Uuid,
+    nature: &str,
+    etat: Option<&str>,
+    lieu: Option<&str>,
+    peremption: Option<NaiveDate>,
+    par: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_san_trousse_evenement (id, etablissement_id, trousse_id, nature, etat, lieu, peremption, par)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -1855,7 +2549,11 @@ pub(crate) async fn trousse_journal(conn: &mut PgConnection, etab: Uuid, trousse
     Ok(())
 }
 
-async fn trousses_lignes(conn: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<TrousseLigne>, EntDbError> {
+async fn trousses_lignes(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Option<Uuid>,
+) -> Result<Vec<TrousseLigne>, EntDbError> {
     sqlx::query_as(
         "SELECT t.id, t.nature, t.eleve_id, e.prenom, e.nom, e.classe, t.lieu, t.portee_par_eleve, t.conservation,
                 t.peremption, t.etat, i.fait_le AS inv_le, i.conforme AS inv_conforme,
@@ -1881,8 +2579,17 @@ async fn trousses_lignes(conn: &mut PgConnection, etab: Uuid, id: Option<Uuid>) 
 fn trousse_vue(t: TrousseLigne, jour: NaiveDate) -> TrousseVue {
     let libelle = match t.nature.as_str() {
         "eleve" => {
-            let initiale = t.nom.as_deref().and_then(|n| n.trim().chars().next()).map(|c| format!(" {c}.")).unwrap_or_default();
-            format!("Trousse, {}{}", t.prenom.as_deref().unwrap_or("élève").trim(), initiale)
+            let initiale = t
+                .nom
+                .as_deref()
+                .and_then(|n| n.trim().chars().next())
+                .map(|c| format!(" {c}."))
+                .unwrap_or_default();
+            format!(
+                "Trousse, {}{}",
+                t.prenom.as_deref().unwrap_or("élève").trim(),
+                initiale
+            )
         }
         "ppms" => "Trousse PPMS".to_string(),
         _ => "Trousse collective de premiers secours".to_string(),
@@ -1915,7 +2622,12 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
-    fn manuelle(code: &str, aud: Vec<AudienceConsigne>, du: &str, au: Option<&str>) -> PublierConsigne {
+    fn manuelle(
+        code: &str,
+        aud: Vec<AudienceConsigne>,
+        du: &str,
+        au: Option<&str>,
+    ) -> PublierConsigne {
         PublierConsigne {
             eleve_id: Uuid::nil(),
             code: code.into(),
@@ -1932,15 +2644,29 @@ mod tests {
     #[test]
     fn catalogue_sans_maladie() {
         for e in CATALOGUE {
-            assert!(lint::mot_medical(e.code).is_none(), "code médical : {}", e.code);
-            assert!(lint::mot_medical(e.libelle).is_none(), "libellé médical : {}", e.libelle);
+            assert!(
+                lint::mot_medical(e.code).is_none(),
+                "code médical : {}",
+                e.code
+            );
+            assert!(
+                lint::mot_medical(e.libelle).is_none(),
+                "libellé médical : {}",
+                e.libelle
+            );
             assert!(!e.audiences.is_empty(), "{} sans audience", e.code);
         }
         for t in THEMES_PROTOCOLE.iter().chain(ELEMENTS_TROUSSE.iter()) {
             assert!(lint::mot_medical(t).is_none(), "{t}");
         }
-        assert_eq!(lint::mot_medical("Frigo : insuline de Léa").as_deref(), Some("insuline"));
-        assert_eq!(lint::mot_medical("Sac rouge, Épipen dans la poche").as_deref(), Some("epipen"));
+        assert_eq!(
+            lint::mot_medical("Frigo : insuline de Léa").as_deref(),
+            Some("insuline")
+        );
+        assert_eq!(
+            lint::mot_medical("Sac rouge, Épipen dans la poche").as_deref(),
+            Some("epipen")
+        );
         assert_eq!(lint::mot_medical("Cœur de la salle"), Some("coeur".into()));
         // Contre-revue (constat 4) : forme décomposée (NFD) et racine au milieu du mot.
         assert!(lint::mot_medical("Sac du diabe\u{301}te").is_some());
@@ -1958,41 +2684,115 @@ mod tests {
         let mut codes = HashSet::new();
         for e in CATALOGUE {
             assert!(codes.insert(e.code), "code en double : {}", e.code);
-            assert!(sql.contains(&format!("'{}'", e.code)), "code absent de 6412 : {}", e.code);
+            assert!(
+                sql.contains(&format!("'{}'", e.code)),
+                "code absent de 6412 : {}",
+                e.code
+            );
         }
-        for x in MOTIFS_MANUELLE.iter().chain(ELEMENTS_TROUSSE.iter()).chain(THEMES_PROTOCOLE.iter()) {
+        for x in MOTIFS_MANUELLE
+            .iter()
+            .chain(ELEMENTS_TROUSSE.iter())
+            .chain(THEMES_PROTOCOLE.iter())
+        {
             assert!(sql.contains(&format!("'{x}'")), "{x} absent de 6412");
         }
         for a in AudienceConsigne::TOUTES {
             assert!(sql.contains(&format!("'{}'", a.as_str())));
             assert_eq!(AudienceConsigne::parse(a.as_str()), Some(a));
         }
-        let n = sql.split("code IN (").nth(1).unwrap().split("))").next().unwrap().matches('\'').count() / 2;
-        assert_eq!(n, CATALOGUE.len(), "la contrainte de la base a des codes hors catalogue");
+        let n = sql
+            .split("code IN (")
+            .nth(1)
+            .unwrap()
+            .split("))")
+            .next()
+            .unwrap()
+            .matches('\'')
+            .count()
+            / 2;
+        assert_eq!(
+            n,
+            CATALOGUE.len(),
+            "la contrainte de la base a des codes hors catalogue"
+        );
     }
 
     #[test]
     fn publication_manuelle_trois_mois() {
         let j = d("2026-11-30");
-        assert!(regles::verifier_publication(&manuelle("repas_sans_arachide", vec![RST], "2026-11-30", Some("2027-02-28")), j)
-            .is_ok());
-        assert!(regles::verifier_publication(&manuelle("repas_sans_arachide", vec![RST], "2026-11-30", Some("2027-03-01")), j)
-            .is_err());
-        assert!(regles::verifier_publication(&manuelle("repas_sans_arachide", vec![RST], "2026-11-30", None), j).is_err());
-        let mut sans_motif = manuelle("repas_sans_arachide", vec![RST], "2026-11-30", Some("2026-12-30"));
+        assert!(regles::verifier_publication(
+            &manuelle(
+                "repas_sans_arachide",
+                vec![RST],
+                "2026-11-30",
+                Some("2027-02-28")
+            ),
+            j
+        )
+        .is_ok());
+        assert!(regles::verifier_publication(
+            &manuelle(
+                "repas_sans_arachide",
+                vec![RST],
+                "2026-11-30",
+                Some("2027-03-01")
+            ),
+            j
+        )
+        .is_err());
+        assert!(regles::verifier_publication(
+            &manuelle("repas_sans_arachide", vec![RST], "2026-11-30", None),
+            j
+        )
+        .is_err());
+        let mut sans_motif = manuelle(
+            "repas_sans_arachide",
+            vec![RST],
+            "2026-11-30",
+            Some("2026-12-30"),
+        );
         sans_motif.motif_manuelle = None;
         assert!(regles::verifier_publication(&sans_motif, j).is_err());
         let mut motif_libre = sans_motif.clone();
         motif_libre.motif_manuelle = Some("il est allergique".into());
         assert!(regles::verifier_publication(&motif_libre, j).is_err());
         // Passé, audience non prévue, hors catalogue, aucune audience.
-        assert!(regles::verifier_publication(&manuelle("repas_sans_arachide", vec![RST], "2026-11-29", Some("2026-12-30")), j)
-            .is_err());
-        assert!(regles::verifier_publication(&manuelle("place_proche_sortie", vec![RST], "2026-11-30", Some("2026-12-30")), j)
-            .is_err());
-        assert!(regles::verifier_publication(&manuelle("allergie_arachide", vec![RST], "2026-11-30", Some("2026-12-30")), j)
-            .is_err());
-        assert!(regles::verifier_publication(&manuelle("ne_pas_courir", vec![], "2026-11-30", Some("2026-12-30")), j).is_err());
+        assert!(regles::verifier_publication(
+            &manuelle(
+                "repas_sans_arachide",
+                vec![RST],
+                "2026-11-29",
+                Some("2026-12-30")
+            ),
+            j
+        )
+        .is_err());
+        assert!(regles::verifier_publication(
+            &manuelle(
+                "place_proche_sortie",
+                vec![RST],
+                "2026-11-30",
+                Some("2026-12-30")
+            ),
+            j
+        )
+        .is_err());
+        assert!(regles::verifier_publication(
+            &manuelle(
+                "allergie_arachide",
+                vec![RST],
+                "2026-11-30",
+                Some("2026-12-30")
+            ),
+            j
+        )
+        .is_err());
+        assert!(regles::verifier_publication(
+            &manuelle("ne_pas_courir", vec![], "2026-11-30", Some("2026-12-30")),
+            j
+        )
+        .is_err());
         // PAI : référence obligatoire, pas de motif ; certificat : lot S4.
         let mut pai = manuelle("trousse_urgence", vec![PRO, SOR], "2026-11-30", None);
         pai.source = "pai".into();
@@ -2017,8 +2817,14 @@ mod tests {
         assert_eq!(regles::audience_du_contexte("tout"), None);
         assert_eq!(regles::fin_manuelle_max(d("2026-11-30")), d("2027-02-28"));
         let e1 = regles::empreinte_protocole("Malaise", "Allonger l'élève.\r\nAppeler.");
-        assert_eq!(e1, regles::empreinte_protocole(" Malaise ", "Allonger l'élève.\nAppeler.\n"));
+        assert_eq!(
+            e1,
+            regles::empreinte_protocole(" Malaise ", "Allonger l'élève.\nAppeler.\n")
+        );
         assert_eq!(e1.len(), 64);
-        assert_ne!(e1, regles::empreinte_protocole("Malaise", "Allonger l'élève."));
+        assert_ne!(
+            e1,
+            regles::empreinte_protocole("Malaise", "Allonger l'élève.")
+        );
     }
 }

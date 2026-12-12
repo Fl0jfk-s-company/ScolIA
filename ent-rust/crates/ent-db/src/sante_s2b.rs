@@ -30,8 +30,10 @@ use crate::ntf::service::{aviser, DemandeAvis, RefusAvis};
 use crate::outbox::Publier;
 use crate::ref_commun::db;
 use crate::sante_s1::refus;
-use crate::sante_s2::{brut, exiger_n1, heure_effective, maintenant, mouvement, regles, terminer_situation, MouvementVue,
-                      FUSEAU};
+use crate::sante_s2::{
+    brut, exiger_n1, heure_effective, maintenant, mouvement, regles, terminer_situation,
+    MouvementVue, FUSEAU,
+};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -43,11 +45,14 @@ pub const PREUVES: [&str; 2] = ["signature_tablette", "remis_a"];
 /// Causes d'une présentation refusée.
 pub const CAUSES_REFUS: [&str; 4] = ["interdite", "non_autorisee", "inconnue", "piece_absente"];
 
-pub const CONSIGNE_DIRECTION: &str = "Ne remettez pas l'élève. Gardez-le à l'infirmerie et appelez la direction.";
+pub const CONSIGNE_DIRECTION: &str =
+    "Ne remettez pas l'élève. Gardez-le à l'infirmerie et appelez la direction.";
 const REFUS_CONFIDENTIEL: &str = "Passage confidentiel : la famille n'est ni appelée ni informée.";
-const REFUS_MAJEUR: &str = "Élève majeur : sa famille n'est prévenue qu'avec son accord, à consigner.";
+const REFUS_MAJEUR: &str =
+    "Élève majeur : sa famille n'est prévenue qu'avec son accord, à consigner.";
 /// Contre-revue S2b (constat 3) : la règle de santé des familles n'adresse aucun avis aux parents d'un majeur.
-const REFUS_AVIS_MAJEUR: &str = "Élève majeur : aucun avis automatique n'atteint sa famille. Avec son accord, appelez-la \
+const REFUS_AVIS_MAJEUR: &str =
+    "Élève majeur : aucun avis automatique n'atteint sa famille. Avec son accord, appelez-la \
                                  et consignez l'appel.";
 const REFUS_PRESENT: &str = "L'élève doit être présent à l'infirmerie (arrivé, sans issue).";
 
@@ -211,7 +216,12 @@ struct Etat {
 }
 
 /// Confidentialité du mouvement, majorité et internat de l'élève, jour local.
-async fn etat(conn: &mut PgConnection, etab: Uuid, mouvement_id: Uuid, eleve_id: Uuid) -> Result<Etat, EntDbError> {
+async fn etat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mouvement_id: Uuid,
+    eleve_id: Uuid,
+) -> Result<Etat, EntDbError> {
     sqlx::query_as(
         "SELECT m.confidentiel,
                 COALESCE(ent_internat_eleve_majeur($1, $3, ent_aujourdhui_etab($1)), false) AS majeur,
@@ -230,8 +240,12 @@ async fn etat(conn: &mut PgConnection, etab: Uuid, mouvement_id: Uuid, eleve_id:
 
 /// Personnes visées par une interdiction de remise, de visite ou de contact (nom seulement), et interdiction sans
 /// personne identifiée. Même lecture que la liste de remise de l'internat.
-pub(crate) async fn interdictions(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, jour: NaiveDate)
-    -> Result<(Vec<PersonneInterdite>, bool), EntDbError> {
+pub(crate) async fn interdictions(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    jour: NaiveDate,
+) -> Result<(Vec<PersonneInterdite>, bool), EntDbError> {
     let noms: Vec<PersonneInterdite> = sqlx::query_as(
         "SELECT DISTINCT p.id AS personne_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom) AS nom
            FROM ent_eleve_interdiction i
@@ -262,13 +276,19 @@ pub(crate) async fn interdictions(conn: &mut PgConnection, etab: Uuid, eleve_id:
 }
 
 /// La personne existe dans l'établissement (sinon introuvable, sans violer de clé étrangère).
-async fn personne_existe(conn: &mut PgConnection, etab: Uuid, personne_id: Uuid) -> Result<(), EntDbError> {
-    let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2)")
-        .bind(etab)
-        .bind(personne_id)
-        .fetch_one(conn)
-        .await
-        .map_err(db)?;
+async fn personne_existe(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne_id: Uuid,
+) -> Result<(), EntDbError> {
+    let ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2)",
+    )
+    .bind(etab)
+    .bind(personne_id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
     if ok {
         Ok(())
     } else {
@@ -279,8 +299,12 @@ async fn personne_existe(conn: &mut PgConnection, etab: Uuid, personne_id: Uuid)
 /// Contre-revue S2b (constat 2) : personnes qu'on n'appelle pas (interdiction de communication), comme le moteur de
 /// notifications, chaîne de fusions comprise. « Ne pas solliciter » (réserve de la personne) ne retire pas un
 /// titulaire de l'appel d'un enfant malade : défaut prudent documenté.
-async fn a_ne_pas_appeler(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, jour: NaiveDate)
-    -> Result<Vec<Uuid>, EntDbError> {
+async fn a_ne_pas_appeler(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT x.id FROM ent_eleve_interdiction i
            JOIN ent_personne x ON x.etablissement_id = i.etablissement_id
@@ -297,8 +321,14 @@ async fn a_ne_pas_appeler(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, j
     .map_err(db)
 }
 
-async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, mouvement_id: Uuid, eleve_id: Uuid,
-                   acteur: Uuid) -> Result<(), EntDbError> {
+async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    mouvement_id: Uuid,
+    eleve_id: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -315,17 +345,32 @@ async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, mouveme
 
 fn refus_avis(e: RefusAvis) -> EntDbError {
     match e {
-        RefusAvis::SujetGele => refus(RefusMetier::Conflit, "Élève décédé : aucun avis n'est émis."),
-        RefusAvis::NatureDesactivee => refus(RefusMetier::Conflit, "L'établissement a désactivé cet avis."),
+        RefusAvis::SujetGele => refus(
+            RefusMetier::Conflit,
+            "Élève décédé : aucun avis n'est émis.",
+        ),
+        RefusAvis::NatureDesactivee => refus(
+            RefusMetier::Conflit,
+            "L'établissement a désactivé cet avis.",
+        ),
         RefusAvis::Base(e) => db(e),
-        _ => refus(RefusMetier::Invalide, "Avis refusé par le moteur de notifications."),
+        _ => refus(
+            RefusMetier::Invalide,
+            "Avis refusé par le moteur de notifications.",
+        ),
     }
 }
 
 impl PgEnt {
     /// Mouvement verrouillé d'un élève présent (arrivé, sans issue, non annulé), avec son état.
-    async fn s2b_present(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid)
-        -> Result<(crate::sante_s2::Brut, Etat), EntDbError> {
+    async fn s2b_present(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+    ) -> Result<(crate::sante_s2::Brut, Etat), EntDbError> {
         self.s2_soignant(conn, etab, acteur, role).await?;
         exiger_n1(conn, etab).await?;
         let b = brut(conn, etab, mouvement_id).await?;
@@ -338,8 +383,13 @@ impl PgEnt {
 
     /// Joignables dans l'ordre (titulaires de l'autorité parentale, puis contacts d'urgence validés), **sans aucune
     /// personne interdite**, avec « peut récupérer » lu par la règle unique du socle 4.
-    pub(crate) async fn s2b_joignables(&self, etab: Uuid, eleve_id: Uuid, jour: NaiveDate, interdites: &[PersonneInterdite])
-        -> Result<Vec<Joignable>, EntDbError> {
+    pub(crate) async fn s2b_joignables(
+        &self,
+        etab: Uuid,
+        eleve_id: Uuid,
+        jour: NaiveDate,
+        interdites: &[PersonneInterdite],
+    ) -> Result<Vec<Joignable>, EntDbError> {
         let responsables = self.responsables_bruts(etab, eleve_id).await?;
         let contacts = self.contacts_bruts(etab, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -349,17 +399,28 @@ impl PgEnt {
             .into_iter()
             .filter(|r| r.actif && r.autorite_parentale)
             .map(|r| (r.personne, r.lien, true))
-            .chain(contacts.into_iter().filter(|c| c.statut == "valide").map(|c| (c.personne, c.relation, false)));
+            .chain(
+                contacts
+                    .into_iter()
+                    .filter(|c| c.statut == "valide")
+                    .map(|c| (c.personne, c.relation, false)),
+            );
         for (p, relation, titulaire) in candidats {
-            if out.iter().any(|j| j.personne_id == p.id) || interdites.iter().any(|i| i.personne_id == p.id)
-                || muets.contains(&p.id) {
+            if out.iter().any(|j| j.personne_id == p.id)
+                || interdites.iter().any(|i| i.personne_id == p.id)
+                || muets.contains(&p.id)
+            {
                 continue;
             }
-            if crate::internat_sorties::personne_interdite_tx(&mut tx, etab, eleve_id, p.id, jour).await? {
+            if crate::internat_sorties::personne_interdite_tx(&mut tx, etab, eleve_id, p.id, jour)
+                .await?
+            {
                 continue;
             }
-            let peut = crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, eleve_id, p.id, jour)
-                .await?;
+            let peut = crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                &mut tx, etab, eleve_id, p.id, jour,
+            )
+            .await?;
             out.push(Joignable {
                 personne_id: p.id,
                 nom: p.libelle(),
@@ -376,8 +437,13 @@ impl PgEnt {
 
     /// Écran « famille et remise » (SAN-140, 143) : joignables dans l'ordre, interdictions en rouge (nom seulement),
     /// journal des appels, remise éventuelle. Lecture tracée avant d'être servie.
-    pub async fn sante_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid)
-        -> Result<FamilleVue, EntDbError> {
+    pub async fn sante_famille_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+    ) -> Result<FamilleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2_soignant(&mut tx, etab, acteur, role).await?;
         exiger_n1(&mut tx, etab).await?;
@@ -414,8 +480,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let joignables = self.s2b_joignables(etab, b.eleve_id, e.jour, &interdites).await?;
-        self.tracer_acces_sante(etab, acteur, role, Some(b.eleve_id), "mouvements").await?;
+        let joignables = self
+            .s2b_joignables(etab, b.eleve_id, e.jour, &interdites)
+            .await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(b.eleve_id), "mouvements")
+            .await?;
         let consigne = if e.confidentiel {
             Some(REFUS_CONFIDENTIEL)
         } else if sans_cible || refusees > 0 {
@@ -453,13 +522,21 @@ impl PgEnt {
     }
 
     /// Journal d'un appel à la famille (SAN-140) : une personne joignable (jamais interdite), le résultat, l'heure.
-    pub async fn sante_appeler_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid,
-                                                 a: AppelFamille) -> Result<FamilleVue, EntDbError> {
+    pub async fn sante_appeler_famille_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+        a: AppelFamille,
+    ) -> Result<FamilleVue, EntDbError> {
         if !RESULTATS_APPEL.contains(&a.resultat.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Résultat d'appel inconnu."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (b, e) = self.s2b_present(&mut tx, etab, acteur, role, mouvement_id).await?;
+        let (b, e) = self
+            .s2b_present(&mut tx, etab, acteur, role, mouvement_id)
+            .await?;
         Self::s2b_contact_permis(&e, a.accord_majeur)?;
         tx.commit().await.map_err(db)?;
         let (interdites, _) = {
@@ -468,15 +545,24 @@ impl PgEnt {
             t.commit().await.map_err(db)?;
             r
         };
-        let joignables = self.s2b_joignables(etab, b.eleve_id, e.jour, &interdites).await?;
+        let joignables = self
+            .s2b_joignables(etab, b.eleve_id, e.jour, &interdites)
+            .await?;
         if !joignables.iter().any(|j| j.personne_id == a.personne_id) {
-            return Err(refus(RefusMetier::Conflit, "Cette personne n'est pas joignable pour cet élève."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cette personne n'est pas joignable pour cet élève.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (b, _) = self.s2b_present(&mut tx, etab, acteur, role, mouvement_id).await?;
+        let (b, _) = self
+            .s2b_present(&mut tx, etab, acteur, role, mouvement_id)
+            .await?;
         let now = maintenant(&mut tx).await?;
-        let arrivee = heure_effective(&mut tx, etab, mouvement_id, "arrivee_le", b.arrivee_le).await?;
-        let le = regles::heure_declaree(now, a.appele_le, arrivee).map_err(|m| refus(RefusMetier::Invalide, m))?;
+        let arrivee =
+            heure_effective(&mut tx, etab, mouvement_id, "arrivee_le", b.arrivee_le).await?;
+        let le = regles::heure_declaree(now, a.appele_le, arrivee)
+            .map_err(|m| refus(RefusMetier::Invalide, m))?;
         sqlx::query(
             "INSERT INTO ent_san_appel_famille (id, etablissement_id, mouvement_id, personne_id, resultat, appele_le,
                                                 saisi_par, accord_majeur)
@@ -493,17 +579,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evenement(&mut tx, etab, types::FAMILLE_APPELEE, mouvement_id, b.eleve_id, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::FAMILLE_APPELEE,
+            mouvement_id,
+            b.eleve_id,
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        self.sante_famille_for_actor(etab, acteur, role, mouvement_id).await
+        self.sante_famille_for_actor(etab, acteur, role, mouvement_id)
+            .await
     }
 
     /// « Merci de rappeler l'infirmerie » (SAN-141) : avis U3 à enveloppe neutre aux titulaires (règle de santé des
     /// familles), une fois par mouvement, tracé au journal des appels.
-    pub async fn sante_rappel_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid,
-                                                a: AccordMajeur) -> Result<FamilleVue, EntDbError> {
+    pub async fn sante_rappel_famille_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+        a: AccordMajeur,
+    ) -> Result<FamilleVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (b, e) = self.s2b_present(&mut tx, etab, acteur, role, mouvement_id).await?;
+        let (b, e) = self
+            .s2b_present(&mut tx, etab, acteur, role, mouvement_id)
+            .await?;
         Self::s2b_contact_permis(&e, a.accord_majeur)?;
         if e.majeur {
             return Err(refus(RefusMetier::Conflit, REFUS_AVIS_MAJEUR));
@@ -518,7 +621,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if deja {
-            return Err(refus(RefusMetier::Conflit, "Le rappel a déjà été demandé pour ce passage."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Le rappel a déjà été demandé pour ce passage.",
+            ));
         }
         let now = maintenant(&mut tx).await?;
         let id = Uuid::new_v4();
@@ -556,20 +662,30 @@ impl PgEnt {
         .await
         .map_err(refus_avis)?;
         tx.commit().await.map_err(db)?;
-        self.sante_famille_for_actor(etab, acteur, role, mouvement_id).await
+        self.sante_famille_for_actor(etab, acteur, role, mouvement_id)
+            .await
     }
 
     /// Informer la famille d'un passage (SAN-147) : avis neutre, jamais de motif ni d'issue ; refusé pour un passage
     /// confidentiel ou un majeur sans accord. Une fois par mouvement (clé d'idempotence). Rend `true` si l'avis est
     /// nouveau.
-    pub async fn sante_informer_famille_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid,
-                                                  a: AccordMajeur) -> Result<bool, EntDbError> {
+    pub async fn sante_informer_famille_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+        a: AccordMajeur,
+    ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s2_soignant(&mut tx, etab, acteur, role).await?;
         exiger_n1(&mut tx, etab).await?;
         let b = brut(&mut tx, etab, mouvement_id).await?;
         if b.annule_le.is_some() || b.arrivee_le.is_none() {
-            return Err(refus(RefusMetier::Conflit, "Rien à transmettre : l'élève n'est pas passé à l'infirmerie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Rien à transmettre : l'élève n'est pas passé à l'infirmerie.",
+            ));
         }
         let e = etat(&mut tx, etab, mouvement_id, b.eleve_id).await?;
         Self::s2b_contact_permis(&e, a.accord_majeur)?;
@@ -577,12 +693,14 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, REFUS_AVIS_MAJEUR));
         }
         let now = maintenant(&mut tx).await?;
-        let jour: NaiveDate = sqlx::query_scalar(&format!("SELECT ($2::timestamptz AT TIME ZONE {FUSEAU})::date"))
-            .bind(etab)
-            .bind(b.arrivee_le)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let jour: NaiveDate = sqlx::query_scalar(&format!(
+            "SELECT ($2::timestamptz AT TIME ZONE {FUSEAU})::date"
+        ))
+        .bind(etab)
+        .bind(b.arrivee_le)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let c = aviser(
             &mut tx,
             DemandeAvis {
@@ -608,40 +726,84 @@ impl PgEnt {
 
     /// Une personne se présente et ne peut pas prendre l'élève (CS-01) : trace sans motif, événement pour la
     /// direction, consigne « appeler la direction ».
-    pub async fn sante_presentation_refusee_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid,
-                                                      p: Presentation) -> Result<PresentationRefusee, EntDbError> {
+    pub async fn sante_presentation_refusee_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+        p: Presentation,
+    ) -> Result<PresentationRefusee, EntDbError> {
         if !CAUSES_REFUS.contains(&p.cause.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Cause de refus inconnue."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (b, e) = self.s2b_present(&mut tx, etab, acteur, role, mouvement_id).await?;
+        let (b, e) = self
+            .s2b_present(&mut tx, etab, acteur, role, mouvement_id)
+            .await?;
         // Contre-revue S2b (constat 7) : pour une personne nommée, la cause est calculée par la règle du socle 4, jamais
         // déclarée (aucune trace d'accusation forgée) ; seule « pièce absente » se déclare pour une personne autorisée.
         let cause = match p.personne_id {
             None if p.cause == "inconnue" => "inconnue",
-            None => return Err(refus(RefusMetier::Invalide, "Une personne inconnue de l'établissement : cause « inconnue ».")),
+            None => {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Une personne inconnue de l'établissement : cause « inconnue ».",
+                ))
+            }
             Some(pid) => {
                 personne_existe(&mut tx, etab, pid).await?;
-                if crate::internat_sorties::personne_interdite_tx(&mut tx, etab, b.eleve_id, pid, e.jour).await? {
+                if crate::internat_sorties::personne_interdite_tx(
+                    &mut tx, etab, b.eleve_id, pid, e.jour,
+                )
+                .await?
+                {
                     "interdite"
-                } else if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, b.eleve_id, pid,
-                                                                                     e.jour).await? {
+                } else if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                    &mut tx, etab, b.eleve_id, pid, e.jour,
+                )
+                .await?
+                {
                     "non_autorisee"
                 } else if p.cause == "piece_absente" {
                     "piece_absente"
                 } else {
-                    return Err(refus(RefusMetier::Conflit, "Cette personne est autorisée aujourd'hui à prendre l'élève."));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "Cette personne est autorisée aujourd'hui à prendre l'élève.",
+                    ));
                 }
             }
         };
-        let id = self.s2b_refuser(&mut tx, etab, acteur, mouvement_id, b.eleve_id, p.personne_id, cause).await?;
+        let id = self
+            .s2b_refuser(
+                &mut tx,
+                etab,
+                acteur,
+                mouvement_id,
+                b.eleve_id,
+                p.personne_id,
+                cause,
+            )
+            .await?;
         tx.commit().await.map_err(db)?;
-        Ok(PresentationRefusee { id, consigne: CONSIGNE_DIRECTION })
+        Ok(PresentationRefusee {
+            id,
+            consigne: CONSIGNE_DIRECTION,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn s2b_refuser(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, mouvement_id: Uuid, eleve_id: Uuid,
-                         personne_id: Option<Uuid>, cause: &str) -> Result<Uuid, EntDbError> {
+    async fn s2b_refuser(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        mouvement_id: Uuid,
+        eleve_id: Uuid,
+        personne_id: Option<Uuid>,
+        cause: &str,
+    ) -> Result<Uuid, EntDbError> {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_san_presentation_refusee (id, etablissement_id, mouvement_id, personne_id, cause, par)
@@ -656,24 +818,46 @@ impl PgEnt {
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-        evenement(conn, etab, types::REMISE_REFUSEE, mouvement_id, eleve_id, acteur).await?;
+        evenement(
+            conn,
+            etab,
+            types::REMISE_REFUSEE,
+            mouvement_id,
+            eleve_id,
+            acteur,
+        )
+        .await?;
         Ok(id)
     }
 
     /// Remise contrôlée (SAN-143, 144, 146) puis absence des séances restantes (SAN-145). Une personne non autorisée
     /// aujourd'hui (interdite, sans droit, ou interdiction sans personne identifiée) : la présentation est tracée et
     /// la remise refusée avec la consigne « appeler la direction ».
-    pub async fn sante_remettre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, mouvement_id: Uuid, r: Remise)
-        -> Result<MouvementVue, EntDbError> {
+    pub async fn sante_remettre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        mouvement_id: Uuid,
+        r: Remise,
+    ) -> Result<MouvementVue, EntDbError> {
         regles_remise::verifier(&r).map_err(|m| refus(RefusMetier::Invalide, m))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (b, e) = self.s2b_present(&mut tx, etab, acteur, role, mouvement_id).await?;
+        let (b, e) = self
+            .s2b_present(&mut tx, etab, acteur, role, mouvement_id)
+            .await?;
         match r.mode.as_str() {
             "majeur_seul" if !e.majeur => {
-                return Err(refus(RefusMetier::Conflit, "Un élève mineur ne part jamais seul : il est remis à une personne autorisée."))
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Un élève mineur ne part jamais seul : il est remis à une personne autorisée.",
+                ))
             }
             "internat" if !e.interne => {
-                return Err(refus(RefusMetier::Conflit, "L'élève n'est pas attendu à l'internat ce soir."))
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "L'élève n'est pas attendu à l'internat ce soir.",
+                ))
             }
             _ => {}
         }
@@ -683,29 +867,55 @@ impl PgEnt {
         }
         if let Some(pid) = r.personne_id {
             personne_existe(&mut tx, etab, pid).await?;
-            if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, b.eleve_id, pid, e.jour).await? {
-                let interdite = crate::internat_sorties::personne_interdite_tx(&mut tx, etab, b.eleve_id, pid, e.jour)
-                    .await?;
-                let cause = if interdite { "interdite" } else { "non_autorisee" };
-                self.s2b_refuser(&mut tx, etab, acteur, mouvement_id, b.eleve_id, Some(pid), cause).await?;
+            if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                &mut tx, etab, b.eleve_id, pid, e.jour,
+            )
+            .await?
+            {
+                let interdite = crate::internat_sorties::personne_interdite_tx(
+                    &mut tx, etab, b.eleve_id, pid, e.jour,
+                )
+                .await?;
+                let cause = if interdite {
+                    "interdite"
+                } else {
+                    "non_autorisee"
+                };
+                self.s2b_refuser(
+                    &mut tx,
+                    etab,
+                    acteur,
+                    mouvement_id,
+                    b.eleve_id,
+                    Some(pid),
+                    cause,
+                )
+                .await?;
                 tx.commit().await.map_err(db)?;
                 return Err(refus(RefusMetier::Conflit, CONSIGNE_DIRECTION));
             }
         }
         let now = maintenant(&mut tx).await?;
-        let arrivee = heure_effective(&mut tx, etab, mouvement_id, "arrivee_le", b.arrivee_le).await?;
-        let remis_le = regles::heure_declaree(now, r.remis_le, arrivee).map_err(|m| refus(RefusMetier::Invalide, m))?;
+        let arrivee =
+            heure_effective(&mut tx, etab, mouvement_id, "arrivee_le", b.arrivee_le).await?;
+        let remis_le = regles::heure_declaree(now, r.remis_le, arrivee)
+            .map_err(|m| refus(RefusMetier::Invalide, m))?;
         let remis_le = arrivee.map_or(remis_le, |a| remis_le.max(a));
         // Contre-revue S2b (constat 5) : la remise est contrôlée au jour local où elle a lieu ; une remise d'un autre
         // jour ne se saisit pas ici (le contrôle des interdictions porterait sur le mauvais jour).
-        let jour_remise: NaiveDate = sqlx::query_scalar(&format!("SELECT ($2::timestamptz AT TIME ZONE {FUSEAU})::date"))
-            .bind(etab)
-            .bind(remis_le)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let jour_remise: NaiveDate = sqlx::query_scalar(&format!(
+            "SELECT ($2::timestamptz AT TIME ZONE {FUSEAU})::date"
+        ))
+        .bind(etab)
+        .bind(remis_le)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if jour_remise != e.jour {
-            return Err(refus(RefusMetier::Invalide, "Une remise se saisit le jour même."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une remise se saisit le jour même.",
+            ));
         }
         // Absence des séances restantes : situation « sortie anticipée » du jour, sans motif de santé visible (R-S16),
         // sans lien vers la santé ni auteur (contre-revue S2b, constat 9) : la remise la retrouve par `situation_id`.
@@ -762,15 +972,27 @@ impl PgEnt {
             Some(s) => terminer_situation(&mut tx, etab, s, Some(remis_le)).await?,
             None => None,
         };
-        evenement(&mut tx, etab, types::ELEVE_REMIS, mouvement_id, b.eleve_id, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::ELEVE_REMIS,
+            mouvement_id,
+            b.eleve_id,
+            acteur,
+        )
+        .await?;
         let v = mouvement(&mut tx, etab, mouvement_id).await?;
         tx.commit().await.map_err(db)?;
         // Contre-revue S2b (constat 8) : la remise est faite ; un échec du rafraîchissement de l'appel ne la fait pas
         // passer pour un échec (l'appel se recalcule à sa prochaine ouverture).
-        if let Err(err) = self.s2_rafraichir(etab, b.eleve_id, fin.or(jour_publie)).await {
+        if let Err(err) = self
+            .s2_rafraichir(etab, b.eleve_id, fin.or(jour_publie))
+            .await
+        {
             tracing::warn!(?err, "santé S2b : rafraîchissement de l'appel après remise");
         }
-        self.tracer_acces_sante(etab, acteur, role, Some(b.eleve_id), "mouvements").await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(b.eleve_id), "mouvements")
+            .await?;
         Ok(v)
     }
 }
@@ -781,8 +1003,14 @@ mod tests {
     use super::*;
 
     fn r(mode: &str) -> Remise {
-        Remise { mode: mode.into(), personne_id: None, piece_controlee: false, preuve: None, remis_le: None,
-                 accord_majeur: false }
+        Remise {
+            mode: mode.into(),
+            personne_id: None,
+            piece_controlee: false,
+            preuve: None,
+            remis_le: None,
+            accord_majeur: false,
+        }
     }
 
     #[test]

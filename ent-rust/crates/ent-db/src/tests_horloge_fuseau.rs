@@ -20,7 +20,9 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
 /// (heures d'été et d'hiver, bascules de mars et d'octobre, changements d'année).
 #[tokio::test]
 async fn jour_de_paris_rust_egal_jour_de_la_base_sur_trois_ans() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let debut: DateTime<Utc> = "2025-01-01T00:00:00Z".parse().unwrap();
     let fin: DateTime<Utc> = "2028-01-01T00:00:00Z".parse().unwrap();
     let lignes: Vec<(DateTime<Utc>, NaiveDate)> = sqlx::query_as(
@@ -43,7 +45,9 @@ async fn jour_de_paris_rust_egal_jour_de_la_base_sur_trois_ans() {
 /// un établissement réglé sur un fuseau retardataire garde, lui, la date UTC.
 #[tokio::test]
 async fn scenario_23h30_utc_jour_de_l_etablissement() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let etab = cast.etablissement_id;
     let instant: DateTime<Utc> = "2026-11-10T23:30:00Z".parse().unwrap();
     let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, $2)")
@@ -54,7 +58,11 @@ async fn scenario_23h30_utc_jour_de_l_etablissement() {
         .unwrap();
     assert_eq!(j, NaiveDate::from_ymd_opt(2026, 11, 11).unwrap());
     assert_eq!(j, jour_paris_a(&Fixe(instant)));
-    assert_ne!(j, instant.date_naive(), "la date UTC n'est pas le jour de l'établissement");
+    assert_ne!(
+        j,
+        instant.date_naive(),
+        "la date UTC n'est pas le jour de l'établissement"
+    );
     // Même instant, étab. en Guyane (UTC−3) : 20 h 30 le 10 novembre. (Calcul pur côté base.)
     let (guyane,): (NaiveDate,) =
         sqlx::query_as("SELECT (($1::timestamptz) AT TIME ZONE 'America/Cayenne')::date")
@@ -69,13 +77,18 @@ async fn scenario_23h30_utc_jour_de_l_etablissement() {
 /// l'instant de lecture : on encadre l'appel de la base par deux lectures de l'horloge).
 #[tokio::test]
 async fn jour_courant_base_et_rust_concordent() {
-    let Some((ent, cast)) = labo().await else { return };
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
     let avant = jour_paris();
     let mut conn = ent.pool().acquire().await.unwrap();
     let base = crate::structure_etab::structure::aujourdhui(&mut conn, cast.etablissement_id)
         .await
         .unwrap();
     let apres = jour_paris();
-    assert!(base == avant || base == apres, "base {base}, Rust {avant}/{apres}");
+    assert!(
+        base == avant || base == apres,
+        "base {base}, Rust {avant}/{apres}"
+    );
     assert!(apres - avant <= Duration::days(1));
 }

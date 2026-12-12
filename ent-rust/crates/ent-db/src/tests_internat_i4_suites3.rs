@@ -27,7 +27,11 @@ use ent_auth::Action;
 use ent_types::internat_vie::VigilanceSaisieDto;
 use uuid::Uuid;
 
-async fn corps_et_lecture(conn: &mut sqlx::PgConnection, source: Uuid, user: Uuid) -> (String, Option<DateTime<Utc>>) {
+async fn corps_et_lecture(
+    conn: &mut sqlx::PgConnection,
+    source: Uuid,
+    user: Uuid,
+) -> (String, Option<DateTime<Utc>>) {
     sqlx::query_as("SELECT corps, lu_le FROM ent_notification WHERE source_event_id = $1 AND destinataire_user_id = $2")
         .bind(source)
         .bind(user)
@@ -121,7 +125,10 @@ async fn s5_avis_regroupe_lu_repasse_non_lu_et_envoi_parti_jamais_reecrit() {
     .execute(b.ent.pool_verif())
     .await
     .unwrap();
-    assert!(avis(&b, b.cpe).await.is_empty(), "état de départ : aucun avis");
+    assert!(
+        avis(&b, b.cpe).await.is_empty(),
+        "état de départ : aucun avis"
+    );
 
     // 1er événement : un avis simple, non lu.
     cas_dans_la_minute(&b, e1, minute, 16).await;
@@ -148,7 +155,11 @@ async fn s5_avis_regroupe_lu_repasse_non_lu_et_envoi_parti_jamais_reecrit() {
     .execute(b.ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(envoi(&b, b.cpe, &cle).await.1, "en_attente", "départ : l'envoi n'est pas parti");
+    assert_eq!(
+        envoi(&b, b.cpe, &cle).await.1,
+        "en_attente",
+        "départ : l'envoi n'est pas parti"
+    );
 
     // 2e événement : l'avis et l'envoi encore en attente portent « 2 élèves ».
     cas_dans_la_minute(&b, e2, minute, 30).await;
@@ -235,7 +246,15 @@ async fn s5_avis_regroupe_texte_identique_reste_lu_et_texte_different_repasse_no
     };
     let mut conn = b.ent.pool_verif().acquire().await.unwrap();
     let maintenant = h(1);
-    notifier_personne_selon(&mut conn, avis_a("2 élèves concernés"), source, maintenant, true).await.unwrap();
+    notifier_personne_selon(
+        &mut conn,
+        avis_a("2 élèves concernés"),
+        source,
+        maintenant,
+        true,
+    )
+    .await
+    .unwrap();
     sqlx::query("UPDATE ent_notification SET lu_le = $3 WHERE source_event_id = $1 AND destinataire_user_id = $2")
         .bind(source)
         .bind(b.cpe)
@@ -244,12 +263,28 @@ async fn s5_avis_regroupe_texte_identique_reste_lu_et_texte_different_repasse_no
         .await
         .unwrap();
     // Texte identique : l'avis reste lu (rien n'a changé pour la personne).
-    notifier_personne_selon(&mut conn, avis_a("2 élèves concernés"), source, maintenant, true).await.unwrap();
+    notifier_personne_selon(
+        &mut conn,
+        avis_a("2 élèves concernés"),
+        source,
+        maintenant,
+        true,
+    )
+    .await
+    .unwrap();
     let (corps, lu) = corps_et_lecture(&mut conn, source, b.cpe).await;
     assert_eq!(corps, "2 élèves concernés");
     assert_eq!(lu, Some(maintenant), "texte identique : l'avis reste lu");
     // Texte différent : texte à jour ET non lu (témoin : le test distingue bien les deux cas).
-    notifier_personne_selon(&mut conn, avis_a("3 élèves concernés"), source, maintenant, true).await.unwrap();
+    notifier_personne_selon(
+        &mut conn,
+        avis_a("3 élèves concernés"),
+        source,
+        maintenant,
+        true,
+    )
+    .await
+    .unwrap();
     let (corps, lu) = corps_et_lecture(&mut conn, source, b.cpe).await;
     assert_eq!(corps, "3 élèves concernés");
     assert!(lu.is_none(), "texte différent : l'avis repasse non lu");
@@ -360,8 +395,14 @@ async fn t2_visibilite_et_droit_d_etablissement_sur_la_connexion_de_la_transacti
     proteger(&b, protege).await;
     let (un, ent1) = pool_une_connexion(&b).await;
     for eleve in [libre, protege] {
-        let attendu = b.ent.exiger_eleve_visible(b.etab, b.cpe, CPE, eleve).await.is_ok();
-        let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab).await.unwrap();
+        let attendu = b
+            .ent
+            .exiger_eleve_visible(b.etab, b.cpe, CPE, eleve)
+            .await
+            .is_ok();
+        let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab)
+            .await
+            .unwrap();
         let rep = dix_secondes(ent1.exiger_eleve_visible_conn(&mut tx, b.etab, b.cpe, CPE, eleve))
             .await
             .expect("aucune connexion supplémentaire attendue")
@@ -370,13 +411,25 @@ async fn t2_visibilite_et_droit_d_etablissement_sur_la_connexion_de_la_transacti
         tx.rollback().await.unwrap();
     }
     for (acteur, role) in [(b.cpe, CPE), (b.prof, PROF)] {
-        for action in [Action::InternatGerer, Action::InternatAppel, Action::InternatEvenementDeclarer] {
-            let attendu = b.ent.a_action_etablissement(b.etab, acteur, role, action).await.unwrap();
-            let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab).await.unwrap();
-            let rep = dix_secondes(ent1.a_action_etablissement_conn(&mut tx, b.etab, acteur, role, action))
+        for action in [
+            Action::InternatGerer,
+            Action::InternatAppel,
+            Action::InternatEvenementDeclarer,
+        ] {
+            let attendu = b
+                .ent
+                .a_action_etablissement(b.etab, acteur, role, action)
                 .await
-                .expect("aucune connexion supplémentaire attendue")
                 .unwrap();
+            let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab)
+                .await
+                .unwrap();
+            let rep = dix_secondes(
+                ent1.a_action_etablissement_conn(&mut tx, b.etab, acteur, role, action),
+            )
+            .await
+            .expect("aucune connexion supplémentaire attendue")
+            .unwrap();
             assert_eq!(rep, attendu, "{role} / {action:?}");
             tx.rollback().await.unwrap();
         }
@@ -392,7 +445,9 @@ async fn t2_appel_de_groupe_exiger_sur_la_connexion_de_la_transaction() {
     let (p, _) = parent(&b, eleve, true).await;
     let g = sortie_prete(&b, &[(eleve, p)]).await;
     let (un, ent1) = pool_une_connexion(&b).await;
-    let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(&un, b.etab)
+        .await
+        .unwrap();
     dix_secondes(ent1.groupe_appel_exiger(&mut tx, b.etab, b.cpe, CPE, g.id, t0()))
         .await
         .expect("aucune connexion supplémentaire attendue")
@@ -417,14 +472,25 @@ async fn t2_lever_une_vigilance_sur_un_pool_d_une_connexion() {
         du: Some(NaiveDate::from_ymd_opt(2026, 4, 14).unwrap()),
         au: Some(NaiveDate::from_ymd_opt(2028, 3, 1).unwrap()),
     };
-    let v_libre = b.ent.poser_vigilance_a(b.etab, b.cpe, CPE, &saisie(libre), t0()).await.unwrap();
-    let v_protege = b.ent.poser_vigilance_a(b.etab, b.cpe, CPE, &saisie(protege), t0()).await.unwrap();
+    let v_libre = b
+        .ent
+        .poser_vigilance_a(b.etab, b.cpe, CPE, &saisie(libre), t0())
+        .await
+        .unwrap();
+    let v_protege = b
+        .ent
+        .poser_vigilance_a(b.etab, b.cpe, CPE, &saisie(protege), t0())
+        .await
+        .unwrap();
     proteger(&b, protege).await;
     let (_un, ent1) = pool_une_connexion(&b).await;
     let e = dix_secondes(ent1.lever_vigilance_a(b.etab, b.cpe, CPE, v_protege.id, t0()))
         .await
         .expect("aucun interblocage");
-    assert!(matches!(e, Err(EntDbError::Domain(DomainError::NotFound))), "élève protégé introuvable : {e:?}");
+    assert!(
+        matches!(e, Err(EntDbError::Domain(DomainError::NotFound))),
+        "élève protégé introuvable : {e:?}"
+    );
     let ok = dix_secondes(ent1.lever_vigilance_a(b.etab, b.cpe, CPE, v_libre.id, t0()))
         .await
         .expect("aucun interblocage")
@@ -442,7 +508,9 @@ async fn t3_le_contrat_des_variantes_conn_detecte_la_connexion_d_un_autre_etabli
     let Some(b) = banc().await else { return };
     let (un, _ent1) = pool_une_connexion(&b).await;
     // Témoin positif : la connexion porte bien l'établissement demandé.
-    let mut tx = TenantTx::begin_mode(&un, b.etab, RlsMode::Permissif).await.unwrap();
+    let mut tx = TenantTx::begin_mode(&un, b.etab, RlsMode::Permissif)
+        .await
+        .unwrap();
     verifier(&mut tx, b.etab, "témoin", RlsMode::Permissif).await;
     tx.rollback().await.unwrap();
     // Autre établissement, puis aucun contexte (mode coupé à l'ouverture) : le contrôle panique, dans les deux cas.
@@ -450,9 +518,17 @@ async fn t3_le_contrat_des_variantes_conn_detecte_la_connexion_d_un_autre_etabli
     for ouverture in [RlsMode::Permissif, RlsMode::Off] {
         let (pool, etab) = (un.clone(), b.etab);
         let r = tokio::spawn(async move {
-            let mut tx = TenantTx::begin_mode(&pool, if ouverture == RlsMode::Off { etab } else { autre }, ouverture)
-                .await
-                .unwrap();
+            let mut tx = TenantTx::begin_mode(
+                &pool,
+                if ouverture == RlsMode::Off {
+                    etab
+                } else {
+                    autre
+                },
+                ouverture,
+            )
+            .await
+            .unwrap();
             verifier(&mut tx, etab, "variante _conn", RlsMode::Permissif).await;
         })
         .await;
@@ -460,7 +536,9 @@ async fn t3_le_contrat_des_variantes_conn_detecte_la_connexion_d_un_autre_etabli
         assert!(e.is_panic(), "panique attendue ({ouverture:?}) : {e:?}");
     }
     // Mode coupé : aucun contrôle (la variable n'est jamais posée).
-    let mut tx = TenantTx::begin_mode(&un, b.etab, RlsMode::Off).await.unwrap();
+    let mut tx = TenantTx::begin_mode(&un, b.etab, RlsMode::Off)
+        .await
+        .unwrap();
     verifier(&mut tx, Uuid::new_v4(), "coupé", RlsMode::Off).await;
     tx.rollback().await.unwrap();
 }

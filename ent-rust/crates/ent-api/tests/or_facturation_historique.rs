@@ -40,7 +40,9 @@ struct Normaliseur {
 
 impl Normaliseur {
     fn new() -> Self {
-        Self { uuids: BTreeMap::new() }
+        Self {
+            uuids: BTreeMap::new(),
+        }
     }
 
     fn texte(&mut self, s: &str) -> String {
@@ -57,7 +59,12 @@ impl Normaliseur {
         }
         // 2030-01-05 : date du scénario (fixe) conservée ; date du jour : le scénario n'en émet pas.
         // F2030-000012 / A2026-000003 : numéro de série (dépend de l'historique de la base de test).
-        if b.len() == 12 && (b[0] == b'F' || b[0] == b'A') && chiffres(1, 5) && b[5] == b'-' && chiffres(6, 12) {
+        if b.len() == 12
+            && (b[0] == b'F' || b[0] == b'A')
+            && chiffres(1, 5)
+            && b[5] == b'-'
+            && chiffres(6, 12)
+        {
             return "<numero>".into();
         }
         if s.starts_with("BRO-") {
@@ -93,7 +100,9 @@ impl Normaliseur {
 /// élément (le contenu dépend de ce que les autres tests ont créé).
 fn forme_liste(rep: &Rep) -> Value {
     let cles = |v: &Value| -> Vec<String> {
-        v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
+        v.as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default()
     };
     match &rep.json {
         Value::Array(a) => json!({
@@ -131,7 +140,10 @@ fn id_de(rep: &Rep, etape: &str, chemin: &[&str]) -> Uuid {
     }
     match v.as_str().and_then(|s| Uuid::parse_str(s).ok()) {
         Some(u) => u,
-        None => panic!("étape « {etape} » : identifiant absent (statut {} — {})", rep.statut, rep.texte),
+        None => panic!(
+            "étape « {etape} » : identifiant absent (statut {} — {})",
+            rep.statut, rep.texte
+        ),
     }
 }
 
@@ -173,20 +185,72 @@ async fn scenario(m: &Monde) -> Value {
     .await;
     note("creer", objet(&mut n, &rep));
     let f1 = id_de(&rep, "créer", &["facture", "id"]);
-    note("creer_refuse_prof", json!(creer(m, &prof, json!([])).await.statut.as_u16()));
-    let rep = m.appel("GET", &format!("/facturation/factures/{f1}"), Some(&dir), None).await;
+    note(
+        "creer_refuse_prof",
+        json!(creer(m, &prof, json!([])).await.statut.as_u16()),
+    );
+    let rep = m
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{f1}"),
+            Some(&dir),
+            None,
+        )
+        .await;
     note("detail_brouillon", objet(&mut n, &rep));
-    let rep = m.appel("GET", &format!("/facturation/factures/{f1}"), Some(&parent), None).await;
+    let rep = m
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{f1}"),
+            Some(&parent),
+            None,
+        )
+        .await;
     note("detail_brouillon_parent", json!(rep.statut.as_u16()));
-    let rep = m.appel("POST", &format!("/facturation/factures/{f1}/emettre"), Some(&dir), None).await;
+    let rep = m
+        .appel(
+            "POST",
+            &format!("/facturation/factures/{f1}/emettre"),
+            Some(&dir),
+            None,
+        )
+        .await;
     note("emettre", objet(&mut n, &rep));
-    let rep = m.appel("POST", &format!("/facturation/factures/{f1}/emettre"), Some(&dir), None).await;
+    let rep = m
+        .appel(
+            "POST",
+            &format!("/facturation/factures/{f1}/emettre"),
+            Some(&dir),
+            None,
+        )
+        .await;
     note("emettre_deux_fois", json!(rep.statut.as_u16()));
-    let rep = m.appel("GET", &format!("/facturation/factures/{f1}"), Some(&parent), None).await;
+    let rep = m
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{f1}"),
+            Some(&parent),
+            None,
+        )
+        .await;
     note("detail_emise_parent", objet(&mut n, &rep));
-    let rep = m.appel("GET", &format!("/facturation/factures/{f1}"), Some(&autre), None).await;
+    let rep = m
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{f1}"),
+            Some(&autre),
+            None,
+        )
+        .await;
     note("detail_emise_autre_foyer", json!(rep.statut.as_u16()));
-    let rep = m.appel("GET", &format!("/facturation/factures/{f1}/pdf"), Some(&dir), None).await;
+    let rep = m
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{f1}/pdf"),
+            Some(&dir),
+            None,
+        )
+        .await;
     note("pdf", binaire(&rep, 5));
 
     // 2. Échéancier libre sur la facture 1 (5 500 = 3 000 + 2 500), puis refus d'un second.
@@ -242,22 +306,58 @@ async fn scenario(m: &Monde) -> Value {
         )
         .await;
     note("encaisser_solde", objet(&mut n, &rep));
-    let quittance = rep.json["quittances"][0]["id"].as_str().map(|s| Uuid::parse_str(s).unwrap());
-    let rep = m.appel("GET", "/facturation/famille", Some(&parent), None).await;
+    let quittance = rep.json["quittances"][0]["id"]
+        .as_str()
+        .map(|s| Uuid::parse_str(s).unwrap());
+    let rep = m
+        .appel("GET", "/facturation/famille", Some(&parent), None)
+        .await;
     note("famille", forme_liste(&rep));
-    let rep = m.appel("GET", "/facturation/famille/quittances", Some(&parent), None).await;
+    let rep = m
+        .appel(
+            "GET",
+            "/facturation/famille/quittances",
+            Some(&parent),
+            None,
+        )
+        .await;
     note("famille_quittances", forme_liste(&rep));
     if let Some(q) = quittance {
-        let rep = m.appel("GET", &format!("/facturation/quittances/{q}"), Some(&parent), None).await;
+        let rep = m
+            .appel(
+                "GET",
+                &format!("/facturation/quittances/{q}"),
+                Some(&parent),
+                None,
+            )
+            .await;
         note("quittance", objet(&mut n, &rep));
-        let rep = m.appel("GET", &format!("/facturation/quittances/{q}/pdf"), Some(&parent), None).await;
+        let rep = m
+            .appel(
+                "GET",
+                &format!("/facturation/quittances/{q}/pdf"),
+                Some(&parent),
+                None,
+            )
+            .await;
         note("quittance_pdf", binaire(&rep, 5));
     }
 
     // 4. Échéancier en parts sur une seconde facture (3 000 en 3 parts, le reste sur la première).
-    let rep = creer(m, &dir, json!([{ "libelle": "Fournitures", "quantite": 1, "montant_unitaire_centimes": 3001 }])).await;
+    let rep = creer(
+        m,
+        &dir,
+        json!([{ "libelle": "Fournitures", "quantite": 1, "montant_unitaire_centimes": 3001 }]),
+    )
+    .await;
     let f2 = id_de(&rep, "créer f2", &["facture", "id"]);
-    m.appel("POST", &format!("/facturation/factures/{f2}/emettre"), Some(&dir), None).await;
+    m.appel(
+        "POST",
+        &format!("/facturation/factures/{f2}/emettre"),
+        Some(&dir),
+        None,
+    )
+    .await;
     let rep = m
         .appel(
             "POST",
@@ -270,11 +370,21 @@ async fn scenario(m: &Monde) -> Value {
 
     // 5. SEPA : mandat, prélèvement par facture (sans échéancier), export, exécution, rejet, révocation.
     // Un mandat actif du foyer (monde partagé) serait refusé : on le révoque d'abord (étape hors or).
-    let liste = m.appel("GET", "/facturation/sepa/mandats", Some(&dir), None).await;
+    let liste = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&dir), None)
+        .await;
     for x in liste.json.as_array().cloned().unwrap_or_default() {
-        if x["foyer_id"].as_str() == Some(&m.a.objets.foyer.to_string()) && x["statut"].as_str() == Some("actif") {
+        if x["foyer_id"].as_str() == Some(&m.a.objets.foyer.to_string())
+            && x["statut"].as_str() == Some("actif")
+        {
             let a_revoquer = uuid_de(&x["id"]);
-            m.appel("POST", &format!("/facturation/sepa/mandats/{a_revoquer}/revoquer"), Some(&dir), None).await;
+            m.appel(
+                "POST",
+                &format!("/facturation/sepa/mandats/{a_revoquer}/revoquer"),
+                Some(&dir),
+                None,
+            )
+            .await;
         }
     }
     let rep = m
@@ -292,18 +402,30 @@ async fn scenario(m: &Monde) -> Value {
         .await;
     note("mandat_creer", objet(&mut n, &rep));
     let mandat = id_de(&rep, "mandat", &["id"]);
-    let rep = m.appel("GET", "/facturation/sepa/mandats", Some(&dir), None).await;
+    let rep = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&dir), None)
+        .await;
     note("mandats_liste", forme_liste(&rep));
-    let rep = m.appel("GET", "/facturation/sepa/mandats", Some(&parent), None).await;
+    let rep = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&parent), None)
+        .await;
     note("mandats_parent", forme_liste(&rep));
-    let rep = m.appel("GET", "/facturation/sepa/mandats", Some(&prof), None).await;
+    let rep = m
+        .appel("GET", "/facturation/sepa/mandats", Some(&prof), None)
+        .await;
     note("mandats_prof", json!(rep.statut.as_u16()));
 
     let mut prelev = Vec::new();
     for (i, montant) in [1000_i64, 1500].into_iter().enumerate() {
         let rep = creer(m, &dir, json!([{ "libelle": format!("Prélevée {i}"), "quantite": 1, "montant_unitaire_centimes": 4000 }])).await;
         let f = id_de(&rep, "créer prélevée", &["facture", "id"]);
-        m.appel("POST", &format!("/facturation/factures/{f}/emettre"), Some(&dir), None).await;
+        m.appel(
+            "POST",
+            &format!("/facturation/factures/{f}/emettre"),
+            Some(&dir),
+            None,
+        )
+        .await;
         let rep = m
             .appel(
                 "POST",
@@ -361,32 +483,67 @@ async fn scenario(m: &Monde) -> Value {
         )
         .await;
     note("rejeter", objet(&mut n, &rep));
-    let rep = m.appel("POST", &format!("/facturation/sepa/mandats/{mandat}/revoquer"), Some(&dir), None).await;
+    let rep = m
+        .appel(
+            "POST",
+            &format!("/facturation/sepa/mandats/{mandat}/revoquer"),
+            Some(&dir),
+            None,
+        )
+        .await;
     note("mandat_revoquer", objet(&mut n, &rep));
     let rep = m
-        .appel("POST", "/facturation/banque/rapprocher", Some(&dir), Some(&json!({ "csv": "" })))
+        .appel(
+            "POST",
+            "/facturation/banque/rapprocher",
+            Some(&dir),
+            Some(&json!({ "csv": "" })),
+        )
         .await;
     note("rapprocher_vide", json!(rep.statut.as_u16()));
 
     // 6. Rappels, export OGEC, refus de la famille et d'un autre établissement.
-    let rep = m.appel("GET", "/facturation/rappels", Some(&dir), None).await;
+    let rep = m
+        .appel("GET", "/facturation/rappels", Some(&dir), None)
+        .await;
     note("rappels", forme_liste(&rep));
-    let rep = m.appel("POST", "/facturation/rappels", Some(&dir), None).await;
+    let rep = m
+        .appel("POST", "/facturation/rappels", Some(&dir), None)
+        .await;
     note("rappels_lancer", json!(rep.statut.as_u16()));
     let rep = m
-        .appel("GET", "/facturation/export/ogec?debut=2030-01-01&fin=2030-12-31", Some(&dir), None)
+        .appel(
+            "GET",
+            "/facturation/export/ogec?debut=2030-01-01&fin=2030-12-31",
+            Some(&dir),
+            None,
+        )
         .await;
     note("export_ogec", binaire(&rep, 0));
-    let rep = m.appel("GET", "/facturation/factures", Some(&parent), None).await;
+    let rep = m
+        .appel("GET", "/facturation/factures", Some(&parent), None)
+        .await;
     note("liste_parent_refusee", json!(rep.statut.as_u16()));
-    let rep = m.appel("GET", "/facturation/factures", Some(&dir), None).await;
+    let rep = m
+        .appel("GET", "/facturation/factures", Some(&dir), None)
+        .await;
     note("liste_direction", forme_liste(&rep));
     let rep = m
-        .appel("GET", &format!("/facturation/factures/{}", Uuid::new_v4()), Some(&dir), None)
+        .appel(
+            "GET",
+            &format!("/facturation/factures/{}", Uuid::new_v4()),
+            Some(&dir),
+            None,
+        )
         .await;
     note("detail_inconnu", json!(rep.statut.as_u16()));
     let rep = m
-        .appel("POST", &format!("/facturation/factures/{}/emettre", Uuid::new_v4()), Some(&dir), None)
+        .appel(
+            "POST",
+            &format!("/facturation/factures/{}/emettre", Uuid::new_v4()),
+            Some(&dir),
+            None,
+        )
         .await;
     note("emettre_inconnu", json!(rep.statut.as_u16()));
     let rep = m
@@ -412,8 +569,9 @@ fn or_routes_historiques_facturation() {
         eprintln!("or régénéré : {FICHIER}");
         return;
     }
-    let attendu = std::fs::read_to_string(FICHIER)
-        .unwrap_or_else(|e| panic!("or absent ({FICHIER}) : {e} — le produire avec ENT_OR_REGENERER=1"));
+    let attendu = std::fs::read_to_string(FICHIER).unwrap_or_else(|e| {
+        panic!("or absent ({FICHIER}) : {e} — le produire avec ENT_OR_REGENERER=1")
+    });
     if attendu != texte {
         // Différence étape par étape : le message nomme les routes qui ont changé.
         let a: Value = serde_json::from_str(&attendu).expect("or JSON");
@@ -421,13 +579,19 @@ fn or_routes_historiques_facturation() {
         if let (Some(a), Some(o)) = (a.as_object(), obtenu.as_object()) {
             for (k, v) in a {
                 if o.get(k) != Some(v) {
-                    ecarts.push(format!("{k}\n  or      : {v}\n  obtenu  : {}", o.get(k).cloned().unwrap_or(Value::Null)));
+                    ecarts.push(format!(
+                        "{k}\n  or      : {v}\n  obtenu  : {}",
+                        o.get(k).cloned().unwrap_or(Value::Null)
+                    ));
                 }
             }
             for k in o.keys().filter(|k| !a.contains_key(*k)) {
                 ecarts.push(format!("{k} : étape absente de l'or"));
             }
         }
-        panic!("les routes historiques ont changé de comportement :\n{}", ecarts.join("\n"));
+        panic!(
+            "les routes historiques ont changé de comportement :\n{}",
+            ecarts.join("\n")
+        );
     }
 }

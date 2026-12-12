@@ -53,7 +53,9 @@ pub fn explication_eleve(code: &str) -> &'static str {
 }
 
 fn libelle(code: &str) -> String {
-    amenagement_du_catalogue(code).map(|a| a.libelle.to_string()).unwrap_or_else(|| code.to_string())
+    amenagement_du_catalogue(code)
+        .map(|a| a.libelle.to_string())
+        .unwrap_or_else(|| code.to_string())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,17 +95,32 @@ pub struct EleveParMesure {
 
 const ELEVES_PAR_MESURE_MAX: i64 = 300;
 
-async fn mesure_diffusee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, code: &str) -> Result<(), EntDbError> {
+async fn mesure_diffusee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    code: &str,
+) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_amenagement WHERE etablissement_id = $1 AND eleve_id = $2 AND code = $3
                            AND actif AND inc_version_id IS NOT NULL)")
         .bind(etab).bind(eleve).bind(code).fetch_one(conn).await.map_err(db)?;
-    if ok { Ok(()) } else { Err(introuvable()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(introuvable())
+    }
 }
 
 impl PgEnt {
     /// Mes mesures expliquées (INC-282) : l'élève ou son titulaire (mineur).
-    pub async fn inclusion_mes_mesures_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MaMesure>, EntDbError> {
+    pub async fn inclusion_mes_mesures_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<MaMesure>, EntDbError> {
         let lecteur = self.in3_famille(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, Option<String>)> = sqlx::query_as(
@@ -117,16 +134,30 @@ impl PgEnt {
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "mesure", "lire").await?;
         tx.commit().await.map_err(db)?;
         // L'avis est celui de l'élève : son titulaire ne le lit pas (un mineur peut dire ce que sa famille ne sait pas).
-        Ok(l.into_iter().map(|(code, avis)| MaMesure {
-            libelle: libelle(&code), explication: explication_eleve(&code).to_string(), code,
-            avis: if lecteur == "eleve" { avis } else { None } }).collect())
+        Ok(l.into_iter()
+            .map(|(code, avis)| MaMesure {
+                libelle: libelle(&code),
+                explication: explication_eleve(&code).to_string(),
+                code,
+                avis: if lecteur == "eleve" { avis } else { None },
+            })
+            .collect())
     }
 
     /// Rechercher les élèves à qui une mesure du catalogue est diffusée (INC-317) : référent et direction seulement.
     /// Chaque élève nommé est tracé (« lister ») ; les élèves que l'acteur ne voit pas (socle 2) sont omis.
-    pub async fn inclusion_eleves_par_mesure_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<Vec<EleveParMesure>, EntDbError> {
+    pub async fn inclusion_eleves_par_mesure_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+    ) -> Result<Vec<EleveParMesure>, EntDbError> {
         if amenagement_du_catalogue(code).is_none() {
-            return Err(refus(RefusMetier::Invalide, "Cette mesure n'existe pas au catalogue."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Cette mesure n'existe pas au catalogue.",
+            ));
         }
         let profil = self.profil_champs(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -139,9 +170,18 @@ impl PgEnt {
               ORDER BY e.nom, e.prenom LIMIT $3")
             .bind(etab).bind(code).bind(ELEVES_PAR_MESURE_MAX).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|r| r.0).collect();
-        let caches = self.proteges_caches_conn(&mut tx, etab, role, &profil, &ids).await?;
-        let vus: Vec<EleveParMesure> = l.into_iter().filter(|r| !caches.contains(&r.0))
-            .map(|(eleve_id, nom, prenom)| EleveParMesure { eleve_id, nom, prenom }).collect();
+        let caches = self
+            .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
+            .await?;
+        let vus: Vec<EleveParMesure> = l
+            .into_iter()
+            .filter(|r| !caches.contains(&r.0))
+            .map(|(eleve_id, nom, prenom)| EleveParMesure {
+                eleve_id,
+                nom,
+                prenom,
+            })
+            .collect();
         let traces: Vec<Uuid> = vus.iter().map(|v| v.eleve_id).collect();
         Self::in2_tracer_lot(&mut tx, etab, acteur, role, &traces).await?;
         tx.commit().await.map_err(db)?;
@@ -149,7 +189,13 @@ impl PgEnt {
     }
 
     /// Donne un avis sur une mesure (INC-283) : seul l'élève, sur une mesure qui lui est appliquée.
-    pub async fn inclusion_retour_eleve_donner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DonnerRetour) -> Result<Uuid, EntDbError> {
+    pub async fn inclusion_retour_eleve_donner_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: DonnerRetour,
+    ) -> Result<Uuid, EntDbError> {
         if !matches!(Role::parse(role), Some(Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
@@ -157,33 +203,71 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !AVIS.contains(&d.avis.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "L'avis est : cette mesure m'aide, me gêne, ou je ne sais pas."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'avis est : cette mesure m'aide, me gêne, ou je ne sais pas.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Deux avis simultanés se suivent : le plafond et l'ordre du dernier avis ne se contournent pas.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 37))").bind(format!("{etab}:{}:{}", d.eleve_id, d.code))
-            .execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 37))")
+            .bind(format!("{etab}:{}:{}", d.eleve_id, d.code))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         mesure_diffusee(&mut tx, etab, d.eleve_id, &d.code).await?;
         let nb: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_retour_eleve WHERE etablissement_id = $1 AND eleve_id = $2 AND code = $3")
             .bind(etab).bind(d.eleve_id).bind(&d.code).fetch_one(&mut *tx).await.map_err(db)?;
         if nb >= RETOURS_PAR_MESURE_MAX {
-            return Err(refus(RefusMetier::Conflit, "Tu as déjà donné beaucoup d'avis sur cette mesure : parles-en au référent."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Tu as déjà donné beaucoup d'avis sur cette mesure : parles-en au référent.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_inc_retour_eleve (id, etablissement_id, eleve_id, code, avis, donne_par) VALUES ($1, $2, $3, $4, $5, $6)")
             .bind(id).bind(etab).bind(d.eleve_id).bind(&d.code).bind(&d.avis).bind(acteur).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(d.eleve_id), "mesure", "creer").await?;
-        evenement(&mut tx, etab, types::RETOUR_ELEVE, id, Some(d.eleve_id), acteur).await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(d.eleve_id),
+            "mesure",
+            "creer",
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::RETOUR_ELEVE,
+            id,
+            Some(d.eleve_id),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Les derniers avis d'un élève, par mesure : référent et direction.
-    pub async fn inclusion_retours_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<RetourMesure>, EntDbError> {
+    pub async fn inclusion_retours_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<RetourMesure>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -197,7 +281,16 @@ impl PgEnt {
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         inc_tracer_lecture(&mut tx, etab, acteur, role, eleve, "mesure").await?;
         tx.commit().await.map_err(db)?;
-        let mut v: Vec<RetourMesure> = l.into_iter().map(|(code, avis, le, avis_donnes)| RetourMesure { libelle: libelle(&code), code, avis, le, avis_donnes }).collect();
+        let mut v: Vec<RetourMesure> = l
+            .into_iter()
+            .map(|(code, avis, le, avis_donnes)| RetourMesure {
+                libelle: libelle(&code),
+                code,
+                avis,
+                le,
+                avis_donnes,
+            })
+            .collect();
         // Les mesures qui gênent d'abord.
         v.sort_by_key(|r| (r.avis != "gene", r.code.clone()));
         Ok(v)

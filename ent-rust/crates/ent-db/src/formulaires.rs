@@ -45,6 +45,7 @@ use crate::campagnes::{
 use crate::notifications::{db, notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use ent_auth::Action;
 use ent_events::{AggregateKind, MetierEventDraft};
@@ -52,7 +53,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 /// Objet du consentement dont dépend l'affichage des photos.
 pub const OBJET_DROIT_IMAGE: &str = "droit_image";
@@ -82,7 +82,11 @@ pub enum Regle {
 pub fn regle_par_defaut(objet: Option<&str>) -> Regle {
     match objet {
         Some(
-            "droit_image" | "voix" | "mention_nominative" | "enregistrement_visio" | "voyage_etranger",
+            "droit_image"
+            | "voix"
+            | "mention_nominative"
+            | "enregistrement_visio"
+            | "voyage_etranger",
         ) => Regle::Tous,
         _ => Regle::Un,
     }
@@ -114,16 +118,33 @@ pub fn etat_effectif(
     attendus: usize,
     seuil: i32,
 ) -> &'static str {
-    let attendue = if decide_seul { "eleve_majeur" } else { "responsable" };
-    let pertinentes: Vec<&DecisionRetenue<'_>> = dernieres.iter().filter(|d| d.qualite == attendue).collect();
+    let attendue = if decide_seul {
+        "eleve_majeur"
+    } else {
+        "responsable"
+    };
+    let pertinentes: Vec<&DecisionRetenue<'_>> =
+        dernieres.iter().filter(|d| d.qualite == attendue).collect();
     if pertinentes.is_empty() {
         return "aucune";
     }
-    let refus = pertinentes.iter().any(|d| matches!(d.decision, "refuse" | "retire"));
-    let valides = pertinentes.iter().filter(|d| d.decision == "accepte" && d.version >= seuil).count();
-    let perimees = pertinentes.iter().filter(|d| d.decision == "accepte" && d.version < seuil).count();
+    let refus = pertinentes
+        .iter()
+        .any(|d| matches!(d.decision, "refuse" | "retire"));
+    let valides = pertinentes
+        .iter()
+        .filter(|d| d.decision == "accepte" && d.version >= seuil)
+        .count();
+    let perimees = pertinentes
+        .iter()
+        .filter(|d| d.decision == "accepte" && d.version < seuil)
+        .count();
     if refus {
-        return if regle == Regle::Un && !decide_seul && valides > 0 { "desaccord" } else { "refuse" };
+        return if regle == Regle::Un && !decide_seul && valides > 0 {
+            "desaccord"
+        } else {
+            "refuse"
+        };
     }
     if decide_seul || regle == Regle::Un {
         return if valides > 0 {
@@ -147,7 +168,15 @@ pub fn etat_effectif(
 /// Objet de santé ou de donnée sensible (RGPD art. 9) : refusé (R-FC22, R-FC23, FRM-261).
 pub fn objet_sensible(objet: &str) -> bool {
     const RACINES: [&str; 10] = [
-        "sante", "medic", "allerg", "handicap", "psycho", "religion", "opinion", "ethni", "syndical",
+        "sante",
+        "medic",
+        "allerg",
+        "handicap",
+        "psycho",
+        "religion",
+        "opinion",
+        "ethni",
+        "syndical",
         "orientation_sex",
     ];
     RACINES.iter().any(|r| objet.contains(r))
@@ -158,7 +187,8 @@ pub fn objet_valide(o: &str) -> bool {
     o.len() >= 2
         && o.len() <= 40
         && o.starts_with(|c: char| c.is_ascii_lowercase())
-        && o.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && o.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 // ---------------------------------------------------------------------------
@@ -368,7 +398,8 @@ pub(crate) async fn etats_effectifs(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let attendus: HashMap<Uuid, usize> = attendus.into_iter().map(|(e, n)| (e, n as usize)).collect();
+    let attendus: HashMap<Uuid, usize> =
+        attendus.into_iter().map(|(e, n)| (e, n as usize)).collect();
     let seuls = eleves_decidant_seuls(&mut *conn, etab, eleves).await?;
     let mut par_eleve: HashMap<Uuid, Vec<(String, String, i32)>> = HashMap::new();
     for (e, q, d, v) in rows {
@@ -381,11 +412,24 @@ pub(crate) async fn etats_effectifs(
                 .get(e)
                 .map(|v| {
                     v.iter()
-                        .map(|(q, d, ver)| DecisionRetenue { qualite: q.as_str(), decision: d.as_str(), version: *ver })
+                        .map(|(q, d, ver)| DecisionRetenue {
+                            qualite: q.as_str(),
+                            decision: d.as_str(),
+                            version: *ver,
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
-            (*e, etat_effectif(&d, seuls.contains(e), regle, attendus.get(e).copied().unwrap_or(0), seuil))
+            (
+                *e,
+                etat_effectif(
+                    &d,
+                    seuls.contains(e),
+                    regle,
+                    attendus.get(e).copied().unwrap_or(0),
+                    seuil,
+                ),
+            )
         })
         .collect())
 }
@@ -426,8 +470,14 @@ impl PgEnt {
             .collect())
     }
 
-    async fn exiger_formulaires(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::FormulairesGerer).await
+    async fn exiger_formulaires(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::FormulairesGerer)
+            .await
     }
 
     // ----- Gestion (direction, CPE, administratif) ---------------------------
@@ -451,7 +501,10 @@ impl PgEnt {
         if texte.is_empty() || texte.chars().count() > 10_000 {
             return Err(EntDbError::SaisieInvalide("texte invalide"));
         }
-        let objet = match (n.type_formulaire.as_str(), n.objet.as_deref().map(str::trim)) {
+        let objet = match (
+            n.type_formulaire.as_str(),
+            n.objet.as_deref().map(str::trim),
+        ) {
             ("sondage", None) | ("sondage", Some("")) => None,
             ("sondage", Some(_)) => {
                 return Err(EntDbError::SaisieInvalide("un sondage n'a pas d'objet"))
@@ -571,7 +624,8 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<Formulaire, EntDbError> {
-        self.publier_formulaire_qualifie(etab, acteur, role, id, None).await
+        self.publier_formulaire_qualifie(etab, acteur, role, id, None)
+            .await
     }
 
     /// Publie une version (FRM-103) et prévient les décideurs concernés.
@@ -590,7 +644,9 @@ impl PgEnt {
     ) -> Result<Formulaire, EntDbError> {
         self.exiger_formulaires(etab, acteur, role).await?;
         if changement.is_some_and(|c| !["forme", "fond", "restriction"].contains(&c)) {
-            return Err(EntDbError::SaisieInvalide("changement : forme, fond ou restriction"));
+            return Err(EntDbError::SaisieInvalide(
+                "changement : forme, fond ou restriction",
+            ));
         }
         let f = self.formulaire(etab, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -643,7 +699,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if publie.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier("le formulaire n'est pas un brouillon"));
+            return Err(EntDbError::ConflitDossier(
+                "le formulaire n'est pas un brouillon",
+            ));
         }
         if let Some(o) = &f.objet {
             sqlx::query(
@@ -697,11 +755,24 @@ impl PgEnt {
         let a_solliciter: Vec<Uuid> = eleves
             .iter()
             .copied()
-            .filter(|e| matches!(etats.get(e).copied().unwrap_or("aucune"), "aucune" | "a_renouveler" | "en_attente"))
+            .filter(|e| {
+                matches!(
+                    etats.get(e).copied().unwrap_or("aucune"),
+                    "aucune" | "a_renouveler" | "en_attente"
+                )
+            })
             .collect();
         let seuls = eleves_decidant_seuls(&mut tx, etab, &a_solliciter).await?;
-        let mineurs: Vec<Uuid> = a_solliciter.iter().copied().filter(|e| !seuls.contains(e)).collect();
-        let majeurs: Vec<Uuid> = a_solliciter.iter().copied().filter(|e| seuls.contains(e)).collect();
+        let mineurs: Vec<Uuid> = a_solliciter
+            .iter()
+            .copied()
+            .filter(|e| !seuls.contains(e))
+            .collect();
+        let majeurs: Vec<Uuid> = a_solliciter
+            .iter()
+            .copied()
+            .filter(|e| seuls.contains(e))
+            .collect();
         let mut responsables = responsables_de(&mut tx, etab, &mineurs).await?;
         if f.type_formulaire == "autorisation" {
             // Une autorisation ne se demande qu'aux titulaires qui ont le droit `autoriser_sorties` (FD-10).
@@ -853,7 +924,12 @@ impl PgEnt {
         // Comptages seulement, jamais d'identité. `refuse` compte aussi les désaccords ; `sans_reponse` tout
         // ce qui ne donne pas de droit sans être un refus (aucune réponse, attente d'un autre titulaire,
         // accord à renouveler).
-        let compte = |f: &dyn Fn(&str) -> bool| cibles.iter().filter(|c| f(etats.get(c).copied().unwrap_or("aucune"))).count();
+        let compte = |f: &dyn Fn(&str) -> bool| {
+            cibles
+                .iter()
+                .filter(|c| f(etats.get(c).copied().unwrap_or("aucune")))
+                .count()
+        };
         Ok(ResultatsFormulaire {
             cibles: cibles.len(),
             accepte: compte(&|e| e == "accepte"),
@@ -877,7 +953,9 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::ConsentementsLire)
             .await?;
         if !objet_valide(objet) {
-            return Err(EntDbError::SaisieInvalide("objet invalide (minuscules, chiffres et _)"));
+            return Err(EntDbError::SaisieInvalide(
+                "objet invalide (minuscules, chiffres et _)",
+            ));
         }
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<Uuid> = eleves_de_audience(
@@ -917,11 +995,7 @@ impl PgEnt {
     ///
     /// * titulaire : lien **communicant** (FD-02), autorité parentale, élève qui ne décide pas seul ;
     /// * élève : son compte, s'il décide seul (majeur à date certaine, émancipé : FD-04, FD-05).
-    async fn signables(
-        &self,
-        etab: Uuid,
-        user_id: Uuid,
-    ) -> Result<Vec<Enfant>, EntDbError> {
+    async fn signables(&self, etab: Uuid, user_id: Uuid) -> Result<Vec<Enfant>, EntDbError> {
         let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
             "SELECT e.id, e.prenom, 'responsable' AS qualite, bool_or(l.peut_autoriser_sorties)
                FROM ent_eleve_lien_communicant l
@@ -946,7 +1020,11 @@ impl PgEnt {
             .map(|(id, prenom, q, peut_sorties)| Enfant {
                 id,
                 prenom,
-                qualite: if q == "eleve_majeur" { "eleve_majeur" } else { "responsable" },
+                qualite: if q == "eleve_majeur" {
+                    "eleve_majeur"
+                } else {
+                    "responsable"
+                },
                 peut_sorties,
             })
             .collect())
@@ -997,8 +1075,13 @@ impl PgEnt {
                 domain_eleve::horloge::jour_paris(),
             )
             .await?;
-            let seuil = nature_et_seuil(&mut conn, etab, f.objet.as_deref()).await?.1;
-            for enfant in enfants.iter().filter(|e| cibles.contains(&e.id) && e.peut_repondre_a(&f.type_formulaire)) {
+            let seuil = nature_et_seuil(&mut conn, etab, f.objet.as_deref())
+                .await?
+                .1;
+            for enfant in enfants
+                .iter()
+                .filter(|e| cibles.contains(&e.id) && e.peut_repondre_a(&f.type_formulaire))
+            {
                 let ma = miennes.iter().find(|m| {
                     m.0 == enfant.id
                         && match &f.objet {
@@ -1048,12 +1131,17 @@ impl PgEnt {
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(str::to_string);
-        if commentaire.as_deref().is_some_and(|c| c.chars().count() > 1000) {
+        if commentaire
+            .as_deref()
+            .is_some_and(|c| c.chars().count() > 1000)
+        {
             return Err(EntDbError::SaisieInvalide("commentaire trop long"));
         }
         let f = self.formulaire(etab, formulaire_id).await?;
         if f.statut != "publie" {
-            return Err(EntDbError::ConflitDossier("ce formulaire n'est plus ouvert aux réponses"));
+            return Err(EntDbError::ConflitDossier(
+                "ce formulaire n'est plus ouvert aux réponses",
+            ));
         }
         // Qualité du signataire (indiscernable d'un inconnu s'il n'a pas le droit : interdiction de
         // communication, lien sans le droit de sortie pour une autorisation, majeur qui décide seul).
@@ -1094,7 +1182,11 @@ impl PgEnt {
         .bind(user_id)
         .bind(r.eleve_id)
         .bind(&f.objet)
-        .bind(if f.objet.is_none() { Some(formulaire_id) } else { None })
+        .bind(if f.objet.is_none() {
+            Some(formulaire_id)
+        } else {
+            None
+        })
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
@@ -1108,7 +1200,9 @@ impl PgEnt {
         }
         // Même décision sur la même version : rien à écrire. Une décision identique sur une **autre** version
         // est une nouvelle décision (accord renouvelé après une version de fond, FD-01).
-        let identique = derniere.as_ref().is_some_and(|d| d.0 == r.decision && d.1 == f.version);
+        let identique = derniere
+            .as_ref()
+            .is_some_and(|d| d.0 == r.decision && d.1 == f.version);
         if !identique {
             let id = Uuid::new_v4();
             sqlx::query(
@@ -1185,25 +1279,44 @@ mod tests {
     use super::*;
 
     fn d<'a>(qualite: &'a str, decision: &'a str, version: i32) -> DecisionRetenue<'a> {
-        DecisionRetenue { qualite, decision, version }
+        DecisionRetenue {
+            qualite,
+            decision,
+            version,
+        }
     }
 
     #[test]
     fn regle_un_refus_seul_ou_desaccord() {
         // Refus sans accord : refus ; refus et accord : désaccord connu (R-FC7), la photo reste masquée.
-        assert_eq!(etat_effectif(&[d("responsable", "refuse", 1)], false, Regle::Un, 2, 1), "refuse");
-        let mixte = [d("responsable", "accepte", 1), d("responsable", "refuse", 1)];
+        assert_eq!(
+            etat_effectif(&[d("responsable", "refuse", 1)], false, Regle::Un, 2, 1),
+            "refuse"
+        );
+        let mixte = [
+            d("responsable", "accepte", 1),
+            d("responsable", "refuse", 1),
+        ];
         assert_eq!(etat_effectif(&mixte, false, Regle::Un, 2, 1), "desaccord");
-        let retire = [d("responsable", "accepte", 1), d("responsable", "retire", 1)];
+        let retire = [
+            d("responsable", "accepte", 1),
+            d("responsable", "retire", 1),
+        ];
         assert_eq!(etat_effectif(&retire, false, Regle::Un, 2, 1), "desaccord");
         assert!(!donne_droit("desaccord"));
     }
 
     #[test]
     fn acceptation_et_absence() {
-        assert_eq!(etat_effectif(&[d("responsable", "accepte", 1)], false, Regle::Un, 2, 1), "accepte");
+        assert_eq!(
+            etat_effectif(&[d("responsable", "accepte", 1)], false, Regle::Un, 2, 1),
+            "accepte"
+        );
         assert_eq!(etat_effectif(&[], false, Regle::Un, 2, 1), "aucune");
-        assert!(!donne_droit("aucune"), "sans réponse : jamais un droit (R-FC18)");
+        assert!(
+            !donne_droit("aucune"),
+            "sans réponse : jamais un droit (R-FC18)"
+        );
     }
 
     #[test]
@@ -1211,11 +1324,17 @@ mod tests {
         // FD-17 : un seul accord ne suffit plus pour l'image.
         let un = [d("responsable", "accepte", 1)];
         assert_eq!(etat_effectif(&un, false, Regle::Tous, 2, 1), "en_attente");
-        let deux = [d("responsable", "accepte", 1), d("responsable", "accepte", 1)];
+        let deux = [
+            d("responsable", "accepte", 1),
+            d("responsable", "accepte", 1),
+        ];
         assert_eq!(etat_effectif(&deux, false, Regle::Tous, 2, 1), "accepte");
         // Un titulaire unique : son accord suffit.
         assert_eq!(etat_effectif(&un, false, Regle::Tous, 1, 1), "accepte");
-        let refus = [d("responsable", "accepte", 1), d("responsable", "refuse", 1)];
+        let refus = [
+            d("responsable", "accepte", 1),
+            d("responsable", "refuse", 1),
+        ];
         assert_eq!(etat_effectif(&refus, false, Regle::Tous, 2, 1), "refuse");
         assert!(!donne_droit("en_attente"));
     }
@@ -1228,19 +1347,34 @@ mod tests {
         let v2 = [d("responsable", "accepte", 2)];
         assert_eq!(etat_effectif(&v2, false, Regle::Un, 1, 2), "accepte");
         // Le refus de la v1 reste protecteur.
-        assert_eq!(etat_effectif(&[d("responsable", "refuse", 1)], false, Regle::Un, 1, 2), "refuse");
+        assert_eq!(
+            etat_effectif(&[d("responsable", "refuse", 1)], false, Regle::Un, 1, 2),
+            "refuse"
+        );
         // `tous` : un titulaire à jour, l'autre périmé ⇒ à renouveler ; un seul répondant ⇒ en attente.
-        let mixte = [d("responsable", "accepte", 2), d("responsable", "accepte", 1)];
-        assert_eq!(etat_effectif(&mixte, false, Regle::Tous, 2, 2), "a_renouveler");
+        let mixte = [
+            d("responsable", "accepte", 2),
+            d("responsable", "accepte", 1),
+        ];
+        assert_eq!(
+            etat_effectif(&mixte, false, Regle::Tous, 2, 2),
+            "a_renouveler"
+        );
     }
 
     #[test]
     fn majeur_seul_son_avis_compte() {
         // Un parent refuse mais l'élève décide seul : seule la décision de l'élève compte.
-        let m = [d("responsable", "refuse", 1), d("eleve_majeur", "accepte", 1)];
+        let m = [
+            d("responsable", "refuse", 1),
+            d("eleve_majeur", "accepte", 1),
+        ];
         assert_eq!(etat_effectif(&m, true, Regle::Tous, 2, 1), "accepte");
         // Mineur : la décision de l'élève (ancienne qualité) ne compte pas.
-        assert_eq!(etat_effectif(&[d("eleve_majeur", "accepte", 1)], false, Regle::Un, 1, 1), "aucune");
+        assert_eq!(
+            etat_effectif(&[d("eleve_majeur", "accepte", 1)], false, Regle::Un, 1, 1),
+            "aucune"
+        );
         assert_eq!(
             etat_effectif(&[d("responsable", "accepte", 1)], true, Regle::Un, 1, 1),
             "aucune",
@@ -1253,7 +1387,11 @@ mod tests {
         assert_eq!(regle_par_defaut(Some("droit_image")), Regle::Tous);
         assert_eq!(regle_par_defaut(Some("sortie_musee")), Regle::Un);
         assert_eq!(regle_par_defaut(None), Regle::Un);
-        assert!(objet_sensible("sante_allergies") && objet_sensible("fiche_medicale") && objet_sensible("religion_cantine"));
+        assert!(
+            objet_sensible("sante_allergies")
+                && objet_sensible("fiche_medicale")
+                && objet_sensible("religion_cantine")
+        );
         assert!(!objet_sensible("droit_image") && !objet_sensible("orientation_scolaire"));
         assert!(objet_valide("droit_image") && !objet_valide("Droit Image!") && !objet_valide("d"));
     }

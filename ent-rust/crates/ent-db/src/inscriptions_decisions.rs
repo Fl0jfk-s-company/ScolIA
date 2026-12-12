@@ -705,10 +705,14 @@ async fn alerter_direction_caduque_tx(
 /// sources, comme `droits_effectifs` : le **modèle par défaut du rôle** et les **attributions de rôle** en cours (jour de
 /// l'établissement). Les délégations datées ne sont pas consultées (pas de destinataire désigné par délégation) : limite
 /// documentée. Une porte `accorde` : une action qui en implique une autre (`accordee_par`) compte.
-async fn destinataires_de_repli_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+async fn destinataires_de_repli_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
     use crate::droits_ctx::accorde;
     use ent_auth::{modele_par_defaut, Portee};
-    let suffit = |a: Action, p: Portee| p == Portee::Etablissement && accorde(a, Action::InscriptionsGerer);
+    let suffit =
+        |a: Action, p: Portee| p == Portee::Etablissement && accorde(a, Action::InscriptionsGerer);
     let membres: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT m.user_id, m.role FROM ent_membership m
           WHERE m.etablissement_id = $1 AND ent_acces_ouvert(m.user_id, $1)",
@@ -739,7 +743,9 @@ async fn destinataires_de_repli_tx(conn: &mut PgConnection, etab: Uuid) -> Resul
     let mut ids: Vec<Uuid> = membres
         .into_iter()
         .filter(|(_, role)| {
-            Role::parse(role).is_some_and(|r| r.is_staff() && modele_par_defaut(r).into_iter().any(|(a, p)| suffit(a, p)))
+            Role::parse(role).is_some_and(|r| {
+                r.is_staff() && modele_par_defaut(r).into_iter().any(|(a, p)| suffit(a, p))
+            })
         })
         .map(|(u, _)| u)
         .collect();
@@ -775,7 +781,14 @@ pub(crate) async fn publier_decision_tx(
     .map_err(db)?;
     if let Some((dossier, offre)) = dossier_lu {
         let offres_en_plus: Vec<Uuid> = offre.into_iter().collect();
-        crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &[dossier], &offres_en_plus).await?;
+        crate::inscriptions_attente::verrouiller_dossiers_tx(
+            conn,
+            etab,
+            None,
+            &[dossier],
+            &offres_en_plus,
+        )
+        .await?;
     }
     // Garde de l'état courant (passe 3, correctif 3) : une décision prise puis programmée correspondait à l'état du
     // dossier **à ce moment** ; si le dossier a bougé depuis (annulé, retiré, repris), elle est caduque. Le dossier
@@ -814,10 +827,25 @@ pub(crate) async fn publier_decision_tx(
         .await
         .map_err(db)?;
         // Une place désignée pour cette décision ne part jamais : la proposition ouverte tombe, avec sa trace.
-        crate::inscriptions_attente::annuler_propositions_ouvertes_tx(conn, etab, dossier, "décision caduque")
-            .await?;
+        crate::inscriptions_attente::annuler_propositions_ouvertes_tx(
+            conn,
+            etab,
+            dossier,
+            "décision caduque",
+        )
+        .await?;
         // Interne seulement : la famille ne lit rien d'une décision qu'elle n'a jamais vue.
-        suivi_tx(conn, etab, dossier, "decision", None, Some(&motif), false, par).await?;
+        suivi_tx(
+            conn,
+            etab,
+            dossier,
+            "decision",
+            None,
+            Some(&motif),
+            false,
+            par,
+        )
+        .await?;
         alerter_direction_caduque_tx(conn, etab, decision_id, dossier).await?;
         return Ok(Publication::Caduque);
     }
@@ -1807,7 +1835,8 @@ impl PgEnt {
             (None, None, Vec::new(), Vec::new())
         } else {
             let position =
-                crate::inscriptions_attente::rang_lu_par_la_famille_tx(&mut tx, etab, id, &d.etat).await?;
+                crate::inscriptions_attente::rang_lu_par_la_famille_tx(&mut tx, etab, id, &d.etat)
+                    .await?;
             let proposition =
                 crate::inscriptions_attente::proposition_famille_tx(&mut tx, etab, id).await?;
             let conditions =
@@ -1983,13 +2012,24 @@ async fn publier_ou_programmer_tx(
     if !ignorer_ecartes && !ecartes.is_empty() {
         return Err(introuvable());
     }
-    let a_verrouiller: Vec<Uuid> = tous.iter().copied().filter(|d| !ecartes.contains(d)).collect();
+    let a_verrouiller: Vec<Uuid> = tous
+        .iter()
+        .copied()
+        .filter(|d| !ecartes.contains(d))
+        .collect();
     let offres_en_plus: Vec<Uuid> = offre_de_decision
         .iter()
         .filter(|(d, _)| !ecartes.contains(d))
         .map(|(_, o)| *o)
         .collect();
-    crate::inscriptions_attente::verrouiller_dossiers_tx(conn, etab, None, &a_verrouiller, &offres_en_plus).await?;
+    crate::inscriptions_attente::verrouiller_dossiers_tx(
+        conn,
+        etab,
+        None,
+        &a_verrouiller,
+        &offres_en_plus,
+    )
+    .await?;
     for (id, dossier_de) in &dossier_de_decision {
         let etat: Option<(Option<DateTime<Utc>>, bool, bool)> = sqlx::query_as(
             "SELECT d.publiee_le, d.caduque_le IS NOT NULL, EXISTS (SELECT 1 FROM ent_inscription_decision y
@@ -2012,7 +2052,9 @@ async fn publier_ou_programmer_tx(
             return Err(conflit("décision déjà publiée"));
         }
         if caduque {
-            return Err(conflit("décision caduque : l'état du dossier a changé, elle ne se publie plus"));
+            return Err(conflit(
+                "décision caduque : l'état du dossier a changé, elle ne se publie plus",
+            ));
         }
         if remplacee {
             return Err(conflit("décision remplacée : elle ne se publie plus"));

@@ -28,7 +28,11 @@ fn uuid_de(v: &Value) -> Uuid {
 /// Jour de novembre de l'année scolaire courante (toujours dans l'année).
 fn nov(jour: u32) -> NaiveDate {
     let auj = domain_eleve::horloge::jour_paris();
-    let an = if auj.month() >= 9 { auj.year() } else { auj.year() - 1 };
+    let an = if auj.month() >= 9 {
+        auj.year()
+    } else {
+        auj.year() - 1
+    };
     NaiveDate::from_ymd_opt(an, 11, jour).unwrap()
 }
 
@@ -46,7 +50,14 @@ async fn creer_organisme(m: &Monde) -> Uuid {
     uuid_de(&r.json["id"])
 }
 
-async fn creer_stage(m: &Monde, jeton: &str, eleve: Uuid, org: Uuid, du: NaiveDate, au: NaiveDate) -> Rep {
+async fn creer_stage(
+    m: &Monde,
+    jeton: &str,
+    eleve: Uuid,
+    org: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Rep {
     m.appel(
         "POST",
         "/conventions-stage",
@@ -72,22 +83,54 @@ fn dn01_dn02_lecture_par_le_lien_et_reponse_sans_jeton() {
         let chemin = format!("/eleves/{harry}/conventions-stage");
 
         // Lecture autorisée : parent de Harry (lien avec le droit), élève Harry, secrétariat.
-        for (qui, jeton) in [("parent", m.jeton(Parent)), ("élève", m.jeton(Eleve)), ("secrétariat", m.jeton(Administratif))] {
+        for (qui, jeton) in [
+            ("parent", m.jeton(Parent)),
+            ("élève", m.jeton(Eleve)),
+            ("secrétariat", m.jeton(Administratif)),
+        ] {
             let r = m.appel("GET", &chemin, Some(jeton), None).await;
             assert_eq!(r.statut, 200, "{qui} : {}", r.texte);
             let liste = r.json.as_array().expect("liste");
             assert!(!liste.is_empty());
             for stage in liste {
                 // DN-01 : forme figée, aucune clé de jeton, de code ou de signature.
-                let cles: Vec<&str> = stage.as_object().unwrap().keys().map(String::as_str).collect();
-                for interdit in ["jeton", "token", "code", "signature", "lien", "secret", "otp"] {
+                let cles: Vec<&str> = stage
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                for interdit in [
+                    "jeton",
+                    "token",
+                    "code",
+                    "signature",
+                    "lien",
+                    "secret",
+                    "otp",
+                ] {
                     assert!(
                         !cles.iter().any(|k| k.to_lowercase().contains(interdit)),
                         "{qui} : clé suspecte `{interdit}` dans {cles:?}"
                     );
                 }
-                let attendues = ["id", "eleve_id", "eleve_label", "entreprise_id", "entreprise_label", "debut", "fin", "tuteur_nom", "statut", "mention", "version"];
-                assert!(cles.iter().all(|k| attendues.contains(k)), "{qui} : {cles:?}");
+                let attendues = [
+                    "id",
+                    "eleve_id",
+                    "eleve_label",
+                    "entreprise_id",
+                    "entreprise_label",
+                    "debut",
+                    "fin",
+                    "tuteur_nom",
+                    "statut",
+                    "mention",
+                    "version",
+                ];
+                assert!(
+                    cles.iter().all(|k| attendues.contains(k)),
+                    "{qui} : {cles:?}"
+                );
                 // RS-01 : un stage déclaré n'est pas une convention signée.
                 assert_eq!(stage["statut"], "declaree");
                 assert_eq!(stage["mention"], "convention non signée dans ScolIA");
@@ -98,11 +141,30 @@ fn dn01_dn02_lecture_par_le_lien_et_reponse_sans_jeton() {
         // le droit, pour l'élève d'un autre élève, et pour les personnels sans `stages.lire`.
         for (qui, jeton, eleve) in [
             ("parent d'un autre foyer", m.jeton(ParentAutreFoyer), harry),
-            ("parent sans drapeaux", m.jeton(ParentSansDrapeaux), m.a.objets.eleve_ginny),
-            ("parent de Harry sur Draco", m.jeton(Parent), m.a.objets.eleve_autre),
-            ("élève sur un autre élève", m.jeton(Eleve), m.a.objets.eleve_autre),
+            (
+                "parent sans drapeaux",
+                m.jeton(ParentSansDrapeaux),
+                m.a.objets.eleve_ginny,
+            ),
+            (
+                "parent de Harry sur Draco",
+                m.jeton(Parent),
+                m.a.objets.eleve_autre,
+            ),
+            (
+                "élève sur un autre élève",
+                m.jeton(Eleve),
+                m.a.objets.eleve_autre,
+            ),
         ] {
-            let r = m.appel("GET", &format!("/eleves/{eleve}/conventions-stage"), Some(jeton), None).await;
+            let r = m
+                .appel(
+                    "GET",
+                    &format!("/eleves/{eleve}/conventions-stage"),
+                    Some(jeton),
+                    None,
+                )
+                .await;
             assert_eq!(r.statut, 403, "{qui} : {} {}", r.statut, r.texte);
         }
         for (qui, jeton) in [("CPE", m.jeton(Cpe)), ("comptabilité", m.jeton(Compta))] {
@@ -112,7 +174,12 @@ fn dn01_dn02_lecture_par_le_lien_et_reponse_sans_jeton() {
         // L'établissement B ne voit rien de A.
         let b = m.b.jetons.get(&Direction).expect("direction B").clone();
         let r = m.appel("GET", &chemin, Some(&b), None).await;
-        assert!(r.est_refus() || r.est_vide(), "B lit un stage de A : {} {}", r.statut, r.texte);
+        assert!(
+            r.est_refus() || r.est_vide(),
+            "B lit un stage de A : {} {}",
+            r.statut,
+            r.texte
+        );
     });
 }
 
@@ -135,12 +202,25 @@ fn dn03_modification_reservee_au_personnel_habilite() {
             ("comptabilité", m.jeton(Compta)),
         ] {
             let r = creer_stage(m, jeton, m.a.objets.eleve, org, nov(16), nov(20)).await;
-            assert_eq!(r.statut, 403, "{qui} crée un stage : {} {}", r.statut, r.texte);
+            assert_eq!(
+                r.statut, 403,
+                "{qui} crée un stage : {} {}",
+                r.statut, r.texte
+            );
         }
         // Établissement B : l'élève de A est inconnu de lui (404), son organisme aussi.
-        let b = m.b.jetons.get(&Administratif).expect("secrétariat B").clone();
+        let b =
+            m.b.jetons
+                .get(&Administratif)
+                .expect("secrétariat B")
+                .clone();
         let r = creer_stage(m, &b, ginny, org, nov(16), nov(20)).await;
-        assert!(r.est_refus(), "B crée un stage sur un élève de A : {} {}", r.statut, r.texte);
+        assert!(
+            r.est_refus(),
+            "B crée un stage sur un élève de A : {} {}",
+            r.statut,
+            r.texte
+        );
 
         let c = creer_stage(m, &adm, ginny, org, nov(9), nov(13)).await;
         assert_eq!(c.statut, 201, "{}", c.texte);
@@ -165,16 +245,28 @@ fn dn03_modification_reservee_au_personnel_habilite() {
             ("comptabilité", m.jeton(Compta)),
         ] {
             let r = statut(jeton, 1, "annulee").await;
-            assert_eq!(r.statut, 403, "{qui} change le statut : {} {}", r.statut, r.texte);
+            assert_eq!(
+                r.statut, 403,
+                "{qui} change le statut : {} {}",
+                r.statut, r.texte
+            );
         }
         let r = statut(&b, 1, "annulee").await;
-        assert!(r.est_refus(), "B change le statut d'un stage de A : {} {}", r.statut, r.texte);
+        assert!(
+            r.est_refus(),
+            "B change le statut d'un stage de A : {} {}",
+            r.statut,
+            r.texte
+        );
         // Version périmée : 409 ; version juste : 200 et version suivante.
         let r = statut(&adm, 7, "cloturee").await;
         assert_eq!(r.statut, 409, "{}", r.texte);
         let r = statut(&adm, 1, "annulee").await;
         assert_eq!(r.statut, 200, "{}", r.texte);
-        assert_eq!((r.json["statut"].as_str(), r.json["version"].as_i64()), (Some("annulee"), Some(2)));
+        assert_eq!(
+            (r.json["statut"].as_str(), r.json["version"].as_i64()),
+            (Some("annulee"), Some(2))
+        );
         // Un stage annulé ne revient pas à « déclaré ».
         let r = statut(&adm, 2, "declaree").await;
         assert_eq!(r.statut, 409, "{}", r.texte);

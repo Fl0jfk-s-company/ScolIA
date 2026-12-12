@@ -25,14 +25,14 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::ref_commun::{db, introuvable, Acteur};
 use crate::outbox::Publier;
+use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages::est_terminal;
 use crate::voyages_prestataires::{
-    adresse_valide, domaine_voisin, decider_rattachement, ligne_propre, montant_ttc_propose,
-    references_candidates, reference_courrier, Rattachement,
+    adresse_valide, decider_rattachement, domaine_voisin, ligne_propre, montant_ttc_propose,
+    reference_courrier, references_candidates, Rattachement,
 };
 use crate::voyages_prestataires_repo::{PrestataireSaisie, PrestataireVue};
 use crate::voyages_repo::{interdit, journaliser, publier, refus, texte_opt, tx, Fait};
@@ -91,7 +91,11 @@ pub struct PieceCourrierVue {
     pub taille: i32,
 }
 
-async fn prestataire_de_adresse(conn: &mut PgConnection, etab: Uuid, email: &str) -> Result<Option<Uuid>, EntDbError> {
+async fn prestataire_de_adresse(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    email: &str,
+) -> Result<Option<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT prestataire_id FROM ent_prestataire_adresse
           WHERE etablissement_id = $1 AND email = $2 AND desactivee_le IS NULL",
@@ -166,7 +170,11 @@ async fn devis_depuis_courrier(
     .bind(courrier)
     .bind(document)
     .bind(propose)
-    .bind(if commande { "apres_commande" } else { "a_confirmer" })
+    .bind(if commande {
+        "apres_commande"
+    } else {
+        "a_confirmer"
+    })
     .bind(user)
     .execute(&mut *conn)
     .await
@@ -178,21 +186,36 @@ impl PgEnt {
     /// Dépose un courrier relevé dans la boîte de **cet** établissement. Rattachement automatique
     /// seulement dans le cas certain (référence exacte et expéditeur sollicité) ; sinon file de tri.
     /// Idempotent sur l'identifiant du message.
-    pub async fn courrier_entrant_deposer(&self, etab: Uuid, c: CourrierEntrant) -> Result<CourrierRecu, EntDbError> {
+    pub async fn courrier_entrant_deposer(
+        &self,
+        etab: Uuid,
+        c: CourrierEntrant,
+    ) -> Result<CourrierRecu, EntDbError> {
         let message = ligne_propre(&c.message_externe_id, 300);
         if message.is_empty() {
-            return Err(refus(RefusMetier::Invalide, "Identifiant de message manquant."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Identifiant de message manquant.",
+            ));
         }
         let brut = c.expediteur.trim().to_lowercase();
         let (expediteur, domaine) = match adresse_valide(&brut) {
             Some(x) => x,
-            None => (
-                ligne_propre(&brut, 254),
-                "invalide".to_string(),
-            ),
+            None => (ligne_propre(&brut, 254), "invalide".to_string()),
         };
         let objet = ligne_propre(&c.objet, 300);
-        let extrait: String = c.corps.chars().map(|ch| if ch.is_control() && ch != '\n' { ' ' } else { ch }).take(2000).collect();
+        let extrait: String = c
+            .corps
+            .chars()
+            .map(|ch| {
+                if ch.is_control() && ch != '\n' {
+                    ' '
+                } else {
+                    ch
+                }
+            })
+            .take(2000)
+            .collect();
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if let Some((id, statut, sortie, raison)) = sqlx::query_as::<_, (Uuid, String, Option<Uuid>, Option<String>)>(
             "SELECT id, statut, sortie_id, raison FROM ent_courrier_entrant WHERE etablissement_id = $1 AND message_externe_id = $2",
@@ -239,7 +262,11 @@ impl PgEnt {
             .map_err(db)?,
             _ => false,
         };
-        let decision = decider_rattachement(par_reference.as_ref().map(|x| x.0), expediteur_presta, demande_envoyee);
+        let decision = decider_rattachement(
+            par_reference.as_ref().map(|x| x.0),
+            expediteur_presta,
+            demande_envoyee,
+        );
         // Alerte d'hameçonnage : domaine voisin d'un domaine connu de l'annuaire.
         let mut alerte = false;
         if expediteur_presta.is_none() {
@@ -253,8 +280,23 @@ impl PgEnt {
             alerte = connus.iter().any(|d| domaine_voisin(&domaine, d));
         }
         let id = Uuid::new_v4();
-        let (statut, sortie, presta, mode, raison): (&str, Option<Uuid>, Option<Uuid>, Option<&str>, &str) = match decision {
-            Rattachement::Auto { sortie, prestataire } => ("rattache", Some(sortie), Some(prestataire), Some("auto"), "reference_et_expediteur"),
+        let (statut, sortie, presta, mode, raison): (
+            &str,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<&str>,
+            &str,
+        ) = match decision {
+            Rattachement::Auto {
+                sortie,
+                prestataire,
+            } => (
+                "rattache",
+                Some(sortie),
+                Some(prestataire),
+                Some("auto"),
+                "reference_et_expediteur",
+            ),
             Rattachement::ATrier { raison } => ("a_trier", None, expediteur_presta, None, raison),
         };
         sqlx::query(
@@ -287,10 +329,12 @@ impl PgEnt {
                 refusees += 1;
                 continue;
             }
-            match self
-                .politique_fichiers()
-                .valider(UsageFichier::Document, &p.nom, p.mime.as_deref(), &p.contenu)
-            {
+            match self.politique_fichiers().valider(
+                UsageFichier::Document,
+                &p.nom,
+                p.mime.as_deref(),
+                &p.contenu,
+            ) {
                 Ok(v) => {
                     let pid = Uuid::new_v4();
                     let cle = ObjectStore::key_for(etab, "courrier", pid, v.extension);
@@ -355,7 +399,13 @@ impl PgEnt {
         }
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&events);
-        Ok(CourrierRecu { id, doublon: false, statut: statut.to_string(), sortie_id: sortie, raison: Some(raison.to_string()) })
+        Ok(CourrierRecu {
+            id,
+            doublon: false,
+            statut: statut.to_string(),
+            sortie_id: sortie,
+            raison: Some(raison.to_string()),
+        })
     }
 
     /// NX-47 (VOY-163) : file de tri de l'établissement (droit d'établissement `voyages.prestataires`).
@@ -417,13 +467,14 @@ impl PgEnt {
         if statut != "a_trier" {
             return Err(refus(RefusMetier::Conflit, "Ce courrier est déjà traité."));
         }
-        let etat: Option<String> =
-            sqlx::query_scalar("SELECT etat FROM ent_sortie WHERE etablissement_id = $1 AND id = $2")
-                .bind(a.etablissement_id)
-                .bind(sortie)
-                .fetch_optional(&mut *t)
-                .await
-                .map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar(
+            "SELECT etat FROM ent_sortie WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(sortie)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
         let etat = etat.ok_or_else(introuvable)?;
         if est_terminal(&etat) {
             return Err(refus(RefusMetier::Conflit, "Cette sortie est close."));
@@ -462,18 +513,43 @@ impl PgEnt {
             montant_ttc_propose(&extrait),
         )
         .await?;
-        journaliser(&mut t, a, sortie, Fait { apres: Some("tri humain".into()), ..Fait::simple("courrier_rattache") }).await?;
-        let ev = publier(&mut t, a, "voyages.courrier_rattache", sortie, json!({ "mode": "humain" })).await?;
+        journaliser(
+            &mut t,
+            a,
+            sortie,
+            Fait {
+                apres: Some("tri humain".into()),
+                ..Fait::simple("courrier_rattache")
+            },
+        )
+        .await?;
+        let ev = publier(
+            &mut t,
+            a,
+            "voyages.courrier_rattache",
+            sortie,
+            json!({ "mode": "humain" }),
+        )
+        .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(devis)
     }
 
     /// Ignore un courrier : geste humain, tracé, avec motif (jamais un état par défaut).
-    pub async fn courrier_ignorer(&self, a: &Acteur<'_>, courrier: Uuid, motif: &str) -> Result<(), EntDbError> {
+    pub async fn courrier_ignorer(
+        &self,
+        a: &Acteur<'_>,
+        courrier: Uuid,
+        motif: &str,
+    ) -> Result<(), EntDbError> {
         self.voyages_exiger(a, Action::VoyagesPrestataires).await?;
-        let motif = texte_opt(Some(motif), 500)?
-            .ok_or_else(|| refus(RefusMetier::Invalide, "Un motif est obligatoire pour ignorer un courrier."))?;
+        let motif = texte_opt(Some(motif), 500)?.ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "Un motif est obligatoire pour ignorer un courrier.",
+            )
+        })?;
         let mut t = tx(self, a).await?;
         let n = sqlx::query(
             "UPDATE ent_courrier_entrant SET statut = 'ignore', raison = 'tri_humain', trie_par_user_id = $3,
@@ -543,7 +619,11 @@ impl PgEnt {
     }
 
     /// Pièces d'un courrier à trier ou rattaché (droit d'établissement).
-    pub async fn courrier_pieces(&self, a: &Acteur<'_>, courrier: Uuid) -> Result<Vec<PieceCourrierVue>, EntDbError> {
+    pub async fn courrier_pieces(
+        &self,
+        a: &Acteur<'_>,
+        courrier: Uuid,
+    ) -> Result<Vec<PieceCourrierVue>, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesPrestataires).await?;
         let mut t = tx(self, a).await?;
         let v = sqlx::query_as::<_, PieceCourrierVue>(
@@ -565,7 +645,9 @@ impl PgEnt {
         courrier: Uuid,
         piece: Uuid,
     ) -> Result<(String, String, Vec<u8>), EntDbError> {
-        self.voyages_exiger(a, Action::VoyagesPrestataires).await.map_err(|_| interdit())?;
+        self.voyages_exiger(a, Action::VoyagesPrestataires)
+            .await
+            .map_err(|_| interdit())?;
         let mut t = tx(self, a).await?;
         let r: Option<(String, String, String, String)> = sqlx::query_as(
             "SELECT cle_objet, nom, sha256, mime FROM ent_courrier_piece
@@ -579,7 +661,9 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         let (cle, nom, sha, mime) = r.ok_or_else(introuvable)?;
-        let o = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        let o = self
+            .lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha))
+            .await?;
         Ok((nom, mime, o))
     }
 }

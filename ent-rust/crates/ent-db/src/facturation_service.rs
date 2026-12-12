@@ -197,10 +197,13 @@ pub(crate) async fn journaliser_domain_tx(
     conn: &mut PgConnection,
     a: &Acte,
 ) -> Result<(), domain_eleve::DomainError> {
-    journaliser_tx(conn, a).await.map(|_| ()).map_err(|e| match e {
-        EntDbError::Domain(d) => d,
-        _ => domain_eleve::DomainError::Infrastructure,
-    })
+    journaliser_tx(conn, a)
+        .await
+        .map(|_| ())
+        .map_err(|e| match e {
+            EntDbError::Domain(d) => d,
+            _ => domain_eleve::DomainError::Infrastructure,
+        })
 }
 
 /// Une clé de charge d'événement qui ne doit jamais voyager (R-F25) : montants, noms, coordonnées
@@ -235,55 +238,201 @@ pub fn cle_interdite(cle: &str) -> bool {
 ///
 /// Les clés des objets imbriqués (`lignes: [{ ligne_id }]`) sont filtrées par la liste du même type.
 pub const CLES_PAR_TYPE: &[(&str, &[&str])] = &[
-    ("facturation.brouillon_cree", &["foyer_id", "type_piece", "origine", "annee_scolaire", "numero", "lignes"]),
-    ("facturation.ligne_ajoutee", &["foyer_id", "lignes", "origine", "type_piece", "facture_origine_id"]),
-    ("facturation.piece_emise", &["facture_id", "foyer_id", "numero", "echeances"]),
-    ("facturation.avoir_emis", &["avoir_id", "facture_id", "foyer_id", "numero"]),
+    (
+        "facturation.brouillon_cree",
+        &[
+            "foyer_id",
+            "type_piece",
+            "origine",
+            "annee_scolaire",
+            "numero",
+            "lignes",
+        ],
+    ),
+    (
+        "facturation.ligne_ajoutee",
+        &[
+            "foyer_id",
+            "lignes",
+            "origine",
+            "type_piece",
+            "facture_origine_id",
+        ],
+    ),
+    (
+        "facturation.piece_emise",
+        &["facture_id", "foyer_id", "numero", "echeances"],
+    ),
+    (
+        "facturation.avoir_emis",
+        &["avoir_id", "facture_id", "foyer_id", "numero"],
+    ),
     ("facturation.echeancier_pose", &["numero", "nb", "mode"]),
-    ("facturation.encaissement_enregistre", &["encaissement_id", "moyen", "quittance_id", "quittance_numero"]),
-    ("facturation.quittance_emise", &["quittance_id", "numero", "encaissement_id"]),
-    ("facturation.piece_soldee", &["facture_id", "foyer_id", "lettrage", "numero"]),
-    ("facturation.mandat_modifie", &["foyer_id", "statut", "prelevements_annules", "prelevements_deja_exportes"]),
-    ("facturation.prelevement_prepare", &["prelevement_id", "date_execution", "end_to_end_id", "prelevements"]),
-    ("facturation.prelevements_exportes", &["date_execution", "debut", "fin", "nb", "format"]),
-    ("facturation.prelevement_execute", &["prelevement_id", "encaissement_id", "quittance_id", "date_execution", "nb"]),
+    (
+        "facturation.encaissement_enregistre",
+        &[
+            "encaissement_id",
+            "moyen",
+            "quittance_id",
+            "quittance_numero",
+        ],
+    ),
+    (
+        "facturation.quittance_emise",
+        &["quittance_id", "numero", "encaissement_id"],
+    ),
+    (
+        "facturation.piece_soldee",
+        &["facture_id", "foyer_id", "lettrage", "numero"],
+    ),
+    (
+        "facturation.mandat_modifie",
+        &[
+            "foyer_id",
+            "statut",
+            "prelevements_annules",
+            "prelevements_deja_exportes",
+        ],
+    ),
+    (
+        "facturation.prelevement_prepare",
+        &[
+            "prelevement_id",
+            "date_execution",
+            "end_to_end_id",
+            "prelevements",
+        ],
+    ),
+    (
+        "facturation.prelevements_exportes",
+        &["date_execution", "debut", "fin", "nb", "format"],
+    ),
+    (
+        "facturation.prelevement_execute",
+        &[
+            "prelevement_id",
+            "encaissement_id",
+            "quittance_id",
+            "date_execution",
+            "nb",
+        ],
+    ),
     (
         "facturation.prelevement_rejete",
-        &["prelevement_id", "facture_id", "foyer_id", "statut", "motif_rejet", "code", "suite", "frais_facture_id"],
+        &[
+            "prelevement_id",
+            "facture_id",
+            "foyer_id",
+            "statut",
+            "motif_rejet",
+            "code",
+            "suite",
+            "frais_facture_id",
+        ],
     ),
     (
         "facturation.rappel_envoye",
-        &["rappel_id", "echeance_id", "kind", "canal", "fil_id", "relance_id", "facture_id", "foyer_id", "palier"],
+        &[
+            "rappel_id",
+            "echeance_id",
+            "kind",
+            "canal",
+            "fil_id",
+            "relance_id",
+            "facture_id",
+            "foyer_id",
+            "palier",
+        ],
     ),
-    ("facturation.prenotification_emise", &["foyer_id", "date_execution", "prelevements"]),
-    ("facturation.reglement_enregistre", &["reglement_id", "foyer_id", "moyen"]),
-    ("facturation.relance_proposee", &["relance_id", "facture_id", "foyer_id", "palier"]),
-    ("facturation.relance_annulee", &["relance_id", "facture_id", "palier"]),
-    ("facturation.export_comptable", &["export_id", "numero", "debut", "fin", "ecritures"]),
-    ("facturation.crediteur_modifie", &["ics_change", "nom_change"]),
+    (
+        "facturation.prenotification_emise",
+        &["foyer_id", "date_execution", "prelevements"],
+    ),
+    (
+        "facturation.reglement_enregistre",
+        &["reglement_id", "foyer_id", "moyen"],
+    ),
+    (
+        "facturation.relance_proposee",
+        &["relance_id", "facture_id", "foyer_id", "palier"],
+    ),
+    (
+        "facturation.relance_annulee",
+        &["relance_id", "facture_id", "palier"],
+    ),
+    (
+        "facturation.export_comptable",
+        &["export_id", "numero", "debut", "fin", "ecritures"],
+    ),
+    (
+        "facturation.crediteur_modifie",
+        &["ics_change", "nom_change"],
+    ),
     ("facturation.parametres_modifies", &["crediteur_modifie"]),
     ("facturation.article_enregistre", &["article_id"]),
     ("facturation.article_qualifie", &["article_id"]),
-    ("facturation.grille_creee", &["grille_id", "annee_scolaire", "numero", "remplace_id"]),
-    ("facturation.grille_proposee", &["grille_id", "annee_scolaire", "numero"]),
-    ("facturation.grille_votee", &["grille_id", "annee_scolaire", "numero", "vote_le"]),
-    ("facturation.grille_en_vigueur", &["grille_id", "annee_scolaire", "numero", "en_vigueur_du", "effet_retroactif"]),
-    ("facturation.grille_publiee", &["grille_id", "annee_scolaire", "numero"]),
-    ("facturation.simulation_calculee", &["simulation_id", "annee_scolaire"]),
-    ("facturation.tarif_defini", &["tarif_id", "annee_scolaire", "article_id"]),
+    (
+        "facturation.grille_creee",
+        &["grille_id", "annee_scolaire", "numero", "remplace_id"],
+    ),
+    (
+        "facturation.grille_proposee",
+        &["grille_id", "annee_scolaire", "numero"],
+    ),
+    (
+        "facturation.grille_votee",
+        &["grille_id", "annee_scolaire", "numero", "vote_le"],
+    ),
+    (
+        "facturation.grille_en_vigueur",
+        &[
+            "grille_id",
+            "annee_scolaire",
+            "numero",
+            "en_vigueur_du",
+            "effet_retroactif",
+        ],
+    ),
+    (
+        "facturation.grille_publiee",
+        &["grille_id", "annee_scolaire", "numero"],
+    ),
+    (
+        "facturation.simulation_calculee",
+        &["simulation_id", "annee_scolaire"],
+    ),
+    (
+        "facturation.tarif_defini",
+        &["tarif_id", "annee_scolaire", "article_id"],
+    ),
     ("facturation.reduction_accordee", &["reduction_id"]),
-    ("facturation.generation_annuelle", &["annee_scolaire", "lignes", "factures"]),
-    ("facturation.consequences_proposees", &["groupe_id", "categorie", "date_effet", "propositions"]),
-    ("facturation.tache_payeur", &["nature", "categorie", "compte_id"]),
+    (
+        "facturation.generation_annuelle",
+        &["annee_scolaire", "lignes", "factures"],
+    ),
+    (
+        "facturation.consequences_proposees",
+        &["groupe_id", "categorie", "date_effet", "propositions"],
+    ),
+    (
+        "facturation.tache_payeur",
+        &["nature", "categorie", "compte_id"],
+    ),
     // Événements d'élève que le service des finances publie par le même chemin (lus par `finances_reactions`).
-    ("eleve.regime_changed", &["eleve_id", "ancien", "nouveau", "date_effet"]),
+    (
+        "eleve.regime_changed",
+        &["eleve_id", "ancien", "nouveau", "date_effet"],
+    ),
     ("eleve.sortie", &["eleve_id", "date"]),
 ];
 
 /// Clés autorisées pour un type (nom canonique ou ancien nom `fac.*` / `fin.*`) ; `None` : type inconnu, fermé.
 pub fn cles_du_type(type_name: &str) -> Option<&'static [&'static str]> {
     let canon = ent_events::canonique_facturation(type_name);
-    CLES_PAR_TYPE.iter().find(|(t, _)| *t == canon).map(|(_, c)| *c)
+    CLES_PAR_TYPE
+        .iter()
+        .find(|(t, _)| *t == canon)
+        .map(|(_, c)| *c)
 }
 
 /// Retire de la charge d'un événement financier tout ce que R-F25 interdit : récursif. Deux filtres :
@@ -325,7 +474,10 @@ mod tests {
                 "reference": "CHQ-1", "deja_plus_ce": 4850, "reste": 12, "iban_masque": "FR76 ••• 1234", "restant": 5,
             }),
         );
-        assert_eq!(v, json!({ "facture_id": "a", "foyer_id": "b", "numero": "F2030-000001", "echeances": 3 }));
+        assert_eq!(
+            v,
+            json!({ "facture_id": "a", "foyer_id": "b", "numero": "F2030-000001", "echeances": 3 })
+        );
     }
 
     #[test]
@@ -342,7 +494,10 @@ mod tests {
         );
         // Les identifiants d'un type ne passent pas dans un autre non plus (plus de règle « `*_id` partout »).
         assert_eq!(
-            payload_neutre_pour("facturation.article_enregistre", json!({ "article_id": "a", "facture_id": "b", "foyer_id": "c" })),
+            payload_neutre_pour(
+                "facturation.article_enregistre",
+                json!({ "article_id": "a", "facture_id": "b", "foyer_id": "c" })
+            ),
             json!({ "article_id": "a" })
         );
         // Imbriqué : filtré par la liste du même type.
@@ -357,14 +512,26 @@ mod tests {
 
     #[test]
     fn un_ancien_nom_donne_la_liste_du_nom_canonique() {
-        assert_eq!(cles_du_type("fac.reglement"), cles_du_type("facturation.reglement_enregistre"));
+        assert_eq!(
+            cles_du_type("fac.reglement"),
+            cles_du_type("facturation.reglement_enregistre")
+        );
         assert!(cles_du_type("fac.reglement").is_some());
-        assert_eq!(cles_du_type("fin.crediteur_modifie"), cles_du_type("facturation.crediteur_modifie"));
+        assert_eq!(
+            cles_du_type("fin.crediteur_modifie"),
+            cles_du_type("facturation.crediteur_modifie")
+        );
     }
 
     #[test]
     fn un_type_inconnu_est_ferme() {
-        assert_eq!(payload_neutre_pour("facturation.type_invente", json!({ "id": "a", "foyer_id": "b" })), json!({}));
+        assert_eq!(
+            payload_neutre_pour(
+                "facturation.type_invente",
+                json!({ "id": "a", "foyer_id": "b" })
+            ),
+            json!({})
+        );
     }
 
     #[test]
@@ -372,10 +539,20 @@ mod tests {
         let mut vus = std::collections::BTreeSet::new();
         for (t, cles) in CLES_PAR_TYPE {
             assert!(vus.insert(*t), "type en double : {t}");
-            assert_eq!(ent_events::canonique_facturation(t), *t, "nom non canonique : {t}");
-            assert!(t.starts_with("facturation.") || t.starts_with("eleve."), "{t}");
+            assert_eq!(
+                ent_events::canonique_facturation(t),
+                *t,
+                "nom non canonique : {t}"
+            );
+            assert!(
+                t.starts_with("facturation.") || t.starts_with("eleve."),
+                "{t}"
+            );
             for c in *cles {
-                assert!(!cle_interdite(c), "clé interdite dans la liste de {t} : {c}");
+                assert!(
+                    !cle_interdite(c),
+                    "clé interdite dans la liste de {t} : {c}"
+                );
             }
         }
     }
@@ -387,7 +564,10 @@ mod tests {
         let constantes = include_str!("../../ent-events/src/lib.rs");
         let valeur = |nom: &str| -> String {
             let motif = format!("pub const {nom}: &str = \"");
-            let i = constantes.find(&motif).unwrap_or_else(|| panic!("constante inconnue : {nom}")) + motif.len();
+            let i = constantes
+                .find(&motif)
+                .unwrap_or_else(|| panic!("constante inconnue : {nom}"))
+                + motif.len();
             constantes[i..i + constantes[i..].find('"').unwrap()].to_string()
         };
         let sources = [
@@ -398,17 +578,30 @@ mod tests {
         ];
         let mut vus = 0;
         for src in sources {
-            for (i, _) in src.match_indices("publier_finance(").chain(src.match_indices("payload_neutre_pour(")) {
+            for (i, _) in src
+                .match_indices("publier_finance(")
+                .chain(src.match_indices("payload_neutre_pour("))
+            {
                 let fin = (i + 400).min(src.len());
-                let fin = (fin..=src.len()).find(|k| src.is_char_boundary(*k)).unwrap();
+                let fin = (fin..=src.len())
+                    .find(|k| src.is_char_boundary(*k))
+                    .unwrap();
                 let fenetre = &src[i..fin];
-                let Some(j) = fenetre.find("types::") else { continue };
-                let nom: String = fenetre[j + 7..].chars().take_while(|c| c.is_ascii_uppercase() || *c == '_' || c.is_ascii_digit()).collect();
+                let Some(j) = fenetre.find("types::") else {
+                    continue;
+                };
+                let nom: String = fenetre[j + 7..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_uppercase() || *c == '_' || c.is_ascii_digit())
+                    .collect();
                 if nom.is_empty() {
                     continue;
                 }
                 let v = valeur(&nom);
-                assert!(cles_du_type(&v).is_some(), "type publié sans liste blanche : {v} ({nom})");
+                assert!(
+                    cles_du_type(&v).is_some(),
+                    "type publié sans liste blanche : {v} ({nom})"
+                );
                 vus += 1;
             }
         }

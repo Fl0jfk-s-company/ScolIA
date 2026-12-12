@@ -81,7 +81,11 @@ pub(crate) fn roles_avec_action(action: Action) -> Vec<&'static str> {
 }
 
 /// Message d'un événement, ou `None` s'il n'appelle aucun avis. `titre_sortie` vient de la base.
-fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str) -> Option<Message> {
+fn message_pour(
+    type_name: &str,
+    payload: &serde_json::Value,
+    titre_sortie: &str,
+) -> Option<Message> {
     let apres = payload.get("apres").and_then(|v| v.as_str());
     Some(match type_name {
         "voyages.soumise" => Message {
@@ -180,7 +184,10 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     let destinataires: Vec<Uuid> = match m.cible {
         Cible::Porteur => porteur_user.into_iter().collect(),
         Cible::Action(action) => {
-            let roles: Vec<String> = roles_avec_action(action).into_iter().map(String::from).collect();
+            let roles: Vec<String> = roles_avec_action(action)
+                .into_iter()
+                .map(String::from)
+                .collect();
             // F6 : mêmes destinataires que `droits_effectifs` : les profils dont le modèle par défaut porte l'action,
             // PLUS les rôles attribués (actifs ce jour, dans le fuseau de l'établissement) qui la portent à l'échelle
             // de l'établissement ; toujours membres de l'établissement.
@@ -276,20 +283,55 @@ mod tests {
         let m = message_pour("voyages.a_completer", &json!({ "motif": "SECRET" }), "Rome").unwrap();
         assert!(!m.corps.contains("SECRET") && matches!(m.cible, Cible::Porteur));
         // Passage aux finances : seulement vers l'étape du budget.
-        assert!(message_pour("voyages.passee_aux_finances", &json!({ "apres": "a_autoriser" }), "x").is_none());
-        let m = message_pour("voyages.passee_aux_finances", &json!({ "apres": "budget_a_valider" }), "x").unwrap();
-        assert!(matches!(m.cible, Cible::Action(Action::VoyagesBudgetValider)));
+        assert!(message_pour(
+            "voyages.passee_aux_finances",
+            &json!({ "apres": "a_autoriser" }),
+            "x"
+        )
+        .is_none());
+        let m = message_pour(
+            "voyages.passee_aux_finances",
+            &json!({ "apres": "budget_a_valider" }),
+            "x",
+        )
+        .unwrap();
+        assert!(matches!(
+            m.cible,
+            Cible::Action(Action::VoyagesBudgetValider)
+        ));
         // Renvoi : avis à la direction seulement s'il revient à la validation pédagogique.
         assert!(message_pour("voyages.resoumise", &json!({ "apres": "a_signer" }), "x").is_none());
         assert!(message_pour("voyages.resoumise", &json!({ "apres": "soumise" }), "x").is_some());
-        let m = message_pour("voyages.rappel_organisateur", &json!({ "code": "effectif" }), "Rome").unwrap();
+        let m = message_pour(
+            "voyages.rappel_organisateur",
+            &json!({ "code": "effectif" }),
+            "Rome",
+        )
+        .unwrap();
         assert_eq!(m.corps, message_rappel("effectif"));
         assert!(message_pour("voyages.inconnue", &json!({}), "x").is_none());
         // V2a : avis à la comptabilité et à la direction, sans montant ni nom.
-        let m = message_pour("voyages.acompte_echeance", &json!({ "code": "en_retard", "montant_centimes": 99900 }), "Rome").unwrap();
-        assert!(matches!(m.cible, Cible::Action(Action::VoyagesArgent)) && !m.corps.contains("999") && m.corps.contains("en retard"));
-        let m = message_pour("voyages.bordereau_signale", &json!({ "code": "ecart" }), "Rome").unwrap();
-        assert!(matches!(m.cible, Cible::Action(Action::VoyagesArgent)) && m.corps.contains("ne correspond pas"));
+        let m = message_pour(
+            "voyages.acompte_echeance",
+            &json!({ "code": "en_retard", "montant_centimes": 99900 }),
+            "Rome",
+        )
+        .unwrap();
+        assert!(
+            matches!(m.cible, Cible::Action(Action::VoyagesArgent))
+                && !m.corps.contains("999")
+                && m.corps.contains("en retard")
+        );
+        let m = message_pour(
+            "voyages.bordereau_signale",
+            &json!({ "code": "ecart" }),
+            "Rome",
+        )
+        .unwrap();
+        assert!(
+            matches!(m.cible, Cible::Action(Action::VoyagesArgent))
+                && m.corps.contains("ne correspond pas")
+        );
     }
 
     #[test]

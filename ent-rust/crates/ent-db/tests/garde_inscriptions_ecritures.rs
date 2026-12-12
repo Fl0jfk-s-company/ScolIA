@@ -191,10 +191,13 @@ fn le_module_d_inscriptions_n_ecrit_que_dans_ses_tables() {
         let nom = f.file_name().unwrap().to_string_lossy().to_string();
         for (verbe, table) in ecritures(&code_de_production(&src)) {
             if table.contains('{') || table.contains('$') {
-                violations.push(format!("{nom} : {verbe} sur une table dynamique « {table} » (invérifiable)"));
+                violations.push(format!(
+                    "{nom} : {verbe} sur une table dynamique « {table} » (invérifiable)"
+                ));
             } else if dans_socle3(&table) {
                 // chez soi
-            } else if let Some((t, _)) = EXCEPTIONS_AUTRES_SOCLES.iter().find(|(t, _)| *t == table) {
+            } else if let Some((t, _)) = EXCEPTIONS_AUTRES_SOCLES.iter().find(|(t, _)| *t == table)
+            {
                 exceptions_utilisees.insert(t);
             } else {
                 violations.push(format!(
@@ -232,10 +235,16 @@ fn les_commandes_attendues_sont_appelees() {
         // F1 : le mandat signé est une commande du service de facturation, pas une écriture d'ici.
         "facturation_mandats::creer_mandat_signe_tx",
     ] {
-        assert!(ins.contains(appel), "inscriptions.rs n'appelle plus {appel}");
+        assert!(
+            ins.contains(appel),
+            "inscriptions.rs n'appelle plus {appel}"
+        );
     }
     let imp = fs::read_to_string(racine().join("ent-db/src/imports.rs")).unwrap();
-    for appel in ["eleve_ports::creer_eleve_tx", "dossier_personnes::integrer_declaration_tx"] {
+    for appel in [
+        "eleve_ports::creer_eleve_tx",
+        "dossier_personnes::integrer_declaration_tx",
+    ] {
         assert!(imp.contains(appel), "imports.rs n'appelle plus {appel}");
     }
 }

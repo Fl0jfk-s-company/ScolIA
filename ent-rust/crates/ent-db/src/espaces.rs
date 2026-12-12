@@ -77,7 +77,10 @@ pub fn profil_quota(type_espace: &str) -> &'static str {
 /// Un espace « avec élèves » : téléchargements journalisés (ETR-118), archives ZIP refusées (R-ET22). Aucun des deux
 /// types ouverts en ET1 n'en est un (R-ET12 : un élève n'entre pas dans un espace de personnels).
 pub fn espace_avec_eleves(type_espace: &str) -> bool {
-    matches!(type_espace, "cours" | "groupe" | "classe" | "delegues" | "instance" | "projet")
+    matches!(
+        type_espace,
+        "cours" | "groupe" | "classe" | "delegues" | "instance" | "projet"
+    )
 }
 
 // ───────────────────────── Rôles et états ─────────────────────────
@@ -145,8 +148,26 @@ impl DroitPartage {
 }
 
 /// Catalogue fermé des couleurs et des icônes (§ ETR-107 : pas de téléversement, pas de texte libre).
-pub const COULEURS: &[&str] = &["bleu", "vert", "rouge", "orange", "violet", "gris", "rose", "turquoise"];
-pub const ICONES: &[&str] = &["dossier", "livre", "crayon", "equipe", "calendrier", "etoile", "ampoule", "projet"];
+pub const COULEURS: &[&str] = &[
+    "bleu",
+    "vert",
+    "rouge",
+    "orange",
+    "violet",
+    "gris",
+    "rose",
+    "turquoise",
+];
+pub const ICONES: &[&str] = &[
+    "dossier",
+    "livre",
+    "crayon",
+    "equipe",
+    "calendrier",
+    "etoile",
+    "ampoule",
+    "projet",
+];
 
 // ───────────────────────── Vues (DTO de lecture) ─────────────────────────
 
@@ -319,7 +340,10 @@ pub struct DepotAutorise {
 #[serde(tag = "resultat", rename_all = "snake_case")]
 pub enum ReponseDepot {
     Autorise(DepotAutorise),
-    NomDejaPris { element_id: Uuid, nom_propose: String },
+    NomDejaPris {
+        element_id: Uuid,
+        nom_propose: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -453,7 +477,10 @@ pub fn nom_propre(brut: &str, max: usize) -> Result<String, &'static str> {
     if propre.chars().count() > max {
         return Err("Le nom est trop long.");
     }
-    if propre.chars().any(|c| est_invisible(c) || c == '/' || c == '\\') {
+    if propre
+        .chars()
+        .any(|c| est_invisible(c) || c == '/' || c == '\\')
+    {
         return Err("Le nom contient un caractère interdit.");
     }
     if propre == "." || propre == ".." {
@@ -464,14 +491,23 @@ pub fn nom_propre(brut: &str, max: usize) -> Result<String, &'static str> {
 
 /// Forme comparable d'un nom (unicité parmi les frères) : minuscules, espaces réduits.
 pub fn nom_normalise(propre: &str) -> String {
-    propre.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    propre
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// Proposition « X (2) » : premier numéro libre à partir de 2, l'extension (4 caractères alphanumériques au plus)
 /// restant à la fin (`rapport.pdf` → `rapport (2).pdf`). `pris` : noms normalisés déjà présents.
 pub fn nom_propose(propre: &str, pris: &BTreeSet<String>) -> String {
     let (base, ext) = match propre.rsplit_once('.') {
-        Some((b, e)) if !b.is_empty() && !e.is_empty() && e.chars().count() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()) => {
+        Some((b, e))
+            if !b.is_empty()
+                && !e.is_empty()
+                && e.chars().count() <= 5
+                && e.chars().all(|c| c.is_ascii_alphanumeric()) =>
+        {
             (b.to_string(), format!(".{e}"))
         }
         _ => (propre.to_string(), String::new()),
@@ -552,25 +588,43 @@ mod tests {
     }
 
     fn v(n: i32, cree: DateTime<Utc>) -> VersionElagable {
-        VersionElagable { id: Uuid::from_u128(n as u128), numero: n, cree_le: cree, courante: false, protegee: false }
+        VersionElagable {
+            id: Uuid::from_u128(n as u128),
+            numero: n,
+            cree_le: cree,
+            courante: false,
+            protegee: false,
+        }
     }
 
     #[test]
     fn noms_propres_et_interdits() {
-        assert_eq!(nom_propre("  Cours   de  maths ", NOM_MAX).unwrap(), "Cours de maths");
+        assert_eq!(
+            nom_propre("  Cours   de  maths ", NOM_MAX).unwrap(),
+            "Cours de maths"
+        );
         assert!(nom_propre("", NOM_MAX).is_err());
         assert!(nom_propre("   ", NOM_MAX).is_err());
         assert!(nom_propre("..", NOM_MAX).is_err());
         assert!(nom_propre("a/b", NOM_MAX).is_err());
         assert!(nom_propre("a\\b", NOM_MAX).is_err());
-        assert!(nom_propre("a\u{202E}fdp.exe", NOM_MAX).is_err(), "marque de direction");
-        assert!(nom_propre("a\u{200B}b", NOM_MAX).is_err(), "espace de largeur nulle");
+        assert!(
+            nom_propre("a\u{202E}fdp.exe", NOM_MAX).is_err(),
+            "marque de direction"
+        );
+        assert!(
+            nom_propre("a\u{200B}b", NOM_MAX).is_err(),
+            "espace de largeur nulle"
+        );
         assert!(nom_propre("a\0b", NOM_MAX).is_err());
         assert!(nom_propre(&"é".repeat(121), NOM_MAX).is_err());
         assert!(nom_propre(&"é".repeat(120), NOM_MAX).is_ok());
         // Un nom n'est jamais interprété (CET-70) : il est échappé à l'affichage. Le balisage sans `/` est gardé tel
         // quel ; la balise fermante est refusée par le séparateur de chemin.
-        assert_eq!(nom_propre("<b>gras</b>", NOM_MAX).unwrap_err(), "Le nom contient un caractère interdit.");
+        assert_eq!(
+            nom_propre("<b>gras</b>", NOM_MAX).unwrap_err(),
+            "Le nom contient un caractère interdit."
+        );
         assert_eq!(nom_propre("<b>gras<b>", NOM_MAX).unwrap(), "<b>gras<b>");
     }
 
@@ -582,13 +636,19 @@ mod tests {
         pris.insert(nom_normalise("Rapport (3).PDF"));
         assert_eq!(nom_propose("rapport.pdf", &pris), "rapport (4).pdf");
         assert_eq!(nom_propose("notes", &BTreeSet::new()), "notes (2)");
-        assert_eq!(nom_propose("archive.tar.gz", &BTreeSet::new()), "archive.tar (2).gz");
+        assert_eq!(
+            nom_propose("archive.tar.gz", &BTreeSet::new()),
+            "archive.tar (2).gz"
+        );
         assert_eq!(nom_propose(".cache", &BTreeSet::new()), ".cache (2)");
     }
 
     #[test]
     fn normalisation_insensible_a_la_casse_et_aux_espaces() {
-        assert_eq!(nom_normalise("Rapport  Final.PDF"), nom_normalise("rapport final.pdf"));
+        assert_eq!(
+            nom_normalise("Rapport  Final.PDF"),
+            nom_normalise("rapport final.pdf")
+        );
     }
 
     #[test]
@@ -610,7 +670,10 @@ mod tests {
         assert!(RoleEspace::Contributeur > RoleEspace::Lecteur);
         assert!(!RoleEspace::Lecteur.peut_contribuer());
         assert!(RoleEspace::Contributeur.peut_contribuer());
-        assert_eq!(RoleEspace::depuis_code("animateur"), Some(RoleEspace::Animateur));
+        assert_eq!(
+            RoleEspace::depuis_code("animateur"),
+            Some(RoleEspace::Animateur)
+        );
         assert_eq!(RoleEspace::depuis_code("admin"), None);
     }
 
@@ -627,7 +690,12 @@ mod tests {
         let maintenant = Utc.with_ymd_and_hms(2027, 6, 30, 12, 0, 0).unwrap();
         let at = |m: u32, j: u32, h: u32| Utc.with_ymd_and_hms(2027, m, j, h, 0, 0).unwrap();
         // Quatre versions le même jour dans la fenêtre « jour » (10 mai) : on garde la dernière (n°4).
-        let mut vs = vec![v(1, at(5, 10, 8)), v(2, at(5, 10, 9)), v(3, at(5, 10, 10)), v(4, at(5, 10, 15))];
+        let mut vs = vec![
+            v(1, at(5, 10, 8)),
+            v(2, at(5, 10, 9)),
+            v(3, at(5, 10, 10)),
+            v(4, at(5, 10, 15)),
+        ];
         // Un autre jour de la fenêtre : une seule version, gardée.
         vs.push(v(5, at(5, 12, 9)));
         // Trois versions de la même semaine ISO, plus de 90 jours (lundi 1er, mercredi 3, vendredi 5 mars) : on garde
@@ -648,16 +716,28 @@ mod tests {
     fn elagage_est_deterministe_et_independant_de_l_ordre_d_entree() {
         let maintenant = Utc.with_ymd_and_hms(2027, 6, 30, 12, 0, 0).unwrap();
         let at = |m: u32, j: u32, h: u32| Utc.with_ymd_and_hms(2027, m, j, h, 0, 0).unwrap();
-        let vs = vec![v(1, at(5, 10, 8)), v(2, at(5, 10, 9)), v(3, at(5, 11, 9)), v(4, at(2, 1, 9)), v(5, at(2, 2, 9))];
+        let vs = vec![
+            v(1, at(5, 10, 8)),
+            v(2, at(5, 10, 9)),
+            v(3, at(5, 11, 9)),
+            v(4, at(2, 1, 9)),
+            v(5, at(2, 2, 9)),
+        ];
         let mut inverse = vs.clone();
         inverse.reverse();
-        assert_eq!(versions_a_elaguer(&vs, maintenant), versions_a_elaguer(&inverse, maintenant));
+        assert_eq!(
+            versions_a_elaguer(&vs, maintenant),
+            versions_a_elaguer(&inverse, maintenant)
+        );
     }
 
     #[test]
     fn familles_de_format() {
         assert_eq!(famille_de_type("application/pdf"), "document");
-        assert_eq!(famille_de_type("application/vnd.oasis.opendocument.text"), "document");
+        assert_eq!(
+            famille_de_type("application/vnd.oasis.opendocument.text"),
+            "document"
+        );
         assert_eq!(famille_de_type("image/png"), "image");
         assert_eq!(famille_de_type("video/mp4"), "audio_video");
         assert_eq!(famille_de_type("application/zip"), "archive");

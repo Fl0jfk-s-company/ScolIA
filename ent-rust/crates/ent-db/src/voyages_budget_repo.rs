@@ -66,7 +66,8 @@ struct VersionRow {
     valide_le: Option<DateTime<Utc>>,
 }
 
-const COLS_VERSION: &str = "id, numero, etat, rev, nb_payants, marge_pct, marge_motif, motif_revision, \
+const COLS_VERSION: &str =
+    "id, numero, etat, rev, nb_payants, marge_pct, marge_motif, motif_revision, \
      part_familles_centimes, cree_le, valide_le";
 
 #[derive(Debug, Clone, Serialize)]
@@ -206,7 +207,10 @@ fn peut_emettre_budget(acces: &Acces) -> bool {
 
 /// Étapes où le porteur (ou le secrétariat) prépare encore le budget prévisionnel.
 fn etape_de_preparation(etat: &str) -> bool {
-    matches!(etat, "brouillon" | "a_completer" | "preparation" | "a_signer")
+    matches!(
+        etat,
+        "brouillon" | "a_completer" | "preparation" | "a_signer"
+    )
 }
 
 /// Écriture du budget : la comptabilité tant que le dossier est modifiable ; le porteur et ceux qui
@@ -450,7 +454,10 @@ struct LigneValide {
 
 fn valider_ligne(l: &LigneSaisie) -> Result<LigneValide, EntDbError> {
     if !poste_valide(&l.sens, &l.poste) {
-        return Err(refus(RefusMetier::Invalide, "Poste inconnu pour ce type de ligne."));
+        return Err(refus(
+            RefusMetier::Invalide,
+            "Poste inconnu pour ce type de ligne.",
+        ));
     }
     let libelle = texte(&l.libelle, 200)?;
     let montant = montant_en_centimes(&l.montant).map_err(|m| refus(RefusMetier::Invalide, m))?;
@@ -529,7 +536,10 @@ impl PgEnt {
         let (nb, marge) = match validee {
             Some(v) => (v.nb_payants, v.marge_pct),
             None => (
-                s.effectif_eleves_declare.or(s.places).unwrap_or(0).clamp(0, 2000),
+                s.effectif_eleves_declare
+                    .or(s.places)
+                    .unwrap_or(0)
+                    .clamp(0, 2000),
                 marge_prereglee(&s.forme, &s.destination),
             ),
         };
@@ -608,18 +618,22 @@ impl PgEnt {
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_ecriture(&s, &acces)?;
         let v = brouillon_verrouille(&mut t, a.etablissement_id, id, numero, rev).await?;
-        sqlx::query("DELETE FROM ent_sortie_budget_ligne WHERE etablissement_id = $1 AND version_id = $2")
-            .bind(a.etablissement_id)
-            .bind(v.id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM ent_sortie_budget_version WHERE etablissement_id = $1 AND id = $2")
-            .bind(a.etablissement_id)
-            .bind(v.id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_sortie_budget_ligne WHERE etablissement_id = $1 AND version_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(v.id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_sortie_budget_version WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(v.id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
         journaliser(
             &mut t,
             a,
@@ -1097,7 +1111,10 @@ async fn aligner_prix(
             "prix_baisse",
             Some("avoirs proposés aux payeurs ayant versé (mode suivi, lot V2a)"),
         ),
-        _ => ("prix_hausse_decidee", Some("nouvel avis aux familles à proposer")),
+        _ => (
+            "prix_hausse_decidee",
+            Some("nouvel avis aux familles à proposer"),
+        ),
     };
     journaliser(
         conn,
@@ -1168,7 +1185,10 @@ impl PgEnt {
         }
         let (v, ev1) = valider_brouillon(&mut t, a, &s, numero, rev).await?;
         let mut evs = vec![ev1];
-        if prix_courant(&mut t, a.etablissement_id, id).await?.is_some() {
+        if prix_courant(&mut t, a.etablissement_id, id)
+            .await?
+            .is_some()
+        {
             if let (_, Some(ev)) = aligner_prix(&mut t, a, &s, &v, false, None).await? {
                 evs.push(ev);
             }
@@ -1262,11 +1282,20 @@ async fn dates_paris(
     for p in prix {
         jours.push(jour_paris(&mut *conn, p.fige_le).await?);
     }
-    Ok(Dates { debut, fin, valide, prix: jours })
+    Ok(Dates {
+        debut,
+        fin,
+        valide,
+        prix: jours,
+    })
 }
 
 fn ligne(gauche: impl Into<String>, droite: impl Into<String>, gras: bool) -> Bloc {
-    Bloc::Ligne { gauche: gauche.into(), droite: droite.into(), gras }
+    Bloc::Ligne {
+        gauche: gauche.into(),
+        droite: droite.into(),
+        gras,
+    }
 }
 
 fn blocs_fiche_budget(
@@ -1290,21 +1319,44 @@ fn blocs_fiche_budget(
         )),
         Bloc::Paragraphe(format!(
             "Sortie {} — {}",
-            if s.nature == "obligatoire" { "obligatoire" } else { "facultative" },
-            if s.forme == "voyage" { "voyage avec nuitée" } else { "sans nuitée" }
+            if s.nature == "obligatoire" {
+                "obligatoire"
+            } else {
+                "facultative"
+            },
+            if s.forme == "voyage" {
+                "voyage avec nuitée"
+            } else {
+                "sans nuitée"
+            }
         )),
         Bloc::SousTitre(format!(
             "Version {} — validée{}",
             v.numero,
-            d.valide.as_ref().map(|j| format!(" le {j}")).unwrap_or_default()
+            d.valide
+                .as_ref()
+                .map(|j| format!(" le {j}"))
+                .unwrap_or_default()
         )),
     ];
     if let Some(m) = &v.motif_revision {
         b.push(Bloc::Paragraphe(format!("Motif de la révision : {m}")));
     }
     for (sens, titre, postes, total, nom_total) in [
-        ("depense", "Dépenses", &POSTES_DEPENSE[..], c.depenses_total, "Total des dépenses"),
-        ("recette", "Recettes (hors participation des familles)", &POSTES_RECETTE[..], c.recettes_total, "Total des recettes"),
+        (
+            "depense",
+            "Dépenses",
+            &POSTES_DEPENSE[..],
+            c.depenses_total,
+            "Total des dépenses",
+        ),
+        (
+            "recette",
+            "Recettes (hors participation des familles)",
+            &POSTES_RECETTE[..],
+            c.recettes_total,
+            "Total des recettes",
+        ),
     ] {
         b.push(Bloc::SousTitre(titre.into()));
         let mut vide = true;
@@ -1339,8 +1391,16 @@ fn blocs_fiche_budget(
         euros(c.recettes_reduisant_la_part),
         false,
     ));
-    b.push(ligne(format!("Marge de sécurité ({} %)", c.marge_pct), euros(c.marge), false));
-    b.push(ligne("Participants payants", c.nb_payants.to_string(), false));
+    b.push(ligne(
+        format!("Marge de sécurité ({} %)", c.marge_pct),
+        euros(c.marge),
+        false,
+    ));
+    b.push(ligne(
+        "Participants payants",
+        c.nb_payants.to_string(),
+        false,
+    ));
     if let Some(cout) = c.cout_reel_par_eleve {
         b.push(ligne("Coût réel par élève", euros(cout), false));
     }
@@ -1349,7 +1409,11 @@ fn blocs_fiche_budget(
         euros(c.part_familles.unwrap_or(0)),
         true,
     ));
-    b.push(ligne("Participation totale attendue des familles", euros(c.total_familles), false));
+    b.push(ligne(
+        "Participation totale attendue des familles",
+        euros(c.total_familles),
+        false,
+    ));
     if c.arrondi_pris_en_charge > 0 {
         b.push(ligne(
             "Arrondi pris en charge par l'établissement",
@@ -1448,8 +1512,13 @@ pub(crate) async fn emettre_document(
     let doc = Uuid::new_v4();
     let cle = ObjectStore::key_for(a.etablissement_id, "voyages", doc, "pdf");
     let info = e.objet_put(&cle, pdf).await?;
-    crate::objets::enregistrer_objet(&mut *conn, a.etablissement_id, &info, Some("application/pdf"))
-        .await?;
+    crate::objets::enregistrer_objet(
+        &mut *conn,
+        a.etablissement_id,
+        &info,
+        Some("application/pdf"),
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO ent_sortie_document
              (id, etablissement_id, sortie_id, type, version_id, cle_objet, nom, taille, sha256,
@@ -1480,7 +1549,14 @@ pub(crate) async fn emettre_document(
         },
     )
     .await?;
-    let ev = publier(conn, a, "voyages.document_emis", s.id, json!({ "type": type_ })).await?;
+    let ev = publier(
+        conn,
+        a,
+        "voyages.document_emis",
+        s.id,
+        json!({ "type": type_ }),
+    )
+    .await?;
     let v = documents_de(conn, a.etablissement_id, s.id, Some(doc)).await?;
     Ok((v.into_iter().next().ok_or_else(introuvable)?, ev))
 }
@@ -1513,9 +1589,11 @@ async fn documents_de(
 fn peut_voir_document(acces: &Acces, type_: &str) -> bool {
     match type_ {
         "budget" => peut_lire_budget(acces),
-        _ => acces.gere(Action::VoyagesModifier)
-            || acces.a(Action::VoyagesValider)
-            || acces.a(Action::VoyagesAutoriser),
+        _ => {
+            acces.gere(Action::VoyagesModifier)
+                || acces.a(Action::VoyagesValider)
+                || acces.a(Action::VoyagesAutoriser)
+        }
     }
 }
 
@@ -1531,16 +1609,25 @@ impl PgEnt {
         if !peut_emettre_budget(&acces) {
             return Err(interdit());
         }
-        let v = version_validee(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
-            EntDbError::ConflitDossierDetail(
-                "La fiche budget se rend à partir d'une version validée : aucune n'existe.".to_string(),
-            )
-        })?;
+        let v = version_validee(&mut t, a.etablissement_id, id)
+            .await?
+            .ok_or_else(|| {
+                EntDbError::ConflitDossierDetail(
+                    "La fiche budget se rend à partir d'une version validée : aucune n'existe."
+                        .to_string(),
+                )
+            })?;
         let vue = vue_version(&mut t, a.etablissement_id, &v, s.nature == "obligatoire").await?;
         let prix = prix_de(&mut t, a.etablissement_id, id).await?;
         let d = dates_paris(&mut t, &s, v.valide_le, &prix).await?;
         let blocs = blocs_fiche_budget(&s, &d, &vue, &prix);
-        let pdf = rendre(&format!("ScolIA — fiche budget — {} — version {}", s.reference, v.numero), &blocs);
+        let pdf = rendre(
+            &format!(
+                "ScolIA — fiche budget — {} — version {}",
+                s.reference, v.numero
+            ),
+            &blocs,
+        );
         let (doc, ev) = emettre_document(
             self,
             &mut t,
@@ -1578,7 +1665,11 @@ impl PgEnt {
         }
         let (titre, corps) = composer_circulaire(&mut t, a, &s).await?;
         let mut blocs = vec![Bloc::Titre(titre), Bloc::Espace];
-        blocs.extend(corps.split("\n\n").map(|p| Bloc::Paragraphe(p.trim_end().to_string())));
+        blocs.extend(
+            corps
+                .split("\n\n")
+                .map(|p| Bloc::Paragraphe(p.trim_end().to_string())),
+        );
         let pdf = rendre(&format!("ScolIA — circulaire — {}", s.reference), &blocs);
         let (doc, ev) = emettre_document(
             self,
@@ -1606,7 +1697,9 @@ impl PgEnt {
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         let v = documents_de(&mut t, a.etablissement_id, id, None).await?;
         t.commit().await.map_err(db)?;
-        Ok(v.into_iter().filter(|d| peut_voir_document(&acces, &d.type_)).collect())
+        Ok(v.into_iter()
+            .filter(|d| peut_voir_document(&acces, &d.type_))
+            .collect())
     }
 
     /// Relit un document (nom, octets) : droit contrôlé, empreinte et taille vérifiées contre le
@@ -1794,7 +1887,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if n >= LIGNES_MAX {
-            return Err(refus(RefusMetier::Conflit, "Cent lignes au plus par version de budget : regroupez-en."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cent lignes au plus par version de budget : regroupez-en.",
+            ));
         }
         let categorie: Option<String> = sqlx::query_scalar(
             "SELECT c.categorie FROM ent_sortie_devis d
@@ -1806,9 +1902,14 @@ impl PgEnt {
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?;
-        let poste = crate::voyages_prestataires::poste_budget(categorie.as_deref().unwrap_or("autre"));
+        let poste =
+            crate::voyages_prestataires::poste_budget(categorie.as_deref().unwrap_or("autre"));
         let libelle: String = format!("Devis {presta}").chars().take(200).collect();
-        let source = if statut == "signe" { "devis_signe" } else { "devis_recu" };
+        let source = if statut == "signe" {
+            "devis_signe"
+        } else {
+            "devis_recu"
+        };
         let motif = format!("Devis {}", reference.as_deref().unwrap_or("sans référence"));
         let r = sqlx::query(
             "INSERT INTO ent_sortie_budget_ligne
@@ -1831,7 +1932,10 @@ impl PgEnt {
         .await;
         if let Err(sqlx::Error::Database(e)) = &r {
             if e.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Ce devis est déjà dans cette version du budget."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Ce devis est déjà dans cette version du budget.",
+                ));
             }
         }
         r.map_err(db)?;

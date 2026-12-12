@@ -667,10 +667,7 @@ async fn a0_ar08_14_18_la_route_historique_controle_le_remplacant() {
             .poser_edt_exception_for_actor("direction", pose(faux, "x"))
             .await
             .unwrap_err();
-        assert!(
-            refus_conflit_explicite(&e, "pas disponible"),
-            "{e:?}"
-        );
+        assert!(refus_conflit_explicite(&e, "pas disponible"), "{e:?}");
     }
     assert_eq!(
         x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1")
@@ -821,7 +818,13 @@ async fn a0_ar11_annuler_une_seance_exige_une_absence_non_annulee_du_bon_agent()
         .absences[0]
         .id;
     x.ent
-        .annuler_absence_for_actor(x.etab, x.prof, "prof", abs_annulee, &DecisionBody::default())
+        .annuler_absence_for_actor(
+            x.etab,
+            x.prof,
+            "prof",
+            abs_annulee,
+            &DecisionBody::default(),
+        )
         .await
         .unwrap();
     let e = x
@@ -2435,7 +2438,15 @@ async fn rejouer_2302(x: &Cadre) {
 impl Cadre {
     /// Une séance datée du socle 10 pour `creneau`, le jour ISO `iso` de la semaine du cadre (insérée comme le
     /// ferait la génération : le test ne dépend pas de la chaîne de reprise de l'EDT).
-    async fn seance(&self, creneau: Uuid, prof: Uuid, iso: i64, d: (u32, u32), f: (u32, u32), etat: &str) -> Uuid {
+    async fn seance(
+        &self,
+        creneau: Uuid,
+        prof: Uuid,
+        iso: i64,
+        d: (u32, u32),
+        f: (u32, u32),
+        etat: &str,
+    ) -> Uuid {
         let annee: Uuid = sqlx::query_scalar(
             "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 ORDER BY date_debut DESC LIMIT 1",
         )
@@ -2545,14 +2556,32 @@ async fn a3_cap05_absence_d_apres_midi_ne_touche_que_l_apres_midi() {
     assert!(i.iter().all(|x| x.etat == "a_traiter" && !x.a_revoir));
     let json = serde_json::to_string(&i).unwrap();
     for interdit in ["maladie", "nature", "motif", "traitement"] {
-        assert!(!json.contains(interdit), "« {interdit} » dans l'impact : {json}");
+        assert!(
+            !json.contains(interdit),
+            "« {interdit} » dans l'impact : {json}"
+        );
     }
     // Lecture : l'organisation (CPE), l'agent ; pas un collègue ni l'administrateur technique.
-    assert!(x.ent.impact_absence_for_actor(x.etab, x.cpe, "cpe", abs).await.is_ok());
-    assert!(x.ent.impact_absence_for_actor(x.etab, x.prof, "prof", abs).await.is_ok());
+    assert!(x
+        .ent
+        .impact_absence_for_actor(x.etab, x.cpe, "cpe", abs)
+        .await
+        .is_ok());
+    assert!(x
+        .ent
+        .impact_absence_for_actor(x.etab, x.prof, "prof", abs)
+        .await
+        .is_ok());
     for (u, r) in [(x.prof2, "prof"), (x.admin, "admin")] {
-        let e = x.ent.impact_absence_for_actor(x.etab, u, r, abs).await.unwrap_err();
-        assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{r} : {e:?}");
+        let e = x
+            .ent
+            .impact_absence_for_actor(x.etab, u, r, abs)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e, EntDbError::Domain(DomainError::NotFound)),
+            "{r} : {e:?}"
+        );
     }
 }
 
@@ -2566,12 +2595,34 @@ async fn a3_cap06_absence_discontinue_touche_l_union_des_plages() {
     let lundi_pm = x.creneau(&x.classe, x.prof, 1, (14, 0), (15, 0)).await;
     for semaine in 0..4i64 {
         // La séance du lundi matin de chaque semaine, celle du lundi après-midi et celle du mardi.
-        x.seance(lundi_matin, x.prof, 1 + 7 * semaine, (9, 0), (10, 0), "prevue").await;
-        x.seance(lundi_pm, x.prof, 1 + 7 * semaine, (14, 0), (15, 0), "prevue").await;
-        x.seance(mardi, x.prof, 2 + 7 * semaine, (9, 0), (10, 0), "prevue").await;
+        x.seance(
+            lundi_matin,
+            x.prof,
+            1 + 7 * semaine,
+            (9, 0),
+            (10, 0),
+            "prevue",
+        )
+        .await;
+        x.seance(
+            lundi_pm,
+            x.prof,
+            1 + 7 * semaine,
+            (14, 0),
+            (15, 0),
+            "prevue",
+        )
+        .await;
+        x.seance(mardi, x.prof, 2 + 7 * semaine, (9, 0), (10, 0), "prevue")
+            .await;
     }
     let plages: Vec<PlageBody> = (0..4i64)
-        .map(|s| PlageBody { debut: x.jour(1 + 7 * s), fin: x.jour(1 + 7 * s), heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 0)) })
+        .map(|s| PlageBody {
+            debut: x.jour(1 + 7 * s),
+            fin: x.jour(1 + 7 * s),
+            heure_debut: Some(t(8, 0)),
+            heure_fin: Some(t(12, 0)),
+        })
         .collect();
     let d = x
         .ent
@@ -2594,9 +2645,16 @@ async fn a3_cap06_absence_discontinue_touche_l_union_des_plages() {
     assert_eq!(i.len(), 4, "{i:?}");
     assert!(heures(&i).iter().all(|h| *h == (9, 0)));
     let jours: Vec<NaiveDate> = i.iter().map(|x| x.seance.as_ref().unwrap().jour).collect();
-    assert!((0..4i64).all(|s| jours.contains(&x.jour(1 + 7 * s))), "{jours:?}");
+    assert!(
+        (0..4i64).all(|s| jours.contains(&x.jour(1 + 7 * s))),
+        "{jours:?}"
+    );
     // Rien n'est écrit dans les tables du socle 10 : les séances sont inchangées.
-    let touchees: i64 = x.compter("SELECT count(*) FROM ent_edt_seance WHERE etablissement_id = $1 AND etat <> 'prevue'").await;
+    let touchees: i64 = x
+        .compter(
+            "SELECT count(*) FROM ent_edt_seance WHERE etablissement_id = $1 AND etat <> 'prevue'",
+        )
+        .await;
     assert_eq!(touchees, 0, "le 15 n'écrit jamais dans le 10");
 }
 
@@ -2617,10 +2675,21 @@ async fn a3_cap25_co_enseignement_l_autre_intervenant_present_suffit() {
     .execute(x.ent.pool())
     .await
     .unwrap();
-    let a1 = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await.absences[0].id;
-    assert!(x.impacts(a1).await.is_empty(), "le co-enseignant est présent : séance non touchée");
+    let a1 = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
+    assert!(
+        x.impacts(a1).await.is_empty(),
+        "le co-enseignant est présent : séance non touchée"
+    );
     // Le co-enseignant est absent à son tour : la séance n'a plus personne.
-    let a2 = x.declarer(x.prof2, "prof", Some("maladie"), 1, 1).await.absences[0].id;
+    let a2 = x
+        .declarer(x.prof2, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     x.valider(a2).await;
     let i = x.impacts(a1).await;
     assert_eq!(i.len(), 1, "{i:?}");
@@ -2637,15 +2706,30 @@ async fn a3_cap26_cap27_sortie_de_la_classe_et_vacances() {
     let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
     let s = x.seance(c, x.prof, 1, (9, 0), (10, 0), "prevue").await;
     x.forcer_etat_seance(s, "neutralisee").await;
-    let a = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await.absences[0].id;
+    let a = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     let i = x.impacts(a).await;
     assert_eq!(i.len(), 1);
     assert_eq!(i[0].etat, "sans_objet", "CAP-26 : {i:?}");
     // CAP-27 : un jour sans séance (vacances) : aucun impact ; l'absence reste visible de l'organisation.
-    let v = x.declarer(x.prof2, "prof", Some("maladie"), 3, 3).await.absences[0].id;
+    let v = x
+        .declarer(x.prof2, "prof", Some("maladie"), 3, 3)
+        .await
+        .absences[0]
+        .id;
     assert!(x.impacts(v).await.is_empty());
-    let org = x.ent.absences_organisation_for_actor(x.etab, x.dir, "direction", x.jour(3), x.jour(3)).await.unwrap();
-    assert!(org.iter().any(|o| o.id == v), "l'absence existe pour la paie et l'organisation");
+    let org = x
+        .ent
+        .absences_organisation_for_actor(x.etab, x.dir, "direction", x.jour(3), x.jour(3))
+        .await
+        .unwrap();
+    assert!(
+        org.iter().any(|o| o.id == v),
+        "l'absence existe pour la paie et l'organisation"
+    );
 }
 
 /// CAP-46 : nouvelle version d'EDT : le recalcul conserve l'état et la réponse des séances qui ont gardé leur
@@ -2660,7 +2744,11 @@ async fn a3_cap46_nouvelle_version_d_edt_conserve_signale_et_recalcule() {
     let s1 = x.seance(c1, x.prof, 1, (9, 0), (10, 0), "prevue").await;
     let s2 = x.seance(c2, x.prof, 1, (10, 0), (11, 0), "prevue").await;
     let _s3 = x.seance(c3, x.prof, 1, (11, 0), (12, 0), "prevue").await;
-    let a = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await.absences[0].id;
+    let a = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     assert_eq!(x.impacts(a).await.len(), 3);
     // Réponses posées (le lot A4 les posera ; ici on les simule en base) : s1 sollicitée, s2 en continuité
     // avec une réponse active.
@@ -2670,12 +2758,14 @@ async fn a3_cap46_nouvelle_version_d_edt_conserve_signale_et_recalcule() {
         .execute(x.ent.pool())
         .await
         .unwrap();
-    let imp2: Uuid = sqlx::query_scalar("SELECT id FROM ent_absp_impact WHERE etablissement_id = $1 AND seance_id = $2")
-        .bind(x.etab)
-        .bind(s2)
-        .fetch_one(x.ent.pool())
-        .await
-        .unwrap();
+    let imp2: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_absp_impact WHERE etablissement_id = $1 AND seance_id = $2",
+    )
+    .bind(x.etab)
+    .bind(s2)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
     let rep = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_absp_reponse (id, etablissement_id, impact_id, type, posee_par_user_id) VALUES ($1,$2,$3,'continuite',$4)")
         .bind(rep).bind(x.etab).bind(imp2).bind(x.dir).execute(x.ent.pool()).await.unwrap();
@@ -2690,19 +2780,45 @@ async fn a3_cap46_nouvelle_version_d_edt_conserve_signale_et_recalcule() {
     let c4 = x.creneau(&x.classe, x.prof, 1, (14, 0), (15, 0)).await;
     x.seance(c4, x.prof, 1, (14, 0), (15, 0), "prevue").await;
     let i = x.impacts(a).await;
-    let par_heure = |h: (u32, u32)| i.iter().find(|x| x.seance.as_ref().is_some_and(|s| (s.heure_debut.hour(), s.heure_debut.minute()) == h));
+    let par_heure = |h: (u32, u32)| {
+        i.iter().find(|x| {
+            x.seance
+                .as_ref()
+                .is_some_and(|s| (s.heure_debut.hour(), s.heure_debut.minute()) == h)
+        })
+    };
     use chrono::Timelike;
-    assert_eq!(par_heure((9, 0)).map(|x| (x.etat.as_str(), x.a_revoir)), Some(("sollicite", false)), "{i:?}");
-    assert_eq!(par_heure((14, 0)).map(|x| (x.etat.as_str(), x.a_revoir)), Some(("a_traiter", false)), "{i:?}");
+    assert_eq!(
+        par_heure((9, 0)).map(|x| (x.etat.as_str(), x.a_revoir)),
+        Some(("sollicite", false)),
+        "{i:?}"
+    );
+    assert_eq!(
+        par_heure((14, 0)).map(|x| (x.etat.as_str(), x.a_revoir)),
+        Some(("a_traiter", false)),
+        "{i:?}"
+    );
     // La séance retirée avec une réponse posée est conservée et signalée ; sans réponse, elle disparaît.
-    let signalee: Option<(String, bool)> =
-        sqlx::query_as("SELECT etat, a_revoir FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-            .bind(x.etab).bind(imp2).fetch_optional(x.ent.pool()).await.unwrap();
-    assert_eq!(signalee, Some(("continuite".to_string(), true)), "réponse conservée et signalée");
+    let signalee: Option<(String, bool)> = sqlx::query_as(
+        "SELECT etat, a_revoir FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(imp2)
+    .fetch_optional(x.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        signalee,
+        Some(("continuite".to_string(), true)),
+        "réponse conservée et signalée"
+    );
     let restantes: i64 = x
         .compter("SELECT count(*) FROM ent_absp_impact WHERE etablissement_id = $1")
         .await;
-    assert_eq!(restantes, 3, "s1, s2 (signalée), s4 : la séance retirée sans réponse a disparu");
+    assert_eq!(
+        restantes, 3,
+        "s1, s2 (signalée), s4 : la séance retirée sans réponse a disparu"
+    );
     // Idempotent : un second recalcul ne change rien.
     let avant = x.impacts(a).await;
     let apres = x.impacts(a).await;
@@ -2716,7 +2832,11 @@ async fn a3_un_remplacement_deja_pose_est_repris_comme_reponse() {
     let x = cadre!();
     let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
     x.seance(c, x.prof, 1, (9, 0), (10, 0), "prevue").await;
-    let a = x.declarer(x.prof, "prof", Some("convenance"), 1, 1).await.absences[0].id;
+    let a = x
+        .declarer(x.prof, "prof", Some("convenance"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     x.valider(a).await;
     assert_eq!(x.impacts(a).await[0].etat, "a_traiter");
     x.ent
@@ -2745,12 +2865,26 @@ async fn a3_un_remplacement_deja_pose_est_repris_comme_reponse() {
     assert_eq!((n, ref_ok), (1, true));
     // Idempotent : pas de seconde réponse.
     x.impacts(a).await;
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_reponse WHERE etablissement_id = $1").await, 1);
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_absp_reponse WHERE etablissement_id = $1")
+            .await,
+        1
+    );
     // L'exception disparaît (levée) : la réponse reprise est levée, la séance redevient à traiter.
-    assert!(x.ent.edt_lever_exception(&x.d(), c, x.jour(1)).await.unwrap());
+    assert!(x
+        .ent
+        .edt_lever_exception(&x.d(), c, x.jour(1))
+        .await
+        .unwrap());
     let i = x.impacts(a).await;
     assert_eq!(i[0].etat, "a_traiter", "{i:?}");
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_reponse WHERE etablissement_id = $1 AND etat = 'active'").await, 0);
+    assert_eq!(
+        x.compter(
+            "SELECT count(*) FROM ent_absp_reponse WHERE etablissement_id = $1 AND etat = 'active'"
+        )
+        .await,
+        0
+    );
 }
 
 /// Tableau « ce matin » : impacts par heure et par état, absents du jour ; confidentialité renforcée : la
@@ -2762,44 +2896,114 @@ async fn a3_tableau_ce_matin_compteurs_et_confidentialite() {
     let c2 = x.creneau(&x.classe, x.prof2, 1, (10, 0), (11, 0)).await;
     x.seance(c1, x.prof, 1, (9, 0), (10, 0), "prevue").await;
     x.seance(c2, x.prof2, 1, (10, 0), (11, 0), "prevue").await;
-    let a1 = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await.absences[0].id;
-    let a2 = x.declarer(x.prof2, "prof", Some("convenance"), 1, 1).await.absences[0].id;
+    let a1 = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
+    let a2 = x
+        .declarer(x.prof2, "prof", Some("convenance"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     let jour = x.jour(1);
-    let tab = x.ent.tableau_jour_for_actor(x.etab, x.cpe, "cpe", jour).await.unwrap();
+    let tab = x
+        .ent
+        .tableau_jour_for_actor(x.etab, x.cpe, "cpe", jour)
+        .await
+        .unwrap();
     assert_eq!(tab.lignes.len(), 2, "deux heures : 9 h et 10 h");
     assert_eq!(tab.lignes.iter().map(|l| l.impacts.len()).sum::<usize>(), 2);
     assert_eq!(tab.compteurs.a_traiter, 2);
     assert_eq!(tab.absents.len(), 2);
-    assert!(tab.lignes.iter().flat_map(|l| &l.impacts).all(|i| i.agent_label.is_some()));
+    assert!(tab
+        .lignes
+        .iter()
+        .flat_map(|l| &l.impacts)
+        .all(|i| i.agent_label.is_some()));
     let json = serde_json::to_string(&tab).unwrap();
     for interdit in ["maladie", "convenance", "nature", "motif"] {
-        assert!(!json.contains(interdit), "« {interdit} » dans le tableau : {json}");
+        assert!(
+            !json.contains(interdit),
+            "« {interdit} » dans le tableau : {json}"
+        );
     }
     // Confidentialité renforcée sur a1 : le CPE ne voit plus le nom, ni l'absent ; la direction voit tout.
-    x.ent.definir_confidentialite_renforcee_for_actor(x.etab, x.dir, "direction", a1, true).await.unwrap();
-    let tab = x.ent.tableau_jour_for_actor(x.etab, x.cpe, "cpe", jour).await.unwrap();
-    assert_eq!(tab.lignes.iter().map(|l| l.impacts.len()).sum::<usize>(), 2, "la séance reste à couvrir");
-    let sans_nom = tab.lignes.iter().flat_map(|l| &l.impacts).filter(|i| i.agent_label.is_none()).count();
-    assert_eq!(sans_nom, 1, "un seul impact sans nom : celui de l'absence renforcée");
+    x.ent
+        .definir_confidentialite_renforcee_for_actor(x.etab, x.dir, "direction", a1, true)
+        .await
+        .unwrap();
+    let tab = x
+        .ent
+        .tableau_jour_for_actor(x.etab, x.cpe, "cpe", jour)
+        .await
+        .unwrap();
+    assert_eq!(
+        tab.lignes.iter().map(|l| l.impacts.len()).sum::<usize>(),
+        2,
+        "la séance reste à couvrir"
+    );
+    let sans_nom = tab
+        .lignes
+        .iter()
+        .flat_map(|l| &l.impacts)
+        .filter(|i| i.agent_label.is_none())
+        .count();
+    assert_eq!(
+        sans_nom, 1,
+        "un seul impact sans nom : celui de l'absence renforcée"
+    );
     assert_eq!(tab.absents.len(), 1);
-    assert!(x.ent.impact_absence_for_actor(x.etab, x.cpe, "cpe", a1).await.is_err());
-    let tab = x.ent.tableau_jour_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
-    assert!(tab.lignes.iter().flat_map(|l| &l.impacts).all(|i| i.agent_label.is_some()));
+    assert!(x
+        .ent
+        .impact_absence_for_actor(x.etab, x.cpe, "cpe", a1)
+        .await
+        .is_err());
+    let tab = x
+        .ent
+        .tableau_jour_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
+    assert!(tab
+        .lignes
+        .iter()
+        .flat_map(|l| &l.impacts)
+        .all(|i| i.agent_label.is_some()));
     // Droits : ni le professeur, ni l'accueil ; fenêtre bornée.
     for (u, r) in [(x.prof, "prof"), (x.accueil, "accueil")] {
-        let e = x.ent.tableau_jour_for_actor(x.etab, u, r, jour).await.unwrap_err();
+        let e = x
+            .ent
+            .tableau_jour_for_actor(x.etab, u, r, jour)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
-    let e = x.ent.tableau_jour_for_actor(x.etab, x.dir, "direction", today_utc() + Duration::days(60)).await.unwrap_err();
+    let e = x
+        .ent
+        .tableau_jour_for_actor(x.etab, x.dir, "direction", today_utc() + Duration::days(60))
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     // Compteurs : la direction voit les absences à valider.
-    let c = x.ent.compteurs_tableau_de_bord_for_actor(x.etab, x.dir, "direction").await.unwrap();
+    let c = x
+        .ent
+        .compteurs_tableau_de_bord_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap();
     assert!(c.a_valider >= 1, "{c:?}");
     // File à traiter (instructeur de l'État) : la maladie d'un agent de l'État, une fois prise en compte.
     x.valider(a1).await;
-    let f = x.ent.file_a_traiter_for_actor(x.etab, x.sec, "administratif").await.unwrap();
+    let f = x
+        .ent
+        .file_a_traiter_for_actor(x.etab, x.sec, "administratif")
+        .await
+        .unwrap();
     assert!(f.iter().any(|a| a.id == a1), "{f:?}");
-    assert!(x.ent.file_a_traiter_for_actor(x.etab, x.prof, "prof").await.is_err());
+    assert!(x
+        .ent
+        .file_a_traiter_for_actor(x.etab, x.prof, "prof")
+        .await
+        .is_err());
     let _ = a2;
 }
 
@@ -2809,34 +3013,99 @@ async fn a3_prochaine_etape_sans_objet_et_interrupteur_edt() {
     let x = cadre!();
     let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
     x.seance(c, x.prof, 1, (9, 0), (10, 0), "prevue").await;
-    let a = x.declarer(x.prof, "prof", Some("convenance"), 1, 1).await.absences[0].id;
-    let e = x.ent.prochaine_etape_for_actor(x.etab, x.prof, "prof", a).await.unwrap();
-    assert_eq!((e.acteur.as_str(), e.action.as_str()), ("valideur", "valider"));
-    assert!(x.ent.prochaine_etape_for_actor(x.etab, x.prof2, "prof", a).await.is_err(), "hors cercle");
+    let a = x
+        .declarer(x.prof, "prof", Some("convenance"), 1, 1)
+        .await
+        .absences[0]
+        .id;
+    let e = x
+        .ent
+        .prochaine_etape_for_actor(x.etab, x.prof, "prof", a)
+        .await
+        .unwrap();
+    assert_eq!(
+        (e.acteur.as_str(), e.action.as_str()),
+        ("valideur", "valider")
+    );
+    assert!(
+        x.ent
+            .prochaine_etape_for_actor(x.etab, x.prof2, "prof", a)
+            .await
+            .is_err(),
+        "hors cercle"
+    );
     // « Sans objet » : à traiter seulement, droit d'organiser l'EDT + lecture d'organisation, journalisé.
     let imp = x.impacts(a).await[0].id;
     for (u, r) in [(x.prof, "prof"), (x.admin, "admin"), (x.accueil, "accueil")] {
-        let e = x.ent.marquer_impact_sans_objet_for_actor(x.etab, u, r, imp).await.unwrap_err();
+        let e = x
+            .ent
+            .marquer_impact_sans_objet_for_actor(x.etab, u, r, imp)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
-    let r = x.ent.marquer_impact_sans_objet_for_actor(x.etab, x.dir, "direction", imp).await.unwrap();
+    let r = x
+        .ent
+        .marquer_impact_sans_objet_for_actor(x.etab, x.dir, "direction", imp)
+        .await
+        .unwrap();
     assert_eq!(r.etat, "sans_objet");
-    let e = x.ent.marquer_impact_sans_objet_for_actor(x.etab, x.dir, "direction", imp).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(..)), "déjà sans objet : {e:?}");
+    let e = x
+        .ent
+        .marquer_impact_sans_objet_for_actor(x.etab, x.dir, "direction", imp)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(..)),
+        "déjà sans objet : {e:?}"
+    );
     // Interrupteur : refusé sans le droit ; à la pose, l'EDT doit avoir des séances dans les 14 jours.
-    let e = x.ent.definir_edt_reference_for_actor(x.etab, x.sec, "administratif", true).await.unwrap_err();
+    let e = x
+        .ent
+        .definir_edt_reference_for_actor(x.etab, x.sec, "administratif", true)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    assert!(!x.ent.edt_reference_for_actor(x.etab, x.dir, "direction").await.unwrap().actif);
+    assert!(
+        !x.ent
+            .edt_reference_for_actor(x.etab, x.dir, "direction")
+            .await
+            .unwrap()
+            .actif
+    );
     sqlx::query("UPDATE ent_edt_seance SET jour = ent_aujourdhui_etab($1, now()) + 60 WHERE etablissement_id = $1")
         .bind(x.etab).execute(x.ent.pool()).await.unwrap();
-    let e = x.ent.definir_edt_reference_for_actor(x.etab, x.dir, "direction", true).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(..)), "aucune séance dans les 14 jours : {e:?}");
+    let e = x
+        .ent
+        .definir_edt_reference_for_actor(x.etab, x.dir, "direction", true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(..)),
+        "aucune séance dans les 14 jours : {e:?}"
+    );
     sqlx::query("UPDATE ent_edt_seance SET jour = ent_aujourdhui_etab($1, now()) + 2 WHERE etablissement_id = $1")
         .bind(x.etab).execute(x.ent.pool()).await.unwrap();
-    let r = x.ent.definir_edt_reference_for_actor(x.etab, x.dir, "direction", true).await.unwrap();
+    let r = x
+        .ent
+        .definir_edt_reference_for_actor(x.etab, x.dir, "direction", true)
+        .await
+        .unwrap();
     assert!(r.actif && r.pose_par_user_id == Some(x.dir));
-    assert!(x.ent.edt_reference_for_actor(x.etab, x.cpe, "cpe").await.unwrap().actif);
-    assert!(!x.ent.definir_edt_reference_for_actor(x.etab, x.dir, "direction", false).await.unwrap().actif);
+    assert!(
+        x.ent
+            .edt_reference_for_actor(x.etab, x.cpe, "cpe")
+            .await
+            .unwrap()
+            .actif
+    );
+    assert!(
+        !x.ent
+            .definir_edt_reference_for_actor(x.etab, x.dir, "direction", false)
+            .await
+            .unwrap()
+            .actif
+    );
 }
 
 /// Cloisonnement d'établissement et tâche planifiée : l'impact d'un établissement n'est lisible d'aucun autre ;
@@ -2846,19 +3115,39 @@ async fn a3_cloisonnement_et_recalcul_planifie() {
     let x = cadre!();
     let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
     x.seance(c, x.prof, 1, (9, 0), (10, 0), "prevue").await;
-    let a = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await.absences[0].id;
+    let a = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
     let autre = Uuid::new_v4();
     let dir_b = compte(&x.ent, autre, "direction").await;
-    let e = x.ent.impact_absence_for_actor(autre, dir_b, "direction", a).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    assert!(x.ent.tableau_jour_for_actor(autre, dir_b, "direction", x.jour(1)).await.unwrap().lignes.is_empty());
+    let e = x
+        .ent
+        .impact_absence_for_actor(autre, dir_b, "direction", a)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    assert!(x
+        .ent
+        .tableau_jour_for_actor(autre, dir_b, "direction", x.jour(1))
+        .await
+        .unwrap()
+        .lignes
+        .is_empty());
     let b1 = x.ent.recalculer_impacts_a_venir().await.unwrap();
     assert!(b1.absences >= 1, "{b1:?}");
     let avant = x.impacts(a).await;
     x.ent.recalculer_impacts_a_venir().await.unwrap();
     assert_eq!(x.impacts(a).await, avant, "idempotent");
     // Une absence annulée ne touche plus rien : ses impacts sans réponse disparaissent.
-    x.ent.annuler_absence_for_actor(x.etab, x.prof, "prof", a, &DecisionBody::default()).await.unwrap();
+    x.ent
+        .annuler_absence_for_actor(x.etab, x.prof, "prof", a, &DecisionBody::default())
+        .await
+        .unwrap();
     assert!(x.impacts(a).await.is_empty());
 }
 
@@ -2869,13 +3158,29 @@ async fn a3_cloisonnement_et_recalcul_planifie() {
 impl Cadre {
     /// Une absence validée (nature « convenance » : décision interne) de `prof` sur le jour ISO 1, avec une
     /// séance `(d, f)` ; renvoie (absence, créneau, impact).
-    async fn absence_avec_seance(&self, prof: Uuid, classe: &str, d: (u32, u32), f: (u32, u32)) -> (Uuid, Uuid, Uuid) {
+    async fn absence_avec_seance(
+        &self,
+        prof: Uuid,
+        classe: &str,
+        d: (u32, u32),
+        f: (u32, u32),
+    ) -> (Uuid, Uuid, Uuid) {
         self.horloge_de_service().await;
         let c = self.creneau(classe, prof, 1, d, f).await;
         self.seance(c, prof, 1, d, f, "prevue").await;
-        let a = self.declarer(prof, "prof", Some("convenance"), 1, 1).await.absences[0].id;
+        let a = self
+            .declarer(prof, "prof", Some("convenance"), 1, 1)
+            .await
+            .absences[0]
+            .id;
         self.valider(a).await;
-        let impact = self.impacts(a).await.into_iter().find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c)).expect("impact").id;
+        let impact = self
+            .impacts(a)
+            .await
+            .into_iter()
+            .find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c))
+            .expect("impact")
+            .id;
         (a, c, impact)
     }
 
@@ -2890,8 +3195,16 @@ impl Cadre {
     async fn horloge_locale(&self, heure: i32) {
         use chrono::Timelike;
         let decalage = (heure - chrono::Utc::now().hour() as i32).rem_euclid(24);
-        let decalage = if decalage > 12 { decalage - 24 } else { decalage }; // -11 ..= 12
-        let fuseau = if decalage >= 0 { format!("Etc/GMT-{decalage}") } else { format!("Etc/GMT+{}", -decalage) };
+        let decalage = if decalage > 12 {
+            decalage - 24
+        } else {
+            decalage
+        }; // -11 ..= 12
+        let fuseau = if decalage >= 0 {
+            format!("Etc/GMT-{decalage}")
+        } else {
+            format!("Etc/GMT+{}", -decalage)
+        };
         sqlx::query(
             "INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1, $2)
              ON CONFLICT (etablissement_id) DO UPDATE SET fuseau = $2",
@@ -2908,21 +3221,25 @@ impl Cadre {
     }
 
     async fn etat_impact(&self, impact: Uuid) -> String {
-        sqlx::query_scalar("SELECT etat FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-            .bind(self.etab)
-            .bind(impact)
-            .fetch_one(self.ent.pool())
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT etat FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(self.etab)
+        .bind(impact)
+        .fetch_one(self.ent.pool())
+        .await
+        .unwrap()
     }
 
     async fn etat_sollicitation(&self, id: Uuid) -> String {
-        sqlx::query_scalar("SELECT etat FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND id = $2")
-            .bind(self.etab)
-            .bind(id)
-            .fetch_one(self.ent.pool())
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT etat FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(self.etab)
+        .bind(id)
+        .fetch_one(self.ent.pool())
+        .await
+        .unwrap()
     }
 }
 
@@ -2933,23 +3250,58 @@ async fn a4_proposer_solliciter_accepter_puis_lever() {
     let x = cadre!();
     // prof2 enseigne déjà la matière (un créneau un autre jour) : il est « même discipline ».
     x.creneau(&x.classe, x.prof2, 3, (14, 0), (15, 0)).await;
-    let (abs, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (abs, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
-    let props = x.ent.propositions_impact_for_actor(x.etab, x.dir, "direction", impact).await.unwrap();
-    let p2 = props.iter().find(|p| p.agent_id == ag2).expect("prof2 proposé");
+    let props = x
+        .ent
+        .propositions_impact_for_actor(x.etab, x.dir, "direction", impact)
+        .await
+        .unwrap();
+    let p2 = props
+        .iter()
+        .find(|p| p.agent_id == ag2)
+        .expect("prof2 proposé");
     assert!(p2.meme_discipline, "{props:?}");
     let ag_absent = x.agent_user(x.prof).await;
-    assert!(props.iter().all(|p| p.agent_id != ag_absent), "l'absent n'est jamais proposé");
+    assert!(
+        props.iter().all(|p| p.agent_id != ag_absent),
+        "l'absent n'est jamais proposé"
+    );
     let json = serde_json::to_string(&props).unwrap();
-    for interdit in ["convenance", "maladie", "nature", "motif", "\"age\"", "anciennete", "sante", "temps_partiel"] {
-        assert!(!json.contains(interdit), "« {interdit} » dans les propositions (R-AP37) : {json}");
+    for interdit in [
+        "convenance",
+        "maladie",
+        "nature",
+        "motif",
+        "\"age\"",
+        "anciennete",
+        "sante",
+        "temps_partiel",
+    ] {
+        assert!(
+            !json.contains(interdit),
+            "« {interdit} » dans les propositions (R-AP37) : {json}"
+        );
     }
     // Sollicitation : message neutre, événement sans nature, impact « sollicité ».
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    assert_eq!((s.etat.as_str(), s.mode.as_str()), ("envoyee", "sollicitation"));
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    assert_eq!(
+        (s.etat.as_str(), s.mode.as_str()),
+        ("envoyee", "sollicitation")
+    );
     assert!(s.message.contains("Mathématiques"), "{}", s.message);
     for interdit in ["convenance", "maladie", "absent", "absence"] {
-        assert!(!s.message.to_lowercase().contains(interdit), "« {interdit} » dans le message : {}", s.message);
+        assert!(
+            !s.message.to_lowercase().contains(interdit),
+            "« {interdit} » dans le message : {}",
+            s.message
+        );
     }
     assert_eq!(x.etat_impact(impact).await, "sollicite");
     let payload: String = sqlx::query_scalar(
@@ -2960,20 +3312,47 @@ async fn a4_proposer_solliciter_accepter_puis_lever() {
     .await
     .unwrap();
     for interdit in ["convenance", "maladie", "nature", "motif"] {
-        assert!(!payload.contains(interdit), "« {interdit} » dans l'événement : {payload}");
+        assert!(
+            !payload.contains(interdit),
+            "« {interdit} » dans l'événement : {payload}"
+        );
     }
     // Une seule demande ouverte par séance.
     let ag3 = x.agent_user(x.prof3).await;
-    let e = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag3).await.unwrap_err();
+    let e = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag3)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     // ABP-158 : le remplaçant voit sa demande ; personne d'autre.
-    let mes = x.ent.mes_sollicitations_for_actor(x.etab, x.prof2, "prof").await.unwrap();
+    let mes = x
+        .ent
+        .mes_sollicitations_for_actor(x.etab, x.prof2, "prof")
+        .await
+        .unwrap();
     assert_eq!(mes.len(), 1);
-    assert!(x.ent.mes_sollicitations_for_actor(x.etab, x.prof3, "prof").await.unwrap().is_empty());
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "demande d'un autre : {e:?}");
+    assert!(x
+        .ent
+        .mes_sollicitations_for_actor(x.etab, x.prof3, "prof")
+        .await
+        .unwrap()
+        .is_empty());
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "demande d'un autre : {e:?}"
+    );
     // Acceptation : le remplacement est appliqué, l'impact devient « remplacé » avec une réponse reprise.
-    let ok = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
+    let ok = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap();
     assert_eq!(ok.etat, "acceptee");
     assert_eq!(x.etat_impact(impact).await, "remplace");
     let (n, lie): (i64, bool) = sqlx::query_as(
@@ -2984,19 +3363,41 @@ async fn a4_proposer_solliciter_accepter_puis_lever() {
     .await
     .unwrap();
     assert_eq!((n, lie), (1, true));
-    let rem: Option<Uuid> = sqlx::query_scalar("SELECT remplacant_user_id FROM ent_edt_exception WHERE etablissement_id = $1")
-        .bind(x.etab)
-        .fetch_one(x.ent.pool())
+    let rem: Option<Uuid> = sqlx::query_scalar(
+        "SELECT remplacant_user_id FROM ent_edt_exception WHERE etablissement_id = $1",
+    )
+    .bind(x.etab)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        rem,
+        Some(x.prof2),
+        "l'emploi du temps connaît le remplaçant"
+    );
+    // Levée : l'exception est levée (délégation révoquée), la demande retenue annulée, la séance à traiter.
+    let r = x
+        .ent
+        .lever_reponse_for_actor(x.etab, x.dir, "direction", impact)
         .await
         .unwrap();
-    assert_eq!(rem, Some(x.prof2), "l'emploi du temps connaît le remplaçant");
-    // Levée : l'exception est levée (délégation révoquée), la demande retenue annulée, la séance à traiter.
-    let r = x.ent.lever_reponse_for_actor(x.etab, x.dir, "direction", impact).await.unwrap();
     assert_eq!(r.etat, "a_traiter");
     assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
-    assert_eq!(x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1").await, 0);
-    let h = x.ent.historique_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
-    for a in ["sollicitation_envoyee", "sollicitation_acceptee", "reponse_levee"] {
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1")
+            .await,
+        0
+    );
+    let h = x
+        .ent
+        .historique_absence_for_actor(x.etab, x.dir, "direction", abs)
+        .await
+        .unwrap();
+    for a in [
+        "sollicitation_envoyee",
+        "sollicitation_acceptee",
+        "reponse_levee",
+    ] {
         assert!(h.iter().any(|j| j.action == a), "{a} non journalisé");
     }
 }
@@ -3007,14 +3408,28 @@ async fn a4_proposer_solliciter_accepter_puis_lever() {
 async fn a4_cap31_deux_acceptations_simultanees_qui_se_chevauchent() {
     let x = cadre!();
     let classe_b = x.classe_bis().await;
-    let (_a1, _c1, i1) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
-    let (_a2, _c2, i2) = x.absence_avec_seance(x.prof3, &classe_b, (9, 30), (10, 30)).await;
+    let (_a1, _c1, i1) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
+    let (_a2, _c2, i2) = x
+        .absence_avec_seance(x.prof3, &classe_b, (9, 30), (10, 30))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
-    let s1 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i1, ag2).await.unwrap();
-    let s2 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i2, ag2).await.unwrap();
+    let s1 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i1, ag2)
+        .await
+        .unwrap();
+    let s2 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i2, ag2)
+        .await
+        .unwrap();
     let (r1, r2) = tokio::join!(
-        x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s1.id),
-        x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2.id),
+        x.ent
+            .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s1.id),
+        x.ent
+            .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2.id),
     );
     let gagnants = [r1.is_ok(), r2.is_ok()].iter().filter(|b| **b).count();
     assert_eq!(gagnants, 1, "une seule acceptation passe : {r1:?} / {r2:?}");
@@ -3023,11 +3438,16 @@ async fn a4_cap31_deux_acceptations_simultanees_qui_se_chevauchent() {
     // sérialisation ou interblocage, 503). Les deux sont légitimes ; rejouée, l'acceptation doit alors être refusée
     // lisiblement (correctif du pilote : test instable en CI, run 667).
     let perdant = if matches!(perdant, Err(EntDbError::Domain(DomainError::Reessayer))) {
-        x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", id_rejoue).await
+        x.ent
+            .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", id_rejoue)
+            .await
     } else {
         perdant
     };
-    assert!(matches!(perdant, Err(EntDbError::Refus(..))), "refus lisible, pas une panne : {perdant:?}");
+    assert!(
+        matches!(perdant, Err(EntDbError::Refus(..))),
+        "refus lisible, pas une panne : {perdant:?}"
+    );
     let acceptees: i64 = x
         .compter("SELECT count(*) FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND etat IN ('acceptee', 'designee')")
         .await;
@@ -3040,11 +3460,21 @@ async fn a4_cap31_deux_acceptations_simultanees_qui_se_chevauchent() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    let force = sqlx::query("UPDATE ent_absp_sollicitation SET etat = 'acceptee' WHERE id = $1").bind(id_perdant).execute(x.ent.pool()).await;
-    assert!(force.is_err(), "deux plages acceptées qui se chevauchent ont été acceptées par la base");
+    let force = sqlx::query("UPDATE ent_absp_sollicitation SET etat = 'acceptee' WHERE id = $1")
+        .bind(id_perdant)
+        .execute(x.ent.pool())
+        .await;
+    assert!(
+        force.is_err(),
+        "deux plages acceptées qui se chevauchent ont été acceptées par la base"
+    );
     // Une désignation sur la plage déjà prise est refusée de la même façon.
     let autre = if r1_est(&x, i1).await { i2 } else { i1 };
-    let e = x.ent.designer_for_actor(x.etab, x.dir, "direction", autre, ag2).await.unwrap_err();
+    let e = x
+        .ent
+        .designer_for_actor(x.etab, x.dir, "direction", autre, ag2)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
 }
 
@@ -3057,39 +3487,83 @@ async fn r1_est(x: &Cadre, impact: Uuid) -> bool {
 #[tokio::test]
 async fn a4_designation_accuse_de_reception_et_alerte() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
     // Le droit d'organiser : ni un professeur, ni l'administrateur technique, ni l'accueil.
     for (u, r) in [(x.prof, "prof"), (x.admin, "admin"), (x.accueil, "accueil")] {
-        let e = x.ent.designer_for_actor(x.etab, u, r, impact, ag2).await.unwrap_err();
+        let e = x
+            .ent
+            .designer_for_actor(x.etab, u, r, impact, ag2)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
     // L'absent ne peut pas être désigné pour sa propre séance.
     let ag_absent = x.agent_user(x.prof).await;
-    assert!(x.ent.designer_for_actor(x.etab, x.dir, "direction", impact, ag_absent).await.is_err());
-    let d = x.ent.designer_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    assert_eq!((d.etat.as_str(), d.mode.as_str()), ("designee", "designation"));
+    assert!(x
+        .ent
+        .designer_for_actor(x.etab, x.dir, "direction", impact, ag_absent)
+        .await
+        .is_err());
+    let d = x
+        .ent
+        .designer_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.etat.as_str(), d.mode.as_str()),
+        ("designee", "designation")
+    );
     assert_eq!(x.etat_impact(impact).await, "remplace");
     // Une seconde désignation sur la séance déjà pourvue est refusée.
     let ag3 = x.agent_user(x.prof3).await;
-    assert!(x.ent.designer_for_actor(x.etab, x.dir, "direction", impact, ag3).await.is_err());
+    assert!(x
+        .ent
+        .designer_for_actor(x.etab, x.dir, "direction", impact, ag3)
+        .await
+        .is_err());
     // Accusé de réception : le remplaçant seul ; idempotent.
-    let e = x.ent.accuser_reception_for_actor(x.etab, x.prof3, "prof", d.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = x
+        .ent
+        .accuser_reception_for_actor(x.etab, x.prof3, "prof", d.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     // Alerte : sans accusé, une heure avant la séance (la plage est avancée en base pour le test).
     sqlx::query("UPDATE ent_absp_sollicitation SET plage = tstzrange(now() + interval '30 minutes', now() + interval '90 minutes') WHERE id = $1")
         .bind(d.id)
         .execute(x.ent.pool())
         .await
         .unwrap();
-    let b = x.ent.traiter_sollicitations_etablissement(x.etab).await.unwrap();
+    let b = x
+        .ent
+        .traiter_sollicitations_etablissement(x.etab)
+        .await
+        .unwrap();
     assert!(b.accuses_manquants >= 1, "{b:?}");
     assert_eq!(x.nb_events("absence_personnel.accuse_manquant").await, 1);
-    let b = x.ent.traiter_sollicitations_etablissement(x.etab).await.unwrap();
+    let b = x
+        .ent
+        .traiter_sollicitations_etablissement(x.etab)
+        .await
+        .unwrap();
     assert_eq!(b.accuses_manquants, 0, "une seule alerte par désignation");
-    let a = x.ent.accuser_reception_for_actor(x.etab, x.prof2, "prof", d.id).await.unwrap();
+    let a = x
+        .ent
+        .accuser_reception_for_actor(x.etab, x.prof2, "prof", d.id)
+        .await
+        .unwrap();
     assert!(a.accuse_le.is_some());
-    let a2 = x.ent.accuser_reception_for_actor(x.etab, x.prof2, "prof", d.id).await.unwrap();
+    let a2 = x
+        .ent
+        .accuser_reception_for_actor(x.etab, x.prof2, "prof", d.id)
+        .await
+        .unwrap();
     assert_eq!(a.accuse_le, a2.accuse_le, "idempotent");
 }
 
@@ -3097,49 +3571,106 @@ async fn a4_designation_accuse_de_reception_et_alerte() {
 #[tokio::test]
 async fn a4_expiration_refus_et_acceptation_perimee() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    assert!(s.expire_le.is_some());
-    sqlx::query("UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1")
-        .bind(s.id)
-        .execute(x.ent.pool())
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
         .await
         .unwrap();
+    assert!(s.expire_le.is_some());
+    sqlx::query(
+        "UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(s.id)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
     // Acceptation tardive, avant même la tâche : refus propre, la demande est marquée expirée.
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(..)) && format!("{e:?}").contains("expiré"), "{e:?}");
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(..)) && format!("{e:?}").contains("expiré"),
+        "{e:?}"
+    );
     assert_eq!(x.etat_sollicitation(s.id).await, "expiree");
     // La tâche : une demande échue expire, la séance redevient à traiter, la suivante peut être proposée.
-    let s2 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    sqlx::query("UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1")
-        .bind(s2.id)
-        .execute(x.ent.pool())
+    let s2 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
         .await
         .unwrap();
-    let b = x.ent.traiter_sollicitations_etablissement(x.etab).await.unwrap();
+    sqlx::query(
+        "UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(s2.id)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
+    let b = x
+        .ent
+        .traiter_sollicitations_etablissement(x.etab)
+        .await
+        .unwrap();
     assert!(b.expirees >= 1, "{b:?}");
     assert_eq!(x.etat_sollicitation(s2.id).await, "expiree");
     assert_eq!(x.etat_impact(impact).await, "a_traiter");
-    assert_eq!(x.nb_events("absence_personnel.sollicitation_expiree").await, 1);
+    assert_eq!(
+        x.nb_events("absence_personnel.sollicitation_expiree").await,
+        1
+    );
     // Refus : libre et sans motif ; un motif inconnu est refusé ; la séance redevient à traiter.
-    let s3 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    let e = x.ent.refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s3.id, Some("parce que")).await.unwrap_err();
+    let s3 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    let e = x
+        .ent
+        .refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s3.id, Some("parce que"))
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
-    let e = x.ent.refuser_sollicitation_for_actor(x.etab, x.prof3, "prof", s3.id, None).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    let r = x.ent.refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s3.id, None).await.unwrap();
+    let e = x
+        .ent
+        .refuser_sollicitation_for_actor(x.etab, x.prof3, "prof", s3.id, None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    let r = x
+        .ent
+        .refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s3.id, None)
+        .await
+        .unwrap();
     assert_eq!(r.etat, "refusee");
     assert_eq!(x.etat_impact(impact).await, "a_traiter");
     // Séance déjà pourvue : une demande restée ouverte est refusée proprement à l'acceptation.
-    let s4 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    sqlx::query("UPDATE ent_absp_impact SET etat = 'remplace' WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(impact)
-        .execute(x.ent.pool())
+    let s4 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
         .await
         .unwrap();
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s4.id).await.unwrap_err();
+    sqlx::query(
+        "UPDATE ent_absp_impact SET etat = 'remplace' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(impact)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s4.id)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     assert_eq!(x.etat_sollicitation(s4.id).await, "annulee");
 }
@@ -3148,16 +3679,39 @@ async fn a4_expiration_refus_et_acceptation_perimee() {
 #[tokio::test]
 async fn a4_appel_a_volontaires_premier_accord_retenu() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let (ag2, ag3) = (x.agent_user(x.prof2).await, x.agent_user(x.prof3).await);
-    assert!(x.ent.appel_volontaires_for_actor(x.etab, x.dir, "direction", impact, &[ag2]).await.is_err(), "au moins deux");
-    let v = x.ent.appel_volontaires_for_actor(x.etab, x.dir, "direction", impact, &[ag2, ag3]).await.unwrap();
+    assert!(
+        x.ent
+            .appel_volontaires_for_actor(x.etab, x.dir, "direction", impact, &[ag2])
+            .await
+            .is_err(),
+        "au moins deux"
+    );
+    let v = x
+        .ent
+        .appel_volontaires_for_actor(x.etab, x.dir, "direction", impact, &[ag2, ag3])
+        .await
+        .unwrap();
     assert_eq!(v.len(), 2);
     let s2 = v.iter().find(|s| s.agent_id == ag2).unwrap().id;
     let s3 = v.iter().find(|s| s.agent_id == ag3).unwrap().id;
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2).await.unwrap();
-    assert_eq!(x.etat_sollicitation(s3).await, "annulee", "prévenu : la séance est prise");
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3).await.unwrap_err();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2)
+        .await
+        .unwrap();
+    assert_eq!(
+        x.etat_sollicitation(s3).await,
+        "annulee",
+        "prévenu : la séance est prise"
+    );
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     assert_eq!(x.etat_impact(impact).await, "remplace");
 }
@@ -3167,27 +3721,67 @@ async fn a4_appel_a_volontaires_premier_accord_retenu() {
 #[tokio::test]
 async fn a4_r_ap24_pas_de_sortie_anticipee_sans_information() {
     let x = cadre!();
-    let (_a, c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
-    let e = x.ent.annuler_seance_for_actor(x.etab, x.dir, "direction", impact, true).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(..)) && format!("{e:?}").contains("information préalable"), "{e:?}");
-    assert_eq!(x.etat_impact(impact).await, "a_traiter", "rien n'a été écrit");
-    assert_eq!(x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1").await, 0);
+    let (_a, c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
+    let e = x
+        .ent
+        .annuler_seance_for_actor(x.etab, x.dir, "direction", impact, true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(..)) && format!("{e:?}").contains("information préalable"),
+        "{e:?}"
+    );
+    assert_eq!(
+        x.etat_impact(impact).await,
+        "a_traiter",
+        "rien n'a été écrit"
+    );
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1")
+            .await,
+        0
+    );
     for (u, r) in [(x.prof, "prof"), (x.accueil, "accueil")] {
-        let e = x.ent.annuler_seance_for_actor(x.etab, u, r, impact, false).await.unwrap_err();
+        let e = x
+            .ent
+            .annuler_seance_for_actor(x.etab, u, r, impact, false)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
-    let r = x.ent.annuler_seance_for_actor(x.etab, x.dir, "direction", impact, false).await.unwrap();
-    assert_eq!(r.etat, "annule");
-    let kind: String = sqlx::query_scalar("SELECT kind FROM ent_edt_exception WHERE etablissement_id = $1 AND creneau_id = $2")
-        .bind(x.etab)
-        .bind(c)
-        .fetch_one(x.ent.pool())
+    let r = x
+        .ent
+        .annuler_seance_for_actor(x.etab, x.dir, "direction", impact, false)
         .await
         .unwrap();
+    assert_eq!(r.etat, "annule");
+    let kind: String = sqlx::query_scalar(
+        "SELECT kind FROM ent_edt_exception WHERE etablissement_id = $1 AND creneau_id = $2",
+    )
+    .bind(x.etab)
+    .bind(c)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
     assert_eq!(kind, "annulation");
     // Levée : la séance redevient normale.
-    assert_eq!(x.ent.lever_reponse_for_actor(x.etab, x.dir, "direction", impact).await.unwrap().etat, "a_traiter");
-    assert!(x.ent.lever_reponse_for_actor(x.etab, x.dir, "direction", impact).await.is_err(), "rien à lever");
+    assert_eq!(
+        x.ent
+            .lever_reponse_for_actor(x.etab, x.dir, "direction", impact)
+            .await
+            .unwrap()
+            .etat,
+        "a_traiter"
+    );
+    assert!(
+        x.ent
+            .lever_reponse_for_actor(x.etab, x.dir, "direction", impact)
+            .await
+            .is_err(),
+        "rien à lever"
+    );
 }
 
 /// Confidentialité renforcée et cloisonnement : une absence en confidentialité renforcée n'est répondable que
@@ -3195,30 +3789,75 @@ async fn a4_r_ap24_pas_de_sortie_anticipee_sans_information() {
 #[tokio::test]
 async fn a4_confidentialite_cloisonnement_et_nature_absente() {
     let x = cadre!();
-    let (a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
-    x.ent.definir_confidentialite_renforcee_for_actor(x.etab, x.dir, "direction", a, true).await.unwrap();
+    x.ent
+        .definir_confidentialite_renforcee_for_actor(x.etab, x.dir, "direction", a, true)
+        .await
+        .unwrap();
     // Le secrétariat (droit d'organiser l'EDT ? non : edt.gerer) ou la vie scolaire ne répondent pas à une
     // absence renforcée ; la direction oui.
     for (u, r) in [(x.sec, "administratif"), (x.cpe, "cpe")] {
-        let e = x.ent.propositions_impact_for_actor(x.etab, u, r, impact).await.unwrap_err();
-        assert!(matches!(e, EntDbError::Forbidden | EntDbError::Domain(DomainError::NotFound)), "{r} : {e:?}");
+        let e = x
+            .ent
+            .propositions_impact_for_actor(x.etab, u, r, impact)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                e,
+                EntDbError::Forbidden | EntDbError::Domain(DomainError::NotFound)
+            ),
+            "{r} : {e:?}"
+        );
     }
-    assert!(x.ent.propositions_impact_for_actor(x.etab, x.dir, "direction", impact).await.is_ok());
+    assert!(x
+        .ent
+        .propositions_impact_for_actor(x.etab, x.dir, "direction", impact)
+        .await
+        .is_ok());
     // Autre établissement : introuvable.
     let autre = Uuid::new_v4();
     let dir_b = compte(&x.ent, autre, "direction").await;
-    let e = x.ent.solliciter_for_actor(autre, dir_b, "direction", impact, ag2).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = x
+        .ent
+        .solliciter_for_actor(autre, dir_b, "direction", impact, ag2)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     // Nature absente de tout ce que voit le remplaçant, y compris sur une nature sensible.
-    let m = x.declarer(x.prof3, "prof", Some("maladie"), 1, 1).await.absences[0].id;
-    let c3 = x.creneau(&x.classe_bis().await, x.prof3, 1, (11, 0), (12, 0)).await;
+    let m = x
+        .declarer(x.prof3, "prof", Some("maladie"), 1, 1)
+        .await
+        .absences[0]
+        .id;
+    let c3 = x
+        .creneau(&x.classe_bis().await, x.prof3, 1, (11, 0), (12, 0))
+        .await;
     x.seance(c3, x.prof3, 1, (11, 0), (12, 0), "prevue").await;
     let i3 = x.impacts(m).await[0].id;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i3, ag2).await.unwrap();
-    let mes = serde_json::to_string(&x.ent.mes_sollicitations_for_actor(x.etab, x.prof2, "prof").await.unwrap()).unwrap();
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i3, ag2)
+        .await
+        .unwrap();
+    let mes = serde_json::to_string(
+        &x.ent
+            .mes_sollicitations_for_actor(x.etab, x.prof2, "prof")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     for interdit in ["maladie", "nature", "motif", "arrêt", "convenance"] {
-        assert!(!mes.contains(interdit), "« {interdit} » dans ce que voit le remplaçant : {mes}");
+        assert!(
+            !mes.contains(interdit),
+            "« {interdit} » dans ce que voit le remplaçant : {mes}"
+        );
     }
     assert!(!s.message.to_lowercase().contains("maladie"));
 }
@@ -3242,11 +3881,23 @@ async fn a4_ar10_un_cours_deplace_occupe_son_remplacant() {
     .bind(Uuid::new_v4()).bind(x.etab).bind(c).bind(x.jour(2)).bind(x.prof2).bind(x.dir)
     .execute(x.ent.pool()).await.unwrap();
     // Un autre cours, le mardi 14 h : qui est proposé pour le remplacer ?
-    let cible = x.creneau(&x.classe_bis().await, x.prof3, 2, (14, 0), (15, 0)).await;
-    let candidats = x.ent.edt_candidats_remplacants(&x.d(), cible, x.jour(2), true).await.unwrap();
+    let cible = x
+        .creneau(&x.classe_bis().await, x.prof3, 2, (14, 0), (15, 0))
+        .await;
+    let candidats = x
+        .ent
+        .edt_candidats_remplacants(&x.d(), cible, x.jour(2), true)
+        .await
+        .unwrap();
     let users: Vec<Uuid> = candidats.iter().map(|c| c.user_id).collect();
-    assert!(!users.contains(&x.prof2), "le remplaçant du cours déplacé est occupé : {users:?}");
-    assert!(users.contains(&x.prof), "le titulaire, lui, est libre ce jour-là : {users:?}");
+    assert!(
+        !users.contains(&x.prof2),
+        "le remplaçant du cours déplacé est occupé : {users:?}"
+    );
+    assert!(
+        users.contains(&x.prof),
+        "le titulaire, lui, est libre ce jour-là : {users:?}"
+    );
 }
 
 /// Plage calme (§11.3, Q-AP14) : la nuit, la sollicitation n'est ni visible ni acceptable avant 6 h 30 ; dans la
@@ -3254,37 +3905,96 @@ async fn a4_ar10_un_cours_deplace_occupe_son_remplacant() {
 #[tokio::test]
 async fn a4_plage_calme_differe_l_envoi_de_nuit() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
     // En service (12 h locale) : envoyée tout de suite.
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    let diff: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT envoi_prevu_le FROM ent_absp_sollicitation WHERE id = $1")
-        .bind(s.id).fetch_one(x.ent.pool()).await.unwrap();
-    assert!(diff.is_none(), "dans la fenêtre de service, l'envoi n'est pas différé");
-    x.ent.refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id, None).await.unwrap();
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    let diff: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT envoi_prevu_le FROM ent_absp_sollicitation WHERE id = $1")
+            .bind(s.id)
+            .fetch_one(x.ent.pool())
+            .await
+            .unwrap();
+    assert!(
+        diff.is_none(),
+        "dans la fenêtre de service, l'envoi n'est pas différé"
+    );
+    x.ent
+        .refuser_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id, None)
+        .await
+        .unwrap();
     // La nuit (23 h locale) : l'envoi attend 6 h 30 ; la demande n'est ni visible ni acceptable.
     x.horloge_locale(23).await;
-    let n = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    let (prevu, expire): (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
-        "SELECT envoi_prevu_le, expire_le FROM ent_absp_sollicitation WHERE id = $1",
-    )
-    .bind(n.id).fetch_one(x.ent.pool()).await.unwrap();
+    let n = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    let (prevu, expire): (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) =
+        sqlx::query_as(
+            "SELECT envoi_prevu_le, expire_le FROM ent_absp_sollicitation WHERE id = $1",
+        )
+        .bind(n.id)
+        .fetch_one(x.ent.pool())
+        .await
+        .unwrap();
     let local: chrono::NaiveTime = sqlx::query_scalar(
         "SELECT (envoi_prevu_le AT TIME ZONE (SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1))::time
            FROM ent_absp_sollicitation WHERE id = $2",
     )
     .bind(x.etab).bind(n.id).fetch_one(x.ent.pool()).await.unwrap();
     assert_eq!(local, t(6, 30), "envoi à 6 h 30 locale");
-    assert!(expire > prevu, "l'expiration court à partir de l'envoi, pas de la demande");
-    assert!(x.ent.mes_sollicitations_for_actor(x.etab, x.prof2, "prof").await.unwrap().is_empty(), "pas encore visible");
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", n.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "pas encore acceptable : {e:?}");
-    assert_eq!(x.nb_events("absence_personnel.sollicitation_envoyee").await, 1, "aucun événement n'est parti la nuit (seule la demande de jour)");
+    assert!(
+        expire > prevu,
+        "l'expiration court à partir de l'envoi, pas de la demande"
+    );
+    assert!(
+        x.ent
+            .mes_sollicitations_for_actor(x.etab, x.prof2, "prof")
+            .await
+            .unwrap()
+            .is_empty(),
+        "pas encore visible"
+    );
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", n.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "pas encore acceptable : {e:?}"
+    );
+    assert_eq!(
+        x.nb_events("absence_personnel.sollicitation_envoyee").await,
+        1,
+        "aucun événement n'est parti la nuit (seule la demande de jour)"
+    );
     // 6 h 30 venue : visible et acceptable.
     sqlx::query("UPDATE ent_absp_sollicitation SET envoi_prevu_le = now() - interval '1 minute', expire_le = now() + interval '20 minutes' WHERE id = $1")
         .bind(n.id).execute(x.ent.pool()).await.unwrap();
-    assert_eq!(x.ent.mes_sollicitations_for_actor(x.etab, x.prof2, "prof").await.unwrap().len(), 1);
-    assert_eq!(x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", n.id).await.unwrap().etat, "acceptee");
+    assert_eq!(
+        x.ent
+            .mes_sollicitations_for_actor(x.etab, x.prof2, "prof")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        x.ent
+            .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", n.id)
+            .await
+            .unwrap()
+            .etat,
+        "acceptee"
+    );
 }
 
 // ═══════════════════════════════════════════════ LOT A5 : ABSENCE LONGUE ET SUPPLÉANCE ═══════════════════════════════════════════════
@@ -3342,16 +4052,27 @@ impl Cadre {
             .execute(self.ent.pool())
             .await
             .unwrap();
-        let a = self.declarer(prof, "prof", Some("convenance"), 1, 28).await.absences[0].id;
+        let a = self
+            .declarer(prof, "prof", Some("convenance"), 1, 28)
+            .await
+            .absences[0]
+            .id;
         self.valider(a).await;
         let tous = self.impacts(a).await;
         let mut impacts = Vec::new();
         for iso in [1i64, 8, 15, 22] {
             let jour = self.jour(iso);
-            let i = tous.iter().find(|i| i.seance.as_ref().is_some_and(|s| s.jour == jour)).expect("impact du lundi");
+            let i = tous
+                .iter()
+                .find(|i| i.seance.as_ref().is_some_and(|s| s.jour == jour))
+                .expect("impact du lundi");
             impacts.push((iso, i.id));
         }
-        Longue { absence: a, service: service.id, impacts }
+        Longue {
+            absence: a,
+            service: service.id,
+            impacts,
+        }
     }
 
     fn impact_du(&self, l: &Longue, iso: i64) -> Uuid {
@@ -3366,17 +4087,32 @@ impl Cadre {
     }
 
     async fn aujourdhui(&self) -> NaiveDate {
-        sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now())").bind(self.etab).fetch_one(self.ent.pool()).await.unwrap()
+        sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now())")
+            .bind(self.etab)
+            .fetch_one(self.ent.pool())
+            .await
+            .unwrap()
     }
 
-    async fn nommer(&self, a: &Longue, agent: Uuid, du: NaiveDate, au: Option<NaiveDate>) -> NominationSuppleantDto {
+    async fn nommer(
+        &self,
+        a: &Longue,
+        agent: Uuid,
+        du: NaiveDate,
+        au: Option<NaiveDate>,
+    ) -> NominationSuppleantDto {
         self.ent
             .nommer_suppleant_absence_for_actor(
                 self.etab,
                 self.dir,
                 "direction",
                 a.absence,
-                &NommerSuppleantAbsenceBody { service_id: a.service, agent_id: agent, du, au },
+                &NommerSuppleantAbsenceBody {
+                    service_id: a.service,
+                    agent_id: agent,
+                    du,
+                    au,
+                },
             )
             .await
             .unwrap_or_else(|e| panic!("nomination refusée : {e:?}"))
@@ -3393,21 +4129,39 @@ async fn a5_cap36_deux_semaines_de_rcd_puis_suppleant() {
     let (rcd, suppleant) = (x.agent(x.prof3).await, x.agent(x.prof2).await);
     // Semaines 1 et 2 : remplacement de courte durée (réponse de séance).
     for iso in [1, 8] {
-        x.ent.designer_for_actor(x.etab, x.dir, "direction", x.impact_du(&l, iso), rcd).await.unwrap();
+        x.ent
+            .designer_for_actor(x.etab, x.dir, "direction", x.impact_du(&l, iso), rcd)
+            .await
+            .unwrap();
         assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "remplace");
     }
-    assert!(x.etat_remplacement(l.absence).await.is_none(), "aucune étape tant que rien n'est demandé ni nommé");
+    assert!(
+        x.etat_remplacement(l.absence).await.is_none(),
+        "aucune étape tant que rien n'est demandé ni nommé"
+    );
     // Semaine 3 : le suppléant, à partir du lundi 15.
     let n = x.nommer(&l, suppleant, x.jour(15), None).await;
-    assert_eq!((n.seances_supplees, n.seances_deja_repondues), (2, 0), "{n:?}");
+    assert_eq!(
+        (n.seances_supplees, n.seances_deja_repondues),
+        (2, 0),
+        "{n:?}"
+    );
     assert_eq!(n.remplacement.etape, "nomme");
     assert_eq!(n.remplacement.a_partir_du, Some(x.jour(15)));
     assert_eq!(n.remplacement.suppleant_agent_id, Some(suppleant));
     for iso in [15, 22] {
-        assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "supplee", "jour {iso}");
+        assert_eq!(
+            x.etat_impact(x.impact_du(&l, iso)).await,
+            "supplee",
+            "jour {iso}"
+        );
     }
     for iso in [1, 8] {
-        assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "remplace", "les deux premières semaines gardent le RCD (jour {iso})");
+        assert_eq!(
+            x.etat_impact(x.impact_du(&l, iso)).await,
+            "remplace",
+            "les deux premières semaines gardent le RCD (jour {iso})"
+        );
     }
     // La suppléance est un fait du socle 6 relié à l'absence (AR-23).
     let origine: (String, Option<Uuid>) = sqlx::query_as(
@@ -3420,19 +4174,31 @@ async fn a5_cap36_deux_semaines_de_rcd_puis_suppleant() {
     .unwrap();
     assert_eq!(origine, ("absence".to_string(), Some(l.absence)));
     // Un recalcul d'impact ne défait rien : `supplee` est conservé.
-    x.ent.recalculer_impact_absence(x.etab, x.dir, l.absence).await.unwrap();
+    x.ent
+        .recalculer_impact_absence(x.etab, x.dir, l.absence)
+        .await
+        .unwrap();
     assert_eq!(x.etat_impact(x.impact_du(&l, 15)).await, "supplee");
     // Une notification pour l'étape « nommé », et rejouer la tâche n'en ajoute pas.
     assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1);
     x.ent.avancer_etats_remplacement().await.unwrap();
     x.ent.avancer_etats_remplacement().await.unwrap();
-    assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1, "une seule fois par étape");
+    assert_eq!(
+        x.nb_events("absence_personnel.etat_remplacement").await,
+        1,
+        "une seule fois par étape"
+    );
     // Le jour de la suppléance arrive (on avance la date en base : le test ne dépend pas de l'heure réelle).
     let jour = x.aujourdhui().await;
     // L'intervention est immuable pour tout le monde : le test écarte le déclencheur le temps de l'écriture
     // (même technique que `forcer_etat_seance`), dans une transaction.
     let mut tx = x.ent.pool_verif().begin().await.unwrap();
-    sqlx::query("ALTER TABLE ent_service_intervenant DISABLE TRIGGER ent_service_intervenant_garde").execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "ALTER TABLE ent_service_intervenant DISABLE TRIGGER ent_service_intervenant_garde",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query("UPDATE ent_service_intervenant SET du = $3 WHERE etablissement_id = $1 AND service_id = $2 AND nature = 'suppleant'")
         .bind(x.etab)
         .bind(l.service)
@@ -3440,12 +4206,19 @@ async fn a5_cap36_deux_semaines_de_rcd_puis_suppleant() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("ALTER TABLE ent_service_intervenant ENABLE TRIGGER ent_service_intervenant_garde").execute(&mut *tx).await.unwrap();
+    sqlx::query("ALTER TABLE ent_service_intervenant ENABLE TRIGGER ent_service_intervenant_garde")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     x.ent.avancer_etats_remplacement().await.unwrap();
     let e = x.etat_remplacement(l.absence).await.unwrap();
     assert_eq!((e.etape.as_str(), e.a_partir_du), ("en_cours", Some(jour)));
-    assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 2, "nommé puis en cours");
+    assert_eq!(
+        x.nb_events("absence_personnel.etat_remplacement").await,
+        2,
+        "nommé puis en cours"
+    );
     x.ent.avancer_etats_remplacement().await.unwrap();
     assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 2);
     // Les séances déjà couvertes par le RCD à partir de cette date ne sont jamais écrasées : elles sont comptées.
@@ -3458,7 +4231,10 @@ async fn a5_cap36_deux_semaines_de_rcd_puis_suppleant() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    assert!(!payload.contains("convenance") && !payload.contains("nature"), "{payload}");
+    assert!(
+        !payload.contains("convenance") && !payload.contains("nature"),
+        "{payload}"
+    );
 }
 
 /// ABP-180 : demande de suppléance (trace, réponse, proposition), droits, états, une seule demande en cours ;
@@ -3468,94 +4244,274 @@ async fn a5_abp180_181_demande_reponse_nomination_et_droits() {
     let x = cadre!();
     let l = x.absence_longue(x.prof).await;
     let (suppleant, autre) = (x.agent(x.prof2).await, x.agent(x.prof3).await);
-    let corps = DemanderSuppleanceBody { destinataire: "rectorat".into(), reference: Some("DOS-2027-0412".into()), souhaitee_du: Some(x.jour(15)) };
+    let corps = DemanderSuppleanceBody {
+        destinataire: "rectorat".into(),
+        reference: Some("DOS-2027-0412".into()),
+        souhaitee_du: Some(x.jour(15)),
+    };
     // Droits : direction et secrétariat ; ni le professeur, ni le CPE, ni l'accueil, ni la comptabilité, ni l'admin.
-    for (u, r) in [(x.prof, "prof"), (x.cpe, "cpe"), (x.accueil, "accueil"), (x.compta, "compta"), (x.admin, "admin")] {
-        let e = x.ent.demander_suppleance_for_actor(x.etab, u, r, l.absence, &corps).await.unwrap_err();
+    for (u, r) in [
+        (x.prof, "prof"),
+        (x.cpe, "cpe"),
+        (x.accueil, "accueil"),
+        (x.compta, "compta"),
+        (x.admin, "admin"),
+    ] {
+        let e = x
+            .ent
+            .demander_suppleance_for_actor(x.etab, u, r, l.absence, &corps)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
     // Entrées : destinataire codé, référence bornée et sans mot exclu.
-    let mauvais = DemanderSuppleanceBody { destinataire: "n'importe qui".into(), ..corps.clone() };
-    assert!(x.ent.demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &mauvais).await.is_err());
-    let exclu = DemanderSuppleanceBody { reference: Some("dossier cancer".into()), ..corps.clone() };
-    assert!(x.ent.demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &exclu).await.is_err());
+    let mauvais = DemanderSuppleanceBody {
+        destinataire: "n'importe qui".into(),
+        ..corps.clone()
+    };
+    assert!(x
+        .ent
+        .demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &mauvais)
+        .await
+        .is_err());
+    let exclu = DemanderSuppleanceBody {
+        reference: Some("dossier cancer".into()),
+        ..corps.clone()
+    };
+    assert!(x
+        .ent
+        .demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &exclu)
+        .await
+        .is_err());
     // Une absence seulement signalée n'a aucun effet extérieur (R-AP46) : pas de demande.
-    let signalee = x.ent
-        .signaler_absence_for_actor(x.etab, x.accueil, "accueil", &SignalerAbsenceBody { agent_id: x.agent(x.prof3).await, debut: x.jour(2), fin: x.jour(3), heure_debut: None, heure_fin: None })
+    let signalee = x
+        .ent
+        .signaler_absence_for_actor(
+            x.etab,
+            x.accueil,
+            "accueil",
+            &SignalerAbsenceBody {
+                agent_id: x.agent(x.prof3).await,
+                debut: x.jour(2),
+                fin: x.jour(3),
+                heure_debut: None,
+                heure_fin: None,
+            },
+        )
         .await;
     if let Ok(s) = signalee {
-        let e = x.ent.demander_suppleance_for_actor(x.etab, x.sec, "administratif", s.absences[0].id, &corps).await.unwrap_err();
+        let e = x
+            .ent
+            .demander_suppleance_for_actor(x.etab, x.sec, "administratif", s.absences[0].id, &corps)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     }
     // La secrétaire demande ; la demande est tracée et l'état passe « en recherche » (une notification).
-    let d = x.ent.demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &corps).await.unwrap();
-    assert_eq!((d.etat.as_str(), d.destinataire.as_str()), ("demandee", "rectorat"));
-    assert_eq!(x.etat_remplacement(l.absence).await.unwrap().etape, "en_recherche");
+    let d = x
+        .ent
+        .demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &corps)
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.etat.as_str(), d.destinataire.as_str()),
+        ("demandee", "rectorat")
+    );
+    assert_eq!(
+        x.etat_remplacement(l.absence).await.unwrap().etape,
+        "en_recherche"
+    );
     assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1);
     // Une seule demande en cours.
-    let e = x.ent.demander_suppleance_for_actor(x.etab, x.dir, "direction", l.absence, &corps).await.unwrap_err();
+    let e = x
+        .ent
+        .demander_suppleance_for_actor(x.etab, x.dir, "direction", l.absence, &corps)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Refus(..)), "{e:?}");
     // Réponse : une proposition sans agent est refusée ; un refus laisse la recherche ouverte (rien de republié).
-    let sans_agent = ReponseSuppleanceBody { issue: "proposee".into(), suppleant_agent_id: None, suppleant_du: None };
-    assert!(x.ent.repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &sans_agent).await.is_err());
-    let refus = ReponseSuppleanceBody { issue: "refusee".into(), suppleant_agent_id: None, suppleant_du: None };
-    let r = x.ent.repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &refus).await.unwrap();
+    let sans_agent = ReponseSuppleanceBody {
+        issue: "proposee".into(),
+        suppleant_agent_id: None,
+        suppleant_du: None,
+    };
+    assert!(x
+        .ent
+        .repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &sans_agent)
+        .await
+        .is_err());
+    let refus = ReponseSuppleanceBody {
+        issue: "refusee".into(),
+        suppleant_agent_id: None,
+        suppleant_du: None,
+    };
+    let r = x
+        .ent
+        .repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &refus)
+        .await
+        .unwrap();
     assert_eq!(r.etat, "refusee");
-    assert_eq!(x.etat_remplacement(l.absence).await.unwrap().etape, "en_recherche");
-    assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1, "un refus n'est pas une nouvelle étape");
-    let e = x.ent.repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &refus).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Refus(..)), "réponse définitive : {e:?}");
+    assert_eq!(
+        x.etat_remplacement(l.absence).await.unwrap().etape,
+        "en_recherche"
+    );
+    assert_eq!(
+        x.nb_events("absence_personnel.etat_remplacement").await,
+        1,
+        "un refus n'est pas une nouvelle étape"
+    );
+    let e = x
+        .ent
+        .repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d.id, &refus)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Refus(..)),
+        "réponse définitive : {e:?}"
+    );
     // Nouvelle demande : le rectorat propose un suppléant (l'absent ne peut pas l'être).
-    let d2 = x.ent.demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &corps).await.unwrap();
-    let soi = ReponseSuppleanceBody { issue: "proposee".into(), suppleant_agent_id: Some(x.agent(x.prof).await), suppleant_du: None };
-    assert!(x.ent.repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d2.id, &soi).await.is_err());
-    let prop = ReponseSuppleanceBody { issue: "proposee".into(), suppleant_agent_id: Some(suppleant), suppleant_du: Some(x.jour(15)) };
-    let r = x.ent.repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d2.id, &prop).await.unwrap();
-    assert_eq!((r.etat.as_str(), r.suppleant_agent_id), ("proposee", Some(suppleant)));
+    let d2 = x
+        .ent
+        .demander_suppleance_for_actor(x.etab, x.sec, "administratif", l.absence, &corps)
+        .await
+        .unwrap();
+    let soi = ReponseSuppleanceBody {
+        issue: "proposee".into(),
+        suppleant_agent_id: Some(x.agent(x.prof).await),
+        suppleant_du: None,
+    };
+    assert!(x
+        .ent
+        .repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d2.id, &soi)
+        .await
+        .is_err());
+    let prop = ReponseSuppleanceBody {
+        issue: "proposee".into(),
+        suppleant_agent_id: Some(suppleant),
+        suppleant_du: Some(x.jour(15)),
+    };
+    let r = x
+        .ent
+        .repondre_demande_suppleance_for_actor(x.etab, x.sec, "administratif", d2.id, &prop)
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.etat.as_str(), r.suppleant_agent_id),
+        ("proposee", Some(suppleant))
+    );
     let e = x.etat_remplacement(l.absence).await.unwrap();
-    assert_eq!((e.etape.as_str(), e.suppleant_agent_id, e.a_partir_du), ("propose", Some(suppleant), Some(x.jour(15))));
+    assert_eq!(
+        (e.etape.as_str(), e.suppleant_agent_id, e.a_partir_du),
+        ("propose", Some(suppleant), Some(x.jour(15)))
+    );
     assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 2);
     // Nomination : la direction seule (le secrétariat demande mais ne nomme pas) ; l'absent n'est pas son suppléant.
-    let corps_n = NommerSuppleantAbsenceBody { service_id: l.service, agent_id: suppleant, du: x.jour(15), au: None };
-    let e = x.ent.nommer_suppleant_absence_for_actor(x.etab, x.sec, "administratif", l.absence, &corps_n).await.unwrap_err();
+    let corps_n = NommerSuppleantAbsenceBody {
+        service_id: l.service,
+        agent_id: suppleant,
+        du: x.jour(15),
+        au: None,
+    };
+    let e = x
+        .ent
+        .nommer_suppleant_absence_for_actor(x.etab, x.sec, "administratif", l.absence, &corps_n)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    let soi_n = NommerSuppleantAbsenceBody { agent_id: x.agent(x.prof).await, ..corps_n.clone() };
-    assert!(x.ent.nommer_suppleant_absence_for_actor(x.etab, x.dir, "direction", l.absence, &soi_n).await.is_err());
+    let soi_n = NommerSuppleantAbsenceBody {
+        agent_id: x.agent(x.prof).await,
+        ..corps_n.clone()
+    };
+    assert!(x
+        .ent
+        .nommer_suppleant_absence_for_actor(x.etab, x.dir, "direction", l.absence, &soi_n)
+        .await
+        .is_err());
     // Un service qui n'est pas celui de l'absent est refusé.
-    let autre_service = x.ent
+    let autre_service = x
+        .ent
         .creer_service_for_actor(
             x.etab,
             x.dir,
             "direction",
             &ent_types::personnels_services::CreerServiceBody {
-                annee_id: Some(sqlx::query_scalar("SELECT annee_id FROM ent_service_enseignement WHERE id = $1").bind(l.service).fetch_one(x.ent.pool()).await.unwrap()),
+                annee_id: Some(
+                    sqlx::query_scalar(
+                        "SELECT annee_id FROM ent_service_enseignement WHERE id = $1",
+                    )
+                    .bind(l.service)
+                    .fetch_one(x.ent.pool())
+                    .await
+                    .unwrap(),
+                ),
                 classe_id: Some(x.classe_id),
                 matiere_libelle: Some("Histoire".into()),
-                titulaire: Some(ent_types::personnels_services::TitulaireInitialBody { agent_id: autre, du: Some(x.jour(1) - Duration::days(60)), heures_hebdo: None }),
+                titulaire: Some(ent_types::personnels_services::TitulaireInitialBody {
+                    agent_id: autre,
+                    du: Some(x.jour(1) - Duration::days(60)),
+                    heures_hebdo: None,
+                }),
                 ..Default::default()
             },
         )
         .await
         .unwrap();
-    let hors = NommerSuppleantAbsenceBody { service_id: autre_service.id, ..corps_n.clone() };
-    assert!(x.ent.nommer_suppleant_absence_for_actor(x.etab, x.dir, "direction", l.absence, &hors).await.is_err());
+    let hors = NommerSuppleantAbsenceBody {
+        service_id: autre_service.id,
+        ..corps_n.clone()
+    };
+    assert!(x
+        .ent
+        .nommer_suppleant_absence_for_actor(x.etab, x.dir, "direction", l.absence, &hors)
+        .await
+        .is_err());
     let n = x.nommer(&l, suppleant, x.jour(15), None).await;
     assert_eq!(n.remplacement.etape, "nomme");
-    let demandes = x.ent.demandes_suppleance_for_actor(x.etab, x.dir, "direction", l.absence).await.unwrap();
-    assert_eq!(demandes.iter().map(|d| d.etat.as_str()).collect::<Vec<_>>(), vec!["acceptee", "refusee"], "la plus récente d'abord");
-    assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 3, "en recherche, proposé, nommé");
+    let demandes = x
+        .ent
+        .demandes_suppleance_for_actor(x.etab, x.dir, "direction", l.absence)
+        .await
+        .unwrap();
+    assert_eq!(
+        demandes.iter().map(|d| d.etat.as_str()).collect::<Vec<_>>(),
+        vec!["acceptee", "refusee"],
+        "la plus récente d'abord"
+    );
+    assert_eq!(
+        x.nb_events("absence_personnel.etat_remplacement").await,
+        3,
+        "en recherche, proposé, nommé"
+    );
     // Journal : codes seulement.
     let journal: i64 = x.compter("SELECT count(*) FROM ent_absp_journal WHERE etablissement_id = $1 AND action IN ('suppleance_demandee', 'suppleance_reponse', 'suppleant_nomme')").await;
     assert_eq!(journal, 5);
     // Cloisonnement : un autre établissement ne lit ni la demande ni l'état.
     let autre_etab = Uuid::new_v4();
     let dir_b = compte(&x.ent, autre_etab, "direction").await;
-    let e = x.ent.demandes_suppleance_for_actor(autre_etab, dir_b, "direction", l.absence).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    let e = x.ent.etat_remplacement_for_actor(autre_etab, dir_b, "direction", l.absence).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = x
+        .ent
+        .demandes_suppleance_for_actor(autre_etab, dir_b, "direction", l.absence)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    let e = x
+        .ent
+        .etat_remplacement_for_actor(autre_etab, dir_b, "direction", l.absence)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     // Un professeur ne lit pas l'organisation du remplacement d'une absence.
-    let e = x.ent.etat_remplacement_for_actor(x.etab, x.prof2, "prof", l.absence).await.unwrap_err();
+    let e = x
+        .ent
+        .etat_remplacement_for_actor(x.etab, x.prof2, "prof", l.absence)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
 }
 
@@ -3566,33 +4522,65 @@ async fn a5_ar23_la_suppleance_du_socle_6_est_reliee_et_une_fin_anticipee_rend_l
     let x = cadre!();
     let l = x.absence_longue(x.prof).await;
     let suppleant = x.agent(x.prof2).await;
-    let s = x.ent
+    let s = x
+        .ent
         .nommer_suppleant_for_actor(
             x.etab,
             x.dir,
             "direction",
             l.service,
-            &ent_types::personnels_services::NommerSuppleantBody { agent_id: suppleant, du: x.jour(15), au: None, origine: None, origine_ref: Some(l.absence) },
+            &ent_types::personnels_services::NommerSuppleantBody {
+                agent_id: suppleant,
+                du: x.jour(15),
+                au: None,
+                origine: None,
+                origine_ref: Some(l.absence),
+            },
         )
         .await
         .unwrap();
-    assert_eq!(x.etat_impact(x.impact_du(&l, 15)).await, "a_traiter", "rien n'est dérivé avant la synchronisation");
+    assert_eq!(
+        x.etat_impact(x.impact_du(&l, 15)).await,
+        "a_traiter",
+        "rien n'est dérivé avant la synchronisation"
+    );
     x.ent.avancer_etats_remplacement().await.unwrap();
     for iso in [15, 22] {
         assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "supplee");
     }
-    assert_eq!(x.etat_impact(x.impact_du(&l, 8)).await, "a_traiter", "avant la suppléance : inchangé");
+    assert_eq!(
+        x.etat_impact(x.impact_du(&l, 8)).await,
+        "a_traiter",
+        "avant la suppléance : inchangé"
+    );
     assert_eq!(x.etat_remplacement(l.absence).await.unwrap().etape, "nomme");
     assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1);
     // Fin anticipée au socle 6 (retour du titulaire) : la suppléance s'arrête le jour 18.
-    let interv = s.intervenants.iter().find(|i| i.nature == "suppleant").unwrap().id;
+    let interv = s
+        .intervenants
+        .iter()
+        .find(|i| i.nature == "suppleant")
+        .unwrap()
+        .id;
     x.ent
-        .terminer_intervention_for_actor(x.etab, x.dir, "direction", interv, &ent_types::personnels_services::TerminerInterventionBody { au: Some(x.jour(18)) })
+        .terminer_intervention_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            interv,
+            &ent_types::personnels_services::TerminerInterventionBody {
+                au: Some(x.jour(18)),
+            },
+        )
         .await
         .unwrap();
     x.ent.avancer_etats_remplacement().await.unwrap();
     assert_eq!(x.etat_impact(x.impact_du(&l, 15)).await, "supplee");
-    assert_eq!(x.etat_impact(x.impact_du(&l, 22)).await, "a_traiter", "plus couverte : jamais déclarée couverte sans suppléant");
+    assert_eq!(
+        x.etat_impact(x.impact_du(&l, 22)).await,
+        "a_traiter",
+        "plus couverte : jamais déclarée couverte sans suppléant"
+    );
 }
 
 /// CAP-37 : un suppléant engagé « en remplacement » dont la prise de fonctions n'est pas constatée n'a pas encore
@@ -3609,8 +4597,14 @@ async fn a5_cap37_suppleant_nomme_mais_pas_encore_installe() {
         .await
         .unwrap();
     let n = x.nommer(&l, suppleant, x.jour(15), None).await;
-    assert_eq!(n.seances_supplees, 0, "pas installé : aucune séance ne lui est confiée");
-    assert_eq!((n.remplacement.etape.as_str(), n.remplacement.a_partir_du), ("nomme", Some(x.jour(15))));
+    assert_eq!(
+        n.seances_supplees, 0,
+        "pas installé : aucune séance ne lui est confiée"
+    );
+    assert_eq!(
+        (n.remplacement.etape.as_str(), n.remplacement.a_partir_du),
+        ("nomme", Some(x.jour(15)))
+    );
     for iso in [15, 22] {
         assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "a_traiter");
     }
@@ -3626,7 +4620,11 @@ async fn a5_cap37_suppleant_nomme_mais_pas_encore_installe() {
     for iso in [15, 22] {
         assert_eq!(x.etat_impact(x.impact_du(&l, iso)).await, "supplee");
     }
-    assert_eq!(x.nb_events("absence_personnel.etat_remplacement").await, 1, "toujours l'étape « nommé » : pas de nouvelle notification");
+    assert_eq!(
+        x.nb_events("absence_personnel.etat_remplacement").await,
+        1,
+        "toujours l'étape « nommé » : pas de nouvelle notification"
+    );
 }
 
 // ═══════════════════════════════════════════════ LOT A6 : RCD ═══════════════════════════════════════════════
@@ -3647,20 +4645,35 @@ impl Cadre {
                 self.etab,
                 self.dir,
                 "direction",
-                &PlanRcdBody { objectifs: Some(objectifs.into()), delai_prevenance_heures: Some(24), ..Default::default() },
+                &PlanRcdBody {
+                    objectifs: Some(objectifs.into()),
+                    delai_prevenance_heures: Some(24),
+                    ..Default::default()
+                },
             )
             .await
             .unwrap_or_else(|e| panic!("plan refusé : {e:?}"))
     }
 
-    async fn engager(&self, user: Uuid, role: &str, volume: f64) -> Result<EngagementRcdDto, EntDbError> {
+    async fn engager(
+        &self,
+        user: Uuid,
+        role: &str,
+        volume: f64,
+    ) -> Result<EngagementRcdDto, EntDbError> {
         let (_, debut, fin) = self.annee_courante().await;
         self.ent
             .engager_rcd_for_actor(
                 self.etab,
                 user,
                 role,
-                &EngagementRcdBody { agent_id: None, volume_heures: volume, statut: "pacte".into(), du: debut, au: fin },
+                &EngagementRcdBody {
+                    agent_id: None,
+                    volume_heures: volume,
+                    statut: "pacte".into(),
+                    du: debut,
+                    au: fin,
+                },
             )
             .await
     }
@@ -3676,15 +4689,40 @@ async fn a6_le_plan_est_versionne_et_une_version_presentee_ne_change_plus() {
     let v1 = x.plan("Assurer la continuité sans perte d'heures").await;
     assert_eq!((v1.version, v1.etat.as_str()), (1, "brouillon"));
     // Un seul plan vivant par année : le deuxième se versionne, il ne se crée pas.
-    let e = x.ent.creer_plan_rcd_for_actor(x.etab, x.dir, "direction", &PlanRcdBody::default()).await.unwrap_err();
+    let e = x
+        .ent
+        .creer_plan_rcd_for_actor(x.etab, x.dir, "direction", &PlanRcdBody::default())
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     // Droits : direction seule ; le professeur ne voit pas un brouillon, la direction oui.
-    for (u, r) in [(x.sec, "administratif"), (x.prof, "prof"), (x.cpe, "cpe"), (x.compta, "compta")] {
-        let e = x.ent.creer_plan_rcd_for_actor(x.etab, u, r, &PlanRcdBody::default()).await.unwrap_err();
+    for (u, r) in [
+        (x.sec, "administratif"),
+        (x.prof, "prof"),
+        (x.cpe, "cpe"),
+        (x.compta, "compta"),
+    ] {
+        let e = x
+            .ent
+            .creer_plan_rcd_for_actor(x.etab, u, r, &PlanRcdBody::default())
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
-    assert!(x.ent.plan_courant_rcd_for_actor(x.etab, x.prof, "prof").await.unwrap().is_none(), "brouillon invisible du personnel");
-    assert!(x.ent.plan_courant_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap().is_some());
+    assert!(
+        x.ent
+            .plan_courant_rcd_for_actor(x.etab, x.prof, "prof")
+            .await
+            .unwrap()
+            .is_none(),
+        "brouillon invisible du personnel"
+    );
+    assert!(x
+        .ent
+        .plan_courant_rcd_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap()
+        .is_some());
     // Brouillon modifiable ; mot exclu refusé (R-AP41) ; délai hors bornes refusé.
     let m = x
         .ent
@@ -3693,47 +4731,125 @@ async fn a6_le_plan_est_versionne_et_une_version_presentee_ne_change_plus() {
             x.dir,
             "direction",
             v1.id,
-            &PlanRcdBody { delai_prevenance_heures: Some(48), continuite_numerique: Some(true), ..Default::default() },
+            &PlanRcdBody {
+                delai_prevenance_heures: Some(48),
+                continuite_numerique: Some(true),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
-    assert_eq!((m.delai_prevenance_heures, m.continuite_numerique), (48, true));
+    assert_eq!(
+        (m.delai_prevenance_heures, m.continuite_numerique),
+        (48, true)
+    );
     let e = x
         .ent
-        .modifier_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody { objectifs: Some("remplacer les malades".into()), ..Default::default() })
+        .modifier_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &PlanRcdBody {
+                objectifs: Some("remplacer les malades".into()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
     let e = x
         .ent
-        .modifier_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody { delai_prevenance_heures: Some(200), ..Default::default() })
+        .modifier_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &PlanRcdBody {
+                delai_prevenance_heures: Some(200),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
     // Procédure : pas de transmission avant présentation, pas de date future, pas de désordre.
-    let proc = |avis, pres, inst: Option<&str>, tr| ProcedurePlanRcdBody { avis_cp_le: avis, presente_le: pres, instance: inst.map(str::to_string), transmis_le: tr };
+    let proc = |avis, pres, inst: Option<&str>, tr| ProcedurePlanRcdBody {
+        avis_cp_le: avis,
+        presente_le: pres,
+        instance: inst.map(str::to_string),
+        transmis_le: tr,
+    };
     for mauvais in [
         proc(None, None, None, Some(aujourdhui)),
         proc(Some(aujourdhui + Duration::days(1)), None, None, None),
-        proc(Some(aujourdhui - Duration::days(1)), Some(aujourdhui - Duration::days(5)), Some("ca"), None),
+        proc(
+            Some(aujourdhui - Duration::days(1)),
+            Some(aujourdhui - Duration::days(5)),
+            Some("ca"),
+            None,
+        ),
         proc(None, None, None, None),
     ] {
-        let e = x.ent.procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &mauvais).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{mauvais:?} : {e:?}");
+        let e = x
+            .ent
+            .procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &mauvais)
+            .await
+            .unwrap_err();
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{mauvais:?} : {e:?}"
+        );
     }
     // L'avis seul laisse un brouillon ; avis + présentation + instance : présenté.
-    let p = x.ent.procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &proc(Some(aujourdhui - Duration::days(9)), None, None, None)).await.unwrap();
+    let p = x
+        .ent
+        .procedure_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &proc(Some(aujourdhui - Duration::days(9)), None, None, None),
+        )
+        .await
+        .unwrap();
     assert_eq!(p.etat, "brouillon");
     let p = x
         .ent
-        .procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &proc(None, Some(aujourdhui - Duration::days(5)), Some("instance_etablissement"), None))
+        .procedure_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &proc(
+                None,
+                Some(aujourdhui - Duration::days(5)),
+                Some("instance_etablissement"),
+                None,
+            ),
+        )
         .await
         .unwrap();
     assert_eq!(p.etat, "presente");
     // Présenté : le contenu ne change plus (service), ni en base (déclencheur), et la version ne se supprime pas.
     let e = x
         .ent
-        .modifier_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody { objectifs: Some("autre".into()), ..Default::default() })
+        .modifier_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &PlanRcdBody {
+                objectifs: Some("autre".into()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
@@ -3742,50 +4858,162 @@ async fn a6_le_plan_est_versionne_et_une_version_presentee_ne_change_plus() {
         .bind(v1.id)
         .execute(x.ent.pool())
         .await;
-    assert!(ecrit.is_err(), "la base refuse de réécrire une version présentée");
-    let suppr = sqlx::query("DELETE FROM ent_absp_rcd_plan WHERE etablissement_id = $1 AND id = $2").bind(x.etab).bind(v1.id).execute(x.ent.pool()).await;
+    assert!(
+        ecrit.is_err(),
+        "la base refuse de réécrire une version présentée"
+    );
+    let suppr =
+        sqlx::query("DELETE FROM ent_absp_rcd_plan WHERE etablissement_id = $1 AND id = $2")
+            .bind(x.etab)
+            .bind(v1.id)
+            .execute(x.ent.pool())
+            .await;
     assert!(suppr.is_err(), "une version ne se supprime pas");
-    let recule = sqlx::query("UPDATE ent_absp_rcd_plan SET etat = 'brouillon' WHERE etablissement_id = $1 AND id = $2").bind(x.etab).bind(v1.id).execute(x.ent.pool()).await;
+    let recule = sqlx::query(
+        "UPDATE ent_absp_rcd_plan SET etat = 'brouillon' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(v1.id)
+    .execute(x.ent.pool())
+    .await;
     assert!(recule.is_err(), "l'état ne recule pas");
     // Le personnel lit le plan présenté (délai de prévenance), pas plus.
-    let vu = x.ent.plan_courant_rcd_for_actor(x.etab, x.prof, "prof").await.unwrap().expect("plan présenté lisible");
+    let vu = x
+        .ent
+        .plan_courant_rcd_for_actor(x.etab, x.prof, "prof")
+        .await
+        .unwrap()
+        .expect("plan présenté lisible");
     assert_eq!(vu.delai_prevenance_heures, 48);
-    assert!(x.ent.plans_rcd_for_actor(x.etab, x.prof, "prof", None).await.is_err(), "l'historique des versions est à la direction");
+    assert!(
+        x.ent
+            .plans_rcd_for_actor(x.etab, x.prof, "prof", None)
+            .await
+            .is_err(),
+        "l'historique des versions est à la direction"
+    );
     // Transmission au recteur : version transmise, puis plus aucune correction.
-    let t = x.ent.procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &proc(None, None, None, Some(aujourdhui - Duration::days(2)))).await.unwrap();
+    let t = x
+        .ent
+        .procedure_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &proc(None, None, None, Some(aujourdhui - Duration::days(2))),
+        )
+        .await
+        .unwrap();
     assert_eq!(t.etat, "transmis");
-    let e = x.ent.procedure_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &proc(Some(aujourdhui - Duration::days(30)), None, None, None)).await.unwrap_err();
+    let e = x
+        .ent
+        .procedure_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &proc(Some(aujourdhui - Duration::days(30)), None, None, None),
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     // Campagne : une fois par version, un événement sans nom ni nature.
-    let c = x.ent.lancer_campagne_rcd_for_actor(x.etab, x.dir, "direction", v1.id).await.unwrap();
+    let c = x
+        .ent
+        .lancer_campagne_rcd_for_actor(x.etab, x.dir, "direction", v1.id)
+        .await
+        .unwrap();
     assert!(c.campagne_lancee_le.is_some());
-    assert!(x.ent.lancer_campagne_rcd_for_actor(x.etab, x.dir, "direction", v1.id).await.is_err());
-    assert_eq!(x.nb_events("absence_personnel.rcd_campagne_lancee").await, 1);
+    assert!(x
+        .ent
+        .lancer_campagne_rcd_for_actor(x.etab, x.dir, "direction", v1.id)
+        .await
+        .is_err());
+    assert_eq!(
+        x.nb_events("absence_personnel.rcd_campagne_lancee").await,
+        1
+    );
     // Nouvelle version : l'ancienne est archivée et reste lisible, la nouvelle repart en brouillon sans procédure.
     let v2 = x
         .ent
-        .versionner_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody { delai_prevenance_heures: Some(12), ..Default::default() })
+        .versionner_plan_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            v1.id,
+            &PlanRcdBody {
+                delai_prevenance_heures: Some(12),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
-    assert_eq!((v2.version, v2.etat.as_str(), v2.delai_prevenance_heures), (2, "brouillon", 12));
-    assert_eq!(v2.objectifs, v1.objectifs, "le contenu non modifié est repris");
-    assert!(v2.avis_cp_le.is_none() && v2.presente_le.is_none() && v2.transmis_le.is_none() && v2.campagne_lancee_le.is_none());
-    let versions = x.ent.plans_rcd_for_actor(x.etab, x.dir, "direction", None).await.unwrap();
-    assert_eq!(versions.iter().map(|p| (p.version, p.etat.as_str())).collect::<Vec<_>>(), vec![(2, "brouillon"), (1, "archive")]);
+    assert_eq!(
+        (v2.version, v2.etat.as_str(), v2.delai_prevenance_heures),
+        (2, "brouillon", 12)
+    );
+    assert_eq!(
+        v2.objectifs, v1.objectifs,
+        "le contenu non modifié est repris"
+    );
+    assert!(
+        v2.avis_cp_le.is_none()
+            && v2.presente_le.is_none()
+            && v2.transmis_le.is_none()
+            && v2.campagne_lancee_le.is_none()
+    );
+    let versions = x
+        .ent
+        .plans_rcd_for_actor(x.etab, x.dir, "direction", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        versions
+            .iter()
+            .map(|p| (p.version, p.etat.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(2, "brouillon"), (1, "archive")]
+    );
     let ancienne = versions.iter().find(|p| p.version == 1).unwrap();
-    assert_eq!((ancienne.delai_prevenance_heures, ancienne.transmis_le.is_some()), (48, true), "l'archive garde son contenu");
-    let e = x.ent.versionner_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody::default()).await.unwrap_err();
+    assert_eq!(
+        (
+            ancienne.delai_prevenance_heures,
+            ancienne.transmis_le.is_some()
+        ),
+        (48, true),
+        "l'archive garde son contenu"
+    );
+    let e = x
+        .ent
+        .versionner_plan_rcd_for_actor(x.etab, x.dir, "direction", v1.id, &PlanRcdBody::default())
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let e = x.ent.versionner_plan_rcd_for_actor(x.etab, x.dir, "direction", v2.id, &PlanRcdBody::default()).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un brouillon se modifie, il ne se versionne pas : {e:?}");
+    let e = x
+        .ent
+        .versionner_plan_rcd_for_actor(x.etab, x.dir, "direction", v2.id, &PlanRcdBody::default())
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "un brouillon se modifie, il ne se versionne pas : {e:?}"
+    );
     // Journal : création, états, versionnement.
     let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM ent_absp_journal WHERE etablissement_id = $1 AND objet = 'rcd_plan' ORDER BY le")
         .bind(x.etab)
         .fetch_all(x.ent.pool())
         .await
         .unwrap();
-    for a in ["plan_cree", "plan_etat", "campagne_lancee", "plan_versionne"] {
-        assert!(actions.iter().any(|j| j == a), "{a} non journalisé : {actions:?}");
+    for a in [
+        "plan_cree",
+        "plan_etat",
+        "campagne_lancee",
+        "plan_versionne",
+    ] {
+        assert!(
+            actions.iter().any(|j| j == a),
+            "{a} non journalisé : {actions:?}"
+        );
     }
 }
 
@@ -3799,94 +5027,319 @@ async fn a6_volontaires_compteurs_et_position_sans_nommer_les_autres() {
     let ag3 = x.agent(x.prof3).await;
     // Engagement : de soi-même, sans droit particulier ; statut et volume validés ; hors année refusé.
     let e2 = x.engager(x.prof2, "prof", 6.0).await.unwrap();
-    assert_eq!((e2.agent_id, e2.statut.as_str(), e2.etat.as_str()), (ag2, "pacte", "actif"));
+    assert_eq!(
+        (e2.agent_id, e2.statut.as_str(), e2.etat.as_str()),
+        (ag2, "pacte", "actif")
+    );
     let e = x.engager(x.prof2, "prof", 6.0).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un seul engagement actif : {e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "un seul engagement actif : {e:?}"
+    );
     let (_, debut, fin) = x.annee_courante().await;
     for mauvais in [
-        EngagementRcdBody { agent_id: None, volume_heures: 0.0, statut: "pacte".into(), du: debut, au: fin },
-        EngagementRcdBody { agent_id: None, volume_heures: 5.0, statut: "bénévole".into(), du: debut, au: fin },
-        EngagementRcdBody { agent_id: None, volume_heures: 5.0, statut: "hse".into(), du: debut - Duration::days(400), au: fin },
-        EngagementRcdBody { agent_id: None, volume_heures: 5.0, statut: "hse".into(), du: fin, au: debut },
+        EngagementRcdBody {
+            agent_id: None,
+            volume_heures: 0.0,
+            statut: "pacte".into(),
+            du: debut,
+            au: fin,
+        },
+        EngagementRcdBody {
+            agent_id: None,
+            volume_heures: 5.0,
+            statut: "bénévole".into(),
+            du: debut,
+            au: fin,
+        },
+        EngagementRcdBody {
+            agent_id: None,
+            volume_heures: 5.0,
+            statut: "hse".into(),
+            du: debut - Duration::days(400),
+            au: fin,
+        },
+        EngagementRcdBody {
+            agent_id: None,
+            volume_heures: 5.0,
+            statut: "hse".into(),
+            du: fin,
+            au: debut,
+        },
     ] {
-        let e = x.ent.engager_rcd_for_actor(x.etab, x.prof3, "prof", &mauvais).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{mauvais:?} : {e:?}");
+        let e = x
+            .ent
+            .engager_rcd_for_actor(x.etab, x.prof3, "prof", &mauvais)
+            .await
+            .unwrap_err();
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{mauvais:?} : {e:?}"
+        );
     }
     // Engager un autre : droit `rcd.gerer` seulement.
-    let pour_3 = EngagementRcdBody { agent_id: Some(ag3), volume_heures: 20.0, statut: "hse".into(), du: debut, au: fin };
-    assert!(matches!(x.ent.engager_rcd_for_actor(x.etab, x.prof2, "prof", &pour_3).await.unwrap_err(), EntDbError::Forbidden));
-    let e3 = x.ent.engager_rcd_for_actor(x.etab, x.dir, "direction", &pour_3).await.unwrap();
+    let pour_3 = EngagementRcdBody {
+        agent_id: Some(ag3),
+        volume_heures: 20.0,
+        statut: "hse".into(),
+        du: debut,
+        au: fin,
+    };
+    assert!(matches!(
+        x.ent
+            .engager_rcd_for_actor(x.etab, x.prof2, "prof", &pour_3)
+            .await
+            .unwrap_err(),
+        EntDbError::Forbidden
+    ));
+    let e3 = x
+        .ent
+        .engager_rcd_for_actor(x.etab, x.dir, "direction", &pour_3)
+        .await
+        .unwrap();
     assert_eq!(e3.agent_id, ag3);
     // Les demandes réelles : prof2 accepte une séance, prof3 en refuse une avec un motif légitime.
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 30)).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
-    let (_a2, _c2, impact2) = x.absence_avec_seance(x.prof, &x.classe, (11, 0), (12, 0)).await;
-    let s3 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact2, ag3).await.unwrap();
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 30))
+        .await;
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap();
+    let (_a2, _c2, impact2) = x
+        .absence_avec_seance(x.prof, &x.classe, (11, 0), (12, 0))
+        .await;
+    let s3 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact2, ag3)
+        .await
+        .unwrap();
     x.ent
         .refuser_sollicitation_for_actor(x.etab, x.prof3, "prof", s3.id, Some("autre_service"))
         .await
         .unwrap();
-    let v = x.ent.vivier_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap();
+    let v = x
+        .ent
+        .vivier_rcd_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap();
     assert_eq!((v.volontaires, v.volume_engage), (2, 26.0));
-    let c2 = v.compteurs.iter().find(|c| c.engagement.agent_id == ag2).unwrap();
+    let c2 = v
+        .compteurs
+        .iter()
+        .find(|c| c.engagement.agent_id == ag2)
+        .unwrap();
     assert_eq!((c2.sollicitees, c2.acceptees, c2.refusees), (1, 1, 0));
-    assert_eq!((c2.heures_acceptees, c2.heures_restantes, c2.volume_atteint), (1.5, 4.5, false));
-    assert_eq!(c2.heures_faites, 0.0, "la séance est à venir : rien de fait");
-    let c3 = v.compteurs.iter().find(|c| c.engagement.agent_id == ag3).unwrap();
-    assert_eq!((c3.sollicitees, c3.acceptees, c3.refusees, c3.refusees_motif_legitime), (1, 0, 1, 1));
+    assert_eq!(
+        (c2.heures_acceptees, c2.heures_restantes, c2.volume_atteint),
+        (1.5, 4.5, false)
+    );
+    assert_eq!(
+        c2.heures_faites, 0.0,
+        "la séance est à venir : rien de fait"
+    );
+    let c3 = v
+        .compteurs
+        .iter()
+        .find(|c| c.engagement.agent_id == ag3)
+        .unwrap();
+    assert_eq!(
+        (
+            c3.sollicitees,
+            c3.acceptees,
+            c3.refusees,
+            c3.refusees_motif_legitime
+        ),
+        (1, 0, 1, 1)
+    );
     assert_eq!(c3.heures_acceptees, 0.0);
     // Vivier : direction seule ; compteur personnel : sa position, jamais les autres.
     for (u, r) in [(x.sec, "administratif"), (x.prof2, "prof"), (x.cpe, "cpe")] {
-        assert!(matches!(x.ent.vivier_rcd_for_actor(x.etab, u, r).await.unwrap_err(), EntDbError::Forbidden), "{r}");
+        assert!(
+            matches!(
+                x.ent.vivier_rcd_for_actor(x.etab, u, r).await.unwrap_err(),
+                EntDbError::Forbidden
+            ),
+            "{r}"
+        );
     }
-    let moi = x.ent.mon_compteur_rcd_for_actor(x.etab, x.prof2, "prof").await.unwrap().expect("mon compteur");
-    assert_eq!((moi.acceptees, moi.position.as_str()), (1, "au_dessus"), "médiane de {{1,5 ; 0}} = 0,75");
+    let moi = x
+        .ent
+        .mon_compteur_rcd_for_actor(x.etab, x.prof2, "prof")
+        .await
+        .unwrap()
+        .expect("mon compteur");
+    assert_eq!(
+        (moi.acceptees, moi.position.as_str()),
+        (1, "au_dessus"),
+        "médiane de {{1,5 ; 0}} = 0,75"
+    );
     let json = serde_json::to_string(&moi).unwrap();
-    assert!(!json.contains(&ag3.to_string()), "l'autre volontaire n'est pas nommé : {json}");
-    let moi3 = x.ent.mon_compteur_rcd_for_actor(x.etab, x.prof3, "prof").await.unwrap().unwrap();
+    assert!(
+        !json.contains(&ag3.to_string()),
+        "l'autre volontaire n'est pas nommé : {json}"
+    );
+    let moi3 = x
+        .ent
+        .mon_compteur_rcd_for_actor(x.etab, x.prof3, "prof")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(moi3.position, "en_dessous");
-    assert!(x.ent.mon_compteur_rcd_for_actor(x.etab, x.cpe, "cpe").await.unwrap().is_none(), "pas d'engagement, pas de compteur");
+    assert!(
+        x.ent
+            .mon_compteur_rcd_for_actor(x.etab, x.cpe, "cpe")
+            .await
+            .unwrap()
+            .is_none(),
+        "pas d'engagement, pas de compteur"
+    );
     // Volume atteint : alerte, pas de blocage (l'accord vaut).
     let petit = x
         .ent
-        .modifier_engagement_rcd_for_actor(x.etab, x.prof2, "prof", e2.id, &ModifierEngagementRcdBody { volume_heures: Some(1.0), statut: Some("hse".into()), ..Default::default() })
+        .modifier_engagement_rcd_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            e2.id,
+            &ModifierEngagementRcdBody {
+                volume_heures: Some(1.0),
+                statut: Some("hse".into()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!((petit.volume_heures, petit.statut.as_str()), (1.0, "hse"));
-    let v = x.ent.vivier_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap();
-    let c2 = v.compteurs.iter().find(|c| c.engagement.agent_id == ag2).unwrap();
+    let v = x
+        .ent
+        .vivier_rcd_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap();
+    let c2 = v
+        .compteurs
+        .iter()
+        .find(|c| c.engagement.agent_id == ag2)
+        .unwrap();
     assert!(c2.volume_atteint && c2.heures_restantes == 0.0);
     // Pas de modification de l'engagement d'un autre (introuvable, pas d'oracle) ; la direction le peut.
-    let e = x.ent.modifier_engagement_rcd_for_actor(x.etab, x.prof2, "prof", e3.id, &ModifierEngagementRcdBody { terminer: true, ..Default::default() }).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = x
+        .ent
+        .modifier_engagement_rcd_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            e3.id,
+            &ModifierEngagementRcdBody {
+                terminer: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     // Fin : l'engagement est terminé, sort du vivier, et un nouvel engagement redevient possible.
     let fini = x
         .ent
-        .modifier_engagement_rcd_for_actor(x.etab, x.dir, "direction", e3.id, &ModifierEngagementRcdBody { terminer: true, ..Default::default() })
+        .modifier_engagement_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            e3.id,
+            &ModifierEngagementRcdBody {
+                terminer: true,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(fini.etat, "termine");
-    assert!(fini.au <= x.aujourdhui().await, "la fin est ramenée à aujourd'hui");
-    let v = x.ent.vivier_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap();
+    assert!(
+        fini.au <= x.aujourdhui().await,
+        "la fin est ramenée à aujourd'hui"
+    );
+    let v = x
+        .ent
+        .vivier_rcd_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap();
     assert_eq!(v.volontaires, 1);
-    let e = x.ent.modifier_engagement_rcd_for_actor(x.etab, x.dir, "direction", e3.id, &ModifierEngagementRcdBody { volume_heures: Some(3.0), ..Default::default() }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un engagement terminé ne se modifie plus : {e:?}");
-    x.ent.engager_rcd_for_actor(x.etab, x.dir, "direction", &pour_3).await.expect("nouvel engagement après une fin");
+    let e = x
+        .ent
+        .modifier_engagement_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            e3.id,
+            &ModifierEngagementRcdBody {
+                volume_heures: Some(3.0),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "un engagement terminé ne se modifie plus : {e:?}"
+    );
+    x.ent
+        .engager_rcd_for_actor(x.etab, x.dir, "direction", &pour_3)
+        .await
+        .expect("nouvel engagement après une fin");
     // Journal de l'engagement.
     let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM ent_absp_journal WHERE etablissement_id = $1 AND objet = 'rcd_engagement'")
         .bind(x.etab)
         .fetch_all(x.ent.pool())
         .await
         .unwrap();
-    for a in ["engagement_cree", "engagement_volume", "engagement_statut", "engagement_termine"] {
-        assert!(actions.iter().any(|j| j == a), "{a} non journalisé : {actions:?}");
+    for a in [
+        "engagement_cree",
+        "engagement_volume",
+        "engagement_statut",
+        "engagement_termine",
+    ] {
+        assert!(
+            actions.iter().any(|j| j == a),
+            "{a} non journalisé : {actions:?}"
+        );
     }
     // Cloisonnement : un autre établissement ne voit rien de ces engagements.
     let autre = Cadre::nouveau().await.unwrap();
-    let e = autre.ent.modifier_engagement_rcd_for_actor(autre.etab, autre.dir, "direction", e2.id, &ModifierEngagementRcdBody { terminer: true, ..Default::default() }).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    assert_eq!(autre.ent.vivier_rcd_for_actor(autre.etab, autre.dir, "direction").await.unwrap().volontaires, 0);
+    let e = autre
+        .ent
+        .modifier_engagement_rcd_for_actor(
+            autre.etab,
+            autre.dir,
+            "direction",
+            e2.id,
+            &ModifierEngagementRcdBody {
+                terminer: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    assert_eq!(
+        autre
+            .ent
+            .vivier_rcd_for_actor(autre.etab, autre.dir, "direction")
+            .await
+            .unwrap()
+            .volontaires,
+        0
+    );
 }
 
 /// Critère « remontée sans nom » : la remontée n'a **aucun** identifiant de personne (ni en colonne, ni dans le DTO,
@@ -3899,40 +5352,118 @@ async fn a6_la_remontee_hebdomadaire_ne_porte_ni_nom_ni_nature_fine() {
     let ag2 = x.agent(x.prof2).await;
     let ag_absent = x.agent(x.prof).await;
     // Une absence « convenance » remplacée par un collègue, une autre non traitée (mode « aucune »).
-    let (abs, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
+    let (abs, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap();
     let c2 = x.creneau(&x.classe, x.prof, 1, (14, 0), (16, 0)).await;
     x.seance(c2, x.prof, 1, (14, 0), (16, 0), "prevue").await;
-    x.ent.recalculer_impact_absence(x.etab, x.dir, abs).await.unwrap();
+    x.ent
+        .recalculer_impact_absence(x.etab, x.dir, abs)
+        .await
+        .unwrap();
     // Droits : direction et secrétariat ; ni professeur, ni CPE, ni compta.
-    let corps = PreparerRemonteeBody { semaine: Some(x.lundi) };
-    for (u, r) in [(x.prof, "prof"), (x.cpe, "cpe"), (x.compta, "compta"), (x.accueil, "accueil")] {
-        assert!(matches!(x.ent.preparer_remontee_rcd_for_actor(x.etab, u, r, &corps).await.unwrap_err(), EntDbError::Forbidden), "{r}");
+    let corps = PreparerRemonteeBody {
+        semaine: Some(x.lundi),
+    };
+    for (u, r) in [
+        (x.prof, "prof"),
+        (x.cpe, "cpe"),
+        (x.compta, "compta"),
+        (x.accueil, "accueil"),
+    ] {
+        assert!(
+            matches!(
+                x.ent
+                    .preparer_remontee_rcd_for_actor(x.etab, u, r, &corps)
+                    .await
+                    .unwrap_err(),
+                EntDbError::Forbidden
+            ),
+            "{r}"
+        );
     }
     // Un mardi n'est pas une semaine.
-    let e = x.ent.preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &PreparerRemonteeBody { semaine: Some(x.lundi + Duration::days(1)) }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-    let r = x.ent.preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps).await.unwrap();
+    let e = x
+        .ent
+        .preparer_remontee_rcd_for_actor(
+            x.etab,
+            x.sec,
+            "administratif",
+            &PreparerRemonteeBody {
+                semaine: Some(x.lundi + Duration::days(1)),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
+    let r = x
+        .ent
+        .preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps)
+        .await
+        .unwrap();
     assert_eq!((r.etat.as_str(), r.semaine), ("preparee", x.lundi));
-    let maths: Vec<&LigneRemonteeRcdDto> = r.lignes.iter().filter(|l| l.discipline_code == "mathématiques").collect();
+    let maths: Vec<&LigneRemonteeRcdDto> = r
+        .lignes
+        .iter()
+        .filter(|l| l.discipline_code == "mathématiques")
+        .collect();
     assert!(!maths.is_empty(), "{:?}", r.lignes);
     // Une seule absente dans ce regroupement (moins de 3 agents) : la catégorie de motif est masquée, jamais l'effectif.
     assert!(
-        maths.iter().all(|l| l.niveau_code == "4EME" && l.categorie_nationale == "non_detaille" && l.effectif.is_none()),
+        maths.iter().all(|l| l.niveau_code == "4EME"
+            && l.categorie_nationale == "non_detaille"
+            && l.effectif.is_none()),
         "{maths:?}"
     );
-    let remplace = maths.iter().find(|l| l.mode_continuite == "remplacement").expect("séance remplacée");
-    assert_eq!((remplace.heures_absence, remplace.heures_remplacees), (1.0, 1.0));
-    let sans = maths.iter().find(|l| l.mode_continuite == "aucune").expect("séance sans réponse");
+    let remplace = maths
+        .iter()
+        .find(|l| l.mode_continuite == "remplacement")
+        .expect("séance remplacée");
+    assert_eq!(
+        (remplace.heures_absence, remplace.heures_remplacees),
+        (1.0, 1.0)
+    );
+    let sans = maths
+        .iter()
+        .find(|l| l.mode_continuite == "aucune")
+        .expect("séance sans réponse");
     assert_eq!((sans.heures_absence, sans.heures_remplacees), (2.0, 0.0));
     let prevues: f64 = r.lignes.iter().map(|l| l.heures_prevues).sum();
-    assert!(prevues >= 3.0, "les heures prévues de l'EDT sont comptées une fois : {prevues}");
+    assert!(
+        prevues >= 3.0,
+        "les heures prévues de l'EDT sont comptées une fois : {prevues}"
+    );
     assert!(r.lignes.iter().all(|l| l.heures_prevues >= 0.0));
     // Aucune personne, aucune nature fine, nulle part.
     let json = serde_json::to_string(&r).unwrap();
-    for interdit in [ag2.to_string(), ag_absent.to_string(), x.prof.to_string(), x.prof2.to_string(), abs.to_string(), "Nom prof".to_string(), "a15-prof".to_string(), "nature_code".to_string(), "\"convenance\"".to_string(), "convenance_personnelle".to_string()] {
-        assert!(!json.contains(&interdit), "« {interdit} » dans la remontée : {json}");
+    for interdit in [
+        ag2.to_string(),
+        ag_absent.to_string(),
+        x.prof.to_string(),
+        x.prof2.to_string(),
+        abs.to_string(),
+        "Nom prof".to_string(),
+        "a15-prof".to_string(),
+        "nature_code".to_string(),
+        "\"convenance\"".to_string(),
+        "convenance_personnelle".to_string(),
+    ] {
+        assert!(
+            !json.contains(&interdit),
+            "« {interdit} » dans la remontée : {json}"
+        );
     }
     let colonnes: Vec<String> = sqlx::query_scalar(
         "SELECT column_name FROM information_schema.columns WHERE table_name IN ('ent_absp_rcd_remontee_ligne', 'ent_absp_rcd_remontee')",
@@ -3946,30 +5477,82 @@ async fn a6_la_remontee_hebdomadaire_ne_porte_ni_nom_ni_nature_fine() {
         if c.ends_with("_par_user_id") {
             continue;
         }
-        for mot in ["agent", "user", "personne", "impact", "seance", "nature_", "nom", "email", "absence_id"] {
-            assert!(!c.contains(mot), "colonne « {c} » : la remontée n'a aucun lien avec une personne ou une nature fine");
+        for mot in [
+            "agent",
+            "user",
+            "personne",
+            "impact",
+            "seance",
+            "nature_",
+            "nom",
+            "email",
+            "absence_id",
+        ] {
+            assert!(
+                !c.contains(mot),
+                "colonne « {c} » : la remontée n'a aucun lien avec une personne ou une nature fine"
+            );
         }
     }
     // Contrôle avant départ : ni export ni transmission d'une remontée jamais relue.
-    let e = x.ent.transmettre_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap_err();
+    let e = x
+        .ent
+        .transmettre_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let e = x.ent.exporter_remontee_rcd_csv_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap_err();
+    let e = x
+        .ent
+        .exporter_remontee_rcd_csv_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let c = x.ent.controler_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap();
+    let c = x
+        .ent
+        .controler_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap();
     assert_eq!(c.etat, "controlee");
     // Recalcul : la remontée contrôlée revient à « préparée » (il faudra la relire).
-    let r2 = x.ent.preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps).await.unwrap();
+    let r2 = x
+        .ent
+        .preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps)
+        .await
+        .unwrap();
     assert_eq!((r2.id, r2.etat.as_str()), (r.id, "preparee"));
-    assert_eq!(r2.lignes.len(), r.lignes.len(), "recalcul idempotent, pas de doublon de lignes");
-    x.ent.controler_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap();
+    assert_eq!(
+        r2.lignes.len(),
+        r.lignes.len(),
+        "recalcul idempotent, pas de doublon de lignes"
+    );
+    x.ent
+        .controler_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap();
     // Tableau équivalent (Q-AP3) : CSV sans personne, tracé au journal.
-    let csv = x.ent.exporter_remontee_rcd_csv_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap();
+    let csv = x
+        .ent
+        .exporter_remontee_rcd_csv_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap();
     assert!(csv.lines().count() == 1 + r.lignes.len(), "{csv}");
-    for interdit in [ag2.to_string(), x.prof.to_string(), abs.to_string(), "@".to_string()] {
-        assert!(!csv.contains(&interdit), "« {interdit} » dans le CSV : {csv}");
+    for interdit in [
+        ag2.to_string(),
+        x.prof.to_string(),
+        abs.to_string(),
+        "@".to_string(),
+    ] {
+        assert!(
+            !csv.contains(&interdit),
+            "« {interdit} » dans le CSV : {csv}"
+        );
     }
     // Transmission : événement sans nom, puis plus aucune modification (service ET base).
-    let t = x.ent.transmettre_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap();
+    let t = x
+        .ent
+        .transmettre_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap();
     assert_eq!(t.etat, "transmise");
     assert!(t.transmise_le.is_some());
     let payload: String = sqlx::query_scalar(
@@ -3979,37 +5562,117 @@ async fn a6_la_remontee_hebdomadaire_ne_porte_ni_nom_ni_nature_fine() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    for interdit in [ag2.to_string(), x.prof.to_string(), abs.to_string(), "convenance".to_string()] {
-        assert!(!payload.contains(&interdit), "« {interdit} » dans l'événement : {payload}");
+    for interdit in [
+        ag2.to_string(),
+        x.prof.to_string(),
+        abs.to_string(),
+        "convenance".to_string(),
+    ] {
+        assert!(
+            !payload.contains(&interdit),
+            "« {interdit} » dans l'événement : {payload}"
+        );
     }
     assert!(x.nb_events("absence_personnel.rcd_remontee_prete").await >= 2);
-    let e = x.ent.preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps).await.unwrap_err();
+    let e = x
+        .ent
+        .preparer_remontee_rcd_for_actor(x.etab, x.sec, "administratif", &corps)
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let e = x.ent.rejeter_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id).await.unwrap_err();
+    let e = x
+        .ent
+        .rejeter_remontee_rcd_for_actor(x.etab, x.sec, "administratif", r.id)
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let suppr = sqlx::query("DELETE FROM ent_absp_rcd_remontee_ligne WHERE etablissement_id = $1 AND remontee_id = $2").bind(x.etab).bind(r.id).execute(x.ent.pool()).await;
-    assert!(suppr.is_err(), "les lignes d'une remontée transmise ne changent plus");
+    let suppr = sqlx::query(
+        "DELETE FROM ent_absp_rcd_remontee_ligne WHERE etablissement_id = $1 AND remontee_id = $2",
+    )
+    .bind(x.etab)
+    .bind(r.id)
+    .execute(x.ent.pool())
+    .await;
+    assert!(
+        suppr.is_err(),
+        "les lignes d'une remontée transmise ne changent plus"
+    );
     let modif = sqlx::query("UPDATE ent_absp_rcd_remontee SET etat = 'preparee', transmise_le = NULL WHERE etablissement_id = $1 AND id = $2").bind(x.etab).bind(r.id).execute(x.ent.pool()).await;
     assert!(modif.is_err(), "une remontée transmise ne change plus");
     // Compte rendu depuis les remontées contrôlées ou transmises : agrégats seulement.
-    let plan = x.ent.plan_courant_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap().unwrap();
+    let plan = x
+        .ent
+        .plan_courant_rcd_for_actor(x.etab, x.dir, "direction")
+        .await
+        .unwrap()
+        .unwrap();
     let cr = x
         .ent
-        .produire_compte_rendu_rcd_for_actor(x.etab, x.dir, "direction", plan.id, &CompteRenduRcdBody { periode_du: x.lundi, periode_au: x.lundi + Duration::days(6) })
+        .produire_compte_rendu_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            plan.id,
+            &CompteRenduRcdBody {
+                periode_du: x.lundi,
+                periode_au: x.lundi + Duration::days(6),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(cr.remontees, 1);
     assert_eq!((cr.heures_absence, cr.heures_remplacees), (3.0, 1.0));
-    let e = x.ent.produire_compte_rendu_rcd_for_actor(x.etab, x.dir, "direction", plan.id, &CompteRenduRcdBody { periode_du: x.lundi + Duration::days(30), periode_au: x.lundi + Duration::days(36) }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "pas de compte rendu sans remontée : {e:?}");
-    let ecrit = sqlx::query("UPDATE ent_absp_rcd_compte_rendu SET heures_absence = 0 WHERE etablissement_id = $1").bind(x.etab).execute(x.ent.pool()).await;
+    let e = x
+        .ent
+        .produire_compte_rendu_rcd_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            plan.id,
+            &CompteRenduRcdBody {
+                periode_du: x.lundi + Duration::days(30),
+                periode_au: x.lundi + Duration::days(36),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "pas de compte rendu sans remontée : {e:?}"
+    );
+    let ecrit = sqlx::query(
+        "UPDATE ent_absp_rcd_compte_rendu SET heures_absence = 0 WHERE etablissement_id = $1",
+    )
+    .bind(x.etab)
+    .execute(x.ent.pool())
+    .await;
     assert!(ecrit.is_err(), "un compte rendu est en ajout seul");
-    assert_eq!(x.ent.plan_courant_rcd_for_actor(x.etab, x.dir, "direction").await.unwrap().unwrap().comptes_rendus, 1);
+    assert_eq!(
+        x.ent
+            .plan_courant_rcd_for_actor(x.etab, x.dir, "direction")
+            .await
+            .unwrap()
+            .unwrap()
+            .comptes_rendus,
+        1
+    );
     // Cloisonnement : une autre école ne lit pas cette remontée.
     let autre = Cadre::nouveau().await.unwrap();
-    let e = autre.ent.controler_remontee_rcd_for_actor(autre.etab, autre.sec, "administratif", r.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    assert!(autre.ent.remontees_rcd_for_actor(autre.etab, autre.sec, "administratif").await.unwrap().is_empty());
+    let e = autre
+        .ent
+        .controler_remontee_rcd_for_actor(autre.etab, autre.sec, "administratif", r.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    assert!(autre
+        .ent
+        .remontees_rcd_for_actor(autre.etab, autre.sec, "administratif")
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 // ═══════════════════════════════════════════════ LOT A7 : HEURES ET ÉTATS ═══════════════════════════════════════════════
@@ -4032,17 +5695,32 @@ impl Cadre {
     }
 
     /// Une séance de `prof` (absent) remplacée par `remplacant` (acceptation d'une sollicitation de l'A4).
-    async fn seance_remplacee(&self, prof: Uuid, remplacant: Uuid, d: (u32, u32), f: (u32, u32)) -> (Uuid, Uuid, Uuid) {
+    async fn seance_remplacee(
+        &self,
+        prof: Uuid,
+        remplacant: Uuid,
+        d: (u32, u32),
+        f: (u32, u32),
+    ) -> (Uuid, Uuid, Uuid) {
         let (abs, c, impact) = self.absence_avec_seance(prof, &self.classe, d, f).await;
         let ag = self.agent(remplacant).await;
-        let s = self.ent.solliciter_for_actor(self.etab, self.dir, "direction", impact, ag).await.unwrap();
-        self.ent.accepter_sollicitation_for_actor(self.etab, remplacant, "prof", s.id).await.unwrap();
-        let seance: Uuid = sqlx::query_scalar("SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-            .bind(self.etab)
-            .bind(impact)
-            .fetch_one(self.ent.pool())
+        let s = self
+            .ent
+            .solliciter_for_actor(self.etab, self.dir, "direction", impact, ag)
             .await
             .unwrap();
+        self.ent
+            .accepter_sollicitation_for_actor(self.etab, remplacant, "prof", s.id)
+            .await
+            .unwrap();
+        let seance: Uuid = sqlx::query_scalar(
+            "SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(self.etab)
+        .bind(impact)
+        .fetch_one(self.ent.pool())
+        .await
+        .unwrap();
         (abs, c, seance)
     }
 
@@ -4072,7 +5750,17 @@ impl Cadre {
 
     async fn saisie(&self, agent: Uuid, nature: &str, minutes: i32, le: NaiveDate) -> HeureDto {
         self.ent
-            .saisir_heure_for_actor(self.etab, self.dir, "direction", &SaisirHeureBody { agent_id: agent, nature: nature.into(), duree_minutes: minutes, le })
+            .saisir_heure_for_actor(
+                self.etab,
+                self.dir,
+                "direction",
+                &SaisirHeureBody {
+                    agent_id: agent,
+                    nature: nature.into(),
+                    duree_minutes: minutes,
+                    le,
+                },
+            )
             .await
             .unwrap_or_else(|e| panic!("saisie refusée : {e:?}"))
     }
@@ -4090,39 +5778,72 @@ async fn a7_r_ap28_une_heure_n_est_constatee_que_sur_une_seance_assuree() {
     let attester = |u: Uuid, r: &'static str, s: Uuid, m| {
         let ent = &x.ent;
         let etab = x.etab;
-        async move { ent.attester_seance_a(etab, u, r, &AttesterBody { seance_id: s }, m).await }
+        async move {
+            ent.attester_seance_a(etab, u, r, &AttesterBody { seance_id: s }, m)
+                .await
+        }
     };
     // 1. Séance à venir : personne ne l'atteste.
-    let e = attester(x.prof2, "prof", seance, chrono::Utc::now()).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "séance non terminée : {e:?}");
+    let e = attester(x.prof2, "prof", seance, chrono::Utc::now())
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "séance non terminée : {e:?}"
+    );
     assert!(x.heures_de(ag2).await.is_empty());
     // 2. Séance terminée, mais attestation d'un tiers ou de l'absent : introuvable (pas d'oracle).
     for (u, r) in [(x.prof3, "prof"), (x.prof, "prof"), (x.compta, "compta")] {
         let e = attester(u, r, seance, apres).await.unwrap_err();
-        assert!(matches!(e, EntDbError::Domain(DomainError::NotFound) | EntDbError::Forbidden), "{r} : {e:?}");
+        assert!(
+            matches!(
+                e,
+                EntDbError::Domain(DomainError::NotFound) | EntDbError::Forbidden
+            ),
+            "{r} : {e:?}"
+        );
     }
     assert!(x.heures_de(ag2).await.is_empty(), "aucune heure sans fait");
     // 3. Le remplaçant atteste : heure constatée (RCD, 90 minutes), preuve « attestation », une seule fois.
     let h = attester(x.prof2, "prof", seance, apres).await.unwrap();
-    assert_eq!((h.nature.as_str(), h.duree_minutes, h.preuve.as_str(), h.etat.as_str()), ("rcd", 90, "attestation", "constatee"));
+    assert_eq!(
+        (
+            h.nature.as_str(),
+            h.duree_minutes,
+            h.preuve.as_str(),
+            h.etat.as_str()
+        ),
+        ("rcd", 90, "attestation", "constatee")
+    );
     assert_eq!(h.agent_id, ag2);
     let encore = attester(x.prof2, "prof", seance, apres).await.unwrap();
     assert_eq!(encore.id, h.id, "rejouer ne crée pas de doublon");
     assert_eq!(x.heures_de(ag2).await.len(), 1);
     assert_eq!(x.nb_events("absence_personnel.heure_constatee").await, 1);
     // 4. Séance non remplacée : rien à attester, même par la direction.
-    let (_a2, _c2, impact2) = x.absence_avec_seance(x.prof, &x.classe, (11, 0), (12, 0)).await;
-    let seance2: Uuid = sqlx::query_scalar("SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(impact2)
-        .fetch_one(x.ent.pool())
+    let (_a2, _c2, impact2) = x
+        .absence_avec_seance(x.prof, &x.classe, (11, 0), (12, 0))
+        .await;
+    let seance2: Uuid = sqlx::query_scalar(
+        "SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(impact2)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
+    let e = attester(x.dir, "direction", seance2, apres)
         .await
-        .unwrap();
-    let e = attester(x.dir, "direction", seance2, apres).await.unwrap_err();
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     // 5. La base refuse le contournement : pas de remplacement saisi, pas de preuve sans séance, pas de séance sans preuve.
     let abs = x.agent(x.prof3).await;
-    for (nature, preuve, seance_id) in [("rcd", "saisie", None), ("hse", "attestation", None), ("hse", "saisie", Some(seance)), ("rcd", "appel", None)] {
+    for (nature, preuve, seance_id) in [
+        ("rcd", "saisie", None),
+        ("hse", "attestation", None),
+        ("hse", "saisie", Some(seance)),
+        ("rcd", "appel", None),
+    ] {
         let r = sqlx::query(
             "INSERT INTO ent_absp_heure (id, etablissement_id, agent_id, seance_id, nature, duree_minutes, le, preuve, saisie_par_user_id)
              VALUES ($1,$2,$3,$4,$5,60,$6,$7,$8)",
@@ -4137,31 +5858,95 @@ async fn a7_r_ap28_une_heure_n_est_constatee_que_sur_une_seance_assuree() {
         .bind(x.dir)
         .execute(x.ent.pool())
         .await;
-        assert!(r.is_err(), "la base accepte ({nature}, {preuve}, séance {seance_id:?}) : R-AP28 violée");
+        assert!(
+            r.is_err(),
+            "la base accepte ({nature}, {preuve}, séance {seance_id:?}) : R-AP28 violée"
+        );
     }
     // 6. Par le service : une saisie de remplacement, future ou pour soi-même est refusée.
     let today = x.aujourdhui().await;
-    for (nature, le) in [("rcd", today), ("rattrapage_du", today), ("hse", today + Duration::days(3))] {
+    for (nature, le) in [
+        ("rcd", today),
+        ("rattrapage_du", today),
+        ("hse", today + Duration::days(3)),
+    ] {
         let e = x
             .ent
-            .saisir_heure_for_actor(x.etab, x.dir, "direction", &SaisirHeureBody { agent_id: ag2, nature: nature.into(), duree_minutes: 60, le })
+            .saisir_heure_for_actor(
+                x.etab,
+                x.dir,
+                "direction",
+                &SaisirHeureBody {
+                    agent_id: ag2,
+                    nature: nature.into(),
+                    duree_minutes: 60,
+                    le,
+                },
+            )
             .await
             .unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{nature} {le} : {e:?}");
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{nature} {le} : {e:?}"
+        );
     }
     let moi = x.agent(x.dir).await;
-    let e = x.ent.saisir_heure_for_actor(x.etab, x.dir, "direction", &SaisirHeureBody { agent_id: moi, nature: "hse".into(), duree_minutes: 60, le: today }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Interdit), "{e:?}");
-    let e = x.ent.saisir_heure_for_actor(x.etab, x.prof, "prof", &SaisirHeureBody { agent_id: ag2, nature: "hse".into(), duree_minutes: 60, le: today }).await.unwrap_err();
+    let e = x
+        .ent
+        .saisir_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &SaisirHeureBody {
+                agent_id: moi,
+                nature: "hse".into(),
+                duree_minutes: 60,
+                le: today,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Interdit),
+        "{e:?}"
+    );
+    let e = x
+        .ent
+        .saisir_heure_for_actor(
+            x.etab,
+            x.prof,
+            "prof",
+            &SaisirHeureBody {
+                agent_id: ag2,
+                nature: "hse".into(),
+                duree_minutes: 60,
+                le: today,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     // 7. L'appel fait (socle 12) constate sans geste, une seule fois ; ce qui manque disparaît de « mes heures ».
     let (_a3, _c3, seance3) = x.seance_remplacee(x.prof, x.prof2, (14, 0), (15, 0)).await;
-    let mes = x.ent.mes_heures_a(x.etab, x.prof2, "prof", None, apres).await.unwrap();
-    assert_eq!(mes.a_attester.len(), 1, "séance terminée sans appel : à attester ({:?})", mes.a_attester);
+    let mes = x
+        .ent
+        .mes_heures_a(x.etab, x.prof2, "prof", None, apres)
+        .await
+        .unwrap();
+    assert_eq!(
+        mes.a_attester.len(),
+        1,
+        "séance terminée sans appel : à attester ({:?})",
+        mes.a_attester
+    );
     assert_eq!(mes.a_attester[0].seance_id, seance3);
     assert_eq!(mes.heures.len(), 1);
     x.ent.constater_heures_assurees_a(apres).await.unwrap();
-    assert_eq!(x.heures_de(ag2).await.len(), 1, "sans appel, la tâche ne constate rien");
+    assert_eq!(
+        x.heures_de(ag2).await.len(),
+        1,
+        "sans appel, la tâche ne constate rien"
+    );
     x.appel_valide(seance3, x.prof2).await;
     x.ent.constater_heures_assurees_a(apres).await.unwrap();
     let hs = x.heures_de(ag2).await;
@@ -4169,28 +5954,56 @@ async fn a7_r_ap28_une_heure_n_est_constatee_que_sur_une_seance_assuree() {
     assert_eq!((hs[1].1, hs[1].2.as_str()), (60, "appel"));
     x.ent.constater_heures_assurees_a(apres).await.unwrap();
     assert_eq!(x.heures_de(ag2).await.len(), 2, "la tâche est idempotente");
-    let mes = x.ent.mes_heures_a(x.etab, x.prof2, "prof", None, apres).await.unwrap();
+    let mes = x
+        .ent
+        .mes_heures_a(x.etab, x.prof2, "prof", None, apres)
+        .await
+        .unwrap();
     assert!(mes.a_attester.is_empty());
     assert_eq!(mes.heures.len(), 2);
     // L'agent ne lit que les siennes.
-    assert!(x.ent.mes_heures_a(x.etab, x.prof3, "prof", None, apres).await.unwrap().heures.is_empty());
+    assert!(x
+        .ent
+        .mes_heures_a(x.etab, x.prof3, "prof", None, apres)
+        .await
+        .unwrap()
+        .heures
+        .is_empty());
     // 8. R-AP33 : HSE (engagement « HSE ») pour remplacer une absence de convenance → alerte, sans blocage et sans nature.
     x.ent
-        .engager_rcd_for_actor(
-            x.etab,
-            x.prof3,
-            "prof",
-            &{
-                let (_, debut, fin) = x.annee_courante().await;
-                EngagementRcdBody { agent_id: None, volume_heures: 10.0, statut: "hse".into(), du: debut, au: fin }
-            },
-        )
+        .engager_rcd_for_actor(x.etab, x.prof3, "prof", &{
+            let (_, debut, fin) = x.annee_courante().await;
+            EngagementRcdBody {
+                agent_id: None,
+                volume_heures: 10.0,
+                statut: "hse".into(),
+                du: debut,
+                au: fin,
+            }
+        })
         .await
         .unwrap();
     let (_a4, _c4, seance4) = x.seance_remplacee(x.prof, x.prof3, (16, 0), (17, 0)).await;
-    let h = x.ent.attester_seance_a(x.etab, x.prof3, "prof", &AttesterBody { seance_id: seance4 }, apres).await.unwrap();
-    assert_eq!(h.nature, "hse", "l'engagement HSE donne une heure HSE (R-04)");
-    assert_eq!(x.nb_events("absence_personnel.heure_a_verifier").await, 3, "alerte R-AP33 : chacune des trois heures (RCD ou HSE) remplace une convenance");
+    let h = x
+        .ent
+        .attester_seance_a(
+            x.etab,
+            x.prof3,
+            "prof",
+            &AttesterBody { seance_id: seance4 },
+            apres,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        h.nature, "hse",
+        "l'engagement HSE donne une heure HSE (R-04)"
+    );
+    assert_eq!(
+        x.nb_events("absence_personnel.heure_a_verifier").await,
+        3,
+        "alerte R-AP33 : chacune des trois heures (RCD ou HSE) remplace une convenance"
+    );
     let payload: String = sqlx::query_scalar(
         "SELECT string_agg(payload::text, ' ') FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'absence_personnel.heure_a_verifier'",
     )
@@ -4198,11 +6011,30 @@ async fn a7_r_ap28_une_heure_n_est_constatee_que_sur_une_seance_assuree() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    assert!(!payload.contains("convenance") && !payload.contains("nature"), "{payload}");
+    assert!(
+        !payload.contains("convenance") && !payload.contains("nature"),
+        "{payload}"
+    );
     // Cloisonnement d'établissement.
     let autre = Cadre::nouveau().await.unwrap();
-    let e = autre.ent.contester_heure_for_actor(autre.etab, autre.dir, "direction", h.id, &ContesterHeureBody { raison_code: "doublon".into(), note: None }).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = autre
+        .ent
+        .contester_heure_for_actor(
+            autre.etab,
+            autre.dir,
+            "direction",
+            h.id,
+            &ContesterHeureBody {
+                raison_code: "doublon".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
 }
 
 /// Cycle d'une heure et de l'état mensuel : contestation, correction, validation (jamais ses propres heures), figeure
@@ -4214,28 +6046,126 @@ async fn a7_cycle_des_heures_etat_mensuel_et_regularisation_apres_export() {
     let x = cadre!();
     let (ag2, ag3) = (x.agent(x.prof2).await, x.agent(x.prof3).await);
     let (m2, m1) = (x.mois_avant(2).await, x.mois_avant(1).await);
-    let h1 = x.saisie(ag2, "mission_pacte", 120, m2 + Duration::days(3)).await;
+    let h1 = x
+        .saisie(ag2, "mission_pacte", 120, m2 + Duration::days(3))
+        .await;
     let _h1b = x.saisie(ag3, "hse", 60, m2 + Duration::days(4)).await;
-    assert_eq!((h1.etat.as_str(), h1.preuve.as_str(), h1.employeur.as_str(), h1.mois), ("constatee", "saisie", "etat", m2));
+    assert_eq!(
+        (
+            h1.etat.as_str(),
+            h1.preuve.as_str(),
+            h1.employeur.as_str(),
+            h1.mois
+        ),
+        ("constatee", "saisie", "etat", m2)
+    );
     // Contestation par l'agent (motif codé, mot exclu refusé) ; par un tiers : introuvable.
-    let e = x.ent.contester_heure_for_actor(x.etab, x.prof2, "prof", h1.id, &ContesterHeureBody { raison_code: "autre".into(), note: Some("j'étais malade".into()) }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-    let e = x.ent.contester_heure_for_actor(x.etab, x.prof2, "prof", h1.id, &ContesterHeureBody { raison_code: "inconnu".into(), note: None }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-    let e = x.ent.contester_heure_for_actor(x.etab, x.prof3, "prof", h1.id, &ContesterHeureBody { raison_code: "doublon".into(), note: None }).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    let c = x.ent.contester_heure_for_actor(x.etab, x.prof2, "prof", h1.id, &ContesterHeureBody { raison_code: "duree_erronee".into(), note: Some("1 h 30 et non 2 h".into()) }).await.unwrap();
+    let e = x
+        .ent
+        .contester_heure_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            h1.id,
+            &ContesterHeureBody {
+                raison_code: "autre".into(),
+                note: Some("j'étais malade".into()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
+    let e = x
+        .ent
+        .contester_heure_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            h1.id,
+            &ContesterHeureBody {
+                raison_code: "inconnu".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
+    let e = x
+        .ent
+        .contester_heure_for_actor(
+            x.etab,
+            x.prof3,
+            "prof",
+            h1.id,
+            &ContesterHeureBody {
+                raison_code: "doublon".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    let c = x
+        .ent
+        .contester_heure_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            h1.id,
+            &ContesterHeureBody {
+                raison_code: "duree_erronee".into(),
+                note: Some("1 h 30 et non 2 h".into()),
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(c.etat, "contestee");
     // Validation : les contestées restent ; la figeure est refusée tant que tout n'est pas réglé.
-    let b = x.ent.valider_heures_for_actor(x.etab, x.dir, "direction", &ValiderHeuresBody { mois: m2, agent_id: None, employeur: None }).await.unwrap();
+    let b = x
+        .ent
+        .valider_heures_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &ValiderHeuresBody {
+                mois: m2,
+                agent_id: None,
+                employeur: None,
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!((b.validees, b.contestees_restantes), (1, 1));
     let figer = |employeur: &'static str, mois| {
         let ent = &x.ent;
         let (etab, dir) = (x.etab, x.dir);
-        async move { ent.figer_etat_for_actor(etab, dir, "direction", &FigerEtatBody { mois, employeur: employeur.into() }).await }
+        async move {
+            ent.figer_etat_for_actor(
+                etab,
+                dir,
+                "direction",
+                &FigerEtatBody {
+                    mois,
+                    employeur: employeur.into(),
+                },
+            )
+            .await
+        }
     };
     let e = figer("etat", m2).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "heure contestée : {e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "heure contestée : {e:?}"
+    );
     // Correction par la direction (1 h 30) : l'heure est validée ; pas de correction de ses propres heures.
     let moi = x.agent(x.dir).await;
     let propre: Uuid = sqlx::query_scalar(
@@ -4250,39 +6180,194 @@ async fn a7_cycle_des_heures_etat_mensuel_et_regularisation_apres_export() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    let e = x.ent.corriger_heure_for_actor(x.etab, x.dir, "direction", propre, &CorrigerHeureBody { duree_minutes: 45, raison_code: "autre".into(), note: None }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Interdit), "{e:?}");
-    let b = x.ent.valider_heures_for_actor(x.etab, x.dir, "direction", &ValiderHeuresBody { mois: m2, agent_id: None, employeur: None }).await.unwrap();
-    assert_eq!((b.validees, b.laissees_a_un_autre), (0, 1), "la direction ne valide pas ses propres heures");
-    let k = x.ent.corriger_heure_for_actor(x.etab, x.dir, "direction", h1.id, &CorrigerHeureBody { duree_minutes: 90, raison_code: "duree_erronee".into(), note: None }).await.unwrap();
+    let e = x
+        .ent
+        .corriger_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            propre,
+            &CorrigerHeureBody {
+                duree_minutes: 45,
+                raison_code: "autre".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Interdit),
+        "{e:?}"
+    );
+    let b = x
+        .ent
+        .valider_heures_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &ValiderHeuresBody {
+                mois: m2,
+                agent_id: None,
+                employeur: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (b.validees, b.laissees_a_un_autre),
+        (0, 1),
+        "la direction ne valide pas ses propres heures"
+    );
+    let k = x
+        .ent
+        .corriger_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            h1.id,
+            &CorrigerHeureBody {
+                duree_minutes: 90,
+                raison_code: "duree_erronee".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!((k.duree_minutes, k.etat.as_str()), (90, "validee"));
     // Les heures du valideur sont validées par le secrétariat… qui n'a pas le droit : la direction attend un autre.
-    let e = x.ent.valider_heures_for_actor(x.etab, x.sec, "administratif", &ValiderHeuresBody { mois: m2, agent_id: None, employeur: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .valider_heures_for_actor(
+            x.etab,
+            x.sec,
+            "administratif",
+            &ValiderHeuresBody {
+                mois: m2,
+                agent_id: None,
+                employeur: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    sqlx::query("UPDATE ent_absp_heure SET etat = 'validee' WHERE etablissement_id = $1 AND id = $2").bind(x.etab).bind(propre).execute(x.ent.pool()).await.unwrap();
+    sqlx::query(
+        "UPDATE ent_absp_heure SET etat = 'validee' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(propre)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
     // Cloisonnement par employeur : l'OGEC ne voit pas l'État.
     assert!(matches!(
-        x.ent.heures_for_actor(x.etab, x.compta, "compta", &FiltreHeures::default()).await.unwrap_err(),
+        x.ent
+            .heures_for_actor(x.etab, x.compta, "compta", &FiltreHeures::default())
+            .await
+            .unwrap_err(),
         EntDbError::Forbidden
     ));
-    assert_eq!(x.ent.heures_for_actor(x.etab, x.sec, "administratif", &FiltreHeures { mois: Some(m2), ..Default::default() }).await.unwrap().len(), 3);
+    assert_eq!(
+        x.ent
+            .heures_for_actor(
+                x.etab,
+                x.sec,
+                "administratif",
+                &FiltreHeures {
+                    mois: Some(m2),
+                    ..Default::default()
+                }
+            )
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
     // Figeure : refusée pour le mois courant, pour l'employeur d'un autre, accordée au secrétariat de l'État.
     let e = figer("etat", x.mois_avant(0).await).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "le mois n'est pas terminé : {e:?}");
-    let e = x.ent.figer_etat_for_actor(x.etab, x.sec, "administratif", &FigerEtatBody { mois: m2, employeur: "ogec".into() }).await.unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "le mois n'est pas terminé : {e:?}"
+    );
+    let e = x
+        .ent
+        .figer_etat_for_actor(
+            x.etab,
+            x.sec,
+            "administratif",
+            &FigerEtatBody {
+                mois: m2,
+                employeur: "ogec".into(),
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    let e = x.ent.figer_etat_for_actor(x.etab, x.compta, "compta", &FigerEtatBody { mois: m2, employeur: "etat".into() }).await.unwrap_err();
+    let e = x
+        .ent
+        .figer_etat_for_actor(
+            x.etab,
+            x.compta,
+            "compta",
+            &FigerEtatBody {
+                mois: m2,
+                employeur: "etat".into(),
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    let e1 = x.ent.figer_etat_for_actor(x.etab, x.sec, "administratif", &FigerEtatBody { mois: m2, employeur: "etat".into() }).await.unwrap();
+    let e1 = x
+        .ent
+        .figer_etat_for_actor(
+            x.etab,
+            x.sec,
+            "administratif",
+            &FigerEtatBody {
+                mois: m2,
+                employeur: "etat".into(),
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(e1.etat, "fige");
     assert_eq!(e1.lignes.len(), 3);
     assert_eq!(e1.total_minutes, 90 + 60 + 30);
     let e = figer("etat", m2).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un seul état par mois et employeur : {e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "un seul état par mois et employeur : {e:?}"
+    );
     // Heure figée : plus de contestation, de correction ni de réécriture (service et base).
-    let e = x.ent.contester_heure_for_actor(x.etab, x.prof2, "prof", h1.id, &ContesterHeureBody { raison_code: "doublon".into(), note: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .contester_heure_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            h1.id,
+            &ContesterHeureBody {
+                raison_code: "doublon".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let e = x.ent.corriger_heure_for_actor(x.etab, x.dir, "direction", h1.id, &CorrigerHeureBody { duree_minutes: 30, raison_code: "autre".into(), note: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .corriger_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            h1.id,
+            &CorrigerHeureBody {
+                duree_minutes: 30,
+                raison_code: "autre".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     for sql in [
         "UPDATE ent_absp_heure SET duree_minutes = 10 WHERE etablissement_id = $1",
@@ -4291,53 +6376,222 @@ async fn a7_cycle_des_heures_etat_mensuel_et_regularisation_apres_export() {
         "DELETE FROM ent_absp_etat_ligne WHERE etablissement_id = $1",
         "DELETE FROM ent_absp_etat WHERE etablissement_id = $1",
     ] {
-        assert!(sqlx::query(sql).bind(x.etab).execute(x.ent.pool()).await.is_err(), "la base accepte : {sql}");
+        assert!(
+            sqlx::query(sql)
+                .bind(x.etab)
+                .execute(x.ent.pool())
+                .await
+                .is_err(),
+            "la base accepte : {sql}"
+        );
     }
     // Signature : la direction seule ; export : après signature, par l'employeur concerné.
-    let e = x.ent.exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "non signé : {e:?}");
-    let e = x.ent.signer_etat_for_actor(x.etab, x.sec, "administratif", e1.id).await.unwrap_err();
+    let e = x
+        .ent
+        .exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id)
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "non signé : {e:?}"
+    );
+    let e = x
+        .ent
+        .signer_etat_for_actor(x.etab, x.sec, "administratif", e1.id)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    let s = x.ent.signer_etat_for_actor(x.etab, x.dir, "direction", e1.id).await.unwrap();
-    assert_eq!(s.etat, "signe");
-    assert!(x.ent.signer_etat_for_actor(x.etab, x.dir, "direction", e1.id).await.is_err(), "se signe une fois");
-    let e = x.ent.exporter_etat_csv_for_actor(x.etab, x.compta, "compta", e1.id).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
-    let csv = x.ent.exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id).await.unwrap();
-    assert_eq!(csv.lines().count(), 1 + 3, "{csv}");
-    assert!(csv.contains(",mission_pacte,90,non"), "{csv}");
-    let csv2 = x.ent.exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id).await.unwrap();
-    assert_eq!(csv, csv2, "export rejouable");
-    let etats: Vec<String> = sqlx::query_scalar("SELECT DISTINCT etat FROM ent_absp_heure WHERE etablissement_id = $1 AND etat_id = $2")
-        .bind(x.etab)
-        .bind(e1.id)
-        .fetch_all(x.ent.pool())
+    let s = x
+        .ent
+        .signer_etat_for_actor(x.etab, x.dir, "direction", e1.id)
         .await
         .unwrap();
+    assert_eq!(s.etat, "signe");
+    assert!(
+        x.ent
+            .signer_etat_for_actor(x.etab, x.dir, "direction", e1.id)
+            .await
+            .is_err(),
+        "se signe une fois"
+    );
+    let e = x
+        .ent
+        .exporter_etat_csv_for_actor(x.etab, x.compta, "compta", e1.id)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
+    let csv = x
+        .ent
+        .exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id)
+        .await
+        .unwrap();
+    assert_eq!(csv.lines().count(), 1 + 3, "{csv}");
+    assert!(csv.contains(",mission_pacte,90,non"), "{csv}");
+    let csv2 = x
+        .ent
+        .exporter_etat_csv_for_actor(x.etab, x.sec, "administratif", e1.id)
+        .await
+        .unwrap();
+    assert_eq!(csv, csv2, "export rejouable");
+    let etats: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT etat FROM ent_absp_heure WHERE etablissement_id = $1 AND etat_id = $2",
+    )
+    .bind(x.etab)
+    .bind(e1.id)
+    .fetch_all(x.ent.pool())
+    .await
+    .unwrap();
     assert_eq!(etats, vec!["exportee"]);
-    assert!(x.nb_events("absence_personnel.etat_heures_exporte").await == 1, "un seul événement d'export");
+    assert!(
+        x.nb_events("absence_personnel.etat_heures_exporte").await == 1,
+        "un seul événement d'export"
+    );
     // RÉGULARISATION après export (ABP-208) : jamais une réécriture. Pas de régularisation de ses propres heures, ni
     // d'une heure non figée, ni sans changement.
-    let e = x.ent.regulariser_heure_for_actor(x.etab, x.dir, "direction", propre, &CorrigerHeureBody { duree_minutes: 10, raison_code: "autre".into(), note: None }).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Interdit), "{e:?}");
-    let e = x.ent.regulariser_heure_for_actor(x.etab, x.dir, "direction", h1.id, &CorrigerHeureBody { duree_minutes: 90, raison_code: "autre".into(), note: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .regulariser_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            propre,
+            &CorrigerHeureBody {
+                duree_minutes: 10,
+                raison_code: "autre".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Interdit),
+        "{e:?}"
+    );
+    let e = x
+        .ent
+        .regulariser_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            h1.id,
+            &CorrigerHeureBody {
+                duree_minutes: 90,
+                raison_code: "autre".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
-    let e = x.ent.regulariser_heure_for_actor(x.etab, x.prof2, "prof", h1.id, &CorrigerHeureBody { duree_minutes: 60, raison_code: "autre".into(), note: None }).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound) | EntDbError::Forbidden), "{e:?}");
-    let r = x.ent.regulariser_heure_for_actor(x.etab, x.dir, "direction", h1.id, &CorrigerHeureBody { duree_minutes: 60, raison_code: "duree_erronee".into(), note: None }).await.unwrap();
-    assert_eq!((r.duree_avant, r.duree_apres, r.delta_minutes), (90, 60, -30));
-    let mes = x.ent.mes_heures_a(x.etab, x.prof2, "prof", Some(m2), Cadre::apres_les_seances()).await.unwrap();
-    assert_eq!((mes.heures[0].duree_minutes, mes.heures[0].regularisation_minutes), (90, -30), "l'heure garde sa durée exportée");
+    let e = x
+        .ent
+        .regulariser_heure_for_actor(
+            x.etab,
+            x.prof2,
+            "prof",
+            h1.id,
+            &CorrigerHeureBody {
+                duree_minutes: 60,
+                raison_code: "autre".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            EntDbError::Domain(DomainError::NotFound) | EntDbError::Forbidden
+        ),
+        "{e:?}"
+    );
+    let r = x
+        .ent
+        .regulariser_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            h1.id,
+            &CorrigerHeureBody {
+                duree_minutes: 60,
+                raison_code: "duree_erronee".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.duree_avant, r.duree_apres, r.delta_minutes),
+        (90, 60, -30)
+    );
+    let mes = x
+        .ent
+        .mes_heures_a(
+            x.etab,
+            x.prof2,
+            "prof",
+            Some(m2),
+            Cadre::apres_les_seances(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            mes.heures[0].duree_minutes,
+            mes.heures[0].regularisation_minutes
+        ),
+        (90, -30),
+        "l'heure garde sa durée exportée"
+    );
     let regul_avant = x.compter("SELECT count(*) FROM ent_absp_etat_ligne WHERE etablissement_id = $1 AND regularisation_de_id IS NOT NULL").await;
     assert_eq!(regul_avant, 0, "rien n'est écrit sur l'état déjà exporté");
     // L'état SUIVANT porte la régularisation, une seule fois, rattachée à la ligne d'origine.
     x.saisie(ag3, "vacation", 45, m1 + Duration::days(2)).await;
-    x.ent.valider_heures_for_actor(x.etab, x.dir, "direction", &ValiderHeuresBody { mois: m1, agent_id: None, employeur: None }).await.unwrap();
-    let e2 = x.ent.figer_etat_for_actor(x.etab, x.sec, "administratif", &FigerEtatBody { mois: m1, employeur: "etat".into() }).await.unwrap();
+    x.ent
+        .valider_heures_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &ValiderHeuresBody {
+                mois: m1,
+                agent_id: None,
+                employeur: None,
+            },
+        )
+        .await
+        .unwrap();
+    let e2 = x
+        .ent
+        .figer_etat_for_actor(
+            x.etab,
+            x.sec,
+            "administratif",
+            &FigerEtatBody {
+                mois: m1,
+                employeur: "etat".into(),
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(e2.lignes.len(), 2, "{:?}", e2.lignes);
-    let l_regul = e2.lignes.iter().find(|l| l.regularisation_de_id.is_some()).expect("ligne de régularisation");
-    let l_origine = e1.lignes.iter().find(|l| l.heure_id == Some(h1.id)).unwrap();
-    assert_eq!((l_regul.duree_minutes, l_regul.regularisation_de_id, l_regul.heure_id), (-30, Some(l_origine.id), Some(h1.id)));
+    let l_regul = e2
+        .lignes
+        .iter()
+        .find(|l| l.regularisation_de_id.is_some())
+        .expect("ligne de régularisation");
+    let l_origine = e1
+        .lignes
+        .iter()
+        .find(|l| l.heure_id == Some(h1.id))
+        .unwrap();
+    assert_eq!(
+        (
+            l_regul.duree_minutes,
+            l_regul.regularisation_de_id,
+            l_regul.heure_id
+        ),
+        (-30, Some(l_origine.id), Some(h1.id))
+    );
     assert_eq!(e2.total_minutes, 45 - 30);
     assert_eq!(x.compter("SELECT count(*) FROM ent_absp_etat_ligne WHERE etablissement_id = $1 AND regularisation_de_id IS NOT NULL").await, 1);
     // Un fait de régularisation ne se reporte qu'une fois, même par la base.
@@ -4349,15 +6603,35 @@ async fn a7_cycle_des_heures_etat_mensuel_et_regularisation_apres_export() {
     .bind(x.etab)
     .execute(x.ent.pool())
     .await;
-    assert!(doublon.is_err(), "la base laisse reporter deux fois la même régularisation");
+    assert!(
+        doublon.is_err(),
+        "la base laisse reporter deux fois la même régularisation"
+    );
     // Mes heures sur l'année : durée effective (régularisation comprise). Jour courant : toujours dans l'année.
     let aujourdhui = x.aujourdhui().await;
     x.saisie(ag2, "mission_pacte", 30, aujourdhui).await;
-    let an = x.ent.etat_annuel_agent_for_actor(x.etab, x.prof2, "prof", None, None).await.unwrap();
+    let an = x
+        .ent
+        .etat_annuel_agent_for_actor(x.etab, x.prof2, "prof", None, None)
+        .await
+        .unwrap();
     assert_eq!(an.agent_id, ag2);
-    assert!(an.par_mois.iter().any(|l| l.mois == premier_du_mois_test(aujourdhui) && l.minutes == 30));
-    assert!(x.ent.etat_annuel_agent_for_actor(x.etab, x.prof3, "prof", Some(ag2), None).await.is_err(), "pas les heures d'un autre");
-    assert!(x.ent.etat_annuel_agent_for_actor(x.etab, x.sec, "administratif", Some(ag2), None).await.is_ok());
+    assert!(an
+        .par_mois
+        .iter()
+        .any(|l| l.mois == premier_du_mois_test(aujourdhui) && l.minutes == 30));
+    assert!(
+        x.ent
+            .etat_annuel_agent_for_actor(x.etab, x.prof3, "prof", Some(ag2), None)
+            .await
+            .is_err(),
+        "pas les heures d'un autre"
+    );
+    assert!(x
+        .ent
+        .etat_annuel_agent_for_actor(x.etab, x.sec, "administratif", Some(ag2), None)
+        .await
+        .is_ok());
 }
 
 fn premier_du_mois_test(d: NaiveDate) -> NaiveDate {
@@ -4374,9 +6648,26 @@ async fn a7_elements_de_paie_uniques_regularisation_et_dsn() {
     x.engagement_ogec(ag).await;
     let m1 = x.mois_avant(1).await;
     // Une heure de l'OGEC (engagement antérieur au jour) : mission Pacte, 2 h, validée.
-    let h = x.saisie(ag, "mission_pacte", 120, m1 + Duration::days(4)).await;
-    assert_eq!(h.employeur, "ogec", "seul l'engagement de l'OGEC couvre ce jour");
-    x.ent.valider_heures_for_actor(x.etab, x.dir, "direction", &ValiderHeuresBody { mois: m1, agent_id: None, employeur: None }).await.unwrap();
+    let h = x
+        .saisie(ag, "mission_pacte", 120, m1 + Duration::days(4))
+        .await;
+    assert_eq!(
+        h.employeur, "ogec",
+        "seul l'engagement de l'OGEC couvre ce jour"
+    );
+    x.ent
+        .valider_heures_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &ValiderHeuresBody {
+                mois: m1,
+                agent_id: None,
+                employeur: None,
+            },
+        )
+        .await
+        .unwrap();
     // Une absence « convenance » de l'OGEC, un jour ouvré du mois passé.
     let jour_ouvre = {
         use chrono::Datelike;
@@ -4392,38 +6683,74 @@ async fn a7_elements_de_paie_uniques_regularisation_et_dsn() {
             x.etab,
             x.prof,
             "prof",
-            &DeclarerAbsenceBody { nature_code: Some("convenance".into()), debut: jour_ouvre, fin: jour_ouvre, ..Default::default() },
+            &DeclarerAbsenceBody {
+                nature_code: Some("convenance".into()),
+                debut: jour_ouvre,
+                fin: jour_ouvre,
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
     let _ = d;
-    let ogec_id: Uuid = sqlx::query_scalar("SELECT id FROM ent_absp_absence WHERE etablissement_id = $1 AND employeur = 'ogec'")
-        .bind(x.etab)
-        .fetch_one(x.ent.pool())
-        .await
-        .expect("absence OGEC");
+    let ogec_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_absp_absence WHERE etablissement_id = $1 AND employeur = 'ogec'",
+    )
+    .bind(x.etab)
+    .fetch_one(x.ent.pool())
+    .await
+    .expect("absence OGEC");
     x.valider(ogec_id).await;
     // Droits : comptabilité de l'OGEC et direction ; ni le secrétariat de l'État, ni un professeur.
     for (u, r) in [(x.sec, "administratif"), (x.prof, "prof"), (x.cpe, "cpe")] {
-        let e = x.ent.preparer_elements_paie_for_actor(x.etab, u, r, &PreparerPaieBody { mois: m1 }).await.unwrap_err();
+        let e = x
+            .ent
+            .preparer_elements_paie_for_actor(x.etab, u, r, &PreparerPaieBody { mois: m1 })
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
-    let b = x.ent.preparer_elements_paie_for_actor(x.etab, x.compta, "compta", &PreparerPaieBody { mois: m1 }).await.unwrap();
+    let b = x
+        .ent
+        .preparer_elements_paie_for_actor(
+            x.etab,
+            x.compta,
+            "compta",
+            &PreparerPaieBody { mois: m1 },
+        )
+        .await
+        .unwrap();
     assert_eq!(b.crees, 2, "une heure et une absence : {b:?}");
-    let els = x.ent.elements_paie_for_actor(x.etab, x.compta, "compta", m1, None).await.unwrap();
+    let els = x
+        .ent
+        .elements_paie_for_actor(x.etab, x.compta, "compta", m1, None)
+        .await
+        .unwrap();
     assert_eq!(els.len(), 2);
     let e_h = els.iter().find(|e| e.heure_id.is_some()).unwrap();
     let e_a = els.iter().find(|e| e.absence_id.is_some()).unwrap();
-    assert_eq!((e_h.nature_code.as_str(), e_h.quantite, e_h.unite.as_str()), ("mission_pacte", 2.0, "heure"));
-    assert_eq!((e_a.nature_code.as_str(), e_a.quantite, e_a.unite.as_str()), ("convenance", 1.0, "jour"));
+    assert_eq!(
+        (e_h.nature_code.as_str(), e_h.quantite, e_h.unite.as_str()),
+        ("mission_pacte", 2.0, "heure")
+    );
+    assert_eq!(
+        (e_a.nature_code.as_str(), e_a.quantite, e_a.unite.as_str()),
+        ("convenance", 1.0, "jour")
+    );
     // Unicité : rejouer ne crée rien ; deux préparations simultanées non plus ; la base refuse le doublon.
     let corps_paie = PreparerPaieBody { mois: m1 };
     let (r1, r2) = tokio::join!(
-        x.ent.preparer_elements_paie_for_actor(x.etab, x.compta, "compta", &corps_paie),
-        x.ent.preparer_elements_paie_for_actor(x.etab, x.dir, "direction", &corps_paie),
+        x.ent
+            .preparer_elements_paie_for_actor(x.etab, x.compta, "compta", &corps_paie),
+        x.ent
+            .preparer_elements_paie_for_actor(x.etab, x.dir, "direction", &corps_paie),
     );
     assert_eq!(r1.unwrap().crees + r2.unwrap().crees, 0);
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_element_paie WHERE etablissement_id = $1").await, 2);
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_absp_element_paie WHERE etablissement_id = $1")
+            .await,
+        2
+    );
     let doublon = sqlx::query(
         "INSERT INTO ent_absp_element_paie (id, etablissement_id, agent_id, absence_id, mois, nature_code, quantite, unite)
          SELECT gen_random_uuid(), etablissement_id, agent_id, absence_id, mois, nature_code, 3, 'jour'
@@ -4432,53 +6759,221 @@ async fn a7_elements_de_paie_uniques_regularisation_et_dsn() {
     .bind(x.etab)
     .execute(x.ent.pool())
     .await;
-    assert!(doublon.is_err(), "la base laisse deux éléments pour la même (absence, mois, nature) : R-AP29 violée");
+    assert!(
+        doublon.is_err(),
+        "la base laisse deux éléments pour la même (absence, mois, nature) : R-AP29 violée"
+    );
     // Export : « préparé » → « envoyé », rejouable, nature codée sans libellé ni identifiant d'absence.
-    let csv = x.ent.exporter_elements_paie_csv_for_actor(x.etab, x.compta, "compta", m1).await.unwrap();
+    let csv = x
+        .ent
+        .exporter_elements_paie_csv_for_actor(x.etab, x.compta, "compta", m1)
+        .await
+        .unwrap();
     assert_eq!(csv.lines().count(), 3, "{csv}");
-    assert!(csv.contains(",convenance,1.00,jour,non") && csv.contains(",mission_pacte,2.00,heure,non"), "{csv}");
-    assert!(!csv.contains(&ogec_id.to_string()), "l'identifiant d'absence ne sort pas : {csv}");
-    assert_eq!(x.ent.exporter_elements_paie_csv_for_actor(x.etab, x.dir, "direction", m1).await.unwrap(), csv, "export rejouable");
+    assert!(
+        csv.contains(",convenance,1.00,jour,non") && csv.contains(",mission_pacte,2.00,heure,non"),
+        "{csv}"
+    );
+    assert!(
+        !csv.contains(&ogec_id.to_string()),
+        "l'identifiant d'absence ne sort pas : {csv}"
+    );
+    assert_eq!(
+        x.ent
+            .exporter_elements_paie_csv_for_actor(x.etab, x.dir, "direction", m1)
+            .await
+            .unwrap(),
+        csv,
+        "export rejouable"
+    );
     assert_eq!(x.compter("SELECT count(*) FROM ent_absp_element_paie WHERE etablissement_id = $1 AND etat = 'envoye'").await, 2);
     // Un élément envoyé ne se réécrit pas (base).
-    assert!(sqlx::query("UPDATE ent_absp_element_paie SET quantite = 9 WHERE etablissement_id = $1").bind(x.etab).execute(x.ent.pool()).await.is_err());
-    assert!(sqlx::query("DELETE FROM ent_absp_element_paie WHERE etablissement_id = $1").bind(x.etab).execute(x.ent.pool()).await.is_err());
+    assert!(sqlx::query(
+        "UPDATE ent_absp_element_paie SET quantite = 9 WHERE etablissement_id = $1"
+    )
+    .bind(x.etab)
+    .execute(x.ent.pool())
+    .await
+    .is_err());
+    assert!(
+        sqlx::query("DELETE FROM ent_absp_element_paie WHERE etablissement_id = $1")
+            .bind(x.etab)
+            .execute(x.ent.pool())
+            .await
+            .is_err()
+    );
     // L'heure est figée puis régularisée (2 h → 1 h 30) : le mois ouvert reçoit une régularisation de −0,50, l'élément
     // envoyé reste intact et passe « régularisé » ; rejouer ne la double pas.
     let m0 = x.mois_avant(0).await;
-    let etat = x.ent.figer_etat_for_actor(x.etab, x.compta, "compta", &FigerEtatBody { mois: m1, employeur: "ogec".into() }).await.unwrap();
+    let etat = x
+        .ent
+        .figer_etat_for_actor(
+            x.etab,
+            x.compta,
+            "compta",
+            &FigerEtatBody {
+                mois: m1,
+                employeur: "ogec".into(),
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(etat.lignes.len(), 1);
-    x.ent.regulariser_heure_for_actor(x.etab, x.dir, "direction", h.id, &CorrigerHeureBody { duree_minutes: 90, raison_code: "duree_erronee".into(), note: None }).await.unwrap();
-    let b = x.ent.preparer_elements_paie_for_actor(x.etab, x.compta, "compta", &PreparerPaieBody { mois: m0 }).await.unwrap();
+    x.ent
+        .regulariser_heure_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            h.id,
+            &CorrigerHeureBody {
+                duree_minutes: 90,
+                raison_code: "duree_erronee".into(),
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    let b = x
+        .ent
+        .preparer_elements_paie_for_actor(
+            x.etab,
+            x.compta,
+            "compta",
+            &PreparerPaieBody { mois: m0 },
+        )
+        .await
+        .unwrap();
     assert_eq!((b.crees, b.regularisations), (0, 1), "{b:?}");
-    let ouvert = x.ent.elements_paie_for_actor(x.etab, x.compta, "compta", m0, None).await.unwrap();
+    let ouvert = x
+        .ent
+        .elements_paie_for_actor(x.etab, x.compta, "compta", m0, None)
+        .await
+        .unwrap();
     assert_eq!(ouvert.len(), 1);
-    assert_eq!((ouvert[0].nature_code.as_str(), ouvert[0].quantite, ouvert[0].regularise_de_id), ("regul_mission_pacte", -0.5, Some(e_h.id)));
-    let ancien = x.ent.elements_paie_for_actor(x.etab, x.compta, "compta", m1, Some(ag)).await.unwrap();
-    assert_eq!(ancien.iter().find(|e| e.id == e_h.id).map(|e| (e.quantite, e.etat.as_str())), Some((2.0, "regularise")));
-    let b = x.ent.preparer_elements_paie_for_actor(x.etab, x.compta, "compta", &PreparerPaieBody { mois: m0 }).await.unwrap();
-    assert_eq!((b.crees, b.regularisations), (0, 0), "la régularisation n'est posée qu'une fois : {b:?}");
-    assert_eq!(x.ent.elements_paie_for_actor(x.etab, x.compta, "compta", m0, None).await.unwrap().len(), 1);
+    assert_eq!(
+        (
+            ouvert[0].nature_code.as_str(),
+            ouvert[0].quantite,
+            ouvert[0].regularise_de_id
+        ),
+        ("regul_mission_pacte", -0.5, Some(e_h.id))
+    );
+    let ancien = x
+        .ent
+        .elements_paie_for_actor(x.etab, x.compta, "compta", m1, Some(ag))
+        .await
+        .unwrap();
+    assert_eq!(
+        ancien
+            .iter()
+            .find(|e| e.id == e_h.id)
+            .map(|e| (e.quantite, e.etat.as_str())),
+        Some((2.0, "regularise"))
+    );
+    let b = x
+        .ent
+        .preparer_elements_paie_for_actor(
+            x.etab,
+            x.compta,
+            "compta",
+            &PreparerPaieBody { mois: m0 },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (b.crees, b.regularisations),
+        (0, 0),
+        "la régularisation n'est posée qu'une fois : {b:?}"
+    );
+    assert_eq!(
+        x.ent
+            .elements_paie_for_actor(x.etab, x.compta, "compta", m0, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     // Une absence annulée après envoi : régularisation négative sur le mois ouvert, jamais une réécriture.
-    x.ent.annuler_absence_for_actor(x.etab, x.dir, "direction", ogec_id, &DecisionBody::default()).await.ok();
+    x.ent
+        .annuler_absence_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            ogec_id,
+            &DecisionBody::default(),
+        )
+        .await
+        .ok();
     // DSN J+5 (R-16) : arrêt de l'OGEC, file à jour, « signalé le » une seule fois, jamais dans le futur.
     let d = x.declarer(x.prof2, "prof", Some("maladie"), 1, 1).await;
     let ag2 = x.agent(x.prof2).await;
     x.engagement_ogec(ag2).await;
     let _ = d;
-    let file = x.ent.dsn_file_for_actor(x.etab, x.compta, "compta").await.unwrap();
+    let file = x
+        .ent
+        .dsn_file_for_actor(x.etab, x.compta, "compta")
+        .await
+        .unwrap();
     let aujourdhui = x.aujourdhui().await;
-    assert!(file.iter().all(|f| f.echeance_le >= aujourdhui || f.en_retard));
+    assert!(file
+        .iter()
+        .all(|f| f.echeance_le >= aujourdhui || f.en_retard));
     for f in &file {
         assert!(f.signale_le.is_none());
-        let e = x.ent.marquer_dsn_signale_for_actor(x.etab, x.compta, "compta", f.absence_id, x.aujourdhui().await + Duration::days(2)).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-        let ok = x.ent.marquer_dsn_signale_for_actor(x.etab, x.compta, "compta", f.absence_id, x.aujourdhui().await).await.unwrap();
+        let e = x
+            .ent
+            .marquer_dsn_signale_for_actor(
+                x.etab,
+                x.compta,
+                "compta",
+                f.absence_id,
+                x.aujourdhui().await + Duration::days(2),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{e:?}"
+        );
+        let ok = x
+            .ent
+            .marquer_dsn_signale_for_actor(
+                x.etab,
+                x.compta,
+                "compta",
+                f.absence_id,
+                x.aujourdhui().await,
+            )
+            .await
+            .unwrap();
         assert_eq!(ok.signale_le, Some(x.aujourdhui().await));
-        assert!(x.ent.marquer_dsn_signale_for_actor(x.etab, x.compta, "compta", f.absence_id, x.aujourdhui().await).await.is_err());
+        assert!(x
+            .ent
+            .marquer_dsn_signale_for_actor(
+                x.etab,
+                x.compta,
+                "compta",
+                f.absence_id,
+                x.aujourdhui().await
+            )
+            .await
+            .is_err());
     }
-    assert!(x.ent.dsn_file_for_actor(x.etab, x.compta, "compta").await.unwrap().is_empty(), "la file se vide une fois signalée");
-    assert!(matches!(x.ent.dsn_file_for_actor(x.etab, x.sec, "administratif").await.unwrap_err(), EntDbError::Forbidden));
+    assert!(
+        x.ent
+            .dsn_file_for_actor(x.etab, x.compta, "compta")
+            .await
+            .unwrap()
+            .is_empty(),
+        "la file se vide une fois signalée"
+    );
+    assert!(matches!(
+        x.ent
+            .dsn_file_for_actor(x.etab, x.sec, "administratif")
+            .await
+            .unwrap_err(),
+        EntDbError::Forbidden
+    ));
 }
 
 // ═══════════════════════════════════════════════ LOT A8 : RATTRAPAGES ═══════════════════════════════════════════════
@@ -4488,33 +6983,59 @@ async fn a7_elements_de_paie_uniques_regularisation_et_dsn() {
 impl Cadre {
     /// Une absence validée avec le traitement « rattrapage » de `prof` sur le jour ISO `iso`, avec un cours `(d, f)` ;
     /// renvoie (absence, rattrapage dû).
-    async fn absence_a_rattraper(&self, prof: Uuid, iso: i64, d: (u32, u32), f: (u32, u32)) -> (Uuid, Uuid) {
+    async fn absence_a_rattraper(
+        &self,
+        prof: Uuid,
+        iso: i64,
+        d: (u32, u32),
+        f: (u32, u32),
+    ) -> (Uuid, Uuid) {
         self.horloge_de_service().await;
         let c = self.creneau(&self.classe, prof, iso as i16, d, f).await;
         self.seance(c, prof, iso, d, f, "prevue").await;
-        let a = self.declarer(prof, "prof", Some("convenance"), iso, iso).await.absences[0].id;
+        let a = self
+            .declarer(prof, "prof", Some("convenance"), iso, iso)
+            .await
+            .absences[0]
+            .id;
         self.ent
             .valider_absence_for_actor(
                 self.etab,
                 self.dir,
                 "direction",
                 a,
-                &DecisionBody { traitement: Some("rattrapage_interne".into()), ..Default::default() },
+                &DecisionBody {
+                    traitement: Some("rattrapage_interne".into()),
+                    ..Default::default()
+                },
             )
             .await
             .unwrap_or_else(|e| panic!("validation refusée : {e:?}"));
-        let r: Uuid = sqlx::query_scalar("SELECT id FROM ent_absp_rattrapage WHERE etablissement_id = $1 AND absence_id = $2")
-            .bind(self.etab)
-            .bind(a)
-            .fetch_one(self.ent.pool())
-            .await
-            .expect("rattrapage dû créé à la validation");
+        let r: Uuid = sqlx::query_scalar(
+            "SELECT id FROM ent_absp_rattrapage WHERE etablissement_id = $1 AND absence_id = $2",
+        )
+        .bind(self.etab)
+        .bind(a)
+        .fetch_one(self.ent.pool())
+        .await
+        .expect("rattrapage dû créé à la validation");
         (a, r)
     }
 
     /// Séance `ajoutee` du socle 10 pour `prof`, sur le jour ISO `iso` : (séance, début, fin). Elle copie le créneau
     /// d'origine (le socle 10 écrira ses propres séances ; ici, l'écriture de test imite son résultat).
-    async fn seance_ajoutee(&self, modele: Uuid, prof: Uuid, iso: i64, d: (u32, u32), f: (u32, u32)) -> (Uuid, chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) {
+    async fn seance_ajoutee(
+        &self,
+        modele: Uuid,
+        prof: Uuid,
+        iso: i64,
+        d: (u32, u32),
+        f: (u32, u32),
+    ) -> (
+        Uuid,
+        chrono::DateTime<chrono::Utc>,
+        chrono::DateTime<chrono::Utc>,
+    ) {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe, prof_user_id,
@@ -4539,7 +7060,10 @@ impl Cadre {
                 .fetch_one(self.ent.pool())
                 .await
                 .unwrap();
-        assert_eq!(etat, "ajoutee", "le socle 10 dérive l'état d'une séance ajoutée");
+        assert_eq!(
+            etat, "ajoutee",
+            "le socle 10 dérive l'état d'une séance ajoutée"
+        );
         (id, debut, fin)
     }
 
@@ -4555,11 +7079,17 @@ impl Cadre {
 
     /// Instant antérieur à toute séance du cadre : un créneau proposé est « dans le futur ».
     fn avant_les_seances(&self) -> chrono::DateTime<chrono::Utc> {
-        (self.lundi - Duration::days(5)).and_hms_opt(0, 0, 0).unwrap().and_utc()
+        (self.lundi - Duration::days(5))
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
     }
 
     async fn rattrapage(&self, user: Uuid, role: &str, id: Uuid) -> RattrapageDto {
-        self.ent.rattrapage_for_actor(self.etab, user, role, id).await.unwrap_or_else(|e| panic!("rattrapage illisible : {e:?}"))
+        self.ent
+            .rattrapage_for_actor(self.etab, user, role, id)
+            .await
+            .unwrap_or_else(|e| panic!("rattrapage illisible : {e:?}"))
     }
 }
 
@@ -4574,25 +7104,83 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
     let d = x.rattrapage(x.prof, "prof", r).await;
     // 1. Créé à la validation : une heure due, aux mêmes élèves, avant la fin de l'année scolaire.
     let (_, _, fin_annee) = x.annee_courante().await;
-    assert_eq!((d.heures_dues, d.heures_assurees, d.etat.as_str(), d.forme.as_str(), d.echeance), (1.0, 0.0, "du", "cours", fin_annee));
+    assert_eq!(
+        (
+            d.heures_dues,
+            d.heures_assurees,
+            d.etat.as_str(),
+            d.forme.as_str(),
+            d.echeance
+        ),
+        (1.0, 0.0, "du", "cours", fin_annee)
+    );
     assert!(d.creneaux.is_empty() && !d.en_retard);
     assert_eq!(x.nb_events("absence_personnel.rattrapage_du").await, 1);
     // Rejouer la validation ne double rien (une ligne par absence).
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_rattrapage WHERE etablissement_id = $1").await, 1);
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_absp_rattrapage WHERE etablissement_id = $1")
+            .await,
+        1
+    );
     // Niveau « organisation » : jamais la nature.
     let json = serde_json::to_string(&d).unwrap();
-    assert!(!json.contains("convenance") && !json.contains("nature") && !json.contains("motif"), "{json}");
+    assert!(
+        !json.contains("convenance") && !json.contains("nature") && !json.contains("motif"),
+        "{json}"
+    );
     // 2. Lecture : l'agent voit le sien ; la direction et le secrétariat tous ; un collègue ou la comptabilité : rien.
-    assert_eq!(x.ent.mes_rattrapages_for_actor(x.etab, x.prof, "prof").await.unwrap().len(), 1);
-    assert!(x.ent.mes_rattrapages_for_actor(x.etab, x.prof3, "prof").await.unwrap().is_empty());
-    assert_eq!(x.ent.rattrapages_for_actor(x.etab, x.dir, "direction", true).await.unwrap().len(), 1);
-    assert_eq!(x.ent.rattrapages_for_actor(x.etab, x.sec, "administratif", true).await.unwrap().len(), 1);
-    for (u, ro) in [(x.compta, "compta"), (x.prof3, "prof"), (x.accueil, "accueil"), (x.admin, "admin")] {
-        let e = x.ent.rattrapages_for_actor(x.etab, u, ro, true).await.unwrap_err();
+    assert_eq!(
+        x.ent
+            .mes_rattrapages_for_actor(x.etab, x.prof, "prof")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(x
+        .ent
+        .mes_rattrapages_for_actor(x.etab, x.prof3, "prof")
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        x.ent
+            .rattrapages_for_actor(x.etab, x.dir, "direction", true)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        x.ent
+            .rattrapages_for_actor(x.etab, x.sec, "administratif", true)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    for (u, ro) in [
+        (x.compta, "compta"),
+        (x.prof3, "prof"),
+        (x.accueil, "accueil"),
+        (x.admin, "admin"),
+    ] {
+        let e = x
+            .ent
+            .rattrapages_for_actor(x.etab, u, ro, true)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
-    let e = x.ent.rattrapage_for_actor(x.etab, x.prof3, "prof", r).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "pas d'oracle : {e:?}");
+    let e = x
+        .ent
+        .rattrapage_for_actor(x.etab, x.prof3, "prof", r)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "pas d'oracle : {e:?}"
+    );
     // 3. Une séance ajoutée au socle 10 (mercredi 17 h – 18 h) porte le créneau.
     let cours = x.seance_du(x.creneau_de(x.prof).await, 1).await;
     let (ajoutee, debut, fin) = x.seance_ajoutee(cours, x.prof, 3, (17, 0), (18, 0)).await;
@@ -4600,64 +7188,173 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
     let proposer = |u: Uuid, ro: &'static str, p: Vec<PlageRattrapageBody>| {
         let ent = &x.ent;
         let etab = x.etab;
-        async move { ent.proposer_creneaux_a(etab, u, ro, r, &ProposerCreneauxBody { creneaux: p }, avant).await }
+        async move {
+            ent.proposer_creneaux_a(etab, u, ro, r, &ProposerCreneauxBody { creneaux: p }, avant)
+                .await
+        }
     };
     let plage = PlageRattrapageBody { debut, fin };
     // Un autre agent ne propose pas (introuvable) ; durée nulle, passée, trop longue, après l'échéance : refusées.
-    let e = proposer(x.prof3, "prof", vec![plage.clone()]).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
+    let e = proposer(x.prof3, "prof", vec![plage.clone()])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
     for mauvaise in [
         PlageRattrapageBody { debut, fin: debut },
-        PlageRattrapageBody { debut, fin: debut + Duration::hours(13) },
-        PlageRattrapageBody { debut: avant - Duration::days(1), fin: avant - Duration::days(1) + Duration::hours(1) },
+        PlageRattrapageBody {
+            debut,
+            fin: debut + Duration::hours(13),
+        },
+        PlageRattrapageBody {
+            debut: avant - Duration::days(1),
+            fin: avant - Duration::days(1) + Duration::hours(1),
+        },
     ] {
         let e = proposer(x.prof, "prof", vec![mauvaise]).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{e:?}"
+        );
     }
-    let apres_echeance = (fin_annee + Duration::days(40)).and_hms_opt(16, 0, 0).unwrap().and_utc();
-    let e = proposer(x.prof, "prof", vec![PlageRattrapageBody { debut: apres_echeance, fin: apres_echeance + Duration::hours(1) }]).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "après l'échéance : {e:?}");
+    let apres_echeance = (fin_annee + Duration::days(40))
+        .and_hms_opt(16, 0, 0)
+        .unwrap()
+        .and_utc();
+    let e = proposer(
+        x.prof,
+        "prof",
+        vec![PlageRattrapageBody {
+            debut: apres_echeance,
+            fin: apres_echeance + Duration::hours(1),
+        }],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "après l'échéance : {e:?}"
+    );
     // Un créneau sur son propre cours est refusé.
-    let (cd, cf): (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) =
-        sqlx::query_as("SELECT debut_utc, fin_utc FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2")
-            .bind(x.etab)
-            .bind(cours)
-            .fetch_one(x.ent.pool())
-            .await
-            .unwrap();
-    let e = proposer(x.prof, "prof", vec![PlageRattrapageBody { debut: cd + Duration::minutes(10), fin: cf }]).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "chevauche un cours : {e:?}");
+    let (cd, cf): (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
+        "SELECT debut_utc, fin_utc FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(cours)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
+    let e = proposer(
+        x.prof,
+        "prof",
+        vec![PlageRattrapageBody {
+            debut: cd + Duration::minutes(10),
+            fin: cf,
+        }],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "chevauche un cours : {e:?}"
+    );
     let d = proposer(x.prof, "prof", vec![plage.clone()]).await.unwrap();
-    assert_eq!((d.creneaux.len(), d.creneaux[0].etat.as_str(), d.etat.as_str()), (1, "propose", "du"));
+    assert_eq!(
+        (
+            d.creneaux.len(),
+            d.creneaux[0].etat.as_str(),
+            d.etat.as_str()
+        ),
+        (1, "propose", "du")
+    );
     let creneau = d.creneaux[0].id;
     // 4. Confirmation : droit de valider, jamais pour soi, et une séance AJOUTÉE de CET agent aux MÊMES horaires.
     let confirmer = |u: Uuid, ro: &'static str, s: Option<Uuid>| {
         let ent = &x.ent;
         let etab = x.etab;
-        async move { ent.confirmer_creneau_for_actor(etab, u, ro, r, creneau, &ConfirmerCreneauBody { seance_id: s }).await }
+        async move {
+            ent.confirmer_creneau_for_actor(
+                etab,
+                u,
+                ro,
+                r,
+                creneau,
+                &ConfirmerCreneauBody { seance_id: s },
+            )
+            .await
+        }
     };
     let e = confirmer(x.prof, "prof", Some(ajoutee)).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Forbidden), "l'agent ne confirme pas : {e:?}");
+    assert!(
+        matches!(e, EntDbError::Forbidden),
+        "l'agent ne confirme pas : {e:?}"
+    );
     let e = confirmer(x.dir, "direction", None).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "un cours rendu exige la séance : {e:?}");
-    let e = confirmer(x.dir, "direction", Some(cours)).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "une séance du plan n'est pas une séance ajoutée : {e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "un cours rendu exige la séance : {e:?}"
+    );
+    let e = confirmer(x.dir, "direction", Some(cours))
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "une séance du plan n'est pas une séance ajoutée : {e:?}"
+    );
     let c_autre = x.creneau(&x.classe, x.prof2, 5, (14, 0), (15, 0)).await;
-    let cours_autre = x.seance(c_autre, x.prof2, 5, (14, 0), (15, 0), "prevue").await;
-    let (autre, _, _) = x.seance_ajoutee(cours_autre, x.prof2, 3, (17, 0), (18, 0)).await;
-    let e = confirmer(x.dir, "direction", Some(autre)).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "la séance d'un autre agent : {e:?}");
+    let cours_autre = x
+        .seance(c_autre, x.prof2, 5, (14, 0), (15, 0), "prevue")
+        .await;
+    let (autre, _, _) = x
+        .seance_ajoutee(cours_autre, x.prof2, 3, (17, 0), (18, 0))
+        .await;
+    let e = confirmer(x.dir, "direction", Some(autre))
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "la séance d'un autre agent : {e:?}"
+    );
     let (decalee, _, _) = x.seance_ajoutee(cours, x.prof, 4, (17, 0), (18, 0)).await;
-    let e = confirmer(x.dir, "direction", Some(decalee)).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "autres horaires : {e:?}");
-    assert_eq!(x.rattrapage(x.dir, "direction", r).await.etat, "du", "aucune confirmation ratée n'a changé l'état");
+    let e = confirmer(x.dir, "direction", Some(decalee))
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "autres horaires : {e:?}"
+    );
+    assert_eq!(
+        x.rattrapage(x.dir, "direction", r).await.etat,
+        "du",
+        "aucune confirmation ratée n'a changé l'état"
+    );
     let d = confirmer(x.dir, "direction", Some(ajoutee)).await.unwrap();
-    assert_eq!((d.etat.as_str(), d.creneaux[0].etat.as_str(), d.creneaux[0].seance_id), ("planifie", "confirme", Some(ajoutee)));
+    assert_eq!(
+        (
+            d.etat.as_str(),
+            d.creneaux[0].etat.as_str(),
+            d.creneaux[0].seance_id
+        ),
+        ("planifie", "confirme", Some(ajoutee))
+    );
     // 5. Pas encore assuré : aucune déclaration ne solde, ni le service, ni la base.
-    let e = x.ent.attester_creneau_a(x.etab, x.dir, "direction", r, creneau, avant).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "créneau à venir : {e:?}");
+    let e = x
+        .ent
+        .attester_creneau_a(x.etab, x.dir, "direction", r, creneau, avant)
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "créneau à venir : {e:?}"
+    );
     for ro in [(x.prof, "prof"), (x.prof3, "prof"), (x.compta, "compta")] {
-        let e = x.ent.attester_creneau_a(x.etab, ro.0, ro.1, r, creneau, Cadre::apres_les_seances()).await.unwrap_err();
+        let e = x
+            .ent
+            .attester_creneau_a(x.etab, ro.0, ro.1, r, creneau, Cadre::apres_les_seances())
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{} : {e:?}", ro.1);
     }
     let direct = sqlx::query("UPDATE ent_absp_rattrapage SET etat = 'solde', solde_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -4665,25 +7362,59 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
         .bind(r)
         .execute(x.ent.pool())
         .await;
-    assert!(direct.is_err(), "la base refuse un solde sans créneau assuré");
+    assert!(
+        direct.is_err(),
+        "la base refuse un solde sans créneau assuré"
+    );
     let apres = Cadre::apres_les_seances();
-    let bilan = x.ent.suivre_rattrapages_etab_a(x.etab, apres).await.unwrap();
+    let bilan = x
+        .ent
+        .suivre_rattrapages_etab_a(x.etab, apres)
+        .await
+        .unwrap();
     assert_eq!(bilan.soldes, 0, "sans appel fait, la tâche ne solde rien");
     assert_eq!(x.rattrapage(x.dir, "direction", r).await.etat, "planifie");
     // 6. L'appel est fait (socle 12) sur la séance ajoutée : la tâche assure le créneau et solde, une seule fois.
     x.appel_valide(ajoutee, x.prof).await;
-    let bilan = x.ent.suivre_rattrapages_etab_a(x.etab, apres).await.unwrap();
+    let bilan = x
+        .ent
+        .suivre_rattrapages_etab_a(x.etab, apres)
+        .await
+        .unwrap();
     assert_eq!(bilan.soldes, 1, "{bilan:?}");
     let d = x.rattrapage(x.prof, "prof", r).await;
-    assert_eq!((d.etat.as_str(), d.heures_assurees, d.heures_restantes), ("solde", 1.0, 0.0));
-    assert_eq!((d.creneaux[0].etat.as_str(), d.creneaux[0].preuve.as_deref()), ("assure", Some("appel")));
+    assert_eq!(
+        (d.etat.as_str(), d.heures_assurees, d.heures_restantes),
+        ("solde", 1.0, 0.0)
+    );
+    assert_eq!(
+        (d.creneaux[0].etat.as_str(), d.creneaux[0].preuve.as_deref()),
+        ("assure", Some("appel"))
+    );
     assert_eq!(x.nb_events("absence_personnel.rattrapage_solde").await, 1);
-    assert_eq!(x.ent.suivre_rattrapages_etab_a(x.etab, apres).await.unwrap().soldes, 0, "idempotent");
+    assert_eq!(
+        x.ent
+            .suivre_rattrapages_etab_a(x.etab, apres)
+            .await
+            .unwrap()
+            .soldes,
+        0,
+        "idempotent"
+    );
     assert_eq!(x.nb_events("absence_personnel.rattrapage_solde").await, 1);
     // 7. Clos : plus rien ne le change, ni le service, ni la base ; rien ne se supprime.
     let e = x
         .ent
-        .prolonger_rattrapage_for_actor(x.etab, x.dir, "direction", r, &ProlongerRattrapageBody { echeance: fin_annee + Duration::days(30), motif_code: "calendrier".into() })
+        .prolonger_rattrapage_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            r,
+            &ProlongerRattrapageBody {
+                echeance: fin_annee + Duration::days(30),
+                motif_code: "calendrier".into(),
+            },
+        )
         .await
         .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
@@ -4711,13 +7442,28 @@ async fn a8_un_rattrapage_du_est_solde_par_une_seance_ajoutee_assuree() {
         .bind(preuve)
         .execute(x.ent.pool())
         .await;
-        assert!(r.is_err(), "créneau assuré sans fait accepté ({preuve:?}, {seance:?})");
+        assert!(
+            r.is_err(),
+            "créneau assuré sans fait accepté ({preuve:?}, {seance:?})"
+        );
     }
     // 9. Cloisonnement d'établissement.
     let autre = Cadre::nouveau().await.unwrap();
-    let e = autre.ent.rattrapage_for_actor(autre.etab, autre.dir, "direction", r).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Domain(DomainError::NotFound)), "{e:?}");
-    assert!(autre.ent.rattrapages_for_actor(autre.etab, autre.dir, "direction", false).await.unwrap().is_empty());
+    let e = autre
+        .ent
+        .rattrapage_for_actor(autre.etab, autre.dir, "direction", r)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Domain(DomainError::NotFound)),
+        "{e:?}"
+    );
+    assert!(autre
+        .ent
+        .rattrapages_for_actor(autre.etab, autre.dir, "direction", false)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 impl Cadre {
@@ -4748,61 +7494,158 @@ async fn a8_relance_echeance_prolongation_retenue_et_abandon() {
     let cours2 = x.seance_du(x.creneau_de(x.prof2).await, 1).await;
     let (_aj, debut, fin) = x.seance_ajoutee(cours2, x.prof2, 3, (17, 0), (18, 0)).await;
     x.ent
-        .proposer_creneaux_a(x.etab, x.prof2, "prof", r2, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut, fin }] }, x.avant_les_seances())
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof2,
+            "prof",
+            r2,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody { debut, fin }],
+            },
+            x.avant_les_seances(),
+        )
         .await
         .unwrap();
     // 1. J+9 : rien. J+11 : relance des deux rattrapages sans créneau, une seule fois.
     let j9 = chrono::Utc::now() + Duration::days(9);
-    assert_eq!(x.ent.suivre_rattrapages_etab_a(x.etab, j9).await.unwrap().relances, 0);
+    assert_eq!(
+        x.ent
+            .suivre_rattrapages_etab_a(x.etab, j9)
+            .await
+            .unwrap()
+            .relances,
+        0
+    );
     let j11 = chrono::Utc::now() + Duration::days(11);
     let b = x.ent.suivre_rattrapages_etab_a(x.etab, j11).await.unwrap();
     assert_eq!(b.relances, 2, "{b:?}");
     assert_eq!(x.nb_events("absence_personnel.rattrapage_relance").await, 2);
-    assert_eq!(x.ent.suivre_rattrapages_etab_a(x.etab, j11).await.unwrap().relances, 0, "relance unique");
+    assert_eq!(
+        x.ent
+            .suivre_rattrapages_etab_a(x.etab, j11)
+            .await
+            .unwrap()
+            .relances,
+        0,
+        "relance unique"
+    );
     assert_eq!(x.nb_events("absence_personnel.rattrapage_relance").await, 2);
     // 2. Échéance dépassée : alerte une seule fois par échéance ; un rattrapage en retard se lit comme tel.
-    let apres_fin = (fin_annee + Duration::days(2)).and_hms_opt(12, 0, 0).unwrap().and_utc();
-    let b = x.ent.suivre_rattrapages_etab_a(x.etab, apres_fin).await.unwrap();
+    let apres_fin = (fin_annee + Duration::days(2))
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_utc();
+    let b = x
+        .ent
+        .suivre_rattrapages_etab_a(x.etab, apres_fin)
+        .await
+        .unwrap();
     assert_eq!(b.alertes_echeance, 3, "{b:?}");
-    assert_eq!(x.ent.suivre_rattrapages_etab_a(x.etab, apres_fin).await.unwrap().alertes_echeance, 0);
+    assert_eq!(
+        x.ent
+            .suivre_rattrapages_etab_a(x.etab, apres_fin)
+            .await
+            .unwrap()
+            .alertes_echeance,
+        0
+    );
     assert_eq!(x.nb_events("absence_personnel.rattrapage_echu").await, 3);
     // 3. Prolonger : motif codé, jamais en arrière, droit de valider ; l'alerte peut se redéclencher.
     let prolonger = |u: Uuid, ro: &'static str, id: Uuid, e: NaiveDate, m: &str| {
         let ent = &x.ent;
         let etab = x.etab;
-        let b = ProlongerRattrapageBody { echeance: e, motif_code: m.into() };
-        async move { ent.prolonger_rattrapage_for_actor(etab, u, ro, id, &b).await }
+        let b = ProlongerRattrapageBody {
+            echeance: e,
+            motif_code: m.into(),
+        };
+        async move {
+            ent.prolonger_rattrapage_for_actor(etab, u, ro, id, &b)
+                .await
+        }
     };
     let nouvelle = fin_annee + Duration::days(30);
-    for (u, ro) in [(x.prof, "prof"), (x.sec, "administratif"), (x.compta, "compta")] {
-        let e = prolonger(u, ro, r1, nouvelle, "calendrier").await.unwrap_err();
+    for (u, ro) in [
+        (x.prof, "prof"),
+        (x.sec, "administratif"),
+        (x.compta, "compta"),
+    ] {
+        let e = prolonger(u, ro, r1, nouvelle, "calendrier")
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
-    let e = prolonger(x.dir, "direction", r1, nouvelle, "il était fatigué").await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "un motif est un code : {e:?}");
-    let e = prolonger(x.dir, "direction", r1, fin_annee, "calendrier").await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "jamais en arrière : {e:?}");
-    let d = prolonger(x.dir, "direction", r1, nouvelle, "calendrier").await.unwrap();
-    assert_eq!((d.etat.as_str(), d.echeance, d.motif_code.as_deref(), d.en_retard), ("prolonge", nouvelle, Some("calendrier"), false));
-    let apres_nouvelle = (nouvelle + Duration::days(2)).and_hms_opt(12, 0, 0).unwrap().and_utc();
-    assert_eq!(x.ent.suivre_rattrapages_etab_a(x.etab, apres_nouvelle).await.unwrap().alertes_echeance, 1, "seul le prolongé alerte à nouveau");
+    let e = prolonger(x.dir, "direction", r1, nouvelle, "il était fatigué")
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "un motif est un code : {e:?}"
+    );
+    let e = prolonger(x.dir, "direction", r1, fin_annee, "calendrier")
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "jamais en arrière : {e:?}"
+    );
+    let d = prolonger(x.dir, "direction", r1, nouvelle, "calendrier")
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            d.etat.as_str(),
+            d.echeance,
+            d.motif_code.as_deref(),
+            d.en_retard
+        ),
+        ("prolonge", nouvelle, Some("calendrier"), false)
+    );
+    let apres_nouvelle = (nouvelle + Duration::days(2))
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_utc();
+    assert_eq!(
+        x.ent
+            .suivre_rattrapages_etab_a(x.etab, apres_nouvelle)
+            .await
+            .unwrap()
+            .alertes_echeance,
+        1,
+        "seul le prolongé alerte à nouveau"
+    );
     // 4. Requalifier en retenue ★ : traitement de l'absence suivi, décision tracée, événement, plus rien ensuite.
     let retenue = |u: Uuid, ro: &'static str, id: Uuid| {
         let ent = &x.ent;
         let etab = x.etab;
-        async move { ent.requalifier_en_retenue_for_actor(etab, u, ro, id, &DecisionRattrapageBody { motif_code: Some("decision_direction".into()) }).await }
+        async move {
+            ent.requalifier_en_retenue_for_actor(
+                etab,
+                u,
+                ro,
+                id,
+                &DecisionRattrapageBody {
+                    motif_code: Some("decision_direction".into()),
+                },
+            )
+            .await
+        }
     };
     let e = retenue(x.prof, "prof", r1).await.unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     let d = retenue(x.dir, "direction", r1).await.unwrap();
     assert_eq!(d.etat, "retenue");
-    let traitement: String = sqlx::query_scalar("SELECT traitement FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(a1)
-        .fetch_one(x.ent.pool())
-        .await
-        .unwrap();
-    assert_eq!(traitement, "service_non_fait", "agent de l'État : la retenue se décide hors ScolIA (R-11)");
+    let traitement: String = sqlx::query_scalar(
+        "SELECT traitement FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(a1)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        traitement, "service_non_fait",
+        "agent de l'État : la retenue se décide hors ScolIA (R-11)"
+    );
     let decisions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_absp_decision WHERE etablissement_id = $1 AND absence_id = $2 AND type = 'traitement' AND traitement_apres = 'service_non_fait'",
     )
@@ -4812,26 +7655,51 @@ async fn a8_relance_echeance_prolongation_retenue_et_abandon() {
     .await
     .unwrap();
     assert_eq!(decisions, 1);
-    assert_eq!(x.nb_events("absence_personnel.rattrapage_retenue").await, 1, "l'agent est prévenu");
+    assert_eq!(
+        x.nb_events("absence_personnel.rattrapage_retenue").await,
+        1,
+        "l'agent est prévenu"
+    );
     let e = retenue(x.dir, "direction", r1).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "clos : {e:?}");
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "clos : {e:?}"
+    );
     // 5. Abandonner : direction seule, motif code obligatoire.
     let abandon = |u: Uuid, ro: &'static str, id: Uuid, m: Option<&str>| {
         let ent = &x.ent;
         let etab = x.etab;
-        let b = DecisionRattrapageBody { motif_code: m.map(str::to_string) };
-        async move { ent.abandonner_rattrapage_for_actor(etab, u, ro, id, &b).await }
+        let b = DecisionRattrapageBody {
+            motif_code: m.map(str::to_string),
+        };
+        async move {
+            ent.abandonner_rattrapage_for_actor(etab, u, ro, id, &b)
+                .await
+        }
     };
     for (u, ro) in [(x.prof3, "prof"), (x.sec, "administratif"), (x.cpe, "cpe")] {
         let e = abandon(u, ro, r3, Some("impossible")).await.unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
     let e = abandon(x.dir, "direction", r3, None).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-    let e = abandon(x.dir, "direction", r3, Some("parce que")).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
-    let d = abandon(x.dir, "direction", r3, Some("impossible")).await.unwrap();
-    assert_eq!((d.etat.as_str(), d.motif_code.as_deref()), ("abandonne", Some("impossible")));
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
+    let e = abandon(x.dir, "direction", r3, Some("parce que"))
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
+    let d = abandon(x.dir, "direction", r3, Some("impossible"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.etat.as_str(), d.motif_code.as_deref()),
+        ("abandonne", Some("impossible"))
+    );
     // 6. Jamais la nature dans les événements ni le journal du rattrapage ; le journal consigne chaque décision.
     let events: String = sqlx::query_scalar(
         "SELECT COALESCE(string_agg(payload::text, ' '), '') FROM ent_metier_event
@@ -4841,29 +7709,76 @@ async fn a8_relance_echeance_prolongation_retenue_et_abandon() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    assert!(!events.contains("convenance") && !events.contains("nature"), "{events}");
+    assert!(
+        !events.contains("convenance") && !events.contains("nature"),
+        "{events}"
+    );
     let journal: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_absp_journal WHERE etablissement_id = $1 AND objet = 'absence' AND action LIKE 'rattrapage%'")
         .bind(x.etab)
         .fetch_one(x.ent.pool())
         .await
         .unwrap();
-    assert!(journal >= 4, "création, prolongation, retenue, abandon : {journal}");
+    assert!(
+        journal >= 4,
+        "création, prolongation, retenue, abandon : {journal}"
+    );
     // 7. Heures de service d'un salarié (pas de séance) : confirmées sans séance, assurées par attestation.
-    sqlx::query("UPDATE ent_absp_rattrapage SET forme = 'service' WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(r2)
-        .execute(x.ent.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_absp_rattrapage SET forme = 'service' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(r2)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
     let d = x.rattrapage(x.dir, "direction", r2).await;
     let creneau = d.creneaux[0].id;
     // (le créneau proposé ne porte aucune séance : on le confirme sans séance, puis la direction l'atteste).
-    let d = x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r2, creneau, &ConfirmerCreneauBody::default()).await.unwrap();
+    let d = x
+        .ent
+        .confirmer_creneau_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            r2,
+            creneau,
+            &ConfirmerCreneauBody::default(),
+        )
+        .await
+        .unwrap();
     assert_eq!(d.creneaux[0].seance_id, None);
-    let e = x.ent.attester_creneau_a(x.etab, x.prof2, "prof", r2, creneau, Cadre::apres_les_seances()).await.unwrap_err();
-    assert!(matches!(e, EntDbError::Forbidden), "l'agent n'atteste pas : {e:?}");
-    let d = x.ent.attester_creneau_a(x.etab, x.cpe, "cpe", r2, creneau, Cadre::apres_les_seances()).await.unwrap();
-    assert_eq!((d.etat.as_str(), d.creneaux[0].preuve.as_deref()), ("solde", Some("attestation")));
+    let e = x
+        .ent
+        .attester_creneau_a(
+            x.etab,
+            x.prof2,
+            "prof",
+            r2,
+            creneau,
+            Cadre::apres_les_seances(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, EntDbError::Forbidden),
+        "l'agent n'atteste pas : {e:?}"
+    );
+    let d = x
+        .ent
+        .attester_creneau_a(
+            x.etab,
+            x.cpe,
+            "cpe",
+            r2,
+            creneau,
+            Cadre::apres_les_seances(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.etat.as_str(), d.creneaux[0].preuve.as_deref()),
+        ("solde", Some("attestation"))
+    );
 }
 
 /// Jamais deux créneaux retenus qui se chevauchent pour un même agent (exclusion en base, quel que soit le chemin) ;
@@ -4886,25 +7801,88 @@ async fn a8_jamais_deux_creneaux_retenus_qui_se_chevauchent() {
         2,
     )
     .await;
-    let (s2, debut2, fin2) = x.seance_ajoutee(cours2, x.prof, 3, (17, 30), (18, 30)).await;
+    let (s2, debut2, fin2) = x
+        .seance_ajoutee(cours2, x.prof, 3, (17, 30), (18, 30))
+        .await;
     let avant = x.avant_les_seances();
-    let c1 = x.ent.proposer_creneaux_a(x.etab, x.prof, "prof", r1, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut, fin }] }, avant).await.unwrap().creneaux[0].id;
-    let c2 = x
+    let c1 = x
         .ent
-        .proposer_creneaux_a(x.etab, x.prof, "prof", r2, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut: debut2, fin: fin2 }] }, avant)
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof,
+            "prof",
+            r1,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody { debut, fin }],
+            },
+            avant,
+        )
         .await
         .unwrap()
         .creneaux[0]
         .id;
-    x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r1, c1, &ConfirmerCreneauBody { seance_id: Some(s1) }).await.unwrap();
+    let c2 = x
+        .ent
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof,
+            "prof",
+            r2,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody {
+                    debut: debut2,
+                    fin: fin2,
+                }],
+            },
+            avant,
+        )
+        .await
+        .unwrap()
+        .creneaux[0]
+        .id;
+    x.ent
+        .confirmer_creneau_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            r1,
+            c1,
+            &ConfirmerCreneauBody {
+                seance_id: Some(s1),
+            },
+        )
+        .await
+        .unwrap();
     // Le second chevauche le premier (17 h 30 – 18 h 30 contre 17 h – 18 h) : refusé, et l'état de r2 ne bouge pas.
-    let e = x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r2, c2, &ConfirmerCreneauBody { seance_id: Some(s2) }).await.unwrap_err();
+    let e = x
+        .ent
+        .confirmer_creneau_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            r2,
+            c2,
+            &ConfirmerCreneauBody {
+                seance_id: Some(s2),
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     assert_eq!(x.rattrapage(x.dir, "direction", r2).await.etat, "du");
     // Même séance pour un second créneau : refusée aussi (une séance, un créneau).
     let c3 = x
         .ent
-        .proposer_creneaux_a(x.etab, x.prof, "prof", r2, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut, fin }] }, avant)
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof,
+            "prof",
+            r2,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody { debut, fin }],
+            },
+            avant,
+        )
         .await
         .unwrap()
         .creneaux
@@ -4912,55 +7890,151 @@ async fn a8_jamais_deux_creneaux_retenus_qui_se_chevauchent() {
         .find(|c| c.debut == debut)
         .unwrap()
         .id;
-    let e = x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r2, c3, &ConfirmerCreneauBody { seance_id: Some(s1) }).await.unwrap_err();
+    let e = x
+        .ent
+        .confirmer_creneau_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            r2,
+            c3,
+            &ConfirmerCreneauBody {
+                seance_id: Some(s1),
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     // Concurrence : deux confirmations simultanées de créneaux qui se chevauchent, une seule passe.
     let (s4, d4, f4) = x.seance_ajoutee(cours2, x.prof, 4, (17, 0), (18, 0)).await;
     let (s5, d5, f5) = x.seance_ajoutee(cours, x.prof, 4, (17, 30), (18, 30)).await;
-    let n4 = x.ent.proposer_creneaux_a(x.etab, x.prof, "prof", r1, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut: d4, fin: f4 }] }, avant).await.unwrap();
-    let n5 = x.ent.proposer_creneaux_a(x.etab, x.prof, "prof", r2, &ProposerCreneauxBody { creneaux: vec![PlageRattrapageBody { debut: d5, fin: f5 }] }, avant).await.unwrap();
+    let n4 = x
+        .ent
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof,
+            "prof",
+            r1,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody { debut: d4, fin: f4 }],
+            },
+            avant,
+        )
+        .await
+        .unwrap();
+    let n5 = x
+        .ent
+        .proposer_creneaux_a(
+            x.etab,
+            x.prof,
+            "prof",
+            r2,
+            &ProposerCreneauxBody {
+                creneaux: vec![PlageRattrapageBody { debut: d5, fin: f5 }],
+            },
+            avant,
+        )
+        .await
+        .unwrap();
     let k4 = n4.creneaux.iter().find(|c| c.debut == d4).unwrap().id;
     let k5 = n5.creneaux.iter().find(|c| c.debut == d5).unwrap().id;
-    let (b4, b5) = (ConfirmerCreneauBody { seance_id: Some(s4) }, ConfirmerCreneauBody { seance_id: Some(s5) });
-    let (u1, u2) = tokio::join!(
-        x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r1, k4, &b4),
-        x.ent.confirmer_creneau_for_actor(x.etab, x.dir, "direction", r2, k5, &b5),
+    let (b4, b5) = (
+        ConfirmerCreneauBody {
+            seance_id: Some(s4),
+        },
+        ConfirmerCreneauBody {
+            seance_id: Some(s5),
+        },
     );
-    assert_eq!(u1.is_ok() as u8 + u2.is_ok() as u8, 1, "une seule confirmation passe : {u1:?} / {u2:?}");
+    let (u1, u2) = tokio::join!(
+        x.ent
+            .confirmer_creneau_for_actor(x.etab, x.dir, "direction", r1, k4, &b4),
+        x.ent
+            .confirmer_creneau_for_actor(x.etab, x.dir, "direction", r2, k5, &b5),
+    );
+    assert_eq!(
+        u1.is_ok() as u8 + u2.is_ok() as u8,
+        1,
+        "une seule confirmation passe : {u1:?} / {u2:?}"
+    );
     let retenus: i64 = x.compter("SELECT count(*) FROM ent_absp_rattrapage_creneau WHERE etablissement_id = $1 AND etat = 'confirme'").await;
-    assert_eq!(retenus, 2, "le premier créneau confirmé et un seul des deux concurrents");
+    assert_eq!(
+        retenus, 2,
+        "le premier créneau confirmé et un seul des deux concurrents"
+    );
 }
 
 /// ABP-198 : les séances d'élèves non assurées se proposent au socle 10, sans dette d'un agent, sans nom ni nature.
 #[tokio::test]
 async fn a8_heures_d_eleves_perdues_sont_une_proposition_sans_dette() {
     let x = cadre!();
-    let (abs, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 30)).await;
-    sqlx::query("UPDATE ent_absp_impact SET etat = 'non_assure' WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(impact)
-        .execute(x.ent.pool())
+    let (abs, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 30))
+        .await;
+    sqlx::query(
+        "UPDATE ent_absp_impact SET etat = 'non_assure' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(impact)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
+    let (du, au) = (x.jour(1) - Duration::days(1), x.jour(1) + Duration::days(1));
+    let v = x
+        .ent
+        .heures_eleves_perdues_for_actor(x.etab, x.dir, "direction", du, au)
         .await
         .unwrap();
-    let (du, au) = (x.jour(1) - Duration::days(1), x.jour(1) + Duration::days(1));
-    let v = x.ent.heures_eleves_perdues_for_actor(x.etab, x.dir, "direction", du, au).await.unwrap();
     assert_eq!(v.len(), 1, "{v:?}");
-    assert_eq!((v[0].minutes, v[0].classe.as_str()), (90, x.classe.as_str()));
+    assert_eq!(
+        (v[0].minutes, v[0].classe.as_str()),
+        (90, x.classe.as_str())
+    );
     let json = serde_json::to_string(&v).unwrap();
-    assert!(!json.contains("convenance") && !json.contains("nature") && !json.contains(&x.prof.to_string()), "{json}");
+    assert!(
+        !json.contains("convenance")
+            && !json.contains("nature")
+            && !json.contains(&x.prof.to_string()),
+        "{json}"
+    );
     // Aucune dette d'un agent : ni rattrapage, ni créneau.
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_rattrapage WHERE etablissement_id = $1").await, 0);
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_absp_rattrapage WHERE etablissement_id = $1")
+            .await,
+        0
+    );
     let _ = abs;
     // Droit : l'adjoint et la direction ; ni le secrétariat, ni un professeur, ni la comptabilité ; fenêtre bornée.
-    for (u, ro) in [(x.sec, "administratif"), (x.prof, "prof"), (x.compta, "compta"), (x.cpe, "cpe")] {
-        let e = x.ent.heures_eleves_perdues_for_actor(x.etab, u, ro, du, au).await.unwrap_err();
+    for (u, ro) in [
+        (x.sec, "administratif"),
+        (x.prof, "prof"),
+        (x.compta, "compta"),
+        (x.cpe, "cpe"),
+    ] {
+        let e = x
+            .ent
+            .heures_eleves_perdues_for_actor(x.etab, u, ro, du, au)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
-    let e = x.ent.heures_eleves_perdues_for_actor(x.etab, x.dir, "direction", du, du + Duration::days(200)).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
+    let e = x
+        .ent
+        .heures_eleves_perdues_for_actor(x.etab, x.dir, "direction", du, du + Duration::days(200))
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "{e:?}"
+    );
     // Cloisonnement.
     let autre = Cadre::nouveau().await.unwrap();
-    assert!(autre.ent.heures_eleves_perdues_for_actor(autre.etab, autre.dir, "direction", du, au).await.unwrap().is_empty());
+    assert!(autre
+        .ent
+        .heures_eleves_perdues_for_actor(autre.etab, autre.dir, "direction", du, au)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 // ═══════════════════════════════════════════════ LOT A9 : ABSENCES COLLECTIVES ═══════════════════════════════════════════════
@@ -4976,7 +8050,15 @@ impl Cadre {
     }
 
     /// Séance du créneau `creneau` le jour `jour` (de l'établissement), horaires `(d, f)`, pour `prof`.
-    async fn seance_le(&self, creneau: Uuid, prof: Uuid, jour: NaiveDate, d: (u32, u32), f: (u32, u32), classe: (&str, Uuid)) -> Uuid {
+    async fn seance_le(
+        &self,
+        creneau: Uuid,
+        prof: Uuid,
+        jour: NaiveDate,
+        d: (u32, u32),
+        f: (u32, u32),
+        classe: (&str, Uuid),
+    ) -> Uuid {
         let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 ORDER BY date_debut DESC LIMIT 1")
             .bind(self.etab)
             .fetch_one(self.ent.pool())
@@ -5012,7 +8094,16 @@ impl Cadre {
 
     async fn greve_declaree(&self, user: Uuid, jour: NaiveDate) -> GrevisteDto {
         self.ent
-            .declarer_greve_for_actor(self.etab, user, "prof", &DeclarerGreveBody { jour, heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 30)) })
+            .declarer_greve_for_actor(
+                self.etab,
+                user,
+                "prof",
+                &DeclarerGreveBody {
+                    jour,
+                    heure_debut: Some(t(8, 0)),
+                    heure_fin: Some(t(12, 30)),
+                },
+            )
             .await
             .unwrap_or_else(|e| panic!("déclaration de grève refusée : {e:?}"))
     }
@@ -5032,7 +8123,11 @@ impl Cadre {
 async fn a9_la_greve_du_matin_se_coche_sur_douze_agents_en_une_seule_liste() {
     let x = cadre!();
     let jour = x.matin_de_greve().await;
-    let mut agents = vec![x.agent(x.prof).await, x.agent(x.prof2).await, x.agent(x.prof3).await];
+    let mut agents = vec![
+        x.agent(x.prof).await,
+        x.agent(x.prof2).await,
+        x.agent(x.prof3).await,
+    ];
     for _ in 0..9 {
         agents.push(x.prof_de_plus().await.1);
     }
@@ -5044,45 +8139,128 @@ async fn a9_la_greve_du_matin_se_coche_sur_douze_agents_en_une_seule_liste() {
     let cocher = |jour: NaiveDate, a: Vec<Uuid>, d: Option<NaiveTime>, f: Option<NaiveTime>| {
         let ent = &x.ent;
         let (etab, dir) = (x.etab, x.dir);
-        async move { ent.cocher_grevistes_for_actor(etab, dir, "direction", &CocherGrevistesBody { jour, heure_debut: d, heure_fin: f, agents: a }).await }
+        async move {
+            ent.cocher_grevistes_for_actor(
+                etab,
+                dir,
+                "direction",
+                &CocherGrevistesBody {
+                    jour,
+                    heure_debut: d,
+                    heure_fin: f,
+                    agents: a,
+                },
+            )
+            .await
+        }
     };
     // Refus nets, sans effet : d'avance, heures incomplètes, liste vide, trop longue.
-    let e = cocher(jour + Duration::days(1), agents.clone(), Some(t(8, 0)), Some(t(12, 30))).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "pas de pré-déclaration (R-11) : {e:?}");
-    for (a, d, f) in [(agents.clone(), Some(t(8, 0)), None), (vec![], None, None), ((0..301).map(|_| Uuid::new_v4()).collect(), None, None)] {
+    let e = cocher(
+        jour + Duration::days(1),
+        agents.clone(),
+        Some(t(8, 0)),
+        Some(t(12, 30)),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Conflit),
+        "pas de pré-déclaration (R-11) : {e:?}"
+    );
+    for (a, d, f) in [
+        (agents.clone(), Some(t(8, 0)), None),
+        (vec![], None, None),
+        ((0..301).map(|_| Uuid::new_v4()).collect(), None, None),
+    ] {
         let e = cocher(jour, a, d, f).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "{e:?}");
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Invalide),
+            "{e:?}"
+        );
     }
-    assert_eq!(x.nb_absences_greve().await, 0, "aucun refus n'a laissé de trace");
+    assert_eq!(
+        x.nb_absences_greve().await,
+        0,
+        "aucun refus n'a laissé de trace"
+    );
     // Seule la direction coche : ni le secrétariat, ni la vie scolaire, ni l'accueil, ni la comptabilité, ni un professeur.
-    for (u, ro) in [(x.sec, "administratif"), (x.cpe, "cpe"), (x.accueil, "accueil"), (x.compta, "compta"), (x.prof, "prof"), (x.admin, "admin")] {
+    for (u, ro) in [
+        (x.sec, "administratif"),
+        (x.cpe, "cpe"),
+        (x.accueil, "accueil"),
+        (x.compta, "compta"),
+        (x.prof, "prof"),
+        (x.admin, "admin"),
+    ] {
         let e = x
             .ent
-            .cocher_grevistes_for_actor(x.etab, u, ro, &CocherGrevistesBody { jour, heure_debut: None, heure_fin: None, agents: agents.clone() })
+            .cocher_grevistes_for_actor(
+                x.etab,
+                u,
+                ro,
+                &CocherGrevistesBody {
+                    jour,
+                    heure_debut: None,
+                    heure_fin: None,
+                    agents: agents.clone(),
+                },
+            )
             .await
             .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
     // La liste du matin : douze absences, une par agent, toutes signalées, nature « grève ».
-    let r = cocher(jour, cochees, Some(t(8, 0)), Some(t(12, 30))).await.unwrap();
-    assert_eq!((r.grevistes.len(), r.deja_absents.len(), r.refuses.clone()), (12, 0, vec![inconnu]), "{r:?}");
+    let r = cocher(jour, cochees, Some(t(8, 0)), Some(t(12, 30)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.grevistes.len(), r.deja_absents.len(), r.refuses.clone()),
+        (12, 0, vec![inconnu]),
+        "{r:?}"
+    );
     assert!(r.grevistes.iter().all(|g| g.etat == "signalee"));
     let mut vus: Vec<Uuid> = r.grevistes.iter().map(|g| g.agent_id).collect();
     vus.sort();
     let mut attendus = agents.clone();
     attendus.sort();
     assert_eq!(vus, attendus);
-    assert_eq!(x.nb_absences_greve().await, 12, "une seule liste : douze absences, pas une de plus");
+    assert_eq!(
+        x.nb_absences_greve().await,
+        12,
+        "une seule liste : douze absences, pas une de plus"
+    );
     assert_eq!(x.nb_events("absence_personnel.signalee").await, 12);
     // Rejouer la même liste ne double rien : les douze sont signalés « déjà absents ».
-    let r2 = cocher(jour, agents.clone(), Some(t(8, 0)), Some(t(12, 30))).await.unwrap();
-    assert_eq!((r2.grevistes.len(), r2.deja_absents.len()), (0, 12), "{r2:?}");
+    let r2 = cocher(jour, agents.clone(), Some(t(8, 0)), Some(t(12, 30)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r2.grevistes.len(), r2.deja_absents.len()),
+        (0, 12),
+        "{r2:?}"
+    );
     assert_eq!(x.nb_absences_greve().await, 12);
     // La liste du jour : la même, pour la direction et pour le secrétariat.
-    let l = x.ent.grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let l = x
+        .ent
+        .grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     assert_eq!(l.len(), 12);
-    assert_eq!(x.ent.grevistes_du_jour_for_actor(x.etab, x.sec, "administratif", jour).await.unwrap().len(), 12);
-    assert!(x.ent.grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour - Duration::days(3)).await.unwrap().is_empty());
+    assert_eq!(
+        x.ent
+            .grevistes_du_jour_for_actor(x.etab, x.sec, "administratif", jour)
+            .await
+            .unwrap()
+            .len(),
+        12
+    );
+    assert!(x
+        .ent
+        .grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour - Duration::days(3))
+        .await
+        .unwrap()
+        .is_empty());
     // Les lignes ne portent ni motif ni texte libre ; la nature est « grève ».
     let nature_unique: i64 = x
         .compter("SELECT count(DISTINCT n.code) FROM ent_absp_absence a JOIN ent_absp_nature n ON n.id = a.nature_id WHERE a.etablissement_id = $1")
@@ -5090,7 +8268,12 @@ async fn a9_la_greve_du_matin_se_coche_sur_douze_agents_en_une_seule_liste() {
     assert_eq!(nature_unique, 1);
     // Un autre établissement ne voit rien de cette liste.
     let autre = Cadre::nouveau().await.unwrap();
-    assert!(autre.ent.grevistes_du_jour_for_actor(autre.etab, autre.dir, "direction", jour).await.unwrap().is_empty());
+    assert!(autre
+        .ent
+        .grevistes_du_jour_for_actor(autre.etab, autre.dir, "direction", jour)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// CRITÈRE A9 (2) : AUCUNE LISTE DE GRÉVISTES HORS DU CERCLE AUTORISÉ. La liste n'est lisible que de la direction et du
@@ -5102,40 +8285,116 @@ async fn a9_aucune_liste_de_grevistes_hors_du_cercle_autorise() {
     let jour = x.matin_de_greve().await;
     let (a1, a2) = (x.agent(x.prof).await, x.agent(x.prof2).await);
     x.ent
-        .cocher_grevistes_for_actor(x.etab, x.dir, "direction", &CocherGrevistesBody { jour, heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 30)), agents: vec![a1, a2] })
+        .cocher_grevistes_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &CocherGrevistesBody {
+                jour,
+                heure_debut: Some(t(8, 0)),
+                heure_fin: Some(t(12, 30)),
+                agents: vec![a1, a2],
+            },
+        )
         .await
         .unwrap();
     // 1. Refusés net, jamais une liste vide : un professeur, un collègue, la vie scolaire, l'accueil, la comptabilité, l'admin.
-    for (u, ro) in [(x.prof, "prof"), (x.prof2, "prof"), (x.prof3, "prof"), (x.cpe, "cpe"), (x.accueil, "accueil"), (x.compta, "compta"), (x.admin, "admin")] {
-        let e = x.ent.grevistes_du_jour_for_actor(x.etab, u, ro, jour).await.unwrap_err();
+    for (u, ro) in [
+        (x.prof, "prof"),
+        (x.prof2, "prof"),
+        (x.prof3, "prof"),
+        (x.cpe, "cpe"),
+        (x.accueil, "accueil"),
+        (x.compta, "compta"),
+        (x.admin, "admin"),
+    ] {
+        let e = x
+            .ent
+            .grevistes_du_jour_for_actor(x.etab, u, ro, jour)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
     // Un compte famille n'est pas du personnel.
     let parent = compte(&x.ent, x.etab, "parent").await;
-    let e = x.ent.grevistes_du_jour_for_actor(x.etab, parent, "parent", jour).await.unwrap_err();
+    let e = x
+        .ent
+        .grevistes_du_jour_for_actor(x.etab, parent, "parent", jour)
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     // 2. Le cercle : direction et secrétariat.
-    assert_eq!(x.ent.grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour).await.unwrap().len(), 2);
-    assert_eq!(x.ent.grevistes_du_jour_for_actor(x.etab, x.sec, "administratif", jour).await.unwrap().len(), 2);
+    assert_eq!(
+        x.ent
+            .grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        x.ent
+            .grevistes_du_jour_for_actor(x.etab, x.sec, "administratif", jour)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
     // 3. La vue « organisation » (CPE, vie scolaire) dit qui est absent, jamais pourquoi : aucune trace de « grève ».
-    for (u, ro) in [(x.cpe, "cpe"), (x.sec, "administratif"), (x.dir, "direction")] {
-        let v = x.ent.absences_organisation_for_actor(x.etab, u, ro, jour, jour).await.unwrap();
+    for (u, ro) in [
+        (x.cpe, "cpe"),
+        (x.sec, "administratif"),
+        (x.dir, "direction"),
+    ] {
+        let v = x
+            .ent
+            .absences_organisation_for_actor(x.etab, u, ro, jour, jour)
+            .await
+            .unwrap();
         let texte = serde_json::to_string(&v).unwrap().to_lowercase();
         for interdit in ["greve", "grève", "nature", "mouvement"] {
-            assert!(!texte.contains(interdit), "{ro} : « {interdit} » dans la vue organisation : {texte}");
+            assert!(
+                !texte.contains(interdit),
+                "{ro} : « {interdit} » dans la vue organisation : {texte}"
+            );
         }
     }
     // 4. L'agent ne voit que la sienne ; un collègue ne voit rien de l'autre.
-    let mes = x.ent.mes_absences_for_actor(x.etab, x.prof, "prof").await.unwrap();
+    let mes = x
+        .ent
+        .mes_absences_for_actor(x.etab, x.prof, "prof")
+        .await
+        .unwrap();
     assert_eq!(mes.len(), 1);
     assert_eq!(mes[0].agent_id, a1);
-    assert!(x.ent.mes_absences_for_actor(x.etab, x.prof3, "prof").await.unwrap().is_empty());
+    assert!(x
+        .ent
+        .mes_absences_for_actor(x.etab, x.prof3, "prof")
+        .await
+        .unwrap()
+        .is_empty());
     // 5. Le tableau de crise : direction seule, sans nom ni nature.
-    let c = x.ent.tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let c = x
+        .ent
+        .tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     let texte = serde_json::to_string(&c).unwrap().to_lowercase();
-    assert!(!texte.contains("greve") && !texte.contains("nature") && !texte.contains(&a1.to_string()), "{texte}");
-    for (u, ro) in [(x.sec, "administratif"), (x.cpe, "cpe"), (x.prof, "prof"), (x.compta, "compta")] {
-        let e = x.ent.tableau_de_crise_for_actor(x.etab, u, ro, jour).await.unwrap_err();
+    assert!(
+        !texte.contains("greve") && !texte.contains("nature") && !texte.contains(&a1.to_string()),
+        "{texte}"
+    );
+    for (u, ro) in [
+        (x.sec, "administratif"),
+        (x.cpe, "cpe"),
+        (x.prof, "prof"),
+        (x.compta, "compta"),
+    ] {
+        let e = x
+            .ent
+            .tableau_de_crise_for_actor(x.etab, u, ro, jour)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
     // 6. Les événements ne portent jamais la nature : ni « greve », ni libellé.
@@ -5146,10 +8405,18 @@ async fn a9_aucune_liste_de_grevistes_hors_du_cercle_autorise() {
     .fetch_one(x.ent.pool())
     .await
     .unwrap();
-    assert!(!events.to_lowercase().contains("greve") && !events.to_lowercase().contains("grève"), "{events}");
+    assert!(
+        !events.to_lowercase().contains("greve") && !events.to_lowercase().contains("grève"),
+        "{events}"
+    );
     // 7. Cloisonnement : la direction d'un autre établissement ne lit rien.
     let autre = Cadre::nouveau().await.unwrap();
-    assert!(autre.ent.grevistes_du_jour_for_actor(autre.etab, autre.dir, "direction", jour).await.unwrap().is_empty());
+    assert!(autre
+        .ent
+        .grevistes_du_jour_for_actor(autre.etab, autre.dir, "direction", jour)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// ABP-254 : l'agent se déclare gréviste après coup (jamais d'avance) ; si la direction l'avait déjà coché, il confirme la
@@ -5162,25 +8429,70 @@ async fn a9_un_agent_se_declare_gréviste_apres_coup_sans_doublon() {
     // Déclaration d'un agent : absence déclarée (il la confirme lui-même), une seule, idempotente.
     let g = x.greve_declaree(x.prof, jour).await;
     assert_eq!(g.etat, "declaree");
-    assert_eq!(x.greve_declaree(x.prof, jour).await.absence_id, g.absence_id);
+    assert_eq!(
+        x.greve_declaree(x.prof, jour).await.absence_id,
+        g.absence_id
+    );
     assert_eq!(x.nb_absences_greve().await, 1);
     // Jamais d'avance, jamais très tard, jamais pour une autre personne qu'un agent du personnel.
     for j in [jour + Duration::days(1), jour - Duration::days(40)] {
-        let e = x.ent.declarer_greve_for_actor(x.etab, x.prof3, "prof", &DeclarerGreveBody { jour: j, heure_debut: None, heure_fin: None }).await.unwrap_err();
-        assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{j} : {e:?}");
+        let e = x
+            .ent
+            .declarer_greve_for_actor(
+                x.etab,
+                x.prof3,
+                "prof",
+                &DeclarerGreveBody {
+                    jour: j,
+                    heure_debut: None,
+                    heure_fin: None,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            est_refus(&e, crate::service::RefusMetier::Conflit),
+            "{j} : {e:?}"
+        );
     }
     let parent = compte(&x.ent, x.etab, "parent").await;
-    let e = x.ent.declarer_greve_for_actor(x.etab, parent, "parent", &DeclarerGreveBody { jour, heure_debut: None, heure_fin: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .declarer_greve_for_actor(
+            x.etab,
+            parent,
+            "parent",
+            &DeclarerGreveBody {
+                jour,
+                heure_debut: None,
+                heure_fin: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     // Déjà coché par la direction : l'agent CONFIRME la même absence (pas de doublon).
     let r = x
         .ent
-        .cocher_grevistes_for_actor(x.etab, x.dir, "direction", &CocherGrevistesBody { jour, heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 30)), agents: vec![a2] })
+        .cocher_grevistes_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &CocherGrevistesBody {
+                jour,
+                heure_debut: Some(t(8, 0)),
+                heure_fin: Some(t(12, 30)),
+                agents: vec![a2],
+            },
+        )
         .await
         .unwrap();
     assert_eq!(r.grevistes[0].etat, "signalee");
     let g2 = x.greve_declaree(x.prof2, jour).await;
-    assert_eq!((g2.absence_id, g2.etat.as_str()), (r.grevistes[0].absence_id, "declaree"));
+    assert_eq!(
+        (g2.absence_id, g2.etat.as_str()),
+        (r.grevistes[0].absence_id, "declaree")
+    );
     assert_eq!(x.nb_absences_greve().await, 2);
     // Déjà absent pour une autre raison : la direction qualifie, pas de seconde absence.
     x.ent
@@ -5188,11 +8500,29 @@ async fn a9_un_agent_se_declare_gréviste_apres_coup_sans_doublon() {
             x.etab,
             x.prof3,
             "prof",
-            &DeclarerAbsenceBody { nature_code: Some("convenance".into()), debut: jour, fin: jour, ..Default::default() },
+            &DeclarerAbsenceBody {
+                nature_code: Some("convenance".into()),
+                debut: jour,
+                fin: jour,
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
-    let e = x.ent.declarer_greve_for_actor(x.etab, x.prof3, "prof", &DeclarerGreveBody { jour, heure_debut: None, heure_fin: None }).await.unwrap_err();
+    let e = x
+        .ent
+        .declarer_greve_for_actor(
+            x.etab,
+            x.prof3,
+            "prof",
+            &DeclarerGreveBody {
+                jour,
+                heure_debut: None,
+                heure_fin: None,
+            },
+        )
+        .await
+        .unwrap_err();
     assert!(est_refus(&e, crate::service::RefusMetier::Conflit), "{e:?}");
     assert_eq!(x.nb_absences_greve().await, 2);
 }
@@ -5203,7 +8533,11 @@ async fn a9_un_agent_se_declare_gréviste_apres_coup_sans_doublon() {
 async fn a9_annulation_en_lot_et_tableau_de_crise() {
     let x = cadre!();
     let jour = x.matin_de_greve().await;
-    let (a1, a2, a3) = (x.agent(x.prof).await, x.agent(x.prof2).await, x.agent(x.prof3).await);
+    let (a1, a2, a3) = (
+        x.agent(x.prof).await,
+        x.agent(x.prof2).await,
+        x.agent(x.prof3).await,
+    );
     let (prof4, _) = x.prof_de_plus().await;
     let bis = x.classe_bis().await;
     let bis_id = x.classe_id_de(&bis).await;
@@ -5224,25 +8558,80 @@ async fn a9_annulation_en_lot_et_tableau_de_crise() {
     let s3 = x.seance_le(c3, x.prof3, jour, (10, 0), (11, 0), cl).await;
     let _s4 = x.seance_le(c4, prof4, jour, (11, 0), (12, 0), cl).await;
     x.ent
-        .cocher_grevistes_for_actor(x.etab, x.dir, "direction", &CocherGrevistesBody { jour, heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 30)), agents: vec![a1, a2, a3] })
+        .cocher_grevistes_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &CocherGrevistesBody {
+                jour,
+                heure_debut: Some(t(8, 0)),
+                heure_fin: Some(t(12, 30)),
+                agents: vec![a1, a2, a3],
+            },
+        )
         .await
         .unwrap();
     // Avant l'annulation : trois séances touchées sur quatre, toutes en attente.
-    let c = x.ent.tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let c = x
+        .ent
+        .tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     assert_eq!((c.seances, c.touchees), (4, 3), "{c:?}");
     assert_eq!(c.creneaux.len(), 4);
-    let huit = c.creneaux.iter().find(|k| k.heure_debut == t(8, 0)).unwrap();
-    assert_eq!((huit.seances, huit.touchees, huit.en_attente, huit.taux_impact_pct), (1, 1, 1, 100), "{huit:?}");
-    let onze = c.creneaux.iter().find(|k| k.heure_debut == t(11, 0)).unwrap();
+    let huit = c
+        .creneaux
+        .iter()
+        .find(|k| k.heure_debut == t(8, 0))
+        .unwrap();
+    assert_eq!(
+        (
+            huit.seances,
+            huit.touchees,
+            huit.en_attente,
+            huit.taux_impact_pct
+        ),
+        (1, 1, 1, 100),
+        "{huit:?}"
+    );
+    let onze = c
+        .creneaux
+        .iter()
+        .find(|k| k.heure_debut == t(11, 0))
+        .unwrap();
     assert_eq!((onze.touchees, onze.taux_impact_pct), (0, 0));
-    assert_eq!(c.classes_sans_cours, vec![CriseClasseDto { classe: bis.clone(), demi_journee: "journee".into() }], "la classe seule, sans cours : {c:?}");
+    assert_eq!(
+        c.classes_sans_cours,
+        vec![CriseClasseDto {
+            classe: bis.clone(),
+            demi_journee: "journee".into()
+        }],
+        "la classe seule, sans cours : {c:?}"
+    );
     // Annulation en lot : direction seule, et avec le droit sur l'emploi du temps.
     for (u, ro) in [(x.sec, "administratif"), (x.cpe, "cpe"), (x.prof, "prof")] {
-        let e = x.ent.annuler_seances_greve_for_actor(x.etab, u, ro, jour).await.unwrap_err();
+        let e = x
+            .ent
+            .annuler_seances_greve_for_actor(x.etab, u, ro, jour)
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
-    let b = x.ent.annuler_seances_greve_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
-    assert_eq!(b, AnnulationGreveDto { absences_confirmees: 3, absences_validees: 3, seances_annulees: 3, a_revoir: 0 }, "{b:?}");
+    let b = x
+        .ent
+        .annuler_seances_greve_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
+    assert_eq!(
+        b,
+        AnnulationGreveDto {
+            absences_confirmees: 3,
+            absences_validees: 3,
+            seances_annulees: 3,
+            a_revoir: 0
+        },
+        "{b:?}"
+    );
     for s in [s1, s2, s3] {
         let etat: String = sqlx::query_scalar("SELECT i.etat FROM ent_absp_impact i WHERE i.etablissement_id = $1 AND i.seance_id = $2")
             .bind(x.etab)
@@ -5253,21 +8642,44 @@ async fn a9_annulation_en_lot_et_tableau_de_crise() {
         assert_eq!(etat, "annule", "séance {s}");
     }
     // Les absences sont décidées : plus rien de signalé.
-    let l = x.ent.grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let l = x
+        .ent
+        .grevistes_du_jour_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     assert!(l.iter().all(|g| g.etat == "validee"), "{l:?}");
     // Idempotent : rien de plus à faire.
-    let b2 = x.ent.annuler_seances_greve_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let b2 = x
+        .ent
+        .annuler_seances_greve_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     assert_eq!(b2, AnnulationGreveDto::default(), "{b2:?}");
     // Après : les séances annulées sont des élèves sans cours ; la classe bis reste sans cours, x.classe garde 11 h.
-    let c = x.ent.tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
-    let huit = c.creneaux.iter().find(|k| k.heure_debut == t(8, 0)).unwrap();
+    let c = x
+        .ent
+        .tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
+    let huit = c
+        .creneaux
+        .iter()
+        .find(|k| k.heure_debut == t(8, 0))
+        .unwrap();
     assert_eq!((huit.non_assurees, huit.en_attente), (1, 0), "{huit:?}");
     assert_eq!(c.classes_sans_cours.len(), 1);
     assert_eq!(c.classes_sans_cours[0].classe, bis);
     // Un autre établissement n'a ni séance ni classe en crise.
     let autre = Cadre::nouveau().await.unwrap();
-    let vide = autre.ent.tableau_de_crise_for_actor(autre.etab, autre.dir, "direction", jour).await.unwrap();
-    assert_eq!((vide.seances, vide.touchees, vide.classes_sans_cours.len()), (0, 0, 0));
+    let vide = autre
+        .ent
+        .tableau_de_crise_for_actor(autre.etab, autre.dir, "direction", jour)
+        .await
+        .unwrap();
+    assert_eq!(
+        (vide.seances, vide.touchees, vide.classes_sans_cours.len()),
+        (0, 0, 0)
+    );
 }
 
 impl Cadre {
@@ -5303,37 +8715,97 @@ async fn a9_la_retenue_est_signalee_a_l_export_sans_calcul() {
         .unwrap();
     // prof2 : seulement cochée, jamais confirmée (R-AP46) ; prof3 : confirmée mais salariée de l'OGEC.
     x.ent
-        .cocher_grevistes_for_actor(x.etab, x.dir, "direction", &CocherGrevistesBody { jour, heure_debut: Some(t(8, 0)), heure_fin: Some(t(12, 30)), agents: vec![a2] })
+        .cocher_grevistes_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            &CocherGrevistesBody {
+                jour,
+                heure_debut: Some(t(8, 0)),
+                heure_fin: Some(t(12, 30)),
+                agents: vec![a2],
+            },
+        )
         .await
         .unwrap();
     let g3 = x.greve_declaree(x.prof3, jour).await;
-    sqlx::query("UPDATE ent_absp_absence SET employeur = 'ogec' WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(g3.absence_id)
-        .execute(x.ent.pool())
-        .await
-        .expect("employeur OGEC");
+    sqlx::query(
+        "UPDATE ent_absp_absence SET employeur = 'ogec' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(g3.absence_id)
+    .execute(x.ent.pool())
+    .await
+    .expect("employeur OGEC");
     let premier = |d: NaiveDate| NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap();
     let mut lignes: Vec<String> = Vec::new();
-    for mois in [premier(jour), premier(veille)].into_iter().collect::<std::collections::BTreeSet<_>>() {
-        let csv = x.ent.export_retenue_greve_csv_for_actor(x.etab, x.dir, "direction", mois).await.unwrap();
-        assert!(csv.starts_with("mois,agent_id,agent,jour,signal\n"), "{csv}");
+    for mois in [premier(jour), premier(veille)]
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let csv = x
+            .ent
+            .export_retenue_greve_csv_for_actor(x.etab, x.dir, "direction", mois)
+            .await
+            .unwrap();
+        assert!(
+            csv.starts_with("mois,agent_id,agent,jour,signal\n"),
+            "{csv}"
+        );
         lignes.extend(csv.lines().skip(1).map(str::to_string));
     }
     let a1 = x.agent(x.prof).await;
-    assert_eq!(lignes.len(), 1, "un seul jour : l'État, confirmé, ouvert ({lignes:?})");
-    assert!(lignes[0].contains(&a1.to_string()) && lignes[0].contains(&jour.to_string()), "{lignes:?}");
+    assert_eq!(
+        lignes.len(),
+        1,
+        "un seul jour : l'État, confirmé, ouvert ({lignes:?})"
+    );
+    assert!(
+        lignes[0].contains(&a1.to_string()) && lignes[0].contains(&jour.to_string()),
+        "{lignes:?}"
+    );
     assert!(!lignes[0].contains(&a2.to_string()) && !lignes[0].contains(&a3.to_string()));
     // Aucun montant, aucun calcul : ScolIA signale seulement.
-    assert!(lignes[0].ends_with("retenue_a_decider_hors_scolia") && !lignes[0].contains('%') && !lignes[0].contains('€'), "{lignes:?}");
+    assert!(
+        lignes[0].ends_with("retenue_a_decider_hors_scolia")
+            && !lignes[0].contains('%')
+            && !lignes[0].contains('€'),
+        "{lignes:?}"
+    );
     // Droit : secrétariat et direction ; ni la comptabilité (instruit mais ne lit pas la nature), ni la vie scolaire, ni un professeur.
-    assert!(x.ent.export_retenue_greve_csv_for_actor(x.etab, x.sec, "administratif", premier(jour)).await.is_ok());
-    for (u, ro) in [(x.compta, "compta"), (x.cpe, "cpe"), (x.accueil, "accueil"), (x.prof, "prof"), (x.admin, "admin")] {
-        let e = x.ent.export_retenue_greve_csv_for_actor(x.etab, u, ro, premier(jour)).await.unwrap_err();
+    assert!(x
+        .ent
+        .export_retenue_greve_csv_for_actor(x.etab, x.sec, "administratif", premier(jour))
+        .await
+        .is_ok());
+    for (u, ro) in [
+        (x.compta, "compta"),
+        (x.cpe, "cpe"),
+        (x.accueil, "accueil"),
+        (x.prof, "prof"),
+        (x.admin, "admin"),
+    ] {
+        let e = x
+            .ent
+            .export_retenue_greve_csv_for_actor(x.etab, u, ro, premier(jour))
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{ro} : {e:?}");
     }
-    let e = x.ent.export_retenue_greve_csv_for_actor(x.etab, x.dir, "direction", premier(jour) + Duration::days(1)).await.unwrap_err();
-    assert!(est_refus(&e, crate::service::RefusMetier::Invalide), "un premier du mois est exigé : {e:?}");
+    let e = x
+        .ent
+        .export_retenue_greve_csv_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            premier(jour) + Duration::days(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        est_refus(&e, crate::service::RefusMetier::Invalide),
+        "un premier du mois est exigé : {e:?}"
+    );
     // Chaque export est tracé au journal de l'absence signalée.
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_absp_journal WHERE etablissement_id = $1 AND objet = 'absence' AND objet_id = $2 AND action = 'retenue_signalee_export'",
@@ -5346,7 +8818,11 @@ async fn a9_la_retenue_est_signalee_a_l_export_sans_calcul() {
     assert!(n >= 2, "deux exports (direction, secrétariat) : {n}");
     // Autre établissement : rien.
     let autre = Cadre::nouveau().await.unwrap();
-    let csv = autre.ent.export_retenue_greve_csv_for_actor(autre.etab, autre.dir, "direction", premier(jour)).await.unwrap();
+    let csv = autre
+        .ent
+        .export_retenue_greve_csv_for_actor(autre.etab, autre.dir, "direction", premier(jour))
+        .await
+        .unwrap();
     assert_eq!(csv.lines().count(), 1);
 }
 
@@ -5357,24 +8833,50 @@ async fn a9_une_fermeture_neutralise_les_absences_du_jour() {
     let x = cadre!();
     let jour = x.matin_de_greve().await;
     let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
-    let seance = x.seance_le(c, x.prof, jour, (9, 0), (10, 0), (x.classe.as_str(), x.classe_id)).await;
+    let seance = x
+        .seance_le(
+            c,
+            x.prof,
+            jour,
+            (9, 0),
+            (10, 0),
+            (x.classe.as_str(), x.classe_id),
+        )
+        .await;
     let a = x
         .ent
         .declarer_absence_for_actor(
             x.etab,
             x.prof,
             "prof",
-            &DeclarerAbsenceBody { nature_code: Some("convenance".into()), debut: jour, fin: jour, ..Default::default() },
+            &DeclarerAbsenceBody {
+                nature_code: Some("convenance".into()),
+                debut: jour,
+                fin: jour,
+                ..Default::default()
+            },
         )
         .await
         .unwrap()
         .absences[0]
         .id;
     x.valider(a).await;
-    let impact = x.impacts(a).await.into_iter().find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c)).expect("impact").id;
+    let impact = x
+        .impacts(a)
+        .await
+        .into_iter()
+        .find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c))
+        .expect("impact")
+        .id;
     assert_eq!(x.etat_impact(impact).await, "a_traiter");
     // Sans fermeture : rien à neutraliser.
-    assert_eq!(x.ent.neutraliser_absences_fermees_etab(x.etab).await.unwrap(), 0);
+    assert_eq!(
+        x.ent
+            .neutraliser_absences_fermees_etab(x.etab)
+            .await
+            .unwrap(),
+        0
+    );
     // L'établissement ferme (socle 5) ; le socle 10 neutralise la séance.
     sqlx::query("INSERT INTO ent_jour_calendrier (id, etablissement_id, jour, kind, libelle) VALUES ($1,$2,$3,'ferme','Fermeture')")
         .bind(Uuid::new_v4())
@@ -5384,12 +8886,36 @@ async fn a9_une_fermeture_neutralise_les_absences_du_jour() {
         .await
         .unwrap();
     x.forcer_etat_seance(seance, "neutralisee").await;
-    assert_eq!(x.ent.neutraliser_absences_fermees_etab(x.etab).await.unwrap(), 1);
-    assert_eq!(x.etat_impact(impact).await, "sans_objet", "l'absence n'est plus comptée ce jour-là");
-    assert_eq!(x.ent.neutraliser_absences_fermees_etab(x.etab).await.unwrap(), 0, "idempotent");
-    assert_eq!(x.nb_events("absence_personnel.fermeture_neutralisee").await, 1);
+    assert_eq!(
+        x.ent
+            .neutraliser_absences_fermees_etab(x.etab)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        x.etat_impact(impact).await,
+        "sans_objet",
+        "l'absence n'est plus comptée ce jour-là"
+    );
+    assert_eq!(
+        x.ent
+            .neutraliser_absences_fermees_etab(x.etab)
+            .await
+            .unwrap(),
+        0,
+        "idempotent"
+    );
+    assert_eq!(
+        x.nb_events("absence_personnel.fermeture_neutralisee").await,
+        1
+    );
     // Le tableau de crise ne compte plus la séance neutralisée.
-    let c = x.ent.tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour).await.unwrap();
+    let c = x
+        .ent
+        .tableau_de_crise_for_actor(x.etab, x.dir, "direction", jour)
+        .await
+        .unwrap();
     assert_eq!((c.seances, c.touchees), (0, 0), "{c:?}");
 }
 
@@ -5404,8 +8930,11 @@ impl Cadre {
     /// L'impact est lu **avant** l'éventuelle annulation (une absence annulée ne touche plus rien).
     async fn absence_en_etat(&self, etat: &str) -> (Uuid, Uuid, Uuid) {
         self.horloge_de_service().await;
-        let c = self.creneau(&self.classe, self.prof, 1, (9, 0), (10, 0)).await;
-        self.seance(c, self.prof, 1, (9, 0), (10, 0), "prevue").await;
+        let c = self
+            .creneau(&self.classe, self.prof, 1, (9, 0), (10, 0))
+            .await;
+        self.seance(c, self.prof, 1, (9, 0), (10, 0), "prevue")
+            .await;
         let a = if etat == "signalee" {
             let ag = self.agent(self.prof).await;
             self.ent
@@ -5413,14 +8942,23 @@ impl Cadre {
                     self.etab,
                     self.accueil,
                     "accueil",
-                    &SignalerAbsenceBody { agent_id: ag, debut: self.jour(1), fin: self.jour(1), heure_debut: None, heure_fin: None },
+                    &SignalerAbsenceBody {
+                        agent_id: ag,
+                        debut: self.jour(1),
+                        fin: self.jour(1),
+                        heure_debut: None,
+                        heure_fin: None,
+                    },
                 )
                 .await
                 .unwrap()
                 .absences[0]
                 .id
         } else {
-            self.declarer(self.prof, "prof", Some("convenance"), 1, 1).await.absences[0].id
+            self.declarer(self.prof, "prof", Some("convenance"), 1, 1)
+                .await
+                .absences[0]
+                .id
         };
         let impact = self
             .impacts(a)
@@ -5433,7 +8971,13 @@ impl Cadre {
             "signalee" | "declaree" => {}
             "en_instruction" => {
                 self.ent
-                    .demander_precision_for_actor(self.etab, self.dir, "direction", a, &DecisionBody::default())
+                    .demander_precision_for_actor(
+                        self.etab,
+                        self.dir,
+                        "direction",
+                        a,
+                        &DecisionBody::default(),
+                    )
                     .await
                     .unwrap();
             }
@@ -5447,14 +8991,23 @@ impl Cadre {
                         self.dir,
                         "direction",
                         a,
-                        &DecisionBody { raison_code: Some("non_conforme".into()), ..Default::default() },
+                        &DecisionBody {
+                            raison_code: Some("non_conforme".into()),
+                            ..Default::default()
+                        },
                     )
                     .await
                     .unwrap();
             }
             "annulee" => {
                 self.ent
-                    .annuler_absence_for_actor(self.etab, self.prof, "prof", a, &DecisionBody::default())
+                    .annuler_absence_for_actor(
+                        self.etab,
+                        self.prof,
+                        "prof",
+                        a,
+                        &DecisionBody::default(),
+                    )
                     .await
                     .unwrap();
             }
@@ -5473,7 +9026,11 @@ impl Cadre {
     }
 
     async fn impact_complet(&self, absence: Uuid, impact: Uuid) -> ImpactDto {
-        self.impacts(absence).await.into_iter().find(|i| i.id == impact).expect("impact conservé")
+        self.impacts(absence)
+            .await
+            .into_iter()
+            .find(|i| i.id == impact)
+            .expect("impact conservé")
     }
 }
 
@@ -5485,16 +9042,38 @@ fn refus_conflit_explicite(e: &EntDbError, mot: &str) -> bool {
 /// en instruction, validée **ou refusée** (l'agent n'était pas là) ; seule une absence annulée le refuse.
 #[tokio::test]
 async fn a4bis_le_remplacement_accepte_est_applique_dans_chaque_etat_de_l_absence() {
-    for etat in ["signalee", "declaree", "en_instruction", "validee", "refusee"] {
+    for etat in [
+        "signalee",
+        "declaree",
+        "en_instruction",
+        "validee",
+        "refusee",
+    ] {
         let x = cadre!();
         let (abs, _c, impact) = x.absence_en_etat(etat).await;
         let ag2 = x.agent(x.prof2).await;
-        let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap_or_else(|e| panic!("{etat} : sollicitation refusée {e:?}"));
-        let ok = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap_or_else(|e| panic!("{etat} : acceptation refusée {e:?}"));
+        let s = x
+            .ent
+            .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+            .await
+            .unwrap_or_else(|e| panic!("{etat} : sollicitation refusée {e:?}"));
+        let ok = x
+            .ent
+            .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+            .await
+            .unwrap_or_else(|e| panic!("{etat} : acceptation refusée {e:?}"));
         assert_eq!(ok.etat, "acceptee", "{etat}");
-        assert_eq!(x.etat_sollicitation(s.id).await, "acceptee", "{etat} : la demande ne passe pas en échec");
+        assert_eq!(
+            x.etat_sollicitation(s.id).await,
+            "acceptee",
+            "{etat} : la demande ne passe pas en échec"
+        );
         assert_eq!(x.etat_impact(impact).await, "remplace", "{etat}");
-        assert_eq!(x.remplacant_de_l_exception().await, Some(x.prof2), "{etat} : l'emploi du temps connaît le remplaçant");
+        assert_eq!(
+            x.remplacant_de_l_exception().await,
+            Some(x.prof2),
+            "{etat} : l'emploi du temps connaît le remplaçant"
+        );
         let (cause,): (Option<String>,) = sqlx::query_as("SELECT annulee_cause FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND id = $2")
             .bind(x.etab)
             .bind(s.id)
@@ -5503,7 +9082,11 @@ async fn a4bis_le_remplacement_accepte_est_applique_dans_chaque_etat_de_l_absenc
             .unwrap();
         assert_eq!(cause, None, "{etat}");
         // L'absence garde son état : organiser n'est pas décider.
-        let v = x.ent.absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+        let v = x
+            .ent
+            .absence_for_actor(x.etab, x.dir, "direction", abs)
+            .await
+            .unwrap();
         assert_ne!(v.etat, "annulee", "{etat}");
     }
 }
@@ -5512,10 +9095,19 @@ async fn a4bis_le_remplacement_accepte_est_applique_dans_chaque_etat_de_l_absenc
 /// explicite quand l'absence est annulée (aucun « valeur déjà existante »).
 #[tokio::test]
 async fn a4bis_annuler_la_seance_et_refus_explicites() {
-    for etat in ["signalee", "declaree", "en_instruction", "validee", "refusee"] {
+    for etat in [
+        "signalee",
+        "declaree",
+        "en_instruction",
+        "validee",
+        "refusee",
+    ] {
         let x = cadre!();
         let (abs, c, impact) = x.absence_en_etat(etat).await;
-        let r = x.ent.annuler_seance_for_actor(x.etab, x.dir, "direction", impact, false).await;
+        let r = x
+            .ent
+            .annuler_seance_for_actor(x.etab, x.dir, "direction", impact, false)
+            .await;
         assert!(r.is_ok(), "{etat} : {r:?}");
         let _ = (abs, c);
     }
@@ -5523,18 +9115,31 @@ async fn a4bis_annuler_la_seance_et_refus_explicites() {
     let (abs, c, _impact) = x.absence_en_etat("annulee").await;
     let jour = x.jour(1);
     // Annulée : refus explicite, par les deux commandes de l'emploi du temps.
-    let e = x.ent.edt_annuler_seance(&x.d(), c, jour, Some(abs)).await.unwrap_err();
+    let e = x
+        .ent
+        .edt_annuler_seance(&x.d(), c, jour, Some(abs))
+        .await
+        .unwrap_err();
     assert!(refus_conflit_explicite(&e, "annulée"), "{e:?}");
     let e = x
         .ent
         .edt_organiser_remplacement(
             &x.d(),
-            &CmdRemplacement { creneau_id: c, jour, remplacant_user_id: x.prof2, absence_rh_id: Some(abs), nouvelle_salle: None },
+            &CmdRemplacement {
+                creneau_id: c,
+                jour,
+                remplacant_user_id: x.prof2,
+                absence_rh_id: Some(abs),
+                nouvelle_salle: None,
+            },
         )
         .await
         .unwrap_err();
     assert!(refus_conflit_explicite(&e, "annulée"), "{e:?}");
-    assert!(!matches!(e, EntDbError::Domain(DomainError::Conflit)), "jamais « valeur déjà existante » : {e:?}");
+    assert!(
+        !matches!(e, EntDbError::Domain(DomainError::Conflit)),
+        "jamais « valeur déjà existante » : {e:?}"
+    );
     // Remplaçant indisponible : le refus le dit (sans nommer d'absence ni de nature).
     let x = cadre!();
     let (abs, c, _impact) = x.absence_en_etat("declaree").await;
@@ -5542,18 +9147,36 @@ async fn a4bis_annuler_la_seance_et_refus_explicites() {
         .ent
         .edt_organiser_remplacement(
             &x.d(),
-            &CmdRemplacement { creneau_id: c, jour: x.jour(1), remplacant_user_id: x.prof, absence_rh_id: Some(abs), nouvelle_salle: None },
+            &CmdRemplacement {
+                creneau_id: c,
+                jour: x.jour(1),
+                remplacant_user_id: x.prof,
+                absence_rh_id: Some(abs),
+                nouvelle_salle: None,
+            },
         )
         .await
         .unwrap_err();
-    assert!(refus_conflit_explicite(&e, "pas disponible"), "le titulaire n'est pas son propre remplaçant : {e:?}");
+    assert!(
+        refus_conflit_explicite(&e, "pas disponible"),
+        "le titulaire n'est pas son propre remplaçant : {e:?}"
+    );
     // Séance déjà annulée : on ne la remplace pas, et on dit pourquoi.
-    x.ent.edt_annuler_seance(&x.d(), c, x.jour(1), Some(abs)).await.unwrap();
+    x.ent
+        .edt_annuler_seance(&x.d(), c, x.jour(1), Some(abs))
+        .await
+        .unwrap();
     let e = x
         .ent
         .edt_organiser_remplacement(
             &x.d(),
-            &CmdRemplacement { creneau_id: c, jour: x.jour(1), remplacant_user_id: x.prof2, absence_rh_id: Some(abs), nouvelle_salle: None },
+            &CmdRemplacement {
+                creneau_id: c,
+                jour: x.jour(1),
+                remplacant_user_id: x.prof2,
+                absence_rh_id: Some(abs),
+                nouvelle_salle: None,
+            },
         )
         .await
         .unwrap_err();
@@ -5567,33 +9190,70 @@ async fn a4bis_absence_annulee_avant_l_acceptation() {
     let x = cadre!();
     let (abs, _c, impact) = x.absence_en_etat("declaree").await;
     let ag2 = x.agent(x.prof2).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    x.ent.annuler_absence_for_actor(x.etab, x.prof, "prof", abs, &DecisionBody::default()).await.unwrap();
-    // L'annulation ferme la demande ouverte : le remplaçant n'a plus rien à accepter.
-    assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
-    let cause: Option<String> = sqlx::query_scalar("SELECT annulee_cause FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(s.id)
-        .fetch_one(x.ent.pool())
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
         .await
         .unwrap();
+    x.ent
+        .annuler_absence_for_actor(x.etab, x.prof, "prof", abs, &DecisionBody::default())
+        .await
+        .unwrap();
+    // L'annulation ferme la demande ouverte : le remplaçant n'a plus rien à accepter.
+    assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
+    let cause: Option<String> = sqlx::query_scalar(
+        "SELECT annulee_cause FROM ent_absp_sollicitation WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(s.id)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
     assert_eq!(cause.as_deref(), Some("absence_annulee"));
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap_err();
-    assert!(matches!(&e, EntDbError::Refus(crate::service::RefusMetier::Conflit, _)), "{e:?}");
-    assert_eq!(x.remplacant_de_l_exception().await, None, "rien n'est appliqué");
-    assert_eq!(x.compter("SELECT count(*) FROM ent_absp_heure WHERE etablissement_id = $1").await, 0);
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            &e,
+            EntDbError::Refus(crate::service::RefusMetier::Conflit, _)
+        ),
+        "{e:?}"
+    );
+    assert_eq!(
+        x.remplacant_de_l_exception().await,
+        None,
+        "rien n'est appliqué"
+    );
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_absp_heure WHERE etablissement_id = $1")
+            .await,
+        0
+    );
     // Acceptation tardive d'une demande encore « envoyée » (course) : refus qui dit que l'absence est annulée.
     let x = cadre!();
     let (abs, _c, impact) = x.absence_en_etat("declaree").await;
     let ag2 = x.agent(x.prof2).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    sqlx::query("UPDATE ent_absp_absence SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(abs)
-        .execute(x.ent.pool())
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
         .await
         .unwrap();
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap_err();
+    sqlx::query(
+        "UPDATE ent_absp_absence SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(abs)
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap_err();
     assert!(refus_conflit_explicite(&e, "annulée"), "{e:?}");
     assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
     assert_eq!(x.remplacant_de_l_exception().await, None);
@@ -5606,10 +9266,26 @@ async fn a4bis_absence_refusee_apres_remplacement_le_remplacement_reste() {
     let x = cadre!();
     let (abs, _c, impact) = x.absence_en_etat("declaree").await;
     let ag2 = x.agent(x.prof2).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
     x.ent
-        .refuser_absence_for_actor(x.etab, x.dir, "direction", abs, &DecisionBody { raison_code: Some("non_conforme".into()), ..Default::default() })
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap();
+    x.ent
+        .refuser_absence_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            abs,
+            &DecisionBody {
+                raison_code: Some("non_conforme".into()),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     let i = x.impact_complet(abs, impact).await;
@@ -5617,16 +9293,22 @@ async fn a4bis_absence_refusee_apres_remplacement_le_remplacement_reste() {
     assert_eq!(x.remplacant_de_l_exception().await, Some(x.prof2));
     assert_eq!(x.etat_sollicitation(s.id).await, "acceptee");
     // Les heures du remplaçant suivent les faits : séance assurée (appel fait) → heure constatée.
-    let seance: Uuid = sqlx::query_scalar("SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(impact)
-        .fetch_one(x.ent.pool())
-        .await
-        .unwrap();
+    let seance: Uuid = sqlx::query_scalar(
+        "SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(impact)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
     let apres = Cadre::apres_les_seances();
     x.appel_valide(seance, x.prof2).await;
     x.ent.constater_heures_assurees_a(apres).await.unwrap();
-    assert_eq!(x.heures_de(ag2).await.len(), 1, "le remplaçant a fait le cours : son heure est due");
+    assert_eq!(
+        x.heures_de(ag2).await.len(),
+        1,
+        "le remplaçant a fait le cours : son heure est due"
+    );
 }
 
 /// Cas limite : l'absence est **annulée** alors qu'un remplacement est déjà appliqué. La conception veut des
@@ -5638,29 +9320,70 @@ async fn a4bis_absence_annulee_apres_remplacement_a_revoir_puis_levee() {
     let x = cadre!();
     let (abs, _c, impact) = x.absence_en_etat("validee").await;
     let ag2 = x.agent(x.prof2).await;
-    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
-    x.ent.annuler_absence_for_actor(x.etab, x.dir, "direction", abs, &DecisionBody { raison_code: Some("erreur_saisie".into()), ..Default::default() }).await.unwrap();
+    let s = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+        .await
+        .unwrap();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id)
+        .await
+        .unwrap();
+    x.ent
+        .annuler_absence_for_actor(
+            x.etab,
+            x.dir,
+            "direction",
+            abs,
+            &DecisionBody {
+                raison_code: Some("erreur_saisie".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     // Rien n'est supprimé ni levé seul : réponse conservée, impact « à revoir », remplaçant toujours désigné.
     let i = x.impact_complet(abs, impact).await;
     assert_eq!((i.etat.as_str(), i.a_revoir), ("remplace", true), "{i:?}");
     assert_eq!(x.remplacant_de_l_exception().await, Some(x.prof2));
     assert_eq!(x.etat_sollicitation(s.id).await, "acceptee");
-    assert_eq!(x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1").await, 1);
+    assert_eq!(
+        x.compter("SELECT count(*) FROM ent_edt_exception WHERE etablissement_id = $1")
+            .await,
+        1
+    );
     // L'adjoint lève : l'exception est levée (délégation révoquée), la demande retenue close, aucune heure due.
-    x.ent.lever_reponse_for_actor(x.etab, x.dir, "direction", impact).await.unwrap();
-    assert_eq!(x.remplacant_de_l_exception().await, None);
-    assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
-    let seance: Uuid = sqlx::query_scalar("SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
-        .bind(x.etab)
-        .bind(impact)
-        .fetch_one(x.ent.pool())
+    x.ent
+        .lever_reponse_for_actor(x.etab, x.dir, "direction", impact)
         .await
         .unwrap();
+    assert_eq!(x.remplacant_de_l_exception().await, None);
+    assert_eq!(x.etat_sollicitation(s.id).await, "annulee");
+    let seance: Uuid = sqlx::query_scalar(
+        "SELECT seance_id FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(x.etab)
+    .bind(impact)
+    .fetch_one(x.ent.pool())
+    .await
+    .unwrap();
     x.appel_valide(seance, x.prof).await;
-    x.ent.constater_heures_assurees_a(Cadre::apres_les_seances()).await.unwrap();
-    let dbg: Vec<(String, Option<Uuid>)> = sqlx::query_as("SELECT etat, reponse_active_id FROM ent_absp_impact WHERE etablissement_id = $1").bind(x.etab).fetch_all(x.ent.pool()).await.unwrap();
-    assert!(x.heures_de(ag2).await.is_empty(), "{dbg:?} {:?} séance faite par le titulaire : aucune heure pour le remplaçant", x.heures_de(ag2).await);
+    x.ent
+        .constater_heures_assurees_a(Cadre::apres_les_seances())
+        .await
+        .unwrap();
+    let dbg: Vec<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT etat, reponse_active_id FROM ent_absp_impact WHERE etablissement_id = $1",
+    )
+    .bind(x.etab)
+    .fetch_all(x.ent.pool())
+    .await
+    .unwrap();
+    assert!(
+        x.heures_de(ag2).await.is_empty(),
+        "{dbg:?} {:?} séance faite par le titulaire : aucune heure pour le remplaçant",
+        x.heures_de(ag2).await
+    );
 }
 
 /// Cas limites : absence **écourtée** (reprise anticipée) puis **prolongée**. Écourtée : la séance au-delà de la
@@ -5676,70 +9399,194 @@ async fn a4bis_absence_ecourtee_et_prolongee() {
     for (c, iso) in [(c1, 1), (c2, 2), (c3, 3)] {
         x.seance(c, x.prof, iso, (9, 0), (10, 0), "prevue").await;
     }
-    let abs = x.declarer(x.prof, "prof", Some("convenance"), 1, 3).await.absences[0].id;
-    let par_creneau = |is: Vec<ImpactDto>, c: Uuid| is.into_iter().find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c)).expect("impact").id;
+    let abs = x
+        .declarer(x.prof, "prof", Some("convenance"), 1, 3)
+        .await
+        .absences[0]
+        .id;
+    let par_creneau = |is: Vec<ImpactDto>, c: Uuid| {
+        is.into_iter()
+            .find(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c))
+            .expect("impact")
+            .id
+    };
     let (i1, i2, i3) = {
         let v = x.impacts(abs).await;
-        (par_creneau(v.clone(), c1), par_creneau(v.clone(), c2), par_creneau(v, c3))
+        (
+            par_creneau(v.clone(), c1),
+            par_creneau(v.clone(), c2),
+            par_creneau(v, c3),
+        )
     };
     let ag2 = x.agent(x.prof2).await;
     // Jour 2 remplacé (accepté) ; jour 3 : demande encore ouverte chez le remplaçant.
-    let s2 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i2, ag2).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2.id).await.unwrap();
+    let s2 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i2, ag2)
+        .await
+        .unwrap();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s2.id)
+        .await
+        .unwrap();
     let ag3 = x.agent(x.prof3).await;
-    let s3 = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i3, ag3).await.unwrap();
+    let s3 = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i3, ag3)
+        .await
+        .unwrap();
     // Reprise anticipée : l'absence s'arrête au jour 1.
-    x.ent.ecourter_absence_for_actor(x.etab, x.prof, "prof", abs, &ChangerFinBody { fin: x.jour(1), heure_fin: None }).await.unwrap();
+    x.ent
+        .ecourter_absence_for_actor(
+            x.etab,
+            x.prof,
+            "prof",
+            abs,
+            &ChangerFinBody {
+                fin: x.jour(1),
+                heure_fin: None,
+            },
+        )
+        .await
+        .unwrap();
     let v = x.impacts(abs).await;
-    let i2v = v.iter().find(|i| i.id == i2).expect("la réponse posée est conservée");
-    assert_eq!((i2v.etat.as_str(), i2v.a_revoir), ("remplace", true), "à lever : proposé, pas levé seul");
-    assert_eq!(x.remplacant_de_l_exception().await, Some(x.prof2), "le remplaçant a peut-être préparé");
-    assert!(v.iter().all(|i| i.id != i3 || i.etat == "sans_objet"), "la séance sans réponse posée n'est plus à traiter : {v:?}");
-    assert_eq!(x.etat_sollicitation(s3.id).await, "annulee", "la demande ouverte au-delà de la reprise est close");
+    let i2v = v
+        .iter()
+        .find(|i| i.id == i2)
+        .expect("la réponse posée est conservée");
+    assert_eq!(
+        (i2v.etat.as_str(), i2v.a_revoir),
+        ("remplace", true),
+        "à lever : proposé, pas levé seul"
+    );
+    assert_eq!(
+        x.remplacant_de_l_exception().await,
+        Some(x.prof2),
+        "le remplaçant a peut-être préparé"
+    );
+    assert!(
+        v.iter().all(|i| i.id != i3 || i.etat == "sans_objet"),
+        "la séance sans réponse posée n'est plus à traiter : {v:?}"
+    );
+    assert_eq!(
+        x.etat_sollicitation(s3.id).await,
+        "annulee",
+        "la demande ouverte au-delà de la reprise est close"
+    );
     assert!(v.iter().any(|i| i.id == i1));
-    let e = x.ent.accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3.id).await.unwrap_err();
-    assert!(matches!(&e, EntDbError::Refus(crate::service::RefusMetier::Conflit, _)), "{e:?}");
+    let e = x
+        .ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3.id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            &e,
+            EntDbError::Refus(crate::service::RefusMetier::Conflit, _)
+        ),
+        "{e:?}"
+    );
     // Nouvelle prolongation (aucune validation entre-temps) : la séance du jour 3 est touchée de nouveau et se
     // remplace tout de suite.
-    x.ent.prolonger_absence_for_actor(x.etab, x.prof, "prof", abs, &ChangerFinBody { fin: x.jour(3), heure_fin: None }).await.unwrap();
+    x.ent
+        .prolonger_absence_for_actor(
+            x.etab,
+            x.prof,
+            "prof",
+            abs,
+            &ChangerFinBody {
+                fin: x.jour(3),
+                heure_fin: None,
+            },
+        )
+        .await
+        .unwrap();
     let v = x.impacts(abs).await;
     let i3b = par_creneau(v.clone(), c3);
     let i2v = v.iter().find(|i| i.id == i2).unwrap();
-    assert!(!i2v.a_revoir, "la séance du jour 2 est de nouveau touchée : plus rien à revoir");
-    let s3b = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", i3b, ag3).await.unwrap();
-    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3b.id).await.unwrap();
+    assert!(
+        !i2v.a_revoir,
+        "la séance du jour 2 est de nouveau touchée : plus rien à revoir"
+    );
+    let s3b = x
+        .ent
+        .solliciter_for_actor(x.etab, x.dir, "direction", i3b, ag3)
+        .await
+        .unwrap();
+    x.ent
+        .accepter_sollicitation_for_actor(x.etab, x.prof3, "prof", s3b.id)
+        .await
+        .unwrap();
     assert_eq!(x.etat_impact(i3b).await, "remplace");
 }
-
 
 /// A11f : le seuil de l'établissement décide de la mention « répond rarement » (appariée à trois demandes sans
 /// réponse) ; changer le seuil la fait apparaître ou disparaître ; refus pour qui n'a pas le droit `parametrer`.
 #[tokio::test]
 async fn a11f_le_seuil_de_l_etablissement_fait_apparaitre_ou_disparaitre_la_mention() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
     for _ in 0..3 {
-        let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
+        let s = x
+            .ent
+            .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+            .await
+            .unwrap();
         sqlx::query("UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1")
             .bind(s.id)
             .execute(x.ent.pool())
             .await
             .unwrap();
-        x.ent.traiter_sollicitations_etablissement(x.etab).await.unwrap();
+        x.ent
+            .traiter_sollicitations_etablissement(x.etab)
+            .await
+            .unwrap();
     }
     async fn mention(x: &Cadre, impact: Uuid, ag: Uuid) -> bool {
-        let v = x.ent.propositions_impact_for_actor(x.etab, x.dir, "direction", impact).await.unwrap();
-        v.iter().find(|p| p.agent_id == ag).expect("proposé").repond_rarement
+        let v = x
+            .ent
+            .propositions_impact_for_actor(x.etab, x.dir, "direction", impact)
+            .await
+            .unwrap();
+        v.iter()
+            .find(|p| p.agent_id == ag)
+            .expect("proposé")
+            .repond_rarement
     }
-    let b = |v: i16| ModifierParametresAbsencesBody { seuil_sans_reponse_min: v };
-    assert!(mention(&x, impact, ag2).await, "seuil d'origine (3) : trois demandes sans réponse");
-    x.ent.definir_parametres_absences_for_actor(x.etab, x.dir, "direction", &b(4)).await.unwrap();
-    assert!(!mention(&x, impact, ag2).await, "seuil 4 : la mention disparaît");
-    x.ent.definir_parametres_absences_for_actor(x.etab, x.admin, "admin", &b(2)).await.unwrap();
+    let b = |v: i16| ModifierParametresAbsencesBody {
+        seuil_sans_reponse_min: v,
+    };
+    assert!(
+        mention(&x, impact, ag2).await,
+        "seuil d'origine (3) : trois demandes sans réponse"
+    );
+    x.ent
+        .definir_parametres_absences_for_actor(x.etab, x.dir, "direction", &b(4))
+        .await
+        .unwrap();
+    assert!(
+        !mention(&x, impact, ag2).await,
+        "seuil 4 : la mention disparaît"
+    );
+    x.ent
+        .definir_parametres_absences_for_actor(x.etab, x.admin, "admin", &b(2))
+        .await
+        .unwrap();
     assert!(mention(&x, impact, ag2).await, "seuil 2 : elle revient");
-    for (u, r) in [(x.prof2, "prof"), (x.cpe, "cpe"), (x.sec, "administratif"), (x.accueil, "accueil")] {
-        let e = x.ent.definir_parametres_absences_for_actor(x.etab, u, r, &b(20)).await.unwrap_err();
+    for (u, r) in [
+        (x.prof2, "prof"),
+        (x.cpe, "cpe"),
+        (x.sec, "administratif"),
+        (x.accueil, "accueil"),
+    ] {
+        let e = x
+            .ent
+            .definir_parametres_absences_for_actor(x.etab, u, r, &b(20))
+            .await
+            .unwrap_err();
         assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
     }
     assert!(mention(&x, impact, ag2).await, "un refus ne change rien");
@@ -5751,40 +9598,89 @@ async fn a11f_le_seuil_de_l_etablissement_fait_apparaitre_ou_disparaitre_la_ment
 #[tokio::test]
 async fn a4bis_repond_rarement_visible_du_seul_organisateur() {
     let x = cadre!();
-    let (_a, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let (_a, _c, impact) = x
+        .absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0))
+        .await;
     let ag2 = x.agent_user(x.prof2).await;
     async fn propose(x: &Cadre, impact: Uuid) -> Vec<PropositionDto> {
-        x.ent.propositions_impact_for_actor(x.etab, x.dir, "direction", impact).await.unwrap()
+        x.ent
+            .propositions_impact_for_actor(x.etab, x.dir, "direction", impact)
+            .await
+            .unwrap()
     }
     // Sous le seuil : aucune mention.
     assert!(propose(&x, impact).await.iter().all(|p| !p.repond_rarement));
     // Trois demandes restées sans réponse (expirées) sur l'année : la mention apparaît.
     for _ in 0..crate::absences_personnels::reponse::SEUIL_SANS_REPONSE_MIN {
-        let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
+        let s = x
+            .ent
+            .solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2)
+            .await
+            .unwrap();
         sqlx::query("UPDATE ent_absp_sollicitation SET expire_le = now() - interval '1 minute' WHERE id = $1")
             .bind(s.id)
             .execute(x.ent.pool())
             .await
             .unwrap();
-        x.ent.traiter_sollicitations_etablissement(x.etab).await.unwrap();
+        x.ent
+            .traiter_sollicitations_etablissement(x.etab)
+            .await
+            .unwrap();
     }
     let props = propose(&x, impact).await;
-    let p2 = props.iter().find(|p| p.agent_id == ag2).expect("prof2 proposé");
+    let p2 = props
+        .iter()
+        .find(|p| p.agent_id == ag2)
+        .expect("prof2 proposé");
     assert!(p2.repond_rarement, "{props:?}");
     let ag3 = x.agent_user(x.prof3).await;
-    assert!(!props.iter().find(|p| p.agent_id == ag3).expect("prof3 proposé").repond_rarement);
+    assert!(
+        !props
+            .iter()
+            .find(|p| p.agent_id == ag3)
+            .expect("prof3 proposé")
+            .repond_rarement
+    );
     // Aucun compte de demandes sans suite dans la réponse destinée à l'organisateur.
     let json = serde_json::to_string(&props).unwrap();
     assert!(!json.contains("sans_suite"), "{json}");
     // Ni le professeur concerné, ni un collègue, ni l'absent : refusés sur les propositions ; rien dans ce qu'ils lisent.
     for (u, r) in [(x.prof2, "prof"), (x.prof3, "prof"), (x.prof, "prof")] {
-        let e = x.ent.propositions_impact_for_actor(x.etab, u, r, impact).await.unwrap_err();
-        assert!(matches!(e, EntDbError::Forbidden | EntDbError::Domain(DomainError::NotFound)), "{r} : {e:?}");
-        let mes = serde_json::to_string(&x.ent.mes_sollicitations_for_actor(x.etab, u, r).await.unwrap()).unwrap();
+        let e = x
+            .ent
+            .propositions_impact_for_actor(x.etab, u, r, impact)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                e,
+                EntDbError::Forbidden | EntDbError::Domain(DomainError::NotFound)
+            ),
+            "{r} : {e:?}"
+        );
+        let mes = serde_json::to_string(
+            &x.ent
+                .mes_sollicitations_for_actor(x.etab, u, r)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         for interdit in ["rarement", "sans_suite", "repond"] {
-            assert!(!mes.contains(interdit), "« {interdit} » dans « mes demandes » de {r} : {mes}");
+            assert!(
+                !mes.contains(interdit),
+                "« {interdit} » dans « mes demandes » de {r} : {mes}"
+            );
         }
     }
-    let impacts = serde_json::to_string(&x.ent.impact_absence_for_actor(x.etab, x.prof, "prof", _a).await.unwrap()).unwrap();
-    assert!(!impacts.contains("rarement") && !impacts.contains("sans_suite"), "{impacts}");
+    let impacts = serde_json::to_string(
+        &x.ent
+            .impact_absence_for_actor(x.etab, x.prof, "prof", _a)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        !impacts.contains("rarement") && !impacts.contains("sans_suite"),
+        "{impacts}"
+    );
 }

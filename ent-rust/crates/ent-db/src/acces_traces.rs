@@ -444,7 +444,8 @@ impl PgEnt {
             }
         }
         for (type_, id, libelle) in cibles {
-            let lignes = lire_lignes(&mut tx, etab, acteur, type_, id, depuis, jour, maintenant).await?;
+            let lignes =
+                lire_lignes(&mut tx, etab, acteur, type_, id, depuis, jour, maintenant).await?;
             let total = i64::try_from(lignes.len()).unwrap_or(i64::MAX);
             let mut par_jour: BTreeMap<NaiveDate, Vec<LigneConsultation>> = BTreeMap::new();
             for l in lignes {

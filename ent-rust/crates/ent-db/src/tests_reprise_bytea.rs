@@ -238,9 +238,15 @@ async fn ecritures_nouvelles_vont_dans_le_magasin_et_jamais_en_bytea() {
     assert_eq!(l.octets_en_base, 0, "aucun octet de fichier en base");
     let cle = l.storage_key.expect("clé d'objet");
     assert_eq!(l.sha256.as_deref(), Some(sha256_hex(&pdf).as_str()));
-    assert!(!l.repris, "écrite directement dans le magasin : pas une reprise");
+    assert!(
+        !l.repris,
+        "écrite directement dans le magasin : pas une reprise"
+    );
     assert!(cle.starts_with(&format!("{}/messages/{}.", m.etab, meta.id)));
-    assert!(!cle.contains("courrier"), "E14 : le nom du fichier n'est pas dans la clé");
+    assert!(
+        !cle.contains("courrier"),
+        "E14 : le nom du fichier n'est pas dans la clé"
+    );
     assert_eq!(lire_msg(&ent, &m, meta.id).await, pdf);
 
     // PAI (santé).
@@ -262,16 +268,20 @@ async fn ecritures_nouvelles_vont_dans_le_magasin_et_jamais_en_bytea() {
     assert_eq!(l.octets_en_base, 0);
     let cle = l.storage_key.expect("clé");
     assert_eq!(l.sha256.as_deref(), Some(sha256_hex(&pdf).as_str()));
-    assert!(!cle.contains("ordonnance") && !cle.contains("asthme"), "E14 : clé opaque");
+    assert!(
+        !cle.contains("ordonnance") && !cle.contains("asthme"),
+        "E14 : clé opaque"
+    );
     assert_eq!(lire_pai(&ent, &m, ordo.id).await, pdf);
 
     // Échec du magasin : l'erreur remonte, AUCUNE ligne n'est créée, jamais de repli en BYTEA.
     pannes.echec_ecriture.store(true, SeqCst);
-    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_piece WHERE etablissement_id = $1")
-        .bind(m.etab)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let avant: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_msg_piece WHERE etablissement_id = $1")
+            .bind(m.etab)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
     let e = ent
         .attacher_piece_for_actor(
             Role::Direction.as_str(),
@@ -287,11 +297,12 @@ async fn ecritures_nouvelles_vont_dans_le_magasin_et_jamais_en_bytea() {
         .await
         .unwrap_err();
     assert!(matches!(e, EntDbError::Object(_)), "{e:?}");
-    let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_piece WHERE etablissement_id = $1")
-        .bind(m.etab)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let apres: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_msg_piece WHERE etablissement_id = $1")
+            .bind(m.etab)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
     assert_eq!(avant, apres, "pas de ligne sans objet");
 }
 
@@ -326,13 +337,20 @@ async fn lecture_prefere_l_objet_et_retombe_sur_bytea_pour_l_historique() {
         assert_eq!(r.videes, 0);
     }
     for (t, id) in [(TablePiece::Messagerie, hm), (TablePiece::Pai, hp)] {
-        sqlx::query(&format!("UPDATE {} SET contenu = '\\x00ff'::bytea WHERE id = $1", t.table()))
-            .bind(id)
-            .execute(ent.pool())
-            .await
-            .unwrap();
+        sqlx::query(&format!(
+            "UPDATE {} SET contenu = '\\x00ff'::bytea WHERE id = $1",
+            t.table()
+        ))
+        .bind(id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
     }
-    assert_eq!(lire_msg(&ent, &m, hm).await, original, "l'objet est préféré au BYTEA");
+    assert_eq!(
+        lire_msg(&ent, &m, hm).await,
+        original,
+        "l'objet est préféré au BYTEA"
+    );
     assert_eq!(lire_pai(&ent, &m, hp).await, original);
 }
 
@@ -350,9 +368,19 @@ async fn reprise_sur_deux_etablissements_octet_pour_octet() {
     for (i, (m, est_a)) in [(&a, true), (&b, false)].into_iter().enumerate() {
         for k in 0..3u8 {
             let by = octets(10 + k + 40 * i as u8, 120 + 37 * k as usize);
-            attendu.push((TablePiece::Messagerie, hist_msg(&ent, m, &format!("n{k}.pdf"), &by).await, by, est_a));
+            attendu.push((
+                TablePiece::Messagerie,
+                hist_msg(&ent, m, &format!("n{k}.pdf"), &by).await,
+                by,
+                est_a,
+            ));
             let by = octets(90 + k + 40 * i as u8, 80 + 11 * k as usize);
-            attendu.push((TablePiece::Pai, hist_pai(&ent, m, &format!("s{k}.pdf"), &by).await, by, est_a));
+            attendu.push((
+                TablePiece::Pai,
+                hist_pai(&ent, m, &format!("s{k}.pdf"), &by).await,
+                by,
+                est_a,
+            ));
         }
     }
     let objets_a = nb_objets(&ent, a.etab).await;
@@ -360,12 +388,26 @@ async fn reprise_sur_deux_etablissements_octet_pour_octet() {
 
     // Simulation : n'écrit rien (ni objet, ni registre, ni ligne) mais voit tout.
     let sim = ent
-        .reprendre_pieces(&TablePiece::TOUTES, Some(a.etab), &OptionsReprise { simulation: true, vider: true, ..Default::default() })
+        .reprendre_pieces(
+            &TablePiece::TOUTES,
+            Some(a.etab),
+            &OptionsReprise {
+                simulation: true,
+                vider: true,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
-    assert!(sim.iter().all(|r| r.simulation && r.en_echec.is_empty() && r.videes == 0));
+    assert!(sim
+        .iter()
+        .all(|r| r.simulation && r.en_echec.is_empty() && r.videes == 0));
     assert_eq!(sim.iter().map(|r| r.copiees).sum::<u64>(), 6);
-    assert_eq!(ent.objects().put_count(), ecritures, "aucune écriture en simulation");
+    assert_eq!(
+        ent.objects().put_count(),
+        ecritures,
+        "aucune écriture en simulation"
+    );
     assert_eq!(nb_objets(&ent, a.etab).await, objets_a);
     for (t, id, by, _) in &attendu {
         let l = ligne(&ent, *t, *id).await;
@@ -381,7 +423,10 @@ async fn reprise_sur_deux_etablissements_octet_pour_octet() {
     for r in &rap {
         assert_eq!(r.etablissement_id, a.etab);
         assert!(r.en_echec.is_empty(), "{}", r.resume());
-        assert_eq!((r.examinees, r.copiees, r.videes, r.restantes), (3, 3, 3, 0));
+        assert_eq!(
+            (r.examinees, r.copiees, r.videes, r.restantes),
+            (3, 3, 3, 0)
+        );
         assert!(r.octets_copies > 0);
     }
     for (t, id, by, est_a) in &attendu {
@@ -391,30 +436,62 @@ async fn reprise_sur_deux_etablissements_octet_pour_octet() {
             assert!(l.repris);
             assert_eq!(l.sha256.as_deref(), Some(sha256_hex(by).as_str()));
             let cle = l.storage_key.unwrap();
-            assert!(cle.starts_with(&format!("{}/", a.etab)), "clé de l'établissement A");
+            assert!(
+                cle.starts_with(&format!("{}/", a.etab)),
+                "clé de l'établissement A"
+            );
             assert!(!cle.contains("/n"), "E14 : clé opaque");
             let relu = match t {
                 TablePiece::Messagerie => lire_msg(&ent, &a, *id).await,
                 TablePiece::Pai => lire_pai(&ent, &a, *id).await,
             };
-            assert_eq!(&relu, by, "lecture après reprise identique octet pour octet");
+            assert_eq!(
+                &relu, by,
+                "lecture après reprise identique octet pour octet"
+            );
         } else {
-            assert_eq!(l.octets_en_base, by.len() as i64, "l'établissement B n'a pas été touché");
+            assert_eq!(
+                l.octets_en_base,
+                by.len() as i64,
+                "l'établissement B n'a pas été touché"
+            );
             assert!(l.storage_key.is_none());
         }
     }
     assert_eq!(nb_objets(&ent, a.etab).await, objets_a + 6);
 
     // Tous les établissements : B est repris, A est « déjà repris » (idempotence).
-    let tous = ent.reprendre_pieces(&TablePiece::TOUTES, None, &reel(true)).await.unwrap();
-    let pour = |etab: Uuid, t: TablePiece| tous.iter().find(|r| r.etablissement_id == etab && r.table == t).unwrap();
+    let tous = ent
+        .reprendre_pieces(&TablePiece::TOUTES, None, &reel(true))
+        .await
+        .unwrap();
+    let pour = |etab: Uuid, t: TablePiece| {
+        tous.iter()
+            .find(|r| r.etablissement_id == etab && r.table == t)
+            .unwrap()
+    };
     for t in TablePiece::TOUTES {
         // A n'a plus d'octets en base : inutile de le parcourir (idempotence).
-        assert!(tous.iter().all(|r| r.etablissement_id != a.etab || r.examinees == 0));
-        let ra = ent.reprendre_pieces_etablissement(t, a.etab, &reel(true)).await.unwrap();
-        assert_eq!((ra.examinees, ra.copiees, ra.deja_reprises), (0, 0, 3), "{}", ra.resume());
+        assert!(tous
+            .iter()
+            .all(|r| r.etablissement_id != a.etab || r.examinees == 0));
+        let ra = ent
+            .reprendre_pieces_etablissement(t, a.etab, &reel(true))
+            .await
+            .unwrap();
+        assert_eq!(
+            (ra.examinees, ra.copiees, ra.deja_reprises),
+            (0, 0, 3),
+            "{}",
+            ra.resume()
+        );
         let rb = pour(b.etab, t);
-        assert_eq!((rb.examinees, rb.copiees, rb.videes, rb.deja_reprises), (3, 3, 3, 0), "{}", rb.resume());
+        assert_eq!(
+            (rb.examinees, rb.copiees, rb.videes, rb.deja_reprises),
+            (3, 3, 3, 0),
+            "{}",
+            rb.resume()
+        );
     }
     for (t, id, by, est_a) in &attendu {
         let m = if *est_a { &a } else { &b };
@@ -429,8 +506,13 @@ async fn reprise_sur_deux_etablissements_octet_pour_octet() {
     // d'autres scénarios y laissent des pièces en échec volontaire ; on ne regarde que A et B.)
     let n = ent.objects().put_count();
     for etab in [a.etab, b.etab] {
-        let encore = ent.reprendre_pieces(&TablePiece::TOUTES, Some(etab), &reel(true)).await.unwrap();
-        assert!(encore.iter().all(|r| r.examinees == 0 && r.en_echec.is_empty() && r.restantes == 0));
+        let encore = ent
+            .reprendre_pieces(&TablePiece::TOUTES, Some(etab), &reel(true))
+            .await
+            .unwrap();
+        assert!(encore
+            .iter()
+            .all(|r| r.examinees == 0 && r.en_echec.is_empty() && r.restantes == 0));
     }
     assert_eq!(ent.objects().put_count(), n);
 }
@@ -452,20 +534,39 @@ async fn interruption_au_milieu_puis_reprise_sans_doublon_ni_perte() {
         .reprendre_pieces_etablissement(
             TablePiece::Messagerie,
             m.etab,
-            &OptionsReprise { vider: true, taille_lot: 2, limite_pieces: Some(2), ..Default::default() },
+            &OptionsReprise {
+                vider: true,
+                taille_lot: 2,
+                limite_pieces: Some(2),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
     assert!(r1.interrompue);
-    assert_eq!((r1.examinees, r1.videes, r1.restantes), (2, 2, 3), "{}", r1.resume());
+    assert_eq!(
+        (r1.examinees, r1.videes, r1.restantes),
+        (2, 2, 3),
+        "{}",
+        r1.resume()
+    );
     // La reprise repart du reste, sans retraiter ni dupliquer.
     let r2 = ent
         .reprendre_pieces_etablissement(TablePiece::Messagerie, m.etab, &reel(true))
         .await
         .unwrap();
     assert!(!r2.interrompue && r2.en_echec.is_empty());
-    assert_eq!((r2.deja_reprises, r2.examinees, r2.videes, r2.restantes), (2, 3, 3, 0), "{}", r2.resume());
-    assert_eq!(nb_objets(&ent, m.etab).await, avant + 5, "un objet par pièce, aucun doublon");
+    assert_eq!(
+        (r2.deja_reprises, r2.examinees, r2.videes, r2.restantes),
+        (2, 3, 3, 0),
+        "{}",
+        r2.resume()
+    );
+    assert_eq!(
+        nb_objets(&ent, m.etab).await,
+        avant + 5,
+        "un objet par pièce, aucun doublon"
+    );
     for (id, by) in &pieces {
         assert_eq!(&lire_msg(&ent, &m, *id).await, by);
     }
@@ -494,9 +595,15 @@ async fn panne_du_stockage_ne_vide_jamais_contenu_puis_reprise_apres_retablissem
     // 1. Écriture refusée.
     pannes.echec_ecriture.store(true, SeqCst);
     for (t, attendues) in [(TablePiece::Messagerie, 1), (TablePiece::Pai, 1)] {
-        let r = ent.reprendre_pieces_etablissement(t, m.etab, &reel(true)).await.unwrap();
+        let r = ent
+            .reprendre_pieces_etablissement(t, m.etab, &reel(true))
+            .await
+            .unwrap();
         assert_eq!(r.en_echec.len(), attendues, "{}", r.resume());
-        assert!(r.en_echec.iter().all(|e| e.cause == CauseEchec::StockageIndisponible));
+        assert!(r
+            .en_echec
+            .iter()
+            .all(|e| e.cause == CauseEchec::StockageIndisponible));
         assert_eq!((r.copiees, r.videes, r.restantes), (0, 0, attendues as u64));
         assert!(!r.resume().contains("secrete") && !r.resume().contains("confidentiel"));
     }
@@ -506,15 +613,33 @@ async fn panne_du_stockage_ne_vide_jamais_contenu_puis_reprise_apres_retablissem
 
     // 2. Relecture corrompue côté stockage : le BYTEA reste la seule copie fiable.
     pannes.lecture_corrompue.store(true, SeqCst);
-    let r = ent.reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true)).await.unwrap();
-    assert_eq!(r.en_echec[0].cause, CauseEchec::RelectureDifferente, "{}", r.resume());
+    let r = ent
+        .reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.en_echec[0].cause,
+        CauseEchec::RelectureDifferente,
+        "{}",
+        r.resume()
+    );
     intact(TablePiece::Pai, idp).await;
     pannes.lecture_corrompue.store(false, SeqCst);
-    assert_eq!(nb_objets(&ent, m.etab).await, objets, "aucune ligne de registre pour un échec");
+    assert_eq!(
+        nb_objets(&ent, m.etab).await,
+        objets,
+        "aucune ligne de registre pour un échec"
+    );
 
     // 3. Stockage rétabli : la même commande aboutit.
-    let rap = ent.reprendre_pieces(&TablePiece::TOUTES, Some(m.etab), &reel(true)).await.unwrap();
-    assert!(rap.iter().all(|r| r.en_echec.is_empty() && r.videes == 1), "{rap:?}");
+    let rap = ent
+        .reprendre_pieces(&TablePiece::TOUTES, Some(m.etab), &reel(true))
+        .await
+        .unwrap();
+    assert!(
+        rap.iter().all(|r| r.en_echec.is_empty() && r.videes == 1),
+        "{rap:?}"
+    );
     assert_eq!(lire_msg(&ent, &m, id).await, by);
     assert_eq!(lire_pai(&ent, &m, idp).await, by);
 }
@@ -529,7 +654,11 @@ async fn incoherences_refusees_sans_toucher_la_ligne() {
 
     // Taille annoncée différente des octets.
     let id_t = hist_msg(&ent, &m, "a.pdf", &by).await;
-    sqlx::query("UPDATE ent_msg_piece SET taille_octets = 5 WHERE id = $1").bind(id_t).execute(ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_msg_piece SET taille_octets = 5 WHERE id = $1")
+        .bind(id_t)
+        .execute(ent.pool())
+        .await
+        .unwrap();
     // Objet déjà présent sous la clé de reprise avec un AUTRE contenu (immuable : refusé).
     let id_o = hist_msg(&ent, &m, "b.pdf", &by).await;
     let cle_o = format!("{}/messages/{id_o}.pdf", m.etab);
@@ -540,7 +669,11 @@ async fn incoherences_refusees_sans_toucher_la_ligne() {
     crate::objets::enregistrer_objet(
         ent.pool(),
         m.etab,
-        &ent_object::ObjectInfo { key: cle_r, taille: 3, sha256: sha256_hex(b"autre") },
+        &ent_object::ObjectInfo {
+            key: cle_r,
+            taille: 3,
+            sha256: sha256_hex(b"autre"),
+        },
         None,
     )
     .await
@@ -554,8 +687,16 @@ async fn incoherences_refusees_sans_toucher_la_ligne() {
         .await
         .unwrap();
 
-    let r = ent.reprendre_pieces_etablissement(TablePiece::Messagerie, m.etab, &reel(true)).await.unwrap();
-    let cause = |id: Uuid| r.en_echec.iter().find(|e| e.piece_id == id).map(|e| e.cause);
+    let r = ent
+        .reprendre_pieces_etablissement(TablePiece::Messagerie, m.etab, &reel(true))
+        .await
+        .unwrap();
+    let cause = |id: Uuid| {
+        r.en_echec
+            .iter()
+            .find(|e| e.piece_id == id)
+            .map(|e| e.cause)
+    };
     assert_eq!(cause(id_t), Some(CauseEchec::TailleIncoherente));
     assert_eq!(cause(id_o), Some(CauseEchec::ObjetDejaPresentDifferent));
     assert_eq!(cause(id_r), Some(CauseEchec::RegistreIncoherent));
@@ -580,17 +721,41 @@ async fn objet_deja_copie_a_l_identique_est_adopte_et_la_reprise_en_deux_temps_f
     ent.objects().put(&cle, &by).unwrap();
 
     // Temps 1 : copie vérifiée sans vidage (avant le point de sauvegarde).
-    let r1 = ent.reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(false)).await.unwrap();
-    assert_eq!((r1.copiees, r1.videes, r1.restantes), (1, 0, 1), "{}", r1.resume());
+    let r1 = ent
+        .reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(false))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r1.copiees, r1.videes, r1.restantes),
+        (1, 0, 1),
+        "{}",
+        r1.resume()
+    );
     let l = ligne(&ent, TablePiece::Pai, id).await;
     assert_eq!(l.storage_key.as_deref(), Some(cle.as_str()));
-    assert_eq!(l.octets_en_base, by.len() as i64, "BYTEA conservé tant que le vidage n'est pas demandé");
+    assert_eq!(
+        l.octets_en_base,
+        by.len() as i64,
+        "BYTEA conservé tant que le vidage n'est pas demandé"
+    );
     // Temps 2 : sauvegarde vérifiée → revérification depuis le stockage puis vidage.
-    let r2 = ent.reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true)).await.unwrap();
-    assert_eq!((r2.reverifiees, r2.copiees, r2.videes, r2.restantes), (1, 0, 1, 0), "{}", r2.resume());
+    let r2 = ent
+        .reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r2.reverifiees, r2.copiees, r2.videes, r2.restantes),
+        (1, 0, 1, 0),
+        "{}",
+        r2.resume()
+    );
     assert_eq!(ligne(&ent, TablePiece::Pai, id).await.octets_en_base, 0);
     assert_eq!(lire_pai(&ent, &m, id).await, by);
-    assert_eq!(nb_objets(&ent, m.etab).await, base + 1, "un seul objet : adopté, pas dupliqué");
+    assert_eq!(
+        nb_objets(&ent, m.etab).await,
+        base + 1,
+        "un seul objet : adopté, pas dupliqué"
+    );
 }
 
 /// Un PUT S3 est atomique : une écriture tronquée n'existe qu'en simulation. Si pareil objet
@@ -606,12 +771,24 @@ async fn ecriture_tronquee_detectee_et_jamais_suivie_d_un_vidage() {
     let id = hist_pai(&ent, &m, "t.pdf", &by).await;
     let objets = nb_objets(&ent, m.etab).await;
     pannes.ecriture_tronquee.store(true, SeqCst);
-    let r = ent.reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true)).await.unwrap();
-    assert_eq!(r.en_echec[0].cause, CauseEchec::RelectureDifferente, "{}", r.resume());
+    let r = ent
+        .reprendre_pieces_etablissement(TablePiece::Pai, m.etab, &reel(true))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.en_echec[0].cause,
+        CauseEchec::RelectureDifferente,
+        "{}",
+        r.resume()
+    );
     pannes.ecriture_tronquee.store(false, SeqCst);
     let l = ligne(&ent, TablePiece::Pai, id).await;
     assert_eq!(l.octets_en_base, by.len() as i64);
     assert!(l.storage_key.is_none() && l.sha256.is_none());
     assert_eq!(nb_objets(&ent, m.etab).await, objets);
-    assert_eq!(lire_pai(&ent, &m, id).await, by, "l'historique reste lisible depuis le BYTEA");
+    assert_eq!(
+        lire_pai(&ent, &m, id).await,
+        by,
+        "l'historique reste lisible depuis le BYTEA"
+    );
 }

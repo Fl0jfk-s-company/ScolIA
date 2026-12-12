@@ -24,8 +24,8 @@ use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages_argent::{centimes_de_texte, statut_acompte, VERSEMENT_MAX};
 use crate::voyages_argent_repo::{
-    jour_etab, peut_argent, peut_remise, pointer_tx, regime_public, reglages, verrou_sortie, Reglages, VersementSaisie,
-    VersementVue,
+    jour_etab, peut_argent, peut_remise, pointer_tx, regime_public, reglages, verrou_sortie,
+    Reglages, VersementSaisie, VersementVue,
 };
 use crate::voyages_repo::{charger_avec_acces, interdit, publier, refus, texte, texte_opt, tx};
 
@@ -142,7 +142,13 @@ struct AcompteRow {
 }
 
 fn vue_acompte(r: AcompteRow, jour: NaiveDate, alerte_jours: i64) -> AcompteVue {
-    let st = statut_acompte(r.echeance, r.paye_le.is_some(), r.annule_le.is_some(), jour, alerte_jours);
+    let st = statut_acompte(
+        r.echeance,
+        r.paye_le.is_some(),
+        r.annule_le.is_some(),
+        jour,
+        alerte_jours,
+    );
     AcompteVue {
         id: r.id,
         prestataire_id: r.prestataire_id,
@@ -158,7 +164,8 @@ fn vue_acompte(r: AcompteRow, jour: NaiveDate, alerte_jours: i64) -> AcompteVue 
     }
 }
 
-const SELECT_ACOMPTE: &str = "SELECT f.id, f.prestataire_id, p.raison_sociale, f.commande_id, f.libelle, f.montant_centimes,
+const SELECT_ACOMPTE: &str =
+    "SELECT f.id, f.prestataire_id, p.raison_sociale, f.commande_id, f.libelle, f.montant_centimes,
         f.echeance, f.paye_le, f.paye_centimes, f.alerte_le, f.annule_le
    FROM ent_sortie_acompte_fournisseur f
    JOIN ent_prestataire p ON p.etablissement_id = f.etablissement_id AND p.id = f.prestataire_id";
@@ -169,18 +176,26 @@ impl PgEnt {
     /// Réglages de l'argent des sorties (collecte par l'organisateur, chèques-vacances, délai d'alerte).
     pub async fn voyages_argent_reglages(&self, a: &Acteur<'_>) -> Result<Reglages, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesArgent).await?;
-        let mut t = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let r = reglages(&mut t, a.etablissement_id).await?;
         t.commit().await.map_err(db)?;
         Ok(r)
     }
 
-    pub async fn voyages_argent_reglages_definir(&self, a: &Acteur<'_>, r: Reglages) -> Result<Reglages, EntDbError> {
+    pub async fn voyages_argent_reglages_definir(
+        &self,
+        a: &Acteur<'_>,
+        r: Reglages,
+    ) -> Result<Reglages, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesArgent).await?;
         if !(1..=90).contains(&r.alerte_acompte_jours) {
             return Err(invalide());
         }
-        let mut t = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_sortie_argent_reglage
                  (etablissement_id, collecte_organisateur, cheques_vacances, alerte_acompte_jours, modifie_par_user_id)
@@ -208,14 +223,21 @@ impl PgEnt {
 
     /// L'organisateur saisit un bordereau de chèques collectés. Refusé dans le **public** (régie seule) et quand
     /// l'établissement a désactivé la collecte par les organisateurs. Seul le **porteur** de la sortie saisit.
-    pub async fn voyage_bordereau_saisir(&self, a: &Acteur<'_>, id: Uuid, b: BordereauSaisie) -> Result<BordereauVue, EntDbError> {
+    pub async fn voyage_bordereau_saisir(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        b: BordereauSaisie,
+    ) -> Result<BordereauVue, EntDbError> {
         if b.lignes.is_empty() || b.lignes.len() > CHEQUES_MAX {
             return Err(invalide());
         }
         let mut lignes = Vec::with_capacity(b.lignes.len());
         let mut total = 0i64;
         for l in &b.lignes {
-            let m = centimes_de_texte(&l.montant).filter(|m| (1..=VERSEMENT_MAX).contains(m)).ok_or_else(invalide)?;
+            let m = centimes_de_texte(&l.montant)
+                .filter(|m| (1..=VERSEMENT_MAX).contains(m))
+                .ok_or_else(invalide)?;
             lignes.push((l.participant_id, texte(&l.numero_cheque, 30)?, m));
             total = total.checked_add(m).ok_or_else(invalide)?;
         }
@@ -231,7 +253,10 @@ impl PgEnt {
         numeros.sort_unstable();
         numeros.dedup();
         if numeros.len() != lignes.len() {
-            return Err(refus(RefusMetier::Invalide, "Deux chèques portent le même numéro."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Deux chèques portent le même numéro.",
+            ));
         }
         // F-a (contre-revue du pilote) : parent et élève écartés avant de prendre le verrou de la sortie.
         self.avant_verrou(a, None).await?;
@@ -257,11 +282,20 @@ impl PgEnt {
             }
             Some(false) => {}
         }
-        if !reglages(&mut t, a.etablissement_id).await?.collecte_organisateur {
-            return Err(refus(RefusMetier::Interdit, "Cet établissement ne confie pas la collecte de chèques aux organisateurs."));
+        if !reglages(&mut t, a.etablissement_id)
+            .await?
+            .collecte_organisateur
+        {
+            return Err(refus(
+                RefusMetier::Interdit,
+                "Cet établissement ne confie pas la collecte de chèques aux organisateurs.",
+            ));
         }
         if s.nature == "obligatoire" || !ETATS_COLLECTE.contains(&s.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "Aucune collecte n'est attendue à cette étape de la sortie."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Aucune collecte n'est attendue à cette étape de la sortie.",
+            ));
         }
         // Chaque chèque vient d'un participant de CETTE sortie, encore inscrit.
         let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
@@ -272,7 +306,12 @@ impl PgEnt {
         .bind(a.etablissement_id)
         .bind(s.id)
         .bind(&ids)
-        .bind(crate::voyages_argent_repo::ETATS_PAYANTS.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+        .bind(
+            crate::voyages_argent_repo::ETATS_PAYANTS
+                .iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>(),
+        )
         .fetch_one(&mut *t)
         .await
         .map_err(db)?;
@@ -354,7 +393,10 @@ impl PgEnt {
         // Séparation des tâches : on ne reçoit pas son propre bordereau.
         // Transverse « individu » (659) : ni la personne qui a saisi, ni un autre de ses comptes.
         if crate::individu::meme_individu(&mut t, a.etablissement_id, saisi_par, a.user_id).await? {
-            return Err(refus(RefusMetier::Interdit, "Le bordereau est remis à une autre personne que celle qui l'a saisi."));
+            return Err(refus(
+                RefusMetier::Interdit,
+                "Le bordereau est remis à une autre personne que celle qui l'a saisi.",
+            ));
         }
         let lignes: Vec<(Uuid, i64)> = sqlx::query_as(
             "SELECT id, montant_centimes FROM ent_sortie_bordereau_ligne
@@ -375,11 +417,19 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        crate::voyages_argent_v3::exiger_libre_des_participants(&mut t, a.etablissement_id, a.user_id, &participants).await?;
+        crate::voyages_argent_v3::exiger_libre_des_participants(
+            &mut t,
+            a.etablissement_id,
+            a.user_id,
+            &participants,
+        )
+        .await?;
         let mut cochees = recues.clone();
         cochees.sort_unstable();
         cochees.dedup();
-        if cochees.len() != recues.len() || cochees.iter().any(|c| !lignes.iter().any(|(l, _)| l == c)) {
+        if cochees.len() != recues.len()
+            || cochees.iter().any(|c| !lignes.iter().any(|(l, _)| l == c))
+        {
             return Err(introuvable());
         }
         let mut total = 0i64;
@@ -391,7 +441,10 @@ impl PgEnt {
         let nb_recus = cochees.len() as i32;
         let ecart = nb_recus as usize != lignes.len();
         if ecart && note.is_none() {
-            return Err(refus(RefusMetier::Invalide, "Un chèque manquant se documente : ajoutez une note."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un chèque manquant se documente : ajoutez une note.",
+            ));
         }
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let r = sqlx::query(
@@ -411,7 +464,9 @@ impl PgEnt {
         .await;
         match r {
             Ok(_) => {}
-            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => return Err(conflit()),
+            Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
+                return Err(conflit())
+            }
             Err(e) => return Err(db(e)),
         }
         for (l, _) in &lignes {
@@ -458,8 +513,11 @@ impl PgEnt {
         ligne_id: Uuid,
         compte_id: Uuid,
     ) -> Result<VersementVue, EntDbError> {
-        let r = self.voyage_bordereau_ligne_pointer_corps(a, id, ligne_id, compte_id).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_bordereau_ligne_pointer", r).await
+        let r = self
+            .voyage_bordereau_ligne_pointer_corps(a, id, ligne_id, compte_id)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_bordereau_ligne_pointer", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -508,7 +566,11 @@ impl PgEnt {
 
     /// Bordereaux d'une sortie : l'organisateur voit les siens (avec leurs lignes), le secrétariat et la comptabilité
     /// tous. Un bordereau est « en attente » s'il n'a pas été remis (le jour même ou plus tard).
-    pub async fn voyage_bordereaux(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<BordereauVue>, EntDbError> {
+    pub async fn voyage_bordereaux(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<BordereauVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || peut_remise(&acces)) {
@@ -527,18 +589,24 @@ impl PgEnt {
         for b in ids {
             out.push(lire_bordereau(&mut t, a, b, true, jour).await?);
         }
-        self.acces_nominatif(&mut t, a, Some(s.id), "bordereaux", out.len()).await?;
+        self.acces_nominatif(&mut t, a, Some(s.id), "bordereaux", out.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(out)
     }
 
     /// Tous les bordereaux de l'établissement non remis alors que leur jour de collecte est passé : à relancer.
-    pub async fn voyages_bordereaux_en_attente(&self, a: &Acteur<'_>) -> Result<Vec<BordereauAttente>, EntDbError> {
+    pub async fn voyages_bordereaux_en_attente(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<BordereauAttente>, EntDbError> {
         let droits = self.voyages_droits(a).await?;
         if !(droits.contains(&Action::VoyagesArgent) || droits.contains(&Action::VoyagesRemise)) {
             return Err(interdit());
         }
-        let mut t = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut t = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let v = sqlx::query_as::<_, BordereauAttente>(
             "SELECT b.id AS bordereau_id, b.sortie_id, s.titre, b.jour_collecte, b.nb_cheques, b.total_centimes
@@ -554,7 +622,8 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
-        self.acces_nominatif(&mut t, a, None, "bordereaux", v.len()).await?;
+        self.acces_nominatif(&mut t, a, None, "bordereaux", v.len())
+            .await?;
         t.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -567,7 +636,8 @@ impl PgEnt {
         id: Uuid,
         f: AcompteSaisie,
     ) -> Result<AcompteVue, EntDbError> {
-        self.voyage_acompte_creer_avec(a, id, f, None, Utc::now()).await
+        self.voyage_acompte_creer_avec(a, id, f, None, Utc::now())
+            .await
     }
 
     /// V3b (Moyen 3) : avec un contournement autorisé par une seconde personne libre (`voyages_contournement`), consommé
@@ -580,8 +650,11 @@ impl PgEnt {
         contournement: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<AcompteVue, EntDbError> {
-        let r = self.voyage_acompte_creer_corps(a, id, f, contournement, maintenant).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_creer", r).await
+        let r = self
+            .voyage_acompte_creer_corps(a, id, f, contournement, maintenant)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_creer", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -594,8 +667,11 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<AcompteVue, EntDbError> {
         // F-a : personnel, puis droit, AVANT le verrou de la sortie et l'existence.
-        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent)).await?;
-        let montant = centimes_de_texte(&f.montant).filter(|m| *m > 0 && *m <= 100_000_000_000).ok_or_else(invalide)?;
+        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent))
+            .await?;
+        let montant = centimes_de_texte(&f.montant)
+            .filter(|m| *m > 0 && *m <= 100_000_000_000)
+            .ok_or_else(invalide)?;
         let libelle = texte(&f.libelle, 200)?;
         let mut t = tx(self, a).await?;
         verrou_sortie(&mut t, id).await?;
@@ -605,9 +681,22 @@ impl PgEnt {
         }
         // M-3 : un acompte fournisseur engage l'argent de la sortie : jamais pour une sortie où son propre enfant part.
         let nid = Uuid::new_v4();
-        crate::voyages_contournement::exiger_libre_ou_contourne(&mut t, a, s.id, "acompte_creer", contournement, nid, Some(montant), Some(f.prestataire_id), maintenant).await?;
+        crate::voyages_contournement::exiger_libre_ou_contourne(
+            &mut t,
+            a,
+            s.id,
+            "acompte_creer",
+            contournement,
+            nid,
+            Some(montant),
+            Some(f.prestataire_id),
+            maintenant,
+        )
+        .await?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
-        if f.echeance < jour - chrono::Duration::days(366) || f.echeance > jour + chrono::Duration::days(3 * 366) {
+        if f.echeance < jour - chrono::Duration::days(366)
+            || f.echeance > jour + chrono::Duration::days(3 * 366)
+        {
             return Err(invalide());
         }
         sqlx::query(
@@ -631,25 +720,39 @@ impl PgEnt {
             sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") => introuvable(),
             e => crate::voyages_argent_v3::db_pouvoir(e),
         })?;
-        let alerte = i64::from(reglages(&mut t, a.etablissement_id).await?.alerte_acompte_jours);
-        let r: AcompteRow = sqlx::query_as(&format!("{SELECT_ACOMPTE} WHERE f.etablissement_id = $1 AND f.id = $2"))
-            .bind(a.etablissement_id)
-            .bind(nid)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let alerte = i64::from(
+            reglages(&mut t, a.etablissement_id)
+                .await?
+                .alerte_acompte_jours,
+        );
+        let r: AcompteRow = sqlx::query_as(&format!(
+            "{SELECT_ACOMPTE} WHERE f.etablissement_id = $1 AND f.id = $2"
+        ))
+        .bind(a.etablissement_id)
+        .bind(nid)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(vue_acompte(r, jour, alerte))
     }
 
-    pub async fn voyage_acomptes(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<AcompteVue>, EntDbError> {
+    pub async fn voyage_acomptes(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<AcompteVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !peut_argent(&acces) {
             return Err(introuvable());
         }
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
-        let alerte = i64::from(reglages(&mut t, a.etablissement_id).await?.alerte_acompte_jours);
+        let alerte = i64::from(
+            reglages(&mut t, a.etablissement_id)
+                .await?
+                .alerte_acompte_jours,
+        );
         let rows: Vec<AcompteRow> = sqlx::query_as(&format!(
             "{SELECT_ACOMPTE} WHERE f.etablissement_id = $1 AND f.sortie_id = $2 ORDER BY f.echeance, f.id"
         ))
@@ -659,7 +762,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|r| vue_acompte(r, jour, alerte)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| vue_acompte(r, jour, alerte))
+            .collect())
     }
 
     /// Marque un acompte payé (une fois). Le montant payé peut différer du montant dû (frais, change) : il est écrit.
@@ -672,7 +778,17 @@ impl PgEnt {
         date: Option<NaiveDate>,
         reference: Option<&str>,
     ) -> Result<AcompteVue, EntDbError> {
-        self.voyage_acompte_payer_avec(a, id, acompte_id, montant, date, reference, None, Utc::now()).await
+        self.voyage_acompte_payer_avec(
+            a,
+            id,
+            acompte_id,
+            montant,
+            date,
+            reference,
+            None,
+            Utc::now(),
+        )
+        .await
     }
 
     /// V3b (Moyen 3) : variante avec contournement tracé (voir `voyage_acompte_creer_avec`).
@@ -689,9 +805,19 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<AcompteVue, EntDbError> {
         let r = self
-            .voyage_acompte_payer_corps(a, id, acompte_id, montant, date, reference, contournement, maintenant)
+            .voyage_acompte_payer_corps(
+                a,
+                id,
+                acompte_id,
+                montant,
+                date,
+                reference,
+                contournement,
+                maintenant,
+            )
             .await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_payer", r).await
+        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_payer", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -707,7 +833,8 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<AcompteVue, EntDbError> {
         // F-a : personnel, puis droit, AVANT le verrou de la sortie et l'existence.
-        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent)).await?;
+        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent))
+            .await?;
         let reference = texte_opt(reference, 60)?;
         let mut t = tx(self, a).await?;
         verrou_sortie(&mut t, id).await?;
@@ -716,7 +843,18 @@ impl PgEnt {
             return Err(interdit());
         }
         // M-3 : payer un acompte est un pouvoir sur l'argent de la sortie.
-        crate::voyages_contournement::exiger_libre_ou_contourne(&mut t, a, s.id, "acompte_payer", contournement, acompte_id, montant.and_then(centimes_de_texte), None, maintenant).await?;
+        crate::voyages_contournement::exiger_libre_ou_contourne(
+            &mut t,
+            a,
+            s.id,
+            "acompte_payer",
+            contournement,
+            acompte_id,
+            montant.and_then(centimes_de_texte),
+            None,
+            maintenant,
+        )
+        .await?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let (du, paye, annule): (i64, Option<NaiveDate>, Option<NaiveDate>) = sqlx::query_as(
             "SELECT montant_centimes, paye_le, annule_le FROM ent_sortie_acompte_fournisseur
@@ -733,12 +871,17 @@ impl PgEnt {
             return Err(conflit());
         }
         let m = match montant {
-            Some(x) => centimes_de_texte(x).filter(|m| *m > 0 && *m <= 100_000_000_000).ok_or_else(invalide)?,
+            Some(x) => centimes_de_texte(x)
+                .filter(|m| *m > 0 && *m <= 100_000_000_000)
+                .ok_or_else(invalide)?,
             None => du,
         };
         let date = date.unwrap_or(jour);
         if date > jour {
-            return Err(refus(RefusMetier::Invalide, "La date d'un paiement ne peut pas être dans le futur."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date d'un paiement ne peut pas être dans le futur.",
+            ));
         }
         sqlx::query(
             "UPDATE ent_sortie_acompte_fournisseur
@@ -754,13 +897,19 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(crate::voyages_argent_v3::db_pouvoir)?;
-        let alerte = i64::from(reglages(&mut t, a.etablissement_id).await?.alerte_acompte_jours);
-        let r: AcompteRow = sqlx::query_as(&format!("{SELECT_ACOMPTE} WHERE f.etablissement_id = $1 AND f.id = $2"))
-            .bind(a.etablissement_id)
-            .bind(acompte_id)
-            .fetch_one(&mut *t)
-            .await
-            .map_err(db)?;
+        let alerte = i64::from(
+            reglages(&mut t, a.etablissement_id)
+                .await?
+                .alerte_acompte_jours,
+        );
+        let r: AcompteRow = sqlx::query_as(&format!(
+            "{SELECT_ACOMPTE} WHERE f.etablissement_id = $1 AND f.id = $2"
+        ))
+        .bind(a.etablissement_id)
+        .bind(acompte_id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(vue_acompte(r, jour, alerte))
     }
@@ -773,7 +922,8 @@ impl PgEnt {
         acompte_id: Uuid,
         motif: &str,
     ) -> Result<(), EntDbError> {
-        self.voyage_acompte_annuler_avec(a, id, acompte_id, motif, None, Utc::now()).await
+        self.voyage_acompte_annuler_avec(a, id, acompte_id, motif, None, Utc::now())
+            .await
     }
 
     /// V3b (Moyen 3) : variante avec contournement tracé (voir `voyage_acompte_creer_avec`).
@@ -786,8 +936,11 @@ impl PgEnt {
         contournement: Option<Uuid>,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        let r = self.voyage_acompte_annuler_corps(a, id, acompte_id, motif, contournement, maintenant).await;
-        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_annuler", r).await
+        let r = self
+            .voyage_acompte_annuler_corps(a, id, acompte_id, motif, contournement, maintenant)
+            .await;
+        self.tracer_refus_regle3(a, Some(id), "voyage_acompte_annuler", r)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -801,7 +954,8 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         // F-a : personnel, puis droit, AVANT le verrou de la sortie et l'existence.
-        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent)).await?;
+        self.avant_verrou(a, Some(ent_auth::Action::VoyagesArgent))
+            .await?;
         let motif = texte(motif, 500)?;
         let mut t = tx(self, a).await?;
         verrou_sortie(&mut t, id).await?;
@@ -810,7 +964,18 @@ impl PgEnt {
             return Err(interdit());
         }
         // M-3 : annuler un acompte est un pouvoir sur l'argent de la sortie ; l'auteur est gardé en base (656, `annule_par_user_id`).
-        crate::voyages_contournement::exiger_libre_ou_contourne(&mut t, a, s.id, "acompte_annuler", contournement, acompte_id, None, None, maintenant).await?;
+        crate::voyages_contournement::exiger_libre_ou_contourne(
+            &mut t,
+            a,
+            s.id,
+            "acompte_annuler",
+            contournement,
+            acompte_id,
+            None,
+            None,
+            maintenant,
+        )
+        .await?;
         let jour = jour_etab(&mut t, a.etablissement_id).await?;
         let r = sqlx::query(
             "UPDATE ent_sortie_acompte_fournisseur SET annule_le = $4, annule_motif = $5, annule_par_user_id = $6
@@ -876,7 +1041,11 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if r.rows_affected() == 1 {
-                let code = if *echeance < jour { "en_retard" } else { "bientot" };
+                let code = if *echeance < jour {
+                    "en_retard"
+                } else {
+                    "bientot"
+                };
                 evs.push(
                     t.publier(MetierEventDraft {
                         etablissement_id: etab,
@@ -897,9 +1066,13 @@ impl PgEnt {
     }
 
     /// Passage manuel par la comptabilité ou la direction, sur son établissement.
-    pub async fn voyages_acomptes_alertes_declencher(&self, a: &Acteur<'_>) -> Result<usize, EntDbError> {
+    pub async fn voyages_acomptes_alertes_declencher(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<usize, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesArgent).await?;
-        self.voyages_acomptes_alertes_traiter(a.etablissement_id).await
+        self.voyages_acomptes_alertes_traiter(a.etablissement_id)
+            .await
     }
 
     /// Passage planifié sur **tous** les établissements (une fois par jour, à côté des rappels).

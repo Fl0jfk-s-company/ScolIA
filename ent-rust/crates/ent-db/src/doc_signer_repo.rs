@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{DocASigner, DocSignerStatut, DomainError};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgDocSignerRepo {
     pool: PgPool,
@@ -14,7 +14,9 @@ impl PgDocSignerRepo {
     }
 
     pub async fn insert(&self, d: &DocASigner) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_doc_a_signer (
@@ -44,7 +46,9 @@ impl PgDocSignerRepo {
     }
 
     pub async fn update_signature(&self, d: &DocASigner) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             UPDATE ent_doc_a_signer
@@ -75,7 +79,9 @@ impl PgDocSignerRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
     ) -> Result<u64, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             UPDATE ent_doc_a_signer SET statut = 'annule'
@@ -92,7 +98,9 @@ impl PgDocSignerRepo {
     }
 
     pub async fn update_statut(&self, d: &DocASigner) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_doc_a_signer SET statut = $3
@@ -124,7 +132,11 @@ impl PgDocSignerRepo {
         )
         .bind(etablissement_id)
         .bind(doc_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(Row::into_doc))
@@ -136,7 +148,9 @@ impl PgDocSignerRepo {
         eleve_id: Uuid,
         a_signer_seulement: bool,
     ) -> Result<Vec<DocASigner>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if a_signer_seulement {
             sqlx::query_as::<_, Row>(
                 r#"
@@ -185,7 +199,11 @@ impl PgDocSignerRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(Row::into_doc).collect())

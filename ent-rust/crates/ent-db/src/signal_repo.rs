@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{DomainError, SignalAbsence, SignalAbsenceStatut};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgSignalRepo {
     pool: PgPool,
@@ -24,7 +24,9 @@ impl PgSignalRepo {
         compteur: i32,
     ) -> Result<SignalAbsence, DomainError> {
         let id = Uuid::new_v4();
-        let mut txw = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let row = sqlx::query_as::<_, SignalRow>(
             r#"
             INSERT INTO ent_absence_signal (
@@ -73,21 +75,26 @@ impl PgSignalRepo {
         )
         .bind(etablissement_id)
         .bind(signal_id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(SignalRow::into_signal))
     }
 
     pub async fn update_workflow(&self, s: &SignalAbsence) -> Result<(), DomainError> {
-        let traite_at: Option<DateTime<Utc>> = if s.statut == SignalAbsenceStatut::Clos
-            || s.statut == SignalAbsenceStatut::EnCours
-        {
-            Some(Utc::now())
-        } else {
-            None
-        };
-        let mut tx = TenantTx::begin(&self.pool, s.etablissement_id).await.map_err(map_sqlx)?;
+        let traite_at: Option<DateTime<Utc>> =
+            if s.statut == SignalAbsenceStatut::Clos || s.statut == SignalAbsenceStatut::EnCours {
+                Some(Utc::now())
+            } else {
+                None
+            };
+        let mut tx = TenantTx::begin(&self.pool, s.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"
             UPDATE ent_absence_signal
@@ -134,10 +141,17 @@ impl PgSignalRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
-        Ok(rows.into_iter().filter_map(SignalRow::into_signal).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(SignalRow::into_signal)
+            .collect())
     }
 
     pub async fn get_ouvert(
@@ -160,7 +174,11 @@ impl PgSignalRepo {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(annee_scolaire)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(SignalRow::into_signal))

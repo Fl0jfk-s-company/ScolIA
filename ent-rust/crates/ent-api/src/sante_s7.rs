@@ -21,8 +21,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sante/sorties/{id}/recapitulatif", get(recapitulatif))
-        .route("/sante/sorties/{id}/trousses/{trousse}/emportee", post(emporter))
-        .route("/sante/sorties/{id}/trousses/{trousse}/retour", post(rendre))
+        .route(
+            "/sante/sorties/{id}/trousses/{trousse}/emportee",
+            post(emporter),
+        )
+        .route(
+            "/sante/sorties/{id}/trousses/{trousse}/retour",
+            post(rendre),
+        )
         .route("/sante/sorties/{id}/fiches-hors-ligne", post(fiches))
         .route("/sante/sorties/{id}/cloture", post(cloturer))
         // Réponses nominatives de santé : jamais mises en cache (navigateur, proxy).
@@ -30,7 +36,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -38,24 +47,76 @@ fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
     r.map(Json).map_err(map_db)
 }
 
-async fn recapitulatif(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecapSortie>> {
-    json(st.ent.sante_sortie_recapitulatif_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn recapitulatif(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RecapSortie>> {
+    json(
+        st.ent
+            .sante_sortie_recapitulatif_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn emporter(State(st): State<AppState>, s: EntSession, Path((id, trousse)): Path<(Uuid, Uuid)>)
-    -> Res<Json<TrousseSortieVue>> {
-    json(st.ent.sante_sortie_trousse_emporter_for_actor(s.etablissement_id, s.user_id, &s.role, id, trousse).await)
+async fn emporter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, trousse)): Path<(Uuid, Uuid)>,
+) -> Res<Json<TrousseSortieVue>> {
+    json(
+        st.ent
+            .sante_sortie_trousse_emporter_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                trousse,
+            )
+            .await,
+    )
 }
 
-async fn rendre(State(st): State<AppState>, s: EntSession, Path((id, trousse)): Path<(Uuid, Uuid)>,
-                Json(r): Json<RendreTrousse>) -> Res<Json<TrousseSortieVue>> {
-    json(st.ent.sante_sortie_trousse_rendre_for_actor(s.etablissement_id, s.user_id, &s.role, id, trousse, r).await)
+async fn rendre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, trousse)): Path<(Uuid, Uuid)>,
+    Json(r): Json<RendreTrousse>,
+) -> Res<Json<TrousseSortieVue>> {
+    json(
+        st.ent
+            .sante_sortie_trousse_rendre_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                trousse,
+                r,
+            )
+            .await,
+    )
 }
 
-async fn fiches(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FichesHorsLigne>> {
-    json(st.ent.sante_sortie_fiches_hors_ligne_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn fiches(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FichesHorsLigne>> {
+    json(
+        st.ent
+            .sante_sortie_fiches_hors_ligne_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn cloturer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecapSortie>> {
-    json(st.ent.sante_sortie_cloturer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn cloturer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RecapSortie>> {
+    json(
+        st.ent
+            .sante_sortie_cloturer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }

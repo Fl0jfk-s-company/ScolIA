@@ -148,7 +148,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Deux propagations simultanées au même établissement se suivent : la seconde trouve la première.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!("rgp_violation_plateforme:{violation_plateforme}:{etab}"))
+            .bind(format!(
+                "rgp_violation_plateforme:{violation_plateforme}:{etab}"
+            ))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -375,7 +377,8 @@ pub struct EtablissementCible {
     pub nom: String,
 }
 
-const COLONNES_P: &str = "id, reference, intitule, description, connue_le, declaree_le, declaree_par, confidentialite, \
+const COLONNES_P: &str =
+    "id, reference, intitule, description, connue_le, declaree_le, declaree_par, confidentialite, \
      integrite, disponibilite, couche_compte, notifiee_cnil_le, reference_cnil, etat, close_le";
 
 type LigneP = (
@@ -419,7 +422,9 @@ fn vue_p(r: LigneP) -> ViolationPlateformeVue {
 impl PgEnt {
     /// **Console de l'éditeur** — les violations de la plateforme, ouvertes d'abord, puis de la plus récente à la plus
     /// ancienne (500 au plus).
-    pub async fn violations_plateforme_lister(&self) -> Result<Vec<ViolationPlateformeVue>, EntDbError> {
+    pub async fn violations_plateforme_lister(
+        &self,
+    ) -> Result<Vec<ViolationPlateformeVue>, EntDbError> {
         let mut tx = self.pool().begin().await.map_err(db)?;
         let rows: Vec<LigneP> = sqlx::query_as(&format!(
             "SELECT {COLONNES_P} FROM rgp_violation_plateforme
@@ -449,11 +454,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        r.map(vue_p).ok_or(EntDbError::Domain(DomainError::NotFound))
+        r.map(vue_p)
+            .ok_or(EntDbError::Domain(DomainError::NotFound))
     }
 
     /// **Console de l'éditeur** — l'établissement visé par une propagation (pour la confirmation par le slug).
-    pub async fn violations_plateforme_cible(&self, etab: Uuid) -> Result<EtablissementCible, EntDbError> {
+    pub async fn violations_plateforme_cible(
+        &self,
+        etab: Uuid,
+    ) -> Result<EtablissementCible, EntDbError> {
         let mut tx = self.pool().begin().await.map_err(db)?;
         let r: Option<(String, String)> =
             sqlx::query_as("SELECT slug, nom FROM ent_etablissement WHERE id = $1")
@@ -463,7 +472,11 @@ impl PgEnt {
                 .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let (slug, nom) = r.ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        Ok(EtablissementCible { id: etab, slug, nom })
+        Ok(EtablissementCible {
+            id: etab,
+            slug,
+            nom,
+        })
     }
 
     /// **Console de l'éditeur** — à quels établissements une violation de la plateforme a été propagée. La table des
@@ -473,9 +486,12 @@ impl PgEnt {
         violation_plateforme: Uuid,
     ) -> Result<Vec<PropagationVue>, EntDbError> {
         let mut out = Vec::new();
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("console_violations_plateforme"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("console_violations_plateforme"),
+        )
+        .await
+        .map_err(db)?
         {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             let r: Option<(DateTime<Utc>, Option<i32>, i32, i32, String, String)> = sqlx::query_as(
@@ -503,7 +519,11 @@ impl PgEnt {
                 });
             }
         }
-        out.sort_by(|a, b| a.informe_le.cmp(&b.informe_le).then(a.etablissement_slug.cmp(&b.etablissement_slug)));
+        out.sort_by(|a, b| {
+            a.informe_le
+                .cmp(&b.informe_le)
+                .then(a.etablissement_slug.cmp(&b.etablissement_slug))
+        });
         Ok(out)
     }
 }

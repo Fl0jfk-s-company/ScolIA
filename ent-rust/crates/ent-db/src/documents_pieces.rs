@@ -884,7 +884,6 @@ pub(crate) fn preparer_depot(fichiers: &[Vec<u8>]) -> Result<(Vec<u8>, &'static 
     Ok((original, mime))
 }
 
-
 /// Une pièce à créer en quarantaine : sujet (élève, personne, agent, dossier d'inscription), original scellé.
 pub(crate) struct DepotInsere<'a> {
     pub id: Uuid,
@@ -1343,7 +1342,17 @@ impl PgEnt {
         .execute(&mut **tx)
         .await
         .map_err(db)?;
-        decision(tx, etab, d.id, d.demande_id, "deposee", None, None, d.deposant.0).await?;
+        decision(
+            tx,
+            etab,
+            d.id,
+            d.demande_id,
+            "deposee",
+            None,
+            None,
+            d.deposant.0,
+        )
+        .await?;
         Ok(())
     }
 

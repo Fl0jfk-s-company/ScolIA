@@ -39,10 +39,24 @@ use super::suppleance::jour_etab;
 use super::*;
 use crate::tenant_tx::{etablissements_systeme, ContexteSysteme};
 
-pub const NATURES_HEURE: &[&str] = &["rcd", "hse", "mission_pacte", "rattrapage_du", "service_non_fait", "vacation"];
+pub const NATURES_HEURE: &[&str] = &[
+    "rcd",
+    "hse",
+    "mission_pacte",
+    "rattrapage_du",
+    "service_non_fait",
+    "vacation",
+];
 /// Natures qu'une saisie sans séance peut porter (R-AP28) : jamais un remplacement.
 const NATURES_SAISIE: &[&str] = &["hse", "mission_pacte", "vacation", "service_non_fait"];
-const RAISONS: &[&str] = &["duree_erronee", "seance_non_assuree", "mauvais_agent", "doublon", "oubli", "autre"];
+const RAISONS: &[&str] = &[
+    "duree_erronee",
+    "seance_non_assuree",
+    "mauvais_agent",
+    "doublon",
+    "oubli",
+    "autre",
+];
 
 pub const EVT_HEURE_CONSTATEE: &str = "absence_personnel.heure_constatee";
 pub const EVT_HEURES_VALIDEES: &str = "absence_personnel.heures_validees";
@@ -76,7 +90,11 @@ pub fn premier_du_mois(d: NaiveDate) -> NaiveDate {
 /// Dernier jour du mois d'un premier du mois.
 pub fn dernier_du_mois(mois: NaiveDate) -> NaiveDate {
     use chrono::Datelike;
-    let (a, m) = if mois.month() == 12 { (mois.year() + 1, 1) } else { (mois.year(), mois.month() + 1) };
+    let (a, m) = if mois.month() == 12 {
+        (mois.year() + 1, 1)
+    } else {
+        (mois.year(), mois.month() + 1)
+    };
     NaiveDate::from_ymd_opt(a, m, 1).map_or(mois, |p| p - Duration::days(1))
 }
 
@@ -124,14 +142,22 @@ pub fn csv_etat(e: &EtatMensuelDto, noms: &std::collections::HashMap<Uuid, Strin
             cellule_csv(noms.get(&l.agent_id).map_or("", String::as_str)),
             l.nature,
             l.duree_minutes,
-            if l.regularisation_de_id.is_some() { "oui" } else { "non" }
+            if l.regularisation_de_id.is_some() {
+                "oui"
+            } else {
+                "non"
+            }
         ));
     }
     s
 }
 
 /// Éléments variables de paie d'un mois (CSV). Natures codées uniquement.
-pub fn csv_paie(mois: NaiveDate, elements: &[ElementPaieDto], noms: &std::collections::HashMap<Uuid, String>) -> String {
+pub fn csv_paie(
+    mois: NaiveDate,
+    elements: &[ElementPaieDto],
+    noms: &std::collections::HashMap<Uuid, String>,
+) -> String {
     let mut s = String::from("mois,agent_id,agent,nature,quantite,unite,regularisation\n");
     for e in elements {
         s.push_str(&format!(
@@ -142,7 +168,11 @@ pub fn csv_paie(mois: NaiveDate, elements: &[ElementPaieDto], noms: &std::collec
             e.nature_code,
             e.quantite,
             e.unite,
-            if e.regularise_de_id.is_some() { "oui" } else { "non" }
+            if e.regularise_de_id.is_some() {
+                "oui"
+            } else {
+                "non"
+            }
         ));
     }
     s
@@ -191,7 +221,12 @@ impl From<HeureLigne> for HeureDto {
     }
 }
 
-async fn heure_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<HeureLigne, EntDbError> {
+async fn heure_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<HeureLigne, EntDbError> {
     sqlx::query_as::<_, HeureLigne>(&format!(
         "SELECT {HEURE_COLONNES} FROM ent_absp_heure h WHERE h.etablissement_id = $1 AND h.id = $2 {}",
         if verrou { "FOR UPDATE OF h" } else { "" }
@@ -205,7 +240,12 @@ async fn heure_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -
 }
 
 /// Classe de l'employeur d'un agent à un jour : l'engagement qui couvre le jour (le plus récent), sinon l'État.
-async fn employeur_agent(conn: &mut PgConnection, etab: Uuid, agent: Uuid, jour: NaiveDate) -> Result<&'static str, EntDbError> {
+async fn employeur_agent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    agent: Uuid,
+    jour: NaiveDate,
+) -> Result<&'static str, EntDbError> {
     let t: Option<String> = sqlx::query_scalar(
         "SELECT employeur_type FROM ent_agent_engagement
           WHERE etablissement_id = $1 AND agent_id = $2 AND du <= $3 AND (au IS NULL OR au >= $3)
@@ -296,9 +336,17 @@ const SEANCE_ASSUREE_SQL: &str = "SELECT i.id AS impact_id, r.remplacant_agent_i
     AND r.type = 'remplacement' AND r.remplacant_agent_id IS NOT NULL";
 
 impl PgEnt {
-    async fn exiger_heures_valider(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Role, EntDbError> {
+    async fn exiger_heures_valider(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Role, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(r)
@@ -314,7 +362,9 @@ impl PgEnt {
         employeur: &str,
     ) -> Result<(), EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, action).await? || !employeurs_permis(r).contains(&employeur) {
+        if !self.a_droit_abs(etab, actor, role, action).await?
+            || !employeurs_permis(r).contains(&employeur)
+        {
             return Err(EntDbError::Forbidden);
         }
         Ok(())
@@ -335,7 +385,9 @@ impl PgEnt {
             return Err(invalide("Nature d'heure inconnue."));
         }
         if !(1..=1440).contains(&c.duree_minutes) {
-            return Err(invalide("La durée d'une heure constatée va de 1 minute à 24 heures."));
+            return Err(invalide(
+                "La durée d'une heure constatée va de 1 minute à 24 heures.",
+            ));
         }
         match (c.preuve, c.seance_id) {
             ("appel" | "attestation", Some(_)) => {}
@@ -366,7 +418,11 @@ impl PgEnt {
             .bind(c.le)
             .bind(employeur)
             .bind(c.preuve)
-            .bind(if c.preuve == "saisie" { c.auteur_user_id } else { None })
+            .bind(if c.preuve == "saisie" {
+                c.auteur_user_id
+            } else {
+                None
+            })
             .execute(&mut *conn)
             .await
             .map_err(db)?
@@ -374,9 +430,23 @@ impl PgEnt {
         if inseree == 0 {
             return Ok(None);
         }
-        let type_fait = if c.preuve == "attestation" { "attestation" } else { "constat" };
-        fait_heure(conn, etab, id, type_fait, c.auteur_user_id, None, None, (None, Some(c.duree_minutes)), (None, Some("constatee")))
-            .await?;
+        let type_fait = if c.preuve == "attestation" {
+            "attestation"
+        } else {
+            "constat"
+        };
+        fait_heure(
+            conn,
+            etab,
+            id,
+            type_fait,
+            c.auteur_user_id,
+            None,
+            None,
+            (None, Some(c.duree_minutes)),
+            (None, Some("constatee")),
+        )
+        .await?;
         let h = heure_tx(conn, etab, id, false).await?;
         evenement_rcd(
             conn,
@@ -420,7 +490,13 @@ impl PgEnt {
     }
 
     /// Nature de l'heure d'un remplaçant : selon son engagement de volontariat actif au jour (R-04).
-    async fn nature_du_remplacant(&self, conn: &mut PgConnection, etab: Uuid, agent: Uuid, jour: NaiveDate) -> Result<&'static str, EntDbError> {
+    async fn nature_du_remplacant(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        agent: Uuid,
+        jour: NaiveDate,
+    ) -> Result<&'static str, EntDbError> {
         let statut: Option<String> = sqlx::query_scalar(
             "SELECT statut FROM ent_absp_rcd_engagement
               WHERE etablissement_id = $1 AND agent_id = $2 AND etat = 'actif' AND du <= $3 AND au >= $3",
@@ -463,7 +539,9 @@ impl PgEnt {
         } else {
             return Ok(None);
         };
-        let nature = self.nature_du_remplacant(&mut *conn, etab, s.remplacant_agent_id, s.jour).await?;
+        let nature = self
+            .nature_du_remplacant(&mut *conn, etab, s.remplacant_agent_id, s.jour)
+            .await?;
         self.constater_heure_tx(
             conn,
             etab,
@@ -475,7 +553,11 @@ impl PgEnt {
                 duree_minutes: s.minutes,
                 le: s.jour,
                 preuve,
-                auteur_user_id: if preuve == "attestation" { attestation_de } else { None },
+                auteur_user_id: if preuve == "attestation" {
+                    attestation_de
+                } else {
+                    None
+                },
             },
         )
         .await
@@ -483,11 +565,17 @@ impl PgEnt {
 
     /// Tâche planifiée : constate les heures des séances remplacées, terminées, dont l'appel est fait (socle 12).
     /// Idempotente : une heure déjà constatée n'est jamais recréée. `maintenant` est injectable pour les tests.
-    pub(crate) async fn constater_heures_assurees_a(&self, maintenant: DateTime<Utc>) -> Result<BilanHeuresDto, EntDbError> {
+    pub(crate) async fn constater_heures_assurees_a(
+        &self,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanHeuresDto, EntDbError> {
         let mut bilan = BilanHeuresDto::default();
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("absences_personnels_heures"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("absences_personnels_heures"),
+        )
+        .await
+        .map_err(db)?
         {
             let seances: Vec<Uuid> = {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -514,7 +602,9 @@ impl PgEnt {
             for s in seances {
                 let r: Result<Option<HeureDto>, EntDbError> = async {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                    let h = self.constater_seance_tx(&mut tx, etab, s, maintenant, None).await?;
+                    let h = self
+                        .constater_seance_tx(&mut tx, etab, s, maintenant, None)
+                        .await?;
                     tx.commit().await.map_err(db)?;
                     Ok(h)
                 }
@@ -544,7 +634,8 @@ impl PgEnt {
         role: &str,
         body: &AttesterBody,
     ) -> Result<HeureDto, EntDbError> {
-        self.attester_seance_a(etab, actor, role, body, Utc::now()).await
+        self.attester_seance_a(etab, actor, role, body, Utc::now())
+            .await
     }
 
     pub(crate) async fn attester_seance_a(
@@ -564,7 +655,9 @@ impl PgEnt {
             .await
             .map_err(db)?
         else {
-            return Err(conflit("cette séance n'a pas de remplacement actif : rien à attester"));
+            return Err(conflit(
+                "cette séance n'a pas de remplacement actif : rien à attester",
+            ));
         };
         let moi = agent_du_user_tx(&mut tx, etab, actor).await?;
         let est_remplacant = moi == Some(s.remplacant_agent_id);
@@ -573,9 +666,13 @@ impl PgEnt {
             return Err(introuvable());
         }
         if s.fin_instant > maintenant {
-            return Err(conflit("la séance n'est pas terminée : on n'atteste pas une séance à venir"));
+            return Err(conflit(
+                "la séance n'est pas terminée : on n'atteste pas une séance à venir",
+            ));
         }
-        let h = self.constater_seance_tx(&mut tx, etab, body.seance_id, maintenant, Some(actor)).await?;
+        let h = self
+            .constater_seance_tx(&mut tx, etab, body.seance_id, maintenant, Some(actor))
+            .await?;
         let h = match h {
             Some(h) => h,
             None => {
@@ -623,7 +720,10 @@ impl PgEnt {
         self.exiger_personnel_abs(role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let Some(moi) = agent_du_user_tx(&mut tx, etab, actor).await? else {
-            return Ok(MesHeuresDto { heures: vec![], a_attester: vec![] });
+            return Ok(MesHeuresDto {
+                heures: vec![],
+                a_attester: vec![],
+            });
         };
         let heures: Vec<HeureLigne> = sqlx::query_as(&format!(
             "SELECT {HEURE_COLONNES} FROM ent_absp_heure h
@@ -682,10 +782,16 @@ impl PgEnt {
         filtre: &FiltreHeures,
     ) -> Result<Vec<HeureDto>, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
-        let permis: Vec<String> = employeurs_permis(r).iter().map(|s| (*s).to_string()).collect();
+        let permis: Vec<String> = employeurs_permis(r)
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v: Vec<HeureLigne> = sqlx::query_as(&format!(
             "SELECT {HEURE_COLONNES} FROM ent_absp_heure h
@@ -723,10 +829,16 @@ impl PgEnt {
         let permis: Vec<String> = if Some(agent) == moi {
             vec!["etat".into(), "ogec".into()]
         } else {
-            if !self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire).await? {
+            if !self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
-            employeurs_permis(r).iter().map(|s| (*s).to_string()).collect()
+            employeurs_permis(r)
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect()
         };
         let (annee, debut, fin): (Uuid, NaiveDate, NaiveDate) = match annee_id {
             Some(a) => sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
@@ -763,7 +875,14 @@ impl PgEnt {
             agent_id: agent,
             annee_id: annee,
             total_minutes: lignes.iter().map(|l| l.2).sum(),
-            par_mois: lignes.into_iter().map(|(mois, nature, minutes)| LigneAnnuelleDto { mois, nature, minutes }).collect(),
+            par_mois: lignes
+                .into_iter()
+                .map(|(mois, nature, minutes)| LigneAnnuelleDto {
+                    mois,
+                    nature,
+                    minutes,
+                })
+                .collect(),
         })
     }
 
@@ -792,8 +911,10 @@ impl PgEnt {
         let h = heure_tx(&mut tx, etab, heure_id, true).await?;
         let moi = agent_du_user_tx(&mut tx, etab, actor).await?;
         let proprietaire = moi == Some(h.agent_id);
-        let gestionnaire =
-            self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider).await? && employeurs_permis(r).contains(&h.employeur.as_str());
+        let gestionnaire = self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider)
+            .await?
+            && employeurs_permis(r).contains(&h.employeur.as_str());
         if !(proprietaire || gestionnaire) {
             return Err(introuvable());
         }
@@ -844,10 +965,15 @@ impl PgEnt {
             return Err(introuvable());
         }
         if agent_du_user_tx(&mut tx, etab, actor).await? == Some(h.agent_id) {
-            return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne corrige ses propres heures."));
+            return Err(EntDbError::Refus(
+                crate::service::RefusMetier::Interdit,
+                "Personne ne corrige ses propres heures.",
+            ));
         }
         if !matches!(h.etat.as_str(), "constatee" | "contestee" | "validee") {
-            return Err(conflit("cette heure est figée : régularisez-la sur l'état suivant"));
+            return Err(conflit(
+                "cette heure est figée : régularisez-la sur l'état suivant",
+            ));
         }
         if body.duree_minutes == h.duree_minutes && h.etat == "validee" {
             return Err(conflit("aucun changement"));
@@ -896,14 +1022,19 @@ impl PgEnt {
             return Err(invalide("Une heure ne se constate pas à l'avance."));
         }
         if agent_du_user_tx(&mut tx, etab, actor).await? == Some(body.agent_id) {
-            return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne saisit ses propres heures."));
+            return Err(EntDbError::Refus(
+                crate::service::RefusMetier::Interdit,
+                "Personne ne saisit ses propres heures.",
+            ));
         }
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(body.agent_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(body.agent_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -944,7 +1075,10 @@ impl PgEnt {
     ) -> Result<BilanValidationDto, EntDbError> {
         let r = self.exiger_heures_valider(etab, actor, role).await?;
         let mois = premier_du_mois(body.mois);
-        let permis: Vec<String> = employeurs_permis(r).iter().map(|s| (*s).to_string()).collect();
+        let permis: Vec<String> = employeurs_permis(r)
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let moi = agent_du_user_tx(&mut tx, etab, actor).await?;
         let ids: Vec<(Uuid, Uuid)> = sqlx::query_as(
@@ -973,8 +1107,18 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            fait_heure(&mut tx, etab, id, "validation", Some(actor), None, None, (None, None), (Some("constatee"), Some("validee")))
-                .await?;
+            fait_heure(
+                &mut tx,
+                etab,
+                id,
+                "validation",
+                Some(actor),
+                None,
+                None,
+                (None, None),
+                (Some("constatee"), Some("validee")),
+            )
+            .await?;
             bilan.validees += 1;
         }
         bilan.contestees_restantes = sqlx::query_scalar(
@@ -1003,7 +1147,12 @@ impl PgEnt {
 
     // ───────────────────────────── États mensuels (ABP-204 à 206, 208) ─────────────────────────────
 
-    async fn etat_dto(&self, conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EtatMensuelDto, EntDbError> {
+    async fn etat_dto(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        id: Uuid,
+    ) -> Result<EtatMensuelDto, EntDbError> {
         let (mois, employeur, etat, fige_le, signe_le, exporte_le): (
             NaiveDate,
             String,
@@ -1041,14 +1190,18 @@ impl PgEnt {
             total_minutes: total,
             lignes: lignes
                 .into_iter()
-                .map(|(id, agent_id, nature, duree_minutes, heure_id, regularisation_de_id)| EtatLigneDto {
-                    id,
-                    agent_id,
-                    nature,
-                    duree_minutes,
-                    heure_id,
-                    regularisation_de_id,
-                })
+                .map(
+                    |(id, agent_id, nature, duree_minutes, heure_id, regularisation_de_id)| {
+                        EtatLigneDto {
+                            id,
+                            agent_id,
+                            nature,
+                            duree_minutes,
+                            heure_id,
+                            regularisation_de_id,
+                        }
+                    },
+                )
                 .collect(),
         })
     }
@@ -1069,15 +1222,21 @@ impl PgEnt {
             return Err(invalide("Employeur inconnu : l'État ou l'OGEC."));
         }
         let peut = employeurs_permis(r).contains(&body.employeur.as_str())
-            && (self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider).await?
-                || self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter).await?);
+            && (self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider)
+                .await?
+                || self
+                    .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter)
+                    .await?);
         if !peut {
             return Err(EntDbError::Forbidden);
         }
         let mois = premier_du_mois(body.mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if jour_etab(&mut tx, etab).await? <= dernier_du_mois(mois) {
-            return Err(conflit("le mois n'est pas terminé : l'état ne se fige qu'après son dernier jour"));
+            return Err(conflit(
+                "le mois n'est pas terminé : l'état ne se fige qu'après son dernier jour",
+            ));
         }
         let (a_valider, contestees): (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE etat = 'constatee'), count(*) FILTER (WHERE etat = 'contestee')
@@ -1104,11 +1263,13 @@ impl PgEnt {
         .execute(&mut *tx)
         .await;
         if let Err(e) = res {
-            return Err(if matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23505")) {
-                conflit("l'état de ce mois est déjà figé pour cet employeur")
-            } else {
-                db(e)
-            });
+            return Err(
+                if matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23505")) {
+                    conflit("l'état de ce mois est déjà figé pour cet employeur")
+                } else {
+                    db(e)
+                },
+            );
         }
         // Heures du mois : lignes d'origine, puis figées.
         let heures: Vec<(Uuid, Uuid, String, i32)> = sqlx::query_as(
@@ -1182,16 +1343,36 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journal_objet(&mut tx, etab, "etat", id, "etat_fige", Some("mois"), None, Some(&mois.to_string()), actor).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "etat",
+            id,
+            "etat_fige",
+            Some("mois"),
+            None,
+            Some(&mois.to_string()),
+            actor,
+        )
+        .await?;
         let d = self.etat_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
     /// ABP-205 ★ : le chef d'établissement signe l'état. Seulement un état figé.
-    pub async fn signer_etat_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, etat_id: Uuid) -> Result<EtatMensuelDto, EntDbError> {
+    pub async fn signer_etat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        etat_id: Uuid,
+    ) -> Result<EtatMensuelDto, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresSigner).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresSigner)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1216,18 +1397,47 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journal_objet(&mut tx, etab, "etat", etat_id, "etat_signe", Some("etat"), Some("fige"), Some("signe"), actor).await?;
-        evenement_rcd(&mut tx, etab, EVT_ETAT_SIGNE, etat_id, json!({ "etat_id": etat_id }), Some(actor)).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "etat",
+            etat_id,
+            "etat_signe",
+            Some("etat"),
+            Some("fige"),
+            Some("signe"),
+            actor,
+        )
+        .await?;
+        evenement_rcd(
+            &mut tx,
+            etab,
+            EVT_ETAT_SIGNE,
+            etat_id,
+            json!({ "etat_id": etat_id }),
+            Some(actor),
+        )
+        .await?;
         let d = self.etat_dto(&mut tx, etab, etat_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
 
     /// Un état mensuel et ses lignes (lecture : `heures.lire` ou `heures.exporter`, périmètre d'employeur).
-    pub async fn etat_mensuel_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, etat_id: Uuid) -> Result<EtatMensuelDto, EntDbError> {
+    pub async fn etat_mensuel_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        etat_id: Uuid,
+    ) -> Result<EtatMensuelDto, EntDbError> {
         let r = self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire).await?
-            || self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter).await?)
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresLire)
+            .await?
+            || self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter)
+                .await?)
         {
             return Err(EntDbError::Forbidden);
         }
@@ -1242,7 +1452,13 @@ impl PgEnt {
     /// ABP-206 : exporter l'état signé (tableau CSV, format académique à obtenir, Q-AP5). Le premier export passe
     /// l'état et ses heures à « exporté » (ils ne bougent plus) ; chaque export est tracé au journal. Un état non
     /// signé ne s'exporte pas.
-    pub async fn exporter_etat_csv_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, etat_id: Uuid) -> Result<String, EntDbError> {
+    pub async fn exporter_etat_csv_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        etat_id: Uuid,
+    ) -> Result<String, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (etat, employeur): (String, String) =
             sqlx::query_as("SELECT etat, employeur FROM ent_absp_etat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -1252,9 +1468,18 @@ impl PgEnt {
                 .await
                 .map_err(db)?
                 .ok_or_else(introuvable)?;
-        self.exiger_employeur(etab, actor, role, Action::PersonnelsHeuresExporter, &employeur).await?;
+        self.exiger_employeur(
+            etab,
+            actor,
+            role,
+            Action::PersonnelsHeuresExporter,
+            &employeur,
+        )
+        .await?;
         if etat == "fige" {
-            return Err(conflit("l'état doit être signé par le chef d'établissement avant d'être exporté"));
+            return Err(conflit(
+                "l'état doit être signé par le chef d'établissement avant d'être exporté",
+            ));
         }
         if etat == "signe" {
             sqlx::query(
@@ -1274,11 +1499,36 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            evenement_rcd(&mut tx, etab, EVT_ETAT_EXPORTE, etat_id, json!({ "etat_id": etat_id }), Some(actor)).await?;
+            evenement_rcd(
+                &mut tx,
+                etab,
+                EVT_ETAT_EXPORTE,
+                etat_id,
+                json!({ "etat_id": etat_id }),
+                Some(actor),
+            )
+            .await?;
         }
-        journal_objet(&mut tx, etab, "etat", etat_id, "etat_exporte", None, None, None, actor).await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "etat",
+            etat_id,
+            "etat_exporte",
+            None,
+            None,
+            None,
+            actor,
+        )
+        .await?;
         let d = self.etat_dto(&mut tx, etab, etat_id).await?;
-        let noms = self.noms_agents(&mut tx, etab, &d.lignes.iter().map(|l| l.agent_id).collect::<Vec<_>>()).await?;
+        let noms = self
+            .noms_agents(
+                &mut tx,
+                etab,
+                &d.lignes.iter().map(|l| l.agent_id).collect::<Vec<_>>(),
+            )
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(csv_etat(&d, &noms))
     }
@@ -1321,16 +1571,25 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let h = heure_tx(&mut tx, etab, heure_id, true).await?;
         let autorise = employeurs_permis(r).contains(&h.employeur.as_str())
-            && (self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider).await?
-                || self.a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter).await?);
+            && (self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresValider)
+                .await?
+                || self
+                    .a_droit_abs(etab, actor, role, Action::PersonnelsHeuresExporter)
+                    .await?);
         if !autorise {
             return Err(introuvable());
         }
         if agent_du_user_tx(&mut tx, etab, actor).await? == Some(h.agent_id) {
-            return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne régularise ses propres heures."));
+            return Err(EntDbError::Refus(
+                crate::service::RefusMetier::Interdit,
+                "Personne ne régularise ses propres heures.",
+            ));
         }
         if !matches!(h.etat.as_str(), "figee" | "exportee") {
-            return Err(conflit("seule une heure figée ou exportée se régularise : les autres se corrigent"));
+            return Err(conflit(
+                "seule une heure figée ou exportée se régularise : les autres se corrigent",
+            ));
         }
         let effective = duree_effective(h.duree_minutes, h.regul_minutes);
         if i64::from(body.duree_minutes) == effective {
@@ -1373,7 +1632,8 @@ impl PgEnt {
     // ───────────────────────────── Paie de l'OGEC (ABP-207, 209) ─────────────────────────────
 
     async fn exiger_paie(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.exiger_employeur(etab, actor, role, Action::PersonnelsPaieAbsences, "ogec").await
+        self.exiger_employeur(etab, actor, role, Action::PersonnelsPaieAbsences, "ogec")
+            .await
     }
 
     /// Pose un élément de paie, **un seul** par (source, mois, nature) : l'unicité est tenue par la base, la pose est
@@ -1556,7 +1816,20 @@ impl PgEnt {
         .map_err(db)?;
         for (hid, agent, nature, duree, mois_h, regul) in heures {
             let cible = centiemes_heure(i64::from(duree) + regul);
-            let (c, r) = self.poser_element(&mut tx, etab, agent, None, Some(hid), mois_h, mois, &nature, cible, "heure").await?;
+            let (c, r) = self
+                .poser_element(
+                    &mut tx,
+                    etab,
+                    agent,
+                    None,
+                    Some(hid),
+                    mois_h,
+                    mois,
+                    &nature,
+                    cible,
+                    "heure",
+                )
+                .await?;
             bilan.crees += c;
             bilan.regularisations += r;
         }
@@ -1583,14 +1856,40 @@ impl PgEnt {
             let jours = if etat == "annulee" {
                 0
             } else {
-                crate::structure_calendrier::calendrier::jours_ouvres_administratifs(&mut tx, etab, du, au, "secretariat").await?.len() as i64
+                crate::structure_calendrier::calendrier::jours_ouvres_administratifs(
+                    &mut tx,
+                    etab,
+                    du,
+                    au,
+                    "secretariat",
+                )
+                .await?
+                .len() as i64
             };
-            let (centi, unite) = if d == f && jours == 1 && self.absence_dans_une_demi_journee(&mut tx, etab, aid).await? {
+            let (centi, unite) = if d == f
+                && jours == 1
+                && self
+                    .absence_dans_une_demi_journee(&mut tx, etab, aid)
+                    .await?
+            {
                 (100, "demi_jour")
             } else {
                 (jours * 100, "jour")
             };
-            let (c, r) = self.poser_element(&mut tx, etab, agent, Some(aid), None, mois, mois, &code, centi, unite).await?;
+            let (c, r) = self
+                .poser_element(
+                    &mut tx,
+                    etab,
+                    agent,
+                    Some(aid),
+                    None,
+                    mois,
+                    mois,
+                    &code,
+                    centi,
+                    unite,
+                )
+                .await?;
             bilan.crees += c;
             bilan.regularisations += r;
         }
@@ -1599,7 +1898,12 @@ impl PgEnt {
     }
 
     /// L'absence tient-elle dans une demi-journée (une même matinée ou un même après-midi, heure de l'établissement) ?
-    async fn absence_dans_une_demi_journee(&self, conn: &mut PgConnection, etab: Uuid, absence: Uuid) -> Result<bool, EntDbError> {
+    async fn absence_dans_une_demi_journee(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        absence: Uuid,
+    ) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
             "SELECT (a.fin - a.debut) <= interval '5 hours'
                 AND ((a.debut AT TIME ZONE tz.f)::time < time '12:30') = (((a.fin - interval '1 second') AT TIME ZONE tz.f)::time < time '12:30')
@@ -1653,9 +1957,25 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         let elements = elements_tx(&mut tx, etab, mois, None).await?;
-        let noms = self.noms_agents(&mut tx, etab, &elements.iter().map(|e| e.agent_id).collect::<Vec<_>>()).await?;
-        journal_objet(&mut tx, etab, "element_paie", Uuid::new_v4(), "paie_exportee", Some("mois"), Some(&n.to_string()), Some(&mois.to_string()), actor)
+        let noms = self
+            .noms_agents(
+                &mut tx,
+                etab,
+                &elements.iter().map(|e| e.agent_id).collect::<Vec<_>>(),
+            )
             .await?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "element_paie",
+            Uuid::new_v4(),
+            "paie_exportee",
+            Some("mois"),
+            Some(&n.to_string()),
+            Some(&mois.to_string()),
+            actor,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(csv_paie(mois, &elements, &noms))
     }
@@ -1665,7 +1985,11 @@ impl PgEnt {
     /// Crée, pour les arrêts de travail des salariés de l'OGEC (nature à arrêt attendu, absence décidée), le suivi
     /// « à signaler en DSN » : échéance J+5 depuis la connaissance de l'arrêt (sa réception, sinon la déclaration).
     /// Idempotent. ScolIA ne produit pas de DSN (socle 49).
-    pub(crate) async fn preparer_dsn_tx(&self, conn: &mut PgConnection, etab: Uuid) -> Result<u32, EntDbError> {
+    pub(crate) async fn preparer_dsn_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<u32, EntDbError> {
         let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT a.id, ent_aujourdhui_etab(a.etablissement_id,
                         COALESCE((SELECT min(r.recu_le) FROM ent_absp_arret r WHERE r.etablissement_id = a.etablissement_id AND r.absence_id = a.id),
@@ -1700,7 +2024,12 @@ impl PgEnt {
 
     /// ABP-210 : la file « arrêts à signaler en DSN » (échéance, retard), de la plus proche à la plus lointaine.
     /// Met d'abord la file à jour. Comptabilité de l'OGEC et direction.
-    pub async fn dsn_file_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<DsnSuiviDto>, EntDbError> {
+    pub async fn dsn_file_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<DsnSuiviDto>, EntDbError> {
         self.exiger_paie(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.preparer_dsn_tx(&mut tx, etab).await?;
@@ -1716,15 +2045,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(v
-            .into_iter()
-            .map(|(absence_id, agent_id, echeance_le, signale_le)| DsnSuiviDto {
-                absence_id,
-                agent_id,
-                echeance_le,
-                signale_le,
-                en_retard: signale_le.is_none() && echeance_le < aujourdhui,
-            })
+        Ok(v.into_iter()
+            .map(
+                |(absence_id, agent_id, echeance_le, signale_le)| DsnSuiviDto {
+                    absence_id,
+                    agent_id,
+                    echeance_le,
+                    signale_le,
+                    en_retard: signale_le.is_none() && echeance_le < aujourdhui,
+                },
+            )
             .collect())
     }
 
@@ -1765,23 +2095,45 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal_objet(&mut tx, etab, "dsn", absence_id, "dsn_signale", Some("signale_le"), None, Some(&le.to_string()), actor).await?;
-        let agent: Uuid = sqlx::query_scalar("SELECT agent_id FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(absence_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        journal_objet(
+            &mut tx,
+            etab,
+            "dsn",
+            absence_id,
+            "dsn_signale",
+            Some("signale_le"),
+            None,
+            Some(&le.to_string()),
+            actor,
+        )
+        .await?;
+        let agent: Uuid = sqlx::query_scalar(
+            "SELECT agent_id FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(absence_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(DsnSuiviDto { absence_id, agent_id: agent, echeance_le: echeance, signale_le: Some(le), en_retard: false })
+        Ok(DsnSuiviDto {
+            absence_id,
+            agent_id: agent,
+            echeance_le: echeance,
+            signale_le: Some(le),
+            en_retard: false,
+        })
     }
 
     /// Tâche planifiée : tient la file DSN à jour pour tous les établissements.
     pub async fn preparer_dsn_planifie(&self) -> Result<u32, EntDbError> {
         let mut n = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("absences_personnels_dsn"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("absences_personnels_dsn"),
+        )
+        .await
+        .map_err(db)?
         {
             let r: Result<u32, EntDbError> = async {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1799,7 +2151,12 @@ impl PgEnt {
     }
 }
 
-async fn elements_tx(conn: &mut PgConnection, etab: Uuid, mois: NaiveDate, agent: Option<Uuid>) -> Result<Vec<ElementPaieDto>, EntDbError> {
+async fn elements_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mois: NaiveDate,
+    agent: Option<Uuid>,
+) -> Result<Vec<ElementPaieDto>, EntDbError> {
     let v: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>, NaiveDate, String, f64, String, String, Option<Uuid>)> = sqlx::query_as(
         "SELECT id, agent_id, absence_id, heure_id, mois, nature_code, quantite::float8, unite, etat, regularise_de_id
            FROM ent_absp_element_paie
@@ -1812,20 +2169,32 @@ async fn elements_tx(conn: &mut PgConnection, etab: Uuid, mois: NaiveDate, agent
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(v
-        .into_iter()
-        .map(|(id, agent_id, absence_id, heure_id, mois, nature_code, quantite, unite, etat, regularise_de_id)| ElementPaieDto {
-            id,
-            agent_id,
-            absence_id,
-            heure_id,
-            mois,
-            nature_code,
-            quantite: arrondi1(quantite * 10.0) / 10.0,
-            unite,
-            etat,
-            regularise_de_id,
-        })
+    Ok(v.into_iter()
+        .map(
+            |(
+                id,
+                agent_id,
+                absence_id,
+                heure_id,
+                mois,
+                nature_code,
+                quantite,
+                unite,
+                etat,
+                regularise_de_id,
+            )| ElementPaieDto {
+                id,
+                agent_id,
+                absence_id,
+                heure_id,
+                mois,
+                nature_code,
+                quantite: arrondi1(quantite * 10.0) / 10.0,
+                unite,
+                etat,
+                regularise_de_id,
+            },
+        )
         .collect())
 }
 
@@ -1855,7 +2224,10 @@ mod tests {
         assert_eq!(premier_du_mois(j(11, 14)), j(11, 1));
         assert_eq!(dernier_du_mois(j(11, 1)), j(11, 30));
         assert_eq!(dernier_du_mois(j(12, 1)), j(12, 31));
-        assert_eq!(mois_suivant(j(12, 1)), NaiveDate::from_ymd_opt(2028, 1, 1).unwrap());
+        assert_eq!(
+            mois_suivant(j(12, 1)),
+            NaiveDate::from_ymd_opt(2028, 1, 1).unwrap()
+        );
         assert_eq!(dernier_du_mois(j(2, 1)), j(2, 28));
         assert_eq!(echeance_dsn(j(11, 14)), j(11, 19), "J+5");
         assert_eq!(echeance_dsn(j(11, 28)), j(12, 3));
@@ -1879,7 +2251,10 @@ mod tests {
         assert_eq!(employeurs_permis(Role::Administratif), &["etat"]);
         assert_eq!(employeurs_permis(Role::Compta), &["ogec"]);
         assert!(employeurs_permis(Role::Prof).is_empty());
-        assert!(employeurs_permis(Role::Admin).is_empty(), "l'administrateur technique ne lit aucune heure");
+        assert!(
+            employeurs_permis(Role::Admin).is_empty(),
+            "l'administrateur technique ne lit aucune heure"
+        );
     }
 
     #[test]
@@ -1904,6 +2279,9 @@ mod tests {
         );
         assert!(p.contains("'=cmd Dupont"), "{p}");
         assert!(p.contains(",convenance,2.00,jour,non"), "{p}");
-        assert!(!p.contains(&Uuid::from_u128(9).to_string()), "l'identifiant d'absence ne sort pas du tableau");
+        assert!(
+            !p.contains(&Uuid::from_u128(9).to_string()),
+            "l'identifiant d'absence ne sort pas du tableau"
+        );
     }
 }

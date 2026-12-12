@@ -30,12 +30,17 @@ use crate::service::{EntDbError, PgEnt};
 use crate::voyages_argent_repo::{avant_depart_participant, verrou_sortie, ETATS_PAYANTS};
 use crate::voyages_argent_v3::internat_resynchroniser;
 use crate::voyages_repo::{
-    charger_avec_acces, fait_participant_a, interdit, journaliser, rouvrir_liste, tx, Fait, SortieLigne,
+    charger_avec_acces, fait_participant_a, interdit, journaliser, rouvrir_liste, tx, Fait,
+    SortieLigne,
 };
 
 pub const CONSOMMATEUR_REPERCUSSIONS: &str = "d42.voyages_repercussions";
 
-const TYPES: &[&str] = &[types::ELEVE_SORTIE, types::ELEVE_DECEDE, types::SCOLARITE_CLASSE_CHANGED];
+const TYPES: &[&str] = &[
+    types::ELEVE_SORTIE,
+    types::ELEVE_DECEDE,
+    types::SCOLARITE_CLASSE_CHANGED,
+];
 
 /// États d'un participant que l'on peut encore retirer d'une liste (ni parti, ni rentré, ni déjà sorti de la liste).
 const ETATS_RETIRABLES: [&str; 5] = ["propose", "inscrit", "liste_attente", "pret", "bloque"];
@@ -64,7 +69,12 @@ struct Cible {
 
 /// Acteur système : l'auteur de l'événement s'il est connu, sinon le créateur de la sortie. Aucun droit n'est consulté
 /// (c'est le cœur qui a décidé) ; l'identité sert à la trace.
-async fn acteur_de(tx: &mut PgConnection, etab: Uuid, evt_actor: Option<&str>, sortie: Uuid) -> Result<Option<Uuid>, String> {
+async fn acteur_de(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    evt_actor: Option<&str>,
+    sortie: Uuid,
+) -> Result<Option<Uuid>, String> {
     if let Some(u) = evt_actor.and_then(|a| Uuid::parse_str(a).ok()) {
         return Ok(Some(u));
     }
@@ -174,7 +184,12 @@ async fn retirer_des_sorties(
         )
         .bind(etab)
         .bind(c.participant_id)
-        .bind(ETATS_RETIRABLES.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+        .bind(
+            ETATS_RETIRABLES
+                .iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>(),
+        )
         .fetch_optional(&mut *tx)
         .await
         .map_err(sql)?;
@@ -203,7 +218,11 @@ async fn retirer_des_sorties(
             tracing::warn!(sortie = %c.sortie_id, "répercussion sans auteur connu : transaction annulée");
             return Err("auteur introuvable pour la trace de la répercussion".into());
         };
-        let a = Acteur { etablissement_id: etab, user_id: user, role: "systeme" };
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role: "systeme",
+        };
         let maintenant = Utc::now();
         if ETATS_PAYANTS.contains(&actuel.as_str()) {
             avant_depart_participant(tx, &a, &s, c.participant_id, "retire", motif_code)
@@ -216,19 +235,36 @@ async fn retirer_des_sorties(
             .execute(&mut *tx)
             .await
             .map_err(sql)?;
-        internat_resynchroniser(tx, &a, c.sortie_id, maintenant).await.map_err(erreur)?;
-        fait_participant_a(tx, &a, c.participant_id, "retrait", Some(&actuel), "retire", Some(motif_code), Some(TEXTE_RETRAIT), maintenant)
+        internat_resynchroniser(tx, &a, c.sortie_id, maintenant)
             .await
             .map_err(erreur)?;
+        fait_participant_a(
+            tx,
+            &a,
+            c.participant_id,
+            "retrait",
+            Some(&actuel),
+            "retire",
+            Some(motif_code),
+            Some(TEXTE_RETRAIT),
+            maintenant,
+        )
+        .await
+        .map_err(erreur)?;
         journaliser(
             tx,
             &a,
             c.sortie_id,
-            Fait { motif: Some(source_type), ..Fait::simple("repercussion_participant_retire") },
+            Fait {
+                motif: Some(source_type),
+                ..Fait::simple("repercussion_participant_retire")
+            },
         )
         .await
         .map_err(erreur)?;
-        rouvrir_liste(tx, &a, &s, "participant_retire", 1).await.map_err(erreur)?;
+        rouvrir_liste(tx, &a, &s, "participant_retire", 1)
+            .await
+            .map_err(erreur)?;
         avis_porteur(
             tx,
             etab,
@@ -246,7 +282,12 @@ async fn retirer_des_sorties(
 
 /// Changement de classe : tâche « garder ou retirer » quand la sortie visait l'ancienne classe (code, année de la sortie)
 /// et ne vise plus la nouvelle.
-async fn classe_changee(tx: &mut PgConnection, etab: Uuid, eleve: Uuid, evt: &EvenementDistribue) -> Result<(), String> {
+async fn classe_changee(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    evt: &EvenementDistribue,
+) -> Result<(), String> {
     let e = evt.event();
     if e.payload.get("kind").and_then(|v| v.as_str()) != Some("classe") {
         return Ok(());
@@ -341,7 +382,14 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .fetch_one(&mut *tx)
             .await
             .map_err(sql)?;
-            retirer_des_sorties(tx, etab, eleve, evt, if deces { "famille" } else { "autre" }).await
+            retirer_des_sorties(
+                tx,
+                etab,
+                eleve,
+                evt,
+                if deces { "famille" } else { "autre" },
+            )
+            .await
         }
         t if t == types::SCOLARITE_CLASSE_CHANGED => classe_changee(tx, etab, eleve, evt).await,
         _ => Ok(()),
@@ -357,7 +405,11 @@ impl Consommateur for ConsommateurRepercussions {
         TYPES
     }
 
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(traiter(tx, evt))
     }
 }
@@ -382,7 +434,11 @@ pub struct RepercussionVue {
 
 impl PgEnt {
     /// R-SV35 : répercussions du cœur sur la sortie (porteur et gestionnaires des participants). Les tâches à traiter en tête.
-    pub async fn voyage_repercussions(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<RepercussionVue>, EntDbError> {
+    pub async fn voyage_repercussions(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<Vec<RepercussionVue>, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_s, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !(acces.porteur || acces.a(Action::VoyagesParticipants)) {
@@ -438,7 +494,13 @@ impl PgEnt {
         }
         if decision == "retirer" {
             match self
-                .voyage_participant_retirer(a, id, participant, "decision_etablissement", Some("Changement de classe"))
+                .voyage_participant_retirer(
+                    a,
+                    id,
+                    participant,
+                    "decision_etablissement",
+                    Some("Changement de classe"),
+                )
                 .await
             {
                 Ok(()) => {}
@@ -471,7 +533,10 @@ impl PgEnt {
             &mut t,
             a,
             id,
-            Fait { motif: Some(decision), ..Fait::simple("repercussion_decidee") },
+            Fait {
+                motif: Some(decision),
+                ..Fait::simple("repercussion_decidee")
+            },
         )
         .await?;
         t.commit().await.map_err(db)?;

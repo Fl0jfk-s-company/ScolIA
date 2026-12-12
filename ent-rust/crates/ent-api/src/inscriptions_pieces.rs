@@ -48,22 +48,49 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/dossiers/{id}/pieces/{code}/fichiers",
             post(deposer_guichet).layer(depot),
         )
-        .route("/inscriptions/dossiers/{id}/pieces/{code}/controle", post(controler))
-        .route("/inscriptions/dossiers/{id}/pieces/{code}/reutiliser", post(reutiliser))
-        .route("/inscriptions/dossiers/{id}/pieces/{code}/fichier", get(lire_fichier))
+        .route(
+            "/inscriptions/dossiers/{id}/pieces/{code}/controle",
+            post(controler),
+        )
+        .route(
+            "/inscriptions/dossiers/{id}/pieces/{code}/reutiliser",
+            post(reutiliser),
+        )
+        .route(
+            "/inscriptions/dossiers/{id}/pieces/{code}/fichier",
+            get(lire_fichier),
+        )
         .route("/inscriptions/dossiers/{id}/accords", get(accords))
-        .route("/inscriptions/dossiers/{id}/accords/demander", post(demander_accords))
-        .route("/inscriptions/dossiers/{id}/accords/papier", post(accord_papier))
-        .route("/inscriptions/dossiers/{id}/accords/desaccord", post(desaccord))
-        .route("/inscriptions/dossiers/{id}/accords/dispenser", post(dispenser))
+        .route(
+            "/inscriptions/dossiers/{id}/accords/demander",
+            post(demander_accords),
+        )
+        .route(
+            "/inscriptions/dossiers/{id}/accords/papier",
+            post(accord_papier),
+        )
+        .route(
+            "/inscriptions/dossiers/{id}/accords/desaccord",
+            post(desaccord),
+        )
+        .route(
+            "/inscriptions/dossiers/{id}/accords/dispenser",
+            post(dispenser),
+        )
         .route("/inscriptions/dossiers/{id}/accords/lever", post(lever))
         // Famille (jeton de préinscription).
-        .route("/preinscription/dossiers/{id}/pieces-attendues", get(pieces_famille))
+        .route(
+            "/preinscription/dossiers/{id}/pieces-attendues",
+            get(pieces_famille),
+        )
         .route(
             "/preinscription/dossiers/{id}/pieces/{code}/fichiers",
             post(deposer_famille).layer(depot),
         )
-        .route("/preinscription/dossiers/{id}/pieces/{code}/reutiliser", post(reutiliser_famille))
+        .route(
+            "/preinscription/dossiers/{id}/pieces/{code}/reutiliser",
+            post(reutiliser_famille),
+        )
         .route("/preinscription/dossiers/{id}/accord", post(accord_compte))
         // Public : le lien reçu par e-mail fait foi.
         .route("/accords/{id}/consulter", post(accord_consulter))
@@ -119,14 +146,22 @@ pub(crate) async fn etab_jeton(state: &AppState, tenant: &TenantHote, j: &str) -
 /// Décode les fichiers d'un dépôt (base64 standard). Le type réel est contrôlé par `ent-db` sur le contenu.
 fn decoder(b: &DepotFichiersBody) -> Res<Vec<Vec<u8>>> {
     if b.fichiers.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "un PDF, ou de une à cinquante photos".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "un PDF, ou de une à cinquante photos".into(),
+        ));
     }
     b.fichiers
         .iter()
         .map(|f| {
             base64::engine::general_purpose::STANDARD
                 .decode(f.trim())
-                .map_err(|_| (StatusCode::BAD_REQUEST, "fichier illisible (base64 attendu)".into()))
+                .map_err(|_| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        "fichier illisible (base64 attendu)".into(),
+                    )
+                })
         })
         .collect()
 }
@@ -186,7 +221,14 @@ async fn deposer_guichet(
     Ok(Json(
         state
             .ent
-            .deposer_fichiers_guichet_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, fichiers)
+            .deposer_fichiers_guichet_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &code,
+                fichiers,
+            )
             .await
             .map_err(map)?,
     ))
@@ -201,7 +243,14 @@ async fn controler(
     Ok(Json(
         state
             .ent
-            .controler_piece_inscription_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, &b)
+            .controler_piece_inscription_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &code,
+                &b,
+            )
             .await
             .map_err(map)?,
     ))
@@ -216,7 +265,14 @@ async fn reutiliser(
     Ok(Json(
         state
             .ent
-            .reutiliser_piece_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, b.source_dossier_id)
+            .reutiliser_piece_dossier_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &code,
+                b.source_dossier_id,
+            )
             .await
             .map_err(map)?,
     ))
@@ -237,7 +293,10 @@ async fn lire_fichier(
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/pdf"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"piece.pdf\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"piece.pdf\"",
+            ),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CACHE_CONTROL, "no-store"),
         ],
@@ -346,7 +405,11 @@ async fn pieces_famille(
     let j = jeton(&headers)?;
     let etab = etab_jeton(&state, &tenant, &j).await?;
     Ok(Json(
-        state.ent.pieces_dossier_famille(etab, &j, id).await.map_err(map)?,
+        state
+            .ent
+            .pieces_dossier_famille(etab, &j, id)
+            .await
+            .map_err(map)?,
     ))
 }
 
@@ -447,7 +510,13 @@ async fn accord_consulter(
     Json(b): Json<JetonAccordBody>,
 ) -> Res<Json<AccordPublicDto>> {
     let etab = etab_accord(&state, &tenant, id).await?;
-    Ok(Json(state.ent.accord_public(etab, id, &b.jeton).await.map_err(map)?))
+    Ok(Json(
+        state
+            .ent
+            .accord_public(etab, id, &b.jeton)
+            .await
+            .map_err(map)?,
+    ))
 }
 
 async fn accord_code(
@@ -468,7 +537,8 @@ async fn accord_code(
         }
     }
     Ok(Json(CodeEnvoyeDto {
-        message: "Si ce lien est valide, un code vient d'être envoyé à l'adresse de votre dossier.".into(),
+        message: "Si ce lien est valide, un code vient d'être envoyé à l'adresse de votre dossier."
+            .into(),
     }))
 }
 

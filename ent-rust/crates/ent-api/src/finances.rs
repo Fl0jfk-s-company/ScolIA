@@ -74,8 +74,14 @@ pub fn routes() -> Router<AppState> {
             "/finances/exports-comptables",
             get(exports).post(exporter_comptabilite),
         )
-        .route("/finances/exports-comptables/{id}/contenu", get(export_contenu))
-        .route("/finances/exports-comptables/{id}/annuler", post(annuler_export))
+        .route(
+            "/finances/exports-comptables/{id}/contenu",
+            get(export_contenu),
+        )
+        .route(
+            "/finances/exports-comptables/{id}/annuler",
+            post(annuler_export),
+        )
         // Paiement en ligne (FIN-09) : désactivé.
         .route("/finances/paiement-en-ligne", get(etat_paiement))
         .route(
@@ -627,7 +633,14 @@ async fn export_contenu(
         .export_comptable_contenu_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map_err(map_db)?;
-    tracer_acces(&st, &s, "export", "comptabilite", "Re-téléchargement d'un export comptable").await?;
+    tracer_acces(
+        &st,
+        &s,
+        "export",
+        "comptabilite",
+        "Re-téléchargement d'un export comptable",
+    )
+    .await?;
     Ok(Json(e))
 }
 
@@ -639,7 +652,13 @@ async fn annuler_export(
 ) -> Res<Json<ExportComptableDto>> {
     Ok(Json(
         st.ent
-            .annuler_export_comptable_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
+            .annuler_export_comptable_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &b.motif,
+            )
             .await
             .map_err(map_db)?,
     ))

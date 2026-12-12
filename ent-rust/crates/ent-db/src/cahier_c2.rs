@@ -282,7 +282,11 @@ async fn entree_dto(
 
 /// Projette l'entrée dans `ent_seance_contenu` (anciens lecteurs). Renvoie vrai si elle y figure (sinon la séance
 /// porte déjà le contenu d'un autre cours : limite documentée, l'entrée reste lisible par le client C2).
-pub(crate) async fn miroir_entree(tx: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<bool, EntDbError> {
+pub(crate) async fn miroir_entree(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<bool, EntDbError> {
     let Some(e): Option<EntreeRow> = sqlx::query_as(&format!("{SELECT_ENTREE} AND e.id = $2"))
         .bind(etab)
         .bind(id)
@@ -502,7 +506,11 @@ impl PgEnt {
     }
 
     /// Le compte porte-t-il `action` à portée d'établissement (direction) ?
-    pub(crate) async fn cdt_droit_etab(&self, a: &Acteur<'_>, action: Action) -> Result<bool, EntDbError> {
+    pub(crate) async fn cdt_droit_etab(
+        &self,
+        a: &Acteur<'_>,
+        action: Action,
+    ) -> Result<bool, EntDbError> {
         Ok(self
             .droits_effectifs(a.etablissement_id, a.user_id, a.role)
             .await?
@@ -573,12 +581,14 @@ impl PgEnt {
         etab: Uuid,
         cours_id: Uuid,
     ) -> Result<(), EntDbError> {
-        let annee: Option<(Uuid,)> = sqlx::query_as("SELECT annee_id FROM ent_cours WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cours_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let annee: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT annee_id FROM ent_cours WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cours_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         match annee {
             Some((a,)) => exiger_annee_ouverte_tx(tx, etab, a).await,
             None => Ok(()),
@@ -1221,7 +1231,8 @@ impl PgEnt {
             return Err(conflit("l'entrée est déjà retirée"));
         }
         // E1 : le retrait écrit sur le cahier ; une année figée n'en reçoit plus (message clair ; la base refuse de toute façon).
-        self.cdt_exiger_cours_ouvert_tx(&mut tx, a.etablissement_id, e.cours_id).await?;
+        self.cdt_exiger_cours_ouvert_tx(&mut tx, a.etablissement_id, e.cours_id)
+            .await?;
         rafraichir_entree(&mut tx, a, &e).await?;
         let e: EntreeRow = sqlx::query_as(&format!("{SELECT_ENTREE} AND e.id = $2"))
             .bind(a.etablissement_id)
@@ -1425,7 +1436,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
             .await
             .map_err(db)?;
-        self.cdt_exiger_cours_ouvert_tx(&mut tx, a.etablissement_id, e.cours_id).await?;
+        self.cdt_exiger_cours_ouvert_tx(&mut tx, a.etablissement_id, e.cours_id)
+            .await?;
         let agent: Option<Uuid> = sqlx::query_scalar("SELECT ent_cdt_agent_du_compte($1, $2)")
             .bind(a.etablissement_id)
             .bind(a.user_id)

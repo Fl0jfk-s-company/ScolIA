@@ -101,7 +101,10 @@ fn echec_maj(existe: bool) -> EntDbError {
 
 impl PgEnt {
     async fn exiger_stage(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> R<()> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -109,7 +112,12 @@ impl PgEnt {
     }
 
     /// Lecture « établissement » : `stages.lire` à l'établissement ou une action de gestion des stages.
-    async fn peut_lire_stages_etablissement(&self, etab: Uuid, acteur: Uuid, role: &str) -> R<bool> {
+    async fn peut_lire_stages_etablissement(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> R<bool> {
         for a in [
             Action::StagesLire,
             Action::StagesParametrer,
@@ -133,7 +141,10 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<Vec<DispositifStageDto>> {
-        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
+        if !self
+            .peut_lire_stages_etablissement(etab, acteur, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -151,14 +162,18 @@ impl PgEnt {
         .map_err(ecriture)?;
         Ok(lignes
             .into_iter()
-            .map(|(code, libelle, observation_seule, regime_at, allocation, actif)| DispositifStageDto {
-                code,
-                libelle,
-                observation_seule,
-                regime_at,
-                allocation,
-                actif,
-            })
+            .map(
+                |(code, libelle, observation_seule, regime_at, allocation, actif)| {
+                    DispositifStageDto {
+                        code,
+                        libelle,
+                        observation_seule,
+                        regime_at,
+                        allocation,
+                        actif,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -172,7 +187,8 @@ impl PgEnt {
         code: &str,
         actif: bool,
     ) -> R<()> {
-        self.exiger_stage(etab, acteur, role, Action::StagesParametrer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesParametrer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let existe: Option<(String,)> =
             sqlx::query_as("SELECT code FROM ref_stage_dispositif WHERE code = $1")
@@ -218,7 +234,10 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> R<ParametresStageDto> {
-        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
+        if !self
+            .peut_lire_stages_etablissement(etab, acteur, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -234,7 +253,8 @@ impl PgEnt {
         role: &str,
         corps: ModifierParametresStageBody,
     ) -> R<ParametresStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesParametrer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesParametrer)
+            .await?;
         let cmd = valider_parametres(ModifierParametres {
             assurance: corps
                 .assurance
@@ -350,12 +370,20 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> R<OrganismeStageDto> {
-        let gere = self.a_action_etablissement(etab, acteur, role, Action::StagesOrganismesGerer).await?;
-        if !gere && !self.a_action_etablissement(etab, acteur, role, Action::StagesLire).await? {
+        let gere = self
+            .a_action_etablissement(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
+        if !gere
+            && !self
+                .a_action_etablissement(etab, acteur, role, Action::StagesLire)
+                .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        let mut o = lire_organisme(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let mut o = lire_organisme(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !gere {
             o.etat_motif_texte = None;
         }
@@ -371,7 +399,8 @@ impl PgEnt {
         id: Uuid,
         corps: ModifierOrganismeBody,
     ) -> R<OrganismeStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
         let m = valider_organisme(ModifierOrganisme {
             type_organisme: corps.type_organisme,
             enseigne: corps.enseigne,
@@ -411,8 +440,18 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(echec_maj(organisme_existe(&mut tx, etab, id).await?));
         }
-        evenement(&mut tx, etab, EV_ORGANISME_MODIFIE, id, acteur, json!({ "organisme_id": id })).await?;
-        let o = lire_organisme(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_ORGANISME_MODIFIE,
+            id,
+            acteur,
+            json!({ "organisme_id": id }),
+        )
+        .await?;
+        let o = lire_organisme(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(o)
     }
@@ -427,8 +466,11 @@ impl PgEnt {
         id: Uuid,
         corps: ChangerEtatOrganismeBody,
     ) -> R<OrganismeStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
-        let direction = self.a_action_etablissement(etab, acteur, role, Action::StagesParametrer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
+        let direction = self
+            .a_action_etablissement(etab, acteur, role, Action::StagesParametrer)
+            .await?;
         let (etat, motif, texte) = valider_etat_organisme(
             &corps.etat,
             corps.motif_code.as_deref(),
@@ -467,7 +509,9 @@ impl PgEnt {
             json!({ "organisme_id": id, "etat": etat, "motif": motif }),
         )
         .await?;
-        let o = lire_organisme(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let o = lire_organisme(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(o)
     }
@@ -480,7 +524,10 @@ impl PgEnt {
         role: &str,
         organisme: Uuid,
     ) -> R<Vec<SiteStageDto>> {
-        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
+        if !self
+            .peut_lire_stages_etablissement(etab, acteur, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -505,7 +552,8 @@ impl PgEnt {
         organisme: Uuid,
         corps: SiteStageBody,
     ) -> R<SiteStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
         let s = site_valide(&corps)?;
         let mut tx = tenant(self.pool(), etab).await?;
         if !organisme_existe(&mut tx, etab, organisme).await? {
@@ -532,7 +580,15 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(ecriture)?;
-        evenement(&mut tx, etab, EV_SITE, id, acteur, json!({ "organisme_id": organisme, "site_id": id })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_SITE,
+            id,
+            acteur,
+            json!({ "organisme_id": organisme, "site_id": id }),
+        )
+        .await?;
         fin(tx).await?;
         Ok(ligne.dto())
     }
@@ -546,8 +602,11 @@ impl PgEnt {
         id: Uuid,
         corps: SiteStageBody,
     ) -> R<SiteStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
-        let version = corps.version.ok_or_else(|| refus_stage(StageErreur::ConflitDeVersion))?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
+        let version = corps
+            .version
+            .ok_or_else(|| refus_stage(StageErreur::ConflitDeVersion))?;
         let s = site_valide(&corps)?;
         let mut tx = tenant(self.pool(), etab).await?;
         let ligne = sqlx::query_as::<_, SiteRow>(&format!(
@@ -578,7 +637,15 @@ impl PgEnt {
             .map_err(ecriture)?;
             return Err(echec_maj(existe.is_some()));
         };
-        evenement(&mut tx, etab, EV_SITE, id, acteur, json!({ "organisme_id": ligne.entreprise_id, "site_id": id })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_SITE,
+            id,
+            acteur,
+            json!({ "organisme_id": ligne.entreprise_id, "site_id": id }),
+        )
+        .await?;
         fin(tx).await?;
         Ok(ligne.dto())
     }
@@ -591,7 +658,8 @@ impl PgEnt {
         role: &str,
         organisme: Uuid,
     ) -> R<Vec<ContactStageDto>> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let lignes = sqlx::query_as::<_, ContactRow>(&format!(
             "SELECT {COLS_CONTACT} FROM ent_entreprise_contact
@@ -614,7 +682,8 @@ impl PgEnt {
         organisme: Uuid,
         corps: ContactStageBody,
     ) -> R<ContactStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
         let c = contact_valide(&corps)?;
         let mut tx = tenant(self.pool(), etab).await?;
         if !organisme_existe(&mut tx, etab, organisme).await? {
@@ -644,7 +713,15 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         // Identifiants seulement : ni nom ni coordonnée dans l'événement.
-        evenement(&mut tx, etab, EV_CONTACT, id, acteur, json!({ "organisme_id": organisme, "contact_id": id })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_CONTACT,
+            id,
+            acteur,
+            json!({ "organisme_id": organisme, "contact_id": id }),
+        )
+        .await?;
         fin(tx).await?;
         Ok(ligne.dto())
     }
@@ -658,8 +735,11 @@ impl PgEnt {
         id: Uuid,
         corps: ContactStageBody,
     ) -> R<ContactStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
-        let version = corps.version.ok_or_else(|| refus_stage(StageErreur::ConflitDeVersion))?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
+        let version = corps
+            .version
+            .ok_or_else(|| refus_stage(StageErreur::ConflitDeVersion))?;
         let c = contact_valide(&corps)?;
         let mut tx = tenant(self.pool(), etab).await?;
         let ligne = sqlx::query_as::<_, ContactRow>(&format!(
@@ -694,7 +774,15 @@ impl PgEnt {
             .map_err(ecriture)?;
             return Err(echec_maj(existe.is_some()));
         };
-        evenement(&mut tx, etab, EV_CONTACT, id, acteur, json!({ "organisme_id": ligne.entreprise_id, "contact_id": id })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_CONTACT,
+            id,
+            acteur,
+            json!({ "organisme_id": ligne.entreprise_id, "contact_id": id }),
+        )
+        .await?;
         fin(tx).await?;
         Ok(ligne.dto())
     }
@@ -708,7 +796,8 @@ impl PgEnt {
         id: Uuid,
         version: i32,
     ) -> R<()> {
-        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesOrganismesGerer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let r = sqlx::query(
             "UPDATE ent_entreprise_contact SET actif = false, desactive_le = now(),
@@ -732,7 +821,15 @@ impl PgEnt {
             .map_err(ecriture)?;
             return Err(echec_maj(existe.is_some()));
         }
-        evenement(&mut tx, etab, EV_CONTACT, id, acteur, json!({ "contact_id": id, "actif": false })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_CONTACT,
+            id,
+            acteur,
+            json!({ "contact_id": id, "actif": false }),
+        )
+        .await?;
         fin(tx).await
     }
 
@@ -746,7 +843,10 @@ impl PgEnt {
         role: &str,
         filtre: &FiltrePeriodesStage,
     ) -> R<Vec<PeriodeStageDto>> {
-        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
+        if !self
+            .peut_lire_stages_etablissement(etab, acteur, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
@@ -781,7 +881,8 @@ impl PgEnt {
         role: &str,
         corps: CreerPeriodeStageBody,
     ) -> R<PeriodeStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer)
+            .await?;
         let saisie = valider_periode(PeriodeSaisie {
             libelle: corps.libelle,
             du: corps.du,
@@ -823,7 +924,11 @@ impl PgEnt {
         .bind(&saisie.libelle)
         .bind(saisie.du)
         .bind(saisie.au)
-        .bind(if corps.individuelle { "individuelle" } else { "collective" })
+        .bind(if corps.individuelle {
+            "individuelle"
+        } else {
+            "collective"
+        })
         .bind(&saisie.motif)
         .bind(personne)
         .execute(&mut *tx)
@@ -845,7 +950,9 @@ impl PgEnt {
             }),
         )
         .await?;
-        let p = lire_periode(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let p = lire_periode(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(p)
     }
@@ -859,7 +966,8 @@ impl PgEnt {
         id: Uuid,
         corps: ModifierPeriodeStageBody,
     ) -> R<PeriodeStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let actuelle: Option<(String, String, Uuid, i32)> = sqlx::query_as(
             "SELECT etat, type, annee_id, version FROM ent_stage_periode
@@ -917,7 +1025,9 @@ impl PgEnt {
             json!({ "periode_id": id, "du": saisie.du.to_string(), "au": saisie.au.to_string() }),
         )
         .await?;
-        let p = lire_periode(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let p = lire_periode(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(p)
     }
@@ -931,7 +1041,8 @@ impl PgEnt {
         id: Uuid,
         version: i32,
     ) -> R<PeriodeStageDto> {
-        self.changer_etat_periode(etab, acteur, role, id, version, periode_stage::PUBLIEE).await
+        self.changer_etat_periode(etab, acteur, role, id, version, periode_stage::PUBLIEE)
+            .await
     }
 
     /// STG-124 : ferme la période.
@@ -943,7 +1054,8 @@ impl PgEnt {
         id: Uuid,
         version: i32,
     ) -> R<PeriodeStageDto> {
-        self.changer_etat_periode(etab, acteur, role, id, version, periode_stage::CLOSE).await
+        self.changer_etat_periode(etab, acteur, role, id, version, periode_stage::CLOSE)
+            .await
     }
 
     async fn changer_etat_periode(
@@ -955,7 +1067,8 @@ impl PgEnt {
         version: i32,
         vers: &str,
     ) -> R<PeriodeStageDto> {
-        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer).await?;
+        self.exiger_stage(etab, acteur, role, Action::StagesPeriodesGerer)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let actuelle: Option<(String, i32)> = sqlx::query_as(
             "SELECT etat, version FROM ent_stage_periode
@@ -1001,9 +1114,23 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let type_ev = if vers == periode_stage::PUBLIEE { EV_PERIODE_PUBLIEE } else { EV_PERIODE_CLOSE };
-        evenement(&mut tx, etab, type_ev, id, acteur, json!({ "periode_id": id, "de": etat, "vers": vers })).await?;
-        let p = lire_periode(&mut tx, etab, id).await?.ok_or_else(introuvable)?;
+        let type_ev = if vers == periode_stage::PUBLIEE {
+            EV_PERIODE_PUBLIEE
+        } else {
+            EV_PERIODE_CLOSE
+        };
+        evenement(
+            &mut tx,
+            etab,
+            type_ev,
+            id,
+            acteur,
+            json!({ "periode_id": id, "de": etat, "vers": vers }),
+        )
+        .await?;
+        let p = lire_periode(&mut tx, etab, id)
+            .await?
+            .ok_or_else(introuvable)?;
         fin(tx).await?;
         Ok(p)
     }
@@ -1079,12 +1206,14 @@ async fn remplacer_publics(
     periode: Uuid,
     publics: &[PublicPeriode],
 ) -> R<()> {
-    sqlx::query("DELETE FROM ent_stage_periode_public WHERE etablissement_id = $1 AND periode_id = $2")
-        .bind(etab)
-        .bind(periode)
-        .execute(&mut *conn)
-        .await
-        .map_err(ecriture)?;
+    sqlx::query(
+        "DELETE FROM ent_stage_periode_public WHERE etablissement_id = $1 AND periode_id = $2",
+    )
+    .bind(etab)
+    .bind(periode)
+    .execute(&mut *conn)
+    .await
+    .map_err(ecriture)?;
     for p in publics {
         let (classe, groupe, eleve) = match p {
             PublicPeriode::Classe(i) => (Some(*i), None, None),
@@ -1115,17 +1244,28 @@ async fn remplacer_publics(
 }
 
 async fn lire_periode(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Option<PeriodeStageDto>> {
-    let ligne: Option<(Uuid, Uuid, String, String, NaiveDate, NaiveDate, String, Option<String>, String, i32)> =
-        sqlx::query_as(
-            "SELECT id, annee_id, dispositif_code, libelle, du, au, type, motif, etat, version
+    let ligne: Option<(
+        Uuid,
+        Uuid,
+        String,
+        String,
+        NaiveDate,
+        NaiveDate,
+        String,
+        Option<String>,
+        String,
+        i32,
+    )> = sqlx::query_as(
+        "SELECT id, annee_id, dispositif_code, libelle, du, au, type, motif, etat, version
                FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(ecriture)?;
-    let Some((id, annee_id, dispositif_code, libelle, du, au, type_periode, motif, etat, version)) = ligne
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    let Some((id, annee_id, dispositif_code, libelle, du, au, type_periode, motif, etat, version)) =
+        ligne
     else {
         return Ok(None);
     };
@@ -1150,7 +1290,11 @@ async fn lire_periode(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Option
         etat,
         publics: publics
             .into_iter()
-            .map(|(classe_id, groupe_id, eleve_id)| PublicPeriodeDto { classe_id, groupe_id, eleve_id })
+            .map(|(classe_id, groupe_id, eleve_id)| PublicPeriodeDto {
+                classe_id,
+                groupe_id,
+                eleve_id,
+            })
             .collect(),
         version,
     }))
@@ -1235,7 +1379,11 @@ async fn organisme_existe(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<bo
     Ok(r.is_some())
 }
 
-async fn lire_organisme(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Option<OrganismeStageDto>> {
+async fn lire_organisme(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> R<Option<OrganismeStageDto>> {
     #[derive(sqlx::FromRow)]
     struct O {
         id: Uuid,
@@ -1351,4 +1499,3 @@ impl ContactRow {
         }
     }
 }
-

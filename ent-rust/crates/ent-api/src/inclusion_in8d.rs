@@ -22,16 +22,33 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
-async fn lister(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreModeles>) -> Res<Json<Vec<ModeleVue>>> {
-    st.ent.inclusion_modeles_traduits_for_actor(s.etablissement_id, s.user_id, &s.role, f).await.map(Json).map_err(map_db)
+async fn lister(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreModeles>,
+) -> Res<Json<Vec<ModeleVue>>> {
+    st.ent
+        .inclusion_modeles_traduits_for_actor(s.etablissement_id, s.user_id, &s.role, f)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn creer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouveauModele>) -> Res<(StatusCode, Json<ModeleVue>)> {
-    st.ent.inclusion_modele_traduit_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await
+async fn creer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(n): Json<NouveauModele>,
+) -> Res<(StatusCode, Json<ModeleVue>)> {
+    st.ent
+        .inclusion_modele_traduit_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n)
+        .await
         .map(|m| (StatusCode::CREATED, Json(m)))
         .map_err(map_db)
 }

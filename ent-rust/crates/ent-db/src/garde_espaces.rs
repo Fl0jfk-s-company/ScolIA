@@ -16,11 +16,23 @@ use std::path::{Path, PathBuf};
 
 /// Fichiers autorisés à contenir du SQL sur `ent_espace*`.
 const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
-    ("espaces_service.rs", "espaces, membres, invitations, quota, journal"),
-    ("espaces_contenu.rs", "dossiers, éléments, dépôt direct, versions, corbeille"),
+    (
+        "espaces_service.rs",
+        "espaces, membres, invitations, quota, journal",
+    ),
+    (
+        "espaces_contenu.rs",
+        "dossiers, éléments, dépôt direct, versions, corbeille",
+    ),
     ("espaces_partages.rs", "partages nominatifs"),
-    ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
-    ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
+    (
+        "espaces_quota.rs",
+        "compteurs de quota et réservations (ET0)",
+    ),
+    (
+        "espaces_taches.rs",
+        "analyse, expiration, purge, élagage, réconciliation",
+    ),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -86,14 +98,24 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
     for ligne in src.lines() {
         let sans = ligne.trim_start();
         let indent = ligne.len() - sans.len();
-        let debut = ["pub async fn ", "pub(crate) async fn ", "async fn ", "pub fn ", "pub(crate) fn ", "fn "]
-            .iter()
-            .find_map(|p| sans.strip_prefix(p));
+        let debut = [
+            "pub async fn ",
+            "pub(crate) async fn ",
+            "async fn ",
+            "pub fn ",
+            "pub(crate) fn ",
+            "fn ",
+        ]
+        .iter()
+        .find_map(|p| sans.strip_prefix(p));
         if let (Some(reste), true) = (debut, indent <= 4) {
             if let Some(f) = courant.take() {
                 out.push(f);
             }
-            let nom: String = reste.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            let nom: String = reste
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
             courant = Some((nom, String::new()));
         }
         if let Some((_, corps)) = courant.as_mut() {
@@ -107,8 +129,13 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
     out
 }
 
-const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs"];
+const FICHIERS_DOMAINE: &[&str] = &[
+    "espaces_service.rs",
+    "espaces_contenu.rs",
+    "espaces_partages.rs",
+    "espaces_quota.rs",
+    "espaces_taches.rs",
+];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
@@ -126,7 +153,10 @@ fn sql_des_espaces_uniquement_dans_les_fichiers_du_domaine() {
             fautes.push(nom);
         }
     }
-    assert!(fautes.is_empty(), "SQL sur `ent_espace*` hors des fichiers du domaine : {fautes:?}");
+    assert!(
+        fautes.is_empty(),
+        "SQL sur `ent_espace*` hors des fichiers du domaine : {fautes:?}"
+    );
 }
 
 /// 2. Toute commande publique du service passe par `espaces_moi` ; les exceptions sont motivées et utilisées.
@@ -137,7 +167,10 @@ fn chaque_commande_publique_verifie_le_droit_par_espaces_moi() {
     for f in FICHIERS_DOMAINE {
         for (nom, corps) in fonctions(&production(&lire(f))) {
             let en_tete = corps.lines().next().unwrap_or("");
-            if !nom.starts_with("espaces_") || !en_tete.contains("pub async fn ") || corps.contains("espaces_debut(") {
+            if !nom.starts_with("espaces_")
+                || !en_tete.contains("pub async fn ")
+                || corps.contains("espaces_debut(")
+            {
                 continue;
             }
             match SANS_ESPACES_MOI.iter().find(|(n, _)| *n == nom) {
@@ -148,7 +181,10 @@ fn chaque_commande_publique_verifie_le_droit_par_espaces_moi() {
             }
         }
     }
-    assert!(fautes.is_empty(), "commande sans `espaces_debut` (droit D-017) et sans exception motivée : {fautes:?}");
+    assert!(
+        fautes.is_empty(),
+        "commande sans `espaces_debut` (droit D-017) et sans exception motivée : {fautes:?}"
+    );
     for (n, _) in SANS_ESPACES_MOI {
         assert!(utilisees.contains(*n), "exception inutilisée (la fonction appelle désormais `espaces_debut`, ou n'existe plus) : {n}");
     }
@@ -161,7 +197,9 @@ fn aucun_octet_de_fichier_ne_transite_par_l_api() {
     let mut fautes = Vec::new();
     for f in FICHIERS_DOMAINE {
         for (nom, corps) in fonctions(&production(&lire(f))) {
-            let ecrit = corps.contains("objet_put(") || corps.contains(".put(") || corps.contains("stocker_objet(");
+            let ecrit = corps.contains("objet_put(")
+                || corps.contains(".put(")
+                || corps.contains("stocker_objet(");
             if !ecrit {
                 continue;
             }
@@ -173,7 +211,10 @@ fn aucun_octet_de_fichier_ne_transite_par_l_api() {
             }
         }
     }
-    assert!(fautes.is_empty(), "écriture d'octets dans le magasin hors exception : {fautes:?}");
+    assert!(
+        fautes.is_empty(),
+        "écriture d'octets dans le magasin hors exception : {fautes:?}"
+    );
     for (n, _) in ECRITURES_MAGASIN {
         assert!(utilisees.contains(*n), "exception inutilisée : {n}");
     }
@@ -196,13 +237,18 @@ fn aucun_lien_sans_controle_des_droits() {
             if corps.contains(".issue_upload(") {
                 envoi = true;
                 if !corps.contains("quota_reserver(") {
-                    fautes.push(format!("{f}::{nom} émet une URL d'envoi sans réserver le quota"));
+                    fautes.push(format!(
+                        "{f}::{nom} émet une URL d'envoi sans réserver le quota"
+                    ));
                 }
             }
         }
     }
     assert!(fautes.is_empty(), "{fautes:?}");
-    assert!(telechargement && envoi, "la garde ne voit plus d'émission de lien : à mettre à jour");
+    assert!(
+        telechargement && envoi,
+        "la garde ne voit plus d'émission de lien : à mettre à jour"
+    );
 }
 
 /// 5. La logique ne lit jamais l'horloge : l'instant est un paramètre.
@@ -214,22 +260,45 @@ fn aucune_horloge_dans_la_logique_des_espaces() {
         for (i, l) in prod.lines().enumerate() {
             let bas = l.to_ascii_lowercase();
             // Les motifs sont assemblés pour que ce fichier ne contienne pas lui-même les formes que la garde « jour UTC » interdit.
-            let formes = [["Utc", "::now"].concat(), "SystemTime".to_string(), ["now", "()"].concat(), ["current", "_date"].concat(), ["current", "_timestamp"].concat()];
-            if formes.iter().any(|f| l.contains(f.as_str()) || bas.contains(&f.to_ascii_lowercase())) {
+            let formes = [
+                ["Utc", "::now"].concat(),
+                "SystemTime".to_string(),
+                ["now", "()"].concat(),
+                ["current", "_date"].concat(),
+                ["current", "_timestamp"].concat(),
+            ];
+            if formes
+                .iter()
+                .any(|f| l.contains(f.as_str()) || bas.contains(&f.to_ascii_lowercase()))
+            {
                 fautes.push(format!("{f}:{} {}", i + 1, l.trim()));
             }
         }
     }
-    assert!(fautes.is_empty(), "horloge dans la logique des espaces (règle 33) : {fautes:?}");
+    assert!(
+        fautes.is_empty(),
+        "horloge dans la logique des espaces (règle 33) : {fautes:?}"
+    );
 }
 
 /// 6. Migrations 2640 à 2643 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
 #[test]
 fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal"] {
-        let sql = std::fs::read_to_string(dir.join(format!("{n}.sql"))).unwrap_or_else(|e| panic!("{n} : {e}"));
-        let code: String = sql.lines().map(|l| l.split("--").next().unwrap_or("")).collect::<Vec<_>>().join("\n").to_ascii_lowercase();
+    for n in [
+        "2640_esp_et0_quotas",
+        "2641_esp_espaces_membres",
+        "2642_esp_dossiers_elements_versions",
+        "2643_esp_partages_journal",
+    ] {
+        let sql = std::fs::read_to_string(dir.join(format!("{n}.sql")))
+            .unwrap_or_else(|e| panic!("{n} : {e}"));
+        let code: String = sql
+            .lines()
+            .map(|l| l.split("--").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .to_ascii_lowercase();
         for interdit in ["jsonb", " json", "bytea", "[]", "array["] {
             // `ARRAY[` n'est admis que dans l'appel `ent_rls_poser(ARRAY[…])` ; `'[]'` n'est admis que comme bornes de `daterange`.
             let occurrences = code.matches(interdit).count();
@@ -243,11 +312,19 @@ fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
         let tables: Vec<String> = code
             .split("create table if not exists ")
             .skip(1)
-            .map(|s| s.split(|c: char| c.is_whitespace() || c == '(').next().unwrap().to_string())
+            .map(|s| {
+                s.split(|c: char| c.is_whitespace() || c == '(')
+                    .next()
+                    .unwrap()
+                    .to_string()
+            })
             .collect();
         assert!(!tables.is_empty(), "{n} : aucune table");
         for t in tables {
-            assert!(code.contains(&format!("'{t}'")), "{n} : la table {t} n'est pas dans l'appel `ent_rls_poser` (RLS d'établissement)");
+            assert!(
+                code.contains(&format!("'{t}'")),
+                "{n} : la table {t} n'est pas dans l'appel `ent_rls_poser` (RLS d'établissement)"
+            );
         }
     }
 }

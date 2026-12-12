@@ -9,7 +9,7 @@
 use super::catalogue::NATURES;
 use super::contrat::*;
 use super::destinataires::{personnes_de_l_eleve, planifier_canaux, sujet_gele, Destinations};
-use super::reglages::{local_de, lire_parametre, lire_pref_categorie, lire_reglage, vers_utc};
+use super::reglages::{lire_parametre, lire_pref_categorie, lire_reglage, local_de, vers_utc};
 use super::temps::{decider, ContexteTemps, Moment};
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgConnection;
@@ -93,7 +93,11 @@ pub async fn reglage_nature(
     .bind(nature)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(r.map(|(desactivee, via_brique)| ReglageNature { desactivee, via_brique }).unwrap_or_default())
+    Ok(r.map(|(desactivee, via_brique)| ReglageNature {
+        desactivee,
+        via_brique,
+    })
+    .unwrap_or_default())
 }
 
 /// Délai de confirmation effectif : réglage de l'établissement pour l'absence, sinon celui de la nature.
@@ -148,7 +152,14 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         }
     }
     let urgence = match d.urgence_plus {
-        Some(plus) => n.urgence.plus(plus, if n.brique_u3_autorisee { Urgence::U3 } else { Urgence::U2 }),
+        Some(plus) => n.urgence.plus(
+            plus,
+            if n.brique_u3_autorisee {
+                Urgence::U3
+            } else {
+                Urgence::U2
+            },
+        ),
         None => n.urgence,
     };
     let delai = match d.delai_min {
@@ -195,7 +206,12 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         .bind(n.code)
         .fetch_one(&mut *conn)
         .await?;
-        return Ok(AvisCree { avis_id: existant, cree: false, retenus: Vec::new(), exclus: Vec::new() });
+        return Ok(AvisCree {
+            avis_id: existant,
+            cree: false,
+            retenus: Vec::new(),
+            exclus: Vec::new(),
+        });
     };
     for (cle, v) in &d.parametres {
         let (t, u, j) = param_colonnes(v);
@@ -214,21 +230,30 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
     }
     let personnes = match (n.sujet, d.eleve_id) {
         (TypeSujet::Eleve, Some(eleve)) => {
-            personnes_de_l_eleve(conn, d.etablissement_id, eleve, n.droit_requis, d.effet_le).await?
+            personnes_de_l_eleve(conn, d.etablissement_id, eleve, n.droit_requis, d.effet_le)
+                .await?
         }
         _ => Vec::new(),
     };
-    let sms_u2_actif: bool = sqlx::query_scalar("SELECT sms_u2_actif FROM ent_ntf_parametre WHERE etablissement_id = $1")
-        .bind(d.etablissement_id)
-        .fetch_optional(&mut *conn)
-        .await?
-        .unwrap_or(false);
+    let sms_u2_actif: bool = sqlx::query_scalar(
+        "SELECT sms_u2_actif FROM ent_ntf_parametre WHERE etablissement_id = $1",
+    )
+    .bind(d.etablissement_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
     let parametre = lire_parametre(conn, d.etablissement_id).await?;
     let local_confirme = local_de(conn, &parametre.fuseau, confirme_apres).await?;
     let mut retenus = Vec::new();
     let mut exclus = Vec::new();
     let mut destinations = Destinations::default();
-    let raison = |compte: bool| if compte { "responsable_lien_actif" } else { "responsable_sans_compte" };
+    let raison = |compte: bool| {
+        if compte {
+            "responsable_lien_actif"
+        } else {
+            "responsable_sans_compte"
+        }
+    };
     for p in personnes {
         let dest_id = Uuid::new_v4();
         let l = &p.ligne;
@@ -259,7 +284,8 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         // N3 : préférences de la personne pour la catégorie, puis le moment de chaque canal (heures calmes à
         // trois étages, urgence, résumé, budget de bruit, pause), calculé à l'heure de l'établissement.
         let reglage = lire_reglage(conn, d.etablissement_id, l.personne_id).await?;
-        let pref = lire_pref_categorie(conn, d.etablissement_id, l.personne_id, n.categorie).await?;
+        let pref =
+            lire_pref_categorie(conn, d.etablissement_id, l.personne_id, n.categorie).await?;
         let plan = planifier_canaux(n, l, sms_u2_actif, Some(pref));
         let u0_du_jour: i64 = sqlx::query_scalar(
             "SELECT count(DISTINCT a.id)
@@ -285,7 +311,8 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
                 Some(p) => Some(local_de(conn, &parametre.fuseau, p).await?),
                 None => None,
             },
-            mode_resume: if pref.resume && reglage.mode_resume == super::temps::ModeResume::Immediat {
+            mode_resume: if pref.resume && reglage.mode_resume == super::temps::ModeResume::Immediat
+            {
                 super::temps::ModeResume::Quotidien
             } else {
                 reglage.mode_resume
@@ -297,7 +324,9 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         };
         let regroupable = matches!(n.regroupement, Regroupement::Resume);
         // Fratrie (R-N20) : un seul avis externe par foyer et demi-journée quand la personne le demande.
-        let fratrie_deja_servie: bool = if reglage.regrouper_fratrie && n.regroupement == Regroupement::FoyerDemiJournee {
+        let fratrie_deja_servie: bool = if reglage.regrouper_fratrie
+            && n.regroupement == Regroupement::FoyerDemiJournee
+        {
             sqlx::query_scalar(
                 "SELECT EXISTS (
                     SELECT 1 FROM ent_ntf_remise r
@@ -326,8 +355,17 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
             // Une seule remise par destination et par avis : les suivantes sont tracées, jamais envoyées (CN-33).
             let nouveau = destinations.reserver(*canal, l);
             let (instant, motif_plan) = match decider(urgence, canal.externe(), regroupable, &ctx) {
-                Moment::Immediat => (confirme_apres.max(d.effet_le), if delai > Duration::zero() { "delai_confirmation" } else { "immediat" }),
-                Moment::Differe(t) => (vers_utc(conn, &parametre.fuseau, t).await?, "heures_calmes"),
+                Moment::Immediat => (
+                    confirme_apres.max(d.effet_le),
+                    if delai > Duration::zero() {
+                        "delai_confirmation"
+                    } else {
+                        "immediat"
+                    },
+                ),
+                Moment::Differe(t) => {
+                    (vers_utc(conn, &parametre.fuseau, t).await?, "heures_calmes")
+                }
                 Moment::Resume(t, m) => (vers_utc(conn, &parametre.fuseau, t).await?, m.code()),
             };
             let ecartee = if !nouveau {
@@ -368,7 +406,12 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         }
         retenus.push(dest_id);
     }
-    Ok(AvisCree { avis_id, cree: true, retenus, exclus })
+    Ok(AvisCree {
+        avis_id,
+        cree: true,
+        retenus,
+        exclus,
+    })
 }
 
 /// Issue d'une annulation.
@@ -405,7 +448,9 @@ pub async fn annuler_avis(
     }
     if statut != "planifie" {
         let due = super::catalogue::nature(&nature).is_some_and(|n| n.correction_si_remis);
-        return Ok(Annulation::DejaRemis { correction_due: due });
+        return Ok(Annulation::DejaRemis {
+            correction_due: due,
+        });
     }
     sqlx::query(
         "UPDATE ent_ntf_remise SET statut = 'annulee', motif = $3
@@ -458,12 +503,13 @@ pub async fn etat(
     etablissement_id: Uuid,
     avis_id: Uuid,
 ) -> Result<Option<EtatAvis>, sqlx::Error> {
-    let a: Option<(String, String)> =
-        sqlx::query_as("SELECT statut, nature FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2")
-            .bind(etablissement_id)
-            .bind(avis_id)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let a: Option<(String, String)> = sqlx::query_as(
+        "SELECT statut, nature FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etablissement_id)
+    .bind(avis_id)
+    .fetch_optional(&mut *conn)
+    .await?;
     let Some((statut, nature)) = a else {
         return Ok(None);
     };
@@ -475,5 +521,9 @@ pub async fn etat(
     .bind(avis_id)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(Some(EtatAvis { statut, nature, destinataires }))
+    Ok(Some(EtatAvis {
+        statut,
+        nature,
+        destinataires,
+    }))
 }

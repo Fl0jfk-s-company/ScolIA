@@ -232,7 +232,14 @@ pub fn calculer(
     let mut causes = Vec::new();
 
     let (part, cout_reel): (Option<i128>, Option<i128>) = if obligatoire {
-        (Some(0), if nb > 0 { Some(depenses_familles / nb) } else { None })
+        (
+            Some(0),
+            if nb > 0 {
+                Some(depenses_familles / nb)
+            } else {
+                None
+            },
+        )
     } else if nb == 0 {
         (None, None)
     } else {
@@ -396,7 +403,10 @@ pub fn rappels_dus(
     }
     codes
         .into_iter()
-        .map(|code| RappelDu { code, message: message_rappel(code) })
+        .map(|code| RappelDu {
+            code,
+            message: message_rappel(code),
+        })
         .collect()
 }
 
@@ -405,11 +415,21 @@ mod tests {
     use super::*;
 
     fn d(poste: &'static str, c: i64) -> LigneCalc<'static> {
-        LigneCalc { sens: "depense", poste, montant_centimes: c, affectation: None }
+        LigneCalc {
+            sens: "depense",
+            poste,
+            montant_centimes: c,
+            affectation: None,
+        }
     }
 
     fn r(poste: &'static str, c: i64, aff: Option<&'static str>) -> LigneCalc<'static> {
-        LigneCalc { sens: "recette", poste, montant_centimes: c, affectation: aff }
+        LigneCalc {
+            sens: "recette",
+            poste,
+            montant_centimes: c,
+            affectation: aff,
+        }
     }
 
     #[test]
@@ -420,16 +440,41 @@ mod tests {
         assert_eq!(montant_en_centimes("0,99"), Ok(99));
         assert_eq!(montant_en_centimes("1 350,50"), Ok(135_050));
         assert_eq!(montant_en_centimes("1\u{a0}350"), Ok(135_000));
-        assert_eq!(montant_en_centimes("12\u{202f}345\u{202f}678,9"), Ok(1_234_567_890));
+        assert_eq!(
+            montant_en_centimes("12\u{202f}345\u{202f}678,9"),
+            Ok(1_234_567_890)
+        );
         assert_eq!(montant_en_centimes("  42 "), Ok(4200));
         // « 1.350 » est refusé : milliers ou décimales ? (R-SV16)
         for faux in [
-            "1.350", "1,350", "1 35", "1 3500", "12 345 67", " ", "", "-5", "+5", "5 €", "1e3",
-            "12,", ",5", "1,2,3", "abc", "1  350", "1 350 ,5", "٣",
+            "1.350",
+            "1,350",
+            "1 35",
+            "1 3500",
+            "12 345 67",
+            " ",
+            "",
+            "-5",
+            "+5",
+            "5 €",
+            "1e3",
+            "12,",
+            ",5",
+            "1,2,3",
+            "abc",
+            "1  350",
+            "1 350 ,5",
+            "٣",
         ] {
-            assert!(montant_en_centimes(faux).is_err(), "« {faux} » doit être refusé");
+            assert!(
+                montant_en_centimes(faux).is_err(),
+                "« {faux} » doit être refusé"
+            );
         }
-        assert!(montant_en_centimes("1 000 000 001").is_err(), "au-delà du plafond");
+        assert!(
+            montant_en_centimes("1 000 000 001").is_err(),
+            "au-delà du plafond"
+        );
         assert!(montant_en_centimes("1 000 000 000").is_ok());
         assert!(montant_en_centimes("99999999999999999999").is_err());
     }
@@ -456,7 +501,12 @@ mod tests {
     #[test]
     fn part_exacte_sans_arrondi() {
         // 30 payants ; 1 500 € de car + 3 000 € d'hébergement = 150 € par élève, sans recette.
-        let c = calculer(&[d("transport", 150_000), d("hebergement", 300_000)], 30, 0, false);
+        let c = calculer(
+            &[d("transport", 150_000), d("hebergement", 300_000)],
+            30,
+            0,
+            false,
+        );
         assert_eq!(c.part_familles, Some(15_000));
         assert_eq!(c.total_familles, 450_000);
         assert_eq!(c.deficit, 0);
@@ -530,7 +580,10 @@ mod tests {
     #[test]
     fn marge_de_securite_et_plafond_au_cout_reel() {
         // 4 500 € − 1 500 € de recettes = 3 000 € ; marge 10 % = 300 € ; 3 300 / 30 = 110 €.
-        let l = [d("transport", 450_000), r("subvention_europeenne", 150_000, None)];
+        let l = [
+            d("transport", 450_000),
+            r("subvention_europeenne", 150_000, None),
+        ];
         let c = calculer(&l, 30, 10, false);
         assert_eq!(c.marge, 30_000);
         assert_eq!(c.part_familles, Some(11_000));
@@ -611,7 +664,10 @@ mod tests {
         // Loin du départ, rien (et la réunion des parents ne concerne que les voyages).
         assert!(codes(45, "ouverte", "voyage", true, false).is_empty());
         assert!(codes(30, "ouverte", "sans_nuitee", false, false).is_empty());
-        assert_eq!(codes(30, "preparation", "voyage", false, false), ["reunion_parents"]);
+        assert_eq!(
+            codes(30, "preparation", "voyage", false, false),
+            ["reunion_parents"]
+        );
         // J-14 : dossier non autorisé.
         assert_eq!(
             codes(14, "budget_a_valider", "sans_nuitee", false, false),
@@ -619,7 +675,10 @@ mod tests {
         );
         assert!(!codes(14, "ouverte", "sans_nuitee", false, false).contains(&"dossier_bloque"));
         // J-7 : effectif non confirmé ; confirmé, plus de rappel.
-        assert_eq!(codes(7, "ouverte", "sans_nuitee", false, false), ["effectif"]);
+        assert_eq!(
+            codes(7, "ouverte", "sans_nuitee", false, false),
+            ["effectif"]
+        );
         assert!(codes(7, "prete", "sans_nuitee", false, true).is_empty());
         // J-4 : liste au car ; J0 : communication.
         assert_eq!(codes(4, "prete", "sans_nuitee", true, true), ["liste_car"]);
@@ -633,7 +692,14 @@ mod tests {
             ["effectif", "liste_car"]
         );
         // Parti, passé, brouillon, refusé, annulé : jamais.
-        for etat in ["brouillon", "en_cours", "rentree", "close", "refusee", "annulee"] {
+        for etat in [
+            "brouillon",
+            "en_cours",
+            "rentree",
+            "close",
+            "refusee",
+            "annulee",
+        ] {
             assert!(codes(3, etat, "voyage", true, false).is_empty(), "{etat}");
         }
         assert!(codes(-1, "ouverte", "voyage", true, false).is_empty());

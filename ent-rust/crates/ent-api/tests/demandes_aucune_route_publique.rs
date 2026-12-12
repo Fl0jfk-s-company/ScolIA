@@ -62,7 +62,11 @@ fn routes_declarees() -> Vec<(String, String)> {
 #[test]
 fn t_nj88_aucun_depot_public() {
     let routes = routes_declarees();
-    assert!(routes.len() > 100, "l'inventaire des routes semble vide ({})", routes.len());
+    assert!(
+        routes.len() > 100,
+        "l'inventaire des routes semble vide ({})",
+        routes.len()
+    );
     let mauvaises: Vec<String> = routes
         .iter()
         .filter(|(_, r)| {
@@ -75,7 +79,10 @@ fn t_nj88_aucun_depot_public() {
         })
         .map(|(f, r)| format!("{f} : {r}"))
         .collect();
-    assert!(mauvaises.is_empty(), "route de dépôt public : {mauvaises:?}");
+    assert!(
+        mauvaises.is_empty(),
+        "route de dépôt public : {mauvaises:?}"
+    );
     let demandes: Vec<&(String, String)> = routes
         .iter()
         .filter(|(_, r)| r == "/demandes" || r.starts_with("/demandes/"))
@@ -94,7 +101,15 @@ fn t_nj88_aucun_depot_public() {
 #[test]
 fn t_nj92_aucun_geste_par_get() {
     let source = include_str!("../src/demandes.rs");
-    for geste in ["prete", "valider", "decider", "impression", "confirmer", "prendre", "annuler"] {
+    for geste in [
+        "prete",
+        "valider",
+        "decider",
+        "impression",
+        "confirmer",
+        "prendre",
+        "annuler",
+    ] {
         assert!(
             !source.contains(&format!("/{geste}\", get(")),
             "le geste « {geste} » ne doit jamais être un GET"
@@ -107,5 +122,8 @@ fn t_nj92_aucun_geste_par_get() {
         .filter(|f| !f.contains("session: EntSession") && !f.starts_with("geste("))
         .map(|f| f.lines().next().unwrap_or("").to_string())
         .collect::<Vec<_>>();
-    assert!(sans_session.is_empty(), "handler sans session : {sans_session:?}");
+    assert!(
+        sans_session.is_empty(),
+        "handler sans session : {sans_session:?}"
+    );
 }

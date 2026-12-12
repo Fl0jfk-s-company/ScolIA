@@ -118,12 +118,14 @@ pub async fn creer_eleve_tx(
         return Err(invalide("nom et prénom de l'élève obligatoires"));
     }
     // Auteur et source de la version d'identité initiale (écrite par la base à l'insertion).
-    sqlx::query("SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true)")
-        .bind(actor.to_string())
-        .bind(origine.source.code_identite())
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    sqlx::query(
+        "SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true)",
+    )
+    .bind(actor.to_string())
+    .bind(origine.source.code_identite())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
     let eleve_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, ine, status, regime, sexe,
@@ -254,7 +256,16 @@ pub async fn enregistrer_inscription_annuelle_tx(
     }
     // RP2-10 : la scolarisation à la date de rentrée existe avant l'inscription annuelle, pour
     // que le pont vers `ent_eleve_inscription` (modèle du socle 2, E4) puisse écrire la prévue.
-    assurer_scolarisation_prevue_tx(conn, etab, i.eleve_id, &annee, i.source, i.source_ref, actor).await?;
+    assurer_scolarisation_prevue_tx(
+        conn,
+        etab,
+        i.eleve_id,
+        &annee,
+        i.source,
+        i.source_ref,
+        actor,
+    )
+    .await?;
     let existante: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, statut FROM ent_eleve_scolarite_annee
           WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_scolaire = $3 FOR UPDATE",
@@ -391,7 +402,11 @@ async fn assurer_scolarisation_prevue_tx(
         .await
         .map_err(db)?;
     let id = Uuid::new_v4();
-    let motif = if anterieure { "retour" } else { "premiere_inscription" };
+    let motif = if anterieure {
+        "retour"
+    } else {
+        "premiere_inscription"
+    };
     sqlx::query(
         "INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree,
                                               source, source_ref, decide_par)

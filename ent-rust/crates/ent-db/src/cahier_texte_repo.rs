@@ -1,10 +1,10 @@
 //! Cahier de texte — persistance.
 
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{CahierTexteEntree, DomainError};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgCahierTexteRepo {
     pool: PgPool,
@@ -16,7 +16,9 @@ impl PgCahierTexteRepo {
     }
 
     pub async fn insert(&self, e: &CahierTexteEntree) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_cahier_texte (
@@ -65,7 +67,11 @@ impl PgCahierTexteRepo {
         .bind(classe)
         .bind(from)
         .bind(to)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(Row::into_entree).collect())

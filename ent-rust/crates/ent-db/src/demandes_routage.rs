@@ -7,7 +7,8 @@
 //! (NJ-85, R-DM7). La personne visée n'est jamais destinataire (R-DM47, Q-DM14).
 
 use crate::demandes::{
-    nature, DepotDemande, PublicNature, RefusDemande, RoutageResolu, SourcesDemandes, Urgence, Valeur,
+    nature, DepotDemande, PublicNature, RefusDemande, RoutageResolu, SourcesDemandes, Urgence,
+    Valeur,
 };
 use crate::demandes_catalogue::{self as cat, NatureMeta};
 use crate::demandes_files::{charger_graphe, code_ok, jour_metier, journaliser, FileLigne, Graphe};
@@ -42,7 +43,8 @@ pub fn parse_public(s: &str) -> Option<PublicNature> {
 }
 
 /// Phrase du refus quand une nature n'est pas proposée (CDM-07).
-pub const NATURE_NON_PROPOSEE: &str = "Cette démarche n'est plus proposée. Adressez-vous au secrétariat.";
+pub const NATURE_NON_PROPOSEE: &str =
+    "Cette démarche n'est plus proposée. Adressez-vous au secrétariat.";
 
 /// Mentions de l'accusé de réception d'une nature à décision de l'usager (EPLE, CRPA, §6.1) [NV : formulation à
 /// valider par la direction].
@@ -74,7 +76,10 @@ struct NatureEtab {
     file_defaut: Option<Uuid>,
 }
 
-async fn charger_natures_etab(conn: &mut PgConnection, etab: Uuid) -> Result<BTreeMap<String, NatureEtab>, RefusDemande> {
+async fn charger_natures_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<BTreeMap<String, NatureEtab>, RefusDemande> {
     #[allow(clippy::type_complexity)]
     let l: Vec<(String, bool, Option<i16>, Option<i16>, Option<Uuid>)> = sqlx::query_as(
         "SELECT nature_code, actif, delai_prise_jours, delai_traitement_jours, file_defaut_id
@@ -85,10 +90,25 @@ async fn charger_natures_etab(conn: &mut PgConnection, etab: Uuid) -> Result<BTr
     .await?;
     let mut m: BTreeMap<String, NatureEtab> = l
         .into_iter()
-        .map(|(c, actif, p, t, f)| (c, NatureEtab { actif, publics: Vec::new(), delai_prise: p, delai_traitement: t, file_defaut: f }))
+        .map(|(c, actif, p, t, f)| {
+            (
+                c,
+                NatureEtab {
+                    actif,
+                    publics: Vec::new(),
+                    delai_prise: p,
+                    delai_traitement: t,
+                    file_defaut: f,
+                },
+            )
+        })
         .collect();
-    let pubs: Vec<(String, String)> =
-        sqlx::query_as("SELECT nature_code, public_code FROM ent_dem_nature_public WHERE etablissement_id = $1").bind(etab).fetch_all(conn).await?;
+    let pubs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT nature_code, public_code FROM ent_dem_nature_public WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(conn)
+    .await?;
     for (c, p) in pubs {
         if let Some(n) = m.get_mut(&c) {
             n.publics.push(p);
@@ -125,8 +145,23 @@ struct RegleRoutage {
     ordre: i16,
 }
 
-async fn charger_regles(conn: &mut PgConnection, etab: Uuid, nature_code: &str, jour: NaiveDate) -> Result<Vec<RegleRoutage>, RefusDemande> {
-    type L = (Uuid, String, Option<String>, Option<Uuid>, Option<String>, Option<String>, Option<String>, Uuid, i16);
+async fn charger_regles(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    nature_code: &str,
+    jour: NaiveDate,
+) -> Result<Vec<RegleRoutage>, RefusDemande> {
+    type L = (
+        Uuid,
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Uuid,
+        i16,
+    );
     let l: Vec<L> = sqlx::query_as(
         "SELECT id, nature_code, categorie_code, site_id, niveau_code, public_code, urgence, destination_file_id, ordre
            FROM ent_dem_routage_regle
@@ -139,16 +174,20 @@ async fn charger_regles(conn: &mut PgConnection, etab: Uuid, nature_code: &str, 
     .fetch_all(conn)
     .await?;
     Ok(l.into_iter()
-        .map(|(id, _nature, categorie, site_id, niveau, public, urgence, destination, ordre)| RegleRoutage {
-            id,
-            categorie,
-            site_id,
-            niveau,
-            public,
-            urgence,
-            destination,
-            ordre,
-        })
+        .map(
+            |(id, _nature, categorie, site_id, niveau, public, urgence, destination, ordre)| {
+                RegleRoutage {
+                    id,
+                    categorie,
+                    site_id,
+                    niveau,
+                    public,
+                    urgence,
+                    destination,
+                    ordre,
+                }
+            },
+        )
         .collect())
 }
 
@@ -180,16 +219,32 @@ pub struct Resolution {
 
 impl RegleRoutage {
     fn s_applique(&self, c: &CriteresRoutage) -> bool {
-        self.categorie.as_ref().is_none_or(|x| c.categorie.as_ref() == Some(x))
+        self.categorie
+            .as_ref()
+            .is_none_or(|x| c.categorie.as_ref() == Some(x))
             && self.site_id.is_none_or(|x| c.site_id == Some(x))
-            && self.niveau.as_ref().is_none_or(|x| c.niveau_code.as_ref() == Some(x))
-            && self.public.as_deref().is_none_or(|x| x == code_public(c.public))
-            && self.urgence.as_deref().is_none_or(|x| x == c.urgence.code())
+            && self
+                .niveau
+                .as_ref()
+                .is_none_or(|x| c.niveau_code.as_ref() == Some(x))
+            && self
+                .public
+                .as_deref()
+                .is_none_or(|x| x == code_public(c.public))
+            && self
+                .urgence
+                .as_deref()
+                .is_none_or(|x| x == c.urgence.code())
     }
 }
 
 /// Délais effectifs : la nature déclare, l'établissement **raccourcit** (jamais ne rallonge), la file borne.
-pub fn delais_effectifs(decl_prise: u16, decl_traitement: u16, ne: Option<(Option<i16>, Option<i16>)>, file: &FileLigne) -> (u16, u16) {
+pub fn delais_effectifs(
+    decl_prise: u16,
+    decl_traitement: u16,
+    ne: Option<(Option<i16>, Option<i16>)>,
+    file: &FileLigne,
+) -> (u16, u16) {
     let mut prise = decl_prise;
     let mut traitement = decl_traitement;
     if let Some((p, t)) = ne {
@@ -206,15 +261,28 @@ pub fn delais_effectifs(decl_prise: u16, decl_traitement: u16, ne: Option<(Optio
     (prise, traitement.max(prise))
 }
 
-fn repli_de(g: &Graphe, repli_rh: Option<Uuid>, depart: &FileLigne, vises: &[Uuid]) -> Option<(FileLigne, &'static str)> {
+fn repli_de(
+    g: &Graphe,
+    repli_rh: Option<Uuid>,
+    depart: &FileLigne,
+    vises: &[Uuid],
+) -> Option<(FileLigne, &'static str)> {
     if !g.membres_hors(depart.id, vises).is_empty() {
         return Some((depart.clone(), ""));
     }
     // La file avait des membres, mais ils sont tous visés : on le distingue d'une file vide (signal différent).
     let avait = g.membres.get(&depart.id).is_some_and(|m| !m.is_empty());
-    let motif = if avait { "repli_personne_visee" } else { "repli_file_vide" };
+    let motif = if avait {
+        "repli_personne_visee"
+    } else {
+        "repli_file_vide"
+    };
     // Une file confidentielle se replie sur le repli RH réglé par l'établissement ; les autres sur leur repli.
-    let mut cible = if depart.type_ == "confidentielle" { repli_rh.or(depart.repli_id) } else { depart.repli_id };
+    let mut cible = if depart.type_ == "confidentielle" {
+        repli_rh.or(depart.repli_id)
+    } else {
+        depart.repli_id
+    };
     let mut vus = vec![depart.id];
     for _ in 0..6 {
         let Some(c) = cible else { break };
@@ -229,12 +297,21 @@ fn repli_de(g: &Graphe, repli_rh: Option<Uuid>, depart: &FileLigne, vises: &[Uui
         cible = f.repli_id;
     }
     // Dernier recours : la direction (R-DM47 : passage au suivant puis à la direction).
-    let dir = g.files.values().find(|f| f.type_ == "direction" && !vus.contains(&f.id))?;
+    let dir = g
+        .files
+        .values()
+        .find(|f| f.type_ == "direction" && !vus.contains(&f.id))?;
     (!g.membres_hors(dir.id, vises).is_empty()).then(|| (dir.clone(), motif))
 }
 
 /// Raison lisible des membres d'une file (jamais du demandeur) : « règle n° 10 : maintenance.intervention… ».
-fn raison_lisible(motif: &str, c: &CriteresRoutage, regle: Option<&RegleRoutage>, initiale: Option<&FileLigne>, finale: &FileLigne) -> String {
+fn raison_lisible(
+    motif: &str,
+    c: &CriteresRoutage,
+    regle: Option<&RegleRoutage>,
+    initiale: Option<&FileLigne>,
+    finale: &FileLigne,
+) -> String {
     let base = match (motif, regle) {
         ("regle", Some(r)) => {
             let mut s = format!("règle n° {} : {}", r.ordre, c.nature_code);
@@ -256,7 +333,11 @@ fn raison_lisible(motif: &str, c: &CriteresRoutage, regle: Option<&RegleRoutage>
         ("tri_du_site", _) => "aucune règle ni file par défaut : file de tri".to_string(),
         (m, _) if m.starts_with("repli") => {
             let de = initiale.map_or("?", |f| f.code.as_str());
-            let cause = if m == "repli_personne_visee" { "personne visée" } else { "aucun membre actif" };
+            let cause = if m == "repli_personne_visee" {
+                "personne visée"
+            } else {
+                "aucun membre actif"
+            };
             format!("file « {de} » : {cause} → repli")
         }
         _ => "routage".to_string(),
@@ -284,7 +365,10 @@ fn resoudre(
         }
     }
     if choix.is_none() {
-        if let Some(f) = ne.and_then(|n| n.file_defaut).and_then(|id| g.files.get(&id)) {
+        if let Some(f) = ne
+            .and_then(|n| n.file_defaut)
+            .and_then(|id| g.files.get(&id))
+        {
             choix = Some((f.clone(), "file_de_la_nature", None, None));
         }
     }
@@ -299,7 +383,11 @@ fn resoudre(
             .values()
             .filter(|f| f.type_ == "tri")
             .find(|f| f.site_id.is_some() && f.site_id == c.site_id)
-            .or_else(|| g.files.values().find(|f| f.type_ == "tri" && f.site_id.is_none()))
+            .or_else(|| {
+                g.files
+                    .values()
+                    .find(|f| f.type_ == "tri" && f.site_id.is_none())
+            })
             .or_else(|| g.files.values().find(|f| f.type_ == "tri"));
         if let Some(f) = tri {
             choix = Some((f.clone(), "tri_du_site", None, None));
@@ -320,11 +408,23 @@ fn resoudre(
         ne.map(|n| (n.delai_prise, n.delai_traitement)),
         &finale,
     );
-    Some(Resolution { file: finale, motif, ref_id, initiale: init, raison, delai_prise_jours: prise, delai_traitement_jours: traitement })
+    Some(Resolution {
+        file: finale,
+        motif,
+        ref_id,
+        initiale: init,
+        raison,
+        delai_prise_jours: prise,
+        delai_traitement_jours: traitement,
+    })
 }
 
 async fn repli_rh_id(conn: &mut PgConnection, etab: Uuid) -> Result<Option<Uuid>, RefusDemande> {
-    let r: Option<(Uuid,)> = sqlx::query_as("SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1").bind(etab).fetch_optional(conn).await?;
+    let r: Option<(Uuid,)> =
+        sqlx::query_as("SELECT file_id FROM ent_dem_repli_rh WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(conn)
+            .await?;
     Ok(r.map(|(i,)| i))
 }
 
@@ -341,19 +441,32 @@ async fn criteres_depot(
 ) -> Result<CriteresRoutage, RefusDemande> {
     let meta: Option<&NatureMeta> = cat::meta(decl_code);
     let categorie = meta.and_then(|m| m.categorie_champ).and_then(|cc| {
-        depot.valeurs.iter().find(|v| v.champ == cc).and_then(|v| match &v.valeur {
-            Valeur::Code(c) => Some(c.clone()),
-            _ => None,
-        })
+        depot
+            .valeurs
+            .iter()
+            .find(|v| v.champ == cc)
+            .and_then(|v| match &v.valeur {
+                Valeur::Code(c) => Some(c.clone()),
+                _ => None,
+            })
     });
     // CDM-04 : le site du lieu l'emporte sur le site du demandeur.
-    let lieu = depot.valeurs.iter().find(|v| v.champ == "lieu_id").and_then(|v| match v.valeur {
-        Valeur::Ref(id) => Some(id),
-        _ => None,
-    });
+    let lieu = depot
+        .valeurs
+        .iter()
+        .find(|v| v.champ == "lieu_id")
+        .and_then(|v| match v.valeur {
+            Valeur::Ref(id) => Some(id),
+            _ => None,
+        });
     let mut site: Option<Uuid> = None;
     if let Some(l) = lieu {
-        let r: Option<(Option<Uuid>,)> = sqlx::query_as("SELECT site_id FROM ent_salle WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(l).fetch_optional(&mut *conn).await?;
+        let r: Option<(Option<Uuid>,)> =
+            sqlx::query_as("SELECT site_id FROM ent_salle WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(l)
+                .fetch_optional(&mut *conn)
+                .await?;
         site = r.and_then(|(s,)| s);
     }
     if site.is_none() && public == PublicNature::Personnel {
@@ -408,7 +521,12 @@ async fn criteres_depot(
 
 /// Public du demandeur d'une demande **existante** : un agent est « personnel », sinon la famille (responsable ou
 /// élève, selon qu'un élève est le sujet). Sert à choisir les règles de routage de la nouvelle nature.
-async fn public_du_demandeur(conn: &mut PgConnection, etab: Uuid, demandeur: Option<Uuid>, eleve: Option<Uuid>) -> Result<PublicNature, RefusDemande> {
+async fn public_du_demandeur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demandeur: Option<Uuid>,
+    eleve: Option<Uuid>,
+) -> Result<PublicNature, RefusDemande> {
     if let Some(p) = demandeur {
         let (agent,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $2 AND fusionne_dans_agent_id IS NULL)",
@@ -421,7 +539,11 @@ async fn public_du_demandeur(conn: &mut PgConnection, etab: Uuid, demandeur: Opt
             return Ok(PublicNature::Personnel);
         }
     }
-    Ok(if eleve.is_some() { PublicNature::Responsable } else { PublicNature::Personnel })
+    Ok(if eleve.is_some() {
+        PublicNature::Responsable
+    } else {
+        PublicNature::Personnel
+    })
 }
 
 /// Résultat du routage d'une demande déjà déposée.
@@ -467,11 +589,22 @@ pub(crate) async fn router_demande_existante(
     let g = charger_graphe(&mut *conn, etab, jour).await?;
     let natures = charger_natures_etab(&mut *conn, etab).await?;
     let ne = natures.get(nature_code);
-    let proposee = ne.is_some_and(|n| n.actif && n.publics.iter().any(|p| p == code_public(public)));
+    let proposee =
+        ne.is_some_and(|n| n.actif && n.publics.iter().any(|p| p == code_public(public)));
     let regles = charger_regles(&mut *conn, etab, nature_code, jour).await?;
     let repli = repli_rh_id(&mut *conn, etab).await?;
-    let criteres = CriteresRoutage { nature_code: nature_code.to_string(), categorie: None, site_id, niveau_code, public, urgence };
-    Ok(RoutageExistant { resolution: resoudre(&g, repli, &regles, ne, &criteres, vises), proposee })
+    let criteres = CriteresRoutage {
+        nature_code: nature_code.to_string(),
+        categorie: None,
+        site_id,
+        niveau_code,
+        public,
+        urgence,
+    };
+    Ok(RoutageExistant {
+        resolution: resoudre(&g, repli, &regles, ne, &criteres, vises),
+        proposee,
+    })
 }
 
 // ───────────────────────── Adaptateur réel des sources ─────────────────────────
@@ -500,8 +633,17 @@ impl SourcesDemandes for SourcesFiles {
             Vec::new()
         }
     }
-    fn peut_deposer_famille(&self, etab: Uuid, user_id: Uuid, _role: Role, eleve_id: Option<Uuid>) -> bool {
-        etab == self.etab && self.famille.is_some_and(|(u, e, ok)| ok && u == user_id && e == eleve_id)
+    fn peut_deposer_famille(
+        &self,
+        etab: Uuid,
+        user_id: Uuid,
+        _role: Role,
+        eleve_id: Option<Uuid>,
+    ) -> bool {
+        etab == self.etab
+            && self
+                .famille
+                .is_some_and(|(u, e, ok)| ok && u == user_id && e == eleve_id)
     }
     fn routage_de_depot(&self, etab: Uuid, nature_code: &str) -> Option<RoutageResolu> {
         if etab != self.etab {
@@ -518,7 +660,14 @@ impl SourcesDemandes for SourcesFiles {
 }
 
 /// Public d'une session famille ou élève pour cette nature : le responsable légal, l'élève majeur ou mineur.
-async fn public_famille(ent: &PgEnt, etab: Uuid, user: Uuid, role: Role, eleve: Option<Uuid>, jour: NaiveDate) -> Result<(PublicNature, bool), RefusDemande> {
+async fn public_famille(
+    ent: &PgEnt,
+    etab: Uuid,
+    user: Uuid,
+    role: Role,
+    eleve: Option<Uuid>,
+    jour: NaiveDate,
+) -> Result<(PublicNature, bool), RefusDemande> {
     match role {
         Role::Parent => {
             let ok = match eleve {
@@ -532,9 +681,15 @@ async fn public_famille(ent: &PgEnt, etab: Uuid, user: Uuid, role: Role, eleve: 
             let moi: Option<(Uuid,)> =
                 sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(user).fetch_optional(&mut *tx).await?;
             tx.commit().await?;
-            let Some((mon_eleve,)) = moi else { return Ok((PublicNature::EleveMineur, false)) };
+            let Some((mon_eleve,)) = moi else {
+                return Ok((PublicNature::EleveMineur, false));
+            };
             let majeur = ent.eleve_est_majeur(etab, mon_eleve, jour).await?;
-            let public = if majeur { PublicNature::EleveMajeur } else { PublicNature::EleveMineur };
+            let public = if majeur {
+                PublicNature::EleveMajeur
+            } else {
+                PublicNature::EleveMineur
+            };
             Ok((public, eleve.is_none_or(|e| e == mon_eleve)))
         }
         _ => Ok((PublicNature::Personnel, true)),
@@ -563,7 +718,11 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         let personne = personne.map(|(p,)| p);
-        let mut s = SourcesFiles { etab, personne, ..Default::default() };
+        let mut s = SourcesFiles {
+            etab,
+            personne,
+            ..Default::default()
+        };
         if role.is_staff() {
             s.files_membre = personne.map(|p| g.files_de(p)).unwrap_or_default();
         }
@@ -585,13 +744,15 @@ impl PgEnt {
         // Nature activée par l'établissement et ouverte à ce public (CDM-07, fail-closed : rien d'activé, rien d'ouvert).
         let natures = charger_natures_etab(&mut tx, etab).await?;
         let ne = natures.get(decl.code);
-        let ouverte = ne.is_some_and(|n| n.actif && n.publics.iter().any(|p| p == code_public(public)));
+        let ouverte =
+            ne.is_some_and(|n| n.actif && n.publics.iter().any(|p| p == code_public(public)));
         if !ouverte {
             s.refus.insert(decl.code.to_string(), NATURE_NON_PROPOSEE);
             tx.commit().await?;
             return Ok(s);
         }
-        let criteres = criteres_depot(&mut tx, etab, jour, personne, public, decl.code, depot).await?;
+        let criteres =
+            criteres_depot(&mut tx, etab, jour, personne, public, decl.code, depot).await?;
         let regles = charger_regles(&mut tx, etab, decl.code, jour).await?;
         let repli = repli_rh_id(&mut tx, etab).await?;
         tx.commit().await?;
@@ -617,34 +778,56 @@ impl PgEnt {
     /// Active (ou désactive) une nature, ouvre ses publics, raccourcit ses délais, désigne sa file. Contrôles :
     /// nature déclarée ; publics parmi ceux de la déclaration ; délais jamais plus longs que la déclaration ;
     /// une nature C2+ ne se route jamais vers une file non confidentielle (§10.5).
-    pub async fn regler_nature_for_actor(&self, etab: Uuid, user: Uuid, role: &str, code: &str, r: ReglageNature) -> Result<(), RefusDemande> {
+    pub async fn regler_nature_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        code: &str,
+        r: ReglageNature,
+    ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let decl = nature(code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
         if r.actif && r.publics.is_empty() {
-            return Err(RefusDemande::Invalide("Choisissez au moins un public pour activer la démarche."));
+            return Err(RefusDemande::Invalide(
+                "Choisissez au moins un public pour activer la démarche.",
+            ));
         }
         if r.publics.iter().any(|p| !decl.publics.contains(p)) {
-            return Err(RefusDemande::Invalide("Cette démarche n'est pas ouverte à ce public."));
+            return Err(RefusDemande::Invalide(
+                "Cette démarche n'est pas ouverte à ce public.",
+            ));
         }
         let (p, t) = (r.delai_prise_jours, r.delai_traitement_jours);
         if p.is_some_and(|x| x < 1 || x as u16 > decl.delai_prise_jours)
             || t.is_some_and(|x| x < 1 || x as u16 > decl.delai_traitement_jours)
             || matches!((p, t), (Some(a), Some(b)) if b < a)
         {
-            return Err(RefusDemande::Invalide("Un délai peut être raccourci, jamais rallongé."));
+            return Err(RefusDemande::Invalide(
+                "Un délai peut être raccourci, jamais rallongé.",
+            ));
         }
-        if r.texte_aide.as_deref().is_some_and(|a| a.chars().count() > 500) {
+        if r.texte_aide
+            .as_deref()
+            .is_some_and(|a| a.chars().count() > 500)
+        {
             return Err(RefusDemande::Invalide("Le texte d'aide est trop long."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let mut file_id = None;
         if let Some(fc) = r.file_defaut_code.as_deref() {
             let f: Option<(Uuid, String)> = sqlx::query_as("SELECT id, type FROM ent_dem_file WHERE etablissement_id = $1 AND code = $2 AND actif").bind(etab).bind(fc).fetch_optional(&mut *tx).await?;
-            let Some((id, type_)) = f else { return Err(RefusDemande::Invalide("Cette file n'existe pas.")) };
-            if matches!(decl.confidentialite, crate::demandes::Confidentialite::C2 | crate::demandes::Confidentialite::C3)
-                && !matches!(type_.as_str(), "confidentielle" | "direction")
+            let Some((id, type_)) = f else {
+                return Err(RefusDemande::Invalide("Cette file n'existe pas."));
+            };
+            if matches!(
+                decl.confidentialite,
+                crate::demandes::Confidentialite::C2 | crate::demandes::Confidentialite::C3
+            ) && !matches!(type_.as_str(), "confidentielle" | "direction")
             {
-                return Err(RefusDemande::Invalide("Une démarche confidentielle ne peut pas aller vers une file ordinaire."));
+                return Err(RefusDemande::Invalide(
+                    "Une démarche confidentielle ne peut pas aller vers une file ordinaire.",
+                ));
             }
             file_id = Some(id);
         }
@@ -669,7 +852,13 @@ impl PgEnt {
         .bind(user)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("DELETE FROM ent_dem_nature_public WHERE etablissement_id = $1 AND nature_code = $2").bind(etab).bind(code).execute(&mut *tx).await?;
+        sqlx::query(
+            "DELETE FROM ent_dem_nature_public WHERE etablissement_id = $1 AND nature_code = $2",
+        )
+        .bind(etab)
+        .bind(code)
+        .execute(&mut *tx)
+        .await?;
         for pub_ in &r.publics {
             sqlx::query("INSERT INTO ent_dem_nature_public (etablissement_id, nature_code, public_code) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
                 .bind(etab)
@@ -679,18 +868,36 @@ impl PgEnt {
                 .await?;
         }
         let av = avant.map(|(a,)| if a { "active" } else { "inactive" });
-        journaliser(&mut tx, etab, "nature", code, av, Some(if r.actif { "active" } else { "inactive" }), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "nature",
+            code,
+            av,
+            Some(if r.actif { "active" } else { "inactive" }),
+            user,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     // ───────────── Règles de routage ─────────────
 
-    pub async fn ajouter_regle_routage_for_actor(&self, etab: Uuid, user: Uuid, role: &str, n: NouvelleRegleRoutage) -> Result<Uuid, RefusDemande> {
+    pub async fn ajouter_regle_routage_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        n: NouvelleRegleRoutage,
+    ) -> Result<Uuid, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
-        let decl = nature(&n.nature_code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
+        let decl =
+            nature(&n.nature_code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
         if !(1..=999).contains(&n.ordre) {
-            return Err(RefusDemande::Invalide("L'ordre est compris entre 1 et 999."));
+            return Err(RefusDemande::Invalide(
+                "L'ordre est compris entre 1 et 999.",
+            ));
         }
         if let Some(c) = &n.categorie_code {
             // La catégorie est une valeur du champ liste que la nature déclare comme critère.
@@ -702,31 +909,53 @@ impl PgEnt {
                     _ => None,
                 });
             if !valeurs.is_some_and(|l| l.contains(&c.as_str())) {
-                return Err(RefusDemande::Invalide("Cette catégorie n'existe pas pour cette démarche."));
+                return Err(RefusDemande::Invalide(
+                    "Cette catégorie n'existe pas pour cette démarche.",
+                ));
             }
         }
-        if n.niveau_code.as_deref().is_some_and(|c| !code_ok(&c.to_ascii_lowercase(), 40) && c.trim().is_empty()) {
+        if n.niveau_code
+            .as_deref()
+            .is_some_and(|c| !code_ok(&c.to_ascii_lowercase(), 40) && c.trim().is_empty())
+        {
             return Err(RefusDemande::Invalide("Niveau invalide."));
         }
         if let Some(p) = n.public {
             if !decl.publics.contains(&p) {
-                return Err(RefusDemande::Invalide("Cette démarche n'est pas ouverte à ce public."));
+                return Err(RefusDemande::Invalide(
+                    "Cette démarche n'est pas ouverte à ce public.",
+                ));
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let du = n.du.unwrap_or(jour);
         if n.au.is_some_and(|a| a < du) {
-            return Err(RefusDemande::Invalide("La date de fin précède la date de début."));
+            return Err(RefusDemande::Invalide(
+                "La date de fin précède la date de début.",
+            ));
         }
-        let f: Option<(String, String)> =
-            sqlx::query_as("SELECT type, code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif").bind(etab).bind(n.destination_file_id).fetch_optional(&mut *tx).await?;
-        let Some((type_, code_file)) = f else { return Err(RefusDemande::Invalide("La file de destination est introuvable.")) };
+        let f: Option<(String, String)> = sqlx::query_as(
+            "SELECT type, code FROM ent_dem_file WHERE etablissement_id = $1 AND id = $2 AND actif",
+        )
+        .bind(etab)
+        .bind(n.destination_file_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((type_, code_file)) = f else {
+            return Err(RefusDemande::Invalide(
+                "La file de destination est introuvable.",
+            ));
+        };
         // §10.5 : une nature C3 (et C2) ne se route jamais vers une file non confidentielle.
-        if matches!(decl.confidentialite, crate::demandes::Confidentialite::C2 | crate::demandes::Confidentialite::C3)
-            && !matches!(type_.as_str(), "confidentielle" | "direction")
+        if matches!(
+            decl.confidentialite,
+            crate::demandes::Confidentialite::C2 | crate::demandes::Confidentialite::C3
+        ) && !matches!(type_.as_str(), "confidentielle" | "direction")
         {
-            return Err(RefusDemande::Invalide("Une démarche confidentielle ne peut pas aller vers une file ordinaire."));
+            return Err(RefusDemande::Invalide(
+                "Une démarche confidentielle ne peut pas aller vers une file ordinaire.",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -753,12 +982,27 @@ impl PgEnt {
             Some("23503") => RefusDemande::Invalide("Le site ou la file indiqués n'existent pas."),
             _ => RefusDemande::from(e),
         })?;
-        journaliser(&mut tx, etab, "routage", &n.nature_code, None, Some(&code_file), user).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "routage",
+            &n.nature_code,
+            None,
+            Some(&code_file),
+            user,
+        )
+        .await?;
         tx.commit().await?;
         Ok(id)
     }
 
-    pub async fn desactiver_regle_routage_for_actor(&self, etab: Uuid, user: Uuid, role: &str, regle_id: Uuid) -> Result<(), RefusDemande> {
+    pub async fn desactiver_regle_routage_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        regle_id: Uuid,
+    ) -> Result<(), RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r: Option<(String,)> = sqlx::query_as("UPDATE ent_dem_routage_regle SET actif = false WHERE etablissement_id = $1 AND id = $2 AND actif RETURNING nature_code")
@@ -766,8 +1010,19 @@ impl PgEnt {
             .bind(regle_id)
             .fetch_optional(&mut *tx)
             .await?;
-        let Some((code,)) = r else { return Err(RefusDemande::Introuvable) };
-        journaliser(&mut tx, etab, "routage", &code, Some("active"), Some("inactive"), user).await?;
+        let Some((code,)) = r else {
+            return Err(RefusDemande::Introuvable);
+        };
+        journaliser(
+            &mut tx,
+            etab,
+            "routage",
+            &code,
+            Some("active"),
+            Some("inactive"),
+            user,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -776,9 +1031,16 @@ impl PgEnt {
 
     /// « Une attestation pour un élève de 2nde du site Lycée irait à… » : le routage **sans rien créer**. Peut
     /// simuler une personne visée (R-DM47), pour vérifier le repli avant qu'il serve.
-    pub async fn simuler_routage_for_actor(&self, etab: Uuid, user: Uuid, role: &str, s: SimulationRoutage) -> Result<ResultatSimulation, RefusDemande> {
+    pub async fn simuler_routage_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        s: SimulationRoutage,
+    ) -> Result<ResultatSimulation, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
-        let decl = nature(&s.nature_code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
+        let decl =
+            nature(&s.nature_code).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
@@ -816,23 +1078,44 @@ impl PgEnt {
     /// « Faire une demande » : seulement ce que la personne a le droit de faire (R-DM56) — natures **activées**
     /// et ouvertes à son public, raccourcis de son public. Les situations graves ne sont jamais une demande N1
     /// (R-DM31) : l'entrée dédiée mène au canal protégé et aux numéros d'urgence.
-    pub async fn catalogue_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Catalogue, RefusDemande> {
+    pub async fn catalogue_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Catalogue, RefusDemande> {
         let role = Role::parse(role).ok_or(RefusDemande::Interdit)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let g = charger_graphe(&mut tx, etab, jour).await?;
         let natures = charger_natures_etab(&mut tx, etab).await?;
         tx.commit().await?;
-        let public = if role.is_staff() { PublicNature::Personnel } else { public_famille(self, etab, user, role, None, jour).await?.0 };
+        let public = if role.is_staff() {
+            PublicNature::Personnel
+        } else {
+            public_famille(self, etab, user, role, None, jour).await?.0
+        };
         let mut entrees = Vec::new();
         for decl in cat::toutes_les_natures() {
-            let Some(ne) = natures.get(decl.code).filter(|n| n.actif && n.publics.iter().any(|p| p == code_public(public))) else {
+            let Some(ne) = natures
+                .get(decl.code)
+                .filter(|n| n.actif && n.publics.iter().any(|p| p == code_public(public)))
+            else {
                 continue;
             };
-            let file = ne.file_defaut.and_then(|id| g.files.get(&id)).or_else(|| g.file_par_code(decl.file_defaut));
-            let (prise, traitement) = file.map_or((decl.delai_prise_jours, decl.delai_traitement_jours), |f| {
-                delais_effectifs(decl.delai_prise_jours, decl.delai_traitement_jours, Some((ne.delai_prise, ne.delai_traitement)), f)
-            });
+            let file = ne
+                .file_defaut
+                .and_then(|id| g.files.get(&id))
+                .or_else(|| g.file_par_code(decl.file_defaut));
+            let (prise, traitement) =
+                file.map_or((decl.delai_prise_jours, decl.delai_traitement_jours), |f| {
+                    delais_effectifs(
+                        decl.delai_prise_jours,
+                        decl.delai_traitement_jours,
+                        Some((ne.delai_prise, ne.delai_traitement)),
+                        f,
+                    )
+                });
             entrees.push(EntreeCatalogue {
                 code: decl.code,
                 libelle: decl.libelle,
@@ -844,8 +1127,16 @@ impl PgEnt {
                 delai_traitement_jours: traitement,
             });
         }
-        let raccourcis = cat::RACCOURCIS.iter().filter(|r| r.publics.contains(&public)).collect();
-        Ok(Catalogue { natures: entrees, raccourcis, signalement_grave: cat::SIGNALEMENT_GRAVE, numeros_urgence: cat::NUMEROS_URGENCE })
+        let raccourcis = cat::RACCOURCIS
+            .iter()
+            .filter(|r| r.publics.contains(&public))
+            .collect();
+        Ok(Catalogue {
+            natures: entrees,
+            raccourcis,
+            signalement_grave: cat::SIGNALEMENT_GRAVE,
+            numeros_urgence: cat::NUMEROS_URGENCE,
+        })
     }
 
     // ───────────── Accusé de réception ─────────────
@@ -853,8 +1144,15 @@ impl PgEnt {
     /// L'accusé de réception vu du **demandeur ou du déposant** (404 neutre pour tout autre) : le service qui
     /// traite, son rôle, un délai indicatif daté, la mention de fermeture (R-DM22) et, pour une nature à décision
     /// de l'usager, les mentions EPLE. Aucun nom de personne avant la prise en charge (R-DM53).
-    pub async fn accuse_reception_for_actor(&self, etab: Uuid, user: Uuid, demande_id: Uuid) -> Result<AccuseReception, RefusDemande> {
-        let d = self.demande_demandeur_for_actor(etab, user, demande_id).await?;
+    pub async fn accuse_reception_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        demande_id: Uuid,
+    ) -> Result<AccuseReception, RefusDemande> {
+        let d = self
+            .demande_demandeur_for_actor(etab, user, demande_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (file_id, depose): (Uuid, Option<NaiveDate>) = sqlx::query_as(
             "SELECT d.file_id, (d.depose_le AT TIME ZONE COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris'))::date
@@ -878,7 +1176,12 @@ impl PgEnt {
                 (libelle, r, cal, msg)
             }
             // Une demande du cœur sans file connue (sources de test) : accusé minimal, sans promesse de rôle.
-            None => ("l'établissement".to_string(), "l'établissement".to_string(), "secretariat".to_string(), None),
+            None => (
+                "l'établissement".to_string(),
+                "l'établissement".to_string(),
+                "secretariat".to_string(),
+                None,
+            ),
         };
         let (delai,): (Option<NaiveDate>,) = sqlx::query_as(
             "SELECT (e.due_le AT TIME ZONE COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris'))::date
@@ -895,13 +1198,20 @@ impl PgEnt {
         if let Some(j) = depose {
             if let Ok(js) = calendrier::jour_service(&mut tx, etab, j, &calendrier_service).await {
                 if !js.ouvert {
-                    mention_fermeture = calendrier::echeance_jours_ouvres(&mut tx, etab, j, 1, &calendrier_service).await.ok();
+                    mention_fermeture =
+                        calendrier::echeance_jours_ouvres(&mut tx, etab, j, 1, &calendrier_service)
+                            .await
+                            .ok();
                 }
             }
         }
         tx.commit().await?;
         let decl = nature(&d.nature_code);
-        let mentions = if cat::meta(&d.nature_code).is_some_and(|m| m.decision_usager) { MENTIONS_ACCUSE_EPLE.to_vec() } else { Vec::new() };
+        let mentions = if cat::meta(&d.nature_code).is_some_and(|m| m.decision_usager) {
+            MENTIONS_ACCUSE_EPLE.to_vec()
+        } else {
+            Vec::new()
+        };
         Ok(AccuseReception {
             numero: d.numero,
             nature_libelle: decl.map_or("Demande", |n| n.libelle),

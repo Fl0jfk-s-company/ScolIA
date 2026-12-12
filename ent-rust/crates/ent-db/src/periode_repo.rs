@@ -1,7 +1,7 @@
+use crate::tenant_tx::TenantTx;
 use domain_eleve::{AttributKind, CutoverOp, DomainError, ElevePeriode};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgPeriodeRepo {
     pool: PgPool,
@@ -31,7 +31,11 @@ impl PgPeriodeRepo {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(kind.as_str())
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(PeriodeRow::into_periode))
@@ -52,7 +56,11 @@ impl PgPeriodeRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(PeriodeRow::into_periode).collect())
@@ -70,7 +78,9 @@ impl PgPeriodeRepo {
                 period_id,
                 nouvelle_valeur,
             } => {
-                let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+                let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?;
                 let result = sqlx::query(
                     r#"
                     UPDATE ent_eleve_periode
@@ -95,7 +105,9 @@ impl PgPeriodeRepo {
                 close_date_fin,
                 open,
             } => {
-                let mut tx = TenantTx::begin(&self.pool, open.etablissement_id).await.map_err(map_sqlx)?;
+                let mut tx = TenantTx::begin(&self.pool, open.etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?;
                 let closed = sqlx::query(
                     r#"
                     UPDATE ent_eleve_periode
@@ -137,7 +149,9 @@ impl PgPeriodeRepo {
                 Ok(())
             }
             CutoverOp::OpenFirst { period } => {
-                let mut tx = TenantTx::begin(&self.pool, period.etablissement_id).await.map_err(map_sqlx)?;
+                let mut tx = TenantTx::begin(&self.pool, period.etablissement_id)
+                    .await
+                    .map_err(map_sqlx)?;
                 Self::ouvrir_premiere_sur(&mut tx, period).await?;
                 tx.commit().await.map_err(map_sqlx)
             }
@@ -176,7 +190,9 @@ impl PgPeriodeRepo {
         eleve_id: Uuid,
         date_fin: chrono::NaiveDate,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_eleve_periode

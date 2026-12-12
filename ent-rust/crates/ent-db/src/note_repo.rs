@@ -1,10 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
-use domain_eleve::{
-    Appreciation, Devoir, DomainError, NotePeriode, NotePeriodeStatut,
-};
+use domain_eleve::{Appreciation, Devoir, DomainError, NotePeriode, NotePeriodeStatut};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone)]
 pub struct Note {
@@ -45,7 +43,9 @@ impl PgNoteRepo {
     }
 
     pub async fn insert_periode(&self, p: &NotePeriode) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_note_periode (
@@ -81,7 +81,11 @@ impl PgNoteRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(PeriodeRow::into_periode))
@@ -100,7 +104,11 @@ impl PgNoteRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(PeriodeRow::into_periode).collect())
@@ -109,7 +117,9 @@ impl PgNoteRepo {
     /// **Amorçage** (labo, tests) : écrit dans l'archive `ent_devoir_archive` ; `eva_reprendre_existant` la verse dans
     /// `eva_*`. Aucune route de production n'appelle cette voie (V3b : `ent_devoir` est une vue en lecture seule).
     pub async fn insert_devoir(&self, d: &Devoir) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_devoir_archive (
@@ -150,7 +160,11 @@ impl PgNoteRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(DevoirRow::into_devoir))
@@ -172,7 +186,11 @@ impl PgNoteRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(DevoirRow::into_devoir))
@@ -184,7 +202,9 @@ impl PgNoteRepo {
         periode_id: Uuid,
         classe: Option<&str>,
     ) -> Result<Vec<Devoir>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if let Some(c) = classe.map(str::trim).filter(|s| !s.is_empty()) {
             sqlx::query_as::<_, DevoirRow>(
                 r#"
@@ -223,7 +243,9 @@ impl PgNoteRepo {
 
     /// **Amorçage** (labo, tests) : écrit dans l'archive `ent_note_archive` (voir `insert_devoir`).
     pub async fn insert(&self, n: &Note) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, n.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, n.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_note_archive (
@@ -272,18 +294,21 @@ impl PgNoteRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(NoteRow::into_note).collect())
     }
 
     /// Upsert appréciation (matière ou générale) — une seule par clé.
-    pub async fn upsert_appreciation(
-        &self,
-        a: &Appreciation,
-    ) -> Result<Appreciation, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, a.etablissement_id).await.map_err(map_sqlx)?;
+    pub async fn upsert_appreciation(&self, a: &Appreciation) -> Result<Appreciation, DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, a.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let updated = if let Some(matiere_id) = a.matiere_id {
             sqlx::query_as::<_, AppreciationRow>(
                 r#"
@@ -360,7 +385,9 @@ impl PgNoteRepo {
         eleve_id: Uuid,
         periode_id: Option<Uuid>,
     ) -> Result<Vec<Appreciation>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if let Some(pid) = periode_id {
             sqlx::query_as::<_, AppreciationRow>(
                 r#"
@@ -420,8 +447,7 @@ impl PeriodeRow {
             libelle: self.libelle,
             date_debut: self.date_debut,
             date_fin: self.date_fin,
-            statut: NotePeriodeStatut::parse(&self.statut)
-                .unwrap_or(NotePeriodeStatut::Ouverte),
+            statut: NotePeriodeStatut::parse(&self.statut).unwrap_or(NotePeriodeStatut::Ouverte),
         }
     }
 }

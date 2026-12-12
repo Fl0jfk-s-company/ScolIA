@@ -285,7 +285,10 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         if sortie_anticipee {
-            if let Err(e) = self.rafraichir_appels_ouverts_eleve(etab, b.eleve_id, jour).await {
+            if let Err(e) = self
+                .rafraichir_appels_ouverts_eleve(etab, b.eleve_id, jour)
+                .await
+            {
                 tracing::warn!(error = %e, "appels ouverts non rafraîchis après une sortie anticipée");
             }
         }

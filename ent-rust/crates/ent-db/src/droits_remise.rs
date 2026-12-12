@@ -590,7 +590,13 @@ impl PgEnt {
         };
         // Le défi est brûlé d'abord : sans passkey récente du gestionnaire, rien n'est remis.
         self.defi_consommer(
-            etab, acteur, Some(extrait), "remettre", defi, credential, maintenant,
+            etab,
+            acteur,
+            Some(extrait),
+            "remettre",
+            defi,
+            credential,
+            maintenant,
         )
         .await?;
         let jours = self.droits_reglage_extrait_jours(etab).await?;
@@ -779,7 +785,9 @@ impl PgEnt {
         if resultat.is_err() {
             for c in &posees {
                 if let Err(e) = self.objet_supprimer(c).await {
-                    tracing::warn!("remise d'un extrait RGPD annulée : objet scellé non supprimé ({e})");
+                    tracing::warn!(
+                        "remise d'un extrait RGPD annulée : objet scellé non supprimé ({e})"
+                    );
                 }
             }
         }
@@ -1232,7 +1240,10 @@ impl PgEnt {
                 })
             })
             .collect();
-        Ok(Some((serde_json::Value::Array(elems), serde_json::Value::Array(refus))))
+        Ok(Some((
+            serde_json::Value::Array(elems),
+            serde_json::Value::Array(refus),
+        )))
     }
 
     /// **Renvoi tracé** (RGP-156, RGP-159, RGP-316) : rectification vers le socle propriétaire, retrait de
@@ -1337,7 +1348,11 @@ impl PgEnt {
 
 /// Contre-revue des lots 3 à 5, M1 : la remise (défi et remise) exige une demande **ouverte** (ni close, ni refusée) et
 /// une identité **établie**, comme l'assemblage, l'arbitrage et la relecture. La demande est verrouillée.
-async fn exiger_remettable(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<(), EntDbError> {
+async fn exiger_remettable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+) -> Result<(), EntDbError> {
     let etat = crate::droits_demandes::etat_courant(conn, etab, demande).await?;
     crate::droits_demandes::exiger_ouverte(&etat)?;
     if !crate::droits_demandes::identite_etablie(conn, etab, demande).await? {

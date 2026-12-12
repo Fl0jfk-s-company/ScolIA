@@ -10,7 +10,9 @@ use uuid::Uuid;
 async fn connect_local() -> Option<PgEnt> {
     // RG-D03 : sous `CI` ou `ENT_EXIGER_BASE`, l'absence de base fait échouer le test.
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let ent = PgEnt::connect(&url).await.expect("connexion à la base de test");
+    let ent = PgEnt::connect(&url)
+        .await
+        .expect("connexion à la base de test");
     ent.migrate().await.expect("migrations");
     Some(ent)
 }
@@ -31,13 +33,15 @@ async fn compter(ent: &PgEnt, etab: Uuid, domaine: &str, action: &str) -> i64 {
 
 /// Socle 34 S1 (R-S8) : les lectures de santé sont tracées dans le journal des accès santé, plus dans le journal général.
 async fn compter_sante(ent: &PgEnt, etab: Uuid, categorie: &str) -> i64 {
-    sqlx::query("SELECT count(*) AS n FROM ent_san_acces WHERE etablissement_id = $1 AND categorie = $2")
-        .bind(etab)
-        .bind(categorie)
-        .fetch_one(ent.pool())
-        .await
-        .expect("count santé")
-        .get::<i64, _>("n")
+    sqlx::query(
+        "SELECT count(*) AS n FROM ent_san_acces WHERE etablissement_id = $1 AND categorie = $2",
+    )
+    .bind(etab)
+    .bind(categorie)
+    .fetch_one(ent.pool())
+    .await
+    .expect("count santé")
+    .get::<i64, _>("n")
 }
 
 #[test]
@@ -89,7 +93,11 @@ fn split_statements_respecte_les_blocs_dollar() {
     let v = crate::migrate::split_statements(
         "CREATE TABLE a (x int);\nCREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\nSELECT 1;",
     );
-    let v: Vec<_> = v.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    let v: Vec<_> = v
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
     assert_eq!(v.len(), 3, "{v:?}");
     assert!(v[1].contains("RETURN NEW; END;"));
 }
@@ -110,15 +118,23 @@ async fn echec_de_connexion_et_verrou_sont_traces_sans_email_en_clair() {
     }
     let echecs = compter(&ent, etab, "auth", "connexion_echec").await;
     let verrous = compter(&ent, etab, "auth", "connexion_verrou").await;
-    assert_eq!(echecs, 1, "échec tracé une seule fois par fenêtre (dédup atomique)");
-    assert_eq!(verrous, 1, "le verrou doit être tracé une seule fois (dédup)");
+    assert_eq!(
+        echecs, 1,
+        "échec tracé une seule fois par fenêtre (dédup atomique)"
+    );
+    assert_eq!(
+        verrous, 1,
+        "le verrou doit être tracé une seule fois (dédup)"
+    );
 
     // Aucune trace de l'adresse en clair dans les lignes du journal.
-    let lignes = sqlx::query("SELECT payload::text AS p, libelle FROM ent_journal_modif WHERE etablissement_id = $1")
-        .bind(etab)
-        .fetch_all(ent.pool())
-        .await
-        .unwrap();
+    let lignes = sqlx::query(
+        "SELECT payload::text AS p, libelle FROM ent_journal_modif WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
     assert!(!lignes.is_empty());
     for l in lignes {
         let p: String = l.get("p");
@@ -215,10 +231,12 @@ async fn journal_en_ajout_seul_refuse_update_et_delete() {
     .await
     .expect("insert autorisé");
 
-    let upd = sqlx::query("UPDATE ent_journal_modif SET libelle = 'falsifié' WHERE etablissement_id = $1")
-        .bind(etab)
-        .execute(ent.pool())
-        .await;
+    let upd = sqlx::query(
+        "UPDATE ent_journal_modif SET libelle = 'falsifié' WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await;
     assert!(upd.is_err(), "UPDATE du journal doit être refusé");
     let del = sqlx::query("DELETE FROM ent_journal_modif WHERE etablissement_id = $1")
         .bind(etab)
@@ -259,10 +277,17 @@ async fn echecs_anonymes_n_inondent_pas_le_journal() {
     let etab_fantome = Uuid::new_v4();
     for i in 0..15 {
         let _ = ent
-            .login(&format!("inconnu-{i}@ent.local"), "Mauvais1234!", etab_fantome)
+            .login(
+                &format!("inconnu-{i}@ent.local"),
+                "Mauvais1234!",
+                etab_fantome,
+            )
             .await;
     }
-    assert_eq!(compter(&ent, etab_fantome, "auth", "connexion_echec").await, 0);
+    assert_eq!(
+        compter(&ent, etab_fantome, "auth", "connexion_echec").await,
+        0
+    );
 
     // Établissement réel, e-mail inconnu de cet établissement : rien écrit non plus.
     let etab = Uuid::new_v4();

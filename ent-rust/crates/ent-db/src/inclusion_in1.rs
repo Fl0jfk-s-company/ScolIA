@@ -64,8 +64,14 @@ pub struct Parametres {
 
 impl Parametres {
     fn defaut() -> Self {
-        Self { mode_document: "scolia".into(), rappel_jours: 30, delai_convocation_jours: 15,
-               organisation_aesh_code: None, organisation_aesh_libelle: None, version: 0 }
+        Self {
+            mode_document: "scolia".into(),
+            rappel_jours: 30,
+            delai_convocation_jours: 15,
+            organisation_aesh_code: None,
+            organisation_aesh_libelle: None,
+            version: 0,
+        }
     }
 }
 
@@ -141,7 +147,12 @@ pub struct LigneJournal {
     pub action: String,
 }
 
-fn etat_invite(du: NaiveDate, au: NaiveDate, revoque: Option<DateTime<Utc>>, jour: NaiveDate) -> &'static str {
+fn etat_invite(
+    du: NaiveDate,
+    au: NaiveDate,
+    revoque: Option<DateTime<Utc>>,
+    jour: NaiveDate,
+) -> &'static str {
     if revoque.is_some() {
         "revoquee"
     } else if jour < du {
@@ -153,8 +164,14 @@ fn etat_invite(du: NaiveDate, au: NaiveDate, revoque: Option<DateTime<Utc>>, jou
     }
 }
 
-pub(crate) async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve_id: Option<Uuid>, acteur: Uuid)
-    -> Result<(), EntDbError> {
+pub(crate) async fn evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    id: Uuid,
+    eleve_id: Option<Uuid>,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -170,8 +187,15 @@ pub(crate) async fn evenement(conn: &mut PgConnection, etab: Uuid, type_name: &s
 }
 
 /// Écrit une ligne du journal dans la transaction de l'acte : si elle échoue, l'acte échoue (fail-closed, R-INC11).
-pub(crate) async fn inc_tracer(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>,
-                               objet: &str, action: &str) -> Result<(), EntDbError> {
+pub(crate) async fn inc_tracer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    role: &str,
+    eleve: Option<Uuid>,
+    objet: &str,
+    action: &str,
+) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO ent_inc_acces (id, etablissement_id, acteur_user_id, acteur_role, eleve_id, objet, action)
                  VALUES ($1, $2, $3, $4, $5, $6, $7)")
         .bind(Uuid::new_v4())
@@ -189,8 +213,14 @@ pub(crate) async fn inc_tracer(conn: &mut PgConnection, etab: Uuid, acteur: Uuid
 
 /// Porte unique de toute lecture nominative du socle (R-INC29) : trace l'ouverture d'un dossier d'élève et applique la
 /// protection contre la lecture massive (R-INC34). À appeler **avant** de servir la donnée, dans la même transaction.
-pub(crate) async fn inc_tracer_lecture(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid,
-                                       objet: &str) -> Result<(), EntDbError> {
+pub(crate) async fn inc_tracer_lecture(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    role: &str,
+    eleve: Uuid,
+    objet: &str,
+) -> Result<(), EntDbError> {
     // Verrou par personne : deux lectures simultanées ne passent pas toutes deux sous le seuil.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 35))")
         .bind(format!("{etab}:{acteur}"))
@@ -217,18 +247,35 @@ pub(crate) async fn inc_tracer_lecture(conn: &mut PgConnection, etab: Uuid, acte
     }
     if n + 1 >= SEUIL_LECTURE_MASSIVE && !alertee {
         inc_tracer(conn, etab, acteur, role, None, objet, "alerte").await?;
-        evenement(conn, etab, types::LECTURE_MASSIVE, Uuid::new_v4(), None, acteur).await?;
+        evenement(
+            conn,
+            etab,
+            types::LECTURE_MASSIVE,
+            Uuid::new_v4(),
+            None,
+            acteur,
+        )
+        .await?;
     }
     inc_tracer(conn, etab, acteur, role, Some(eleve), objet, "lire").await
 }
 
 impl PgEnt {
     /// Direction (`accompagnement.gerer`) ou référent inclusion en fonction. Tout autre : interdit.
-    pub(crate) async fn in1_gestionnaire(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Gest, EntDbError> {
+    pub(crate) async fn in1_gestionnaire(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Gest, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
-        if self.a_action_quelconque(etab, acteur, role, Action::AccompagnementGerer).await? {
+        if self
+            .a_action_quelconque(etab, acteur, role, Action::AccompagnementGerer)
+            .await?
+        {
             return Ok(Gest::Direction);
         }
         let referent: bool = sqlx::query_scalar(
@@ -243,11 +290,21 @@ impl PgEnt {
         .fetch_one(conn)
         .await
         .map_err(db)?;
-        if referent { Ok(Gest::Referent) } else { Err(EntDbError::Forbidden) }
+        if referent {
+            Ok(Gest::Referent)
+        } else {
+            Err(EntDbError::Forbidden)
+        }
     }
 
     /// Le gestionnaire n'est jamais refusé en silence : on exige d'abord la gestion, puis la direction si l'acte l'exige.
-    pub(crate) async fn in1_direction(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn in1_direction(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         match self.in1_gestionnaire(conn, etab, acteur, role).await? {
             Gest::Direction => Ok(()),
             Gest::Referent => Err(EntDbError::Forbidden),
@@ -256,7 +313,12 @@ impl PgEnt {
 
     // ── Paramètres (INC-101, INC-102, INC-106) ──
 
-    pub async fn inclusion_parametres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Parametres, EntDbError> {
+    pub async fn inclusion_parametres_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Parametres, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let p = sqlx::query_as::<_, Parametres>(
@@ -273,36 +335,66 @@ impl PgEnt {
         Ok(p)
     }
 
-    pub async fn inclusion_parametres_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, m: ModifierParametres)
-        -> Result<Parametres, EntDbError> {
+    pub async fn inclusion_parametres_modifier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: ModifierParametres,
+    ) -> Result<Parametres, EntDbError> {
         if !matches!(m.mode_document.as_str(), "scolia" | "lpi") {
-            return Err(refus(RefusMetier::Invalide, "Mode du document : scolia ou lpi."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Mode du document : scolia ou lpi.",
+            ));
         }
         if !(1..=365).contains(&m.rappel_jours) || !(0..=90).contains(&m.delai_convocation_jours) {
-            return Err(refus(RefusMetier::Invalide, "Rappel : 1 à 365 jours ; délai de convocation : 0 à 90 jours."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Rappel : 1 à 365 jours ; délai de convocation : 0 à 90 jours.",
+            ));
         }
-        let libelle = m.organisation_aesh_libelle.as_deref().map(str::trim).filter(|l| !l.is_empty());
+        let libelle = m
+            .organisation_aesh_libelle
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty());
         if let Some(c) = m.organisation_aesh_code.as_deref() {
             if !matches!(c, "pial" | "pas" | "autre") {
-                return Err(refus(RefusMetier::Invalide, "Organisation des AESH : pial, pas ou autre."));
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Organisation des AESH : pial, pas ou autre.",
+                ));
             }
         }
         if libelle.is_some() && m.organisation_aesh_code.is_none() {
-            return Err(refus(RefusMetier::Invalide, "Un libellé d'organisation des AESH suppose son type."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Un libellé d'organisation des AESH suppose son type.",
+            ));
         }
         if libelle.is_some_and(|l| !texte_ligne(l, 1, 120)) {
-            return Err(refus(RefusMetier::Invalide, "Libellé de l'organisation des AESH : 1 à 120 caractères, sur une ligne."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Libellé de l'organisation des AESH : 1 à 120 caractères, sur une ligne.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let gest = self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3501))").bind(etab.to_string())
-            .execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3501))")
+            .bind(etab.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let actuel: Option<(String, i32)> = sqlx::query_as(
             "SELECT mode_document, version FROM ent_inc_parametre WHERE etablissement_id = $1 FOR UPDATE")
             .bind(etab).fetch_optional(&mut *tx).await.map_err(db)?;
         let (mode_actuel, version) = actuel.clone().unwrap_or(("scolia".into(), 0));
         if version != m.version_lue {
-            return Err(refus(RefusMetier::Conflit, "Les réglages ont changé depuis votre lecture : relisez-les."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Les réglages ont changé depuis votre lecture : relisez-les.",
+            ));
         }
         // Le mode du document engage l'établissement : la direction seule le change (INC-101).
         if gest != Gest::Direction && m.mode_document != mode_actuel {
@@ -335,7 +427,12 @@ impl PgEnt {
 
     // ── Référents (INC-100) ──
 
-    pub async fn inclusion_referents_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ReferentVue>, EntDbError> {
+    pub async fn inclusion_referents_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ReferentVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let l = sqlx::query_as::<_, ReferentVue>(
@@ -357,8 +454,13 @@ impl PgEnt {
 
     /// La direction désigne un référent parmi les agents de l'établissement ; elle ne se désigne pas elle-même, et un
     /// référent ne désigne personne (INC-100).
-    pub async fn inclusion_referent_designer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, d: DesignerReferent)
-        -> Result<ReferentVue, EntDbError> {
+    pub async fn inclusion_referent_designer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        d: DesignerReferent,
+    ) -> Result<ReferentVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_direction(&mut tx, etab, acteur, role).await?;
         let agent: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
@@ -368,11 +470,20 @@ impl PgEnt {
             .bind(etab).bind(d.agent_id).fetch_optional(&mut *tx).await.map_err(db)?;
         let (user, fusionne) = agent.ok_or_else(introuvable)?;
         if fusionne.is_some() {
-            return Err(refus(RefusMetier::Conflit, "Cet agent a été fusionné dans un autre : désignez l'agent conservé."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cet agent a été fusionné dans un autre : désignez l'agent conservé.",
+            ));
         }
-        let user = user.ok_or(refus(RefusMetier::Invalide, "Le référent doit avoir un compte."))?;
+        let user = user.ok_or(refus(
+            RefusMetier::Invalide,
+            "Le référent doit avoir un compte.",
+        ))?;
         if user == acteur {
-            return Err(refus(RefusMetier::Conflit, "On ne se désigne pas soi-même référent inclusion."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "On ne se désigne pas soi-même référent inclusion.",
+            ));
         }
         let jour = jour_etab(&mut tx, etab).await?;
         let id = Uuid::new_v4();
@@ -380,7 +491,10 @@ impl PgEnt {
             .bind(id).bind(etab).bind(d.agent_id).bind(jour).bind(acteur).execute(&mut *tx).await;
         if let Err(e) = insere {
             return Err(match e.as_database_error().and_then(|x| x.constraint()) {
-                Some("ent_inc_referent_actif_uq") => refus(RefusMetier::Conflit, "Cet agent est déjà référent inclusion."),
+                Some("ent_inc_referent_actif_uq") => refus(
+                    RefusMetier::Conflit,
+                    "Cet agent est déjà référent inclusion.",
+                ),
                 _ => db(e),
             });
         }
@@ -398,26 +512,53 @@ impl PgEnt {
     }
 
     /// Retrait daté d'un référent (la ligne reste) ; ses invitations restent, révocables par la direction.
-    pub async fn inclusion_referent_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, referent_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn inclusion_referent_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        referent_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_direction(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
-        let n = sqlx::query("UPDATE ent_inc_referent SET au = $3, retire_par = $4
-                              WHERE etablissement_id = $1 AND id = $2 AND au IS NULL")
-            .bind(etab).bind(referent_id).bind(jour).bind(acteur).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        let n = sqlx::query(
+            "UPDATE ent_inc_referent SET au = $3, retire_par = $4
+                              WHERE etablissement_id = $1 AND id = $2 AND au IS NULL",
+        )
+        .bind(etab)
+        .bind(referent_id)
+        .bind(jour)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
         inc_tracer(&mut tx, etab, acteur, role, None, "referent", "retirer").await?;
-        evenement(&mut tx, etab, types::REFERENT_RETIRE, referent_id, None, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::REFERENT_RETIRE,
+            referent_id,
+            None,
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     // ── Invités (INC-103, INC-104) ──
 
-    pub async fn inclusion_invites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<InviteVue>, EntDbError> {
+    pub async fn inclusion_invites_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<InviteVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -442,31 +583,56 @@ impl PgEnt {
     }
 
     /// Invite un enseignant référent (ou autre) à voir **ses** élèves, pour une durée bornée.
-    pub async fn inclusion_invite_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvelInvite)
-        -> Result<InviteVue, EntDbError> {
+    pub async fn inclusion_invite_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        n: NouvelInvite,
+    ) -> Result<InviteVue, EntDbError> {
         if !matches!(n.qualite.as_str(), "enseignant_referent" | "autre") {
-            return Err(refus(RefusMetier::Invalide, "Qualité de l'invité : enseignant_referent ou autre."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Qualité de l'invité : enseignant_referent ou autre.",
+            ));
         }
         let mut eleves = n.eleves.clone();
         eleves.sort();
         eleves.dedup();
         if eleves.is_empty() || eleves.len() > ELEVES_MAX_PAR_INVITE {
-            return Err(refus(RefusMetier::Invalide, "Désignez entre 1 et 50 élèves."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Désignez entre 1 et 50 élèves.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         let du = n.du.unwrap_or(jour);
         if du < jour {
-            return Err(refus(RefusMetier::Invalide, "Une invitation ne commence pas dans le passé."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Une invitation ne commence pas dans le passé.",
+            ));
         }
         if n.au < du || n.au > du + Duration::days(DUREE_MAX_INVITATION) {
-            return Err(refus(RefusMetier::Invalide, "Durée de l'invitation : au plus une année."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Durée de l'invitation : au plus une année.",
+            ));
         }
-        let user: Option<Option<Uuid>> = sqlx::query_scalar("SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(n.personne_id).fetch_optional(&mut *tx).await.map_err(db)?;
-        let user = user.ok_or_else(introuvable)?
-            .ok_or(refus(RefusMetier::Invalide, "L'invité doit avoir un compte (identité fédérée ou compte invité)."))?;
+        let user: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(n.personne_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let user = user.ok_or_else(introuvable)?.ok_or(refus(
+            RefusMetier::Invalide,
+            "L'invité doit avoir un compte (identité fédérée ou compte invité).",
+        ))?;
         if user == acteur {
             return Err(refus(RefusMetier::Conflit, "On ne s'invite pas soi-même."));
         }
@@ -486,7 +652,10 @@ impl PgEnt {
             .execute(&mut *tx).await;
         if let Err(e) = insere {
             return Err(match e.as_database_error().and_then(|x| x.constraint()) {
-                Some("ent_inc_invite_actif_uq") => refus(RefusMetier::Conflit, "Cette personne a déjà une invitation en cours : révoquez-la d'abord."),
+                Some("ent_inc_invite_actif_uq") => refus(
+                    RefusMetier::Conflit,
+                    "Cette personne a déjà une invitation en cours : révoquez-la d'abord.",
+                ),
                 _ => db(e),
             });
         }
@@ -507,26 +676,52 @@ impl PgEnt {
     }
 
     /// Révocation immédiate (INC-104, CINC-32) : la lecture suivante de l'invité est refusée.
-    pub async fn inclusion_invite_revoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, invite_id: Uuid)
-        -> Result<(), EntDbError> {
+    pub async fn inclusion_invite_revoquer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        invite_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let n = sqlx::query("UPDATE ent_inc_invite SET revoque_le = now(), revoque_par = $3
-                              WHERE etablissement_id = $1 AND id = $2 AND revoque_le IS NULL")
-            .bind(etab).bind(invite_id).bind(acteur).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        let n = sqlx::query(
+            "UPDATE ent_inc_invite SET revoque_le = now(), revoque_par = $3
+                              WHERE etablissement_id = $1 AND id = $2 AND revoque_le IS NULL",
+        )
+        .bind(etab)
+        .bind(invite_id)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
         inc_tracer(&mut tx, etab, acteur, role, None, "invite", "revoquer").await?;
-        evenement(&mut tx, etab, types::INVITE_REVOQUE, invite_id, None, acteur).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::INVITE_REVOQUE,
+            invite_id,
+            None,
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Invitation active de l'acteur (compte rattaché à la personne invitée), sinon interdit. Les profils famille et
     /// élève ne sont jamais invités.
-    async fn in1_invite_actif(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate)
-        -> Result<Uuid, EntDbError> {
+    async fn in1_invite_actif(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<Uuid, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -540,15 +735,25 @@ impl PgEnt {
     }
 
     /// Les élèves de l'invité (R-INC14) : ceux qui lui ont été désignés, rien d'autre.
-    pub async fn inclusion_invite_mes_eleves_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<EleveInvite>, EntDbError> {
+    pub async fn inclusion_invite_mes_eleves_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EleveInvite>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let invite = Self::in1_invite_actif(&mut tx, etab, acteur, role, jour).await?;
         let l = sqlx::query_as::<_, EleveInvite>(
             "SELECT e.id AS eleve_id, e.nom, e.prenom, e.classe FROM ent_inc_invite_eleve x
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
-              WHERE x.etablissement_id = $1 AND x.invite_id = $2 ORDER BY e.nom, e.prenom")
-            .bind(etab).bind(invite).fetch_all(&mut *tx).await.map_err(db)?;
+              WHERE x.etablissement_id = $1 AND x.invite_id = $2 ORDER BY e.nom, e.prenom",
+        )
+        .bind(etab)
+        .bind(invite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, None, "invite", "lister").await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
@@ -556,8 +761,13 @@ impl PgEnt {
 
     /// Ouverture du dossier d'un élève par un invité : seulement ses élèves, tracée avant la lecture, sous la
     /// protection contre la lecture massive. Les dossiers eux-mêmes arrivent en IN2 par cette même porte.
-    pub async fn inclusion_invite_eleve_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid)
-        -> Result<EleveInvite, EntDbError> {
+    pub async fn inclusion_invite_eleve_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<EleveInvite, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let invite = Self::in1_invite_actif(&mut tx, etab, acteur, role, jour).await?;
@@ -575,14 +785,26 @@ impl PgEnt {
     // ── Journal (INC-270) ──
 
     /// Journal des accès : qui, quand, quel acte, sur quel élève ; jamais de contenu. Sa lecture est elle-même tracée.
-    pub async fn inclusion_journal_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>, limite: Option<i64>)
-        -> Result<Vec<LigneJournal>, EntDbError> {
+    pub async fn inclusion_journal_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Option<Uuid>,
+        limite: Option<i64>,
+    ) -> Result<Vec<LigneJournal>, EntDbError> {
         let limite = limite.unwrap_or(100).clamp(1, JOURNAL_LIMITE_MAX);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         if let Some(e) = eleve {
-            let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-                .bind(etab).bind(e).fetch_one(&mut *tx).await.map_err(db)?;
+            let existe: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(etab)
+            .bind(e)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if !existe {
                 return Err(introuvable());
             }
@@ -590,8 +812,14 @@ impl PgEnt {
         let l = sqlx::query_as::<_, LigneJournal>(
             "SELECT id, le, acteur_user_id, acteur_role, eleve_id, objet, action FROM ent_inc_acces
               WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR eleve_id = $2)
-              ORDER BY le DESC, id LIMIT $3")
-            .bind(etab).bind(eleve).bind(limite).fetch_all(&mut *tx).await.map_err(db)?;
+              ORDER BY le DESC, id LIMIT $3",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(limite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, eleve, "journal", "lire").await?;
         tx.commit().await.map_err(db)?;
         Ok(l)
@@ -620,9 +848,21 @@ pub struct MesAcces {
 
 impl PgEnt {
     /// Sonde `GET /inclusion/mes-acces` : mêmes règles que les routes, sans verrou, sans trace nominative (aucun élève lu).
-    pub async fn inclusion_mes_acces_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<MesAcces, EntDbError> {
+    pub async fn inclusion_mes_acces_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<MesAcces, EntDbError> {
         let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let mut acces = MesAcces { gestion: None, coordonnateur_upe2a: false, accompagnant: false, lecture_mesures: false, famille: false, eleve: false };
+        let mut acces = MesAcces {
+            gestion: None,
+            coordonnateur_upe2a: false,
+            accompagnant: false,
+            lecture_mesures: false,
+            famille: false,
+            eleve: false,
+        };
         if r.is_staff() {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             acces.gestion = match self.in1_gestionnaire(&mut tx, etab, acteur, role).await {
@@ -631,7 +871,8 @@ impl PgEnt {
                 Err(EntDbError::Forbidden) => None,
                 Err(e) => return Err(e),
             };
-            acces.coordonnateur_upe2a = crate::inclusion_in8d::est_coordonnateur_upe2a(&mut tx, etab, acteur).await?;
+            acces.coordonnateur_upe2a =
+                crate::inclusion_in8d::est_coordonnateur_upe2a(&mut tx, etab, acteur).await?;
             let jour = jour_etab(&mut tx, etab).await?;
             acces.accompagnant = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_inc_accompagnement a
@@ -641,12 +882,17 @@ impl PgEnt {
                                    AND g.fusionne_dans_agent_id IS NULL AND p.user_id = $2)")
                 .bind(etab).bind(acteur).bind(jour).fetch_one(&mut *tx).await.map_err(db)?;
             tx.commit().await.map_err(db)?;
-            acces.lecture_mesures = self.a_action_quelconque(etab, acteur, role, Action::AmenagementsLire).await?;
+            acces.lecture_mesures = self
+                .a_action_quelconque(etab, acteur, role, Action::AmenagementsLire)
+                .await?;
         }
         match r {
             Role::Parent => {
                 for eleve in self.eleves_lies(etab, acteur).await? {
-                    if self.parent_titulaire_eleve_mineur(etab, acteur, eleve).await? {
+                    if self
+                        .parent_titulaire_eleve_mineur(etab, acteur, eleve)
+                        .await?
+                    {
                         acces.famille = true;
                         break;
                     }

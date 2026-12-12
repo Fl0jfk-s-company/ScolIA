@@ -620,7 +620,8 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ecrit =
-            Self::ecrire_resultat_tx(&mut tx, etab, acteur, peut_corriger, jour, body, attendu).await?;
+            Self::ecrire_resultat_tx(&mut tx, etab, acteur, peut_corriger, jour, body, attendu)
+                .await?;
         tx.commit().await.map_err(db)?;
         Ok(ecrit)
     }
@@ -658,7 +659,11 @@ impl PgEnt {
         attendu: Attendu,
     ) -> Result<ResultatEcrit, EntDbError> {
         // F8 : un motif est borné (500 caractères) AVANT toute écriture.
-        if body.motif.as_deref().is_some_and(|m| m.trim().chars().count() > 500) {
+        if body
+            .motif
+            .as_deref()
+            .is_some_and(|m| m.trim().chars().count() > 500)
+        {
             return Err(refus("motif trop long (500 caractères au plus)"));
         }
         // F8 (course barème / saisie) : l'évaluation est verrouillée en LECTURE (`FOR SHARE`) pour la durée de la
@@ -701,7 +706,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !titulaire && !peut_corriger {
-            return Err(EntDbError::RefusDroitEcriture(CauseRefusEcriture::HorsDeVosCours));
+            return Err(EntDbError::RefusDroitEcriture(
+                CauseRefusEcriture::HorsDeVosCours,
+            ));
         }
         let periode = periode_eleve_tx(tx, etab, body.evaluation_id, body.eleve_id).await?;
         // F2 : l'état de la classe est VERROUILLÉ en lecture (`FOR SHARE`) puis RELU après verrou : un arrêt de la
@@ -727,7 +734,11 @@ impl PgEnt {
         match (attendu, existant.as_ref()) {
             (Attendu::Aucun, _) | (Attendu::Vide, None) => {}
             (Attendu::Version(v), Some((_, courante))) if v == *courante => {}
-            _ => return Err(conflit("version périmée : la case a changé depuis votre lecture")),
+            _ => {
+                return Err(conflit(
+                    "version périmée : la case a changé depuis votre lecture",
+                ))
+            }
         }
         let rattrapage: bool = sqlx::query_scalar("SELECT eva_rattrapage_en_vigueur($1, $2, $3)")
             .bind(etab)
@@ -754,7 +765,9 @@ impl PgEnt {
         // pas du cours ne saisit pas à sa place (il corrige APRÈS l'arrêt, avec un motif) : cette règle vit ici, dans
         // l'écriture elle-même, et non plus seulement dans l'écran de grille (aucune voie ne la contourne).
         if !titulaire && periode.as_ref().is_some_and(|p| p.etat == "ouverte") {
-            return Err(EntDbError::RefusDroitEcriture(CauseRefusEcriture::SaisieReserveeAuProfesseur));
+            return Err(EntDbError::RefusDroitEcriture(
+                CauseRefusEcriture::SaisieReserveeAuProfesseur,
+            ));
         }
         let pas = regles_tx(tx, etab, annee_id).await?.pas_saisie_m;
         let bareme = bareme_m.ok_or(refus("évaluation sans barème"))?;
@@ -763,14 +776,22 @@ impl PgEnt {
         // F2 (base) : une écriture après l'arrêt n'est acceptée par la base que si l'application atteste, dans cette
         // transaction, que l'auteur porte `notes.corriger` (le motif seul ne suffit plus). Posée à vide sinon.
         sqlx::query("SELECT set_config('app.eva_correcteur', $1, true)")
-            .bind(if peut_corriger { acteur.to_string() } else { String::new() })
+            .bind(if peut_corriger {
+                acteur.to_string()
+            } else {
+                String::new()
+            })
             .execute(&mut **tx)
             .await
             .map_err(db)?;
         // Le motif d'une correction voyage dans la ligne (`motif_correction`), jamais dans une variable de session :
         // la base l'exige après l'arrêt, le journal le garde, une écriture ordinaire le remet à NULL. La source
         // d'un résultat ne change plus après sa création (la base le refuse).
-        let motif = body.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        let motif = body
+            .motif
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty());
         let ligne = match &existant {
             // M1 : case VIDE attendue ou constatée → INSERT simple. `FOR UPDATE` ne verrouille rien sur une ligne qui
             // n'existe pas : une écriture concurrente sur la même case est détectée par l'unicité (23505) et
@@ -796,8 +817,13 @@ impl PgEnt {
                 .await;
                 match ins {
                     Ok(l) => l,
-                    Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505") => {
-                        return Err(conflit("version périmée : la case a été remplie depuis votre lecture"));
+                    Err(e)
+                        if e.as_database_error().and_then(|d| d.code()).as_deref()
+                            == Some("23505") =>
+                    {
+                        return Err(conflit(
+                            "version périmée : la case a été remplie depuis votre lecture",
+                        ));
                     }
                     Err(e) => return Err(db(e)),
                 }
@@ -826,7 +852,9 @@ impl PgEnt {
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(db)?;
-                upd.ok_or(conflit("version périmée : la case a changé depuis votre lecture"))?
+                upd.ok_or(conflit(
+                    "version périmée : la case a changé depuis votre lecture",
+                ))?
             }
         };
         let version: i32 = ligne.try_get("version").map_err(db)?;
@@ -1097,7 +1125,10 @@ impl PgEnt {
     /// **Voie d'amorçage** (labo, tests) : verse dans `eva_*` ce que l'ancienne voie d'écriture a posé dans les archives
     /// (`ent_devoir_archive`, `ent_note_archive`), sans contrôle de droit. Aucune route ne l'appelle : la direction passe
     /// par [`Self::eva_v1_reprendre_for_actor`].
-    pub async fn eva_v1_reprendre_amorcage(&self, etab: Uuid) -> Result<RapportReprise, EntDbError> {
+    pub async fn eva_v1_reprendre_amorcage(
+        &self,
+        etab: Uuid,
+    ) -> Result<RapportReprise, EntDbError> {
         self.reprendre_interne(etab, None).await
     }
 
@@ -1574,7 +1605,10 @@ pub(crate) async fn moyennes_tx_avec(
         let matiere: Option<Uuid> = x.try_get("matiere_id").map_err(db)?;
         let evaluation = EvalCalcul {
             id: x.try_get("id").map_err(db)?,
-            titre: format!("{} (résultat externe)", x.try_get::<String, _>("libelle").map_err(db)?),
+            titre: format!(
+                "{} (résultat externe)",
+                x.try_get::<String, _>("libelle").map_err(db)?
+            ),
             bareme_m: x.try_get("bareme_m").map_err(db)?,
             coef_m: x.try_get("coef_m").map_err(db)?,
             comptage: Comptage::default(),

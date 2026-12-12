@@ -18,7 +18,9 @@ use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 use chrono::{DateTime, Duration, Utc};
-use ent_object::upload::{AnalyseurAntivirus, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse};
+use ent_object::upload::{
+    AnalyseurAntivirus, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse,
+};
 use serde_json::json;
 use sqlx::Row;
 use std::sync::Arc;
@@ -89,7 +91,14 @@ impl PgEnt {
                 Ok(o) => o,
                 Err(e) => {
                     tracing::warn!(erreur = %e, "espaces : objet illisible, analyse reportée (fermé par défaut)");
-                    self.noter_tentative(etab, version_id, "objet illisible", tentatives, maintenant).await?;
+                    self.noter_tentative(
+                        etab,
+                        version_id,
+                        "objet illisible",
+                        tentatives,
+                        maintenant,
+                    )
+                    .await?;
                     bilan.indisponibles += 1;
                     continue;
                 }
@@ -98,13 +107,25 @@ impl PgEnt {
             let type_fichier = TypeFichier::depuis_mime(&type_reel).unwrap_or(TypeFichier::Texte);
             let nom_a = nom.clone();
             let verdict = tokio::task::spawn_blocking(move || {
-                av.analyser(&ContexteAnalyse { usage: UsageFichier::Espace, type_fichier, nom: &nom_a, octets: &octets })
+                av.analyser(&ContexteAnalyse {
+                    usage: UsageFichier::Espace,
+                    type_fichier,
+                    nom: &nom_a,
+                    octets: &octets,
+                })
             })
             .await
             .unwrap_or(VerdictAnalyse::Indisponible);
             match verdict {
                 VerdictAnalyse::Indisponible => {
-                    self.noter_tentative(etab, version_id, "antivirus indisponible", tentatives, maintenant).await?;
+                    self.noter_tentative(
+                        etab,
+                        version_id,
+                        "antivirus indisponible",
+                        tentatives,
+                        maintenant,
+                    )
+                    .await?;
                     bilan.indisponibles += 1;
                 }
                 VerdictAnalyse::Sain => {
@@ -138,8 +159,22 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
-                        journaliser(&mut tx, etab, Some(espace_id), Some(element_id), None, "analyse.saine", None, maintenant).await?;
-                        let (evt, agg) = if numero == 1 { ("espaces.element_depose", element_id) } else { ("espaces.version_creee", version_id) };
+                        journaliser(
+                            &mut tx,
+                            etab,
+                            Some(espace_id),
+                            Some(element_id),
+                            None,
+                            "analyse.saine",
+                            None,
+                            maintenant,
+                        )
+                        .await?;
+                        let (evt, agg) = if numero == 1 {
+                            ("espaces.element_depose", element_id)
+                        } else {
+                            ("espaces.version_creee", version_id)
+                        };
                         publier_evenement(&mut tx, etab, evt, agg, None, json!({ "espace_id": espace_id, "element_id": element_id, "numero": numero })).await?;
                         bilan.saines += 1;
                     }
@@ -147,7 +182,14 @@ impl PgEnt {
                 }
                 VerdictAnalyse::Infecte(signature) => {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                    let motif: String = format!("menace : {}", signature.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').take(80).collect::<String>());
+                    let motif: String = format!(
+                        "menace : {}",
+                        signature
+                            .chars()
+                            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+                            .take(80)
+                            .collect::<String>()
+                    );
                     let r = sqlx::query(
                         "UPDATE ent_espace_version SET etat = 'quarantaine', derniere_analyse_le = $3, analyse_motif = $4
                           WHERE etablissement_id = $1 AND id = $2 AND etat = 'analyse'",
@@ -182,8 +224,26 @@ impl PgEnt {
                             .await
                             .map_err(db)?;
                         quota_rendre(&mut tx, etab, espace_id, taille, maintenant).await?;
-                        journaliser(&mut tx, etab, Some(espace_id), Some(element_id), None, "analyse.infecte", Some("menace"), maintenant).await?;
-                        let evt = publier_evenement(&mut tx, etab, "espaces.contenu_refuse", version_id, None, json!({ "espace_id": espace_id, "element_id": element_id })).await?;
+                        journaliser(
+                            &mut tx,
+                            etab,
+                            Some(espace_id),
+                            Some(element_id),
+                            None,
+                            "analyse.infecte",
+                            Some("menace"),
+                            maintenant,
+                        )
+                        .await?;
+                        let evt = publier_evenement(
+                            &mut tx,
+                            etab,
+                            "espaces.contenu_refuse",
+                            version_id,
+                            None,
+                            json!({ "espace_id": espace_id, "element_id": element_id }),
+                        )
+                        .await?;
                         // Auteur et animateurs prévenus (CET-14), sans nom de fichier.
                         let mut a_prevenir = vec![auteur];
                         let animateurs: Vec<Uuid> = sqlx::query_scalar(
@@ -254,7 +314,11 @@ impl PgEnt {
 
     /// Libère les réservations de quota expirées de l'établissement (envoi coupé, CET-18) et efface les objets qui auraient
     /// été écrits après coup sous leur clé. Renvoie le nombre de réservations libérées.
-    pub async fn espaces_liberer_reservations_expirees(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn espaces_liberer_reservations_expirees(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let liberees = reservations_expirees_liberer(&mut tx, etab, maintenant).await?;
         tx.commit().await.map_err(db)?;
@@ -266,7 +330,12 @@ impl PgEnt {
 
     /// Efface définitivement les éléments en corbeille depuis plus de 30 jours (S-3205), sauf ceux dont une version est
     /// figée par un autre socle (R-ET6). Au plus `limite` éléments par passe.
-    pub async fn espaces_purger_corbeille(&self, etab: Uuid, limite: i64, maintenant: DateTime<Utc>) -> Result<BilanPurge, EntDbError> {
+    pub async fn espaces_purger_corbeille(
+        &self,
+        etab: Uuid,
+        limite: i64,
+        maintenant: DateTime<Utc>,
+    ) -> Result<BilanPurge, EntDbError> {
         let echus: Vec<Uuid> = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let l = sqlx::query_scalar(
@@ -287,16 +356,36 @@ impl PgEnt {
         for id in echus {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let jour = jour_a(&mut tx, etab, maintenant).await?;
-            let espace: Option<Uuid> = sqlx::query_scalar("SELECT espace_id FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+            let espace: Option<Uuid> = sqlx::query_scalar(
+                "SELECT espace_id FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
             match purger_element(&mut tx, etab, id, jour, maintenant).await? {
                 Some(cles) => {
-                    journaliser(&mut tx, etab, espace, Some(id), None, "element.efface", Some("echeance"), maintenant).await?;
-                    publier_evenement(&mut tx, etab, "espaces.element_efface", id, None, json!({ "element_id": id })).await?;
+                    journaliser(
+                        &mut tx,
+                        etab,
+                        espace,
+                        Some(id),
+                        None,
+                        "element.efface",
+                        Some("echeance"),
+                        maintenant,
+                    )
+                    .await?;
+                    publier_evenement(
+                        &mut tx,
+                        etab,
+                        "espaces.element_efface",
+                        id,
+                        None,
+                        json!({ "element_id": id }),
+                    )
+                    .await?;
                     tx.commit().await.map_err(db)?;
                     for c in cles {
                         self.effacer_objet_sans_registre(&c).await;
@@ -315,7 +404,11 @@ impl PgEnt {
     /// Élague les anciennes versions (S-3210) : toutes pendant 30 jours, puis une par jour jusqu'à 90 jours, puis une par
     /// semaine ; la courante, les versions figées par un autre socle, les versions nommées et celles non encore analysées
     /// ne sont jamais touchées. Le quota est rendu. Renvoie le nombre de versions élaguées.
-    pub async fn espaces_elaguer_versions(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn espaces_elaguer_versions(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let candidats: Vec<Uuid> = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let l = sqlx::query_scalar(
@@ -361,7 +454,13 @@ impl PgEnt {
             .map_err(db)?;
             let versions: Vec<VersionElagable> = l
                 .iter()
-                .map(|r| VersionElagable { id: r.get(0), numero: r.get(1), cree_le: r.get(2), courante: r.get(3), protegee: r.get(4) })
+                .map(|r| VersionElagable {
+                    id: r.get(0),
+                    numero: r.get(1),
+                    cree_le: r.get(2),
+                    courante: r.get(3),
+                    protegee: r.get(4),
+                })
                 .collect();
             let plan = versions_a_elaguer(&versions, maintenant);
             let mut cles = Vec::new();
@@ -382,13 +481,30 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
-                    quota_rendre(&mut tx, etab, r.get::<Uuid, _>(8), r.get::<i64, _>(5), maintenant).await?;
+                    quota_rendre(
+                        &mut tx,
+                        etab,
+                        r.get::<Uuid, _>(8),
+                        r.get::<i64, _>(5),
+                        maintenant,
+                    )
+                    .await?;
                     cles.push(r.get::<String, _>(7));
                     espace = Some(r.get::<Uuid, _>(8));
                 }
             }
             if !plan.is_empty() {
-                journaliser(&mut tx, etab, espace, Some(element), None, "version.elaguee", Some("s3210"), maintenant).await?;
+                journaliser(
+                    &mut tx,
+                    etab,
+                    espace,
+                    Some(element),
+                    None,
+                    "version.elaguee",
+                    Some("s3210"),
+                    maintenant,
+                )
+                .await?;
             }
             tx.commit().await.map_err(db)?;
             total += plan.len();
@@ -401,7 +517,11 @@ impl PgEnt {
 
     /// Recalcule les compteurs de quota de tous les espaces de l'établissement depuis les lignes de vérité (versions non
     /// effacées, réservations ouvertes) : maintenance et après restauration. Renvoie le nombre d'espaces traités.
-    pub async fn espaces_reconcilier_occupation(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+    pub async fn espaces_reconcilier_occupation(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let espaces: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_espace WHERE etablissement_id = $1 AND etat <> 'efface' ORDER BY id")
             .bind(etab)
@@ -422,12 +542,25 @@ impl PgEnt {
         antivirus: Option<Arc<dyn AnalyseurAntivirus>>,
         maintenant: DateTime<Utc>,
     ) -> Result<(usize, BilanPurge, usize, BilanAnalyse), EntDbError> {
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("espaces_taches")).await.map_err(db)?;
-        let (mut liberees, mut purge, mut elaguees, mut analyse) = (0usize, BilanPurge::default(), 0usize, BilanAnalyse::default());
+        let etabs =
+            etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("espaces_taches"))
+                .await
+                .map_err(db)?;
+        let (mut liberees, mut purge, mut elaguees, mut analyse) = (
+            0usize,
+            BilanPurge::default(),
+            0usize,
+            BilanAnalyse::default(),
+        );
         for etab in etabs {
-            match self.espaces_liberer_reservations_expirees(etab, maintenant).await {
+            match self
+                .espaces_liberer_reservations_expirees(etab, maintenant)
+                .await
+            {
                 Ok(n) => liberees += n,
-                Err(e) => tracing::warn!(%etab, erreur = %e, "espaces : libération des réservations"),
+                Err(e) => {
+                    tracing::warn!(%etab, erreur = %e, "espaces : libération des réservations")
+                }
             }
             match self.espaces_purger_corbeille(etab, 200, maintenant).await {
                 Ok(b) => {
@@ -441,7 +574,10 @@ impl PgEnt {
                 Err(e) => tracing::warn!(%etab, erreur = %e, "espaces : élagage des versions"),
             }
             if let Some(av) = antivirus.clone() {
-                match self.espaces_analyser_versions(etab, av, 20, maintenant).await {
+                match self
+                    .espaces_analyser_versions(etab, av, 20, maintenant)
+                    .await
+                {
                     Ok(b) => {
                         analyse.saines += b.saines;
                         analyse.infectees += b.infectees;

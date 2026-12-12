@@ -1485,15 +1485,30 @@ async fn v4_ce35_37_amenagements_visibles_du_professeur_et_de_l_aesh_sans_donnee
     // Socle 35, IN0 (contre-revue M1, DINC-01/02) : l'administrateur technique détient `notes.corriger` mais ne lit plus
     // aucun aménagement ; la direction (`notes.corriger` et `amenagements.lire`) les lit.
     assert!(matches!(
-        ent.eva_v4_amenagements_evaluation_for_actor(w.etab, cast.admin.user_id, "admin", ev, jour())
-            .await,
+        ent.eva_v4_amenagements_evaluation_for_actor(
+            w.etab,
+            cast.admin.user_id,
+            "admin",
+            ev,
+            jour()
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     let v = ent
-        .eva_v4_amenagements_evaluation_for_actor(w.etab, cast.direction.user_id, "direction", ev, jour())
+        .eva_v4_amenagements_evaluation_for_actor(
+            w.etab,
+            cast.direction.user_id,
+            "direction",
+            ev,
+            jour(),
+        )
         .await
         .unwrap();
-    assert!(v.eleves.iter().any(|e| e.eleve_id == a), "la direction lit les aménagements de l'évaluation");
+    assert!(
+        v.eleves.iter().any(|e| e.eleve_id == a),
+        "la direction lit les aménagements de l'évaluation"
+    );
     for role in ["parent", "eleve"] {
         assert!(matches!(
             ent.eva_v4_amenagements_evaluation_for_actor(

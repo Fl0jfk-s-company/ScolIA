@@ -40,7 +40,13 @@ pub mod types {
 const T_NOTE: &str = "ent_inc_note_accompagnement";
 const TYPES: [&str; 3] = ["individuelle", "mutualisee", "collective"];
 const NATURES: [&str; 2] = ["cours", "pause_meridienne"];
-const MOTIFS_FIN: [&str; 5] = ["fin_notification", "depart_eleve", "changement_accompagnant", "fin_mission", "autre"];
+const MOTIFS_FIN: [&str; 5] = [
+    "fin_notification",
+    "depart_eleve",
+    "changement_accompagnant",
+    "fin_mission",
+    "autre",
+];
 pub const NOTE_MAX: usize = 600;
 const PLAGES_MAX: usize = 40;
 
@@ -166,15 +172,29 @@ struct Ligne {
     temporaire: bool,
 }
 
-async fn plages_de(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, Vec<PlageVue>>, EntDbError> {
+async fn plages_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Vec<PlageVue>>, EntDbError> {
     let l: Vec<(Uuid, String, i16, NaiveTime, NaiveTime)> = sqlx::query_as(
         "SELECT accompagnement_id, nature, jour_semaine, debut, fin FROM ent_inc_plage
           WHERE etablissement_id = $1 AND accompagnement_id = ANY($2) AND retire_le IS NULL
-          ORDER BY jour_semaine, debut")
-        .bind(etab).bind(ids).fetch_all(conn).await.map_err(db)?;
+          ORDER BY jour_semaine, debut",
+    )
+    .bind(etab)
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
     let mut m: std::collections::HashMap<Uuid, Vec<PlageVue>> = std::collections::HashMap::new();
     for (a, nature, jour_semaine, debut, fin) in l {
-        m.entry(a).or_default().push(PlageVue { nature, jour_semaine, debut, fin });
+        m.entry(a).or_default().push(PlageVue {
+            nature,
+            jour_semaine,
+            debut,
+            fin,
+        });
     }
     Ok(m)
 }
@@ -184,7 +204,13 @@ fn minutes(p: &[PlageVue]) -> i64 {
 }
 
 /// Accompagnements d'un élève ou tous les accompagnements en cours, avec leurs plages.
-async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: Option<Uuid>, clos: bool) -> Result<Vec<AccompagnementVue>, EntDbError> {
+async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Option<Uuid>,
+    id: Option<Uuid>,
+    clos: bool,
+) -> Result<Vec<AccompagnementVue>, EntDbError> {
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT a.id, a.eleve_id, e.nom, e.prenom, a.agent_id, p.nom || ' ' || coalesce(p.prenom, '') AS agent_nom,
                 a.type AS type_accompagnement, a.minutes_notifiees, a.du, a.au, a.motif_fin, a.temporaire
@@ -198,19 +224,39 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
         .bind(etab).bind(eleve).bind(id).bind(clos).fetch_all(&mut *conn).await.map_err(db)?;
     let ids: Vec<Uuid> = lignes.iter().map(|l| l.id).collect();
     let mut plages = plages_de(conn, etab, &ids).await?;
-    Ok(lignes.into_iter().map(|l| {
-        let p = plages.remove(&l.id).unwrap_or_default();
-        AccompagnementVue {
-            id: l.id, eleve_id: l.eleve_id, nom: l.nom, prenom: l.prenom, agent_id: l.agent_id, agent_nom: l.agent_nom,
-            type_accompagnement: l.type_accompagnement, minutes_notifiees: l.minutes_notifiees, du: l.du, au: l.au,
-            motif_fin: l.motif_fin, temporaire: l.temporaire, minutes_planifiees: minutes(&p), plages: p,
-        }
-    }).collect())
+    Ok(lignes
+        .into_iter()
+        .map(|l| {
+            let p = plages.remove(&l.id).unwrap_or_default();
+            AccompagnementVue {
+                id: l.id,
+                eleve_id: l.eleve_id,
+                nom: l.nom,
+                prenom: l.prenom,
+                agent_id: l.agent_id,
+                agent_nom: l.agent_nom,
+                type_accompagnement: l.type_accompagnement,
+                minutes_notifiees: l.minutes_notifiees,
+                du: l.du,
+                au: l.au,
+                motif_fin: l.motif_fin,
+                temporaire: l.temporaire,
+                minutes_planifiees: minutes(&p),
+                plages: p,
+            }
+        })
+        .collect())
 }
 
 impl PgEnt {
     /// Les accompagnements en cours de l'agent (compte) de l'acteur : `(accompagnement, élève)`.
-    async fn in4_mes_accompagnements(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    async fn in4_mes_accompagnements(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
@@ -228,18 +274,35 @@ impl PgEnt {
 
     // ── Affectation (INC-180) ──
 
-    pub async fn inclusion_accompagnement_affecter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, a: AffecterAccompagnant)
-        -> Result<AccompagnementVue, EntDbError> {
+    pub async fn inclusion_accompagnement_affecter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        a: AffecterAccompagnant,
+    ) -> Result<AccompagnementVue, EntDbError> {
         if !TYPES.contains(&a.type_accompagnement.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "Type : individuelle, mutualisee ou collective."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Type : individuelle, mutualisee ou collective.",
+            ));
         }
         if !(0..=3600).contains(&a.minutes_notifiees) {
-            return Err(refus(RefusMetier::Invalide, "Les minutes notifiées par semaine vont de 0 à 3600."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Les minutes notifiées par semaine vont de 0 à 3600.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let actif: Option<String> = sqlx::query_scalar("SELECT status FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab).bind(a.eleve_id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let actif: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(a.eleve_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if actif.as_deref() != Some("actif") {
             return Err(introuvable());
         }
@@ -250,15 +313,24 @@ impl PgEnt {
             .bind(etab).bind(a.agent_id).fetch_optional(&mut *tx).await.map_err(db)?;
         let (user, fusionne) = agent.ok_or_else(introuvable)?;
         if fusionne.is_some() {
-            return Err(refus(RefusMetier::Conflit, "Cet agent a été fusionné dans un autre : choisissez l'agent conservé."));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "Cet agent a été fusionné dans un autre : choisissez l'agent conservé.",
+            ));
         }
         if user.is_none() {
-            return Err(refus(RefusMetier::Invalide, "L'accompagnant doit avoir un compte : sans lui, il ne verrait pas ses élèves."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "L'accompagnant doit avoir un compte : sans lui, il ne verrait pas ses élèves.",
+            ));
         }
         let jour = jour_etab(&mut tx, etab).await?;
         let du = a.du.unwrap_or(jour);
         if du < jour - chrono::Duration::days(366) || du > jour + chrono::Duration::days(366) {
-            return Err(refus(RefusMetier::Invalide, "La date de début est trop éloignée d'aujourd'hui."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "La date de début est trop éloignée d'aujourd'hui.",
+            ));
         }
         let id = Uuid::new_v4();
         let ins = sqlx::query(
@@ -268,13 +340,28 @@ impl PgEnt {
             .bind(du).bind(a.temporaire).bind(acteur).execute(&mut *tx).await;
         if let Err(sqlx::Error::Database(d)) = &ins {
             if d.is_unique_violation() {
-                return Err(refus(RefusMetier::Conflit, "Cet accompagnant accompagne déjà cet élève."));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Cet accompagnant accompagne déjà cet élève.",
+                ));
             }
         }
         ins.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(a.eleve_id), "accompagnement", "creer").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(a.eleve_id),
+            "accompagnement",
+            "creer",
+        )
+        .await?;
         evenement(&mut tx, etab, types::AFFECTE, id, Some(a.eleve_id), acteur).await?;
-        let v = charger(&mut tx, etab, None, Some(id), true).await?.pop().ok_or_else(introuvable)?;
+        let v = charger(&mut tx, etab, None, Some(id), true)
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -283,21 +370,45 @@ impl PgEnt {
 
     /// Remplace les plages d'un accompagnement en cours ; renvoie les chevauchements avec les autres accompagnements du
     /// même agent (signalés, jamais bloquants).
-    pub async fn inclusion_plages_definir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, d: DefinirPlages)
-        -> Result<PlagesDefinies, EntDbError> {
+    pub async fn inclusion_plages_definir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        d: DefinirPlages,
+    ) -> Result<PlagesDefinies, EntDbError> {
         if d.plages.len() > PLAGES_MAX {
-            return Err(refus(RefusMetier::Invalide, "40 plages au plus par accompagnement."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "40 plages au plus par accompagnement.",
+            ));
         }
         for (i, p) in d.plages.iter().enumerate() {
-            if !NATURES.contains(&p.nature.as_str()) || !(1..=7).contains(&p.jour_semaine) || p.fin <= p.debut {
-                return Err(refus(RefusMetier::Invalide, "Plage : nature cours ou pause_meridienne, jour de 1 à 7, fin après le début."));
+            if !NATURES.contains(&p.nature.as_str())
+                || !(1..=7).contains(&p.jour_semaine)
+                || p.fin <= p.debut
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Plage : nature cours ou pause_meridienne, jour de 1 à 7, fin après le début.",
+                ));
             }
-            if [p.debut, p.fin].iter().any(|h| h.second() != 0 || h.nanosecond() != 0) {
-                return Err(refus(RefusMetier::Invalide, "Les heures d'une plage sont à la minute."));
+            if [p.debut, p.fin]
+                .iter()
+                .any(|h| h.second() != 0 || h.nanosecond() != 0)
+            {
+                return Err(refus(
+                    RefusMetier::Invalide,
+                    "Les heures d'une plage sont à la minute.",
+                ));
             }
             for q in &d.plages[..i] {
                 if q.jour_semaine == p.jour_semaine && q.debut < p.fin && p.debut < q.fin {
-                    return Err(refus(RefusMetier::Invalide, "Deux plages de cet accompagnement se chevauchent."));
+                    return Err(refus(
+                        RefusMetier::Invalide,
+                        "Deux plages de cet accompagnement se chevauchent.",
+                    ));
                 }
             }
         }
@@ -324,21 +435,48 @@ impl PgEnt {
                   ORDER BY e.nom, e.prenom LIMIT 20")
                 .bind(etab).bind(agent).bind(id).bind(p.jour_semaine).bind(p.debut).bind(p.fin).fetch_all(&mut *tx).await.map_err(db)?;
             for (autre, nom, prenom) in autres {
-                conflits.push(ConflitPlage { jour_semaine: p.jour_semaine, debut: p.debut, fin: p.fin, autre_accompagnement_id: autre,
-                                             autre_eleve_nom: nom, autre_eleve_prenom: prenom });
+                conflits.push(ConflitPlage {
+                    jour_semaine: p.jour_semaine,
+                    debut: p.debut,
+                    fin: p.fin,
+                    autre_accompagnement_id: autre,
+                    autre_eleve_nom: nom,
+                    autre_eleve_prenom: prenom,
+                });
             }
         }
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "modifier").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "accompagnement",
+            "modifier",
+        )
+        .await?;
         evenement(&mut tx, etab, types::PLAGES, id, Some(eleve), acteur).await?;
-        let accompagnement = charger(&mut tx, etab, None, Some(id), true).await?.pop().ok_or_else(introuvable)?;
+        let accompagnement = charger(&mut tx, etab, None, Some(id), true)
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
-        Ok(PlagesDefinies { accompagnement, conflits })
+        Ok(PlagesDefinies {
+            accompagnement,
+            conflits,
+        })
     }
 
     // ── Fin (INC-190) ──
 
-    pub async fn inclusion_accompagnement_terminer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, t: TerminerAccompagnement)
-        -> Result<(), EntDbError> {
+    pub async fn inclusion_accompagnement_terminer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        t: TerminerAccompagnement,
+    ) -> Result<(), EntDbError> {
         if !MOTIFS_FIN.contains(&t.motif.as_str()) {
             return Err(refus(RefusMetier::Invalide, "Motif : fin_notification, depart_eleve, changement_accompagnant, fin_mission ou autre."));
         }
@@ -347,10 +485,26 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, etab).await?;
         let eleve: Option<Uuid> = sqlx::query_scalar(
             "UPDATE ent_inc_accompagnement SET au = GREATEST($3::date, du), motif_fin = $4
-              WHERE etablissement_id = $1 AND id = $2 AND au IS NULL RETURNING eleve_id")
-            .bind(etab).bind(id).bind(jour).bind(&t.motif).fetch_optional(&mut *tx).await.map_err(db)?;
+              WHERE etablissement_id = $1 AND id = $2 AND au IS NULL RETURNING eleve_id",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(jour)
+        .bind(&t.motif)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let eleve = eleve.ok_or_else(introuvable)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "retirer").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "accompagnement",
+            "retirer",
+        )
+        .await?;
         evenement(&mut tx, etab, types::FIN, id, Some(eleve), acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -358,8 +512,14 @@ impl PgEnt {
 
     // ── Lectures du référent ──
 
-    pub async fn inclusion_accompagnements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>, clos: bool)
-        -> Result<Vec<AccompagnementVue>, EntDbError> {
+    pub async fn inclusion_accompagnements_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Option<Uuid>,
+        clos: bool,
+    ) -> Result<Vec<AccompagnementVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let l = charger(&mut tx, etab, eleve, None, clos).await?;
@@ -369,7 +529,13 @@ impl PgEnt {
         Ok(l)
     }
 
-    async fn in4_tracer_lot(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleves: &[Uuid]) -> Result<(), EntDbError> {
+    async fn in4_tracer_lot(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleves: &[Uuid],
+    ) -> Result<(), EntDbError> {
         let mut distincts = eleves.to_vec();
         distincts.sort();
         distincts.dedup();
@@ -377,14 +543,28 @@ impl PgEnt {
             return inc_tracer(conn, etab, acteur, role, None, "accompagnement", "lister").await;
         }
         for e in distincts {
-            inc_tracer(conn, etab, acteur, role, Some(e), "accompagnement", "lister").await?;
+            inc_tracer(
+                conn,
+                etab,
+                acteur,
+                role,
+                Some(e),
+                "accompagnement",
+                "lister",
+            )
+            .await?;
         }
         Ok(())
     }
 
     /// Minutes notifiées et planifiées par élève (INC-189) : aucun nom d'accompagnant, aucune évaluation. Les heures
     /// réalisées viendront avec l'absence de l'accompagnant (socle 15).
-    pub async fn inclusion_accompagnement_synthese_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SyntheseAccompagnement>, EntDbError> {
+    pub async fn inclusion_accompagnement_synthese_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<SyntheseAccompagnement>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let l: Vec<(Uuid, String, String, i64, i64)> = sqlx::query_as(
@@ -400,16 +580,34 @@ impl PgEnt {
         let vus: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         Self::in4_tracer_lot(&mut tx, etab, acteur, role, &vus).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(eleve_id, nom, prenom, minutes_notifiees, minutes_planifiees)| SyntheseAccompagnement {
-            eleve_id, nom, prenom, minutes_notifiees, minutes_planifiees }).collect())
+        Ok(l.into_iter()
+            .map(
+                |(eleve_id, nom, prenom, minutes_notifiees, minutes_planifiees)| {
+                    SyntheseAccompagnement {
+                        eleve_id,
+                        nom,
+                        prenom,
+                        minutes_notifiees,
+                        minutes_planifiees,
+                    }
+                },
+            )
+            .collect())
     }
 
     // ── L'accompagnant (INC-183, 186) ──
 
     /// Mes élèves accompagnés : plages et libellés des mesures diffusées, rien d'autre (R-INC10).
-    pub async fn inclusion_mes_accompagnes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MonAccompagne>, EntDbError> {
+    pub async fn inclusion_mes_accompagnes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<MonAccompagne>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mes = self.in4_mes_accompagnements(&mut tx, etab, acteur, role).await?;
+        let mes = self
+            .in4_mes_accompagnements(&mut tx, etab, acteur, role)
+            .await?;
         let ids: Vec<Uuid> = mes.iter().map(|m| m.0).collect();
         let mut plages = plages_de(&mut tx, etab, &ids).await?;
         let mut v = Vec::with_capacity(mes.len());
@@ -417,53 +615,117 @@ impl PgEnt {
             let (nom, prenom, type_accompagnement): (String, String, String) = sqlx::query_as(
                 "SELECT e.nom, e.prenom, a.type FROM ent_inc_accompagnement a
                    JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
-                  WHERE a.etablissement_id = $1 AND a.id = $2")
-                .bind(etab).bind(acc).fetch_one(&mut *tx).await.map_err(db)?;
+                  WHERE a.etablissement_id = $1 AND a.id = $2",
+            )
+            .bind(etab)
+            .bind(acc)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             let codes: Vec<String> = sqlx::query_scalar(
                 "SELECT code FROM ent_amenagement WHERE etablissement_id = $1 AND eleve_id = $2 AND actif AND inc_version_id IS NOT NULL ORDER BY code")
                 .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
-            let mesures = codes.into_iter().map(|code| MesureServie {
-                libelle: amenagement_du_catalogue(&code).map(|a| a.libelle.to_string()).unwrap_or_else(|| code.clone()), code }).collect();
+            let mesures = codes
+                .into_iter()
+                .map(|code| MesureServie {
+                    libelle: amenagement_du_catalogue(&code)
+                        .map(|a| a.libelle.to_string())
+                        .unwrap_or_else(|| code.clone()),
+                    code,
+                })
+                .collect();
             // Une ligne de journal par élève et par heure : une appli qui rafraîchit ne noie pas le journal.
             let deja: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_inc_acces WHERE etablissement_id = $1 AND acteur_user_id = $2 AND eleve_id = $3
                                    AND objet = 'accompagnement' AND action = 'lire' AND le > now() - interval '1 hour')")
                 .bind(etab).bind(acteur).bind(eleve).fetch_one(&mut *tx).await.map_err(db)?;
             if !deja {
-                inc_tracer(&mut tx, etab, acteur, role, Some(*eleve), "accompagnement", "lire").await?;
+                inc_tracer(
+                    &mut tx,
+                    etab,
+                    acteur,
+                    role,
+                    Some(*eleve),
+                    "accompagnement",
+                    "lire",
+                )
+                .await?;
             }
-            v.push(MonAccompagne { accompagnement_id: *acc, eleve_id: *eleve, nom, prenom, type_accompagnement,
-                                   plages: plages.remove(acc).unwrap_or_default(), mesures });
+            v.push(MonAccompagne {
+                accompagnement_id: *acc,
+                eleve_id: *eleve,
+                nom,
+                prenom,
+                type_accompagnement,
+                plages: plages.remove(acc).unwrap_or_default(),
+                mesures,
+            });
         }
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Note d'observation de l'accompagnant sur un de **ses** accompagnements en cours (INC-186).
-    pub async fn inclusion_accompagnement_noter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, n: NouvelleNote) -> Result<Uuid, EntDbError> {
+    pub async fn inclusion_accompagnement_noter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        n: NouvelleNote,
+    ) -> Result<Uuid, EntDbError> {
         let texte = n.texte.trim().to_string();
         let nb = texte.chars().count();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mes = self.in4_mes_accompagnements(&mut tx, etab, acteur, role).await?;
-        let (_, eleve) = mes.into_iter().find(|m| m.0 == id).ok_or(EntDbError::Forbidden)?;
+        let mes = self
+            .in4_mes_accompagnements(&mut tx, etab, acteur, role)
+            .await?;
+        let (_, eleve) = mes
+            .into_iter()
+            .find(|m| m.0 == id)
+            .ok_or(EntDbError::Forbidden)?;
         if nb == 0 || nb > NOTE_MAX {
-            return Err(refus(RefusMetier::Invalide, "Décrivez ce qui aide l'élève en 600 caractères au plus."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Décrivez ce qui aide l'élève en 600 caractères au plus.",
+            ));
         }
         if nomme_un_diagnostic(&texte) {
-            return Err(refus(RefusMetier::Invalide, "Décrivez ce qui aide en classe, sans nommer de trouble ni de diagnostic."));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Décrivez ce qui aide en classe, sans nommer de trouble ni de diagnostic.",
+            ));
         }
         let note = Uuid::new_v4();
-        let scelle = self.infirmerie_repo().champs().sceller(T_NOTE, "texte", note, &texte)?;
+        let scelle = self
+            .infirmerie_repo()
+            .champs()
+            .sceller(T_NOTE, "texte", note, &texte)?;
         sqlx::query("INSERT INTO ent_inc_note_accompagnement (id, etablissement_id, accompagnement_id, auteur, texte) VALUES ($1, $2, $3, $4, $5)")
             .bind(note).bind(etab).bind(id).bind(acteur).bind(scelle).execute(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "creer").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "accompagnement",
+            "creer",
+        )
+        .await?;
         evenement(&mut tx, etab, types::NOTE, note, Some(eleve), acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(note)
     }
 
     /// Les notes d'un accompagnement : le référent, ou l'accompagnant de cet accompagnement tant qu'il est en cours.
-    pub async fn inclusion_accompagnement_notes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<NoteVue>, EntDbError> {
+    pub async fn inclusion_accompagnement_notes_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<Vec<NoteVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = match self.in1_gestionnaire(&mut tx, etab, acteur, role).await {
             Ok(_) => sqlx::query_scalar::<_, Uuid>("SELECT eleve_id FROM ent_inc_accompagnement WHERE etablissement_id = $1 AND id = $2")
@@ -478,12 +740,25 @@ impl PgEnt {
             "SELECT id, cree_le, texte FROM ent_inc_note_accompagnement
               WHERE etablissement_id = $1 AND accompagnement_id = $2 ORDER BY cree_le DESC LIMIT 200")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
-        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "lire").await?;
+        inc_tracer(
+            &mut tx,
+            etab,
+            acteur,
+            role,
+            Some(eleve),
+            "accompagnement",
+            "lire",
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         let champs = self.infirmerie_repo().champs();
         let mut v = Vec::with_capacity(l.len());
         for (nid, cree_le, stocke) in l {
-            v.push(NoteVue { id: nid, cree_le, texte: champs.ouvrir(T_NOTE, "texte", nid, &stocke)? });
+            v.push(NoteVue {
+                id: nid,
+                cree_le,
+                texte: champs.ouvrir(T_NOTE, "texte", nid, &stocke)?,
+            });
         }
         Ok(v)
     }

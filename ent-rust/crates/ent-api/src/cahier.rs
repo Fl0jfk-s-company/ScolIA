@@ -70,14 +70,20 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c2/cours", get(c2_cours))
         .route("/cahier/c2/natures", get(c2_natures))
         .route("/cahier/c2/cours/{id}/seances", get(c2_seances_du_cours))
-        .route("/cahier/c2/cours/{id}/seances/{seance_id}/entree", put(c2_entree_enregistrer))
+        .route(
+            "/cahier/c2/cours/{id}/seances/{seance_id}/entree",
+            put(c2_entree_enregistrer),
+        )
         .route("/cahier/c2/entrees/{id}", get(c2_entree))
         .route("/cahier/c2/entrees/{id}/versions", get(c2_entree_versions))
         .route("/cahier/c2/entrees/{id}/retrait", post(c2_entree_retirer))
         .route("/cahier/c2/entrees/{id}/copies", post(c2_entree_copier))
         .route("/cahier/c2/entrees/{id}/contributions", post(c2_contribuer))
         .route("/cahier/c2/travaux", post(c2_travaux_creer))
-        .route("/cahier/c2/travaux/{id}", get(c2_travail).put(c2_travail_modifier))
+        .route(
+            "/cahier/c2/travaux/{id}",
+            get(c2_travail).put(c2_travail_modifier),
+        )
         .route("/cahier/c2/travaux/{id}/versions", get(c2_travail_versions))
         .route("/cahier/c2/travaux/{id}/retrait", post(c2_travail_retirer))
 }
@@ -90,12 +96,25 @@ struct PeriodeQuery {
     au: NaiveDate,
 }
 
-async fn c2_cours(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CoursSaisieDto>>> {
-    Ok(Json(s.ent.cdt_cours_saisie(&acteur(&session)).await.map_err(map_db)?))
+async fn c2_cours(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<CoursSaisieDto>>> {
+    Ok(Json(
+        s.ent
+            .cdt_cours_saisie(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn c2_natures(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<NatureTravailDto>>> {
-    Ok(Json(s.ent.cdt_natures(&acteur(&session)).await.map_err(map_db)?))
+async fn c2_natures(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<NatureTravailDto>>> {
+    Ok(Json(
+        s.ent.cdt_natures(&acteur(&session)).await.map_err(map_db)?,
+    ))
 }
 
 async fn c2_seances_du_cours(
@@ -104,7 +123,12 @@ async fn c2_seances_du_cours(
     Path(id): Path<Uuid>,
     Query(q): Query<PeriodeQuery>,
 ) -> Res<Json<Vec<SeanceDuCoursDto>>> {
-    Ok(Json(s.ent.cdt_seances_du_cours(&acteur(&session), id, q.du, q.au).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_seances_du_cours(&acteur(&session), id, q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_entree_enregistrer(
@@ -113,11 +137,25 @@ async fn c2_entree_enregistrer(
     Path((cours_id, seance_id)): Path<(Uuid, Uuid)>,
     Json(b): Json<EntreeBody>,
 ) -> Res<Json<EntreeDto>> {
-    Ok(Json(s.ent.cdt_entree_enregistrer(&acteur(&session), cours_id, seance_id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_entree_enregistrer(&acteur(&session), cours_id, seance_id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn c2_entree(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EntreeDto>> {
-    Ok(Json(s.ent.cdt_entree_lire(&acteur(&session), id).await.map_err(map_db)?))
+async fn c2_entree(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EntreeDto>> {
+    Ok(Json(
+        s.ent
+            .cdt_entree_lire(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_entree_versions(
@@ -125,7 +163,12 @@ async fn c2_entree_versions(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<VersionDto>>> {
-    Ok(Json(s.ent.cdt_entree_versions(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_entree_versions(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_entree_retirer(
@@ -134,7 +177,12 @@ async fn c2_entree_retirer(
     Path(id): Path<Uuid>,
     Json(b): Json<RetraitC2Body>,
 ) -> Res<Json<EntreeDto>> {
-    Ok(Json(s.ent.cdt_entree_retirer(&acteur(&session), id, &b.motif).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_entree_retirer(&acteur(&session), id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_entree_copier(
@@ -143,7 +191,12 @@ async fn c2_entree_copier(
     Path(id): Path<Uuid>,
     Json(b): Json<CopieSeanceBody>,
 ) -> Res<Json<Vec<EntreeDto>>> {
-    Ok(Json(s.ent.cdt_entree_copier(&acteur(&session), id, &b.vers).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_entree_copier(&acteur(&session), id, &b.vers)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_contribuer(
@@ -152,7 +205,12 @@ async fn c2_contribuer(
     Path(id): Path<Uuid>,
     Json(b): Json<ContributionBody>,
 ) -> Res<Json<ContributionDto>> {
-    Ok(Json(s.ent.cdt_contribuer(&acteur(&session), id, &b.contenu).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_contribuer(&acteur(&session), id, &b.contenu)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_travaux_creer(
@@ -160,11 +218,28 @@ async fn c2_travaux_creer(
     session: EntSession,
     Json(b): Json<TravailC2Body>,
 ) -> Res<(StatusCode, Json<TravauxCreesDto>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.cdt_travaux_creer(&acteur(&session), b).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .cdt_travaux_creer(&acteur(&session), b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn c2_travail(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<TravailC2Dto>> {
-    Ok(Json(s.ent.cdt_travail_lire(&acteur(&session), id).await.map_err(map_db)?))
+async fn c2_travail(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<TravailC2Dto>> {
+    Ok(Json(
+        s.ent
+            .cdt_travail_lire(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_travail_modifier(
@@ -173,7 +248,12 @@ async fn c2_travail_modifier(
     Path(id): Path<Uuid>,
     Json(b): Json<ModifierTravailC2Body>,
 ) -> Res<Json<TravailModifieDto>> {
-    Ok(Json(s.ent.cdt_travail_modifier(&acteur(&session), id, b).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_travail_modifier(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_travail_versions(
@@ -181,7 +261,12 @@ async fn c2_travail_versions(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<VersionTravailDto>>> {
-    Ok(Json(s.ent.cdt_travail_versions(&acteur(&session), id).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_travail_versions(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn c2_travail_retirer(
@@ -190,13 +275,23 @@ async fn c2_travail_retirer(
     Path(id): Path<Uuid>,
     Json(b): Json<RetraitC2Body>,
 ) -> Res<Json<TravailC2Dto>> {
-    Ok(Json(s.ent.cdt_travail_retirer(&acteur(&session), id, &b.motif).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cdt_travail_retirer(&acteur(&session), id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 fn decoder(f: FichierDepotBody) -> Res<FichierDepot> {
     let contenu = base64::engine::general_purpose::STANDARD
         .decode(f.contenu_base64.trim())
-        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "contenu_base64 invalide".to_string(),
+            )
+        })?;
     Ok(FichierDepot {
         nom: f.nom,
         mime_type: f.mime_type,
@@ -300,7 +395,10 @@ async fn donner_travail(
 ) -> Res<(StatusCode, Json<TravailCreeDto>)> {
     let cible = match (b.classe_id, b.groupe_id) {
         (None, None) => None,
-        (classe_id, groupe_id) => Some(Cible { classe_id, groupe_id }),
+        (classe_id, groupe_id) => Some(Cible {
+            classe_id,
+            groupe_id,
+        }),
     };
     let n = NouveauTravail {
         seance_id: b.seance_id,
@@ -329,7 +427,10 @@ async fn travail(
     Path(id): Path<Uuid>,
 ) -> Res<Json<AgendaItemDto>> {
     Ok(Json(
-        s.ent.cahier_travail(&acteur(&session), id).await.map_err(map_db)?,
+        s.ent
+            .cahier_travail(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
     ))
 }
 
@@ -379,12 +480,14 @@ async fn historique(
         .map_err(map_db)?;
     Ok(Json(
         v.into_iter()
-            .map(|(version, action, created_at, instantane)| VersionHistorique {
-                version,
-                action,
-                created_at,
-                instantane,
-            })
+            .map(
+                |(version, action, created_at, instantane)| VersionHistorique {
+                    version,
+                    action,
+                    created_at,
+                    instantane,
+                },
+            )
             .collect(),
     ))
 }
@@ -423,7 +526,12 @@ async fn piece_seance(
 
 /// Lot C1 : état de la reprise de l'ancien cahier (direction).
 async fn reprise_etat(State(s): State<AppState>, session: EntSession) -> Res<Json<RepriseEtatDto>> {
-    Ok(Json(s.ent.cahier_reprise_etat(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .cahier_reprise_etat(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn retirer_piece(
@@ -570,7 +678,11 @@ async fn viser(
     session: EntSession,
     Json(b): Json<VisaBody>,
 ) -> Res<(StatusCode, Json<VisaDto>)> {
-    let v = s.ent.cahier_viser(&acteur(&session), b).await.map_err(map_db)?;
+    let v = s
+        .ent
+        .cahier_viser(&acteur(&session), b)
+        .await
+        .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 

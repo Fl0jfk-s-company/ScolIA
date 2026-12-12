@@ -21,18 +21,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use domain_eleve::evaluation_moteur::{
-    statistiques_evaluation, Comptage, EntreeCalcul, EvalCalcul, MethodeAnnuelle, MethodeSousMatieres,
-    PonderationGenerale, PonderationNotes, ReglesMoteur, StatutCalcul, TraitementBonus, TraitementNonRendu,
+    statistiques_evaluation, Comptage, EntreeCalcul, EvalCalcul, MethodeAnnuelle,
+    MethodeSousMatieres, PonderationGenerale, PonderationNotes, ReglesMoteur, StatutCalcul,
+    TraitementBonus, TraitementNonRendu,
 };
 use ent_auth::{Action, Role};
 use ent_events::{AggregateKind, MetierEventDraft};
 use ent_types::evaluations_v7::{
     controler_message_revision, controler_reponse_revision, controler_simulation, libelle_dispense,
-    mention_provisoire, AVenirDto, CalendrierPeriodeDto, CoefficientFamilleDto, DemanderRevisionBody,
-    DispenseFamilleDto, EvaluationAnnonceeDto, EvaluationRetireeDto, MatiereReleveDto, ProjetEvaluationDto,
-    RattrapageFamilleDto, ReleveV7Dto, RepondreRevisionBody, ResultatReleveDto, RevisionDto, RevisionPersonnelDto,
-    SimulationBody, SimulationDto, StatsFamilleDto, HORIZON_A_VENIR_JOURS, MAX_REVISIONS_OUVERTES,
-    MENTION_RETIREE, MENTION_SIMULATION,
+    mention_provisoire, AVenirDto, CalendrierPeriodeDto, CoefficientFamilleDto,
+    DemanderRevisionBody, DispenseFamilleDto, EvaluationAnnonceeDto, EvaluationRetireeDto,
+    MatiereReleveDto, ProjetEvaluationDto, RattrapageFamilleDto, ReleveV7Dto, RepondreRevisionBody,
+    ResultatReleveDto, RevisionDto, RevisionPersonnelDto, SimulationBody, SimulationDto,
+    StatsFamilleDto, HORIZON_A_VENIR_JOURS, MAX_REVISIONS_OUVERTES, MENTION_RETIREE,
+    MENTION_SIMULATION,
 };
 use serde_json::json;
 use sqlx::Row;
@@ -137,7 +139,10 @@ fn rang(etat: &str) -> i32 {
 /// Les règles de l'établissement, en phrases pour la famille (EVA-164).
 fn phrases_regles(r: &ReglesMoteur, pas_saisie_m: i64) -> Vec<String> {
     let f = domain_eleve::evaluation_moteur::formater_fr;
-    let mut v = vec![format!("Les moyennes sont calculées sur {}.", f(r.echelle_m))];
+    let mut v = vec![format!(
+        "Les moyennes sont calculées sur {}.",
+        f(r.echelle_m)
+    )];
     v.push(match r.ponderation {
         PonderationNotes::NotesRamenees => {
             "Chaque note est d'abord ramenée sur cette échelle, puis pondérée par le coefficient de l'évaluation.".into()
@@ -153,9 +158,14 @@ fn phrases_regles(r: &ReglesMoteur, pas_saisie_m: i64) -> Vec<String> {
     });
     v.push(match r.bonus {
         TraitementBonus::Ignore => "Les notes bonus ne sont pas prises en compte.".to_string(),
-        TraitementBonus::CommeNormale => "Les notes bonus comptent comme des notes ordinaires.".to_string(),
+        TraitementBonus::CommeNormale => {
+            "Les notes bonus comptent comme des notes ordinaires.".to_string()
+        }
         TraitementBonus::PointsAuDessusDe { seuil_m } => {
-            format!("D'une note bonus, seuls les points au-dessus de {} s'ajoutent.", f(seuil_m))
+            format!(
+                "D'une note bonus, seuls les points au-dessus de {} s'ajoutent.",
+                f(seuil_m)
+            )
         }
     });
     v.push(match r.sous_matieres {
@@ -167,12 +177,20 @@ fn phrases_regles(r: &ReglesMoteur, pas_saisie_m: i64) -> Vec<String> {
         }
     });
     v.push(match r.generale {
-        PonderationGenerale::Ponderee => "La moyenne générale pondère chaque matière par son coefficient.".into(),
-        PonderationGenerale::NonPonderee => "La moyenne générale donne le même poids à chaque matière.".into(),
+        PonderationGenerale::Ponderee => {
+            "La moyenne générale pondère chaque matière par son coefficient.".into()
+        }
+        PonderationGenerale::NonPonderee => {
+            "La moyenne générale donne le même poids à chaque matière.".into()
+        }
     });
     v.push(match r.annuelle {
-        MethodeAnnuelle::MoyenneDesPeriodes => "La moyenne de l'année est la moyenne des périodes.".into(),
-        MethodeAnnuelle::ToutesLesEvaluations => "La moyenne de l'année reprend toutes les évaluations de l'année.".into(),
+        MethodeAnnuelle::MoyenneDesPeriodes => {
+            "La moyenne de l'année est la moyenne des périodes.".into()
+        }
+        MethodeAnnuelle::ToutesLesEvaluations => {
+            "La moyenne de l'année reprend toutes les évaluations de l'année.".into()
+        }
     });
     v.push(format!(
         "Les moyennes sont affichées au {} près ; les notes se saisissent au {} près.",
@@ -671,8 +689,12 @@ impl PgEnt {
         let s = situation_tx(&mut tx, etab, eleve, periode, jour).await?;
         let reglage = regles_tx(&mut tx, etab, s.annee_id).await?;
         let mut coefficients = Vec::new();
-        for (matiere_id, matiere_libelle) in Self::eva_v7_matieres_suivies_tx(&mut tx, etab, eleve, &s).await? {
-            let c = coefficient_matiere_tx(&mut tx, etab, s.annee_id, matiere_id, s.classe_id, s.fin).await?;
+        for (matiere_id, matiere_libelle) in
+            Self::eva_v7_matieres_suivies_tx(&mut tx, etab, eleve, &s).await?
+        {
+            let c =
+                coefficient_matiere_tx(&mut tx, etab, s.annee_id, matiere_id, s.classe_id, s.fin)
+                    .await?;
             coefficients.push(CoefficientFamilleDto {
                 matiere_id,
                 matiere_libelle,
@@ -732,8 +754,15 @@ impl PgEnt {
             statut: StatutCalcul::Note,
             valeur_m: Some(valeur_m),
         };
-        let apres =
-            moyennes_tx_avec(&mut tx, etab, eleve, b.periode_id, true, Some((b.matiere_id, imaginee))).await?;
+        let apres = moyennes_tx_avec(
+            &mut tx,
+            etab,
+            eleve,
+            b.periode_id,
+            true,
+            Some((b.matiere_id, imaginee)),
+        )
+        .await?;
         // Lecture seule : rien n'a été écrit, la transaction se termine sans effet.
         tx.rollback().await.map_err(db)?;
         let de = |m: &crate::evaluations_v1::MoyennesEleve| {
@@ -763,7 +792,9 @@ impl PgEnt {
         role: &str,
         b: &DemanderRevisionBody,
     ) -> Result<RevisionDto, EntDbError> {
-        let r = self.eva_v7_acces_echange(etab, acteur, role, b.eleve_id).await?;
+        let r = self
+            .eva_v7_acces_echange(etab, acteur, role, b.eleve_id)
+            .await?;
         let message = controler_message_revision(&b.message).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Le résultat de l'élève (fiche conservée d'abord) à une évaluation PUBLIÉE et ouverte ; sinon « introuvable »
@@ -797,11 +828,13 @@ impl PgEnt {
             ));
         }
         // Verrou par demandeur : le plafond et l'unicité se vérifient sans course entre deux onglets.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('eva_revision:' || $1::text, 0))")
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('eva_revision:' || $1::text, 0))",
+        )
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let (deja, ouvertes): (bool, i64) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM eva_revision_demande
                              WHERE etablissement_id = $1 AND resultat_id = $2 AND demandeur = $3 AND etat = 'ouverte'),
@@ -818,7 +851,9 @@ impl PgEnt {
             return Err(conflit("une demande est déjà en cours pour ce résultat : attendez la réponse ou retirez-la"));
         }
         if ouvertes >= MAX_REVISIONS_OUVERTES {
-            return Err(conflit("trop de demandes en cours : attendez les réponses avant d'en écrire d'autres"));
+            return Err(conflit(
+                "trop de demandes en cours : attendez les réponses avant d'en écrire d'autres",
+            ));
         }
         let id = Uuid::new_v4();
         let cree_le: DateTime<Utc> = sqlx::query_scalar(
@@ -1063,12 +1098,25 @@ impl PgEnt {
         .map_err(db)?;
         // Ordre des contrôles (règle 5) : une demande inconnue répond comme un droit refusé à qui n'a pas `notes.corriger`.
         let Some(d) = d else {
-            return Err(if corriger { introuvable() } else { EntDbError::Forbidden });
+            return Err(if corriger {
+                introuvable()
+            } else {
+                EntDbError::Forbidden
+            });
         };
         let cours_id: Uuid = d.try_get("cours_id").map_err(db)?;
         let evaluation_id: Uuid = d.try_get("evaluation_id").map_err(db)?;
         let eleve_id: Uuid = d.try_get("eleve_id").map_err(db)?;
-        let acces = Self::eva_v3_acces_tx(&mut tx, etab, acteur, cours_id, jour, etab_lecture, corriger).await?;
+        let acces = Self::eva_v3_acces_tx(
+            &mut tx,
+            etab,
+            acteur,
+            cours_id,
+            jour,
+            etab_lecture,
+            corriger,
+        )
+        .await?;
         // Contre-revue M3 (défaut prudent, D-069) : répondre, geste qui clôt la demande une fois pour toutes, exige la
         // SAISIE effective sur le cours ce jour-là (titulaire, co-enseignant, suppléant en charge), ou `notes.corriger`.
         // La lecture élargie (intervenant, assistant, 7 jours de grâce après la fin) garde la liste, pas la réponse.
@@ -1076,7 +1124,8 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         tx.commit().await.map_err(db)?;
-        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let etat: String = sqlx::query_scalar(
             "SELECT etat FROM eva_revision_demande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",

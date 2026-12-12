@@ -40,8 +40,13 @@ impl ConsommateurAvis {
     /// Vérifie l'assemblage du catalogue : une déclaration invalide **empêche le démarrage**.
     pub fn nouveau() -> Self {
         let violations = verifier_assemblage(NATURES, AVIS);
-        assert!(violations.is_empty(), "catalogue des avis invalide : {violations:#?}");
-        Self { types: types_ecoutes() }
+        assert!(
+            violations.is_empty(),
+            "catalogue des avis invalide : {violations:#?}"
+        );
+        Self {
+            types: types_ecoutes(),
+        }
     }
 }
 
@@ -54,7 +59,9 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         if !(a.filtre)(&vue) {
             continue;
         }
-        let r = reglage_nature(tx, etab, a.nature.code).await.map_err(|e| err(&e))?;
+        let r = reglage_nature(tx, etab, a.nature.code)
+            .await
+            .map_err(|e| err(&e))?;
         if !r.via_brique || r.desactivee {
             continue;
         }
@@ -62,12 +69,13 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             continue;
         };
         // Relecture dans l'établissement de l'événement : un élève d'un autre établissement est introuvable.
-        let existe: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| err(&e))?;
+        let existe: Option<(i32,)> =
+            sqlx::query_as("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(eleve_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|e| err(&e))?;
         if existe.is_none() {
             continue;
         }
@@ -92,10 +100,15 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .map_err(|e| err(&e))?;
     }
     // Annulations : un événement d'annulation retire les avis encore dans leur délai de confirmation.
-    let natures_annulees: Vec<&'static NatureAvisDecl> =
-        NATURES.iter().copied().filter(|n| n.annulee_par.contains(&vue.type_name())).collect();
+    let natures_annulees: Vec<&'static NatureAvisDecl> = NATURES
+        .iter()
+        .copied()
+        .filter(|n| n.annulee_par.contains(&vue.type_name()))
+        .collect();
     if let (false, Some(eleve_id)) = (natures_annulees.is_empty(), vue.eleve_id()) {
-        let jour = vue.payload_jour("jour").or_else(|| vue.payload_jour("debut"));
+        let jour = vue
+            .payload_jour("jour")
+            .or_else(|| vue.payload_jour("debut"));
         for n in natures_annulees {
             let ids: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT a.id FROM ent_ntf_avis a
@@ -115,9 +128,15 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .await
             .map_err(|e| err(&e))?;
             for (id,) in ids {
-                annuler_avis(tx, etab, id, "annulee_par_evenement", evt.event().created_at)
-                    .await
-                    .map_err(|e| err(&e))?;
+                annuler_avis(
+                    tx,
+                    etab,
+                    id,
+                    "annulee_par_evenement",
+                    evt.event().created_at,
+                )
+                .await
+                .map_err(|e| err(&e))?;
             }
         }
     }
@@ -133,7 +152,11 @@ impl Consommateur for ConsommateurAvis {
         self.types
     }
 
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(traiter(tx, evt))
     }
 }

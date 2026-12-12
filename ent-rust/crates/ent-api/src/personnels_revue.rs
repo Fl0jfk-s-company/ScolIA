@@ -19,12 +19,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/personnels/revues-acces", get(lister).post(ouvrir))
         .route("/personnels/revues-acces/{id}", get(detail))
-        .route("/personnels/revues-acces/{id}/lignes/{ligne}/decision", post(decider))
+        .route(
+            "/personnels/revues-acces/{id}/lignes/{ligne}/decision",
+            post(decider),
+        )
         .route("/personnels/revues-acces/{id}/cloture", post(clore))
         .route("/personnels/qualite", get(qualite))
 }
 
-async fn lister(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<RevueAccesResumeDto>>> {
+async fn lister(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<RevueAccesResumeDto>>> {
     state
         .ent
         .revues_acces_for_actor(session.etablissement_id, session.user_id, &session.role)
@@ -33,7 +39,10 @@ async fn lister(State(state): State<AppState>, session: EntSession) -> Res<Json<
         .map_err(map_db)
 }
 
-async fn ouvrir(State(state): State<AppState>, session: EntSession) -> Res<(StatusCode, Json<RevueAccesDto>)> {
+async fn ouvrir(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<(StatusCode, Json<RevueAccesDto>)> {
     state
         .ent
         .ouvrir_revue_acces_for_actor(session.etablissement_id, session.user_id, &session.role)
@@ -42,7 +51,11 @@ async fn ouvrir(State(state): State<AppState>, session: EntSession) -> Res<(Stat
         .map_err(map_db)
 }
 
-async fn detail(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RevueAccesDto>> {
+async fn detail(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RevueAccesDto>> {
     state
         .ent
         .revue_acces_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -59,13 +72,24 @@ async fn decider(
 ) -> Res<Json<RevueAccesDto>> {
     state
         .ent
-        .decider_ligne_revue_for_actor(session.etablissement_id, session.user_id, &session.role, id, ligne, &b)
+        .decider_ligne_revue_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            ligne,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn clore(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RevueAccesDto>> {
+async fn clore(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RevueAccesDto>> {
     state
         .ent
         .clore_revue_acces_for_actor(session.etablissement_id, session.user_id, &session.role, id)
@@ -74,7 +98,10 @@ async fn clore(State(state): State<AppState>, session: EntSession, Path(id): Pat
         .map_err(map_db)
 }
 
-async fn qualite(State(state): State<AppState>, session: EntSession) -> Res<Json<QualitePersonnelsDto>> {
+async fn qualite(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<QualitePersonnelsDto>> {
     state
         .ent
         .qualite_personnels_for_actor(session.etablissement_id, session.user_id, &session.role)

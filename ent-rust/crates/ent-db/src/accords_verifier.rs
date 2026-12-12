@@ -55,7 +55,8 @@ pub(crate) struct ObjetLigne {
     pub desaccord_objet: Option<String>,
 }
 
-pub(crate) const COLONNES_OBJET: &str = "id, code, libelle, nature, regle, avis_eleve_des_ans, droit_lien_code, preuve_min, \
+pub(crate) const COLONNES_OBJET: &str =
+    "id, code, libelle, nature, regle, avis_eleve_des_ans, droit_lien_code, preuve_min, \
     validite, valide_jusqu_au, evenement_fin, sujet_type, actif, desaccord_objet";
 
 pub(crate) async fn objet_par_code(
@@ -95,7 +96,11 @@ pub(crate) async fn version_en_cours(
 fn inconnu(sujets: &[Sujet], raison: &str) -> Vec<VerdictSujet> {
     sujets
         .iter()
-        .map(|s| VerdictSujet { sujet: *s, verdict: Verdict::Inconnu, raison: Some(raison.to_string()) })
+        .map(|s| VerdictSujet {
+            sujet: *s,
+            verdict: Verdict::Inconnu,
+            raison: Some(raison.to_string()),
+        })
         .collect()
 }
 
@@ -103,7 +108,11 @@ impl PgEnt {
     /// Port `verifier` : un verdict par sujet. **N'échoue jamais** : une erreur interne donne `inconnu` pour tous
     /// les sujets (l'appelant refuse l'usage). Appelé par les socles consommateurs (17, 42, 43, 14, 2, 33, 32, 4) après
     /// leur propre contrôle de droits ; pour un acteur humain, voir [`PgEnt::accords_verifier_pour_acteur`].
-    pub async fn accords_verifier(&self, etab: Uuid, demande: &DemandeVerification) -> Vec<VerdictSujet> {
+    pub async fn accords_verifier(
+        &self,
+        etab: Uuid,
+        demande: &DemandeVerification,
+    ) -> Vec<VerdictSujet> {
         let r = async {
             let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             self.verifier_interne(&mut conn, etab, demande).await
@@ -118,10 +127,17 @@ impl PgEnt {
         verdicts
     }
 
-    async fn journal_verification(&self, etab: Uuid, demande: &DemandeVerification) -> Result<(), EntDbError> {
+    async fn journal_verification(
+        &self,
+        etab: Uuid,
+        demande: &DemandeVerification,
+    ) -> Result<(), EntDbError> {
         let mut detail = format!("{}.{}", demande.objet_code, demande.usage_code);
         detail.truncate(80);
-        if !detail.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.:-".contains(c)) {
+        if !detail
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.:-".contains(c))
+        {
             detail = "invalide".to_string();
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -148,8 +164,12 @@ impl PgEnt {
         role: &str,
         demande: &DemandeVerification,
     ) -> Result<Vec<VerdictSujet>, EntDbError> {
-        let portee = self.eleves_autorises(etab, acteur, role, Action::AutorisationsLire).await?;
-        let gerer = self.a_action_etablissement(etab, acteur, role, Action::AutorisationsGerer).await?;
+        let portee = self
+            .eleves_autorises(etab, acteur, role, Action::AutorisationsLire)
+            .await?;
+        let gerer = self
+            .a_action_etablissement(etab, acteur, role, Action::AutorisationsGerer)
+            .await?;
         if portee.as_ref().is_some_and(|p| p.is_empty()) && !gerer {
             // Aucun droit de lecture dans une portée vide : refus net, indiscernable d'une autre absence de droit.
             return Err(EntDbError::Forbidden);
@@ -163,7 +183,10 @@ impl PgEnt {
                 _ => sujets_autorises.push(*s),
             }
         }
-        let interne = DemandeVerification { sujets: sujets_autorises, ..demande.clone() };
+        let interne = DemandeVerification {
+            sujets: sujets_autorises,
+            ..demande.clone()
+        };
         let mut v = self.accords_verifier(etab, &interne).await;
         v.extend(inconnu(&hors_portee, "hors_portee"));
         if !gerer {
@@ -205,7 +228,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         drop(conn);
-        let portee = self.eleves_autorises(etab, acteur, role, Action::AutorisationsLire).await?;
+        let portee = self
+            .eleves_autorises(etab, acteur, role, Action::AutorisationsLire)
+            .await?;
         let visibles: Vec<&(Uuid, String, String)> = noms
             .iter()
             .filter(|(id, _, _)| portee.as_ref().is_none_or(|p| p.contains(id)))
@@ -216,18 +241,28 @@ impl PgEnt {
         let demande = DemandeVerification {
             objet_code: objet_code.to_string(),
             usage_code: usage_code.to_string(),
-            sujets: visibles.iter().map(|(id, _, _)| Sujet::Eleve(*id)).collect(),
+            sujets: visibles
+                .iter()
+                .map(|(id, _, _)| Sujet::Eleve(*id))
+                .collect(),
             jour: None,
         };
-        let verdicts: HashMap<Sujet, Verdict> =
-            self.accords_verifier(etab, &demande).await.into_iter().map(|v| (v.sujet, v.verdict)).collect();
+        let verdicts: HashMap<Sujet, Verdict> = self
+            .accords_verifier(etab, &demande)
+            .await
+            .into_iter()
+            .map(|v| (v.sujet, v.verdict))
+            .collect();
         Ok(visibles
             .into_iter()
             .map(|(id, nom, prenom)| VerdictEleve {
                 eleve_id: *id,
                 nom: nom.clone(),
                 prenom: prenom.clone(),
-                verdict: verdicts.get(&Sujet::Eleve(*id)).copied().unwrap_or(Verdict::Inconnu),
+                verdict: verdicts
+                    .get(&Sujet::Eleve(*id))
+                    .copied()
+                    .unwrap_or(Verdict::Inconnu),
             })
             .collect())
     }
@@ -260,7 +295,8 @@ impl PgEnt {
         let Some((usage_id, usage_mission)) = usage else {
             return Ok(inconnu(sujets, "usage_inconnu"));
         };
-        let Some((version_id, _, _, _, _)) = version_en_cours(&mut *conn, etab, objet.id).await? else {
+        let Some((version_id, _, _, _, _)) = version_en_cours(&mut *conn, etab, objet.id).await?
+        else {
             return Ok(inconnu(sujets, "version_absente"));
         };
         let couvert: Option<(i32,)> = sqlx::query_as(
@@ -282,12 +318,33 @@ impl PgEnt {
         let maintenant = Utc::now();
         let usage_image = usage_d_image(&objet.code, &demande.usage_code);
 
-        let eleves: Vec<Uuid> = sujets.iter().filter_map(|s| if let Sujet::Eleve(e) = s { Some(*e) } else { None }).collect();
-        let personnes: Vec<Uuid> = sujets.iter().filter_map(|s| if let Sujet::Personne(p) = s { Some(*p) } else { None }).collect();
+        let eleves: Vec<Uuid> = sujets
+            .iter()
+            .filter_map(|s| {
+                if let Sujet::Eleve(e) = s {
+                    Some(*e)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let personnes: Vec<Uuid> = sujets
+            .iter()
+            .filter_map(|s| {
+                if let Sujet::Personne(p) = s {
+                    Some(*p)
+                } else {
+                    None
+                }
+            })
+            .collect();
         let tous_ids: Vec<Uuid> = eleves.iter().chain(personnes.iter()).copied().collect();
 
         // Sujets connus de l'établissement (un identifiant d'un autre établissement est inconnu : cloisonnement).
-        let naissances: HashMap<Uuid, Option<NaiveDate>> = sqlx::query_as::<_, (Uuid, Option<NaiveDate>)>(
+        let naissances: HashMap<Uuid, Option<NaiveDate>> = sqlx::query_as::<
+            _,
+            (Uuid, Option<NaiveDate>),
+        >(
             "SELECT id, date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
         )
         .bind(etab)
@@ -297,16 +354,17 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
-        let personnes_connues: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, user_id FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
-        )
-        .bind(etab)
-        .bind(&personnes)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?
-        .into_iter()
-        .collect();
+        let personnes_connues: HashMap<Uuid, Option<Uuid>> =
+            sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+                "SELECT id, user_id FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2)",
+            )
+            .bind(etab)
+            .bind(&personnes)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .collect();
 
         let seuls: HashSet<Uuid> = sqlx::query_as::<_, (Uuid,)>(
             "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) AND ent_eleve_decide_seul($1, id)",
@@ -357,7 +415,8 @@ impl PgEnt {
         for (e, n) in attendus_rows {
             attendus.insert(e, n as usize);
         }
-        let titulaires: HashSet<(Uuid, Uuid)> = liens.into_iter().filter(|(_, u)| !u.is_nil()).collect();
+        let titulaires: HashSet<(Uuid, Uuid)> =
+            liens.into_iter().filter(|(_, u)| !u.is_nil()).collect();
         let comptes: HashSet<(Uuid, Uuid)> = sqlx::query_as::<_, (Uuid, Uuid)>(
             "SELECT eleve_id, user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = ANY($2)",
         )
@@ -483,21 +542,33 @@ impl PgEnt {
                 Sujet::Eleve(e) => match naissances.get(e) {
                     Some(n) => (*e, n.map(|n| age_au(n, jour)), None),
                     None => {
-                        sortie.push(VerdictSujet { sujet: *s, verdict: Verdict::Inconnu, raison: Some("sujet_inconnu".into()) });
+                        sortie.push(VerdictSujet {
+                            sujet: *s,
+                            verdict: Verdict::Inconnu,
+                            raison: Some("sujet_inconnu".into()),
+                        });
                         continue;
                     }
                 },
                 Sujet::Personne(p) => match personnes_connues.get(p) {
                     Some(u) => (*p, None, Some(*u)),
                     None => {
-                        sortie.push(VerdictSujet { sujet: *s, verdict: Verdict::Inconnu, raison: Some("sujet_inconnu".into()) });
+                        sortie.push(VerdictSujet {
+                            sujet: *s,
+                            verdict: Verdict::Inconnu,
+                            raison: Some("sujet_inconnu".into()),
+                        });
                         continue;
                     }
                 },
             };
             // Un objet d'élève ne se vérifie pas pour une personne, et réciproquement.
             if (objet.sujet_type == "eleve") != matches!(s, Sujet::Eleve(_)) {
-                sortie.push(VerdictSujet { sujet: *s, verdict: Verdict::Inconnu, raison: Some("sujet_incompatible".into()) });
+                sortie.push(VerdictSujet {
+                    sujet: *s,
+                    verdict: Verdict::Inconnu,
+                    raison: Some("sujet_incompatible".into()),
+                });
                 continue;
             }
             let mut decisions: Vec<DecisionLue<'_>> = Vec::new();
@@ -506,15 +577,18 @@ impl PgEnt {
                 // de l'élève, ou la personne elle-même (interdiction de communication, fin de lien, retrait du droit :
                 // sa décision ne compte plus).
                 let qualifie = match (l.qualite.as_str(), s) {
-                    ("titulaire" | "tuteur" | "service_gardien" | "delegataire_image" | "curateur_assiste", Sujet::Eleve(e)) => {
-                        titulaires.contains(&(*e, l.decideur_user_id))
-                    }
+                    (
+                        "titulaire" | "tuteur" | "service_gardien" | "delegataire_image"
+                        | "curateur_assiste",
+                        Sujet::Eleve(e),
+                    ) => titulaires.contains(&(*e, l.decideur_user_id)),
                     ("eleve_majeur" | "eleve_avis" | "eleve_cosignataire", Sujet::Eleve(e)) => {
                         comptes.contains(&(*e, l.decideur_user_id))
                     }
                     // Saisie au guichet ou sur papier : l'agent a recueilli la décision de la personne (canal tracé).
                     ("personne_soi", Sujet::Personne(_)) => {
-                        personne_user == Some(Some(l.decideur_user_id)) || matches!(l.canal.as_str(), "guichet" | "papier")
+                        personne_user == Some(Some(l.decideur_user_id))
+                            || matches!(l.canal.as_str(), "guichet" | "papier")
                     }
                     _ => false,
                 };
@@ -539,7 +613,12 @@ impl PgEnt {
             }
             let entree = EntreeVerdict {
                 nature: &objet.nature,
-                regle: regle_effective(&objet.regle, &objet.code, objet.desaccord_objet.as_deref(), &objet.sujet_type),
+                regle: regle_effective(
+                    &objet.regle,
+                    &objet.code,
+                    objet.desaccord_objet.as_deref(),
+                    &objet.sujet_type,
+                ),
                 avis_des_ans: objet.avis_eleve_des_ans,
                 age_eleve: age,
                 usage_mission,
@@ -553,11 +632,18 @@ impl PgEnt {
             let mut verdict = calculer_verdict(&entree);
             // Un désaccord déclaré encore ouvert (socle 4) rend l'accord inutilisable : « désaccord », jamais « autorisé ».
             if desaccords_ouverts.contains(&id)
-                && matches!(verdict, Verdict::Autorise | Verdict::EnAttente | Verdict::ARenouveler | Verdict::Expire)
+                && matches!(
+                    verdict,
+                    Verdict::Autorise | Verdict::EnAttente | Verdict::ARenouveler | Verdict::Expire
+                )
             {
                 verdict = Verdict::Desaccord;
             }
-            sortie.push(VerdictSujet { sujet: *s, verdict, raison: None });
+            sortie.push(VerdictSujet {
+                sujet: *s,
+                verdict,
+                raison: None,
+            });
         }
         Ok(sortie)
     }

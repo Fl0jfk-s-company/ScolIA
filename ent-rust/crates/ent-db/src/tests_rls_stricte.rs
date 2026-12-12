@@ -24,7 +24,10 @@ pub(crate) fn mode_strict_demande() -> bool {
 /// Rôle applicatif strict (idempotent, sérialisé : plusieurs processus de test partagent la base).
 pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
     let mut c = proprietaire.acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut *c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7770042)")
+        .execute(&mut *c)
+        .await
+        .unwrap();
     for sql in [
         format!(
             "DO $$ BEGIN CREATE ROLE {ROLE_STRICT} LOGIN PASSWORD 'rls' NOSUPERUSER NOBYPASSRLS NOCREATEDB \
@@ -45,7 +48,10 @@ pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
     ] {
         sqlx::query(&sql).execute(&mut *c).await.unwrap();
     }
-    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut *c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_unlock(7770042)")
+        .execute(&mut *c)
+        .await
+        .unwrap();
 }
 
 /// Base prête pour une suite : migrée, jeu de labo semé. En mode strict, le `PgEnt` rendu est celui du
@@ -67,7 +73,11 @@ pub(crate) async fn labo_selon_mode(
     let mut u = url::Url::parse(url).unwrap();
     u.set_username(ROLE_STRICT).unwrap();
     u.set_password(Some("rls")).unwrap();
-    let pool_app = PgPoolOptions::new().max_connections(5).connect(u.as_str()).await.unwrap();
+    let pool_app = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(u.as_str())
+        .await
+        .unwrap();
     let mut strict = PgEnt::from_pool(pool_app);
     installer(&mut strict);
     // Préparation par le propriétaire (le jeu de labo n'est pas le périmètre testé).
@@ -87,21 +97,35 @@ pub(crate) async fn seed_supplementaire(ent: &PgEnt) -> LaboCast {
 /// ne voit rien, et un `TenantTx` strict voit exactement son établissement.
 #[tokio::test]
 async fn harnais_strict_est_bien_strict() {
-    let Some(url) = crate::url_guard::url_labo_ou_echec() else { return };
+    let Some(url) = crate::url_guard::url_labo_ou_echec() else {
+        return;
+    };
     if !mode_strict_demande() {
         return;
     }
     let (ent, cast) = labo_selon_mode(&url, |_| {}).await;
-    let (sans_contexte,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_eleve").fetch_one(ent.pool()).await.unwrap();
-    assert_eq!(sans_contexte, 0, "sans contexte, le rôle strict ne doit rien voir");
-    let (role,): (String,) = sqlx::query_as("SELECT current_user::text").fetch_one(ent.pool()).await.unwrap();
-    assert_eq!(role, ROLE_STRICT);
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), cast.etablissement_id).await.unwrap();
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_membership WHERE etablissement_id = $1")
-        .bind(cast.etablissement_id)
-        .fetch_one(&mut *tx)
+    let (sans_contexte,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_eleve")
+        .fetch_one(ent.pool())
         .await
         .unwrap();
+    assert_eq!(
+        sans_contexte, 0,
+        "sans contexte, le rôle strict ne doit rien voir"
+    );
+    let (role,): (String,) = sqlx::query_as("SELECT current_user::text")
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(role, ROLE_STRICT);
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), cast.etablissement_id)
+        .await
+        .unwrap();
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM ent_membership WHERE etablissement_id = $1")
+            .bind(cast.etablissement_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     assert!(n > 0);
 }
 

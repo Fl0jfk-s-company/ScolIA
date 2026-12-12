@@ -88,7 +88,13 @@ pub(super) async fn campagne_cap(
 }
 
 /// Dossier déposé par un déposant vérifié, pris en charge par le secrétariat.
-pub(super) async fn dossier(ent: &PgEnt, c: &LaboCast, camp: Uuid, prenom: &str, second: Option<&str>) -> Dos {
+pub(super) async fn dossier(
+    ent: &PgEnt,
+    c: &LaboCast,
+    camp: Uuid,
+    prenom: &str,
+    second: Option<&str>,
+) -> Dos {
     let etab = c.etablissement_id;
     let (a, ar) = adm(c);
     let mail = email(prenom);
@@ -169,7 +175,11 @@ pub(super) async fn etat(ent: &PgEnt, etab: Uuid, d: &Dos) -> String {
     .unwrap()
 }
 
-pub(super) async fn proposition_ouverte(ent: &PgEnt, etab: Uuid, d: &Dos) -> Option<(Uuid, String)> {
+pub(super) async fn proposition_ouverte(
+    ent: &PgEnt,
+    etab: Uuid,
+    d: &Dos,
+) -> Option<(Uuid, String)> {
     sqlx::query_as(
         "SELECT id, statut FROM ent_inscription_proposition_place
           WHERE etablissement_id = $1 AND dossier_id = $2 AND statut IN ('designee', 'envoyee')",
@@ -299,7 +309,8 @@ async fn i5_motif_interne_obligatoire_et_ajout_seul() {
         ["refuse", "admis"]
     );
     assert_eq!(
-        h[0].motif_interne.as_deref(), Some("Dossier hors secteur"),
+        h[0].motif_interne.as_deref(),
+        Some("Dossier hors secteur"),
         "l'ancienne ligne est intacte"
     );
 }
@@ -413,8 +424,8 @@ async fn i5_sous_reserve_et_confirmation_mecanique() {
             d.id,
             "reserve",
             &RemplirConditionBody::default(),
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .is_err());
     let c1 = ent
@@ -428,8 +439,8 @@ async fn i5_sous_reserve_et_confirmation_mecanique() {
                 motif: Some("décision reçue".into()),
                 source_ref: None,
             },
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .unwrap();
     assert!(c1.confirme, "toutes les conditions remplies : confirmé");
@@ -738,7 +749,9 @@ async fn i5_passer_son_tour_et_expiration_constatee() {
     assert_eq!(etat(&ent, etab, &d3).await, "sans_suite");
     // La place est libre (une place **ultérieure**) : le deuxième, écarté auparavant pour l'autre place, redevient
     // désignable à son rang (D-069 M11) — désigné, jamais envoyé.
-    assert!(proposition_ouverte(&ent, etab, &b).await.is_some_and(|p| p.1 == "designee"));
+    assert!(proposition_ouverte(&ent, etab, &b)
+        .await
+        .is_some_and(|p| p.1 == "designee"));
     let l = ent
         .liste_attente_for_actor(etab, u, r, offre)
         .await
@@ -958,8 +971,8 @@ async fn i5_conditions_reponse_famille_et_levee() {
             d.id,
             "reponse_famille",
             &RemplirConditionBody::default(),
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .is_err());
     assert!(ent
@@ -1023,8 +1036,8 @@ async fn i5_conditions_reponse_famille_et_levee() {
             d.id,
             "contrat_signe",
             &RemplirConditionBody::default(),
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .is_err(),
         "déjà remplie"
@@ -1039,8 +1052,8 @@ async fn i5_conditions_reponse_famille_et_levee() {
             &MotifBody {
                 motif: "geste commercial".into()
             },
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .is_err(),
         "levée réservée à la direction"
@@ -1053,8 +1066,8 @@ async fn i5_conditions_reponse_famille_et_levee() {
             d.id,
             "frais_payes",
             &MotifBody { motif: "x".into() },
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .is_err(),
         "motif obligatoire"
@@ -1069,8 +1082,8 @@ async fn i5_conditions_reponse_famille_et_levee() {
             &MotifBody {
                 motif: "Famille en difficulté, échelonnement convenu".into(),
             },
-        maintenant(),
-    )
+            maintenant(),
+        )
         .await
         .unwrap();
     assert!(fin.confirme && fin.toutes_remplies);

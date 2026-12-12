@@ -14,10 +14,18 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
 }
 
 fn instant() -> NaiveDateTime {
-    NaiveDate::from_ymd_opt(2026, 11, 12).unwrap().and_hms_opt(9, 30, 0).unwrap()
+    NaiveDate::from_ymd_opt(2026, 11, 12)
+        .unwrap()
+        .and_hms_opt(9, 30, 0)
+        .unwrap()
 }
 
-async fn page(ent: &PgEnt, etab: uuid::Uuid, user: uuid::Uuid, role: ent_auth::Role) -> PortailAujourdhui {
+async fn page(
+    ent: &PgEnt,
+    etab: uuid::Uuid,
+    user: uuid::Uuid,
+    role: ent_auth::Role,
+) -> PortailAujourdhui {
     ent.portail_aujourdhui(etab, user, role.as_str(), instant())
         .await
         .unwrap_or_else(|e| panic!("portail {role:?} : {e:?}"))
@@ -38,26 +46,53 @@ async fn chaque_profil_recoit_ses_tuiles_et_pas_celles_des_autres() {
 
     let direction = page(&ent, e, c.direction.user_id, c.direction.role).await;
     assert_eq!(direction.profil, ProfilPortail::Direction);
-    assert_eq!(direction.jour, instant().date(), "le jour vient de l'appelant (heure de l'établissement)");
-    assert!(codes(&direction).contains(&"direction.protections"), "témoin direction : {:?}", codes(&direction));
+    assert_eq!(
+        direction.jour,
+        instant().date(),
+        "le jour vient de l'appelant (heure de l'établissement)"
+    );
+    assert!(
+        codes(&direction).contains(&"direction.protections"),
+        "témoin direction : {:?}",
+        codes(&direction)
+    );
     assert!(codes(&direction).contains(&"personnels.absences"));
 
     let cpe = page(&ent, e, c.cpe.user_id, c.cpe.role).await;
     assert_eq!(cpe.profil, ProfilPortail::VieScolaire);
-    assert!(codes(&cpe).contains(&"vs.jour"), "témoin CPE : {:?}", codes(&cpe));
+    assert!(
+        codes(&cpe).contains(&"vs.jour"),
+        "témoin CPE : {:?}",
+        codes(&cpe)
+    );
     assert!(!codes(&cpe).contains(&"direction.protections"));
-    assert!(!codes(&cpe).contains(&"personnels.absences"), "absences de personnels : direction seule");
+    assert!(
+        !codes(&cpe).contains(&"personnels.absences"),
+        "absences de personnels : direction seule"
+    );
 
     let prof = page(&ent, e, c.prof.user_id, c.prof.role).await;
     assert_eq!(prof.profil, ProfilPortail::Professeur);
     assert!(codes(&prof).contains(&"edt.journee"));
-    for interdit in ["vs.jour", "direction.protections", "personnels.absences", "inscriptions.instruire"] {
-        assert!(!codes(&prof).contains(&interdit), "le professeur ne doit pas recevoir {interdit}");
+    for interdit in [
+        "vs.jour",
+        "direction.protections",
+        "personnels.absences",
+        "inscriptions.instruire",
+    ] {
+        assert!(
+            !codes(&prof).contains(&interdit),
+            "le professeur ne doit pas recevoir {interdit}"
+        );
     }
 
     let secr = page(&ent, e, c.administratif.user_id, c.administratif.role).await;
     assert_eq!(secr.profil, ProfilPortail::Secretariat);
-    assert!(codes(&secr).contains(&"inscriptions.instruire"), "témoin secrétariat : {:?}", codes(&secr));
+    assert!(
+        codes(&secr).contains(&"inscriptions.instruire"),
+        "témoin secrétariat : {:?}",
+        codes(&secr)
+    );
 
     let compta = page(&ent, e, c.compta.user_id, c.compta.role).await;
     assert_eq!(compta.profil, ProfilPortail::Comptabilite);
@@ -65,7 +100,11 @@ async fn chaque_profil_recoit_ses_tuiles_et_pas_celles_des_autres() {
 
     // Aucune tuile d'erreur 403 : une tuile est soit permise, soit absente (DP-06).
     for p in [&direction, &cpe, &prof, &secr, &compta] {
-        assert!(p.tuiles.iter().all(|t| t.etat != EtatTuile::Indisponible), "source indisponible : {:?}", codes(p));
+        assert!(
+            p.tuiles.iter().all(|t| t.etat != EtatTuile::Indisponible),
+            "source indisponible : {:?}",
+            codes(p)
+        );
     }
 }
 
@@ -76,8 +115,18 @@ async fn la_famille_voit_ses_enfants_et_aucune_note_ni_autre_foyer() {
 
     let lea = page(&ent, e, c.parent_lea.user_id, c.parent_lea.role).await;
     assert_eq!(lea.profil, ProfilPortail::Famille);
-    for attendu in ["afaire.famille", "edt.enfants", "messagerie.non_lus", "annonces.une", "notes.geste"] {
-        assert!(codes(&lea).contains(&attendu), "témoin famille : {attendu} dans {:?}", codes(&lea));
+    for attendu in [
+        "afaire.famille",
+        "edt.enfants",
+        "messagerie.non_lus",
+        "annonces.une",
+        "notes.geste",
+    ] {
+        assert!(
+            codes(&lea).contains(&attendu),
+            "témoin famille : {attendu} dans {:?}",
+            codes(&lea)
+        );
     }
     // DP-01 : la tuile annonces n'est plus une erreur « non disponible pour votre profil ».
     assert!(lea.tuiles.iter().all(|t| t.etat != EtatTuile::Indisponible));
@@ -85,8 +134,17 @@ async fn la_famille_voit_ses_enfants_et_aucune_note_ni_autre_foyer() {
     let notes = lea.tuiles.iter().find(|t| t.code == "notes.geste").unwrap();
     assert!(notes.sur_geste && notes.lignes.is_empty() && notes.nombre.is_none());
     // Ni vie scolaire, ni inscription, ni protection pour une famille.
-    for interdit in ["vs.jour", "inscriptions.instruire", "direction.protections", "personnels.absences", "accueil.absence"] {
-        assert!(!codes(&lea).contains(&interdit), "la famille ne doit pas recevoir {interdit}");
+    for interdit in [
+        "vs.jour",
+        "inscriptions.instruire",
+        "direction.protections",
+        "personnels.absences",
+        "accueil.absence",
+    ] {
+        assert!(
+            !codes(&lea).contains(&interdit),
+            "la famille ne doit pas recevoir {interdit}"
+        );
     }
 
     // Aucune fuite entre foyers : le foyer de Tom ne contient rien du foyer de Léa, et inversement.
@@ -94,18 +152,37 @@ async fn la_famille_voit_ses_enfants_et_aucune_note_ni_autre_foyer() {
     let (t_lea, t_tom) = (texte(&lea), texte(&tom));
     let lea_prenom = &c.eleves[0].prenom;
     let tom_prenom = &c.eleves[1].prenom;
-    assert!(!t_tom.contains(lea_prenom.as_str()) && !t_tom.contains(&c.eleves[0].nom), "fuite Léa → Tom");
-    assert!(!t_lea.contains(tom_prenom.as_str()) && !t_lea.contains(&c.eleves[1].nom), "fuite Tom → Léa");
+    assert!(
+        !t_tom.contains(lea_prenom.as_str()) && !t_tom.contains(&c.eleves[0].nom),
+        "fuite Léa → Tom"
+    );
+    assert!(
+        !t_lea.contains(tom_prenom.as_str()) && !t_lea.contains(&c.eleves[1].nom),
+        "fuite Tom → Léa"
+    );
 }
 
 #[tokio::test]
 async fn parent_sans_droit_de_decision_n_a_aucune_tache_et_une_mention_sobre() {
     let Some((ent, c)) = labo().await else { return };
     // Le lien de Draco n'a pas `peut_justifier_absence` (graine) : informé, jamais sollicité (R-PO8).
-    let tom = page(&ent, c.etablissement_id, c.parent_tom.user_id, c.parent_tom.role).await;
-    let t = tom.tuiles.iter().find(|t| t.code == "afaire.famille").expect("tuile à faire");
+    let tom = page(
+        &ent,
+        c.etablissement_id,
+        c.parent_tom.user_id,
+        c.parent_tom.role,
+    )
+    .await;
+    let t = tom
+        .tuiles
+        .iter()
+        .find(|t| t.code == "afaire.famille")
+        .expect("tuile à faire");
     assert_eq!(t.nombre, Some(0));
-    assert!(t.lignes.iter().any(|l| l.libelle.contains("titulaires de l'autorité parentale")));
+    assert!(t
+        .lignes
+        .iter()
+        .any(|l| l.libelle.contains("titulaires de l'autorité parentale")));
 }
 
 #[tokio::test]
@@ -116,23 +193,49 @@ async fn un_autre_etablissement_ne_revele_rien() {
         return; // le semis réutilise l'établissement : rien à mesurer ici
     }
     // Témoin : dans son établissement, la famille voit son enfant.
-    let ok = page(&ent, c.etablissement_id, c.parent_lea.user_id, c.parent_lea.role).await;
-    assert!(texte(&ok).contains(c.eleves[0].prenom.as_str()) || ok.tuiles.iter().any(|t| t.code == "edt.enfants"));
+    let ok = page(
+        &ent,
+        c.etablissement_id,
+        c.parent_lea.user_id,
+        c.parent_lea.role,
+    )
+    .await;
+    assert!(
+        texte(&ok).contains(c.eleves[0].prenom.as_str())
+            || ok.tuiles.iter().any(|t| t.code == "edt.enfants")
+    );
     // Attaque : mêmes identifiants de compte présentés à l'autre établissement (contexte forgé).
     let croise = ent
-        .portail_aujourdhui(autre.etablissement_id, c.parent_lea.user_id, c.parent_lea.role.as_str(), instant())
+        .portail_aujourdhui(
+            autre.etablissement_id,
+            c.parent_lea.user_id,
+            c.parent_lea.role.as_str(),
+            instant(),
+        )
         .await;
     if let Ok(p) = croise {
         let t = texte(&p);
-        assert!(!t.contains(c.eleves[0].prenom.as_str()), "fuite inter-établissements");
-        assert!(!t.contains(autre.eleves[0].prenom.as_str()) || p.tuiles.iter().all(|x| x.lignes.iter().all(|l| !l.libelle.contains(&autre.eleves[0].nom))), "enfant d'un autre établissement");
+        assert!(
+            !t.contains(c.eleves[0].prenom.as_str()),
+            "fuite inter-établissements"
+        );
+        assert!(
+            !t.contains(autre.eleves[0].prenom.as_str())
+                || p.tuiles.iter().all(|x| x
+                    .lignes
+                    .iter()
+                    .all(|l| !l.libelle.contains(&autre.eleves[0].nom))),
+            "enfant d'un autre établissement"
+        );
     }
 }
 
 #[tokio::test]
 async fn l_eleve_voit_sa_journee_sans_note() {
     let Some((ent, c)) = labo().await else { return };
-    let Some(compte) = c.eleves.iter().find_map(|e| e.compte.clone()) else { return };
+    let Some(compte) = c.eleves.iter().find_map(|e| e.compte.clone()) else {
+        return;
+    };
     let p = page(&ent, c.etablissement_id, compte.user_id, compte.role).await;
     assert_eq!(p.profil, ProfilPortail::Eleve);
     assert!(codes(&p).contains(&"edt.journee"));
@@ -143,6 +246,8 @@ async fn l_eleve_voit_sa_journee_sans_note() {
 #[tokio::test]
 async fn role_inconnu_refuse() {
     let Some((ent, c)) = labo().await else { return };
-    let r = ent.portail_aujourdhui(c.etablissement_id, c.direction.user_id, "pirate", instant()).await;
+    let r = ent
+        .portail_aujourdhui(c.etablissement_id, c.direction.user_id, "pirate", instant())
+        .await;
     assert!(matches!(r, Err(EntDbError::Forbidden)));
 }

@@ -48,20 +48,36 @@ fn d01_le_parent_ne_recoit_pas_la_note_confidentielle_en_ecrivant_la_fiche() {
         let chemin = format!("/eleves/{eleve}/fiche-sante");
         let secret = "NOTE-CONFIDENTIELLE-D01";
         let r = m
-            .appel("PUT", &chemin, Some(m.jeton(Infirmiere)), Some(&fiche(secret)))
+            .appel(
+                "PUT",
+                &chemin,
+                Some(m.jeton(Infirmiere)),
+                Some(&fiche(secret)),
+            )
             .await;
         assert!(r.est_succes(), "infirmière : {}", r.texte);
         assert!(r.texte.contains(secret), "l'infirmière voit sa note");
 
         let r = m
-            .appel("PUT", &chemin, Some(m.jeton(Parent)), Some(&fiche("tentative parent")))
+            .appel(
+                "PUT",
+                &chemin,
+                Some(m.jeton(Parent)),
+                Some(&fiche("tentative parent")),
+            )
             .await;
         assert!(r.est_succes(), "parent lié : {}", r.texte);
-        assert!(!r.texte.contains(secret), "note confidentielle rendue au parent : {}", r.texte);
+        assert!(
+            !r.texte.contains(secret),
+            "note confidentielle rendue au parent : {}",
+            r.texte
+        );
         assert!(!r.texte.contains("tentative parent"), "{}", r.texte);
 
         // La note n'a pas été écrasée par le parent, et la lecture reste filtrée.
-        let r = m.appel("GET", &chemin, Some(m.jeton(Infirmiere)), None).await;
+        let r = m
+            .appel("GET", &chemin, Some(m.jeton(Infirmiere)), None)
+            .await;
         assert!(r.texte.contains(secret), "note conservée : {}", r.texte);
         let r = m.appel("GET", &chemin, Some(m.jeton(Parent)), None).await;
         assert!(!r.texte.contains(secret), "{}", r.texte);
@@ -79,7 +95,12 @@ fn d02_les_routes_psy_sont_sous_le_verrou_module_sante() {
         let psy_id = *m.b.user_ids.get(&Psy).expect("psy B");
         let etab = m.b.objets.etab;
         let off = m
-            .appel("POST", "/labo/sante/niveau", Some(&tok), Some(&json!({"actif": false})))
+            .appel(
+                "POST",
+                "/labo/sante/niveau",
+                Some(&tok),
+                Some(&json!({"actif": false})),
+            )
             .await;
         assert!(off.est_succes(), "désactivation : {}", off.texte);
 
@@ -100,21 +121,35 @@ fn d02_les_routes_psy_sont_sous_le_verrou_module_sante() {
         let r = ent
             .get_dossier_psy_for_actor(etab, psy_id, "psychologue", eleve)
             .await;
-        assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)), "dossier psy : {r:?}");
+        assert!(
+            matches!(r, Err(ent_db::EntDbError::Forbidden)),
+            "dossier psy : {r:?}"
+        );
         let r = ent
             .list_entretiens_psy_for_actor(etab, psy_id, "psychologue", None, None)
             .await;
-        assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)), "entretiens psy : {r:?}");
+        assert!(
+            matches!(r, Err(ent_db::EntDbError::Forbidden)),
+            "entretiens psy : {r:?}"
+        );
         let r = ent
             .list_rdvs_psy_for_actor(etab, psy_id, "psychologue", None, None)
             .await;
-        assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)), "rdv psy : {r:?}");
+        assert!(
+            matches!(r, Err(ent_db::EntDbError::Forbidden)),
+            "rdv psy : {r:?}"
+        );
         let r = ent.exiger_module_sante(etab).await;
         assert!(matches!(r, Err(ent_db::EntDbError::Forbidden)));
 
         // Réactivé : le psychologue retrouve l'accès (le verrou ne casse pas le cas normal).
         let on = m
-            .appel("POST", "/labo/sante/niveau", Some(&tok), Some(&json!({"actif": true})))
+            .appel(
+                "POST",
+                "/labo/sante/niveau",
+                Some(&tok),
+                Some(&json!({"actif": true})),
+            )
             .await;
         assert!(on.est_succes(), "{}", on.texte);
         let r = m.appel("GET", "/psy/entretiens", Some(&psy), None).await;
@@ -201,7 +236,10 @@ fn a02_documents_lire_n_ouvre_que_les_documents_standard() {
                 admin,
                 "direction",
                 ent_db::RoleSaisie {
-                    nom: format!("Lecteur documents {}", &Uuid::new_v4().simple().to_string()[..6]),
+                    nom: format!(
+                        "Lecteur documents {}",
+                        &Uuid::new_v4().simple().to_string()[..6]
+                    ),
                     description: None,
                     modele: None,
                     droits: vec![ent_db::Droit {
@@ -228,8 +266,14 @@ fn a02_documents_lire_n_ouvre_que_les_documents_standard() {
             }
         };
         assert!(peut(std).await, "standard lisible avec documents.lire");
-        assert!(!peut(restreint).await, "restreint ne doit pas s'ouvrir avec documents.lire seul");
-        assert!(!peut(sante).await, "santé ne doit pas s'ouvrir avec documents.lire seul");
+        assert!(
+            !peut(restreint).await,
+            "restreint ne doit pas s'ouvrir avec documents.lire seul"
+        );
+        assert!(
+            !peut(sante).await,
+            "santé ne doit pas s'ouvrir avec documents.lire seul"
+        );
 
         // Profils par défaut : la direction lit le standard et le restreint (gerer_droits) ; depuis le
         // socle 34 S0 (SD-05, secret médical), la pièce de santé n'est lue que de l'infirmerie.
@@ -277,23 +321,47 @@ fn a03_la_liste_des_documents_ne_revele_pas_les_pieces_restreintes_aux_familles(
                 .iter()
                 .map(|d| d["id"].as_str().unwrap_or("").to_string())
                 .collect();
-            assert!(!ids.contains(&restreint.to_string()), "{a:?} voit l'existence d'une pièce restreinte");
-            assert!(!ids.contains(&standard.to_string()), "{a:?} voit une pièce interne hors tiroir famille");
+            assert!(
+                !ids.contains(&restreint.to_string()),
+                "{a:?} voit l'existence d'une pièce restreinte"
+            );
+            assert!(
+                !ids.contains(&standard.to_string()),
+                "{a:?} voit une pièce interne hors tiroir famille"
+            );
             assert!(!r.texte.contains("CODE-A03"), "{a:?} : code fuité");
             // Les titres exacts, pas la sous-chaîne « A03 » : un code d'une autre pièce, tiré au hasard
             // (UUID en majuscules), peut contenir « A03 » (faux rouge du run 470 d'ENT).
             for titre in ["Information préoccupante A03", "Note interne A03"] {
-                assert!(!r.texte.contains(titre), "{a:?} : titre fuité : {}", r.texte);
+                assert!(
+                    !r.texte.contains(titre),
+                    "{a:?} : titre fuité : {}",
+                    r.texte
+                );
             }
         }
 
         // Le personnel autorisé voit tout ; le personnel sans droit voit l'existence mais ni code ni source.
-        let r = m.appel("GET", &chemin, Some(m.jeton(Direction)), None).await;
-        assert!(r.texte.contains("Information préoccupante A03"), "{}", r.texte);
+        let r = m
+            .appel("GET", &chemin, Some(m.jeton(Direction)), None)
+            .await;
+        assert!(
+            r.texte.contains("Information préoccupante A03"),
+            "{}",
+            r.texte
+        );
         let r = m.appel("GET", &chemin, Some(m.jeton(Compta)), None).await;
         if r.est_succes() {
-            assert!(!r.texte.contains("CODE-A03"), "code visible du personnel sans droit : {}", r.texte);
-            assert!(!r.texte.contains("Information préoccupante A03"), "{}", r.texte);
+            assert!(
+                !r.texte.contains("CODE-A03"),
+                "code visible du personnel sans droit : {}",
+                r.texte
+            );
+            assert!(
+                !r.texte.contains("Information préoccupante A03"),
+                "{}",
+                r.texte
+            );
         }
     });
 }

@@ -327,7 +327,8 @@ pub fn reservee_a(nature: &str, de: &str, vers: &str) -> Option<Cause> {
     if de == "validee" && matches!(vers, "confirme" | "confirmee" | "complete") {
         return Some(Cause::AnnulationValidation);
     }
-    if vers == "bloque_desaccord" || (de == "bloque_desaccord" && !matches!(vers, "annule" | "retire"))
+    if vers == "bloque_desaccord"
+        || (de == "bloque_desaccord" && !matches!(vers, "annule" | "retire"))
     {
         return Some(Cause::Blocage);
     }
@@ -359,7 +360,9 @@ pub fn verifier_transition(
             Cause::AnnulationValidation => {
                 "une validation ne se défait que par son annulation motivée"
             }
-            Cause::Decision => "une décision se prend par la décision, pas par un changement d'étape",
+            Cause::Decision => {
+                "une décision se prend par la décision, pas par un changement d'étape"
+            }
             Cause::Blocage => "le blocage pour désaccord se pose et se lève par son action dédiée",
             Cause::Etape => "transition réservée",
         }),
@@ -426,7 +429,10 @@ mod tests {
         for n in NATURES {
             for de in etats(n) {
                 for vers in cibles(n, de) {
-                    assert!(etats(n).contains(vers), "{n}: {de} → {vers} sort de la nature");
+                    assert!(
+                        etats(n).contains(vers),
+                        "{n}: {de} → {vers} sort de la nature"
+                    );
                     assert_ne!(de, vers, "{n}: {de} → lui-même");
                 }
             }
@@ -470,22 +476,44 @@ mod tests {
             verifier_transition("admission", "validee", "confirme", Cause::Etape).is_err(),
             "une validation ne se défait pas par un changement d'étape"
         );
-        assert!(verifier_transition("admission", "validee", "confirme", Cause::AnnulationValidation).is_ok());
+        assert!(verifier_transition(
+            "admission",
+            "validee",
+            "confirme",
+            Cause::AnnulationValidation
+        )
+        .is_ok());
     }
 
     #[test]
     fn une_decision_ne_passe_pas_par_une_etape() {
         assert!(verifier_transition("admission", "en_instruction", "admis", Cause::Etape).is_err());
-        assert!(verifier_transition("admission", "en_instruction", "admis", Cause::Decision).is_ok());
+        assert!(
+            verifier_transition("admission", "en_instruction", "admis", Cause::Decision).is_ok()
+        );
         // Le retour à « admis » depuis « confirmé » (condition de nouveau non remplie) est une étape.
         assert!(verifier_transition("admission", "confirme", "admis", Cause::Etape).is_ok());
     }
 
     #[test]
     fn le_blocage_a_son_action() {
-        assert!(verifier_transition("admission", "en_instruction", "bloque_desaccord", Cause::Etape).is_err());
-        assert!(verifier_transition("admission", "en_instruction", "bloque_desaccord", Cause::Blocage).is_ok());
-        assert!(verifier_transition("admission", "bloque_desaccord", "annule", Cause::Etape).is_ok());
+        assert!(verifier_transition(
+            "admission",
+            "en_instruction",
+            "bloque_desaccord",
+            Cause::Etape
+        )
+        .is_err());
+        assert!(verifier_transition(
+            "admission",
+            "en_instruction",
+            "bloque_desaccord",
+            Cause::Blocage
+        )
+        .is_ok());
+        assert!(
+            verifier_transition("admission", "bloque_desaccord", "annule", Cause::Etape).is_ok()
+        );
         assert!(retour_de_blocage_admis(Some("admis"), "admis"));
         assert!(!retour_de_blocage_admis(Some("admis"), "confirme"));
         assert!(retour_de_blocage_admis(Some("admis"), "annule"));
@@ -502,8 +530,15 @@ mod tests {
     fn la_traduction_du_statut_historique_donne_un_etat_valide() {
         for n in NATURES {
             for s in [
-                "brouillon", "deposee", "en_instruction", "incomplet", "liste_attente", "admis",
-                "refuse", "validee", "desistement",
+                "brouillon",
+                "deposee",
+                "en_instruction",
+                "incomplet",
+                "liste_attente",
+                "admis",
+                "refuse",
+                "validee",
+                "desistement",
             ] {
                 if let Some(e) = etat_depuis_statut(n, s) {
                     assert!(etats(n).contains(&e), "{n}: {s} → {e}");

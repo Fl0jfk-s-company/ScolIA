@@ -36,11 +36,18 @@ const ISSUES_REPONSE: &[&str] = &["proposee", "refusee", "sans_suite"];
 /// États d'absence pour lesquels une suppléance se demande ou se nomme : jamais un simple signalement
 /// (R-AP46), une annulation, un refus ou une absence close.
 const ETATS_SUPPLEABLES: &[&str] = &[
-    "declaree", "en_instruction", "validee", "prise_en_compte", "decision_employeur", "contestee", "traitee",
+    "declaree",
+    "en_instruction",
+    "validee",
+    "prise_en_compte",
+    "decision_employeur",
+    "contestee",
+    "traitee",
     "prevue",
 ];
 /// Réponses d'impact qui couvrent déjà une séance (une autre réponse que la suppléance).
-const ETATS_DEJA_REPONDUS: &[&str] = &["remplace", "autre_cours", "deplace", "continuite", "annule"];
+const ETATS_DEJA_REPONDUS: &[&str] =
+    &["remplace", "autre_cours", "deplace", "continuite", "annule"];
 
 pub const EVT_SUPPLEANCE_DEMANDEE: &str = "absence_personnel.suppleance_demandee";
 pub const EVT_SUPPLEANCE_REPONDUE: &str = "absence_personnel.suppleance_repondue";
@@ -60,7 +67,11 @@ pub struct SuppleanceFait {
 }
 
 /// Premier jour de présence réelle du suppléant (CAP-37).
-pub fn debut_effectif(du: NaiveDate, installation_requise: bool, installe_le: Option<NaiveDate>) -> Option<NaiveDate> {
+pub fn debut_effectif(
+    du: NaiveDate,
+    installation_requise: bool,
+    installe_le: Option<NaiveDate>,
+) -> Option<NaiveDate> {
     if !installation_requise {
         return Some(du);
     }
@@ -90,27 +101,53 @@ pub struct EtapeCalculee {
 /// * pas de suppléance : une proposition de l'employeur → `propose` ; une demande sans proposition (en attente,
 ///   refusée, sans suite) → `en_recherche` ; rien → pas d'étape.
 pub fn etape_remplacement(f: &FaitsRemplacement, jour: NaiveDate) -> Option<EtapeCalculee> {
-    let vivantes: Vec<&SuppleanceFait> = f.suppleances.iter().filter(|s| s.au.is_none_or(|a| a >= jour)).collect();
+    let vivantes: Vec<&SuppleanceFait> = f
+        .suppleances
+        .iter()
+        .filter(|s| s.au.is_none_or(|a| a >= jour))
+        .collect();
     if !f.suppleances.is_empty() && vivantes.is_empty() {
         let derniere = f.suppleances.iter().max_by_key(|s| s.au)?;
-        return Some(EtapeCalculee { etape: "termine", suppleant: Some(derniere.agent_id), a_partir_du: Some(derniere.du) });
+        return Some(EtapeCalculee {
+            etape: "termine",
+            suppleant: Some(derniere.agent_id),
+            a_partir_du: Some(derniere.du),
+        });
     }
     if let Some(en_cours) = vivantes
         .iter()
         .filter(|s| s.debut_effectif.is_some_and(|d| d <= jour))
         .min_by_key(|s| s.du)
     {
-        return Some(EtapeCalculee { etape: "en_cours", suppleant: Some(en_cours.agent_id), a_partir_du: Some(en_cours.du) });
+        return Some(EtapeCalculee {
+            etape: "en_cours",
+            suppleant: Some(en_cours.agent_id),
+            a_partir_du: Some(en_cours.du),
+        });
     }
     if let Some(prochaine) = vivantes.iter().min_by_key(|s| s.du) {
-        let date = prochaine.debut_effectif.map_or(prochaine.du, |d| d.max(prochaine.du));
-        return Some(EtapeCalculee { etape: "nomme", suppleant: Some(prochaine.agent_id), a_partir_du: Some(date) });
+        let date = prochaine
+            .debut_effectif
+            .map_or(prochaine.du, |d| d.max(prochaine.du));
+        return Some(EtapeCalculee {
+            etape: "nomme",
+            suppleant: Some(prochaine.agent_id),
+            a_partir_du: Some(date),
+        });
     }
     match f.demande.as_ref() {
         Some((etat, agent, du)) if etat == "proposee" || etat == "acceptee" => {
-            Some(EtapeCalculee { etape: "propose", suppleant: *agent, a_partir_du: *du })
+            Some(EtapeCalculee {
+                etape: "propose",
+                suppleant: *agent,
+                a_partir_du: *du,
+            })
         }
-        Some(_) => Some(EtapeCalculee { etape: "en_recherche", suppleant: None, a_partir_du: None }),
+        Some(_) => Some(EtapeCalculee {
+            etape: "en_recherche",
+            suppleant: None,
+            a_partir_du: None,
+        }),
         None => None,
     }
 }
@@ -136,7 +173,8 @@ struct DemandeLigne {
     suppleant_du: Option<NaiveDate>,
 }
 
-const DEMANDE_COLONNES: &str = "id, absence_id, destinataire, reference, souhaitee_du, etat, demandee_le, reponse_le,
+const DEMANDE_COLONNES: &str =
+    "id, absence_id, destinataire, reference, souhaitee_du, etat, demandee_le, reponse_le,
     suppleant_agent_id, suppleant_du";
 
 impl From<DemandeLigne> for DemandeSuppleanceDto {
@@ -163,7 +201,10 @@ pub(crate) struct BilanSynchro {
     pub seances_deja_repondues: u32,
 }
 
-pub(super) async fn jour_etab(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(super) async fn jour_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now())")
         .bind(etab)
         .fetch_one(conn)
@@ -196,15 +237,26 @@ async fn publier_etat(
     Ok(())
 }
 
-fn dto_etat(absence_id: Uuid, l: (String, Option<Uuid>, Option<NaiveDate>, DateTime<Utc>)) -> EtatRemplacementDto {
-    EtatRemplacementDto { absence_id, etape: l.0, suppleant_agent_id: l.1, a_partir_du: l.2, etape_le: l.3 }
+fn dto_etat(
+    absence_id: Uuid,
+    l: (String, Option<Uuid>, Option<NaiveDate>, DateTime<Utc>),
+) -> EtatRemplacementDto {
+    EtatRemplacementDto {
+        absence_id,
+        etape: l.0,
+        suppleant_agent_id: l.1,
+        a_partir_du: l.2,
+        etape_le: l.3,
+    }
 }
 
 impl PgEnt {
     /// Droit de demander ou de consigner une suppléance : l'action dédiée ET la lecture d'organisation.
     async fn exiger_suppleer(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         self.exiger_personnel_abs(role).await?;
-        if !(self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSuppleer).await?
+        if !(self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesSuppleer)
+            .await?
             && self.peut_lire_organisation(etab, actor, role).await?)
         {
             return Err(EntDbError::Forbidden);
@@ -255,9 +307,15 @@ impl PgEnt {
         if !DESTINATAIRES_SUPPLEANCE.contains(&body.destinataire.as_str()) {
             return Err(invalide("Destinataire de la demande inconnu."));
         }
-        let reference = texte_borne(&body.reference, 60, "La référence est limitée à 60 caractères.")?;
+        let reference = texte_borne(
+            &body.reference,
+            60,
+            "La référence est limitée à 60 caractères.",
+        )?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let a = self.absence_suppleable(&mut tx, etab, actor, role, absence_id).await?;
+        let a = self
+            .absence_suppleable(&mut tx, etab, actor, role, absence_id)
+            .await?;
         let id = Uuid::new_v4();
         let res = sqlx::query(
             "INSERT INTO ent_absp_demande_suppleance
@@ -280,10 +338,29 @@ impl PgEnt {
                 db(e)
             });
         }
-        journal(&mut tx, etab, absence_id, "suppleance_demandee", Some("destinataire"), None, Some(&body.destinataire), actor)
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "suppleance_demandee",
+            Some("destinataire"),
+            None,
+            Some(&body.destinataire),
+            actor,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            EVT_SUPPLEANCE_DEMANDEE,
+            absence_id,
+            a.agent_id,
+            json!({ "demande_id": id }),
+            actor,
+        )
+        .await?;
+        self.synchroniser_remplacement_tx(&mut tx, etab, absence_id, Some(actor))
             .await?;
-        evenement(&mut tx, etab, EVT_SUPPLEANCE_DEMANDEE, absence_id, a.agent_id, json!({ "demande_id": id }), actor).await?;
-        self.synchroniser_remplacement_tx(&mut tx, etab, absence_id, Some(actor)).await?;
         let d = demande_tx(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d.into())
@@ -304,14 +381,20 @@ impl PgEnt {
             return Err(invalide("Issue de la demande inconnue."));
         }
         if body.issue == "proposee" && body.suppleant_agent_id.is_none() {
-            return Err(invalide("Une proposition désigne un agent de l'établissement."));
+            return Err(invalide(
+                "Une proposition désigne un agent de l'établissement.",
+            ));
         }
-        if body.issue != "proposee" && (body.suppleant_agent_id.is_some() || body.suppleant_du.is_some()) {
+        if body.issue != "proposee"
+            && (body.suppleant_agent_id.is_some() || body.suppleant_du.is_some())
+        {
             return Err(invalide("Seule une proposition porte un suppléant."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = demande_tx(&mut tx, etab, demande_id).await?;
-        let a = self.absence_suppleable(&mut tx, etab, actor, role, d.absence_id).await?;
+        let a = self
+            .absence_suppleable(&mut tx, etab, actor, role, d.absence_id)
+            .await?;
         if !matches!(d.etat.as_str(), "demandee" | "proposee") {
             return Err(conflit("cette demande a déjà reçu sa réponse définitive"));
         }
@@ -346,7 +429,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journal(&mut tx, etab, d.absence_id, "suppleance_reponse", Some("etat"), Some(&d.etat), Some(&body.issue), actor).await?;
+        journal(
+            &mut tx,
+            etab,
+            d.absence_id,
+            "suppleance_reponse",
+            Some("etat"),
+            Some(&d.etat),
+            Some(&body.issue),
+            actor,
+        )
+        .await?;
         evenement(
             &mut tx,
             etab,
@@ -357,7 +450,8 @@ impl PgEnt {
             actor,
         )
         .await?;
-        self.synchroniser_remplacement_tx(&mut tx, etab, d.absence_id, Some(actor)).await?;
+        self.synchroniser_remplacement_tx(&mut tx, etab, d.absence_id, Some(actor))
+            .await?;
         let d = demande_tx(&mut tx, etab, demande_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d.into())
@@ -414,7 +508,10 @@ impl PgEnt {
     ) -> Result<NominationSuppleantDto, EntDbError> {
         self.exiger_suppleer(etab, actor, role).await?;
         // La direction décide (ABP-181) : l'action `valider` est la sienne, le secrétariat n'a pas celle-ci.
-        if !self.a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider).await? {
+        if !self
+            .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if let Some(au) = body.au {
@@ -424,7 +521,9 @@ impl PgEnt {
         }
         {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let a = self.absence_suppleable(&mut tx, etab, actor, role, absence_id).await?;
+            let a = self
+                .absence_suppleable(&mut tx, etab, actor, role, absence_id)
+                .await?;
             if body.agent_id == a.agent_id {
                 return Err(invalide("L'absent ne peut pas être son propre suppléant."));
             }
@@ -441,15 +540,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if titulaire != Some(a.agent_id) {
-                return Err(invalide("Ce service n'est pas assuré par l'agent absent à cette date."));
+                return Err(invalide(
+                    "Ce service n'est pas assuré par l'agent absent à cette date.",
+                ));
             }
             // La suppléance doit commencer pendant l'absence (la nature de la suppléance est une absence).
-            let jour_fin_absence: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2::timestamptz - interval '1 microsecond')")
-                .bind(etab)
-                .bind(a.fin)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+            let jour_fin_absence: NaiveDate = sqlx::query_scalar(
+                "SELECT ent_aujourdhui_etab($1, $2::timestamptz - interval '1 microsecond')",
+            )
+            .bind(etab)
+            .bind(a.fin)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             if body.du > jour_fin_absence {
                 return Err(invalide("La suppléance doit commencer pendant l'absence."));
             }
@@ -471,8 +574,17 @@ impl PgEnt {
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = charger(&mut tx, etab, absence_id, true).await?;
-        journal(&mut tx, etab, absence_id, "suppleant_nomme", Some("service"), None, Some(&body.service_id.to_string()), actor)
-            .await?;
+        journal(
+            &mut tx,
+            etab,
+            absence_id,
+            "suppleant_nomme",
+            Some("service"),
+            None,
+            Some(&body.service_id.to_string()),
+            actor,
+        )
+        .await?;
         evenement(
             &mut tx,
             etab,
@@ -494,12 +606,16 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let bilan = self.synchroniser_remplacement_tx(&mut tx, etab, absence_id, Some(actor)).await?;
+        let bilan = self
+            .synchroniser_remplacement_tx(&mut tx, etab, absence_id, Some(actor))
+            .await?;
         let (seances_supplees, seances_deja_repondues) = self
             .compter_service_impacts(&mut tx, etab, absence_id, body.service_id, body.du, body.au)
             .await?;
         let _ = bilan;
-        let rem = etat_remplacement_tx(&mut tx, etab, absence_id).await?.ok_or_else(introuvable)?;
+        let rem = etat_remplacement_tx(&mut tx, etab, absence_id)
+            .await?
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(NominationSuppleantDto {
             absence_id,
@@ -621,7 +737,12 @@ impl PgEnt {
         let mut couvertures: Vec<(Uuid, NaiveDate, Option<NaiveDate>)> = Vec::new();
         for (service_id, agent_id, du, au, installation_requise, installe_le) in lignes {
             let eff = debut_effectif(du, installation_requise, installe_le);
-            faits.suppleances.push(SuppleanceFait { agent_id, du, au, debut_effectif: eff });
+            faits.suppleances.push(SuppleanceFait {
+                agent_id,
+                du,
+                au,
+                debut_effectif: eff,
+            });
             if let Some(d) = eff {
                 couvertures.push((service_id, d, au));
             }
@@ -681,7 +802,9 @@ impl PgEnt {
         let mut a_rendre: Vec<Uuid> = Vec::new();
         for (impact_id, jour_seance, service) in &supplees {
             let couvert = service.is_some_and(|sid| {
-                couvertures.iter().any(|(cs, d, au)| *cs == sid && suppleance_couvre(*d, *au, *jour_seance))
+                couvertures
+                    .iter()
+                    .any(|(cs, d, au)| *cs == sid && suppleance_couvre(*d, *au, *jour_seance))
             });
             if !couvert {
                 a_rendre.push(*impact_id);
@@ -700,7 +823,9 @@ impl PgEnt {
         }
         // Séances de la période déjà couvertes par une autre réponse (à lever par la direction).
         for (service_id, d, au) in &couvertures {
-            let (_, deja) = self.compter_service_impacts(conn, etab, absence_id, *service_id, *d, *au).await?;
+            let (_, deja) = self
+                .compter_service_impacts(conn, etab, absence_id, *service_id, *d, *au)
+                .await?;
             bilan.seances_deja_repondues += deja;
         }
         // (2) Étape du remplacement.
@@ -784,9 +909,12 @@ impl PgEnt {
     /// rattrape les séances nouvelles après un recalcul d'impact. Une absence en échec n'arrête pas les autres.
     pub async fn avancer_etats_remplacement(&self) -> Result<BilanRemplacementDto, EntDbError> {
         let mut bilan = BilanRemplacementDto::default();
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("absences_personnels_remplacement"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("absences_personnels_remplacement"),
+        )
+        .await
+        .map_err(db)?
         {
             let ids: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT a.id FROM ent_absp_absence a
@@ -806,7 +934,9 @@ impl PgEnt {
             for id in ids {
                 let r: Result<BilanSynchro, EntDbError> = async {
                     let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                    let b = self.synchroniser_remplacement_tx(&mut tx, etab, id, None).await?;
+                    let b = self
+                        .synchroniser_remplacement_tx(&mut tx, etab, id, None)
+                        .await?;
                     tx.commit().await.map_err(db)?;
                     Ok(b)
                 }
@@ -826,7 +956,11 @@ impl PgEnt {
     }
 }
 
-async fn demande_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<DemandeLigne, EntDbError> {
+async fn demande_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<DemandeLigne, EntDbError> {
     sqlx::query_as::<_, DemandeLigne>(&format!(
         "SELECT {DEMANDE_COLONNES} FROM ent_absp_demande_suppleance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
     ))
@@ -843,16 +977,18 @@ async fn etat_remplacement_tx(
     etab: Uuid,
     absence_id: Uuid,
 ) -> Result<Option<EtatRemplacementDto>, EntDbError> {
-    Ok(sqlx::query_as::<_, (String, Option<Uuid>, Option<NaiveDate>, DateTime<Utc>)>(
-        "SELECT etape, suppleant_agent_id, a_partir_du, etape_le FROM ent_absp_remplacement
+    Ok(
+        sqlx::query_as::<_, (String, Option<Uuid>, Option<NaiveDate>, DateTime<Utc>)>(
+            "SELECT etape, suppleant_agent_id, a_partir_du, etape_le FROM ent_absp_remplacement
           WHERE etablissement_id = $1 AND absence_id = $2",
+        )
+        .bind(etab)
+        .bind(absence_id)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?
+        .map(|l| dto_etat(absence_id, l)),
     )
-    .bind(etab)
-    .bind(absence_id)
-    .fetch_optional(conn)
-    .await
-    .map_err(db)?
-    .map(|l| dto_etat(absence_id, l)))
 }
 
 /// Violation d'unicité (`23505`) : « déjà en cours » plutôt qu'une panne.
@@ -871,23 +1007,44 @@ mod tests {
         Uuid::from_u128(7)
     }
     fn supp(du: NaiveDate, au: Option<NaiveDate>, eff: Option<NaiveDate>) -> SuppleanceFait {
-        SuppleanceFait { agent_id: agent(), du, au, debut_effectif: eff }
+        SuppleanceFait {
+            agent_id: agent(),
+            du,
+            au,
+            debut_effectif: eff,
+        }
     }
 
     #[test]
     fn sans_fait_aucune_etape() {
-        assert_eq!(etape_remplacement(&FaitsRemplacement::default(), j(11, 20)), None);
+        assert_eq!(
+            etape_remplacement(&FaitsRemplacement::default(), j(11, 20)),
+            None
+        );
     }
 
     #[test]
     fn une_demande_donne_en_recherche_puis_propose() {
-        let mut f = FaitsRemplacement { demande: Some(("demandee".into(), None, None)), ..Default::default() };
-        assert_eq!(etape_remplacement(&f, j(11, 20)).unwrap().etape, "en_recherche");
+        let mut f = FaitsRemplacement {
+            demande: Some(("demandee".into(), None, None)),
+            ..Default::default()
+        };
+        assert_eq!(
+            etape_remplacement(&f, j(11, 20)).unwrap().etape,
+            "en_recherche"
+        );
         f.demande = Some(("refusee".into(), None, None));
-        assert_eq!(etape_remplacement(&f, j(11, 20)).unwrap().etape, "en_recherche", "un refus laisse la recherche ouverte");
+        assert_eq!(
+            etape_remplacement(&f, j(11, 20)).unwrap().etape,
+            "en_recherche",
+            "un refus laisse la recherche ouverte"
+        );
         f.demande = Some(("proposee".into(), Some(agent()), Some(j(12, 2))));
         let e = etape_remplacement(&f, j(11, 20)).unwrap();
-        assert_eq!((e.etape, e.suppleant, e.a_partir_du), ("propose", Some(agent()), Some(j(12, 2))));
+        assert_eq!(
+            (e.etape, e.suppleant, e.a_partir_du),
+            ("propose", Some(agent()), Some(j(12, 2)))
+        );
     }
 
     #[test]
@@ -898,19 +1055,36 @@ mod tests {
         };
         assert_eq!(etape_remplacement(&f, j(11, 25)).unwrap().etape, "nomme");
         assert_eq!(etape_remplacement(&f, j(12, 2)).unwrap().etape, "en_cours");
-        assert_eq!(etape_remplacement(&f, j(12, 20)).unwrap().etape, "en_cours", "le dernier jour compte");
+        assert_eq!(
+            etape_remplacement(&f, j(12, 20)).unwrap().etape,
+            "en_cours",
+            "le dernier jour compte"
+        );
         assert_eq!(etape_remplacement(&f, j(12, 21)).unwrap().etape, "termine");
     }
 
     #[test]
     fn cap37_suppleant_non_installe_reste_nomme_avec_la_date() {
         assert_eq!(debut_effectif(j(12, 2), true, None), None);
-        assert_eq!(debut_effectif(j(12, 2), true, Some(j(12, 5))), Some(j(12, 5)));
-        assert_eq!(debut_effectif(j(12, 2), true, Some(j(11, 20))), Some(j(12, 2)));
+        assert_eq!(
+            debut_effectif(j(12, 2), true, Some(j(12, 5))),
+            Some(j(12, 5))
+        );
+        assert_eq!(
+            debut_effectif(j(12, 2), true, Some(j(11, 20))),
+            Some(j(12, 2))
+        );
         assert_eq!(debut_effectif(j(12, 2), false, None), Some(j(12, 2)));
-        let f = FaitsRemplacement { suppleances: vec![supp(j(12, 2), None, None)], demande: None };
+        let f = FaitsRemplacement {
+            suppleances: vec![supp(j(12, 2), None, None)],
+            demande: None,
+        };
         let e = etape_remplacement(&f, j(12, 10)).unwrap();
-        assert_eq!((e.etape, e.a_partir_du), ("nomme", Some(j(12, 2))), "« à partir du … » tant que non installé");
+        assert_eq!(
+            (e.etape, e.a_partir_du),
+            ("nomme", Some(j(12, 2))),
+            "« à partir du … » tant que non installé"
+        );
     }
 
     #[test]
@@ -919,6 +1093,10 @@ mod tests {
         assert!(suppleance_couvre(j(12, 2), Some(j(12, 10)), j(12, 10)));
         assert!(!suppleance_couvre(j(12, 2), Some(j(12, 10)), j(12, 11)));
         assert!(!suppleance_couvre(j(12, 2), None, j(12, 1)));
-        assert!(suppleance_couvre(j(12, 2), None, NaiveDate::from_ymd_opt(2028, 2, 1).unwrap()));
+        assert!(suppleance_couvre(
+            j(12, 2),
+            None,
+            NaiveDate::from_ymd_opt(2028, 2, 1).unwrap()
+        ));
     }
 }

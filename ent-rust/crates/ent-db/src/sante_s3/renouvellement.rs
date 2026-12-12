@@ -21,7 +21,8 @@ use ent_auth::Action;
 use super::*;
 use crate::ntf::catalogue::PAI_A_RENOUVELER;
 
-pub const MOTIFS_RECONDUCTION: [&str; 3] = ["rentree", "autre_etablissement", "ordonnance_en_attente"];
+pub const MOTIFS_RECONDUCTION: [&str; 3] =
+    ["rentree", "autre_etablissement", "ordonnance_en_attente"];
 /// Une reconduction provisoire dure deux mois au plus (S-188, défaut prudent).
 pub const RECONDUCTION_MAX_JOURS: i64 = 62;
 /// Avis de renouvellement à J-30.
@@ -120,8 +121,12 @@ pub struct LigneAChef {
 
 // ── Lectures partagées avec la vue du PAI et la fiche d'urgence ────────────────────────────────────────────
 
-pub(super) async fn formations_vue(conn: &mut PgConnection, etab: Uuid, pai_id: Uuid, j: NaiveDate)
-    -> Result<Vec<FormationVue>, EntDbError> {
+pub(super) async fn formations_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pai_id: Uuid,
+    j: NaiveDate,
+) -> Result<Vec<FormationVue>, EntDbError> {
     let l: Vec<(Uuid, Uuid, Option<String>, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT f.id, f.adulte_user_id, u.display_name, f.formee_le, f.valable_jusqu
            FROM ent_san_pai_formation f LEFT JOIN ent_user u ON u.id = f.adulte_user_id
@@ -136,19 +141,26 @@ pub(super) async fn formations_vue(conn: &mut PgConnection, etab: Uuid, pai_id: 
     .await
     .map_err(db)?;
     Ok(l.into_iter()
-        .map(|(id, adulte_user_id, nom, formee_le, valable_jusqu)| FormationVue {
-            id,
-            adulte_user_id,
-            nom: nom.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Adulte".into()),
-            formee_le,
-            valable_jusqu,
-            valide: formee_le <= j && valable_jusqu.is_none_or(|v| v >= j),
-        })
+        .map(
+            |(id, adulte_user_id, nom, formee_le, valable_jusqu)| FormationVue {
+                id,
+                adulte_user_id,
+                nom: nom
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| "Adulte".into()),
+                formee_le,
+                valable_jusqu,
+                valide: formee_le <= j && valable_jusqu.is_none_or(|v| v >= j),
+            },
+        )
         .collect())
 }
 
-pub(super) async fn reconductions_vue(conn: &mut PgConnection, etab: Uuid, pai_id: Uuid)
-    -> Result<Vec<ReconductionVue>, EntDbError> {
+pub(super) async fn reconductions_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    pai_id: Uuid,
+) -> Result<Vec<ReconductionVue>, EntDbError> {
     let l: Vec<(String, NaiveDate, NaiveDate, bool)> = sqlx::query_as(
         "SELECT motif, debut, jusqu_au, revue_le IS NOT NULL FROM ent_san_pai_reconduction
           WHERE etablissement_id = $1 AND pai_id = $2 ORDER BY debut, id",
@@ -158,12 +170,23 @@ pub(super) async fn reconductions_vue(conn: &mut PgConnection, etab: Uuid, pai_i
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(l.into_iter().map(|(motif, debut, jusqu_au, revue)| ReconductionVue { motif, debut, jusqu_au, revue }).collect())
+    Ok(l.into_iter()
+        .map(|(motif, debut, jusqu_au, revue)| ReconductionVue {
+            motif,
+            debut,
+            jusqu_au,
+            revue,
+        })
+        .collect())
 }
 
 /// Adultes formés valides au jour `j` pour le PAI en vigueur de l'élève (fiche d'urgence) : noms seulement.
-pub(crate) async fn adultes_formes_de(conn: &mut PgConnection, etab: Uuid, eleves: &[Uuid], j: NaiveDate)
-    -> Result<Vec<String>, EntDbError> {
+pub(crate) async fn adultes_formes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: &[Uuid],
+    j: NaiveDate,
+) -> Result<Vec<String>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT btrim(u.display_name) FROM ent_san_pai_formation f
            JOIN ent_san_pai p ON p.etablissement_id = f.etablissement_id AND p.id = f.pai_id AND p.etat = 'en_vigueur'
@@ -188,7 +211,9 @@ fn erreur_courte(e: &EntDbError) -> String {
         // Même message pour « inexistant » et « hors portée » : la série ne révèle l'existence d'aucun PAI.
         EntDbError::Forbidden => "PAI introuvable ou non autorisé.".into(),
         EntDbError::Refus(_, m) => (*m).to_string(),
-        EntDbError::Domain(domain_eleve::DomainError::NotFound) => "PAI introuvable ou non autorisé.".into(),
+        EntDbError::Domain(domain_eleve::DomainError::NotFound) => {
+            "PAI introuvable ou non autorisé.".into()
+        }
         _ => "Erreur : réessayez.".into(),
     }
 }
@@ -204,9 +229,17 @@ const TROUSSE: &str = "EXISTS (SELECT 1 FROM ent_san_trousse t WHERE t.etablisse
 impl PgEnt {
     /// Lecteur d'une liste de PAI sans contenu : le cercle (tout) ou la direction qui gère l'accompagnement (ses
     /// élèves). Niveau N-1 exigé.
-    pub(super) async fn s3b_lecteur(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, direction_seule: bool)
-        -> Result<(bool, Option<HashSet<Uuid>>), EntDbError> {
-        let cercle = self.s3_soignant(conn, etab, acteur, role, &SOIGNANTS).await?;
+    pub(super) async fn s3b_lecteur(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        direction_seule: bool,
+    ) -> Result<(bool, Option<HashSet<Uuid>>), EntDbError> {
+        let cercle = self
+            .s3_soignant(conn, etab, acteur, role, &SOIGNANTS)
+            .await?;
         exiger_n1(conn, etab).await?;
         if cercle && !direction_seule {
             return Ok((true, None));
@@ -216,14 +249,24 @@ impl PgEnt {
         if Role::parse(role) != Some(Role::Direction) {
             return Err(EntDbError::Forbidden);
         }
-        let autorises = self.eleves_autorises_conn(conn, etab, acteur, role, Action::AccompagnementGerer).await?;
+        let autorises = self
+            .eleves_autorises_conn(conn, etab, acteur, role, Action::AccompagnementGerer)
+            .await?;
         Ok((false, autorises))
     }
 
     /// Retire des lignes les élèves hors portée de la direction ou à fiche protégée (E6).
-    pub(super) async fn s3b_filtrer<T>(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, cercle: bool,
-                            autorises: &Option<HashSet<Uuid>>, mut lignes: Vec<T>, eleve: impl Fn(&T) -> Uuid)
-        -> Result<Vec<T>, EntDbError> {
+    pub(super) async fn s3b_filtrer<T>(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cercle: bool,
+        autorises: &Option<HashSet<Uuid>>,
+        mut lignes: Vec<T>,
+        eleve: impl Fn(&T) -> Uuid,
+    ) -> Result<Vec<T>, EntDbError> {
         if cercle {
             return Ok(lignes);
         }
@@ -232,7 +275,9 @@ impl PgEnt {
         }
         let ids: Vec<Uuid> = lignes.iter().map(&eleve).collect();
         let profil = self.profil_champs_conn(conn, etab, acteur, role).await?;
-        let caches = self.proteges_caches_conn(conn, etab, role, &profil, &ids).await?;
+        let caches = self
+            .proteges_caches_conn(conn, etab, role, &profil, &ids)
+            .await?;
         lignes.retain(|l| !caches.contains(&eleve(l)));
         Ok(lignes)
     }
@@ -240,19 +285,31 @@ impl PgEnt {
     // ── Reconduction provisoire ────────────────────────────────────────────────────────────────────────────
 
     /// Reconduire provisoirement les soins d'un PAI en vigueur (SAN-184, CS-23) : deux mois au plus, motif codé.
-    pub async fn sante_pai_reconduire_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pai_id: Uuid,
-                                                r: Reconduire) -> Result<PaiVue, EntDbError> {
+    pub async fn sante_pai_reconduire_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pai_id: Uuid,
+        r: Reconduire,
+    ) -> Result<PaiVue, EntDbError> {
         if !MOTIFS_RECONDUCTION.contains(&r.motif.as_str()) {
-            return Err(invalide("Motif : rentrée, arrivée d'un autre établissement ou ordonnance en attente."));
+            return Err(invalide(
+                "Motif : rentrée, arrivée d'un autre établissement ou ordonnance en attente.",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         let p = pai_ligne(&mut tx, etab, pai_id, true).await?;
         if p.etat != "en_vigueur" {
-            return Err(conflit("Seul un PAI en vigueur se reconduit : signez d'abord une version."));
+            return Err(conflit(
+                "Seul un PAI en vigueur se reconduit : signez d'abord une version.",
+            ));
         }
         if r.jusqu_au <= j || r.jusqu_au > j + Duration::days(RECONDUCTION_MAX_JOURS) {
-            return Err(invalide("La reconduction dure deux mois au plus, à partir d'aujourd'hui."));
+            return Err(invalide(
+                "La reconduction dure deux mois au plus, à partir d'aujourd'hui.",
+            ));
         }
         // Contre-revue S3b (constat 1) : pas de reconductions en chaîne sans le médecin ; une nouvelle reconduction
         // attend la revue de la précédente (S-188), sinon la règle « sans ordonnance valide, soins suspendus » se
@@ -283,18 +340,34 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        evenement(&mut tx, etab, types::PAI_RECONDUIT, pai_id, p.eleve_id,
-                  serde_json::json!({ "id": pai_id, "jusqu_au": r.jusqu_au.to_string() }), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PAI_RECONDUIT,
+            pai_id,
+            p.eleve_id,
+            serde_json::json!({ "id": pai_id, "jusqu_au": r.jusqu_au.to_string() }),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s3_relire(etab, acteur, role, pai_id, p.eleve_id).await
     }
 
     /// Revue des reconductions par le médecin du cercle (S-188) : une fois.
-    pub async fn sante_pai_reconduction_revoir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pai_id: Uuid)
-        -> Result<PaiVue, EntDbError> {
+    pub async fn sante_pai_reconduction_revoir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pai_id: Uuid,
+    ) -> Result<PaiVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
-        if !self.s3_soignant(&mut tx, etab, acteur, role, &["medecin"]).await? {
+        if !self
+            .s3_soignant(&mut tx, etab, acteur, role, &["medecin"])
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let p = pai_ligne(&mut tx, etab, pai_id, true).await?;
@@ -312,25 +385,45 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("Aucune reconduction à revoir."));
         }
-        evenement(&mut tx, etab, types::PAI_RECONDUCTION_REVUE, pai_id, p.eleve_id,
-                  serde_json::json!({ "id": pai_id }), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PAI_RECONDUCTION_REVUE,
+            pai_id,
+            p.eleve_id,
+            serde_json::json!({ "id": pai_id }),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s3_relire(etab, acteur, role, pai_id, p.eleve_id).await
     }
 
     /// Recopier la version en vigueur en une nouvelle version à signer (renouvellement sans changement, signature de
     /// l'élève devenu majeur, CS-05) : mêmes sorties, ordonnance et consignes.
-    pub async fn sante_pai_recopier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pai_id: Uuid)
-        -> Result<PaiVue, EntDbError> {
+    pub async fn sante_pai_recopier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pai_id: Uuid,
+    ) -> Result<PaiVue, EntDbError> {
         let nouvelle = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
             let p = pai_ligne(&mut tx, etab, pai_id, false).await?;
-            let numero = p.version_en_vigueur.ok_or(conflit("Aucune version en vigueur à recopier."))?;
-            let v = versions(&mut tx, etab, pai_id).await?.into_iter().find(|v| v.version == numero)
+            let numero = p
+                .version_en_vigueur
+                .ok_or(conflit("Aucune version en vigueur à recopier."))?;
+            let v = versions(&mut tx, etab, pai_id)
+                .await?
+                .into_iter()
+                .find(|v| v.version == numero)
                 .ok_or_else(introuvable)?;
             if !SORTIES.contains(&v.sorties.as_str()) {
-                return Err(invalide("Précisez les sorties : créez une version en les indiquant."));
+                return Err(invalide(
+                    "Précisez les sorties : créez une version en les indiquant.",
+                ));
             }
             let consignes = consignes_version(&mut tx, etab, v.id).await?;
             // Contre-revue S3b (constat 5) : ne jamais abandonner par mégarde une version déjà en cours de signature.
@@ -357,23 +450,35 @@ impl PgEnt {
                     .into_iter()
                     .map(|(code, a)| ConsigneDeVersion {
                         code,
-                        audiences: a.iter().filter_map(|x| AudienceConsigne::parse(x)).collect(),
+                        audiences: a
+                            .iter()
+                            .filter_map(|x| AudienceConsigne::parse(x))
+                            .collect(),
                     })
                     .collect(),
             }
         };
-        self.sante_pai_version_for_actor(etab, acteur, role, pai_id, nouvelle).await
+        self.sante_pai_version_for_actor(etab, acteur, role, pai_id, nouvelle)
+            .await
     }
 
     // ── Adultes formés ─────────────────────────────────────────────────────────────────────────────────────
 
     /// Désigner un adulte formé au geste du PAI (SAN-321) : membre du personnel de l'établissement.
-    pub async fn sante_pai_formation_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pai_id: Uuid,
-                                                       f: AjouterFormation) -> Result<PaiVue, EntDbError> {
+    pub async fn sante_pai_formation_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pai_id: Uuid,
+        f: AjouterFormation,
+    ) -> Result<PaiVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         if f.formee_le > j || f.valable_jusqu.is_some_and(|v| v < f.formee_le) {
-            return Err(invalide("Dates : formation passée ou du jour, validité après la formation."));
+            return Err(invalide(
+                "Dates : formation passée ou du jour, validité après la formation.",
+            ));
         }
         let p = pai_ligne(&mut tx, etab, pai_id, true).await?;
         if p.etat == "retire" {
@@ -387,8 +492,14 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        if !r.as_deref().and_then(Role::parse).is_some_and(|r| r.is_staff()) {
-            return Err(invalide("Cet adulte n'est pas un membre du personnel de l'établissement."));
+        if !r
+            .as_deref()
+            .and_then(Role::parse)
+            .is_some_and(|r| r.is_staff())
+        {
+            return Err(invalide(
+                "Cet adulte n'est pas un membre du personnel de l'établissement.",
+            ));
         }
         let ins = sqlx::query(
             "INSERT INTO ent_san_pai_formation (id, etablissement_id, pai_id, adulte_user_id, formee_le, valable_jusqu,
@@ -406,19 +517,35 @@ impl PgEnt {
         .await;
         if let Err(sqlx::Error::Database(d)) = &ins {
             if d.is_unique_violation() {
-                return Err(conflit("Cet adulte est déjà désigné pour ce PAI : retirez-le avant de le redésigner."));
+                return Err(conflit(
+                    "Cet adulte est déjà désigné pour ce PAI : retirez-le avant de le redésigner.",
+                ));
             }
         }
         ins.map_err(db)?;
-        evenement(&mut tx, etab, types::PAI_FORMATION, pai_id, p.eleve_id,
-                  serde_json::json!({ "id": pai_id }), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PAI_FORMATION,
+            pai_id,
+            p.eleve_id,
+            serde_json::json!({ "id": pai_id }),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s3_relire(etab, acteur, role, pai_id, p.eleve_id).await
     }
 
     /// Retirer un adulte formé (retrait daté, une fois).
-    pub async fn sante_pai_formation_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pai_id: Uuid,
-                                                       formation_id: Uuid) -> Result<PaiVue, EntDbError> {
+    pub async fn sante_pai_formation_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pai_id: Uuid,
+        formation_id: Uuid,
+    ) -> Result<PaiVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         let p = pai_ligne(&mut tx, etab, pai_id, true).await?;
@@ -437,8 +564,16 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("Formation introuvable ou déjà retirée."));
         }
-        evenement(&mut tx, etab, types::PAI_FORMATION, pai_id, p.eleve_id,
-                  serde_json::json!({ "id": pai_id, "retrait": true }), Some(acteur)).await?;
+        evenement(
+            &mut tx,
+            etab,
+            types::PAI_FORMATION,
+            pai_id,
+            p.eleve_id,
+            serde_json::json!({ "id": pai_id, "retrait": true }),
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.s3_relire(etab, acteur, role, pai_id, p.eleve_id).await
     }
@@ -447,12 +582,19 @@ impl PgEnt {
 
     /// Tableau de rentrée des PAI (SAN-191) : à rédiger, à signer, ordonnance attendue, à renouveler, reconduction à
     /// revoir, trousse, signature de l'élève majeur. Cercle de soins ; sans contenu ; tracé.
-    pub async fn sante_pai_rentree_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<LigneRentree>, EntDbError> {
+    pub async fn sante_pai_rentree_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneRentree>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = self.s3_exiger_cercle(&mut tx, etab, acteur, role).await?;
         reprendre(&mut tx, etab).await?;
-        let ouverte = PARTIES_SIGNEES.replace("{COND}", "vo.en_vigueur_le IS NULL AND vo.abandonnee_le IS NULL");
+        let ouverte = PARTIES_SIGNEES.replace(
+            "{COND}",
+            "vo.en_vigueur_le IS NULL AND vo.abandonnee_le IS NULL",
+        );
         let mut l: Vec<LigneRentree> = sqlx::query_as(&format!(
             "SELECT p.id, p.eleve_id, e.nom, e.prenom, e.classe, p.etat, p.version_en_vigueur,
                     (SELECT vo.version FROM ent_san_pai_version vo WHERE vo.etablissement_id = p.etablissement_id
@@ -488,20 +630,25 @@ impl PgEnt {
         for x in &mut l {
             x.a_signer = x.version_a_signer.is_some();
             let en_cours = x.etat == "en_vigueur" && x.au.is_none_or(|a| a >= j);
-            x.ordonnance_attendue = en_cours && x.ordonnance_requise
-                && x.couvert_jusqu.is_none_or(|c| c < j);
+            x.ordonnance_attendue =
+                en_cours && x.ordonnance_requise && x.couvert_jusqu.is_none_or(|c| c < j);
             x.a_renouveler = en_cours
                 && (x.echeance.is_some_and(|e| e <= horizon)
                     || (x.ordonnance_requise && x.couvert_jusqu.is_some_and(|c| c <= horizon)));
         }
-        self.tracer_acces_sante(etab, acteur, role, None, "pai").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "pai")
+            .await?;
         Ok(l)
     }
 
     /// Relevé de conformité des PAI (SAN-313) : signatures, consignes publiées, trousse, couverture des soins,
     /// adultes formés ; **sans contenu**. Cercle (tout) ou direction (ses élèves) ; tracé et événement.
-    pub async fn sante_pai_releve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<LigneReleve>, EntDbError> {
+    pub async fn sante_pai_releve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneReleve>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (cercle, autorises) = self.s3b_lecteur(&mut tx, etab, acteur, role, false).await?;
         let j = jour(&mut tx, etab).await?;
@@ -533,10 +680,29 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let l = self.s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |x| x.eleve_id).await?;
-        s2c::evenement(&mut tx, etab, types::RELEVE_PRODUIT, Uuid::new_v4(), None, Some(acteur)).await?;
+        let l = self
+            .s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |x| {
+                x.eleve_id
+            })
+            .await?;
+        s2c::evenement(
+            &mut tx,
+            etab,
+            types::RELEVE_PRODUIT,
+            Uuid::new_v4(),
+            None,
+            Some(acteur),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, if cercle { "pai" } else { "pai_organisation" }).await?;
+        self.tracer_acces_sante(
+            etab,
+            acteur,
+            role,
+            None,
+            if cercle { "pai" } else { "pai_organisation" },
+        )
+        .await?;
         Ok(l)
     }
 
@@ -544,8 +710,12 @@ impl PgEnt {
 
     /// Versions que le médecin a signées et que le chef n'a pas encore signées (SAN-177, SAN-314) : la direction qui
     /// gère l'accompagnement de ses élèves ; ni diagnostic ni consignes ; tracé.
-    pub async fn sante_pai_a_signer_chef_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<LigneAChef>, EntDbError> {
+    pub async fn sante_pai_a_signer_chef_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneAChef>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (cercle, autorises) = self.s3b_lecteur(&mut tx, etab, acteur, role, true).await?;
         let l: Vec<LigneAChef> = sqlx::query_as(
@@ -568,16 +738,26 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let l = self.s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |x| x.eleve_id).await?;
+        let l = self
+            .s3b_filtrer(&mut tx, etab, acteur, role, cercle, &autorises, l, |x| {
+                x.eleve_id
+            })
+            .await?;
         tx.commit().await.map_err(db)?;
-        self.tracer_acces_sante(etab, acteur, role, None, "pai_organisation").await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "pai_organisation")
+            .await?;
         Ok(l)
     }
 
     /// Signer en série les PAI de rentrée (SAN-314) : une confirmation par PAI (identifiant, version et empreinte
     /// lues), chacune jugée seule par la règle de la signature du chef ; le résultat de chacune est rendu.
-    pub async fn sante_pai_signer_chef_serie_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str,
-                                                       items: Vec<SerieItem>) -> Result<Vec<ResultatSerie>, EntDbError> {
+    pub async fn sante_pai_signer_chef_serie_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        items: Vec<SerieItem>,
+    ) -> Result<Vec<ResultatSerie>, EntDbError> {
         if Role::parse(role) != Some(Role::Direction) {
             return Err(EntDbError::Forbidden);
         }
@@ -587,18 +767,32 @@ impl PgEnt {
         let mut out = Vec::with_capacity(items.len());
         for it in items {
             let r = self
-                .sante_pai_signer_for_actor(etab, acteur, role, it.pai_id, SignerPai {
-                    version: it.version,
-                    empreinte: it.empreinte,
-                    partie: "chef".into(),
-                    date_document: None,
-                    signataire_nom: None,
-                    personne_id: None,
-                })
+                .sante_pai_signer_for_actor(
+                    etab,
+                    acteur,
+                    role,
+                    it.pai_id,
+                    SignerPai {
+                        version: it.version,
+                        empreinte: it.empreinte,
+                        partie: "chef".into(),
+                        date_document: None,
+                        signataire_nom: None,
+                        personne_id: None,
+                    },
+                )
                 .await;
             out.push(match r {
-                Ok(_) => ResultatSerie { pai_id: it.pai_id, ok: true, erreur: None },
-                Err(e) => ResultatSerie { pai_id: it.pai_id, ok: false, erreur: Some(erreur_courte(&e)) },
+                Ok(_) => ResultatSerie {
+                    pai_id: it.pai_id,
+                    ok: true,
+                    erreur: None,
+                },
+                Err(e) => ResultatSerie {
+                    pai_id: it.pai_id,
+                    ok: false,
+                    erreur: Some(erreur_courte(&e)),
+                },
             });
         }
         Ok(out)
@@ -608,7 +802,11 @@ impl PgEnt {
 
     /// Avis « PAI à renouveler » (SAN-185) : l'échéance du PAI, ou la couverture du volet soins d'un PAI à ordonnance,
     /// arrive à 30 jours ; une fois par date. Hors N-1 : rien.
-    pub async fn sante_pai_renouvellements_au(&self, etab: Uuid, j: NaiveDate) -> Result<usize, EntDbError> {
+    pub async fn sante_pai_renouvellements_au(
+        &self,
+        etab: Uuid,
+        j: NaiveDate,
+    ) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         match exiger_n1(&mut tx, etab).await {
             Ok(()) => {}

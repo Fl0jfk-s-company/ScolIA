@@ -32,7 +32,11 @@ impl PgEnt {
               WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
-        .fetch_optional(&mut *crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .fetch_optional(
+            &mut *crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         Ok(PolitiqueSecurite {
@@ -115,7 +119,9 @@ impl PgEnt {
         if !canon.is_empty() {
             self.passkey_engine()?;
         }
-        let mut txw = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let mut txw = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_politique_securite
                  (etablissement_id, passkey_obligatoire_roles, modifie_par_user_id, modifie_at)

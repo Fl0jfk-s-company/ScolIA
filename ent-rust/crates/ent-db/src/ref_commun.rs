@@ -90,7 +90,15 @@ pub(crate) async fn publier_ref(
     aggregate_id: Uuid,
     payload: serde_json::Value,
 ) -> Result<MetierEvent, EntDbError> {
-    publier_agg(tx, a, AggregateKind::Referentiel, type_name, aggregate_id, payload).await
+    publier_agg(
+        tx,
+        a,
+        AggregateKind::Referentiel,
+        type_name,
+        aggregate_id,
+        payload,
+    )
+    .await
 }
 
 /// Variante pour un fait d'un autre agrégat (ex. `edt.seances_generees`).

@@ -32,8 +32,20 @@ use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
-pub const REGIMES: [&str; 4] = ["prive_sous_contrat", "prive_hors_contrat", "public_eple", "autre"];
-pub const TYPES_TIERS: [&str; 6] = ["famille", "fournisseur", "client", "personnel", "financeur", "autre"];
+pub const REGIMES: [&str; 4] = [
+    "prive_sous_contrat",
+    "prive_hors_contrat",
+    "public_eple",
+    "autre",
+];
+pub const TYPES_TIERS: [&str; 6] = [
+    "famille",
+    "fournisseur",
+    "client",
+    "personnel",
+    "financeur",
+    "autre",
+];
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
@@ -112,16 +124,22 @@ pub(crate) async fn geste(
 }
 
 pub(crate) async fn entite_id(conn: &mut PgConnection, etab: Uuid) -> Result<Uuid, EntDbError> {
-    let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_cg_entite WHERE etablissement_id = $1")
-        .bind(etab)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?;
+    let id: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM ent_cg_entite WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
     id.ok_or_else(|| conflit("aucune entité comptable : la créer d'abord"))
 }
 
 /// Numéro suivant d'un compteur (ligne verrouillée par l'`UPDATE` : deux transactions concurrentes se succèdent, aucun trou).
-async fn compteur_suivant(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
+async fn compteur_suivant(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    cle: &str,
+) -> Result<i64, EntDbError> {
     sqlx::query(
         "INSERT INTO ent_cg_compteur (etablissement_id, entite_id, cle, valeur) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING",
     )
@@ -195,7 +213,11 @@ struct LigneLue {
     credit_centimes: i64,
 }
 
-async fn lignes_de(conn: &mut PgConnection, etab: Uuid, ecriture: Uuid) -> Result<Vec<LigneLue>, EntDbError> {
+async fn lignes_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ecriture: Uuid,
+) -> Result<Vec<LigneLue>, EntDbError> {
     sqlx::query_as(
         "SELECT l.id, l.ordre, c.numero AS compte_numero, c.libelle AS compte_libelle, t.numero AS tiers_numero, l.libelle, \
                 l.debit_centimes, l.credit_centimes \
@@ -211,14 +233,19 @@ async fn lignes_de(conn: &mut PgConnection, etab: Uuid, ecriture: Uuid) -> Resul
     .map_err(db)
 }
 
-async fn ecriture_dto(conn: &mut PgConnection, etab: Uuid, h: EnteteEcriture) -> Result<EcritureDto, EntDbError> {
-    let journal_code: String =
-        sqlx::query_scalar("SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(h.journal_id)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+async fn ecriture_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    h: EnteteEcriture,
+) -> Result<EcritureDto, EntDbError> {
+    let journal_code: String = sqlx::query_scalar(
+        "SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(h.journal_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     let lignes = lignes_de(conn, etab, h.id).await?;
     let total: i64 = lignes.iter().map(|l| l.debit_centimes).sum();
     Ok(EcritureDto {
@@ -252,7 +279,11 @@ async fn ecriture_dto(conn: &mut PgConnection, etab: Uuid, h: EnteteEcriture) ->
     })
 }
 
-async fn charger_ecriture(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<EcritureDto, EntDbError> {
+async fn charger_ecriture(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<EcritureDto, EntDbError> {
     let h: Option<EnteteEcriture> = sqlx::query_as(&format!(
         "SELECT {COLONNES_ENTETE} FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2"
     ))
@@ -265,7 +296,10 @@ async fn charger_ecriture(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Resu
 }
 
 /// Jour (Europe/Paris, R-CG7) d'un instant.
-async fn jour_paris(conn: &mut PgConnection, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+async fn jour_paris(
+    conn: &mut PgConnection,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ($1::timestamptz AT TIME ZONE 'Europe/Paris')::date")
         .bind(instant)
         .fetch_one(conn)
@@ -307,7 +341,8 @@ async fn date_et_exercice(
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    let debut = debut.ok_or_else(|| conflit("aucune période ouverte à cette date ou après dans l'exercice"))?;
+    let debut = debut
+        .ok_or_else(|| conflit("aucune période ouverte à cette date ou après dans l'exercice"))?;
     Ok((jour.max(debut), exercice))
 }
 
@@ -352,7 +387,11 @@ struct EntiteLue {
     seuil_double_validation_centimes: Option<i64>,
 }
 
-async fn entite_dto(conn: &mut PgConnection, etab: Uuid, e: EntiteLue) -> Result<EntiteDto, EntDbError> {
+async fn entite_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    e: EntiteLue,
+) -> Result<EntiteDto, EntDbError> {
     let (nb_comptes, nb_journaux, nb_schemas): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM ent_cg_compte WHERE etablissement_id = $1 AND entite_id = $2), \
                 (SELECT count(*) FROM ent_cg_journal WHERE etablissement_id = $1 AND entite_id = $2), \
@@ -392,12 +431,16 @@ impl PgEnt {
         s: &CreerEntiteBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EntiteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let raison = s.raison_sociale.trim();
         if raison.is_empty() || raison.chars().count() > 160 {
             return Err(refus("raison sociale de 1 à 160 caractères"));
         }
-        if s.siren.as_deref().is_some_and(|x| x.len() != 9 || !x.bytes().all(|b| b.is_ascii_digit())) {
+        if s.siren
+            .as_deref()
+            .is_some_and(|x| x.len() != 9 || !x.bytes().all(|b| b.is_ascii_digit()))
+        {
             return Err(refus("SIREN de 9 chiffres"));
         }
         let regime = s.regime.as_deref().unwrap_or("prive_sous_contrat");
@@ -409,12 +452,13 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
-        let facturation: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let facturation: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_fin_entite_facturation WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_cg_entite (id, etablissement_id, raison_sociale, siren, regime, seuil_double_validation_centimes, \
                     entite_facturation_id, cree_par_user_id, cree_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -493,7 +537,14 @@ impl PgEnt {
             .map_err(db)?;
             for (i, lg) in def.lignes.iter().enumerate() {
                 let (source, compte) = match lg.source {
-                    Source::Fixe(n) => ("fixe", Some(*comptes.get(n).ok_or_else(|| refus("schéma livré : compte absent du plan"))?)),
+                    Source::Fixe(n) => (
+                        "fixe",
+                        Some(
+                            *comptes
+                                .get(n)
+                                .ok_or_else(|| refus("schéma livré : compte absent du plan"))?,
+                        ),
+                    ),
                     Source::Fait => ("fait", None),
                     Source::Tiers => ("tiers", None),
                 };
@@ -516,7 +567,16 @@ impl PgEnt {
             }
         }
         crate::comptabilite_analytique::semer_axes(&mut tx, etab, id, maintenant).await?;
-        geste(&mut tx, etab, actor, "entite_creee", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "entite_creee",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let e: EntiteLue = sqlx::query_as(
             "SELECT id, raison_sociale, siren, regime, tva_regime, seuil_double_validation_centimes FROM ent_cg_entite \
               WHERE etablissement_id = $1 AND id = $2",
@@ -532,8 +592,14 @@ impl PgEnt {
     }
 
     /// Lit l'entité comptable (`comptabilite.lire`).
-    pub async fn cg_entite_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<EntiteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_entite_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<EntiteDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e: Option<EntiteLue> = sqlx::query_as(
             "SELECT id, raison_sociale, siren, regime, tva_regime, seuil_double_validation_centimes FROM ent_cg_entite \
@@ -558,25 +624,32 @@ impl PgEnt {
         s: &OuvrirExerciceBody,
         maintenant: DateTime<Utc>,
     ) -> Result<ExerciceDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         if s.au <= s.du {
             return Err(refus("la fin de l'exercice suit son début"));
         }
-        if s.du.checked_add_months(Months::new(18)).is_none_or(|limite| s.au > limite) {
+        if s.du
+            .checked_add_months(Months::new(18))
+            .is_none_or(|limite| s.au > limite)
+        {
             return Err(refus("un exercice dure 18 mois au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        let dernier: Option<NaiveDate> =
-            sqlx::query_scalar("SELECT max(au) FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2")
-                .bind(etab)
-                .bind(entite)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
+        let dernier: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT max(au) FROM ent_cg_exercice WHERE etablissement_id = $1 AND entite_id = $2",
+        )
+        .bind(etab)
+        .bind(entite)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if let Some(d) = dernier {
             if s.du != d.succ_opt().unwrap_or(d) {
-                return Err(conflit("un exercice commence le lendemain de la fin du précédent"));
+                return Err(conflit(
+                    "un exercice commence le lendemain de la fin du précédent",
+                ));
             }
         }
         let id = Uuid::new_v4();
@@ -617,22 +690,38 @@ impl PgEnt {
             .map_err(db)?;
             debut = fin.succ_opt().ok_or_else(|| refus("date hors limites"))?;
         }
-        geste(&mut tx, etab, actor, "exercice_ouvert", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "exercice_ouvert",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = exercice_dto(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
 
     /// Liste les exercices avec leurs périodes (`comptabilite.lire`).
-    pub async fn cg_exercices_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ExerciceDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_exercices_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ExerciceDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ids: Vec<Uuid> =
-            sqlx::query_scalar("SELECT id FROM ent_cg_exercice WHERE etablissement_id = $1 ORDER BY du")
-                .bind(etab)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_cg_exercice WHERE etablissement_id = $1 ORDER BY du",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut v = Vec::with_capacity(ids.len());
         for id in ids {
             v.push(exercice_dto(&mut tx, etab, id).await?);
@@ -651,9 +740,13 @@ impl PgEnt {
         s: &AjouterCompteBody,
         maintenant: DateTime<Utc>,
     ) -> Result<CompteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let numero = s.numero.trim();
-        if !(4..=10).contains(&numero.len()) || !numero.bytes().all(|b| b.is_ascii_digit()) || numero.starts_with('0') {
+        if !(4..=10).contains(&numero.len())
+            || !numero.bytes().all(|b| b.is_ascii_digit())
+            || numero.starts_with('0')
+        {
             return Err(refus("numéro de compte de 4 à 10 chiffres"));
         }
         let libelle = s.libelle.trim();
@@ -675,9 +768,15 @@ impl PgEnt {
         }
         let parent = existants
             .iter()
-            .filter(|(n, _, _)| n != numero && numero.starts_with(prefixe_significatif(n)) && n.len() < numero.len() + 1)
+            .filter(|(n, _, _)| {
+                n != numero
+                    && numero.starts_with(prefixe_significatif(n))
+                    && n.len() < numero.len() + 1
+            })
             .max_by_key(|(n, _, _)| prefixe_significatif(n).len())
-            .ok_or_else(|| refus("un sous-compte prolonge un compte du plan (aucun compte parent)"))?;
+            .ok_or_else(|| {
+                refus("un sous-compte prolonge un compte du plan (aucun compte parent)")
+            })?;
         let id = Uuid::new_v4();
         let classe = i16::from(numero.as_bytes()[0] - b'0');
         sqlx::query(
@@ -703,7 +802,16 @@ impl PgEnt {
                 db(e)
             }
         })?;
-        geste(&mut tx, etab, actor, "compte_ajoute", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "compte_ajoute",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(CompteDto {
             id,
@@ -727,7 +835,8 @@ impl PgEnt {
         actif: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (id, _, _) = compte_par_numero(&mut tx, etab, entite, numero).await?;
@@ -742,7 +851,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if cite.is_some() {
-                return Err(conflit("compte cité par un schéma comptable en vigueur : il ne se masque pas"));
+                return Err(conflit(
+                    "compte cité par un schéma comptable en vigueur : il ne se masque pas",
+                ));
             }
         }
         sqlx::query("UPDATE ent_cg_compte SET actif = $3 WHERE etablissement_id = $1 AND id = $2")
@@ -752,14 +863,33 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        geste(&mut tx, etab, actor, if actif { "compte_active" } else { "compte_desactive" }, Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            if actif {
+                "compte_active"
+            } else {
+                "compte_desactive"
+            },
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
 
     /// Plan de comptes de l'entité (`comptabilite.lire`).
-    pub async fn cg_plan_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CompteDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_plan_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<CompteDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, String, String, i16, String, Option<String>, bool, bool)> = sqlx::query_as(
             "SELECT id, numero, libelle, classe, nature, parent_numero, actif, sensible FROM ent_cg_compte \
@@ -771,16 +901,18 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, numero, libelle, classe, nature, parent_numero, actif, sensible)| CompteDto {
-                id,
-                numero,
-                libelle,
-                classe,
-                nature,
-                parent_numero,
-                actif,
-                sensible,
-            })
+            .map(
+                |(id, numero, libelle, classe, nature, parent_numero, actif, sensible)| CompteDto {
+                    id,
+                    numero,
+                    libelle,
+                    classe,
+                    nature,
+                    parent_numero,
+                    actif,
+                    sensible,
+                },
+            )
             .collect())
     }
 
@@ -794,13 +926,16 @@ impl PgEnt {
         s: &CreerTiersBody,
         maintenant: DateTime<Utc>,
     ) -> Result<TiersDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer)
+            .await?;
         if !TYPES_TIERS.contains(&s.type_tiers.as_str()) {
             return Err(refus("type de tiers inconnu"));
         }
         let famille = s.type_tiers == "famille";
         if famille != s.fin_compte_id.is_some() {
-            return Err(refus("un tiers « famille » exige son compte payeur, et lui seul"));
+            return Err(refus(
+                "un tiers « famille » exige son compte payeur, et lui seul",
+            ));
         }
         let (lettre, defaut) = match s.type_tiers.as_str() {
             "famille" => ('C', "411000"),
@@ -815,16 +950,19 @@ impl PgEnt {
         let entite = entite_id(&mut tx, etab).await?;
         let (compte, actif, nature) = compte_par_numero(&mut tx, etab, entite, collectif).await?;
         if !actif || nature != "tiers_collectif" {
-            return Err(refus("le compte collectif d'un tiers est un compte actif de tiers"));
+            return Err(refus(
+                "le compte collectif d'un tiers est un compte actif de tiers",
+            ));
         }
         let numero = if let Some(fin) = s.fin_compte_id {
-            let ok: Option<bool> =
-                sqlx::query_scalar("SELECT true FROM ent_fin_compte WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(fin)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
+            let ok: Option<bool> = sqlx::query_scalar(
+                "SELECT true FROM ent_fin_compte WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(fin)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
             if ok.is_none() {
                 return Err(introuvable());
             }
@@ -855,9 +993,23 @@ impl PgEnt {
                 db(e)
             }
         })?;
-        geste(&mut tx, etab, actor, "tiers_cree", Some(id), Some(&s.type_tiers), maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "tiers_cree",
+            Some(id),
+            Some(&s.type_tiers),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(TiersDto { id, numero, type_tiers: s.type_tiers.clone(), compte_collectif_numero: collectif.into() })
+        Ok(TiersDto {
+            id,
+            numero,
+            type_tiers: s.type_tiers.clone(),
+            compte_collectif_numero: collectif.into(),
+        })
     }
 
     // ───────────────────────── Comptabiliser un fait (R-CG1) ─────────────────────────
@@ -879,14 +1031,18 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<EcritureDto, EntDbError> {
         if fait.version < 1 || fait.imputations.is_empty() {
-            return Err(refus("fait comptable : version ≥ 1 et au moins une imputation"));
+            return Err(refus(
+                "fait comptable : version ≥ 1 et au moins une imputation",
+            ));
         }
         let libelle = fait.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 200 {
             return Err(refus("libellé de l'écriture de 1 à 200 caractères"));
         }
         if fait.imputations.iter().any(|i| i.montant_centimes <= 0) {
-            return Err(refus("un montant d'imputation est strictement positif (en centimes)"));
+            return Err(refus(
+                "un montant d'imputation est strictement positif (en centimes)",
+            ));
         }
         let entite = entite_id(conn, etab).await?;
         let existante: Option<(Uuid, String)> = sqlx::query_as(
@@ -905,7 +1061,9 @@ impl PgEnt {
                 return charger_ecriture(conn, etab, *id).await;
             }
             if etat != "brouillard" {
-                return Err(conflit("écriture validée : elle se contrepasse, elle ne se recalcule pas (R-CG9)"));
+                return Err(conflit(
+                    "écriture validée : elle se contrepasse, elle ne se recalcule pas (R-CG9)",
+                ));
             }
         }
         let schema: Option<(Uuid, String)> = sqlx::query_as(
@@ -919,9 +1077,18 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        let (schema_id, journal_type) = schema.ok_or_else(|| refus("aucun schéma comptable pour ce type de fait à cette date"))?;
-        let (date_ecriture, exercice) = date_et_exercice(conn, etab, entite, fait.date_fait).await?;
-        let (journal_id, _, _) = journal_par_code_ou_type(conn, etab, entite, fait.journal_code.as_deref(), &journal_type).await?;
+        let (schema_id, journal_type) = schema
+            .ok_or_else(|| refus("aucun schéma comptable pour ce type de fait à cette date"))?;
+        let (date_ecriture, exercice) =
+            date_et_exercice(conn, etab, entite, fait.date_fait).await?;
+        let (journal_id, _, _) = journal_par_code_ou_type(
+            conn,
+            etab,
+            entite,
+            fait.journal_code.as_deref(),
+            &journal_type,
+        )
+        .await?;
 
         #[derive(sqlx::FromRow)]
         struct LigneSch {
@@ -940,15 +1107,26 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-        let roles: Vec<&str> = lignes_schema.iter().map(|l| l.role_montant.as_str()).collect();
-        if fait.imputations.iter().any(|i| !roles.contains(&i.role.as_str())) {
+        let roles: Vec<&str> = lignes_schema
+            .iter()
+            .map(|l| l.role_montant.as_str())
+            .collect();
+        if fait
+            .imputations
+            .iter()
+            .any(|i| !roles.contains(&i.role.as_str()))
+        {
             return Err(refus("imputation d'un rôle que le schéma ne connaît pas"));
         }
 
         // (compte, tiers, débit, crédit, libellé de ligne)
         let mut a_inserer: Vec<(Uuid, Option<Uuid>, i64, i64)> = Vec::new();
         for lg in &lignes_schema {
-            let imps: Vec<&ImputationFait> = fait.imputations.iter().filter(|i| i.role == lg.role_montant).collect();
+            let imps: Vec<&ImputationFait> = fait
+                .imputations
+                .iter()
+                .filter(|i| i.role == lg.role_montant)
+                .collect();
             if imps.is_empty() {
                 if lg.optionnel {
                     continue;
@@ -969,20 +1147,28 @@ impl PgEnt {
                 }
                 "fait" => {
                     for i in imps {
-                        let numero = i.compte_numero.as_deref().ok_or_else(|| refus("compte attendu pour ce rôle"))?;
-                        let (cid, actif, nature) = compte_par_numero(conn, etab, entite, numero).await?;
+                        let numero = i
+                            .compte_numero
+                            .as_deref()
+                            .ok_or_else(|| refus("compte attendu pour ce rôle"))?;
+                        let (cid, actif, nature) =
+                            compte_par_numero(conn, etab, entite, numero).await?;
                         if !actif {
                             return Err(refus("compte inactif"));
                         }
                         if nature == "tiers_collectif" {
-                            return Err(refus("un compte collectif ne vient pas du fait : il vient du tiers"));
+                            return Err(refus(
+                                "un compte collectif ne vient pas du fait : il vient du tiers",
+                            ));
                         }
                         pousser(cid, None, i.montant_centimes);
                     }
                 }
                 _ => {
                     for i in imps {
-                        let tiers = i.tiers_id.ok_or_else(|| refus("tiers attendu pour ce rôle"))?;
+                        let tiers = i
+                            .tiers_id
+                            .ok_or_else(|| refus("tiers attendu pour ce rôle"))?;
                         let c: Option<Uuid> = sqlx::query_scalar(
                             "SELECT compte_collectif_id FROM ent_cg_tiers WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3",
                         )
@@ -992,7 +1178,11 @@ impl PgEnt {
                         .fetch_optional(&mut *conn)
                         .await
                         .map_err(db)?;
-                        pousser(c.ok_or_else(|| refus("tiers inconnu de l'entité"))?, Some(tiers), i.montant_centimes);
+                        pousser(
+                            c.ok_or_else(|| refus("tiers inconnu de l'entité"))?,
+                            Some(tiers),
+                            i.montant_centimes,
+                        );
                     }
                 }
             }
@@ -1000,7 +1190,9 @@ impl PgEnt {
         let d: i64 = a_inserer.iter().map(|l| l.2).sum();
         let c: i64 = a_inserer.iter().map(|l| l.3).sum();
         if d != c {
-            return Err(refus("fait déséquilibré : la somme des débits diffère de celle des crédits"));
+            return Err(refus(
+                "fait déséquilibré : la somme des débits diffère de celle des crédits",
+            ));
         }
         if a_inserer.len() < 2 {
             return Err(refus("une écriture a au moins deux lignes"));
@@ -1029,7 +1221,16 @@ impl PgEnt {
                 .execute(&mut *conn)
                 .await
                 .map_err(db)?;
-                geste(conn, etab, actor, "ecriture_recalculee", Some(id), None, maintenant).await?;
+                geste(
+                    conn,
+                    etab,
+                    actor,
+                    "ecriture_recalculee",
+                    Some(id),
+                    None,
+                    maintenant,
+                )
+                .await?;
                 id
             }
             None => {
@@ -1097,7 +1298,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<EcritureDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let e = self.cg_comptabiliser_conn(&mut tx, etab, actor, fait, recalcul, maintenant).await?;
+        let e = self
+            .cg_comptabiliser_conn(&mut tx, etab, actor, fait, recalcul, maintenant)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(e)
     }
@@ -1114,7 +1317,8 @@ impl PgEnt {
         s: &SaisirOdBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EcritureDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?;
         let libelle = s.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 200 {
             return Err(refus("libellé de l'écriture de 1 à 200 caractères"));
@@ -1123,8 +1327,13 @@ impl PgEnt {
             return Err(refus("une écriture a de 2 à 200 lignes"));
         }
         for l in &s.lignes {
-            if l.debit_centimes < 0 || l.credit_centimes < 0 || (l.debit_centimes == 0) == (l.credit_centimes == 0) {
-                return Err(refus("chaque ligne porte un débit ou un crédit strictement positif, pas les deux"));
+            if l.debit_centimes < 0
+                || l.credit_centimes < 0
+                || (l.debit_centimes == 0) == (l.credit_centimes == 0)
+            {
+                return Err(refus(
+                    "chaque ligne porte un débit ou un crédit strictement positif, pas les deux",
+                ));
             }
         }
         let d: i64 = s.lignes.iter().map(|l| l.debit_centimes).sum();
@@ -1132,19 +1341,33 @@ impl PgEnt {
         if d != c {
             return Err(refus("écriture déséquilibrée : débit et crédit diffèrent"));
         }
-        let piece = s.piece_ref.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        let piece = s
+            .piece_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty());
         if piece.is_some_and(|p| p.chars().count() > 120) {
             return Err(refus("référence de pièce de 120 caractères au plus"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
-        let (journal_id, _, jtype) =
-            journal_par_code_ou_type(&mut tx, etab, entite, Some(s.journal_code.as_deref().unwrap_or("OD")), "od").await?;
+        let (journal_id, _, jtype) = journal_par_code_ou_type(
+            &mut tx,
+            etab,
+            entite,
+            Some(s.journal_code.as_deref().unwrap_or("OD")),
+            "od",
+        )
+        .await?;
         if matches!(jtype.as_str(), "ventes" | "paie") {
-            return Err(refus("aucune opération diverse dans le journal des ventes ni de la paie"));
+            return Err(refus(
+                "aucune opération diverse dans le journal des ventes ni de la paie",
+            ));
         }
         if piece.is_none() && jtype != "a_nouveaux" {
-            return Err(refus("pièce obligatoire (R-CG13), sauf pour les à-nouveaux"));
+            return Err(refus(
+                "pièce obligatoire (R-CG13), sauf pour les à-nouveaux",
+            ));
         }
         // La saisie se date dans une période ouverte (la validation le recontrôle) : pas de report silencieux d'une saisie.
         let (date, exercice) = date_et_exercice(&mut tx, etab, entite, s.date_ecriture).await?;
@@ -1171,15 +1394,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (i, l) in s.lignes.iter().enumerate() {
-            let (compte, actif, nature) = compte_par_numero(&mut tx, etab, entite, l.compte_numero.trim()).await?;
+            let (compte, actif, nature) =
+                compte_par_numero(&mut tx, etab, entite, l.compte_numero.trim()).await?;
             if !actif {
                 return Err(refus("compte inactif"));
             }
-            if l.libelle.as_deref().is_some_and(|x| x.trim().is_empty() || x.chars().count() > 200) {
+            if l.libelle
+                .as_deref()
+                .is_some_and(|x| x.trim().is_empty() || x.chars().count() > 200)
+            {
                 return Err(refus("libellé de ligne de 1 à 200 caractères"));
             }
             match (l.tiers_id, nature.as_str()) {
-                (None, "tiers_collectif") => return Err(refus("un compte collectif porte un tiers")),
+                (None, "tiers_collectif") => {
+                    return Err(refus("un compte collectif porte un tiers"))
+                }
                 (Some(t), _) => {
                     let r: Option<(Uuid, String)> = sqlx::query_as(
                         "SELECT compte_collectif_id, type FROM ent_cg_tiers WHERE etablissement_id = $1 AND entite_id = $2 AND id = $3",
@@ -1236,7 +1465,16 @@ impl PgEnt {
                 .await?;
             }
         }
-        geste(&mut tx, etab, actor, "ecriture_saisie", Some(id), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "ecriture_saisie",
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = charger_ecriture(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1255,7 +1493,8 @@ impl PgEnt {
         s: &ValiderBody,
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<EcritureDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await?;
         if s.ecriture_ids.is_empty() || s.ecriture_ids.len() > 500 {
             return Err(refus("de 1 à 500 écritures par validation"));
         }
@@ -1296,7 +1535,8 @@ impl PgEnt {
         s: &ContrepasserBody,
         maintenant: DateTime<Utc>,
     ) -> Result<EcritureDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await?;
         let motif = s.motif.trim();
         if motif.chars().count() < 3 || motif.chars().count() > 120 {
             return Err(refus("motif de 3 à 120 caractères"));
@@ -1315,7 +1555,9 @@ impl PgEnt {
             return Err(conflit("seule une écriture validée se contrepasse"));
         }
         if h.contrepasse_ecriture_id.is_some() {
-            return Err(conflit("une contrepassation ne se contrepasse pas : saisir l'écriture juste"));
+            return Err(conflit(
+                "une contrepassation ne se contrepasse pas : saisir l'écriture juste",
+            ));
         }
         let deja: Option<bool> = sqlx::query_scalar(
             "SELECT true FROM ent_cg_ecriture WHERE etablissement_id = $1 AND contrepasse_ecriture_id = $2",
@@ -1335,13 +1577,18 @@ impl PgEnt {
         let (date, exercice) = date_et_exercice(&mut tx, etab, h.entite_id, jour).await?;
         let nouvelle = Uuid::new_v4();
         let numero_origine = h.numero.unwrap_or_default();
-        let code: String = sqlx::query_scalar("SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(h.journal_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        let libelle: String = format!("Contrepassation {code}-{numero_origine} : {motif}").chars().take(200).collect();
+        let code: String = sqlx::query_scalar(
+            "SELECT code FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(h.journal_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let libelle: String = format!("Contrepassation {code}-{numero_origine} : {motif}")
+            .chars()
+            .take(200)
+            .collect();
         sqlx::query(
             "INSERT INTO ent_cg_ecriture (id, etablissement_id, entite_id, exercice_id, journal_id, date_ecriture, date_piece, libelle, \
                     origine_type, origine_id, origine_version, contrepasse_ecriture_id, cree_par_user_id, cree_le) \
@@ -1374,7 +1621,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         valider_une(&mut tx, etab, actor, nouvelle, maintenant).await?;
-        geste(&mut tx, etab, actor, "ecriture_contrepassee", Some(ecriture), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "ecriture_contrepassee",
+            Some(ecriture),
+            None,
+            maintenant,
+        )
+        .await?;
         let dto = charger_ecriture(&mut tx, etab, nouvelle).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
@@ -1390,7 +1646,8 @@ impl PgEnt {
         periode: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<PeriodeDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteValider)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p: Option<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
             "SELECT exercice_id, debut, fin, etat FROM ent_cg_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -1440,9 +1697,23 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        geste(&mut tx, etab, actor, "periode_close", Some(periode), None, maintenant).await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "periode_close",
+            Some(periode),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(PeriodeDto { id: periode, debut, fin, etat: "close".into() })
+        Ok(PeriodeDto {
+            id: periode,
+            debut,
+            fin,
+            etat: "close".into(),
+        })
     }
 
     // ───────────────────────── Lectures et contrôle d'intégrité ─────────────────────────
@@ -1457,7 +1728,8 @@ impl PgEnt {
         etat: Option<&str>,
         journal_code: Option<&str>,
     ) -> Result<Vec<EcritureDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         if etat.is_some_and(|e| !matches!(e, "brouillard" | "validee")) {
             return Err(refus("état inconnu"));
         }
@@ -1484,8 +1756,15 @@ impl PgEnt {
     }
 
     /// Une écriture (`comptabilite.lire`).
-    pub async fn cg_ecriture_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<EcritureDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+    pub async fn cg_ecriture_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<EcritureDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = charger_ecriture(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -1500,7 +1779,8 @@ impl PgEnt {
         role: &str,
         exercice: Uuid,
     ) -> Result<Vec<BalanceLigneDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, String, i64, i64)> = sqlx::query_as(
             "SELECT c.numero, c.libelle, COALESCE(sum(l.debit_centimes), 0)::BIGINT, COALESCE(sum(l.credit_centimes), 0)::BIGINT \
@@ -1517,12 +1797,16 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(compte_numero, compte_libelle, debit_centimes, credit_centimes)| BalanceLigneDto {
-                compte_numero,
-                compte_libelle,
-                debit_centimes,
-                credit_centimes,
-            })
+            .map(
+                |(compte_numero, compte_libelle, debit_centimes, credit_centimes)| {
+                    BalanceLigneDto {
+                        compte_numero,
+                        compte_libelle,
+                        debit_centimes,
+                        credit_centimes,
+                    }
+                },
+            )
             .collect())
     }
 
@@ -1536,15 +1820,17 @@ impl PgEnt {
         exercice: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<IntegriteDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: Option<bool> =
-            sqlx::query_scalar("SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(exercice)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
+        let ok: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if ok.is_none() {
             return Err(introuvable());
         }
@@ -1562,24 +1848,56 @@ impl PgEnt {
             .map_err(db)?;
         let mut anomalies = Vec::new();
         let mut dernier: BTreeMap<Uuid, (i64, Option<String>)> = BTreeMap::new();
-        for (id, code, journal, numero, date_ecriture, date_piece, piece_ref, libelle, emp, emp_prec) in &hs {
+        for (
+            id,
+            code,
+            journal,
+            numero,
+            date_ecriture,
+            date_piece,
+            piece_ref,
+            libelle,
+            emp,
+            emp_prec,
+        ) in &hs
+        {
             let attendu = dernier.get(journal).map(|(n, _)| n + 1).unwrap_or(1);
             if *numero != attendu {
-                anomalies.push(AnomalieDto { code: "trou_numerotation".into(), journal_code: code.clone(), numero: Some(*numero) });
+                anomalies.push(AnomalieDto {
+                    code: "trou_numerotation".into(),
+                    journal_code: code.clone(),
+                    numero: Some(*numero),
+                });
             }
             let precedente = dernier.get(journal).and_then(|(_, e)| e.clone());
             if emp_prec != &precedente {
-                anomalies.push(AnomalieDto { code: "chainage_rompu".into(), journal_code: code.clone(), numero: Some(*numero) });
+                anomalies.push(AnomalieDto {
+                    code: "chainage_rompu".into(),
+                    journal_code: code.clone(),
+                    numero: Some(*numero),
+                });
             }
             let lignes = lignes_de(&mut tx, etab, *id).await?;
             let d: i64 = lignes.iter().map(|l| l.debit_centimes).sum();
             let c: i64 = lignes.iter().map(|l| l.credit_centimes).sum();
             if d != c || lignes.len() < 2 {
-                anomalies.push(AnomalieDto { code: "desequilibre".into(), journal_code: code.clone(), numero: Some(*numero) });
+                anomalies.push(AnomalieDto {
+                    code: "desequilibre".into(),
+                    journal_code: code.clone(),
+                    numero: Some(*numero),
+                });
             }
             let forme: Vec<(i16, String, String, i64, i64)> = lignes
                 .iter()
-                .map(|l| (l.ordre, l.compte_numero.clone(), l.tiers_numero.clone().unwrap_or_default(), l.debit_centimes, l.credit_centimes))
+                .map(|l| {
+                    (
+                        l.ordre,
+                        l.compte_numero.clone(),
+                        l.tiers_numero.clone().unwrap_or_default(),
+                        l.debit_centimes,
+                        l.credit_centimes,
+                    )
+                })
                 .collect();
             let recalcul = empreinte(
                 etab,
@@ -1594,25 +1912,50 @@ impl PgEnt {
                 emp_prec.as_deref(),
             );
             if emp.as_deref() != Some(recalcul.as_str()) {
-                anomalies.push(AnomalieDto { code: "empreinte_invalide".into(), journal_code: code.clone(), numero: Some(*numero) });
+                anomalies.push(AnomalieDto {
+                    code: "empreinte_invalide".into(),
+                    journal_code: code.clone(),
+                    numero: Some(*numero),
+                });
             }
             dernier.insert(*journal, (*numero, emp.clone()));
         }
-        geste(&mut tx, etab, actor, "integrite_controlee", Some(exercice), Some(if anomalies.is_empty() { "conforme" } else { "anomalies" }), maintenant)
-            .await?;
+        geste(
+            &mut tx,
+            etab,
+            actor,
+            "integrite_controlee",
+            Some(exercice),
+            Some(if anomalies.is_empty() {
+                "conforme"
+            } else {
+                "anomalies"
+            }),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(IntegriteDto { exercice_id: exercice, ecritures_controlees: i64::try_from(hs.len()).unwrap_or(i64::MAX), anomalies })
+        Ok(IntegriteDto {
+            exercice_id: exercice,
+            ecritures_controlees: i64::try_from(hs.len()).unwrap_or(i64::MAX),
+            anomalies,
+        })
     }
 }
 
-async fn exercice_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ExerciceDto, EntDbError> {
-    let (du, au, etat): (NaiveDate, NaiveDate, String) =
-        sqlx::query_as("SELECT du, au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+async fn exercice_dto(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ExerciceDto, EntDbError> {
+    let (du, au, etat): (NaiveDate, NaiveDate, String) = sqlx::query_as(
+        "SELECT du, au, etat FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     let p: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
         "SELECT id, debut, fin, etat FROM ent_cg_periode WHERE etablissement_id = $1 AND exercice_id = $2 ORDER BY debut",
     )
@@ -1626,7 +1969,15 @@ async fn exercice_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<E
         du,
         au,
         etat,
-        periodes: p.into_iter().map(|(id, debut, fin, etat)| PeriodeDto { id, debut, fin, etat }).collect(),
+        periodes: p
+            .into_iter()
+            .map(|(id, debut, fin, etat)| PeriodeDto {
+                id,
+                debut,
+                fin,
+                etat,
+            })
+            .collect(),
     })
 }
 
@@ -1657,13 +2008,14 @@ async fn valider_une(
     if lignes.len() < 2 || d != c || d == 0 {
         return Err(refus("écriture déséquilibrée : elle ne se valide pas"));
     }
-    let (jcode, jtype): (String, String) =
-        sqlx::query_as("SELECT code, type FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(h.journal_id)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(db)?;
+    let (jcode, jtype): (String, String) = sqlx::query_as(
+        "SELECT code, type FROM ent_cg_journal WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(h.journal_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     if h.piece_ref.is_none() && jtype != "a_nouveaux" && h.contrepasse_ecriture_id.is_none() {
         return Err(refus("écriture sans pièce (R-CG13)"));
     }
@@ -1738,11 +2090,21 @@ async fn valider_une(
         None
     };
     if numero > 1 && precedente.is_none() {
-        return Err(conflit("chaînage impossible : l'écriture précédente du journal manque"));
+        return Err(conflit(
+            "chaînage impossible : l'écriture précédente du journal manque",
+        ));
     }
     let forme: Vec<(i16, String, String, i64, i64)> = lignes
         .iter()
-        .map(|l| (l.ordre, l.compte_numero.clone(), l.tiers_numero.clone().unwrap_or_default(), l.debit_centimes, l.credit_centimes))
+        .map(|l| {
+            (
+                l.ordre,
+                l.compte_numero.clone(),
+                l.tiers_numero.clone().unwrap_or_default(),
+                l.debit_centimes,
+                l.credit_centimes,
+            )
+        })
         .collect();
     let emp = empreinte(
         etab,
@@ -1770,7 +2132,16 @@ async fn valider_une(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    geste(conn, etab, actor, "ecriture_validee", Some(id), None, maintenant).await
+    geste(
+        conn,
+        etab,
+        actor,
+        "ecriture_validee",
+        Some(id),
+        None,
+        maintenant,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1797,14 +2168,90 @@ mod tests {
         let etab = Uuid::nil();
         let ex = Uuid::nil();
         let d = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-        let l = vec![(1i16, "411000".to_string(), "C000001".to_string(), 100i64, 0i64), (2, "706000".into(), String::new(), 0, 100)];
-        let base = empreinte(etab, ex, "VT", 1, d, Some(d), Some("F1"), "Facture", &l, None);
+        let l = vec![
+            (
+                1i16,
+                "411000".to_string(),
+                "C000001".to_string(),
+                100i64,
+                0i64,
+            ),
+            (2, "706000".into(), String::new(), 0, 100),
+        ];
+        let base = empreinte(
+            etab,
+            ex,
+            "VT",
+            1,
+            d,
+            Some(d),
+            Some("F1"),
+            "Facture",
+            &l,
+            None,
+        );
         assert_eq!(base.len(), 64);
-        assert_eq!(base, empreinte(etab, ex, "VT", 1, d, Some(d), Some("F1"), "Facture", &l, None));
-        assert_ne!(base, empreinte(etab, ex, "VT", 2, d, Some(d), Some("F1"), "Facture", &l, None));
-        assert_ne!(base, empreinte(etab, ex, "VT", 1, d, Some(d), Some("F1"), "Facture", &l, Some(&base)));
+        assert_eq!(
+            base,
+            empreinte(
+                etab,
+                ex,
+                "VT",
+                1,
+                d,
+                Some(d),
+                Some("F1"),
+                "Facture",
+                &l,
+                None
+            )
+        );
+        assert_ne!(
+            base,
+            empreinte(
+                etab,
+                ex,
+                "VT",
+                2,
+                d,
+                Some(d),
+                Some("F1"),
+                "Facture",
+                &l,
+                None
+            )
+        );
+        assert_ne!(
+            base,
+            empreinte(
+                etab,
+                ex,
+                "VT",
+                1,
+                d,
+                Some(d),
+                Some("F1"),
+                "Facture",
+                &l,
+                Some(&base)
+            )
+        );
         let mut l2 = l.clone();
         l2[0].3 = 101;
-        assert_ne!(base, empreinte(etab, ex, "VT", 1, d, Some(d), Some("F1"), "Facture", &l2, None));
+        assert_ne!(
+            base,
+            empreinte(
+                etab,
+                ex,
+                "VT",
+                1,
+                d,
+                Some(d),
+                Some("F1"),
+                "Facture",
+                &l2,
+                None
+            )
+        );
     }
 }

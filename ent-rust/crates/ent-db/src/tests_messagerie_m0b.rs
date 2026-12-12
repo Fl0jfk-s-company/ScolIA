@@ -119,13 +119,15 @@ async fn compte_eleve(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
         return u;
     }
     let user = nouvel_utilisateur(ent, etab, "eleve", "Eleve").await;
-    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
-        .bind(etab)
-        .bind(eleve)
-        .bind(user)
-        .execute(ent.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(user)
+    .execute(ent.pool())
+    .await
+    .unwrap();
     user
 }
 
@@ -233,11 +235,13 @@ fn dimanche_21h() -> chrono::DateTime<Utc> {
 }
 
 async fn activer_plage_calme(ent: &PgEnt, etab: Uuid) {
-    sqlx::query("UPDATE ent_msg_reglage SET plage_calme = true, motif = NULL WHERE etablissement_id = $1")
-        .bind(etab)
-        .execute(ent.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE ent_msg_reglage SET plage_calme = true, motif = NULL WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
 }
 
 // ─── D21 : le fil d'un élève n'est pas lu de ses professeurs ────────────────────────────────
@@ -256,13 +260,33 @@ async fn m0b_d21_fil_d_eleve_illisible_des_professeurs() {
     let _ = ouvrir_un(&ent, etab, Role::Prof, prof, harry, "Témoin périmètre").await;
 
     // L'élève écrit à la CPE (signalement).
-    let fil = ouvrir_un(&ent, etab, Role::Eleve, chloe, harry, "Je ne me sens pas en sécurité").await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Eleve,
+        chloe,
+        harry,
+        "Je ne me sens pas en sécurité",
+    )
+    .await;
     // Témoins : son auteur, la CPE et la direction (rôles réservés) le lisent.
-    assert!(lit(&ent, etab, chloe, Role::Eleve, fil.id).await, "témoin : l'élève");
-    assert!(lit(&ent, etab, cpe, Role::Cpe, fil.id).await, "témoin : la CPE");
-    assert!(lit(&ent, etab, dir, Role::Direction, fil.id).await, "témoin : la direction");
+    assert!(
+        lit(&ent, etab, chloe, Role::Eleve, fil.id).await,
+        "témoin : l'élève"
+    );
+    assert!(
+        lit(&ent, etab, cpe, Role::Cpe, fil.id).await,
+        "témoin : la CPE"
+    );
+    assert!(
+        lit(&ent, etab, dir, Role::Direction, fil.id).await,
+        "témoin : la direction"
+    );
     // Attaque : le professeur ne le lit ni ne l'écrit, ne le voit pas dans sa boîte.
-    assert!(!lit(&ent, etab, prof, Role::Prof, fil.id).await, "D21 : lecture par un professeur");
+    assert!(
+        !lit(&ent, etab, prof, Role::Prof, fil.id).await,
+        "D21 : lecture par un professeur"
+    );
     assert!(!ecrit(&ent, etab, prof, Role::Prof, fil.id, "Je peux aider").await);
     assert!(!dans_la_liste(&ent, etab, prof, Role::Prof, fil.id).await);
     // Ajouté au fil (il y a écrit), le professeur le lit : « qui y a écrit ».
@@ -326,21 +350,59 @@ async fn m0b_d22_fil_du_personnel_cree_par_foyer_et_non_lu_des_professeurs() {
     let fil_james = pour(foyer_james).await;
 
     // Témoins : chacun lit le fil de son foyer, l'auteur lit les deux.
-    assert!(lit(&ent, etab, lily, Role::Parent, fil_lily).await, "témoin : Lily");
-    assert!(lit(&ent, etab, james, Role::Parent, fil_james).await, "témoin : James");
-    assert!(lit(&ent, etab, dir, Role::Direction, fil_lily).await && lit(&ent, etab, dir, Role::Direction, fil_james).await);
+    assert!(
+        lit(&ent, etab, lily, Role::Parent, fil_lily).await,
+        "témoin : Lily"
+    );
+    assert!(
+        lit(&ent, etab, james, Role::Parent, fil_james).await,
+        "témoin : James"
+    );
+    assert!(
+        lit(&ent, etab, dir, Role::Direction, fil_lily).await
+            && lit(&ent, etab, dir, Role::Direction, fil_james).await
+    );
     // Attaque : pas de lecture de l'autre foyer, ni en lecture ni en réponse.
-    assert!(!lit(&ent, etab, lily, Role::Parent, fil_james).await, "D22 : Lily lit le fil de James");
-    assert!(!lit(&ent, etab, james, Role::Parent, fil_lily).await, "D22 : James lit le fil de Lily");
-    assert!(!ecrit(&ent, etab, james, Role::Parent, fil_lily, "Où habitez-vous ?").await);
+    assert!(
+        !lit(&ent, etab, lily, Role::Parent, fil_james).await,
+        "D22 : Lily lit le fil de James"
+    );
+    assert!(
+        !lit(&ent, etab, james, Role::Parent, fil_lily).await,
+        "D22 : James lit le fil de Lily"
+    );
+    assert!(
+        !ecrit(
+            &ent,
+            etab,
+            james,
+            Role::Parent,
+            fil_lily,
+            "Où habitez-vous ?"
+        )
+        .await
+    );
     assert!(!dans_la_liste(&ent, etab, james, Role::Parent, fil_lily).await);
     // Le professeur de Harry ne lit aucun des deux ; la CPE (rôle réservé) les lit.
-    assert!(!lit(&ent, etab, prof, Role::Prof, fil_lily).await, "D22 : un professeur lit le fil aux responsables");
+    assert!(
+        !lit(&ent, etab, prof, Role::Prof, fil_lily).await,
+        "D22 : un professeur lit le fil aux responsables"
+    );
     assert!(!dans_la_liste(&ent, etab, prof, Role::Prof, fil_james).await);
     assert!(lit(&ent, etab, cpe, Role::Cpe, fil_lily).await);
 
     // Avis : la réponse de Lily ne sonne que chez le personnel, jamais chez James.
-    assert!(ecrit(&ent, etab, lily, Role::Parent, fil_lily, "Nous avons déménagé").await);
+    assert!(
+        ecrit(
+            &ent,
+            etab,
+            lily,
+            Role::Parent,
+            fil_lily,
+            "Nous avons déménagé"
+        )
+        .await
+    );
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil_lily, "Merci, noté").await);
     let pushes_james = compter(
         &ent,
@@ -370,7 +432,10 @@ async fn m0b_d22_fil_du_personnel_cree_par_foyer_et_non_lu_des_professeurs() {
     .fetch_one(ent.pool())
     .await
     .unwrap();
-    assert_eq!(messages_james, 0, "D22 : James reçoit des avis du fil de Lily ({pushes_james} au total)");
+    assert_eq!(
+        messages_james, 0,
+        "D22 : James reçoit des avis du fil de Lily ({pushes_james} au total)"
+    );
 }
 
 // ─── D23 : l'élève majeur ───────────────────────────────────────────────────────────────────
@@ -384,7 +449,14 @@ async fn m0b_d23_fil_du_personnel_a_l_eleve_majeur_ne_va_pas_aux_parents() {
     let dir = cast.direction.user_id;
     let eleve = Uuid::new_v4();
     let naissance = domain_eleve::horloge::jour_paris() - Duration::days(365 * 19 + 10);
-    for (id, nom, ne) in [(eleve, "Yasmine", naissance), (Uuid::new_v4(), "Mineure", domain_eleve::horloge::jour_paris() - Duration::days(365 * 15))] {
+    for (id, nom, ne) in [
+        (eleve, "Yasmine", naissance),
+        (
+            Uuid::new_v4(),
+            "Mineure",
+            domain_eleve::horloge::jour_paris() - Duration::days(365 * 15),
+        ),
+    ] {
         sqlx::query(
             "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, date_naissance, created_at, updated_at)
              VALUES ($1,$2,$3,'Test','inscrit',$4, now(), now())",
@@ -398,26 +470,59 @@ async fn m0b_d23_fil_du_personnel_a_l_eleve_majeur_ne_va_pas_aux_parents() {
         .unwrap();
     }
     let mere = nouvel_utilisateur(&ent, etab, "parent", "Mere").await;
-    lier(&ent, etab, eleve, mere, Some(nouveau_foyer(&ent, etab).await)).await;
+    lier(
+        &ent,
+        etab,
+        eleve,
+        mere,
+        Some(nouveau_foyer(&ent, etab).await),
+    )
+    .await;
     let yasmine = compte_eleve(&ent, etab, eleve).await;
 
     let fil = ouvrir_un(&ent, etab, Role::Direction, dir, eleve, "Vos absences").await;
     // Témoin : l'élève lit ce qui la concerne.
-    assert!(lit(&ent, etab, yasmine, Role::Eleve, fil.id).await, "D23 : l'élève majeure ne lit pas son fil");
+    assert!(
+        lit(&ent, etab, yasmine, Role::Eleve, fil.id).await,
+        "D23 : l'élève majeure ne lit pas son fil"
+    );
     assert!(dans_la_liste(&ent, etab, yasmine, Role::Eleve, fil.id).await);
     // Attaque : sa mère ne le lit pas, ne le voit pas, n'est pas avisée.
-    assert!(!lit(&ent, etab, mere, Role::Parent, fil.id).await, "D23 : un parent lit le fil d'un majeur");
+    assert!(
+        !lit(&ent, etab, mere, Role::Parent, fil.id).await,
+        "D23 : un parent lit le fil d'un majeur"
+    );
     assert!(!dans_la_liste(&ent, etab, mere, Role::Parent, fil.id).await);
     // Témoin mineur : pour une élève mineure, le parent lit.
-    let mineure: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Mineure'")
-        .bind(etab)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let mineure: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Mineure'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
     let pere = nouvel_utilisateur(&ent, etab, "parent", "Pere").await;
-    lier(&ent, etab, mineure, pere, Some(nouveau_foyer(&ent, etab).await)).await;
-    let fil_mineure = ouvrir_un(&ent, etab, Role::Direction, dir, mineure, "Vos absences (mineure)").await;
-    assert!(lit(&ent, etab, pere, Role::Parent, fil_mineure.id).await, "témoin : parent d'une mineure");
+    lier(
+        &ent,
+        etab,
+        mineure,
+        pere,
+        Some(nouveau_foyer(&ent, etab).await),
+    )
+    .await;
+    let fil_mineure = ouvrir_un(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        mineure,
+        "Vos absences (mineure)",
+    )
+    .await;
+    assert!(
+        lit(&ent, etab, pere, Role::Parent, fil_mineure.id).await,
+        "témoin : parent d'une mineure"
+    );
 }
 
 // ─── D24 : plage calme ──────────────────────────────────────────────────────────────────────
@@ -438,18 +543,17 @@ async fn m0b_d24_remise_de_la_plage_calme_dans_le_fuseau_de_l_etablissement() {
                 .await
                 .ok();
             // Heure locale `h:mi` du fuseau demandé → instant UTC.
-            let (instant,): (chrono::DateTime<Utc>,) = sqlx::query_as(
-                "SELECT make_timestamp($1,$2,$3,$4,$5,0) AT TIME ZONE $6",
-            )
-            .bind(y)
-            .bind(m as i32)
-            .bind(d as i32)
-            .bind(h as i32)
-            .bind(mi as i32)
-            .bind(fuseau)
-            .fetch_one(ent.pool())
-            .await
-            .unwrap();
+            let (instant,): (chrono::DateTime<Utc>,) =
+                sqlx::query_as("SELECT make_timestamp($1,$2,$3,$4,$5,0) AT TIME ZONE $6")
+                    .bind(y)
+                    .bind(m as i32)
+                    .bind(d as i32)
+                    .bind(h as i32)
+                    .bind(mi as i32)
+                    .bind(fuseau)
+                    .fetch_one(ent.pool())
+                    .await
+                    .unwrap();
             let (r,): (Option<chrono::DateTime<Utc>>,) =
                 sqlx::query_as("SELECT ent_msg_remise_calme($1, $2)")
                     .bind(etab)
@@ -475,16 +579,49 @@ async fn m0b_d24_remise_de_la_plage_calme_dans_le_fuseau_de_l_etablissement() {
     };
     let paris = "Europe/Paris";
     // 2026-11-02 est un lundi.
-    assert_eq!(remise(2026, 11, 2, 10, 0, paris).await, None, "lundi 10 h : hors plage");
-    assert_eq!(remise(2026, 11, 2, 6, 59, paris).await.as_deref(), Some("2026-11-02 07:00"));
-    assert_eq!(remise(2026, 11, 3, 20, 0, paris).await.as_deref(), Some("2026-11-04 07:00"), "mardi 20 h");
-    assert_eq!(remise(2026, 11, 3, 23, 30, paris).await.as_deref(), Some("2026-11-04 07:00"));
-    assert_eq!(remise(2026, 11, 6, 19, 59, paris).await, None, "vendredi 19 h 59 : hors plage");
-    assert_eq!(remise(2026, 11, 6, 20, 0, paris).await.as_deref(), Some("2026-11-09 07:00"), "vendredi 20 h → lundi 7 h");
-    assert_eq!(remise(2026, 11, 7, 12, 0, paris).await.as_deref(), Some("2026-11-09 07:00"), "samedi midi");
-    assert_eq!(remise(2026, 11, 8, 21, 0, paris).await.as_deref(), Some("2026-11-09 07:00"), "dimanche 21 h");
+    assert_eq!(
+        remise(2026, 11, 2, 10, 0, paris).await,
+        None,
+        "lundi 10 h : hors plage"
+    );
+    assert_eq!(
+        remise(2026, 11, 2, 6, 59, paris).await.as_deref(),
+        Some("2026-11-02 07:00")
+    );
+    assert_eq!(
+        remise(2026, 11, 3, 20, 0, paris).await.as_deref(),
+        Some("2026-11-04 07:00"),
+        "mardi 20 h"
+    );
+    assert_eq!(
+        remise(2026, 11, 3, 23, 30, paris).await.as_deref(),
+        Some("2026-11-04 07:00")
+    );
+    assert_eq!(
+        remise(2026, 11, 6, 19, 59, paris).await,
+        None,
+        "vendredi 19 h 59 : hors plage"
+    );
+    assert_eq!(
+        remise(2026, 11, 6, 20, 0, paris).await.as_deref(),
+        Some("2026-11-09 07:00"),
+        "vendredi 20 h → lundi 7 h"
+    );
+    assert_eq!(
+        remise(2026, 11, 7, 12, 0, paris).await.as_deref(),
+        Some("2026-11-09 07:00"),
+        "samedi midi"
+    );
+    assert_eq!(
+        remise(2026, 11, 8, 21, 0, paris).await.as_deref(),
+        Some("2026-11-09 07:00"),
+        "dimanche 21 h"
+    );
     // Passage à l'heure d'hiver (25 octobre 2026) : samedi 24 → lundi 26 7 h, heure locale.
-    assert_eq!(remise(2026, 10, 24, 15, 0, paris).await.as_deref(), Some("2026-10-26 07:00"));
+    assert_eq!(
+        remise(2026, 10, 24, 15, 0, paris).await.as_deref(),
+        Some("2026-10-26 07:00")
+    );
     // Fuseau de l'établissement (La Réunion, UTC+4) : 21 h locale mardi → mercredi 7 h locale.
     sqlx::query(
         "INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1,'Indian/Reunion')
@@ -499,19 +636,19 @@ async fn m0b_d24_remise_de_la_plage_calme_dans_le_fuseau_de_l_etablissement() {
             .fetch_one(ent.pool())
             .await
             .unwrap();
-    let (r,): (Option<chrono::DateTime<Utc>>,) = sqlx::query_as("SELECT ent_msg_remise_calme($1,$2)")
-        .bind(etab)
-        .bind(instant)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
-    let (loc,): (String,) = sqlx::query_as(
-        "SELECT to_char($1 AT TIME ZONE 'Indian/Reunion', 'YYYY-MM-DD HH24:MI')",
-    )
-    .bind(r.unwrap())
-    .fetch_one(ent.pool())
-    .await
-    .unwrap();
+    let (r,): (Option<chrono::DateTime<Utc>>,) =
+        sqlx::query_as("SELECT ent_msg_remise_calme($1,$2)")
+            .bind(etab)
+            .bind(instant)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
+    let (loc,): (String,) =
+        sqlx::query_as("SELECT to_char($1 AT TIME ZONE 'Indian/Reunion', 'YYYY-MM-DD HH24:MI')")
+            .bind(r.unwrap())
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
     assert_eq!(loc, "2026-11-04 07:00");
     // Plage désactivée : jamais de remise différée.
     sqlx::query("UPDATE ent_msg_reglage SET plage_calme = false, motif = 'test' WHERE etablissement_id = $1")
@@ -519,12 +656,13 @@ async fn m0b_d24_remise_de_la_plage_calme_dans_le_fuseau_de_l_etablissement() {
         .execute(ent.pool())
         .await
         .unwrap();
-    let (r,): (Option<chrono::DateTime<Utc>>,) = sqlx::query_as("SELECT ent_msg_remise_calme($1,$2)")
-        .bind(etab)
-        .bind(instant)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let (r,): (Option<chrono::DateTime<Utc>>,) =
+        sqlx::query_as("SELECT ent_msg_remise_calme($1,$2)")
+            .bind(etab)
+            .bind(instant)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
     assert!(r.is_none());
 }
 
@@ -541,16 +679,32 @@ async fn m0b_d24_message_du_personnel_differe_invisible_jusqu_a_la_remise_et_avi
 
     // Témoin : plage désactivée (labo), le message est remis tout de suite, avec son avis.
     let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Hors plage").await;
-    assert!(lit(&ent, etab, lily, Role::Parent, fil.id).await, "témoin : remis immédiatement");
     assert!(
-        compter(&ent, "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2", etab, lily).await > 0,
+        lit(&ent, etab, lily, Role::Parent, fil.id).await,
+        "témoin : remis immédiatement"
+    );
+    assert!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2",
+            etab,
+            lily
+        )
+        .await
+            > 0,
         "témoin : avis immédiat"
     );
 
     // Dimanche 21 h : plage calme active.
     activer_plage_calme(&ent, etab).await;
     let maintenant = dimanche_21h();
-    let avant_push = compter(&ent, "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2", etab, lily).await;
+    let avant_push = compter(
+        &ent,
+        "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2",
+        etab,
+        lily,
+    )
+    .await;
     let envoye = ent
         .repondre_fil_a(
             role(Role::Direction),
@@ -569,14 +723,29 @@ async fn m0b_d24_message_du_personnel_differe_invisible_jusqu_a_la_remise_et_avi
     assert!(remise > Utc::now(), "remise à venir");
     // L'auteur le voit ; la famille et les collègues, non.
     let vus_auteur = messages(&ent, etab, dir, Role::Direction, fil.id).await;
-    assert!(vus_auteur.iter().any(|m| m.message.id == envoye.message.id), "l'auteur voit son message");
+    assert!(
+        vus_auteur.iter().any(|m| m.message.id == envoye.message.id),
+        "l'auteur voit son message"
+    );
     let vus_lily = messages(&ent, etab, lily, Role::Parent, fil.id).await;
-    assert!(!vus_lily.iter().any(|m| m.message.id == envoye.message.id), "D24 : la famille lit un message différé");
+    assert!(
+        !vus_lily.iter().any(|m| m.message.id == envoye.message.id),
+        "D24 : la famille lit un message différé"
+    );
     let vus_cpe = messages(&ent, etab, cpe, Role::Cpe, fil.id).await;
-    assert!(!vus_cpe.iter().any(|m| m.message.id == envoye.message.id), "D24 : un collègue lit un message différé");
+    assert!(
+        !vus_cpe.iter().any(|m| m.message.id == envoye.message.id),
+        "D24 : un collègue lit un message différé"
+    );
     // Aucun avis maintenant ; un avis planifié à la remise par la chaîne S2-8.
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2", etab, lily).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2",
+            etab,
+            lily
+        )
+        .await,
         avant_push,
         "D24 : push pendant la plage calme"
     );
@@ -595,7 +764,9 @@ async fn m0b_d24_message_du_personnel_differe_invisible_jusqu_a_la_remise_et_avi
     assert_eq!(planifie[0].0.timestamp(), remise.timestamp());
     // Annulable par son auteur seul, avant la remise.
     assert!(
-        ent.annuler_message_differe_for_actor(etab, cpe, role(Role::Cpe), envoye.message.id).await.is_err(),
+        ent.annuler_message_differe_for_actor(etab, cpe, role(Role::Cpe), envoye.message.id)
+            .await
+            .is_err(),
         "un collègue annule un message différé"
     );
     // La remise venue, la famille le lit.
@@ -605,7 +776,10 @@ async fn m0b_d24_message_du_personnel_differe_invisible_jusqu_a_la_remise_et_avi
         .await
         .unwrap();
     let vus_lily = messages(&ent, etab, lily, Role::Parent, fil.id).await;
-    assert!(vus_lily.iter().any(|m| m.message.id == envoye.message.id), "remis après la fin de la plage");
+    assert!(
+        vus_lily.iter().any(|m| m.message.id == envoye.message.id),
+        "remis après la fin de la plage"
+    );
 }
 
 #[tokio::test]
@@ -614,7 +788,11 @@ async fn m0b_d24_fil_ouvert_en_plage_calme_absent_de_la_liste_famille_puis_annul
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     activer_plage_calme(&ent, etab).await;
     let ouverts = ent
         .ouvrir_fils_a(
@@ -634,14 +812,19 @@ async fn m0b_d24_fil_ouvert_en_plage_calme_absent_de_la_liste_famille_puis_annul
         .unwrap();
     let o = &ouverts[0];
     assert!(o.remise_prevue_le.is_some());
-    assert!(!dans_la_liste(&ent, etab, lily, Role::Parent, o.fil.id).await, "D24 : fil différé listé chez la famille");
+    assert!(
+        !dans_la_liste(&ent, etab, lily, Role::Parent, o.fil.id).await,
+        "D24 : fil différé listé chez la famille"
+    );
     assert!(!lit(&ent, etab, lily, Role::Parent, o.fil.id).await);
     // Annulé par son auteur, le message disparaît.
     ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), o.message.id)
         .await
         .unwrap();
     assert!(
-        ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), o.message.id).await.is_err(),
+        ent.annuler_message_differe_for_actor(etab, dir, role(Role::Direction), o.message.id)
+            .await
+            .is_err(),
         "annulation répétée"
     );
 }
@@ -652,7 +835,12 @@ async fn m0b_d24_derogation_de_la_direction_tracee_et_reglage_avec_motif() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, cpe, lily, harry) = (cast.direction.user_id, cast.cpe.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, cpe, lily, harry) = (
+        cast.direction.user_id,
+        cast.cpe.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     activer_plage_calme(&ent, etab).await;
     let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Urgence").await;
     let cmd = |user: Uuid| RepondreFil {
@@ -666,7 +854,9 @@ async fn m0b_d24_derogation_de_la_direction_tracee_et_reglage_avec_motif() {
         .repondre_fil_a(
             role(Role::Cpe),
             cmd(cpe),
-            OptionsEnvoiMessage { urgence_motif: Some("urgent".into()) },
+            OptionsEnvoiMessage {
+                urgence_motif: Some("urgent".into()),
+            },
             dimanche_21h(),
         )
         .await;
@@ -676,7 +866,9 @@ async fn m0b_d24_derogation_de_la_direction_tracee_et_reglage_avec_motif() {
         .repondre_fil_a(
             role(Role::Direction),
             cmd(dir),
-            OptionsEnvoiMessage { urgence_motif: Some("Alerte météo".into()) },
+            OptionsEnvoiMessage {
+                urgence_motif: Some("Alerte météo".into()),
+            },
             dimanche_21h(),
         )
         .await
@@ -689,7 +881,10 @@ async fn m0b_d24_derogation_de_la_direction_tracee_et_reglage_avec_motif() {
             .await
             .unwrap();
     assert_eq!((motif.as_deref(), par), (Some("Alerte météo"), Some(dir)));
-    assert!(messages(&ent, etab, lily, Role::Parent, fil.id).await.iter().any(|x| x.message.id == m.message.id));
+    assert!(messages(&ent, etab, lily, Role::Parent, fil.id)
+        .await
+        .iter()
+        .any(|x| x.message.id == m.message.id));
 
     // Réglage : réduire ou désactiver exige un motif ; le défaut national s'enregistre sans motif.
     let saisie = |plage: bool, debut: i16, motif: Option<&str>| ReglagePlageCalmeSaisie {
@@ -700,20 +895,42 @@ async fn m0b_d24_derogation_de_la_direction_tracee_et_reglage_avec_motif() {
         motif: motif.map(Into::into),
     };
     assert!(matches!(
-        ent.definir_reglage_plage_calme_for_actor(etab, dir, role(Role::Direction), saisie(false, 20, None)).await,
+        ent.definir_reglage_plage_calme_for_actor(
+            etab,
+            dir,
+            role(Role::Direction),
+            saisie(false, 20, None)
+        )
+        .await,
         Err(EntDbError::SaisieInvalide(_))
     ));
     assert!(matches!(
-        ent.definir_reglage_plage_calme_for_actor(etab, cpe, role(Role::Cpe), saisie(true, 20, None)).await,
+        ent.definir_reglage_plage_calme_for_actor(
+            etab,
+            cpe,
+            role(Role::Cpe),
+            saisie(true, 20, None)
+        )
+        .await,
         Err(EntDbError::Forbidden)
     ));
     let r = ent
-        .definir_reglage_plage_calme_for_actor(etab, dir, role(Role::Direction), saisie(true, 20, None))
+        .definir_reglage_plage_calme_for_actor(
+            etab,
+            dir,
+            role(Role::Direction),
+            saisie(true, 20, None),
+        )
         .await
         .unwrap();
     assert!(r.plage_calme && r.motif.is_none());
     let r = ent
-        .definir_reglage_plage_calme_for_actor(etab, dir, role(Role::Direction), saisie(true, 21, Some("Internat")))
+        .definir_reglage_plage_calme_for_actor(
+            etab,
+            dir,
+            role(Role::Direction),
+            saisie(true, 21, Some("Internat")),
+        )
         .await
         .unwrap();
     assert_eq!((r.debut_heure, r.motif.as_deref()), (21, Some("Internat")));
@@ -763,33 +980,81 @@ async fn m0b_d25_lien_cree_apres_une_interdiction_par_libelle_est_a_verifier() {
     assert!(communicant(lily).await, "témoin : lien antérieur");
     // L'homme interdit se fait lier au guichet sous une autre identité.
     let intrus = nouvel_utilisateur(&ent, etab, "parent", "Intrus").await;
-    let lien = lier(&ent, etab, harry, intrus, Some(nouveau_foyer(&ent, etab).await)).await;
-    assert!(!communicant(intrus).await, "D25 : lien postérieur à l'interdiction communicant");
+    let lien = lier(
+        &ent,
+        etab,
+        harry,
+        intrus,
+        Some(nouveau_foyer(&ent, etab).await),
+    )
+    .await;
+    assert!(
+        !communicant(intrus).await,
+        "D25 : lien postérieur à l'interdiction communicant"
+    );
     // Il n'est donc ni lecteur ni destinataire dans la messagerie.
-    let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Après l'interdiction").await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        harry,
+        "Après l'interdiction",
+    )
+    .await;
     assert!(!lit(&ent, etab, intrus, Role::Parent, fil.id).await);
-    assert!(communicant(lily).await, "la mère déjà liée n'est pas touchée");
+    assert!(
+        communicant(lily).await,
+        "la mère déjà liée n'est pas touchée"
+    );
     // À vérifier : la direction le voit, décide ; un professeur ne le peut pas.
     let a_verifier = ent
         .liens_a_verifier_for_actor(etab, dir, role(Role::Direction))
         .await
         .unwrap();
-    assert!(a_verifier.iter().any(|l| l.lien_id == lien && l.interdiction_id == interdiction));
+    assert!(a_verifier
+        .iter()
+        .any(|l| l.lien_id == lien && l.interdiction_id == interdiction));
     assert!(matches!(
-        ent.liens_a_verifier_for_actor(etab, cast.prof.user_id, role(Role::Prof)).await,
+        ent.liens_a_verifier_for_actor(etab, cast.prof.user_id, role(Role::Prof))
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Maintenu inactif : toujours exclu ; confirmé : le lien redevient communicant.
-    ent.verifier_lien_for_actor(etab, dir, role(Role::Direction), lien, interdiction, false, Some("Même personne"))
-        .await
-        .unwrap();
+    ent.verifier_lien_for_actor(
+        etab,
+        dir,
+        role(Role::Direction),
+        lien,
+        interdiction,
+        false,
+        Some("Même personne"),
+    )
+    .await
+    .unwrap();
     assert!(!communicant(intrus).await);
-    ent.verifier_lien_for_actor(etab, dir, role(Role::Direction), lien, interdiction, true, Some("Autre personne, vérifié"))
-        .await
-        .unwrap();
+    ent.verifier_lien_for_actor(
+        etab,
+        dir,
+        role(Role::Direction),
+        lien,
+        interdiction,
+        true,
+        Some("Autre personne, vérifié"),
+    )
+    .await
+    .unwrap();
     assert!(communicant(intrus).await, "lien confirmé");
     // Un fil ouvert après la confirmation est créé aussi pour son foyer.
-    let apres = ouvrir_fils(&ent, etab, Role::Direction, dir, harry, "Après la confirmation").await;
+    let apres = ouvrir_fils(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        harry,
+        "Après la confirmation",
+    )
+    .await;
     let mut lu = false;
     for f in &apres {
         lu |= lit(&ent, etab, intrus, Role::Parent, f.id).await;
@@ -797,7 +1062,16 @@ async fn m0b_d25_lien_cree_apres_une_interdiction_par_libelle_est_a_verifier() {
     assert!(lu, "lien confirmé : aucun fil à son foyer");
     // Sans motif, pas de décision.
     assert!(matches!(
-        ent.verifier_lien_for_actor(etab, dir, role(Role::Direction), lien, interdiction, true, None).await,
+        ent.verifier_lien_for_actor(
+            etab,
+            dir,
+            role(Role::Direction),
+            lien,
+            interdiction,
+            true,
+            None
+        )
+        .await,
         Err(EntDbError::SaisieInvalide(_))
     ));
 }
@@ -810,15 +1084,37 @@ async fn m0b_d26_un_aed_avec_le_droit_traite_les_messages_des_familles() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     let yanis = nouvel_utilisateur(&ent, etab, "personnel", "Yanis").await;
     // Lily écrit à l'établissement (fil privé).
-    let fil = ouvrir_un(&ent, etab, Role::Parent, lily, harry, "Mon fils sera absent lundi").await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Parent,
+        lily,
+        harry,
+        "Mon fils sera absent lundi",
+    )
+    .await;
     // Témoin : la CPE (rôle de base réservé) le lit.
     assert!(lit(&ent, etab, cast.cpe.user_id, Role::Cpe, fil.id).await);
     // L'AED, sans le droit : ni lecture ni liste (il n'a même pas `messagerie.eleve`).
-    let r = ent.list_messages_for_actor(etab, yanis, role(Role::Personnel), fil.id).await;
-    assert!(matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::MsgFilIntrouvable))), "404 uniforme : {r:?}");
+    let r = ent
+        .list_messages_for_actor(etab, yanis, role(Role::Personnel), fil.id)
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(EntDbError::Domain(
+                domain_eleve::DomainError::MsgFilIntrouvable
+            ))
+        ),
+        "404 uniforme : {r:?}"
+    );
     // Rôle D-017 « AED vie scolaire » : messagerie sur tout l'établissement + fils réservés.
     let r = ent
         .creer_role_for_actor(
@@ -826,12 +1122,23 @@ async fn m0b_d26_un_aed_avec_le_droit_traite_les_messages_des_familles() {
             dir,
             role(Role::Direction),
             RoleSaisie {
-                nom: format!("AED vie scolaire {}", &Uuid::new_v4().simple().to_string()[..6]),
+                nom: format!(
+                    "AED vie scolaire {}",
+                    &Uuid::new_v4().simple().to_string()[..6]
+                ),
                 description: None,
                 modele: None,
                 droits: vec![
-                    Droit { action: Action::MessagerieEleve, portee: Portee::Etablissement, cibles: vec![] },
-                    Droit { action: Action::MessagerieFilsReserves, portee: Portee::Etablissement, cibles: vec![] },
+                    Droit {
+                        action: Action::MessagerieEleve,
+                        portee: Portee::Etablissement,
+                        cibles: vec![],
+                    },
+                    Droit {
+                        action: Action::MessagerieFilsReserves,
+                        portee: Portee::Etablissement,
+                        cibles: vec![],
+                    },
                 ],
             },
         )
@@ -840,7 +1147,10 @@ async fn m0b_d26_un_aed_avec_le_droit_traite_les_messages_des_familles() {
     ent.attribuer_role_for_actor(etab, dir, role(Role::Direction), r.id, yanis, None)
         .await
         .unwrap();
-    assert!(lit(&ent, etab, yanis, Role::Personnel, fil.id).await, "D26 : l'AED avec le droit ne lit pas");
+    assert!(
+        lit(&ent, etab, yanis, Role::Personnel, fil.id).await,
+        "D26 : l'AED avec le droit ne lit pas"
+    );
     assert!(dans_la_liste(&ent, etab, yanis, Role::Personnel, fil.id).await);
     // La file « non traités » l'affiche ; sans le droit, elle est refusée.
     let file = ent
@@ -849,7 +1159,8 @@ async fn m0b_d26_un_aed_avec_le_droit_traite_les_messages_des_familles() {
         .unwrap();
     assert!(file.iter().any(|n| n.fil.id == fil.id));
     assert!(matches!(
-        ent.list_fils_non_traites_for_actor(etab, cast.prof.user_id, role(Role::Prof), 50).await,
+        ent.list_fils_non_traites_for_actor(etab, cast.prof.user_id, role(Role::Prof), 50)
+            .await,
         Err(EntDbError::Forbidden)
     ));
 }
@@ -865,7 +1176,11 @@ async fn m0b_d28_messagerie_non_attribuable_aux_profils_sante_et_psychologue() {
     let dir = cast.direction.user_id;
     let infirmiere = nouvel_utilisateur(&ent, etab, "infirmerie", "Infirmiere").await;
     let droits = || {
-        vec![Droit { action: Action::MessagerieEleve, portee: Portee::Etablissement, cibles: vec![] }]
+        vec![Droit {
+            action: Action::MessagerieEleve,
+            portee: Portee::Etablissement,
+            cibles: vec![],
+        }]
     };
     let saisie = |modele: Option<&str>| RoleSaisie {
         nom: format!("Messagerie {}", &Uuid::new_v4().simple().to_string()[..6]),
@@ -874,12 +1189,30 @@ async fn m0b_d28_messagerie_non_attribuable_aux_profils_sante_et_psychologue() {
         droits: droits(),
     };
     // Témoin : le même rôle, modelé sur un profil d'enseignement, est créé et attribuable à un AED.
-    let role_ok = ent.creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("prof"))).await.unwrap();
+    let role_ok = ent
+        .creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("prof")))
+        .await
+        .unwrap();
     // Un rôle modelé sur le profil infirmerie ne peut pas recevoir ces droits.
-    assert!(ent.creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("infirmerie"))).await.is_err());
-    assert!(ent.creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("psy"))).await.is_err());
+    assert!(ent
+        .creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("infirmerie")))
+        .await
+        .is_err());
+    assert!(ent
+        .creer_role_for_actor(etab, dir, role(Role::Direction), saisie(Some("psy")))
+        .await
+        .is_err());
     // L'attribution à un profil santé est refusée.
-    let r = ent.attribuer_role_for_actor(etab, dir, role(Role::Direction), role_ok.id, infirmiere, None).await;
+    let r = ent
+        .attribuer_role_for_actor(
+            etab,
+            dir,
+            role(Role::Direction),
+            role_ok.id,
+            infirmiere,
+            None,
+        )
+        .await;
     assert!(r.is_err(), "D28 : attribution à l'infirmerie");
     // Même posé en base (rôle attribué avant la garde, délégation), le droit est retiré à la lecture.
     sqlx::query(
@@ -893,15 +1226,28 @@ async fn m0b_d28_messagerie_non_attribuable_aux_profils_sante_et_psychologue() {
     .execute(ent.pool())
     .await
     .unwrap();
-    let droits = ent.droits_effectifs(etab, infirmiere, "infirmerie").await.unwrap();
+    let droits = ent
+        .droits_effectifs(etab, infirmiere, "infirmerie")
+        .await
+        .unwrap();
     assert!(
-        !droits.iter().any(|d| d.action == Action::MessagerieEleve || d.action == Action::MessagerieFilsReserves),
+        !droits
+            .iter()
+            .any(|d| d.action == Action::MessagerieEleve
+                || d.action == Action::MessagerieFilsReserves),
         "D28 : droit de messagerie effectif pour l'infirmerie"
     );
     // Témoin : un AED (profil personnel) garde le droit.
     let aed = nouvel_utilisateur(&ent, etab, "personnel", "Aed").await;
-    ent.attribuer_role_for_actor(etab, dir, role(Role::Direction), role_ok.id, aed, None).await.unwrap();
-    assert!(ent.droits_effectifs(etab, aed, "personnel").await.unwrap().iter().any(|d| d.action == Action::MessagerieEleve));
+    ent.attribuer_role_for_actor(etab, dir, role(Role::Direction), role_ok.id, aed, None)
+        .await
+        .unwrap();
+    assert!(ent
+        .droits_effectifs(etab, aed, "personnel")
+        .await
+        .unwrap()
+        .iter()
+        .any(|d| d.action == Action::MessagerieEleve));
 }
 
 // ─── MSG-329 et D13 : file des messages non traités, personnel prévenu ─────────────────────
@@ -932,10 +1278,25 @@ async fn m0b_msg329_d13_file_non_traites_et_personnel_prevenu() {
         }
     };
     let avant = (notifs(cpe).await, notifs(dir).await);
-    let fil = ouvrir_un(&ent, etab, Role::Parent, lily, harry, "Question sur la cantine").await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Parent,
+        lily,
+        harry,
+        "Question sur la cantine",
+    )
+    .await;
     // D13 : sans personnel déjà intervenu, ceux qui traitent les messages des familles sont prévenus.
-    assert!(notifs(cpe).await > avant.0 && notifs(dir).await > avant.1, "D13 : personnel non prévenu");
-    assert_eq!(notifs(prof).await, 0, "le professeur n'est pas prévenu d'un fil qu'il ne lit pas");
+    assert!(
+        notifs(cpe).await > avant.0 && notifs(dir).await > avant.1,
+        "D13 : personnel non prévenu"
+    );
+    assert_eq!(
+        notifs(prof).await,
+        0,
+        "le professeur n'est pas prévenu d'un fil qu'il ne lit pas"
+    );
     // Le texte de l'avis est neutre : jamais le sujet ni le contenu.
     let (titre, corps): (String, String) = sqlx::query_as(
         "SELECT titre, corps FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'messagerie_famille' LIMIT 1",
@@ -947,18 +1308,50 @@ async fn m0b_msg329_d13_file_non_traites_et_personnel_prevenu() {
     .unwrap();
     assert!(!titre.contains("cantine") && !corps.contains("cantine"));
     // File « non traités » : le fil y est ; la CPE répond, il en sort ; la famille relance, il revient.
-    let file = ent.list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100).await.unwrap();
-    assert!(file.iter().any(|n| n.fil.id == fil.id), "MSG-329 : fil absent de la file");
+    let file = ent
+        .list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100)
+        .await
+        .unwrap();
+    assert!(
+        file.iter().any(|n| n.fil.id == fil.id),
+        "MSG-329 : fil absent de la file"
+    );
     assert!(ecrit(&ent, etab, cpe, Role::Cpe, fil.id, "Bonjour, je regarde").await);
-    let file = ent.list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100).await.unwrap();
-    assert!(!file.iter().any(|n| n.fil.id == fil.id), "fil traité encore dans la file");
+    let file = ent
+        .list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100)
+        .await
+        .unwrap();
+    assert!(
+        !file.iter().any(|n| n.fil.id == fil.id),
+        "fil traité encore dans la file"
+    );
     // La CPE (qui a écrit) est prévenue de la relance, la direction ne l'est plus.
     let avant_cpe = notifs(cpe).await;
     let avant_dir = notifs(dir).await;
-    assert!(ecrit(&ent, etab, lily, Role::Parent, fil.id, "Merci, et pour le mercredi ?").await);
-    assert!(notifs(cpe).await > avant_cpe, "D13 : la CPE n'est pas prévenue de la relance");
-    assert_eq!(notifs(dir).await, avant_dir, "la direction n'est prévenue qu'au premier message");
-    let file = ent.list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100).await.unwrap();
+    assert!(
+        ecrit(
+            &ent,
+            etab,
+            lily,
+            Role::Parent,
+            fil.id,
+            "Merci, et pour le mercredi ?"
+        )
+        .await
+    );
+    assert!(
+        notifs(cpe).await > avant_cpe,
+        "D13 : la CPE n'est pas prévenue de la relance"
+    );
+    assert_eq!(
+        notifs(dir).await,
+        avant_dir,
+        "la direction n'est prévenue qu'au premier message"
+    );
+    let file = ent
+        .list_fils_non_traites_for_actor(etab, cpe, role(Role::Cpe), 100)
+        .await
+        .unwrap();
     assert!(file.iter().any(|n| n.fil.id == fil.id));
     // Les plus anciens d'abord.
     let dates: Vec<_> = file.iter().map(|n| n.en_attente_depuis).collect();
@@ -977,7 +1370,11 @@ async fn m0b_d11_la_reponse_d_un_parent_desarchive_le_fil() {
     let fil = ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, "À archiver").await;
     ent.archiver_fil_for_actor(
         role(Role::Cpe),
-        domain_eleve::ArchiverFil { etablissement_id: etab, fil_id: fil.id, actor_user_id: cpe },
+        domain_eleve::ArchiverFil {
+            etablissement_id: etab,
+            fil_id: fil.id,
+            actor_user_id: cpe,
+        },
     )
     .await
     .unwrap();
@@ -997,7 +1394,11 @@ async fn m0b_d11_la_reponse_d_un_parent_desarchive_le_fil() {
     // Désarchivage explicite par le personnel.
     ent.desarchiver_fil_for_actor(
         role(Role::Cpe),
-        domain_eleve::ArchiverFil { etablissement_id: etab, fil_id: fil.id, actor_user_id: cpe },
+        domain_eleve::ArchiverFil {
+            etablissement_id: etab,
+            fil_id: fil.id,
+            actor_user_id: cpe,
+        },
     )
     .await
     .unwrap();
@@ -1005,18 +1406,38 @@ async fn m0b_d11_la_reponse_d_un_parent_desarchive_le_fil() {
     // Réponse d'un parent sur un fil archivé : il revient dans la boîte.
     ent.archiver_fil_for_actor(
         role(Role::Cpe),
-        domain_eleve::ArchiverFil { etablissement_id: etab, fil_id: fil.id, actor_user_id: cpe },
+        domain_eleve::ArchiverFil {
+            etablissement_id: etab,
+            fil_id: fil.id,
+            actor_user_id: cpe,
+        },
     )
     .await
     .unwrap();
     assert!(archive(&ent).await);
-    assert!(ecrit(&ent, etab, lily, Role::Parent, fil.id, "Une dernière question").await);
-    assert!(!archive(&ent).await, "D11 : la réponse reste dans l'archive");
+    assert!(
+        ecrit(
+            &ent,
+            etab,
+            lily,
+            Role::Parent,
+            fil.id,
+            "Une dernière question"
+        )
+        .await
+    );
+    assert!(
+        !archive(&ent).await,
+        "D11 : la réponse reste dans l'archive"
+    );
     let boite = ent
         .list_fils_for_actor(etab, cpe, role(Role::Cpe), None, false, None)
         .await
         .unwrap();
-    assert!(boite.iter().any(|f| f.id == fil.id), "D11 : absent de la boîte (hors archives)");
+    assert!(
+        boite.iter().any(|f| f.id == fil.id),
+        "D11 : absent de la boîte (hors archives)"
+    );
 }
 
 // ─── D12 : pagination et recherche ──────────────────────────────────────────────────────────
@@ -1031,8 +1452,16 @@ async fn m0b_d12_la_boite_du_personnel_se_pagine_et_se_recherche_sur_le_serveur(
     // 55 fils : la boîte était tronquée à 50, sans suite.
     let mut ids = Vec::new();
     for i in 0..55 {
-        let sujet = if i == 3 { "Voyage à Rome".to_string() } else { format!("Fil numéro {i}") };
-        ids.push(ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, &sujet).await.id);
+        let sujet = if i == 3 {
+            "Voyage à Rome".to_string()
+        } else {
+            format!("Fil numéro {i}")
+        };
+        ids.push(
+            ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, &sujet)
+                .await
+                .id,
+        );
     }
     let page = |apres: Option<String>, limite: i64, q: Option<&str>| {
         let ent = &ent;
@@ -1042,7 +1471,13 @@ async fn m0b_d12_la_boite_du_personnel_se_pagine_et_se_recherche_sur_le_serveur(
                 etab,
                 cpe,
                 role(Role::Cpe),
-                ParamsListeFils { include_archives: true, limite: Some(limite), apres, recherche: q, ..Default::default() },
+                ParamsListeFils {
+                    include_archives: true,
+                    limite: Some(limite),
+                    apres,
+                    recherche: q,
+                    ..Default::default()
+                },
             )
             .await
             .unwrap()
@@ -1083,7 +1518,10 @@ async fn m0b_d12_la_boite_du_personnel_se_pagine_et_se_recherche_sur_le_serveur(
             etab,
             cpe,
             role(Role::Cpe),
-            ParamsListeFils { apres: Some("n'importe quoi".into()), ..Default::default() }
+            ParamsListeFils {
+                apres: Some("n'importe quoi".into()),
+                ..Default::default()
+            }
         )
         .await
         .is_err());
@@ -1091,13 +1529,23 @@ async fn m0b_d12_la_boite_du_personnel_se_pagine_et_se_recherche_sur_le_serveur(
 
 #[test]
 fn m0b_d12_curseur_aller_retour() {
-    let c = CurseurFils { rang: 1, dernier_message: Utc::now(), fil_id: Uuid::new_v4() };
+    let c = CurseurFils {
+        rang: 1,
+        dernier_message: Utc::now(),
+        fil_id: Uuid::new_v4(),
+    };
     let relu = CurseurFils::decoder(&c.encoder()).expect("décodage");
     assert_eq!(relu.rang, c.rang);
     assert_eq!(relu.fil_id, c.fil_id);
-    assert_eq!(relu.dernier_message.timestamp_micros(), c.dernier_message.timestamp_micros());
+    assert_eq!(
+        relu.dernier_message.timestamp_micros(),
+        c.dernier_message.timestamp_micros()
+    );
     assert!(CurseurFils::decoder("2|2026-01-01T00:00:00Z|x").is_none());
-    assert!(CurseurFils::decoder("0|2026-01-01T00:00:00Z|00000000-0000-0000-0000-000000000000|x").is_none());
+    assert!(
+        CurseurFils::decoder("0|2026-01-01T00:00:00Z|00000000-0000-0000-0000-000000000000|x")
+            .is_none()
+    );
 }
 
 // ─── D14 : une panne du fournisseur push n'est plus invisible ───────────────────────────────
@@ -1108,10 +1556,22 @@ async fn m0b_d14_echec_d_envoi_push_journalise() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     // Jeton vide après nettoyage : le fournisseur simulé refuse l'envoi.
     appareil(&ent, etab, lily, "   ").await;
-    let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Panne du fournisseur").await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Direction,
+        dir,
+        harry,
+        "Panne du fournisseur",
+    )
+    .await;
     let (n_echec,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_push_outbox
           WHERE etablissement_id = $1 AND user_id = $2 AND status = 'failed'",
@@ -1134,19 +1594,23 @@ async fn m0b_d15_accuse_pose_par_le_destinataire_seulement() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (cpe, dir, lily, harry) = (cast.cpe.user_id, cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (cpe, dir, lily, harry) = (
+        cast.cpe.user_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     // Lily écrit ; la CPE répond (elle participe) ; la direction (supervision) ouvre le fil.
     let fil = ouvrir_un(&ent, etab, Role::Parent, lily, harry, "Question").await;
     assert!(ecrit(&ent, etab, cpe, Role::Cpe, fil.id, "Je regarde").await);
     let msg_lily = {
-        let (id,): (Uuid,) = sqlx::query_as(
-            "SELECT id FROM ent_msg WHERE fil_id = $1 AND auteur_user_id = $2",
-        )
-        .bind(fil.id)
-        .bind(lily)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+        let (id,): (Uuid,) =
+            sqlx::query_as("SELECT id FROM ent_msg WHERE fil_id = $1 AND auteur_user_id = $2")
+                .bind(fil.id)
+                .bind(lily)
+                .fetch_one(ent.pool())
+                .await
+                .unwrap();
         id
     };
     let accuses = |message: Uuid| {
@@ -1157,18 +1621,31 @@ async fn m0b_d15_accuse_pose_par_le_destinataire_seulement() {
     };
     // Attaque : la direction ouvre le fil sans y avoir écrit : aucun accusé sur le message de Lily.
     assert!(lit(&ent, etab, dir, Role::Direction, fil.id).await);
-    assert_eq!(accuses(msg_lily).await, 0, "D15 : un lecteur de supervision pose un accusé");
+    assert_eq!(
+        accuses(msg_lily).await,
+        0,
+        "D15 : un lecteur de supervision pose un accusé"
+    );
     // Témoin : la CPE, qui participe, lit le message de la famille : accusé posé.
     assert!(lit(&ent, etab, cpe, Role::Cpe, fil.id).await);
-    assert_eq!(accuses(msg_lily).await, 1, "témoin : accusé du destinataire");
+    assert_eq!(
+        accuses(msg_lily).await,
+        1,
+        "témoin : accusé du destinataire"
+    );
     // Le message du personnel n'est pas accusé par un autre membre du personnel.
-    let msg_cpe: Uuid = sqlx::query_scalar("SELECT id FROM ent_msg WHERE fil_id = $1 AND auteur_user_id = $2")
-        .bind(fil.id)
-        .bind(cpe)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
-    assert_eq!(accuses(msg_cpe).await, 0, "D15 : la direction accuse un message de la CPE");
+    let msg_cpe: Uuid =
+        sqlx::query_scalar("SELECT id FROM ent_msg WHERE fil_id = $1 AND auteur_user_id = $2")
+            .bind(fil.id)
+            .bind(cpe)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        accuses(msg_cpe).await,
+        0,
+        "D15 : la direction accuse un message de la CPE"
+    );
     // La famille, destinataire, accuse le message du personnel.
     assert!(lit(&ent, etab, lily, Role::Parent, fil.id).await);
     assert_eq!(accuses(msg_cpe).await, 1, "témoin : accusé de la famille");
@@ -1191,7 +1668,9 @@ async fn m0b_d16_piece_au_dela_de_256_kio_refusee_en_413_meme_si_le_reglage_est_
         },
     ));
     let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Certificat").await;
-    let message = messages(&ent, etab, dir, Role::Direction, fil.id).await[0].message.id;
+    let message = messages(&ent, etab, dir, Role::Direction, fil.id).await[0]
+        .message
+        .id;
     let pdf = |octets: usize| {
         let mut v = b"%PDF-1.4\n".to_vec();
         v.resize(octets, b' ');
@@ -1199,7 +1678,9 @@ async fn m0b_d16_piece_au_dela_de_256_kio_refusee_en_413_meme_si_le_reglage_est_
         v
     };
     // Témoin : une pièce de 100 Kio passe.
-    attacher(&ent, etab, message, dir, pdf(100 * 1024)).await.expect("témoin : pièce de 100 Kio");
+    attacher(&ent, etab, message, dir, pdf(100 * 1024))
+        .await
+        .expect("témoin : pièce de 100 Kio");
     // 2 Mio : refus de taille (HTTP 413), jamais une erreur de base (HTTP 500).
     match attacher(&ent, etab, message, dir, pdf(2 * 1024 * 1024)).await {
         Err(EntDbError::Fichier(e)) => assert!(e.est_taille(), "{e:?}"),
@@ -1207,7 +1688,9 @@ async fn m0b_d16_piece_au_dela_de_256_kio_refusee_en_413_meme_si_le_reglage_est_
     }
     // Au plus 5 pièces par message (R-M44).
     for _ in 0..4 {
-        attacher(&ent, etab, message, dir, pdf(10 * 1024)).await.expect("pièces 2 à 5");
+        attacher(&ent, etab, message, dir, pdf(10 * 1024))
+            .await
+            .expect("pièces 2 à 5");
     }
     assert!(matches!(
         attacher(&ent, etab, message, dir, pdf(10 * 1024)).await,
@@ -1223,7 +1706,11 @@ async fn m0b_d17_longueurs_maximales_et_fil_de_modele_prevenant_la_famille() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     let ouvrir = |sujet: String, corps: String| {
         ent.ouvrir_fil_for_actor(
             role(Role::Direction),
@@ -1237,7 +1724,9 @@ async fn m0b_d17_longueurs_maximales_et_fil_de_modele_prevenant_la_famille() {
         )
     };
     // Témoins : exactement 200 et 20 000 caractères passent.
-    ouvrir("s".repeat(200), "m".repeat(20_000)).await.expect("témoin : bornes incluses");
+    ouvrir("s".repeat(200), "m".repeat(20_000))
+        .await
+        .expect("témoin : bornes incluses");
     // Au-delà : refus.
     assert!(matches!(
         ouvrir("s".repeat(201), "ok".into()).await,
@@ -1251,10 +1740,18 @@ async fn m0b_d17_longueurs_maximales_et_fil_de_modele_prevenant_la_famille() {
     let r = ent
         .repondre_fil_for_actor(
             role(Role::Direction),
-            RepondreFil { etablissement_id: etab, fil_id: fil.id, corps: "m".repeat(20_001), actor_user_id: dir },
+            RepondreFil {
+                etablissement_id: etab,
+                fil_id: fil.id,
+                corps: "m".repeat(20_001),
+                actor_user_id: dir,
+            },
         )
         .await;
-    assert!(matches!(r, Err(EntDbError::Domain(DomainError::MessageTropLong))));
+    assert!(matches!(
+        r,
+        Err(EntDbError::Domain(DomainError::MessageTropLong))
+    ));
     // La base elle-même refuse (garde-fou si une écriture contourne le service).
     let direct = sqlx::query("UPDATE ent_msg_fil SET sujet = $2 WHERE id = $1")
         .bind(fil.id)
@@ -1277,13 +1774,26 @@ async fn m0b_d17_longueurs_maximales_et_fil_de_modele_prevenant_la_famille() {
         )
         .await
         .unwrap();
-    let avant = compter(&ent, "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2", etab, lily).await;
+    let avant = compter(
+        &ent,
+        "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2",
+        etab,
+        lily,
+    )
+    .await;
     let (fil_modele, _) = ent
         .ouvrir_fil_depuis_modele_for_actor(role(Role::Direction), etab, dir, modele.id, harry)
         .await
         .unwrap();
     assert!(
-        compter(&ent, "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2", etab, lily).await > avant,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_push_outbox WHERE etablissement_id = $1 AND user_id = $2",
+            etab,
+            lily
+        )
+        .await
+            > avant,
         "D17 : aucun push pour un fil de modèle"
     );
     assert!(lit(&ent, etab, lily, Role::Parent, fil_modele.id).await);
@@ -1313,9 +1823,17 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     appareil(&ent, etab, lily, "tok-lily-annonce").await;
-    sqlx::query("UPDATE ent_user SET telephone = '0612345678' WHERE id = $1").bind(lily).execute(ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_user SET telephone = '0612345678' WHERE id = $1")
+        .bind(lily)
+        .execute(ent.pool())
+        .await
+        .unwrap();
     let t0 = Utc::now();
     // Aperçu : rien ne part, un chiffre est annoncé.
     let ap = ent
@@ -1336,7 +1854,11 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
             .await
         }
     };
-    assert_eq!(envois_annonce(ap.annonce.id).await, 0, "D8 : envois partis avant confirmation");
+    assert_eq!(
+        envois_annonce(ap.annonce.id).await,
+        0,
+        "D8 : envois partis avant confirmation"
+    );
     assert_eq!(
         compter(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND source_event_id = $2", etab, ap.annonce.id).await,
         0
@@ -1360,15 +1882,27 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
         .list_annonces_famille_for_actor(etab, lily, role(Role::Parent), harry)
         .await
         .unwrap();
-    assert!(vue_famille.iter().all(|a| a.id != ap.annonce.id), "aperçu visible de la famille");
-    assert!(ent.list_annonces_for_actor(etab, role(Role::Direction), 100).await.unwrap().iter().any(|a| a.id == ap.annonce.id));
+    assert!(
+        vue_famille.iter().all(|a| a.id != ap.annonce.id),
+        "aperçu visible de la famille"
+    );
+    assert!(ent
+        .list_annonces_for_actor(etab, role(Role::Direction), 100)
+        .await
+        .unwrap()
+        .iter()
+        .any(|a| a.id == ap.annonce.id));
     // Un professeur ne confirme ni ne retire.
     assert!(matches!(
-        ent.confirmer_annonce_for_actor(role(Role::Prof), etab, cast.prof.user_id, ap.annonce.id).await,
+        ent.confirmer_annonce_for_actor(role(Role::Prof), etab, cast.prof.user_id, ap.annonce.id)
+            .await,
         Err(EntDbError::Forbidden)
     ));
     // Confirmation : publiée, mise en file (aucun envoi synchrone dans la requête).
-    let a = ent.confirmer_annonce_for_actor(role(Role::Direction), etab, dir, ap.annonce.id).await.unwrap();
+    let a = ent
+        .confirmer_annonce_for_actor(role(Role::Direction), etab, dir, ap.annonce.id)
+        .await
+        .unwrap();
     assert_eq!(a.statut, StatutAnnonce::Publiee);
     assert!(envois_annonce(a.id).await > 0, "mise en file S2-8");
     let (sync,): (i64,) = sqlx::query_as(
@@ -1391,7 +1925,10 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
         .any(|x| x.id == a.id));
     assert!(compter(&ent, "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND source_event_id = $2", etab, a.id).await > 0);
     // Réconfirmer est refusé (idempotence).
-    assert!(ent.confirmer_annonce_for_actor(role(Role::Direction), etab, dir, a.id).await.is_err());
+    assert!(ent
+        .confirmer_annonce_for_actor(role(Role::Direction), etab, dir, a.id)
+        .await
+        .is_err());
     // D27 : l'expédition envoie un e-mail NEUTRE — ni titre ni corps de l'annonce.
     expedier(&ent).await;
     let mails: Vec<(String, String)> = sqlx::query_as(
@@ -1402,7 +1939,10 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
     .fetch_all(ent.pool())
     .await
     .unwrap();
-    assert!(!mails.is_empty(), "témoin : un e-mail est parti à l'expédition");
+    assert!(
+        !mails.is_empty(),
+        "témoin : un e-mail est parti à l'expédition"
+    );
     for (sujet, corps) in &mails {
         assert!(
             !sujet.contains("Décès") && !corps.contains("sensible") && !corps.contains("Décès"),
@@ -1415,16 +1955,26 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
             role(Role::Direction),
             etab,
             dir,
-            ent.apercu_annonce_for_actor(role(Role::Direction), annonce(etab, dir, "parents", None)).await.unwrap().annonce.id,
+            ent.apercu_annonce_for_actor(
+                role(Role::Direction),
+                annonce(etab, dir, "parents", None),
+            )
+            .await
+            .unwrap()
+            .annonce
+            .id,
         )
         .await
         .unwrap();
     assert!(envois_annonce(b.id).await > 0);
     assert!(matches!(
-        ent.retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "  ").await,
+        ent.retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "  ")
+            .await,
         Err(EntDbError::SaisieInvalide(_))
     ));
-    ent.retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "Envoyée par erreur").await.unwrap();
+    ent.retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "Envoyée par erreur")
+        .await
+        .unwrap();
     let (en_attente,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_notification_envoi WHERE etablissement_id = $1 AND source_id = $2 AND statut = 'en_attente'",
     )
@@ -1444,13 +1994,18 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
     .await
     .unwrap();
     assert_eq!(partis, 0, "D8 : un envoi retiré est parti");
+    assert!(
+        ent.list_annonces_famille_for_actor(etab, lily, role(Role::Parent), harry)
+            .await
+            .unwrap()
+            .iter()
+            .all(|x| x.id != b.id),
+        "annonce retirée encore visible"
+    );
     assert!(ent
-        .list_annonces_famille_for_actor(etab, lily, role(Role::Parent), harry)
+        .retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "Encore")
         .await
-        .unwrap()
-        .iter()
-        .all(|x| x.id != b.id), "annonce retirée encore visible");
-    assert!(ent.retirer_annonce_for_actor(role(Role::Direction), etab, dir, b.id, "Encore").await.is_err());
+        .is_err());
 }
 
 #[tokio::test]
@@ -1502,21 +2057,41 @@ async fn m0b_d18_annonce_ciblee_par_identifiant_de_classe_survit_au_renommage() 
     .await
     .unwrap();
     let parent = nouvel_utilisateur(&ent, etab, "parent", "ParentZ").await;
-    lier(&ent, etab, eleve, parent, Some(nouveau_foyer(&ent, etab).await)).await;
+    lier(
+        &ent,
+        etab,
+        eleve,
+        parent,
+        Some(nouveau_foyer(&ent, etab).await),
+    )
+    .await;
     // L'annonce vise « Sixième Z » ; la classe est ensuite renommée.
     let a = ent
-        .publier_annonce_for_actor(role(Role::Direction), annonce(etab, dir, "classe", Some("Sixième Z")))
+        .publier_annonce_for_actor(
+            role(Role::Direction),
+            annonce(etab, dir, "classe", Some("Sixième Z")),
+        )
         .await
         .unwrap();
-    assert_eq!(a.classe_id, Some(classe), "D18 : classe non rattachée par identifiant");
+    assert_eq!(
+        a.classe_id,
+        Some(classe),
+        "D18 : classe non rattachée par identifiant"
+    );
     sqlx::query("UPDATE ent_classe SET code = '6Z-bis', libelle = 'Sixième Zèbre' WHERE id = $1")
         .bind(classe)
         .execute(ent.pool())
         .await
         .unwrap();
     // Témoin : la famille de la classe la voit avant et après le renommage ; une autre famille, non.
-    let vue = ent.list_annonces_famille_for_actor(etab, parent, role(Role::Parent), eleve).await.unwrap();
-    assert!(vue.iter().any(|x| x.id == a.id), "D18 : classe renommée, l'annonce n'atteint plus personne");
+    let vue = ent
+        .list_annonces_famille_for_actor(etab, parent, role(Role::Parent), eleve)
+        .await
+        .unwrap();
+    assert!(
+        vue.iter().any(|x| x.id == a.id),
+        "D18 : classe renommée, l'annonce n'atteint plus personne"
+    );
     let (envois,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND source_event_id = $2 AND destinataire_user_id = $3",
     )
@@ -1528,15 +2103,26 @@ async fn m0b_d18_annonce_ciblee_par_identifiant_de_classe_survit_au_renommage() 
     .unwrap();
     assert_eq!(envois, 1);
     let autre = ent
-        .list_annonces_famille_for_actor(etab, cast.parent_lea.user_id, role(Role::Parent), cast.eleve_lea_id)
+        .list_annonces_famille_for_actor(
+            etab,
+            cast.parent_lea.user_id,
+            role(Role::Parent),
+            cast.eleve_lea_id,
+        )
         .await
         .unwrap();
-    assert!(autre.iter().all(|x| x.id != a.id), "l'annonce d'une classe atteint une autre famille");
+    assert!(
+        autre.iter().all(|x| x.id != a.id),
+        "l'annonce d'une classe atteint une autre famille"
+    );
     // Un libellé inconnu ne fait pas échouer la publication (l'ancien ciblage par libellé
     // reste possible quand aucune classe du référentiel ne porte ce nom).
-    ent.publier_annonce_for_actor(role(Role::Direction), annonce(etab, dir, "classe", Some("Classe inconnue")))
-        .await
-        .unwrap();
+    ent.publier_annonce_for_actor(
+        role(Role::Direction),
+        annonce(etab, dir, "classe", Some("Classe inconnue")),
+    )
+    .await
+    .unwrap();
 }
 
 // ─── D20 : fusion de fiches ─────────────────────────────────────────────────────────────────
@@ -1580,7 +2166,10 @@ async fn m0b_d20_fusion_de_fiches_les_fils_suivent_l_eleve_conserve_sans_changer
     let fil_dir_b = ouvrir_un(&ent, etab, Role::Direction, dir, b, "Annonce à B").await;
     let _ = fil_dir_b;
     // Témoins avant la fusion.
-    assert!(lit(&ent, etab, pa, Role::Parent, fil_pa.id).await && lit(&ent, etab, pb, Role::Parent, fil_pb.id).await);
+    assert!(
+        lit(&ent, etab, pa, Role::Parent, fil_pa.id).await
+            && lit(&ent, etab, pb, Role::Parent, fil_pb.id).await
+    );
     assert!(!lit(&ent, etab, pa, Role::Parent, fil_pb.id).await);
     // Fusion : B est absorbé dans A.
     let demande = |conflits| DemandeFusion {
@@ -1602,20 +2191,33 @@ async fn m0b_d20_fusion_de_fiches_les_fils_suivent_l_eleve_conserve_sans_changer
             .await
             .unwrap();
     }
-    let ResultatFusion::Faite(fusion) = res else { panic!("fusion non faite : {res:?}") };
+    let ResultatFusion::Faite(fusion) = res else {
+        panic!("fusion non faite : {res:?}")
+    };
     // Les fils sont tous portés par l'élève conservé.
-    let sur_a: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_fil WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab)
-        .bind(a)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let sur_a: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_msg_fil WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(a)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
     assert_eq!(sur_a, 3, "D20 : fils non rattachés à l'élève conservé");
     // Chaque parent lit toujours son fil, et seulement le sien : la fusion n'ouvre rien.
-    assert!(lit(&ent, etab, pb, Role::Parent, fil_pb.id).await, "D20 : le parent absorbé perd son fil");
+    assert!(
+        lit(&ent, etab, pb, Role::Parent, fil_pb.id).await,
+        "D20 : le parent absorbé perd son fil"
+    );
     assert!(lit(&ent, etab, pa, Role::Parent, fil_pa.id).await);
-    assert!(!lit(&ent, etab, pa, Role::Parent, fil_pb.id).await, "D20 : un parent lit le fil privé de l'autre après fusion");
-    assert!(!lit(&ent, etab, pb, Role::Parent, fil_pa.id).await, "D20 : fil privé de A lu par B après fusion");
+    assert!(
+        !lit(&ent, etab, pa, Role::Parent, fil_pb.id).await,
+        "D20 : un parent lit le fil privé de l'autre après fusion"
+    );
+    assert!(
+        !lit(&ent, etab, pb, Role::Parent, fil_pa.id).await,
+        "D20 : fil privé de A lu par B après fusion"
+    );
     // La CPE (rôle réservé) lit les trois fils sous l'élève conservé.
     assert!(lit(&ent, etab, cpe, Role::Cpe, fil_pb.id).await);
     // Défusion : tout revient à l'identique.
@@ -1627,12 +2229,14 @@ async fn m0b_d20_fusion_de_fiches_les_fils_suivent_l_eleve_conserve_sans_changer
         ResultatDefusion::Faite(_) => {}
         autre => panic!("défusion refusée : {autre:?}"),
     }
-    let sur_b: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_fil WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab)
-        .bind(b)
-        .fetch_one(ent.pool())
-        .await
-        .unwrap();
+    let sur_b: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_msg_fil WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(b)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
     assert_eq!(sur_b, 2, "défusion : fils non rendus");
 }
 
@@ -1644,9 +2248,15 @@ async fn m0b_d24_piece_d_un_message_differe_introuvable_pour_la_famille() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let etab = cast.etablissement_id;
-    let (dir, lily, harry) = (cast.direction.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let (dir, lily, harry) = (
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+    );
     let fil = ouvrir_un(&ent, etab, Role::Direction, dir, harry, "Pièce").await;
-    let msg = messages(&ent, etab, dir, Role::Direction, fil.id).await[0].message.id;
+    let msg = messages(&ent, etab, dir, Role::Direction, fil.id).await[0]
+        .message
+        .id;
     let piece = ent
         .attacher_piece_for_actor(
             role(Role::Direction),
@@ -1675,10 +2285,17 @@ async fn m0b_d24_piece_d_un_message_differe_introuvable_pour_la_famille() {
         .await
         .unwrap();
     assert!(
-        ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id).await.is_err(),
+        ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), piece.id)
+            .await
+            .is_err(),
         "D24 : pièce d'un message différé lisible de la famille"
     );
-    assert!(ent.telecharger_piece_for_actor(etab, dir, role(Role::Direction), piece.id).await.is_ok(), "l'auteur la garde");
+    assert!(
+        ent.telecharger_piece_for_actor(etab, dir, role(Role::Direction), piece.id)
+            .await
+            .is_ok(),
+        "l'auteur la garde"
+    );
 }
 
 async fn attacher(

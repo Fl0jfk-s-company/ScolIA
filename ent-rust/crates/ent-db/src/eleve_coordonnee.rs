@@ -28,8 +28,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::dossier_personnes::{
-    classer_telephone, code_six_chiffres, empreinte_verification, normaliser_email, normaliser_telephone,
-    VERIFICATION_DEMANDES_PAR_HEURE, VERIFICATION_ESSAIS_MAX, VERIFICATION_TTL_MINUTES,
+    classer_telephone, code_six_chiffres, empreinte_verification, normaliser_email,
+    normaliser_telephone, VERIFICATION_DEMANDES_PAR_HEURE, VERIFICATION_ESSAIS_MAX,
+    VERIFICATION_TTL_MINUTES,
 };
 use crate::eleve_confidentialite::{invalide, journaliser_tx};
 use crate::eleve_photo::{majeur_ou_emancipe_tx, QualiteActeur};
@@ -129,22 +130,27 @@ pub const SMS_VERIFICATION_PAR_JOUR_MOBILE_DE_L_ELEVE: i64 = 2;
 /// M6 : indicatifs de mobiles admis pour la vérification par SMS : France (métropole et outre-mer) et Union
 /// européenne. Un numéro d'un autre pays (surtaxé, coûteux, détournable) est refusé à l'ajout.
 const INDICATIFS_AUTORISES: [&str; 35] = [
-    "+33", "+262", "+590", "+594", "+596", "+687", "+689", "+508", "+681", // France, outre-mer
-    "+30", "+31", "+32", "+34", "+351", "+352", "+353", "+356", "+357", "+358", "+359", "+36", "+370", "+371",
-    "+372", "+385", "+386", "+39", "+40", "+420", "+421", "+43", "+45", "+46", "+48", "+49",
+    "+33", "+262", "+590", "+594", "+596", "+687", "+689", "+508",
+    "+681", // France, outre-mer
+    "+30", "+31", "+32", "+34", "+351", "+352", "+353", "+356", "+357", "+358", "+359", "+36",
+    "+370", "+371", "+372", "+385", "+386", "+39", "+40", "+420", "+421", "+43", "+45", "+46",
+    "+48", "+49",
 ];
 
 pub(crate) fn indicatif_autorise(e164: &str) -> bool {
     INDICATIFS_AUTORISES.iter().any(|p| e164.starts_with(p))
 }
 
-const COLONNES: &str = "id, eleve_id, type, valeur, usages, source, statut, verifiee_le, du, au, cree_par, \
+const COLONNES: &str =
+    "id, eleve_id, type, valeur, usages, source, statut, verifiee_le, du, au, cree_par, \
                         cree_le, decide_par, decide_le, motif_code";
 
 fn refus_unicite(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23505") {
-            return EntDbError::ConflitDossier("cette coordonnée est déjà enregistrée pour cet élève");
+            return EntDbError::ConflitDossier(
+                "cette coordonnée est déjà enregistrée pour cet élève",
+            );
         }
     }
     EntDbError::Sqlx(e)
@@ -159,7 +165,8 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
     ) -> Result<QualiteActeur, EntDbError> {
-        self.qualite_sur_la_fiche(etab, acteur, role, eleve, Action::ElevesIdentiteModifier).await
+        self.qualite_sur_la_fiche(etab, acteur, role, eleve, Action::ElevesIdentiteModifier)
+            .await
     }
 
     async fn publier_coordonnee_tx(
@@ -194,8 +201,13 @@ impl PgEnt {
             "SELECT {COLONNES} FROM ent_eleve_coordonnee WHERE etablissement_id = $1 AND id = $2{}",
             if verrou { " FOR UPDATE" } else { "" }
         );
-        let r: Option<CoordRow> = sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(&mut *tx).await?;
-        r.map(CoordonneeEleveVue::from).ok_or_else(|| DomainError::NotFound.into())
+        let r: Option<CoordRow> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        r.map(CoordonneeEleveVue::from)
+            .ok_or_else(|| DomainError::NotFound.into())
     }
 
     /// Qualité de l'acteur sur la fiche **d'une coordonnée** (la fiche est celle de la ligne) :
@@ -218,7 +230,8 @@ impl PgEnt {
         let q = self.qualite_coordonnees(etab, acteur, role, eleve).await?;
         // E5 : toute écriture/vérification passe par ici ; le personnel en conflit est refusé.
         if q == QualiteActeur::Personnel {
-            self.exiger_pas_de_conflit(etab, acteur, role, eleve).await?;
+            self.exiger_pas_de_conflit(etab, acteur, role, eleve)
+                .await?;
         }
         Ok((q, eleve))
     }
@@ -242,7 +255,8 @@ impl PgEnt {
         let (etab, eleve, acteur) = (cmd.etablissement_id, cmd.eleve_id, cmd.acteur);
         let qualite = self.qualite_coordonnees(etab, acteur, role, eleve).await?;
         if qualite == QualiteActeur::Personnel {
-            self.exiger_pas_de_conflit(etab, acteur, role, eleve).await?;
+            self.exiger_pas_de_conflit(etab, acteur, role, eleve)
+                .await?;
         }
         let type_ = TypeCoordonneeEleve::parse(&cmd.type_).map_err(invalide)?;
         let usages = normaliser_usages(type_, &cmd.usages).map_err(invalide)?;
@@ -252,10 +266,14 @@ impl PgEnt {
                 let e164 = normaliser_telephone(&cmd.valeur)
                     .ok_or(EntDbError::SaisieInvalide("numéro de téléphone invalide"))?;
                 if classer_telephone(&e164) != "mobile" {
-                    return Err(EntDbError::SaisieInvalide("un numéro de mobile est attendu"));
+                    return Err(EntDbError::SaisieInvalide(
+                        "un numéro de mobile est attendu",
+                    ));
                 }
                 if !indicatif_autorise(&e164) {
-                    return Err(EntDbError::SaisieInvalide("mobile : France et Union européenne seulement"));
+                    return Err(EntDbError::SaisieInvalide(
+                        "mobile : France et Union européenne seulement",
+                    ));
                 }
                 e164
             }
@@ -272,7 +290,9 @@ impl PgEnt {
             .bind(maintenant)
             .fetch_one(&mut *tx)
             .await?;
-        if qualite == QualiteActeur::Famille && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if qualite == QualiteActeur::Famille
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             return Err(DomainError::NotFound.into());
         }
         if qualite == QualiteActeur::Famille {
@@ -294,7 +314,9 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await?;
         if vivantes >= COORDONNEES_VIVANTES_MAX_PAR_TYPE {
-            return Err(EntDbError::ConflitDossier("trop de coordonnées de ce type : en retirer une d'abord"));
+            return Err(EntDbError::ConflitDossier(
+                "trop de coordonnées de ce type : en retirer une d'abord",
+            ));
         }
         let id = Uuid::new_v4();
         let usages_texte: Vec<String> = usages.iter().map(|u| (*u).to_string()).collect();
@@ -322,7 +344,18 @@ impl PgEnt {
         } else {
             ("coordonnee_ajoutee", "Coordonnée de l'élève ajoutée")
         };
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_coordonnee", action, libelle, role, maintenant).await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_coordonnee",
+            action,
+            libelle,
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, id, type_.code(), statut).await?;
         let vue = Self::coordonnee_tx(&mut tx, etab, id, false).await?;
         tx.commit().await?;
@@ -339,7 +372,8 @@ impl PgEnt {
         accepter: bool,
         motif_code: Option<&str>,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        self.decider_coordonnee_eleve_a(role, etab, acteur, coord, accepter, motif_code, Utc::now()).await
+        self.decider_coordonnee_eleve_a(role, etab, acteur, coord, accepter, motif_code, Utc::now())
+            .await
     }
 
     pub async fn decider_coordonnee_eleve_a(
@@ -352,20 +386,28 @@ impl PgEnt {
         motif_code: Option<&str>,
         maintenant: DateTime<Utc>,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        let (qualite, eleve) = self.qualite_sur_coordonnee(etab, acteur, role, coord).await?;
+        let (qualite, eleve) = self
+            .qualite_sur_coordonnee(etab, acteur, role, coord)
+            .await?;
         if qualite != QualiteActeur::Personnel {
             return Err(EntDbError::Forbidden);
         }
         let motif = match (accepter, motif_code) {
             (true, _) => None,
             (false, Some(m)) => Some(valider_motif_coordonnee(m).map_err(invalide)?),
-            (false, None) => return Err(EntDbError::SaisieInvalide("le motif du refus est obligatoire")),
+            (false, None) => {
+                return Err(EntDbError::SaisieInvalide(
+                    "le motif du refus est obligatoire",
+                ))
+            }
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Self::verrouiller_fiche(&mut tx, etab, eleve).await?;
         let c = Self::coordonnee_tx(&mut tx, etab, coord, true).await?;
         if c.statut != "proposee" {
-            return Err(EntDbError::ConflitDossier("cette coordonnée n'est plus en attente de décision"));
+            return Err(EntDbError::ConflitDossier(
+                "cette coordonnée n'est plus en attente de décision",
+            ));
         }
         sqlx::query(
             "UPDATE ent_eleve_coordonnee SET statut = $3, decide_par = $4, decide_le = $5, motif_code = $6
@@ -380,11 +422,30 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         let (action, libelle, etat) = if accepter {
-            ("coordonnee_acceptee", "Coordonnée de l'élève acceptée", "active")
+            (
+                "coordonnee_acceptee",
+                "Coordonnée de l'élève acceptée",
+                "active",
+            )
         } else {
-            ("coordonnee_refusee", "Coordonnée de l'élève refusée", "refusee")
+            (
+                "coordonnee_refusee",
+                "Coordonnée de l'élève refusée",
+                "refusee",
+            )
         };
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_coordonnee", action, libelle, role, maintenant).await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_coordonnee",
+            action,
+            libelle,
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, etat).await?;
         let vue = Self::coordonnee_tx(&mut tx, etab, coord, false).await?;
         tx.commit().await?;
@@ -402,7 +463,8 @@ impl PgEnt {
         coord: Uuid,
         motif_code: &str,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        self.retirer_coordonnee_eleve_a(role, etab, acteur, coord, motif_code, Utc::now()).await
+        self.retirer_coordonnee_eleve_a(role, etab, acteur, coord, motif_code, Utc::now())
+            .await
     }
 
     pub async fn retirer_coordonnee_eleve_a(
@@ -414,7 +476,9 @@ impl PgEnt {
         motif_code: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        let (qualite, eleve) = self.qualite_sur_coordonnee(etab, acteur, role, coord).await?;
+        let (qualite, eleve) = self
+            .qualite_sur_coordonnee(etab, acteur, role, coord)
+            .await?;
         let motif = valider_motif_coordonnee(motif_code).map_err(invalide)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         Self::verrouiller_fiche(&mut tx, etab, eleve).await?;
@@ -423,14 +487,20 @@ impl PgEnt {
             .bind(maintenant)
             .fetch_one(&mut *tx)
             .await?;
-        if qualite == QualiteActeur::Famille && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if qualite == QualiteActeur::Famille
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             return Err(DomainError::NotFound.into());
         }
         let c = Self::coordonnee_tx(&mut tx, etab, coord, true).await?;
         let (cible, etat) = match c.statut.as_str() {
             "proposee" => ("refusee", "refusee"),
             "active" => ("retiree", "retiree"),
-            _ => return Err(EntDbError::ConflitDossier("cette coordonnée est déjà retirée ou refusée")),
+            _ => {
+                return Err(EntDbError::ConflitDossier(
+                    "cette coordonnée est déjà retirée ou refusée",
+                ))
+            }
         };
         sqlx::query(
             "UPDATE ent_eleve_coordonnee SET statut = $3, decide_par = $4, decide_le = $5, motif_code = $6,
@@ -455,8 +525,18 @@ impl PgEnt {
         .bind(coord)
         .execute(&mut *tx)
         .await?;
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_coordonnee", "coordonnee_retiree", "Coordonnée de l'élève retirée", role, maintenant)
-            .await?;
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_coordonnee",
+            "coordonnee_retiree",
+            "Coordonnée de l'élève retirée",
+            role,
+            maintenant,
+        )
+        .await?;
         Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, etat).await?;
         let vue = Self::coordonnee_tx(&mut tx, etab, coord, false).await?;
         tx.commit().await?;
@@ -472,7 +552,8 @@ impl PgEnt {
         coord: Uuid,
         usages: &[String],
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        self.modifier_usages_coordonnee_eleve_a(role, etab, acteur, coord, usages, Utc::now()).await
+        self.modifier_usages_coordonnee_eleve_a(role, etab, acteur, coord, usages, Utc::now())
+            .await
     }
 
     pub async fn modifier_usages_coordonnee_eleve_a(
@@ -484,7 +565,9 @@ impl PgEnt {
         usages: &[String],
         maintenant: DateTime<Utc>,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        let (qualite, eleve) = self.qualite_sur_coordonnee(etab, acteur, role, coord).await?;
+        let (qualite, eleve) = self
+            .qualite_sur_coordonnee(etab, acteur, role, coord)
+            .await?;
         if qualite == QualiteActeur::Famille {
             return Err(EntDbError::Forbidden);
         }
@@ -501,19 +584,25 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if c.statut != "active" {
-            return Err(EntDbError::ConflitDossier("seule une coordonnée active a des usages"));
+            return Err(EntDbError::ConflitDossier(
+                "seule une coordonnée active a des usages",
+            ));
         }
         // Un usage « compte » ou « urgence » exige une coordonnée vérifiée.
         if c.verifiee_le.is_none() && usages.iter().any(|u| *u == "compte" || *u == "urgence") {
-            return Err(EntDbError::ConflitDossier("vérifier la coordonnée avant de l'utiliser pour le compte ou l'urgence"));
+            return Err(EntDbError::ConflitDossier(
+                "vérifier la coordonnée avant de l'utiliser pour le compte ou l'urgence",
+            ));
         }
         let usages_texte: Vec<String> = usages.iter().map(|u| (*u).to_string()).collect();
-        sqlx::query("UPDATE ent_eleve_coordonnee SET usages = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(coord)
-            .bind(&usages_texte)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE ent_eleve_coordonnee SET usages = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(coord)
+        .bind(&usages_texte)
+        .execute(&mut *tx)
+        .await?;
         journaliser_tx(
             &mut tx,
             etab,
@@ -526,7 +615,8 @@ impl PgEnt {
             maintenant,
         )
         .await?;
-        Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, "usages").await?;
+        Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, "usages")
+            .await?;
         let vue = Self::coordonnee_tx(&mut tx, etab, coord, false).await?;
         tx.commit().await?;
         Ok(vue)
@@ -540,7 +630,8 @@ impl PgEnt {
         acteur: Uuid,
         coord: Uuid,
     ) -> Result<VerificationEleveEnvoyee, EntDbError> {
-        self.demander_verification_coordonnee_eleve_a(role, etab, acteur, coord, Utc::now()).await
+        self.demander_verification_coordonnee_eleve_a(role, etab, acteur, coord, Utc::now())
+            .await
     }
 
     pub async fn demander_verification_coordonnee_eleve_a(
@@ -551,23 +642,31 @@ impl PgEnt {
         coord: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<VerificationEleveEnvoyee, EntDbError> {
-        let (qualite, eleve) = self.qualite_sur_coordonnee(etab, acteur, role, coord).await?;
+        let (qualite, eleve) = self
+            .qualite_sur_coordonnee(etab, acteur, role, coord)
+            .await?;
         if qualite == QualiteActeur::Famille {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // M6 : les comptes (SMS) d'un établissement se font un par un : sans ce verrou, deux demandes
         // simultanées lisent le même compteur et dépassent le plafond.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('sms_verification:' || $1::text, 0))")
-            .bind(etab)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('sms_verification:' || $1::text, 0))",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await?;
         let c = Self::coordonnee_tx(&mut tx, etab, coord, true).await?;
         if c.statut != "active" {
-            return Err(EntDbError::ConflitDossier("seule une coordonnée active se vérifie"));
+            return Err(EntDbError::ConflitDossier(
+                "seule une coordonnée active se vérifie",
+            ));
         }
         if c.verifiee_le.is_some() {
-            return Err(EntDbError::ConflitDossier("cette coordonnée est déjà vérifiée"));
+            return Err(EntDbError::ConflitDossier(
+                "cette coordonnée est déjà vérifiée",
+            ));
         }
         let type_ = TypeCoordonneeEleve::parse(&c.type_).map_err(invalide)?;
         let depuis = maintenant - Duration::hours(1);
@@ -589,8 +688,12 @@ impl PgEnt {
         .bind(depuis)
         .fetch_one(&mut *tx)
         .await?;
-        if recentes >= VERIFICATION_DEMANDES_PAR_HEURE || par_eleve >= 4 * VERIFICATION_DEMANDES_PAR_HEURE {
-            return Err(EntDbError::ConflitDossier("trop de codes demandés, réessayer plus tard"));
+        if recentes >= VERIFICATION_DEMANDES_PAR_HEURE
+            || par_eleve >= 4 * VERIFICATION_DEMANDES_PAR_HEURE
+        {
+            return Err(EntDbError::ConflitDossier(
+                "trop de codes demandés, réessayer plus tard",
+            ));
         }
         // M7 : plafond JOURNALIER des SMS (24 h glissantes), par élève et pour l'établissement entier.
         // Un SMS coûte et peut être détourné ; les demandes dont l'envoi a échoué comptent aussi.
@@ -606,8 +709,13 @@ impl PgEnt {
             .bind(jour_avant)
             .fetch_one(&mut *tx)
             .await?;
-            let plafond_eleve = if c.source == "eleve" { SMS_VERIFICATION_PAR_JOUR_MOBILE_DE_L_ELEVE } else { SMS_VERIFICATION_PAR_JOUR_ET_ELEVE };
-            if sms_eleve >= plafond_eleve || sms_etab >= SMS_VERIFICATION_PAR_JOUR_ET_ETABLISSEMENT {
+            let plafond_eleve = if c.source == "eleve" {
+                SMS_VERIFICATION_PAR_JOUR_MOBILE_DE_L_ELEVE
+            } else {
+                SMS_VERIFICATION_PAR_JOUR_ET_ELEVE
+            };
+            if sms_eleve >= plafond_eleve || sms_etab >= SMS_VERIFICATION_PAR_JOUR_ET_ETABLISSEMENT
+            {
                 return Err(EntDbError::ConflitDossier(
                     "plafond quotidien de SMS de vérification atteint, réessayer demain",
                 ));
@@ -672,7 +780,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             }
         };
         if !envoi_ok {
-            tracing::warn!(canal = type_.canal(), "vérification de coordonnée d'élève : code non envoyé");
+            tracing::warn!(
+                canal = type_.canal(),
+                "vérification de coordonnée d'élève : code non envoyé"
+            );
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             sqlx::query(
                 "UPDATE ent_eleve_coordonnee_verification SET statut = 'annulee'
@@ -685,7 +796,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             tx.commit().await?;
             return Err(EntDbError::EnvoiImpossible);
         }
-        Ok(VerificationEleveEnvoyee { coordonnee_id: coord, canal: type_.canal(), expire_le: expire })
+        Ok(VerificationEleveEnvoyee {
+            coordonnee_id: coord,
+            canal: type_.canal(),
+            expire_le: expire,
+        })
     }
 
     /// Confirme le code. Erreur unique quelle que soit la cause ; cinq essais au plus.
@@ -697,7 +812,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         coord: Uuid,
         code: &str,
     ) -> Result<CoordonneeEleveVue, EntDbError> {
-        self.verifier_coordonnee_eleve_a(role, etab, acteur, coord, code, Utc::now()).await
+        self.verifier_coordonnee_eleve_a(role, etab, acteur, coord, code, Utc::now())
+            .await
     }
 
     pub async fn verifier_coordonnee_eleve_a(
@@ -714,7 +830,9 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
             return Err(generique());
         }
-        let (qualite, eleve) = self.qualite_sur_coordonnee(etab, acteur, role, coord).await?;
+        let (qualite, eleve) = self
+            .qualite_sur_coordonnee(etab, acteur, role, coord)
+            .await?;
         if qualite == QualiteActeur::Famille {
             return Err(EntDbError::Forbidden);
         }
@@ -770,9 +888,20 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             .bind(maintenant)
             .execute(&mut *tx)
             .await?;
-        journaliser_tx(&mut tx, etab, Some(eleve), acteur, "eleve_coordonnee", "coordonnee_verifiee", "Coordonnée de l'élève vérifiée", role, maintenant)
+        journaliser_tx(
+            &mut tx,
+            etab,
+            Some(eleve),
+            acteur,
+            "eleve_coordonnee",
+            "coordonnee_verifiee",
+            "Coordonnée de l'élève vérifiée",
+            role,
+            maintenant,
+        )
+        .await?;
+        Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, "verifiee")
             .await?;
-        Self::publier_coordonnee_tx(&mut tx, etab, eleve, acteur, coord, &c.type_, "verifiee").await?;
         let vue = Self::coordonnee_tx(&mut tx, etab, coord, false).await?;
         tx.commit().await?;
         Ok(vue)
@@ -788,7 +917,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         acteur: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<CoordonneeEleveVue>, EntDbError> {
-        self.coordonnees_eleve_pour_acteur_a(role, etab, acteur, eleve, Utc::now()).await
+        self.coordonnees_eleve_pour_acteur_a(role, etab, acteur, eleve, Utc::now())
+            .await
     }
 
     pub async fn coordonnees_eleve_pour_acteur_a(
@@ -802,7 +932,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         let parsed = ent_auth::Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let personnel = parsed.is_staff();
         if personnel {
-            if !self.autoriser_eleve(etab, acteur, role, Action::ElevesIdentiteModifier, eleve).await? {
+            if !self
+                .autoriser_eleve(etab, acteur, role, Action::ElevesIdentiteModifier, eleve)
+                .await?
+            {
                 return Err(EntDbError::Forbidden);
             }
             self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
@@ -824,19 +957,38 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if existe.is_none() {
             return Err(DomainError::NotFound.into());
         }
-        if parsed == ent_auth::Role::Parent && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await? {
+        if parsed == ent_auth::Role::Parent
+            && majeur_ou_emancipe_tx(&mut tx, etab, eleve, jour).await?
+        {
             return Err(DomainError::NotFound.into());
         }
-        let filtre = if personnel { "TRUE" } else { "statut IN ('proposee', 'active')" };
+        let filtre = if personnel {
+            "TRUE"
+        } else {
+            "statut IN ('proposee', 'active')"
+        };
         let sql = format!(
             "SELECT {COLONNES} FROM ent_eleve_coordonnee WHERE etablissement_id = $1 AND eleve_id = $2 AND {filtre}
               ORDER BY cree_le DESC, id"
         );
-        let l: Vec<CoordRow> = sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *tx).await?;
+        let l: Vec<CoordRow> = sqlx::query_as(&sql)
+            .bind(etab)
+            .bind(eleve)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         if personnel {
-            self.tracer_consultation_a(etab, acteur, role, Some(eleve), "coordonnees", "Consultation des coordonnées de l'élève", false, maintenant)
-                .await?;
+            self.tracer_consultation_a(
+                etab,
+                acteur,
+                role,
+                Some(eleve),
+                "coordonnees",
+                "Consultation des coordonnées de l'élève",
+                false,
+                maintenant,
+            )
+            .await?;
         }
         Ok(l.into_iter().map(CoordonneeEleveVue::from).collect())
     }

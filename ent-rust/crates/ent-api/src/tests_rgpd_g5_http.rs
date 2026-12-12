@@ -459,7 +459,14 @@ async fn g5_http_fiches_pdf() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     // Filtre invalide : refusé comme pour le registre à l'écran.
-    let (st, _) = appel(&app, "GET", "/rgpd/violations/registre.pdf?etat=perdue", Some(dir), None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        "/rgpd/violations/registre.pdf?etat=perdue",
+        Some(dir),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
     for (uri, nom) in [
@@ -484,7 +491,10 @@ async fn g5_http_fiches_pdf() {
         let h = |n: &str| res.headers().get(n).unwrap().to_str().unwrap().to_string();
         assert_eq!(h("content-type"), "application/pdf");
         assert_eq!(h("cache-control"), "no-store");
-        assert_eq!(h("content-disposition"), format!("attachment; filename=\"{nom}\""));
+        assert_eq!(
+            h("content-disposition"),
+            format!("attachment; filename=\"{nom}\"")
+        );
         let corps = res.into_body().collect().await.unwrap().to_bytes().to_vec();
         assert!(corps.starts_with(b"%PDF-"), "{uri}");
         let texte = ent_pdf::releve::texte(&corps);

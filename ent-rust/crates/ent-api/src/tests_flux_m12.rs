@@ -309,9 +309,18 @@ async fn flux_http_retry_after_concurrence_pagination_et_plafond_du_compte() {
     // M-2 : un curseur fabriqué ne bénéficie PAS du rappel libre, même sur la session dont la dernière réponse était
     // tronquée : ni l'intervalle ni le plafond du compte ne sont contournés (v3.0.-.-.0.-.<emis>.<cluster>).
     let forge = "v3.0.-.-.0.-.4102444800000000.0";
-    let (st, _, _) =
-        appel_complet(&app, "GET", &format!("/messages/flux?apres={forge}"), &pagine).await;
-    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "curseur fabriqué : pas de rappel libre");
+    let (st, _, _) = appel_complet(
+        &app,
+        "GET",
+        &format!("/messages/flux?apres={forge}"),
+        &pagine,
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::TOO_MANY_REQUESTS,
+        "curseur fabriqué : pas de rappel libre"
+    );
     // Mais le rappel d'une pagination tronquée n'est **jamais** refusé : ni l'intervalle (une heure), ni le plafond.
     let (st, _, corps) = appel_complet(
         &app,

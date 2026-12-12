@@ -250,13 +250,15 @@ impl PgEnt {
         // F8 (course barème / saisie) : l'évaluation est verrouillée DANS UNE REQUÊTE À PART, puis relue. Dans une seule
         // requête, les sous-requêtes (« existe-t-il des notes ? ») gardent l'instantané pris AVANT l'attente du verrou et
         // ne voient pas la note qu'une écriture concurrente vient de valider.
-        sqlx::query("SELECT 1 FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(evaluation_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        sqlx::query(
+            "SELECT 1 FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(evaluation_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let ev = sqlx::query(
             "SELECT e.version, e.etat, e.cree_par, e.date_eval, e.publiee_le, c.annee_id,
                     (e.bareme * 1000)::bigint AS bareme_m,
@@ -303,13 +305,21 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !proprietaire
-            && body.motif.as_deref().map(str::trim).is_none_or(|m| m.chars().count() < 3)
+            && body
+                .motif
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(|m| m.chars().count() < 3)
         {
             return Err(refus(
                 "motif écrit obligatoire (3 caractères au moins) : correction après l'arrêt de la période",
             ));
         }
-        if body.motif.as_deref().is_some_and(|m| m.trim().chars().count() > 500) {
+        if body
+            .motif
+            .as_deref()
+            .is_some_and(|m| m.trim().chars().count() > 500)
+        {
             return Err(refus("motif trop long (500 caractères au plus)"));
         }
         if version != body.version_attendue {

@@ -61,7 +61,13 @@ const VERROU_MINUTES: i64 = 15;
 const DELAI_APRES_PRESENCE_MIN: i64 = 15;
 
 /// Raisons d'une substitution à l'appel (liste fermée, jamais de texte libre).
-pub const RAISONS_A_LA_PLACE: [&str; 5] = ["oubli", "intervenant_injoignable", "intervenant_absent", "panne", "autre"];
+pub const RAISONS_A_LA_PLACE: [&str; 5] = [
+    "oubli",
+    "intervenant_injoignable",
+    "intervenant_absent",
+    "panne",
+    "autre",
+];
 /// Raisons de « prévenir maintenant » (liste fermée).
 pub const RAISONS_PREVENIR: [&str; 5] = [
     "fugue_suspectee",
@@ -80,7 +86,13 @@ pub const CLOTURES_ALERTE: [&str; 6] = [
     "fausse_alerte",
 ];
 /// États de séance qui ne sont pas assurés : ni appel attendu, ni relance (socle 10, T2).
-const ETATS_NON_ASSURES: [&str; 5] = ["annulee", "deplacee", "neutralisee", "non_assuree", "retiree"];
+const ETATS_NON_ASSURES: [&str; 5] = [
+    "annulee",
+    "deplacee",
+    "neutralisee",
+    "non_assuree",
+    "retiree",
+];
 
 fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
@@ -245,7 +257,11 @@ async fn emettre(
     Ok(())
 }
 
-async fn jour_etab(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveDate, EntDbError> {
+async fn jour_etab(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
         .bind(etab)
         .bind(instant)
@@ -269,7 +285,11 @@ async fn instant_local(
         .map_err(db)
 }
 
-async fn heure_locale(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc>) -> Result<NaiveTime, EntDbError> {
+async fn heure_locale(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    instant: DateTime<Utc>,
+) -> Result<NaiveTime, EntDbError> {
     sqlx::query_scalar("SELECT ent_cdt_heure_locale($1, $2)")
         .bind(etab)
         .bind(instant)
@@ -280,12 +300,18 @@ async fn heure_locale(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc
 
 /// Le jour est-il un jour de cours de l'établissement ? (Calendrier du socle 5 ; sans année scolaire définie, tout
 /// jour est ouvert : le repli reste l'emploi du temps.)
-async fn jour_de_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
-    let annees: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1)")
-        .bind(etab)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+async fn jour_de_cours(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
+    let annees: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1)",
+    )
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     if !annees {
         return Ok(true);
     }
@@ -295,12 +321,19 @@ async fn jour_de_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> 
         classe_id: None,
         groupe_id: None,
     };
-    Ok(!calendrier::jours_ouvres(conn, etab, jour, jour, &cible).await?.is_empty())
+    Ok(!calendrier::jours_ouvres(conn, etab, jour, jour, &cible)
+        .await?
+        .is_empty())
 }
 
 /// La séance est-elle assurée ? Un état de séance du socle 10 qui n'occupe pas (annulée, déplacée, neutralisée,
 /// non assurée, retirée) n'attend ni appel ni relance.
-async fn seance_assuree(conn: &mut PgConnection, etab: Uuid, creneau: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+async fn seance_assuree(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    creneau: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
     let etat: Option<String> = sqlx::query_scalar(
         "SELECT etat FROM ent_edt_seance WHERE etablissement_id = $1 AND creneau_id = $2 AND jour = $3",
     )
@@ -345,7 +378,11 @@ pub(crate) async fn etait_present_plus_tot(
 }
 
 /// Délai de vérification (minutes) de la règle d'assiduité en vigueur ce jour-là (S-470, 15 par défaut).
-async fn delai_verification(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<i64, EntDbError> {
+async fn delai_verification(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<i64, EntDbError> {
     let d: Option<i32> = sqlx::query_scalar(
         "SELECT delai_verification_min FROM ent_asd_regle
           WHERE etablissement_id = $1 AND valide_du <= $2 ORDER BY valide_du DESC LIMIT 1",
@@ -508,7 +545,8 @@ impl PgEnt {
             }
             tx.commit().await.map_err(db)?;
         }
-        self.alertes_non_arrivee_systeme(etab, jour, maintenant, &mut bilan).await?;
+        self.alertes_non_arrivee_systeme(etab, jour, maintenant, &mut bilan)
+            .await?;
         Ok(bilan)
     }
 
@@ -602,13 +640,18 @@ impl PgEnt {
     /// établissement en erreur ne bloque pas les suivants (R-09).
     pub async fn assiduite_verification_tache(&self) -> Result<usize, EntDbError> {
         let mut total = 0;
-        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("assiduite_verification"))
-            .await
-            .map_err(db)?
+        for etab in etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("assiduite_verification"),
+        )
+        .await
+        .map_err(db)?
         {
             match self.verifier_jour_systeme(etab, Utc::now()).await {
                 Ok(b) => total += b.relances + b.alertes_non_arrivee,
-                Err(e) => tracing::warn!(error = %e, "vérification d'assiduité non exécutée pour un établissement"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "vérification d'assiduité non exécutée pour un établissement")
+                }
             }
         }
         Ok(total)
@@ -629,7 +672,8 @@ impl PgEnt {
         jour: NaiveDate,
         raison_code: &str,
     ) -> Result<ResultatALaPlace, EntDbError> {
-        self.appel_a_la_place_au(etab, acteur, role, creneau_id, jour, raison_code, None).await
+        self.appel_a_la_place_au(etab, acteur, role, creneau_id, jour, raison_code, None)
+            .await
     }
 
     /// Corps de [`Self::appel_a_la_place_for_actor`] avec un « aujourd'hui » **injectable** (règle 33) : `None` = le jour
@@ -660,7 +704,9 @@ impl PgEnt {
             None => self.aujourdhui_etablissement(etab).await?,
         };
         if jour > aujourdhui || jour < aujourdhui - Duration::days(1) {
-            return Err(invalide("l'appel à la place se fait le jour même ou la veille"));
+            return Err(invalide(
+                "l'appel à la place se fait le jour même ou la veille",
+            ));
         }
         let seance = self
             .seances_du_jour(etab, jour)
@@ -671,7 +717,9 @@ impl PgEnt {
         {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             if !seance_assuree(&mut tx, etab, creneau_id, jour).await? {
-                return Err(EntDbError::ConflitDossier("séance non assurée : aucun appel n'est attendu"));
+                return Err(EntDbError::ConflitDossier(
+                    "séance non assurée : aucun appel n'est attendu",
+                ));
             }
             let existant: Option<AppelRow> = sqlx::query_as(
                 "SELECT id, statut, etat FROM ent_appel WHERE etablissement_id = $1 AND creneau_id = $2 AND jour = $3",
@@ -684,14 +732,20 @@ impl PgEnt {
             .map_err(db)?;
             if let Some(a) = &existant {
                 if a.etat == "neutralise" {
-                    return Err(EntDbError::ConflitDossier("appel neutralisé : la séance n'a pas eu lieu"));
+                    return Err(EntDbError::ConflitDossier(
+                        "appel neutralisé : la séance n'a pas eu lieu",
+                    ));
                 }
                 if a.statut != "ouvert" {
-                    return Err(EntDbError::ConflitDossier("l'appel de cette séance est déjà validé"));
+                    return Err(EntDbError::ConflitDossier(
+                        "l'appel de cette séance est déjà validé",
+                    ));
                 }
             }
         }
-        let (appel, _) = self.ouvrir_appel(etab, creneau_id, jour, acteur, role).await?;
+        let (appel, _) = self
+            .ouvrir_appel(etab, creneau_id, jour, acteur, role)
+            .await?;
         let lui_meme = seance.prof_user_id == acteur;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut deja_ouvert = true;
@@ -756,7 +810,8 @@ impl PgEnt {
         role: &str,
         req: PrevenirMaintenant,
     ) -> Result<ResultatPrevenir, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteAlerter).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteAlerter)
+            .await?;
         let raison = RAISONS_PREVENIR
             .iter()
             .find(|r| **r == req.raison_code)
@@ -770,12 +825,13 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let existe: Option<i32> = sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(req.eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<i32> =
+            sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(req.eleve_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
@@ -815,7 +871,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !fait {
-            return Err(EntDbError::ConflitDossier("aucune absence constatée aujourd'hui pour cet élève"));
+            return Err(EntDbError::ConflitDossier(
+                "aucune absence constatée aujourd'hui pour cet élève",
+            ));
         }
         // Un avis ordinaire encore planifié est retiré : la famille ne reçoit pas deux messages pour le même fait.
         let ordinaires: Vec<(Uuid, Uuid)> = sqlx::query_as(
@@ -832,11 +890,13 @@ impl PgEnt {
         let mut avis_retire = false;
         let mut avis_remplace: Option<Uuid> = None;
         for (ligne, avis) in ordinaires {
-            if let Annulation::Annule = annuler_avis(&mut tx, etab, avis, "prevenir_maintenant", maintenant)
-                .await
-                .map_err(db)?
+            if let Annulation::Annule =
+                annuler_avis(&mut tx, etab, avis, "prevenir_maintenant", maintenant)
+                    .await
+                    .map_err(db)?
             {
-                crate::assiduite_as5::marquer(&mut tx, etab, ligne, "annule", "urgence", None).await?;
+                crate::assiduite_as5::marquer(&mut tx, etab, ligne, "annule", "urgence", None)
+                    .await?;
                 avis_retire = true;
                 avis_remplace.get_or_insert(avis);
             }
@@ -864,13 +924,21 @@ impl PgEnt {
         {
             Ok(c) => c,
             Err(RefusAvis::SujetGele) => {
-                return Err(EntDbError::ConflitDossier("élève décédé : aucun avis n'est émis"))
+                return Err(EntDbError::ConflitDossier(
+                    "élève décédé : aucun avis n'est émis",
+                ))
             }
             Err(RefusAvis::NatureDesactivee) => {
-                return Err(EntDbError::ConflitDossier("l'établissement a désactivé cette alerte"))
+                return Err(EntDbError::ConflitDossier(
+                    "l'établissement a désactivé cette alerte",
+                ))
             }
             Err(RefusAvis::Base(e)) => return Err(db(e)),
-            Err(_) => return Err(invalide("avis urgent refusé par le moteur de notifications")),
+            Err(_) => {
+                return Err(invalide(
+                    "avis urgent refusé par le moteur de notifications",
+                ))
+            }
         };
         sqlx::query(
             "INSERT INTO ent_asd_prevenir
@@ -926,7 +994,8 @@ impl PgEnt {
         role: &str,
         alerte_id: Uuid,
     ) -> Result<AlerteAsd, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a: Option<(String, Option<Uuid>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT statut, pris_par, pris_jusqua FROM ent_asd_alerte WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -943,7 +1012,9 @@ impl PgEnt {
         let maintenant = Utc::now();
         if let (Some(par), Some(jusqua)) = (pris_par, pris_jusqua) {
             if par != acteur && jusqua > maintenant {
-                return Err(EntDbError::ConflitDossier("alerte déjà prise en charge par quelqu'un d'autre"));
+                return Err(EntDbError::ConflitDossier(
+                    "alerte déjà prise en charge par quelqu'un d'autre",
+                ));
             }
         }
         sqlx::query(
@@ -973,7 +1044,8 @@ impl PgEnt {
         alerte_id: Uuid,
         cloture_code: &str,
     ) -> Result<AlerteAsd, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
         let code = CLOTURES_ALERTE
             .iter()
             .find(|c| **c == cloture_code)
@@ -1009,7 +1081,8 @@ impl PgEnt {
         role: &str,
         jour: NaiveDate,
     ) -> Result<Vec<AlerteAsd>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as::<_, AlerteRow>(
             "SELECT id, eleve_id, kind, jour, statut, pris_par, pris_jusqua, cloture_code, cree_le
@@ -1036,14 +1109,16 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<i32> = sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(eleve_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: Option<i32> =
+            sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(eleve_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if existe.is_none() {
             return Err(introuvable());
         }
@@ -1070,7 +1145,8 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = sqlx::query(
             "UPDATE ent_asd_vigilance SET leve_le = now(), leve_par = $3
@@ -1096,7 +1172,8 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
     ) -> Result<Vec<VigilanceAsd>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as::<_, VigilanceRow>(
             "SELECT v.id, v.eleve_id, e.nom, e.prenom, v.pose_par, v.pose_le
@@ -1136,8 +1213,10 @@ impl PgEnt {
         jour: Option<NaiveDate>,
         maintenant: DateTime<Utc>,
     ) -> Result<FileDuMatin, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AbsencesLire)
+            .await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AppelVerifier)
+            .await?;
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let jour = jour.unwrap_or(aujourdhui);
         if jour > aujourdhui {
@@ -1208,7 +1287,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for a in alertes {
-            let categorie = if a.kind == "non_arrivee" { "non_arrivee" } else { "apres_presence" };
+            let categorie = if a.kind == "non_arrivee" {
+                "non_arrivee"
+            } else {
+                "apres_presence"
+            };
             let base = LigneEleve {
                 id: a.id,
                 eleve_id: a.eleve_id,
@@ -1278,7 +1361,9 @@ impl PgEnt {
         for (eleve, issue, n) in contacts {
             match issue.as_str() {
                 "joint" | "rencontre_faite" => *joints.entry(eleve).or_default() += n,
-                "ne_repond_pas" | "numero_faux" | "message_laisse" => *sans_succes.entry(eleve).or_default() += n,
+                "ne_repond_pas" | "numero_faux" | "message_laisse" => {
+                    *sans_succes.entry(eleve).or_default() += n
+                }
                 _ => {}
             }
         }
@@ -1289,7 +1374,11 @@ impl PgEnt {
                 continue;
             }
             let s = sans_succes.get(&ep.eleve_id).copied().unwrap_or(0);
-            let categorie = if s > 0 { "non_jointe" } else { "sans_nouvelles" };
+            let categorie = if s > 0 {
+                "non_jointe"
+            } else {
+                "sans_nouvelles"
+            };
             let mut e = entree_eleve(categorie, &ep, Some(ep.id), &vigilants, heure);
             e.contacts_sans_succes = s;
             candidats.push(e);
@@ -1304,11 +1393,12 @@ impl PgEnt {
                     par_eleve.insert(eleve, c);
                 }
                 Some(existant) => {
-                    let (mut garde, autre) = if (c.niveau, c.depuis) < (existant.niveau, existant.depuis) {
-                        (c, existant)
-                    } else {
-                        (existant, c)
-                    };
+                    let (mut garde, autre) =
+                        if (c.niveau, c.depuis) < (existant.niveau, existant.depuis) {
+                            (c, existant)
+                        } else {
+                            (existant, c)
+                        };
                     if !garde.raisons.contains(&autre.categorie) {
                         garde.raisons.push(autre.categorie.clone());
                     }
@@ -1322,7 +1412,8 @@ impl PgEnt {
                     garde.absence_id = garde.absence_id.or(autre.absence_id);
                     garde.pris_par = garde.pris_par.or(autre.pris_par);
                     garde.pris_jusqua = garde.pris_jusqua.or(autre.pris_jusqua);
-                    garde.contacts_sans_succes = garde.contacts_sans_succes.max(autre.contacts_sans_succes);
+                    garde.contacts_sans_succes =
+                        garde.contacts_sans_succes.max(autre.contacts_sans_succes);
                     garde.nb_seances = garde.nb_seances.max(autre.nb_seances);
                     par_eleve.insert(eleve, garde);
                 }
@@ -1334,13 +1425,14 @@ impl PgEnt {
         for a in attendues {
             let debut = instant_local(&mut tx, etab, jour, a.seance.heure_debut).await?;
             let fin = instant_local(&mut tx, etab, jour, a.seance.heure_fin).await?;
-            let detail = if a.appel_id.is_none() && maintenant >= debut + Duration::minutes(2 * delai) {
-                "non_fait"
-            } else if a.appel_id.is_some() && maintenant >= fin && !a.substitution {
-                "non_clos"
-            } else {
-                continue;
-            };
+            let detail =
+                if a.appel_id.is_none() && maintenant >= debut + Duration::minutes(2 * delai) {
+                    "non_fait"
+                } else if a.appel_id.is_some() && maintenant >= fin && !a.substitution {
+                    "non_clos"
+                } else {
+                    continue;
+                };
             entrees.push(EntreeFile {
                 cle: format!("appel:{}", a.seance.seance_ref),
                 categorie: "appel_non_fait".into(),
@@ -1500,7 +1592,11 @@ struct VigilanceRow {
     pose_le: DateTime<Utc>,
 }
 
-async fn lire_alerte(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<AlerteAsd, EntDbError> {
+async fn lire_alerte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<AlerteAsd, EntDbError> {
     sqlx::query_as::<_, AlerteRow>(
         "SELECT id, eleve_id, kind, jour, statut, pris_par, pris_jusqua, cloture_code, cree_le
            FROM ent_asd_alerte WHERE etablissement_id = $1 AND id = $2",
@@ -1570,7 +1666,11 @@ impl Consommateur for ConsommateurVerification {
         TYPES_ECOUTES
     }
 
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(async move { traiter(tx, evt).await.map_err(|e| e.to_string()) })
     }
 }
@@ -1582,22 +1682,28 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         return Ok(());
     };
     let texte = |cle: &str| e.payload.get(cle).and_then(|v| v.as_str());
-    let Some(jour) = texte("jour").and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()) else {
+    let Some(jour) = texte("jour").and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+    else {
         return Ok(());
     };
     // Relecture dans l'établissement de l'événement : un élève d'un autre établissement est introuvable.
-    let existe: Option<i32> = sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(eleve)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+    let existe: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
     if existe.is_none() {
         return Ok(());
     }
     match e.type_name.as_str() {
         t if t == crate::assiduite_as5::types_as5::ABSENCE_OUVERTE => {
-            let prevenue = e.payload.get("prevenue").and_then(|v| v.as_bool()).unwrap_or(false);
+            let prevenue = e
+                .payload
+                .get("prevenue")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let Some(appel) = texte("appel_id").and_then(|s| Uuid::parse_str(s).ok()) else {
                 return Ok(());
             };
@@ -1731,7 +1837,11 @@ mod tests {
 
     #[test]
     fn les_listes_fermees_sont_sans_doublon() {
-        for l in [&RAISONS_A_LA_PLACE[..], &RAISONS_PREVENIR[..], &CLOTURES_ALERTE[..]] {
+        for l in [
+            &RAISONS_A_LA_PLACE[..],
+            &RAISONS_PREVENIR[..],
+            &CLOTURES_ALERTE[..],
+        ] {
             let s: HashSet<_> = l.iter().collect();
             assert_eq!(s.len(), l.len());
         }

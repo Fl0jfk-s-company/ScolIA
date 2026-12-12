@@ -25,12 +25,12 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
-    champ_catalogue, champ_catalogue_de, evaluer_auto, modif_depuis_valeurs, normaliser_identifiant,
-    nom_regle_auto, planifier_version_identite, statut_final, valeur_identite, verifier_acceptation,
-    verifier_depot, CibleProposition, ContexteAuto, DefChamp, DemandeVersion, Deposant,
-    ErreurIdentifiant, ErreurIdentite, ErreurProposition, NatureVersion, OrigineProposition,
-    ProvenanceIdentifiant, ReglageChamp, SourceProposition, SystemeIdentifiant, TypeValeur,
-    MOTIFS_REFUS,
+    champ_catalogue, champ_catalogue_de, evaluer_auto, modif_depuis_valeurs, nom_regle_auto,
+    normaliser_identifiant, planifier_version_identite, statut_final, valeur_identite,
+    verifier_acceptation, verifier_depot, CibleProposition, ContexteAuto, DefChamp, DemandeVersion,
+    Deposant, ErreurIdentifiant, ErreurIdentite, ErreurProposition, NatureVersion,
+    OrigineProposition, ProvenanceIdentifiant, ReglageChamp, SourceProposition, SystemeIdentifiant,
+    TypeValeur, MOTIFS_REFUS,
 };
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -42,7 +42,7 @@ use crate::champs_chiffres::ChampsSensibles;
 use crate::identifiants::AjoutIdentifiant;
 use crate::identite::PgIdentiteRepo;
 use crate::outbox::Publier;
-use crate::param_eleve::{regle_auto_active_tx, reglages_tx};
+use crate::param_eleve::{reglages_tx, regle_auto_active_tx};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -213,7 +213,8 @@ fn coffre() -> ChampsSensibles {
 }
 
 fn sceller_valeur(champ_id: Uuid, colonne: &str, v: &Value) -> Result<String, EntDbError> {
-    let brut = serde_json::to_string(v).map_err(|_| EntDbError::SaisieInvalide("valeur illisible"))?;
+    let brut =
+        serde_json::to_string(v).map_err(|_| EntDbError::SaisieInvalide("valeur illisible"))?;
     coffre()
         .sceller(TABLE_CHAMP, colonne, champ_id, &brut)
         .map_err(EntDbError::Domain)
@@ -318,7 +319,11 @@ async fn verrouiller_proposition(
     entete_verrouillee(conn, etab, id).await
 }
 
-async fn verrouiller_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+async fn verrouiller_eleve(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
     if PgIdentiteRepo::verrouiller_eleve(conn, etab, eleve).await? {
         Ok(())
     } else {
@@ -451,12 +456,13 @@ async fn calculer_differences(
         }
         CibleProposition::Identifiant => {
             for (c, v) in entrees {
-                let def = champ_catalogue(c).ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
+                let def = champ_catalogue(c)
+                    .ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
                 let systeme = systeme_du_champ(def)
                     .ok_or(EntDbError::SaisieInvalide("champ de cible différente"))?;
-                let brut = v
-                    .as_str()
-                    .ok_or(EntDbError::SaisieInvalide("un identifiant se propose en texte"))?;
+                let brut = v.as_str().ok_or(EntDbError::SaisieInvalide(
+                    "un identifiant se propose en texte",
+                ))?;
                 let norm = normaliser_identifiant(systeme, brut).map_err(erreur_identifiant)?;
                 let actuel = identifiant_actuel(conn, etab, eleve, systeme).await?;
                 if actuel.as_deref() == Some(norm.as_str()) {
@@ -485,7 +491,9 @@ fn commentaire_valide(c: &Option<String>) -> Result<Option<String>, EntDbError> 
             if n.is_empty() {
                 Ok(None)
             } else if n.chars().count() > 500 || n.chars().any(|c| c.is_control() && c != '\n') {
-                Err(EntDbError::SaisieInvalide("commentaire invalide (500 caractères au plus)"))
+                Err(EntDbError::SaisieInvalide(
+                    "commentaire invalide (500 caractères au plus)",
+                ))
             } else {
                 Ok(Some(n.to_string()))
             }
@@ -504,7 +512,9 @@ async fn tracer(
     statut: &str,
     acteur: Option<Uuid>,
 ) -> Result<(), EntDbError> {
-    let eleve = e.eleve_id.ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
+    let eleve = e
+        .eleve_id
+        .ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
     tx.publier(MetierEventDraft {
         etablissement_id: e.etablissement_id,
         type_name: type_name.to_string(),
@@ -682,7 +692,8 @@ impl PgEnt {
         }
         let mut vus: Vec<&str> = Vec::new();
         for (c, _) in &cmd.champs {
-            let def = champ_catalogue(c).ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
+            let def = champ_catalogue(c)
+                .ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
             if def.cible != cmd.cible {
                 return Err(EntDbError::SaisieInvalide(
                     "tous les champs d'une proposition visent la même cible",
@@ -698,17 +709,28 @@ impl PgEnt {
                 "cette source est déposée par une personne connectée",
             ));
         }
-        if matches!(qui, Qui::Famille) && !matches!(cmd.source, SourceProposition::Famille | SourceProposition::Eleve)
+        if matches!(qui, Qui::Famille)
+            && !matches!(
+                cmd.source,
+                SourceProposition::Famille | SourceProposition::Eleve
+            )
             || matches!(qui, Qui::Personnel) && cmd.source != SourceProposition::Personnel
         {
-            return Err(EntDbError::SaisieInvalide("source incohérente avec le déposant"));
+            return Err(EntDbError::SaisieInvalide(
+                "source incohérente avec le déposant",
+            ));
         }
         let commentaire = commentaire_valide(&cmd.commentaire)?;
         verrouiller_eleve(&mut *tx, etab, eleve).await?;
 
         // Droits de dépôt par champ : le réglage fait foi.
         let reglages = reglages_tx(&mut *tx, etab).await?;
-        let reglage = |c: &str| reglages.get(c).cloned().unwrap_or_else(ReglageChamp::defaut);
+        let reglage = |c: &str| {
+            reglages
+                .get(c)
+                .cloned()
+                .unwrap_or_else(ReglageChamp::defaut)
+        };
         let deposant = match qui {
             Qui::Famille => Some(Deposant::Famille),
             Qui::Personnel => Some(Deposant::Personnel),
@@ -781,8 +803,10 @@ impl PgEnt {
                 .bind(v)
                 .fetch_one(&mut **tx)
                 .await?;
-                matches!(nature.as_str(), "correction" | "changement_etat_civil" | "usage")
-                    && source != "import"
+                matches!(
+                    nature.as_str(),
+                    "correction" | "changement_etat_civil" | "usage"
+                ) && source != "import"
             }
             _ => false,
         };
@@ -813,12 +837,26 @@ impl PgEnt {
             // Point de reprise AVANT d'insérer : si l'application échoue (ex. un INE confirmé
             // existe), la part automatique est défaite sans trace et rejoint les champs à décider
             // (aucune modification attendue ne disparaît).
-            sqlx::query("SAVEPOINT application_auto").execute(&mut **tx).await?;
-            let entete = Self::inserer_proposition(tx, cmd, base_version, &commentaire, &auto).await?;
-            let noms_auto: Vec<String> = auto.iter().map(|(c, _, _)| c.clone()).collect();
-            tracer(tx, types::ELEVE_PROPOSITION_DEPOSEE, "deposee", &entete, &noms_auto, "en_attente", cmd.depose_par)
+            sqlx::query("SAVEPOINT application_auto")
+                .execute(&mut **tx)
                 .await?;
-            let acceptes: Vec<(String, Value)> = auto.iter().map(|(c, _, p)| (c.clone(), p.clone())).collect();
+            let entete =
+                Self::inserer_proposition(tx, cmd, base_version, &commentaire, &auto).await?;
+            let noms_auto: Vec<String> = auto.iter().map(|(c, _, _)| c.clone()).collect();
+            tracer(
+                tx,
+                types::ELEVE_PROPOSITION_DEPOSEE,
+                "deposee",
+                &entete,
+                &noms_auto,
+                "en_attente",
+                cmd.depose_par,
+            )
+            .await?;
+            let acceptes: Vec<(String, Value)> = auto
+                .iter()
+                .map(|(c, _, p)| (c.clone(), p.clone()))
+                .collect();
             let params = ParamsApplication {
                 nature: Some(NatureVersion::Import),
                 ..Default::default()
@@ -826,7 +864,9 @@ impl PgEnt {
             let regle = nom_regle_auto(cmd.source);
             match Self::finaliser(tx, &entete, &acceptes, &[], &params, None, Some(&regle)).await {
                 Ok(()) => {
-                    sqlx::query("RELEASE SAVEPOINT application_auto").execute(&mut **tx).await?;
+                    sqlx::query("RELEASE SAVEPOINT application_auto")
+                        .execute(&mut **tx)
+                        .await?;
                     // Relecture : l'en-tête a changé (statut, règle, date de décision).
                     let apres = entete_verrouillee(&mut *tx, etab, entete.id)
                         .await?
@@ -839,20 +879,35 @@ impl PgEnt {
                     return Err(e);
                 }
                 Err(_) => {
-                    sqlx::query("ROLLBACK TO SAVEPOINT application_auto").execute(&mut **tx).await?;
-                    sqlx::query("RELEASE SAVEPOINT application_auto").execute(&mut **tx).await?;
+                    sqlx::query("ROLLBACK TO SAVEPOINT application_auto")
+                        .execute(&mut **tx)
+                        .await?;
+                    sqlx::query("RELEASE SAVEPOINT application_auto")
+                        .execute(&mut **tx)
+                        .await?;
                     for (c, _, _) in &auto {
-                        resultat.raisons_non_auto.push((c.clone(), "application_impossible"));
+                        resultat
+                            .raisons_non_auto
+                            .push((c.clone(), "application_impossible"));
                     }
                     manuel.extend(auto);
                 }
             }
         }
         if !manuel.is_empty() {
-            let entete = Self::inserer_proposition(tx, cmd, base_version, &commentaire, &manuel).await?;
+            let entete =
+                Self::inserer_proposition(tx, cmd, base_version, &commentaire, &manuel).await?;
             let noms_manuel: Vec<String> = manuel.iter().map(|(c, _, _)| c.clone()).collect();
-            tracer(tx, types::ELEVE_PROPOSITION_DEPOSEE, "deposee", &entete, &noms_manuel, "en_attente", cmd.depose_par)
-                .await?;
+            tracer(
+                tx,
+                types::ELEVE_PROPOSITION_DEPOSEE,
+                "deposee",
+                &entete,
+                &noms_manuel,
+                "en_attente",
+                cmd.depose_par,
+            )
+            .await?;
             let mut v = assembler(&mut *tx, etab, vec![entete], true).await?;
             resultat.en_attente = v.pop();
         }
@@ -896,7 +951,13 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !self
-            .autoriser_eleve(cmd.etablissement_id, acteur, role, Action::ElevesAnnuaire, cmd.eleve_id)
+            .autoriser_eleve(
+                cmd.etablissement_id,
+                acteur,
+                role,
+                Action::ElevesAnnuaire,
+                cmd.eleve_id,
+            )
             .await?
         {
             return Err(EntDbError::Forbidden);
@@ -996,13 +1057,17 @@ impl PgEnt {
         user: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<ChampSignalable>, EntDbError> {
-        self.exiger_deposant_famille(etab, user, role, eleve).await?;
+        self.exiger_deposant_famille(etab, user, role, eleve)
+            .await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let reglages = reglages_tx(&mut conn, etab).await?;
         Ok(domain_eleve::CATALOGUE_CHAMPS_ELEVE
             .iter()
             .filter(|d| {
-                let r = reglages.get(d.code).cloned().unwrap_or_else(ReglageChamp::defaut);
+                let r = reglages
+                    .get(d.code)
+                    .cloned()
+                    .unwrap_or_else(ReglageChamp::defaut);
                 d.cible.applicable() && verifier_depot(d, &r, Deposant::Famille).is_ok()
             })
             .map(|d| ChampSignalable {
@@ -1029,13 +1094,18 @@ struct ParamsApplication {
     refus_motif: Option<String>,
 }
 
-fn provenance_identifiant(source: SourceProposition, origine: Option<OrigineProposition>) -> ProvenanceIdentifiant {
+fn provenance_identifiant(
+    source: SourceProposition,
+    origine: Option<OrigineProposition>,
+) -> ProvenanceIdentifiant {
     use SourceProposition as S;
     match source {
         S::Import | S::Systeme | S::Educonnect => origine
             .and_then(|o| ProvenanceIdentifiant::parse(o.provenance_identifiant()))
             .unwrap_or(ProvenanceIdentifiant::AncienEtablissement),
-        S::Famille | S::Eleve | S::VerificationCampagne | S::Admission => ProvenanceIdentifiant::DocumentFamille,
+        S::Famille | S::Eleve | S::VerificationCampagne | S::Admission => {
+            ProvenanceIdentifiant::DocumentFamille
+        }
         S::Personnel => ProvenanceIdentifiant::Saisie,
         S::AncienEtablissement => ProvenanceIdentifiant::AncienEtablissement,
     }
@@ -1101,7 +1171,16 @@ impl PgEnt {
             Self::appliquer(tx, e, acceptes, p, acteur).await?;
         }
         let noms: Vec<String> = acceptes.iter().map(|(c, _)| c.clone()).collect();
-        tracer(tx, types::ELEVE_PROPOSITION_DECIDEE, "decidee", e, &noms, statut, acteur).await
+        tracer(
+            tx,
+            types::ELEVE_PROPOSITION_DECIDEE,
+            "decidee",
+            e,
+            &noms,
+            statut,
+            acteur,
+        )
+        .await
     }
 
     /// Applique les champs acceptés selon la cible. Une seule voie d'écriture : les versions
@@ -1113,9 +1192,12 @@ impl PgEnt {
         p: &ParamsApplication,
         acteur: Option<Uuid>,
     ) -> Result<(), EntDbError> {
-        let source = SourceProposition::parse(&e.source).ok_or(EntDbError::SaisieInvalide("source inconnue"))?;
+        let source = SourceProposition::parse(&e.source)
+            .ok_or(EntDbError::SaisieInvalide("source inconnue"))?;
         let origine = e.origine.as_deref().and_then(OrigineProposition::parse);
-        let eleve = e.eleve_id.ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
+        let eleve = e
+            .eleve_id
+            .ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
         let etab = e.etablissement_id;
         match CibleProposition::parse(&e.cible) {
             Some(CibleProposition::Identite) => {
@@ -1158,11 +1240,15 @@ impl PgEnt {
                     Self::ecrire_version(tx, plan, acteur).await?;
                 } else {
                     let nature = match p.nature {
-                        Some(n @ (NatureVersion::Correction | NatureVersion::ChangementEtatCivil)) => n,
+                        Some(
+                            n @ (NatureVersion::Correction | NatureVersion::ChangementEtatCivil),
+                        ) => n,
                         Some(NatureVersion::Import) | None
                             if matches!(
                                 source,
-                                SourceProposition::Import | SourceProposition::Educonnect | SourceProposition::Systeme
+                                SourceProposition::Import
+                                    | SourceProposition::Educonnect
+                                    | SourceProposition::Systeme
                             ) =>
                         {
                             NatureVersion::Import
@@ -1177,9 +1263,12 @@ impl PgEnt {
                     let effet = p.effet_du.unwrap_or(jour);
                     let base = match nature {
                         NatureVersion::ChangementEtatCivil => {
-                            match PgIdentiteRepo::en_vigueur_a(&mut *tx, etab, eleve, effet).await? {
+                            match PgIdentiteRepo::en_vigueur_a(&mut *tx, etab, eleve, effet).await?
+                            {
                                 Some(b) => Some(b),
-                                None => PgIdentiteRepo::plus_ancienne(&mut *tx, etab, eleve).await?,
+                                None => {
+                                    PgIdentiteRepo::plus_ancienne(&mut *tx, etab, eleve).await?
+                                }
                             }
                         }
                         _ => PgIdentiteRepo::en_vigueur_a(&mut *tx, etab, eleve, jour).await?,
@@ -1193,8 +1282,11 @@ impl PgEnt {
                         DemandeVersion {
                             nature,
                             modif: modif_depuis_valeurs(&tous).map_err(refus_prop)?,
-                            effet_du: (nature == NatureVersion::ChangementEtatCivil).then_some(effet),
-                            motif_code: (nature != NatureVersion::Import).then(|| p.motif_code.clone()).flatten(),
+                            effet_du: (nature == NatureVersion::ChangementEtatCivil)
+                                .then_some(effet),
+                            motif_code: (nature != NatureVersion::Import)
+                                .then(|| p.motif_code.clone())
+                                .flatten(),
                             motif: p.motif.clone(),
                             piece_document_id: piece,
                             source: source.source_identite().into(),
@@ -1213,9 +1305,9 @@ impl PgEnt {
                     let systeme = champ_catalogue(champ)
                         .and_then(systeme_du_champ)
                         .ok_or(EntDbError::SaisieInvalide("champ inconnu du catalogue"))?;
-                    let valeur = valeur
-                        .as_str()
-                        .ok_or(EntDbError::SaisieInvalide("un identifiant se propose en texte"))?;
+                    let valeur = valeur.as_str().ok_or(EntDbError::SaisieInvalide(
+                        "un identifiant se propose en texte",
+                    ))?;
                     Self::ecrire_identifiant(
                         tx,
                         &AjoutIdentifiant {
@@ -1260,20 +1352,34 @@ impl PgEnt {
         let e = verrouiller_proposition(&mut tx, etab, d.proposition_id)
             .await?
             .ok_or(domain_eleve::DomainError::NotFound)?;
-        let eleve = e.eleve_id.ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
+        let eleve = e
+            .eleve_id
+            .ok_or(EntDbError::SaisieInvalide("élève inconnu"))?;
         // E7 : la proposition d'un élève protégé n'existe pas pour un tiers.
-        self.exiger_eleve_visible(etab, d.acteur, role, eleve).await?;
+        self.exiger_eleve_visible(etab, d.acteur, role, eleve)
+            .await?;
         if e.statut != "en_attente" {
-            return Err(EntDbError::ConflitDossier("cette proposition est déjà décidée"));
+            return Err(EntDbError::ConflitDossier(
+                "cette proposition est déjà décidée",
+            ));
         }
-        let source = SourceProposition::parse(&e.source).ok_or(EntDbError::SaisieInvalide("source inconnue"))?;
+        let source = SourceProposition::parse(&e.source)
+            .ok_or(EntDbError::SaisieInvalide("source inconnue"))?;
         let origine = e.origine.as_deref().and_then(OrigineProposition::parse);
-        let cible = CibleProposition::parse(&e.cible).ok_or(EntDbError::SaisieInvalide("cible inconnue"))?;
-        let champs = champs_de(&mut tx, etab, &[e.id], true).await?.remove(&e.id).unwrap_or_default();
-        let en_attente: Vec<&ChampProposition> =
-            champs.iter().filter(|c| c.decision == "en_attente").collect();
+        let cible = CibleProposition::parse(&e.cible)
+            .ok_or(EntDbError::SaisieInvalide("cible inconnue"))?;
+        let champs = champs_de(&mut tx, etab, &[e.id], true)
+            .await?
+            .remove(&e.id)
+            .unwrap_or_default();
+        let en_attente: Vec<&ChampProposition> = champs
+            .iter()
+            .filter(|c| c.decision == "en_attente")
+            .collect();
         if en_attente.is_empty() {
-            return Err(EntDbError::ConflitDossier("cette proposition n'a plus de champ à décider"));
+            return Err(EntDbError::ConflitDossier(
+                "cette proposition n'a plus de champ à décider",
+            ));
         }
         for c in &d.champs_acceptes {
             if !en_attente.iter().any(|x| &x.champ == c) {
@@ -1307,12 +1413,22 @@ impl PgEnt {
             if !MOTIFS_REFUS.contains(&code) {
                 return Err(EntDbError::SaisieInvalide("motif de refus inconnu"));
             }
-            let texte = d.refus_motif.as_deref().map(str::trim).filter(|t| !t.is_empty());
+            let texte = d
+                .refus_motif
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty());
             if code == "autre" && texte.is_none() {
-                return Err(EntDbError::SaisieInvalide("le motif « autre » exige une précision en texte"));
+                return Err(EntDbError::SaisieInvalide(
+                    "le motif « autre » exige une précision en texte",
+                ));
             }
-            if texte.is_some_and(|t| t.chars().count() > 500 || t.chars().any(|c| c.is_control() && c != '\n')) {
-                return Err(EntDbError::SaisieInvalide("motif invalide (500 caractères au plus)"));
+            if texte.is_some_and(|t| {
+                t.chars().count() > 500 || t.chars().any(|c| c.is_control() && c != '\n')
+            }) {
+                return Err(EntDbError::SaisieInvalide(
+                    "motif invalide (500 caractères au plus)",
+                ));
             }
             p.refus_code = Some(code.to_string());
             p.refus_motif = texte.map(str::to_string);
@@ -1321,7 +1437,10 @@ impl PgEnt {
         if !acceptes.is_empty() {
             let reglages = reglages_tx(&mut tx, etab).await?;
             for (c, _) in &acceptes {
-                let r = reglages.get(c).cloned().unwrap_or_else(ReglageChamp::defaut);
+                let r = reglages
+                    .get(c)
+                    .cloned()
+                    .unwrap_or_else(ReglageChamp::defaut);
                 verifier_acceptation(&r, source, origine).map_err(refus_prop)?;
             }
             let noms: Vec<String> = acceptes.iter().map(|(c, _)| c.clone()).collect();
@@ -1360,7 +1479,9 @@ impl PgEnt {
             return Err(domain_eleve::DomainError::NotFound.into());
         }
         if e.statut != "en_attente" {
-            return Err(EntDbError::ConflitDossier("cette proposition est déjà décidée"));
+            return Err(EntDbError::ConflitDossier(
+                "cette proposition est déjà décidée",
+            ));
         }
         sqlx::query(
             "UPDATE ent_eleve_proposition_champ SET decision = 'obsolete'
@@ -1380,7 +1501,16 @@ impl PgEnt {
         .bind(user)
         .execute(&mut *tx)
         .await?;
-        tracer(&mut tx, types::ELEVE_PROPOSITION_DECIDEE, "retiree", &e, &[], "obsolete", Some(user)).await?;
+        tracer(
+            &mut tx,
+            types::ELEVE_PROPOSITION_DECIDEE,
+            "retiree",
+            &e,
+            &[],
+            "obsolete",
+            Some(user),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1400,7 +1530,9 @@ impl PgEnt {
         let mut n = 0;
         for (etab, id) in dues {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
-            let Some(e) = verrouiller_proposition(&mut tx, etab, id).await? else { continue };
+            let Some(e) = verrouiller_proposition(&mut tx, etab, id).await? else {
+                continue;
+            };
             if e.statut != "en_attente" {
                 continue;
             }
@@ -1421,7 +1553,16 @@ impl PgEnt {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-            tracer(&mut tx, types::ELEVE_PROPOSITION_DECIDEE, "expiree", &e, &[], "expiree", None).await?;
+            tracer(
+                &mut tx,
+                types::ELEVE_PROPOSITION_DECIDEE,
+                "expiree",
+                &e,
+                &[],
+                "expiree",
+                None,
+            )
+            .await?;
             tx.commit().await?;
             n += 1;
         }
@@ -1547,7 +1688,8 @@ impl PgEnt {
         user: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<PropositionEleve>, EntDbError> {
-        self.exiger_deposant_famille(etab, user, role, eleve).await?;
+        self.exiger_deposant_famille(etab, user, role, eleve)
+            .await?;
         let entetes = sqlx::query_as::<_, EnteteProposition>(&format!(
             "SELECT {COLONNES} FROM ent_eleve_proposition
              WHERE etablissement_id = $1 AND eleve_id = $2 AND depose_par = $3

@@ -73,12 +73,21 @@ async fn n0a_sanction_sans_sms_et_evenements_sans_coordonnees() {
     .fetch_all(&pool)
     .await
     .expect("sms");
-    assert!(sms.is_empty(), "D0 : une sanction ne produit plus de SMS famille : {sms:?}");
+    assert!(
+        sms.is_empty(),
+        "D0 : une sanction ne produit plus de SMS famille : {sms:?}"
+    );
     for (id, tel, corps) in &sms {
-        assert!(corps.starts_with("Vie scolaire : une information concernant "), "{corps}");
+        assert!(
+            corps.starts_with("Vie scolaire : une information concernant "),
+            "{corps}"
+        );
         assert!(corps.ends_with("vous attend sur ScolIA."), "{corps}");
         for interdit in ["retenue", "Retenue", "sanction", "Potter", "min", "45"] {
-            assert!(!corps.contains(interdit), "SMS non neutre ({interdit}) : {corps}");
+            assert!(
+                !corps.contains(interdit),
+                "SMS non neutre ({interdit}) : {corps}"
+            );
         }
         let ev: Vec<(serde_json::Value,)> = sqlx::query_as(
             "SELECT payload FROM ent_metier_event
@@ -91,7 +100,10 @@ async fn n0a_sanction_sans_sms_et_evenements_sans_coordonnees() {
         .expect("ev");
         assert_eq!(ev.len(), 1, "un événement sms.envoye par envoi");
         let texte = ev[0].0.to_string();
-        assert!(!texte.contains(tel.as_str()), "numéro dans l'événement : {texte}");
+        assert!(
+            !texte.contains(tel.as_str()),
+            "numéro dans l'événement : {texte}"
+        );
         assert!(ev[0].0.get("to").is_none());
     }
 
@@ -117,7 +129,10 @@ async fn n0a_sanction_sans_sms_et_evenements_sans_coordonnees() {
         .expect("ev");
         assert_eq!(ev.len(), 1);
         let texte = ev[0].0.to_string();
-        assert!(!texte.contains(adresse.as_str()), "adresse dans l'événement : {texte}");
+        assert!(
+            !texte.contains(adresse.as_str()),
+            "adresse dans l'événement : {texte}"
+        );
         assert!(!texte.contains(objet.as_str()) || objet.is_empty());
         assert!(ev[0].0.get("to").is_none() && ev[0].0.get("subject").is_none());
     }
@@ -180,12 +195,36 @@ async fn n0a_journaux_envois_reserves_a_notifications_gerer() {
         return;
     };
     let etab = cast.etablissement_id;
-    for role in ["administratif", "cpe", "prof", "compta", "infirmerie", "psy", "parent"] {
-        assert!(ent.list_mails_recents_for_actor(etab, role, 5).await.is_err(), "mails {role}");
-        assert!(ent.list_sms_recents_for_actor(etab, role, 5).await.is_err(), "sms {role}");
+    for role in [
+        "administratif",
+        "cpe",
+        "prof",
+        "compta",
+        "infirmerie",
+        "psy",
+        "parent",
+    ] {
+        assert!(
+            ent.list_mails_recents_for_actor(etab, role, 5)
+                .await
+                .is_err(),
+            "mails {role}"
+        );
+        assert!(
+            ent.list_sms_recents_for_actor(etab, role, 5).await.is_err(),
+            "sms {role}"
+        );
     }
     for role in ["direction", "admin"] {
-        assert!(ent.list_mails_recents_for_actor(etab, role, 5).await.is_ok(), "mails {role}");
-        assert!(ent.list_sms_recents_for_actor(etab, role, 5).await.is_ok(), "sms {role}");
+        assert!(
+            ent.list_mails_recents_for_actor(etab, role, 5)
+                .await
+                .is_ok(),
+            "mails {role}"
+        );
+        assert!(
+            ent.list_sms_recents_for_actor(etab, role, 5).await.is_ok(),
+            "sms {role}"
+        );
     }
 }

@@ -652,7 +652,9 @@ async fn avis_absence_ouverte(
     let (mut delai_min, _) = reglage_famille(tx, etab, jour).await?;
     // Absence après présence (R-N67) : la famille n'est prévenue qu'après 15 minutes au moins, le temps que la vie
     // scolaire localise l'élève (infirmerie, permanence…).
-    if crate::assiduite_as6::etait_present_plus_tot(tx, etab, eleve_id, jour, heure, Some(appel_id)).await? {
+    if crate::assiduite_as6::etait_present_plus_tot(tx, etab, eleve_id, jour, heure, Some(appel_id))
+        .await?
+    {
         delai_min = crate::assiduite_as6::delai_apres_presence(delai_min);
     }
     let parametres: Vec<Param> = vec![

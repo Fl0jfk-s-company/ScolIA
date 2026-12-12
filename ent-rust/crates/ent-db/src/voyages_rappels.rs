@@ -123,7 +123,8 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<usize, EntDbError> {
         self.voyages_exiger(a, Action::VoyagesAutoriser).await?;
-        self.voyages_rappels_traiter(a.etablissement_id, maintenant).await
+        self.voyages_rappels_traiter(a.etablissement_id, maintenant)
+            .await
     }
 
     /// Rappels déjà constatés pour une sortie : le porteur, ceux qui gèrent la sortie, la direction.

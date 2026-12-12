@@ -45,7 +45,10 @@ const NIVEAUX_MAX: usize = 20;
 const ELEMENTS_MAX: i64 = 2000;
 
 fn code_valide(c: &str) -> bool {
-    !c.is_empty() && c.len() <= CODE_MAX && c.chars().all(|x| x.is_ascii_alphanumeric() || matches!(x, '.' | '_' | '-'))
+    !c.is_empty()
+        && c.len() <= CODE_MAX
+        && c.chars()
+            .all(|x| x.is_ascii_alphanumeric() || matches!(x, '.' | '_' | '-'))
 }
 
 // ───────────────────────────── Vues ─────────────────────────────
@@ -195,8 +198,17 @@ pub struct ReglerParametre {
 }
 
 impl PgEnt {
-    pub(crate) async fn c1_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    pub(crate) async fn c1_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -205,8 +217,14 @@ impl PgEnt {
 
     // ── CMP-100 : référentiel national ──
 
-    pub async fn competences_national_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ReferentielNational, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_national_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ReferentielNational, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let composantes = sqlx::query(
             "SELECT c.code, c.domaine, c.libelle_officiel, c.ordre
@@ -217,10 +235,20 @@ impl PgEnt {
         .await
         .map_err(db)?
         .iter()
-        .map(|r| ComposanteVue { code: r.get("code"), domaine: r.get("domaine"), libelle_officiel: r.get("libelle_officiel"), ordre: r.get("ordre") })
+        .map(|r| ComposanteVue {
+            code: r.get("code"),
+            domaine: r.get("domaine"),
+            libelle_officiel: r.get("libelle_officiel"),
+            ordre: r.get("ordre"),
+        })
         .collect();
         let mut echelles: Vec<EchelleVue> = Vec::new();
-        for e in sqlx::query("SELECT id, code, libelle, modifiable FROM ref_cmp_echelle ORDER BY code").fetch_all(&mut *tx).await.map_err(db)? {
+        for e in
+            sqlx::query("SELECT id, code, libelle, modifiable FROM ref_cmp_echelle ORDER BY code")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?
+        {
             let id: Uuid = e.get("id");
             let niveaux = sqlx::query("SELECT rang, code, libelle, equivalent_maitrise FROM ref_cmp_echelle_niveau WHERE echelle_id = $1 ORDER BY rang")
                 .bind(id)
@@ -230,7 +258,12 @@ impl PgEnt {
                 .iter()
                 .map(|n| NiveauEchelleVue { rang: n.get("rang"), code: n.get("code"), libelle: n.get("libelle"), equivalent_maitrise: n.get("equivalent_maitrise") })
                 .collect();
-            echelles.push(EchelleVue { code: e.get("code"), libelle: e.get("libelle"), modifiable: e.get("modifiable"), niveaux });
+            echelles.push(EchelleVue {
+                code: e.get("code"),
+                libelle: e.get("libelle"),
+                modifiable: e.get("modifiable"),
+                niveaux,
+            });
         }
         let attestations = sqlx::query("SELECT code, libelle, niveau_habituel, source_texte FROM ref_cmp_attestation_type ORDER BY code")
             .fetch_all(&mut *tx)
@@ -239,40 +272,65 @@ impl PgEnt {
             .iter()
             .map(|a| AttestationTypeVue { code: a.get("code"), libelle: a.get("libelle"), niveau_habituel: a.get("niveau_habituel"), source_texte: a.get("source_texte") })
             .collect();
-        Ok(ReferentielNational { composantes, echelles, attestations })
+        Ok(ReferentielNational {
+            composantes,
+            echelles,
+            attestations,
+        })
     }
 
     // ── CMP-101 : créer un référentiel (brouillon) ──
 
-    pub async fn competences_referentiel_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerReferentiel) -> Result<ReferentielVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_referentiel_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: CreerReferentiel,
+    ) -> Result<ReferentielVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let code = cmd.code.trim().to_string();
         let libelle = cmd.libelle.trim().to_string();
         if !code_valide(&code) || !texte_ligne(&libelle, 1, LIBELLE_REFERENTIEL_MAX) {
-            return Err(refus(RefusMetier::Invalide, "code ou libellé de référentiel invalide"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "code ou libellé de référentiel invalide",
+            ));
         }
-        let diplome = cmd.diplome_code.as_deref().map(str::trim).filter(|d| !d.is_empty());
+        let diplome = cmd
+            .diplome_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
         if diplome.is_some_and(|d| !texte_ligne(d, 1, CODE_MAX)) {
             return Err(refus(RefusMetier::Invalide, "code de diplôme invalide"));
         }
         let (id, version_id) = (Uuid::new_v4(), Uuid::new_v4());
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let existe: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 AND code = $2")
+        let existe: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 AND code = $2",
+        )
+        .bind(etab)
+        .bind(&code)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if existe.is_some() {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "un référentiel porte déjà ce code",
+            ));
+        }
+        if let Some(m) = cmd.matiere_id {
+            let ok: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2",
+            )
             .bind(etab)
-            .bind(&code)
+            .bind(m)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        if existe.is_some() {
-            return Err(refus(RefusMetier::Conflit, "un référentiel porte déjà ce code"));
-        }
-        if let Some(m) = cmd.matiere_id {
-            let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_matiere WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(m)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
             if ok.is_none() {
                 return Err(introuvable());
             }
@@ -303,19 +361,28 @@ impl PgEnt {
         c1_journal(&mut tx, etab, id, Some(version_id), None, "cree", acteur).await?;
         c1_evenement(&mut tx, etab, types::REFERENTIEL_CREE, id, acteur).await?;
         tx.commit().await.map_err(db)?;
-        self.competences_referentiel_for_actor(etab, acteur, role, id).await
+        self.competences_referentiel_for_actor(etab, acteur, role, id)
+            .await
     }
 
     // ── Lectures ──
 
-    pub async fn competences_referentiels_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ReferentielVue>, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_referentiels_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ReferentielVue>, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 ORDER BY libelle, id")
-            .bind(etab)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let ids: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 ORDER BY libelle, id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut out = Vec::new();
         for (id,) in ids {
             out.push(c1_referentiel(&mut tx, etab, id).await?);
@@ -323,22 +390,44 @@ impl PgEnt {
         Ok(out)
     }
 
-    pub async fn competences_referentiel_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ReferentielVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_referentiel_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<ReferentielVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         c1_referentiel(&mut tx, etab, id).await
     }
 
-    pub async fn competences_version_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, version_id: Uuid) -> Result<VersionDetail, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_version_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        version_id: Uuid,
+    ) -> Result<VersionDetail, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         c1_version_detail(&mut tx, etab, version_id).await
     }
 
     // ── CMP-102 : éléments d'un brouillon ──
 
-    pub async fn competences_element_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, version_id: Uuid, cmd: AjouterElement) -> Result<ElementVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_element_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        version_id: Uuid,
+        cmd: AjouterElement,
+    ) -> Result<ElementVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         if !NATURES.contains(&cmd.nature.as_str()) {
             return Err(refus(RefusMetier::Invalide, "nature d'élément inconnue"));
         }
@@ -346,19 +435,24 @@ impl PgEnt {
         let officiel = cmd.libelle_officiel.trim().to_string();
         let famille = c1_famille(&cmd.libelle_famille)?;
         if !code_valide(&code) || !texte_ligne(&officiel, 1, LIBELLE_ELEMENT_MAX) {
-            return Err(refus(RefusMetier::Invalide, "code ou libellé d'élément invalide"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "code ou libellé d'élément invalide",
+            ));
         }
         if cmd.niveaux.len() > NIVEAUX_MAX {
             return Err(refus(RefusMetier::Invalide, "trop de niveaux"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         c1_exiger_brouillon(&mut tx, etab, version_id).await?;
-        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM cmp_element WHERE etablissement_id = $1 AND version_id = $2")
-            .bind(etab)
-            .bind(version_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM cmp_element WHERE etablissement_id = $1 AND version_id = $2",
+        )
+        .bind(etab)
+        .bind(version_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if n >= ELEMENTS_MAX {
             return Err(refus(RefusMetier::Conflit, "version trop volumineuse"));
         }
@@ -383,7 +477,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if doublon.is_some() {
-            return Err(refus(RefusMetier::Conflit, "un élément porte déjà ce code dans cette version"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "un élément porte déjà ce code dans cette version",
+            ));
         }
         let id = Uuid::new_v4();
         sqlx::query(
@@ -409,8 +506,16 @@ impl PgEnt {
         Ok(v)
     }
 
-    pub async fn competences_element_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, element_id: Uuid, cmd: ModifierElement) -> Result<ElementVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_element_modifier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        element_id: Uuid,
+        cmd: ModifierElement,
+    ) -> Result<ElementVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let officiel = cmd.libelle_officiel.trim().to_string();
         let famille = c1_famille(&cmd.libelle_famille)?;
         if !texte_ligne(&officiel, 1, LIBELLE_ELEMENT_MAX) || cmd.niveaux.len() > NIVEAUX_MAX {
@@ -434,12 +539,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        sqlx::query("DELETE FROM cmp_element_niveau WHERE etablissement_id = $1 AND element_id = $2")
-            .bind(etab)
-            .bind(element_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM cmp_element_niveau WHERE etablissement_id = $1 AND element_id = $2",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         c1_poser_niveaux(&mut tx, etab, element_id, &cmd.niveaux).await?;
         let v = c1_element(&mut tx, etab, element_id).await?;
         tx.commit().await.map_err(db)?;
@@ -447,19 +554,31 @@ impl PgEnt {
     }
 
     /// Supprime un élément **d'un brouillon** (un élément publié ne s'efface jamais : il se retire). Refusé s'il a des enfants.
-    pub async fn competences_element_supprimer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, element_id: Uuid) -> Result<(), EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_element_supprimer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        element_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let version = c1_version_de_element(&mut tx, etab, element_id).await?;
         c1_exiger_brouillon(&mut tx, etab, version).await?;
-        let (enfants,): (i64,) = sqlx::query_as("SELECT count(*) FROM cmp_element WHERE etablissement_id = $1 AND parent_id = $2")
-            .bind(etab)
-            .bind(element_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let (enfants,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM cmp_element WHERE etablissement_id = $1 AND parent_id = $2",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if enfants > 0 {
-            return Err(refus(RefusMetier::Conflit, "l'élément a des éléments enfants"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "l'élément a des éléments enfants",
+            ));
         }
         sqlx::query("DELETE FROM cmp_element WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -475,8 +594,15 @@ impl PgEnt {
 
     /// Publie le brouillon : la version devient la version en vigueur à la date de l'établissement ; la précédente est
     /// retirée la veille (une seule version publiée à la fois). Une version publiée ne change plus (R-C3).
-    pub async fn competences_version_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, version_id: Uuid) -> Result<VersionDetail, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_version_publier_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        version_id: Uuid,
+    ) -> Result<VersionDetail, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (referentiel_id, etat) = c1_version_ligne(&mut tx, etab, version_id).await?;
         if etat != "brouillon" {
@@ -514,8 +640,24 @@ impl PgEnt {
             }
             Err(e) => return Err(db(e)),
         }
-        c1_journal(&mut tx, etab, referentiel_id, Some(version_id), None, "publie", acteur).await?;
-        c1_evenement(&mut tx, etab, types::REFERENTIEL_PUBLIE, referentiel_id, acteur).await?;
+        c1_journal(
+            &mut tx,
+            etab,
+            referentiel_id,
+            Some(version_id),
+            None,
+            "publie",
+            acteur,
+        )
+        .await?;
+        c1_evenement(
+            &mut tx,
+            etab,
+            types::REFERENTIEL_PUBLIE,
+            referentiel_id,
+            acteur,
+        )
+        .await?;
         let v = c1_version_detail(&mut tx, etab, version_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -523,15 +665,24 @@ impl PgEnt {
 
     /// Ouvre un nouveau brouillon à partir de la version en vigueur (CMP-107) : les éléments retirés restent retirés (non
     /// repris), la structure et les niveaux sont copiés. Un seul brouillon à la fois.
-    pub async fn competences_brouillon_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel_id: Uuid) -> Result<VersionDetail, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_brouillon_ouvrir_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        referentiel_id: Uuid,
+    ) -> Result<VersionDetail, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(referentiel_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let ok: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM cmp_referentiel WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(referentiel_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if ok.is_none() {
             return Err(introuvable());
         }
@@ -646,10 +797,22 @@ impl PgEnt {
             }
             restantes = suite;
             if restantes.len() == avant {
-                return Err(refus(RefusMetier::Conflit, "hiérarchie du référentiel incohérente"));
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "hiérarchie du référentiel incohérente",
+                ));
             }
         }
-        c1_journal(&mut tx, etab, referentiel_id, Some(nouvelle), None, "brouillon_ouvert", acteur).await?;
+        c1_journal(
+            &mut tx,
+            etab,
+            referentiel_id,
+            Some(nouvelle),
+            None,
+            "brouillon_ouvert",
+            acteur,
+        )
+        .await?;
         let v = c1_version_detail(&mut tx, etab, nouvelle).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -657,13 +820,23 @@ impl PgEnt {
 
     // ── CMP-109 : retirer un élément publié ──
 
-    pub async fn competences_element_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, element_id: Uuid) -> Result<ElementVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
+    pub async fn competences_element_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        element_id: Uuid,
+    ) -> Result<ElementVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesReferentielsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let version = c1_version_de_element(&mut tx, etab, element_id).await?;
         let (referentiel_id, etat) = c1_version_ligne(&mut tx, etab, version).await?;
         if etat != "publiee" {
-            return Err(refus(RefusMetier::Conflit, "on retire un élément d'une version publiée ; dans un brouillon, il se supprime"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "on retire un élément d'une version publiée ; dans un brouillon, il se supprime",
+            ));
         }
         let fait = sqlx::query("UPDATE cmp_element SET retire_le = now(), retire_par = $3 WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
             .bind(etab)
@@ -675,7 +848,16 @@ impl PgEnt {
         if fait.rows_affected() == 0 {
             return Err(refus(RefusMetier::Conflit, "élément déjà retiré"));
         }
-        c1_journal(&mut tx, etab, referentiel_id, Some(version), Some(element_id), "element_retire", acteur).await?;
+        c1_journal(
+            &mut tx,
+            etab,
+            referentiel_id,
+            Some(version),
+            Some(element_id),
+            "element_retire",
+            acteur,
+        )
+        .await?;
         c1_evenement(&mut tx, etab, types::ELEMENT_RETIRE, element_id, acteur).await?;
         let v = c1_element(&mut tx, etab, element_id).await?;
         tx.commit().await.map_err(db)?;
@@ -684,8 +866,15 @@ impl PgEnt {
 
     // ── CMP-111 et CMP-112 : paramètres de l'année ──
 
-    pub async fn competences_parametres_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee_id: Uuid) -> Result<Vec<ParametreVue>, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+    pub async fn competences_parametres_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee_id: Uuid,
+    ) -> Result<Vec<ParametreVue>, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT annee_id, niveau_id, mode, echelle_code, methode_synthese, seuil_elements, ouverture_bilan_jours, fige_le, version
@@ -699,13 +888,23 @@ impl PgEnt {
         Ok(rows.iter().map(c1_parametre).collect())
     }
 
-    pub async fn competences_parametre_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: ReglerParametre) -> Result<ParametreVue, EntDbError> {
-        self.c1_exiger(etab, acteur, role, Action::CompetencesParametrer).await?;
+    pub async fn competences_parametre_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: ReglerParametre,
+    ) -> Result<ParametreVue, EntDbError> {
+        self.c1_exiger(etab, acteur, role, Action::CompetencesParametrer)
+            .await?;
         if !MODES.contains(&cmd.mode.as_str())
             || !ECHELLES.contains(&cmd.echelle_code.as_str())
             || !METHODES.contains(&cmd.methode_synthese.as_str())
         {
-            return Err(refus(RefusMetier::Invalide, "mode, échelle ou méthode inconnus"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "mode, échelle ou méthode inconnus",
+            ));
         }
         let seuil = cmd.seuil_elements.unwrap_or(2);
         let ouverture = cmd.ouverture_bilan_jours.unwrap_or(30);
@@ -713,19 +912,22 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "seuil ou délai hors bornes"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let niveau: Option<(String,)> = sqlx::query_as("SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.niveau_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let niveau: Option<(String,)> =
+            sqlx::query_as("SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(cmd.niveau_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let (code_niveau,) = niveau.ok_or_else(introuvable)?;
-        let annee: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(cmd.annee_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let annee: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cmd.annee_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         if annee.is_none() {
             return Err(introuvable());
         }
@@ -746,7 +948,10 @@ impl PgEnt {
         let (id, version) = match existant {
             Some(r) => {
                 if r.get::<Option<DateTime<Utc>>, _>("fige_le").is_some() {
-                    return Err(refus(RefusMetier::Conflit, "paramètres figés pour l'année (premier arrêt des notes, R-C4)"));
+                    return Err(refus(
+                        RefusMetier::Conflit,
+                        "paramètres figés pour l'année (premier arrêt des notes, R-C4)",
+                    ));
                 }
                 let (id, v): (Uuid, i32) = (r.get("id"), r.get::<i32, _>("version") + 1);
                 sqlx::query(
@@ -849,7 +1054,15 @@ fn c1_famille(f: &Option<String>) -> Result<Option<String>, EntDbError> {
     }
 }
 
-async fn c1_journal(conn: &mut PgConnection, etab: Uuid, referentiel: Uuid, version: Option<Uuid>, element: Option<Uuid>, geste: &str, acteur: Uuid) -> Result<(), EntDbError> {
+async fn c1_journal(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    referentiel: Uuid,
+    version: Option<Uuid>,
+    element: Option<Uuid>,
+    geste: &str,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO cmp_referentiel_journal (id, etablissement_id, referentiel_id, version_id, element_id, geste, auteur_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -868,7 +1081,13 @@ async fn c1_journal(conn: &mut PgConnection, etab: Uuid, referentiel: Uuid, vers
 }
 
 /// Événement à enveloppe neutre (l'identifiant seulement) : aucun libellé ni contenu du référentiel.
-async fn c1_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+async fn c1_evenement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    type_name: &str,
+    id: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -882,7 +1101,11 @@ async fn c1_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: 
     Ok(())
 }
 
-async fn c1_version_ligne(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(Uuid, String), EntDbError> {
+async fn c1_version_ligne(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version_id: Uuid,
+) -> Result<(Uuid, String), EntDbError> {
     sqlx::query_as("SELECT referentiel_id, etat FROM cmp_referentiel_version WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
         .bind(etab)
         .bind(version_id)
@@ -892,27 +1115,45 @@ async fn c1_version_ligne(conn: &mut PgConnection, etab: Uuid, version_id: Uuid)
         .ok_or_else(introuvable)
 }
 
-pub(crate) async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c1_exiger_brouillon(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version_id: Uuid,
+) -> Result<(), EntDbError> {
     let (_, etat) = c1_version_ligne(conn, etab, version_id).await?;
     if etat == "brouillon" {
         Ok(())
     } else {
-        Err(refus(RefusMetier::Conflit, "cette version est publiée et ne change plus (R-C3) : ouvrez un brouillon"))
+        Err(refus(
+            RefusMetier::Conflit,
+            "cette version est publiée et ne change plus (R-C3) : ouvrez un brouillon",
+        ))
     }
 }
 
-pub(crate) async fn c1_version_de_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid) -> Result<Uuid, EntDbError> {
-    let r: Option<(Uuid,)> = sqlx::query_as("SELECT version_id FROM cmp_element WHERE etablissement_id = $1 AND id = $2")
-        .bind(etab)
-        .bind(element_id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?;
+pub(crate) async fn c1_version_de_element(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    element_id: Uuid,
+) -> Result<Uuid, EntDbError> {
+    let r: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT version_id FROM cmp_element WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(element_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
     r.map(|(v,)| v).ok_or_else(introuvable)
 }
 
-async fn c1_composante_id(conn: &mut PgConnection, code: Option<&str>) -> Result<Option<Uuid>, EntDbError> {
-    let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else { return Ok(None) };
+async fn c1_composante_id(
+    conn: &mut PgConnection,
+    code: Option<&str>,
+) -> Result<Option<Uuid>, EntDbError> {
+    let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT c.id FROM ref_cmp_composante c JOIN ref_cmp_version v ON v.id = c.version_id WHERE v.code = 'socle_commun' AND c.code = $1",
     )
@@ -920,21 +1161,28 @@ async fn c1_composante_id(conn: &mut PgConnection, code: Option<&str>) -> Result
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    r.map(|(i,)| Some(i)).ok_or_else(|| refus(RefusMetier::Invalide, "composante du socle inconnue"))
+    r.map(|(i,)| Some(i))
+        .ok_or_else(|| refus(RefusMetier::Invalide, "composante du socle inconnue"))
 }
 
-async fn c1_poser_niveaux(conn: &mut PgConnection, etab: Uuid, element: Uuid, niveaux: &[Uuid]) -> Result<(), EntDbError> {
+async fn c1_poser_niveaux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    element: Uuid,
+    niveaux: &[Uuid],
+) -> Result<(), EntDbError> {
     let mut vus = std::collections::HashSet::new();
     for n in niveaux {
         if !vus.insert(*n) {
             continue;
         }
-        let ok: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(n)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?;
+        let ok: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ent_niveau WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(n)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?;
         if ok.is_none() {
             return Err(introuvable());
         }
@@ -949,7 +1197,11 @@ async fn c1_poser_niveaux(conn: &mut PgConnection, etab: Uuid, element: Uuid, ni
     Ok(())
 }
 
-async fn c1_element(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ElementVue, EntDbError> {
+async fn c1_element(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ElementVue, EntDbError> {
     let r = sqlx::query(
         "SELECT e.id, e.parent_id, e.nature, e.code, e.libelle_officiel, e.libelle_famille, c.code AS composante, e.adapte, e.ordre, e.retire_le
            FROM cmp_element e LEFT JOIN ref_cmp_composante c ON c.id = e.composante_id
@@ -982,7 +1234,11 @@ async fn c1_element(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Ele
     })
 }
 
-async fn c1_version_vue(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(Uuid, VersionVue), EntDbError> {
+async fn c1_version_vue(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version_id: Uuid,
+) -> Result<(Uuid, VersionVue), EntDbError> {
     let r = sqlx::query(
         "SELECT v.referentiel_id, v.id, v.numero, v.etat, v.valable_du, v.valable_au, v.publie_le,
                 (SELECT count(*) FROM cmp_element e WHERE e.etablissement_id = v.etablissement_id AND e.version_id = v.id) AS nb
@@ -1008,7 +1264,11 @@ async fn c1_version_vue(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -
     ))
 }
 
-async fn c1_version_detail(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<VersionDetail, EntDbError> {
+async fn c1_version_detail(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    version_id: Uuid,
+) -> Result<VersionDetail, EntDbError> {
     let (referentiel_id, version) = c1_version_vue(&mut *conn, etab, version_id).await?;
     let ids: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM cmp_element WHERE etablissement_id = $1 AND version_id = $2 ORDER BY ordre, code")
         .bind(etab)
@@ -1020,10 +1280,18 @@ async fn c1_version_detail(conn: &mut PgConnection, etab: Uuid, version_id: Uuid
     for (id,) in ids {
         elements.push(c1_element(&mut *conn, etab, id).await?);
     }
-    Ok(VersionDetail { referentiel_id, version, elements })
+    Ok(VersionDetail {
+        referentiel_id,
+        version,
+        elements,
+    })
 }
 
-async fn c1_referentiel(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ReferentielVue, EntDbError> {
+async fn c1_referentiel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ReferentielVue, EntDbError> {
     let r = sqlx::query("SELECT id, origine, code, libelle, matiere_id, diplome_code FROM cmp_referentiel WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)

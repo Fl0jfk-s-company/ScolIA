@@ -1565,7 +1565,9 @@ impl PgEnt {
         // La facturation est mensuelle : la fin prend effet au premier jour d'un mois (valeur prudente, D-069 : pas de
         // mois coupé en deux ni de mois commencé mais gratuit).
         if b.a_partir_du.is_some_and(|j| j.day() != 1) {
-            return Err(invalide("la fin de tarif prend effet au premier jour d'un mois"));
+            return Err(invalide(
+                "la fin de tarif prend effet au premier jour d'un mois",
+            ));
         }
         let mut tx = self.fin_tx(etab).await?;
         let existe: Option<(Uuid,)> = sqlx::query_as(
@@ -1597,7 +1599,10 @@ impl PgEnt {
             .objet(id)
             .motif(&motif)
             .detail(&match b.a_partir_du {
-                Some(j) => format!("article dû jusqu'au mois précédant le {}", j.format("%d/%m/%Y")),
+                Some(j) => format!(
+                    "article dû jusqu'au mois précédant le {}",
+                    j.format("%d/%m/%Y")
+                ),
                 None => "article rétabli (fin de tarif levée)".to_string(),
             }),
         )
@@ -1677,8 +1682,13 @@ impl PgEnt {
             Err(EntDbError::Forbidden) => Ok(false),
             Err(e) => Err(e),
         };
-        let destinataire = droit(self.fin_exiger(etab, actor, role, Action::FacturationParametrer).await)?
-            || droit(self.fin_exiger(etab, actor, role, Action::FacturationVoter).await)?;
+        let destinataire = droit(
+            self.fin_exiger(etab, actor, role, Action::FacturationParametrer)
+                .await,
+        )? || droit(
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter)
+                .await,
+        )?;
         let mut tx = self.fin_tx(etab).await?;
         let (exiger, second) = reglages_tx(&mut tx, etab).await?;
         let n = nb_non_qualifies_tx(&mut tx, etab).await?;

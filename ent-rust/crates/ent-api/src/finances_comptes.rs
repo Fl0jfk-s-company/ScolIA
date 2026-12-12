@@ -29,7 +29,10 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/guichet/comptes/{id}", get(guichet_compte))
         .route("/finances/guichet/quota", post(quota_guichet))
         // F2 : comptes.
-        .route("/finances/comptes", get(comptes).post(creer_compte_organisme))
+        .route(
+            "/finances/comptes",
+            get(comptes).post(creer_compte_organisme),
+        )
         .route("/finances/comptes/reprise", post(reprendre_comptes))
         .route("/finances/comptes/{id}", get(compte))
         .route("/finances/mes-comptes", get(mes_comptes))
@@ -37,21 +40,45 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
         .route("/finances/eleves/{id}/designations", post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
-        .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
-        .route("/finances/designations/{groupe}/accepter", post(accepter_designation))
-        .route("/finances/designations/{groupe}/refuser", post(refuser_designation))
-        .route("/finances/designations/{groupe}/piece", post(piece_designation))
-        .route("/finances/famille/demande-repartition", post(demande_repartition))
+        .route(
+            "/finances/famille/designations-a-accepter",
+            get(designations_a_accepter),
+        )
+        .route(
+            "/finances/designations/{groupe}/accepter",
+            post(accepter_designation),
+        )
+        .route(
+            "/finances/designations/{groupe}/refuser",
+            post(refuser_designation),
+        )
+        .route(
+            "/finances/designations/{groupe}/piece",
+            post(piece_designation),
+        )
+        .route(
+            "/finances/famille/demande-repartition",
+            post(demande_repartition),
+        )
         // F2 : conséquences.
         .route("/finances/consequences", get(consequences))
-        .route("/finances/consequences/{groupe}/decision", post(decider_consequences))
+        .route(
+            "/finances/consequences/{groupe}/decision",
+            post(decider_consequences),
+        )
         // F2 : prises en charge et tâches.
         .route(
             "/finances/prises-en-charge",
             get(prises_en_charge).post(creer_prise_en_charge),
         )
-        .route("/finances/prises-en-charge/alertes", post(alertes_prises_en_charge))
-        .route("/finances/prises-en-charge/{id}/reactiver", post(reactiver_prise_en_charge))
+        .route(
+            "/finances/prises-en-charge/alertes",
+            post(alertes_prises_en_charge),
+        )
+        .route(
+            "/finances/prises-en-charge/{id}/reactiver",
+            post(reactiver_prise_en_charge),
+        )
         .route("/finances/taches", get(taches))
         .route("/finances/taches/{id}/abandonner", post(abandonner_tache))
 }
@@ -68,7 +95,12 @@ async fn journal(
 ) -> Res<Json<Vec<JournalLigneDto>>> {
     let r = st
         .ent
-        .journal_financier_for_actor(s.etablissement_id, s.user_id, &s.role, q.limite.unwrap_or(100))
+        .journal_financier_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            q.limite.unwrap_or(100),
+        )
         .await
         .map_err(map_db)?;
     tracer_acces(&st, &s, "facturation", "lecture", "Journal financier").await?;
@@ -89,7 +121,14 @@ async fn guichet_recherche(
 ) -> Res<Json<Vec<GuichetPayeurDto>>> {
     Ok(Json(
         st.ent
-            .guichet_rechercher_for_actor(s.etablissement_id, s.user_id, &s.role, &q.nom, &q.prenom, q.auth)
+            .guichet_rechercher_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                &q.nom,
+                &q.prenom,
+                q.auth,
+            )
             .await
             .map_err(map_db)?,
     ))
@@ -141,7 +180,11 @@ async fn comptes(
     ))
 }
 
-async fn compte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CompteDto>> {
+async fn compte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CompteDto>> {
     let r = st
         .ent
         .compte_for_actor(s.etablissement_id, s.user_id, &s.role, id)
@@ -167,7 +210,10 @@ async fn creer_compte_organisme(
     ))
 }
 
-async fn reprendre_comptes(State(st): State<AppState>, s: EntSession) -> Res<Json<RapportRepriseDto>> {
+async fn reprendre_comptes(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<RapportRepriseDto>> {
     Ok(Json(
         st.ent
             .reprendre_comptes_for_actor(s.etablissement_id, s.user_id, &s.role)
@@ -252,7 +298,13 @@ async fn payeur_majeur(
         StatusCode::CREATED,
         Json(
             st.ent
-                .transferer_payeur_majeur_for_actor(s.etablissement_id, s.user_id, &s.role, eleve, &b)
+                .transferer_payeur_majeur_for_actor(
+                    s.etablissement_id,
+                    s.user_id,
+                    &s.role,
+                    eleve,
+                    &b,
+                )
                 .await
                 .map_err(map_db)?,
         ),
@@ -347,7 +399,10 @@ async fn decider_consequences(
     ))
 }
 
-async fn prises_en_charge(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PriseEnChargeDto>>> {
+async fn prises_en_charge(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<PriseEnChargeDto>>> {
     Ok(Json(
         st.ent
             .prises_en_charge_for_actor(s.etablissement_id, s.user_id, &s.role)
@@ -374,7 +429,10 @@ async fn creer_prise_en_charge(
 
 /// M1 : le jour de référence est **toujours** celui de l'établissement (Paris) ; un jour fourni par le client
 /// est ignoré (il permettrait de faire passer une prise en charge en « échue » à volonté).
-async fn alertes_prises_en_charge(State(st): State<AppState>, s: EntSession) -> Res<Json<RapportAlertesDto>> {
+async fn alertes_prises_en_charge(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<RapportAlertesDto>> {
     Ok(Json(
         st.ent
             .alerter_prises_en_charge_for_actor(

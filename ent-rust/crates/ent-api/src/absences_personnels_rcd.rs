@@ -21,31 +21,51 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/personnels/rcd/plans", get(plans).post(creer_plan))
         .route("/personnels/rcd/plan-courant", get(plan_courant))
-        .route("/personnels/rcd/plans/{id}", axum::routing::put(modifier_plan))
+        .route(
+            "/personnels/rcd/plans/{id}",
+            axum::routing::put(modifier_plan),
+        )
         .route("/personnels/rcd/plans/{id}/version", post(versionner_plan))
         .route("/personnels/rcd/plans/{id}/procedure", post(procedure_plan))
         .route("/personnels/rcd/plans/{id}/campagne", post(lancer_campagne))
-        .route("/personnels/rcd/plans/{id}/comptes-rendus", post(compte_rendu))
+        .route(
+            "/personnels/rcd/plans/{id}/comptes-rendus",
+            post(compte_rendu),
+        )
         .route("/personnels/rcd/engagements", post(engager))
-        .route("/personnels/rcd/engagements/{id}", axum::routing::put(modifier_engagement))
+        .route(
+            "/personnels/rcd/engagements/{id}",
+            axum::routing::put(modifier_engagement),
+        )
         .route("/personnels/rcd/mon-compteur", get(mon_compteur))
         .route("/personnels/rcd/vivier", get(vivier))
         .route("/personnels/rcd/remontees", get(remontees).post(preparer))
         .route("/personnels/rcd/remontees/{id}/controle", post(controler))
         .route("/personnels/rcd/remontees/{id}/rejet", post(rejeter))
-        .route("/personnels/rcd/remontees/{id}/transmission", post(transmettre))
+        .route(
+            "/personnels/rcd/remontees/{id}/transmission",
+            post(transmettre),
+        )
         .route("/personnels/rcd/remontees/{id}/export.csv", get(exporter))
 }
 
 async fn plans(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<PlanRcdDto>>> {
     s.ent
-        .plans_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .plans_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn plan_courant(State(s): State<AppState>, session: EntSession) -> Res<Json<Option<PlanRcdDto>>> {
+async fn plan_courant(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Option<PlanRcdDto>>> {
     s.ent
         .plan_courant_rcd_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -72,7 +92,13 @@ async fn modifier_plan(
     Json(b): Json<PlanRcdBody>,
 ) -> Res<Json<PlanRcdDto>> {
     s.ent
-        .modifier_plan_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .modifier_plan_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -85,7 +111,13 @@ async fn versionner_plan(
     Json(b): Json<PlanRcdBody>,
 ) -> Res<(StatusCode, Json<PlanRcdDto>)> {
     s.ent
-        .versionner_plan_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .versionner_plan_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -98,7 +130,13 @@ async fn procedure_plan(
     Json(b): Json<ProcedurePlanRcdBody>,
 ) -> Res<Json<PlanRcdDto>> {
     s.ent
-        .procedure_plan_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .procedure_plan_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -123,7 +161,13 @@ async fn compte_rendu(
     Json(b): Json<CompteRenduRcdBody>,
 ) -> Res<(StatusCode, Json<CompteRenduRcdDto>)> {
     s.ent
-        .produire_compte_rendu_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .produire_compte_rendu_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
@@ -148,13 +192,22 @@ async fn modifier_engagement(
     Json(b): Json<ModifierEngagementRcdBody>,
 ) -> Res<Json<EngagementRcdDto>> {
     s.ent
-        .modifier_engagement_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .modifier_engagement_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn mon_compteur(State(s): State<AppState>, session: EntSession) -> Res<Json<Option<CompteurRcdDto>>> {
+async fn mon_compteur(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Option<CompteurRcdDto>>> {
     s.ent
         .mon_compteur_rcd_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -170,7 +223,10 @@ async fn vivier(State(s): State<AppState>, session: EntSession) -> Res<Json<Vivi
         .map_err(map_db)
 }
 
-async fn remontees(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<RemonteeRcdDto>>> {
+async fn remontees(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<RemonteeRcdDto>>> {
     s.ent
         .remontees_rcd_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
@@ -184,46 +240,90 @@ async fn preparer(
     Json(b): Json<PreparerRemonteeBody>,
 ) -> Res<(StatusCode, Json<RemonteeRcdDto>)> {
     s.ent
-        .preparer_remontee_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .preparer_remontee_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b,
+        )
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
         .map_err(map_db)
 }
 
-async fn controler(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RemonteeRcdDto>> {
+async fn controler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RemonteeRcdDto>> {
     s.ent
-        .controler_remontee_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .controler_remontee_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn rejeter(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RemonteeRcdDto>> {
+async fn rejeter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RemonteeRcdDto>> {
     s.ent
-        .rejeter_remontee_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .rejeter_remontee_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn transmettre(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<RemonteeRcdDto>> {
+async fn transmettre(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RemonteeRcdDto>> {
     s.ent
-        .transmettre_remontee_rcd_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .transmettre_remontee_rcd_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn exporter(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<impl IntoResponse> {
+async fn exporter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
     let csv = s
         .ent
-        .exporter_remontee_rcd_csv_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .exporter_remontee_rcd_csv_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map_err(map_db)?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"remontee-rcd.csv\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"remontee-rcd.csv\"",
+            ),
             (header::CACHE_CONTROL, "no-store"),
         ],
         csv,

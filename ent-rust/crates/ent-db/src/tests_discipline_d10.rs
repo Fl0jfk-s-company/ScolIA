@@ -8,8 +8,8 @@
 //! jusqu'à ce que la direction trace le signalement. Chaque test travaille dans un **établissement supplémentaire**.
 
 use super::*;
-use crate::discipline_d10::{ReglerVigilance, TracerSignalementExterne};
 use crate::discipline_d1::{DeclarerIncidentD1, PersonneDeclaree};
+use crate::discipline_d10::{ReglerVigilance, TracerSignalementExterne};
 use crate::discipline_d2::DonnerPunitions;
 use chrono::{Datelike, Duration, Utc};
 use ent_discipline::{
@@ -32,11 +32,18 @@ fn refuse<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
 }
 
 fn interdit<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
-    matches!(r, Err(EntDbError::Forbidden) | Err(EntDbError::Refus(RefusMetier::Interdit, _)))
+    matches!(
+        r,
+        Err(EntDbError::Forbidden) | Err(EntDbError::Refus(RefusMetier::Interdit, _))
+    )
 }
 
 async fn compter(ent: &PgEnt, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sql).bind(id).fetch_one(ent.pool_verif()).await.unwrap()
+    sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
 }
 
 async fn type_carnet(ent: &PgEnt, etab: Uuid, cpe: Uuid) -> Uuid {
@@ -50,18 +57,22 @@ async fn type_carnet(ent: &PgEnt, etab: Uuid, cpe: Uuid) -> Uuid {
 }
 
 async fn punir(ent: &PgEnt, etab: Uuid, cpe: Uuid, type_id: Uuid, eleve: Uuid) {
-    ent.discipline_donner_punitions_for_actor(cpe, "cpe", DonnerPunitions {
-        etablissement_id: etab,
-        type_id,
-        eleves: vec![(eleve, "Bavardages répétés en cours.".into())],
-        motif_interne: None,
-        travail: None,
-        echeance: None,
-        duree_minutes: None,
-        incident_id: None,
-        seance_id: None,
-        origine: Origine::Ecran,
-    })
+    ent.discipline_donner_punitions_for_actor(
+        cpe,
+        "cpe",
+        DonnerPunitions {
+            etablissement_id: etab,
+            type_id,
+            eleves: vec![(eleve, "Bavardages répétés en cours.".into())],
+            motif_interne: None,
+            travail: None,
+            echeance: None,
+            duree_minutes: None,
+            incident_id: None,
+            seance_id: None,
+            origine: Origine::Ecran,
+        },
+    )
     .await
     .expect("punition");
 }
@@ -80,89 +91,277 @@ async fn d10_vigilance_alertes_suivi_synthese() {
     let parent = (cast.parent_lea.user_id, "parent");
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let carnet = type_carnet(&ent, etab, cpe.0).await;
-    let sanctions_avant = compter(&ent, "SELECT count(*) FROM ent_dis_sanction WHERE eleve_id = $1", lea).await;
+    let sanctions_avant = compter(
+        &ent,
+        "SELECT count(*) FROM ent_dis_sanction WHERE eleve_id = $1",
+        lea,
+    )
+    .await;
 
     // Inactives tant qu'on ne les active pas.
-    assert!(ent.discipline_vigilance_regles_for_actor(etab, cpe.0, cpe.1).await.unwrap().is_empty());
+    assert!(ent
+        .discipline_vigilance_regles_for_actor(etab, cpe.0, cpe.1)
+        .await
+        .unwrap()
+        .is_empty());
     for _ in 0..3 {
         punir(&ent, etab, cpe.0, carnet, lea).await;
     }
-    assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 0, "aucune règle active");
+    assert_eq!(
+        ent.discipline_vigilance_evaluer_systeme(etab)
+            .await
+            .unwrap(),
+        0,
+        "aucune règle active"
+    );
 
     // Réglage : la vie scolaire ; jamais le professeur ; bornes.
-    assert!(interdit(ent.discipline_vigilance_sensibilite_for_actor(etab, prof.0, prof.1, SensibiliteVigilance::Haute)
-        .await));
-    let regles = ent.discipline_vigilance_sensibilite_for_actor(etab, cpe.0, cpe.1, SensibiliteVigilance::Normale)
+    assert!(interdit(
+        ent.discipline_vigilance_sensibilite_for_actor(
+            etab,
+            prof.0,
+            prof.1,
+            SensibiliteVigilance::Haute
+        )
+        .await
+    ));
+    let regles = ent
+        .discipline_vigilance_sensibilite_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            SensibiliteVigilance::Normale,
+        )
         .await
         .unwrap();
     assert_eq!(regles.len(), IndicateurVigilance::TOUS.len());
     let p = regles.iter().find(|r| r.indicateur == "punitions").unwrap();
-    assert_eq!((p.seuil, p.fenetre_jours, p.libelle.as_str()), (3, 15, "3 punitions en 15 jours"));
-    assert!(refuse(ent.discipline_vigilance_regler_for_actor(etab, cpe.0, cpe.1, ReglerVigilance {
-        indicateur: IndicateurVigilance::Punitions, seuil: 1, fenetre_jours: 15, actif: true,
-    }).await));
-    let r = ent.discipline_vigilance_regler_for_actor(etab, cpe.0, cpe.1, ReglerVigilance {
-        indicateur: IndicateurVigilance::ObservationsNegatives, seuil: 6, fenetre_jours: 30, actif: false,
-    }).await.unwrap();
+    assert_eq!(
+        (p.seuil, p.fenetre_jours, p.libelle.as_str()),
+        (3, 15, "3 punitions en 15 jours")
+    );
+    assert!(refuse(
+        ent.discipline_vigilance_regler_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            ReglerVigilance {
+                indicateur: IndicateurVigilance::Punitions,
+                seuil: 1,
+                fenetre_jours: 15,
+                actif: true,
+            }
+        )
+        .await
+    ));
+    let r = ent
+        .discipline_vigilance_regler_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            ReglerVigilance {
+                indicateur: IndicateurVigilance::ObservationsNegatives,
+                seuil: 6,
+                fenetre_jours: 30,
+                actif: false,
+            },
+        )
+        .await
+        .unwrap();
     assert!(!r.actif && r.sensibilite.is_none());
 
     // Évaluation : une alerte pour Léa ; idempotente.
-    assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 1);
-    assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 0, "idempotente");
-    assert!(interdit(ent.discipline_alertes_for_actor(etab, parent.0, parent.1, false, None).await), "jamais la famille");
-    assert!(interdit(ent.discipline_alertes_for_actor(etab, prof.0, prof.1, false, None).await));
-    let alertes = ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea)).await.unwrap();
+    assert_eq!(
+        ent.discipline_vigilance_evaluer_systeme(etab)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        ent.discipline_vigilance_evaluer_systeme(etab)
+            .await
+            .unwrap(),
+        0,
+        "idempotente"
+    );
+    assert!(
+        interdit(
+            ent.discipline_alertes_for_actor(etab, parent.0, parent.1, false, None)
+                .await
+        ),
+        "jamais la famille"
+    );
+    assert!(interdit(
+        ent.discipline_alertes_for_actor(etab, prof.0, prof.1, false, None)
+            .await
+    ));
+    let alertes = ent
+        .discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea))
+        .await
+        .unwrap();
     assert_eq!(alertes.len(), 1);
     let a = &alertes[0];
     let jm = format!("{}/{}", jour.day(), jour.month());
     assert_eq!(a.raisons, format!("3 punitions : {jm}, {jm}, {jm}"));
     assert_eq!(a.regle, "3 punitions en 15 jours");
-    let d = ent.discipline_alerte_for_actor(etab, cpe.0, cpe.1, a.id).await.unwrap();
+    let d = ent
+        .discipline_alerte_for_actor(etab, cpe.0, cpe.1, a.id)
+        .await
+        .unwrap();
     assert_eq!(d.faits.len(), 3);
-    assert!(d.faits.iter().all(|f| f.objet_type == "punition" && f.fait_le == jour));
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE objet_id = $1 AND action = 'lecture'", a.id)
-        .await, 1);
-    let evt = compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1
-                              AND type = 'discipline.vigilance_alerte'", a.id).await;
+    assert!(d
+        .faits
+        .iter()
+        .all(|f| f.objet_type == "punition" && f.fait_le == jour));
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_dis_journal WHERE objet_id = $1 AND action = 'lecture'",
+            a.id
+        )
+        .await,
+        1
+    );
+    let evt = compter(
+        &ent,
+        "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1
+                              AND type = 'discipline.vigilance_alerte'",
+        a.id,
+    )
+    .await;
     assert_eq!(evt, 1);
 
     // Prise en charge et clôture par une suite fermée ; une alerte close ne se rouvre pas.
-    ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id).await.unwrap();
-    ent.discipline_alerte_clore_for_actor(etab, cpe.0, cpe.1, a.id, ClotureAlerte::EntretienEleve).await.unwrap();
-    assert!(refuse(ent.discipline_alerte_clore_for_actor(etab, cpe.0, cpe.1, a.id, ClotureAlerte::SansSuite).await));
-    assert!(refuse(ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id).await));
-    assert!(ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea)).await.unwrap().is_empty());
-    assert_eq!(ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, true, Some(lea)).await.unwrap().len(), 1);
-    assert!(sqlx::query("UPDATE ent_dis_alerte SET valeur = 9 WHERE id = $1").bind(a.id)
-        .execute(ent.pool_verif()).await.is_err(), "figée en base");
+    ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id)
+        .await
+        .unwrap();
+    ent.discipline_alerte_clore_for_actor(etab, cpe.0, cpe.1, a.id, ClotureAlerte::EntretienEleve)
+        .await
+        .unwrap();
+    assert!(refuse(
+        ent.discipline_alerte_clore_for_actor(etab, cpe.0, cpe.1, a.id, ClotureAlerte::SansSuite)
+            .await
+    ));
+    assert!(refuse(
+        ent.discipline_alerte_prendre_en_charge_for_actor(etab, cpe.0, cpe.1, a.id)
+            .await
+    ));
+    assert!(ent
+        .discipline_alertes_for_actor(etab, cpe.0, cpe.1, false, Some(lea))
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        ent.discipline_alertes_for_actor(etab, cpe.0, cpe.1, true, Some(lea))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        sqlx::query("UPDATE ent_dis_alerte SET valeur = 9 WHERE id = $1")
+            .bind(a.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err(),
+        "figée en base"
+    );
     // Un fait déjà compté ne l'est plus : une quatrième punition ne suffit pas à une nouvelle alerte.
     punir(&ent, etab, cpe.0, carnet, lea).await;
-    assert_eq!(ent.discipline_vigilance_evaluer_systeme(etab).await.unwrap(), 0);
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_dis_sanction WHERE eleve_id = $1", lea).await, sanctions_avant,
-               "aucune sanction");
+    assert_eq!(
+        ent.discipline_vigilance_evaluer_systeme(etab)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_dis_sanction WHERE eleve_id = $1",
+            lea
+        )
+        .await,
+        sanctions_avant,
+        "aucune sanction"
+    );
 
     // Suivre un élève : 90 jours au plus, une fois.
-    assert!(refuse(ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, Some(91)).await));
-    let s = ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, None).await.unwrap();
+    assert!(refuse(
+        ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, Some(91))
+            .await
+    ));
+    let s = ent
+        .discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, None)
+        .await
+        .unwrap();
     assert_eq!(s.fin, jour + Duration::days(30));
-    assert!(refuse(ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, Some(10)).await), "déjà suivi");
-    assert!(interdit(ent.discipline_suivre_eleve_for_actor(etab, parent.0, parent.1, lea, None).await));
-    let suivis = ent.discipline_eleves_suivis_for_actor(etab, cpe.0, cpe.1).await.unwrap();
+    assert!(
+        refuse(
+            ent.discipline_suivre_eleve_for_actor(etab, cpe.0, cpe.1, lea, Some(10))
+                .await
+        ),
+        "déjà suivi"
+    );
+    assert!(interdit(
+        ent.discipline_suivre_eleve_for_actor(etab, parent.0, parent.1, lea, None)
+            .await
+    ));
+    let suivis = ent
+        .discipline_eleves_suivis_for_actor(etab, cpe.0, cpe.1)
+        .await
+        .unwrap();
     assert_eq!(suivis.len(), 1);
-    assert_eq!((suivis[0].punitions, suivis[0].dernier_fait_le), (4, Some(jour)));
-    assert!(ent.discipline_arreter_suivi_eleve_for_actor(etab, dir.0, dir.1, s.id).await.is_err(), "le sien seulement");
-    ent.discipline_arreter_suivi_eleve_for_actor(etab, cpe.0, cpe.1, s.id).await.unwrap();
-    assert!(ent.discipline_eleves_suivis_for_actor(etab, cpe.0, cpe.1).await.unwrap().is_empty());
+    assert_eq!(
+        (suivis[0].punitions, suivis[0].dernier_fait_le),
+        (4, Some(jour))
+    );
+    assert!(
+        ent.discipline_arreter_suivi_eleve_for_actor(etab, dir.0, dir.1, s.id)
+            .await
+            .is_err(),
+        "le sien seulement"
+    );
+    ent.discipline_arreter_suivi_eleve_for_actor(etab, cpe.0, cpe.1, s.id)
+        .await
+        .unwrap();
+    assert!(ent
+        .discipline_eleves_suivis_for_actor(etab, cpe.0, cpe.1)
+        .await
+        .unwrap()
+        .is_empty());
 
     // Synthèse du conseil de classe : des comptes, aucun texte ; jamais la famille.
-    assert!(interdit(ent.discipline_synthese_conseil_for_actor(etab, parent.0, parent.1, lea, jour, jour).await));
-    assert!(refuse(ent.discipline_synthese_conseil_for_actor(etab, cpe.0, cpe.1, lea, jour, jour - Duration::days(1))
-        .await));
-    let syn = ent.discipline_synthese_conseil_for_actor(etab, cpe.0, cpe.1, lea, jour - Duration::days(30), jour)
+    assert!(interdit(
+        ent.discipline_synthese_conseil_for_actor(etab, parent.0, parent.1, lea, jour, jour)
+            .await
+    ));
+    assert!(refuse(
+        ent.discipline_synthese_conseil_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            lea,
+            jour,
+            jour - Duration::days(1)
+        )
+        .await
+    ));
+    let syn = ent
+        .discipline_synthese_conseil_for_actor(
+            etab,
+            cpe.0,
+            cpe.1,
+            lea,
+            jour - Duration::days(30),
+            jour,
+        )
         .await
         .unwrap();
     assert_eq!(syn.punitions.len(), 1);
-    assert_eq!((syn.punitions[0].code.as_str(), syn.punitions[0].n), ("inscription_carnet", 4));
+    assert_eq!(
+        (syn.punitions[0].code.as_str(), syn.punitions[0].n),
+        ("inscription_carnet", 4)
+    );
     assert!(syn.sanctions.is_empty());
     let json = serde_json::to_string(&syn).unwrap();
     assert!(!json.contains("Bavardages"), "aucun motif");
@@ -170,10 +369,22 @@ async fn d10_vigilance_alertes_suivi_synthese() {
                     lea).await >= 1);
 
     // Tableau de bord : tuiles réservées selon les droits.
-    assert!(interdit(ent.discipline_tableau_de_bord_for_actor(etab, prof.0, prof.1).await));
-    let t = ent.discipline_tableau_de_bord_for_actor(etab, cpe.0, cpe.1).await.unwrap();
-    assert_eq!((t.jour, t.alertes_ouvertes, t.rappels_faits_etablissement), (jour, Some(0), None));
-    let t = ent.discipline_tableau_de_bord_for_actor(etab, dir.0, dir.1).await.unwrap();
+    assert!(interdit(
+        ent.discipline_tableau_de_bord_for_actor(etab, prof.0, prof.1)
+            .await
+    ));
+    let t = ent
+        .discipline_tableau_de_bord_for_actor(etab, cpe.0, cpe.1)
+        .await
+        .unwrap();
+    assert_eq!(
+        (t.jour, t.alertes_ouvertes, t.rappels_faits_etablissement),
+        (jour, Some(0), None)
+    );
+    let t = ent
+        .discipline_tableau_de_bord_for_actor(etab, dir.0, dir.1)
+        .await
+        .unwrap();
     assert!(t.alertes_ouvertes.is_some() && t.rappels_faits_etablissement.is_some());
 }
 
@@ -193,30 +404,46 @@ async fn d10_pilotage_sans_nom_et_faits_etablissement() {
 
     // Rappel « Faits établissement » : un incident grave sans trace.
     let inc = ent
-        .discipline_declarer_incident_for_actor(cpe.0, cpe.1, DeclarerIncidentD1 {
-            etablissement_id: etab,
-            survenu_le: Utc::now() - Duration::hours(1),
-            precision: Precision::Heure,
-            lieu_type: LieuType::Cour,
-            lieu_texte: None,
-            seance_ref: None,
-            faits_internes: "Bagarre violente dans la cour, un élève blessé.".into(),
-            mesures_immediates: None,
-            gravite: Gravite::Immediate,
-            categories: vec![],
-            personnes: vec![PersonneDeclaree {
-                eleve_id: Some(tom), personne_id: None, externe: None, role: RoleImplique::AuteurPresume,
-                anonymat_motif: None,
-            }],
-            origine: Origine::Ecran,
-        })
+        .discipline_declarer_incident_for_actor(
+            cpe.0,
+            cpe.1,
+            DeclarerIncidentD1 {
+                etablissement_id: etab,
+                survenu_le: Utc::now() - Duration::hours(1),
+                precision: Precision::Heure,
+                lieu_type: LieuType::Cour,
+                lieu_texte: None,
+                seance_ref: None,
+                faits_internes: "Bagarre violente dans la cour, un élève blessé.".into(),
+                mesures_immediates: None,
+                gravite: Gravite::Immediate,
+                categories: vec![],
+                personnes: vec![PersonneDeclaree {
+                    eleve_id: Some(tom),
+                    personne_id: None,
+                    externe: None,
+                    role: RoleImplique::AuteurPresume,
+                    anonymat_motif: None,
+                }],
+                origine: Origine::Ecran,
+            },
+        )
         .await
         .expect("incident")
         .id;
-    assert!(interdit(ent.discipline_rappels_faits_etablissement_for_actor(etab, cpe.0, cpe.1).await));
-    let rap = ent.discipline_rappels_faits_etablissement_for_actor(etab, dir.0, dir.1).await.unwrap();
+    assert!(interdit(
+        ent.discipline_rappels_faits_etablissement_for_actor(etab, cpe.0, cpe.1)
+            .await
+    ));
+    let rap = ent
+        .discipline_rappels_faits_etablissement_for_actor(etab, dir.0, dir.1)
+        .await
+        .unwrap();
     assert!(rap.iter().any(|r| r.incident_id == inc));
-    assert!(!serde_json::to_string(&rap).unwrap().contains("Bagarre"), "pas les faits internes");
+    assert!(
+        !serde_json::to_string(&rap).unwrap().contains("Bagarre"),
+        "pas les faits internes"
+    );
 
     let tracer = |le, reference: Option<&str>| TracerSignalementExterne {
         destinataire: DestinataireExterne::FaitsEtablissement,
@@ -225,52 +452,156 @@ async fn d10_pilotage_sans_nom_et_faits_etablissement() {
         signale_le: le,
         reference: reference.map(Into::into),
     };
-    assert!(interdit(ent.discipline_tracer_signalement_externe_for_actor(etab, cpe.0, cpe.1, tracer(jour, None)).await));
-    assert!(ent.discipline_tracer_signalement_externe_for_actor(etab, admin.0, admin.1, tracer(jour, None)).await
-        .is_err(), "profil direction");
-    assert!(refuse(ent.discipline_tracer_signalement_externe_for_actor(etab, dir.0, dir.1,
-        tracer(jour + Duration::days(1), None)).await), "jamais dans le futur");
-    assert!(refuse(ent.discipline_tracer_signalement_externe_for_actor(etab, dir.0, dir.1,
-        tracer(jour, Some("ligne\nautre"))).await), "une référence, pas un texte");
-    assert!(ent.discipline_tracer_signalement_externe_for_actor(etab, dir.0, dir.1, TracerSignalementExterne {
-        objet_id: Some(Uuid::new_v4()), ..tracer(jour, None)
-    }).await.is_err(), "objet inconnu");
-    let s = ent.discipline_tracer_signalement_externe_for_actor(etab, dir.0, dir.1, tracer(jour, Some("FE-2026-118")))
+    assert!(interdit(
+        ent.discipline_tracer_signalement_externe_for_actor(etab, cpe.0, cpe.1, tracer(jour, None))
+            .await
+    ));
+    assert!(
+        ent.discipline_tracer_signalement_externe_for_actor(
+            etab,
+            admin.0,
+            admin.1,
+            tracer(jour, None)
+        )
+        .await
+        .is_err(),
+        "profil direction"
+    );
+    assert!(
+        refuse(
+            ent.discipline_tracer_signalement_externe_for_actor(
+                etab,
+                dir.0,
+                dir.1,
+                tracer(jour + Duration::days(1), None)
+            )
+            .await
+        ),
+        "jamais dans le futur"
+    );
+    assert!(
+        refuse(
+            ent.discipline_tracer_signalement_externe_for_actor(
+                etab,
+                dir.0,
+                dir.1,
+                tracer(jour, Some("ligne\nautre"))
+            )
+            .await
+        ),
+        "une référence, pas un texte"
+    );
+    assert!(
+        ent.discipline_tracer_signalement_externe_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            TracerSignalementExterne {
+                objet_id: Some(Uuid::new_v4()),
+                ..tracer(jour, None)
+            }
+        )
+        .await
+        .is_err(),
+        "objet inconnu"
+    );
+    let s = ent
+        .discipline_tracer_signalement_externe_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            tracer(jour, Some("FE-2026-118")),
+        )
         .await
         .unwrap();
     assert_eq!(s.reference.as_deref(), Some("FE-2026-118"));
-    assert!(!ent.discipline_rappels_faits_etablissement_for_actor(etab, dir.0, dir.1).await.unwrap()
-        .iter().any(|r| r.incident_id == inc), "le rappel tombe");
-    assert_eq!(ent.discipline_signalements_externes_for_actor(etab, admin.0, admin.1, Some(inc)).await.unwrap().len(), 1);
-    assert!(sqlx::query("UPDATE ent_dis_signalement_externe SET reference = 'x' WHERE id = $1").bind(s.id)
-        .execute(ent.pool_verif()).await.is_err(), "ajout seul");
+    assert!(
+        !ent.discipline_rappels_faits_etablissement_for_actor(etab, dir.0, dir.1)
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.incident_id == inc),
+        "le rappel tombe"
+    );
+    assert_eq!(
+        ent.discipline_signalements_externes_for_actor(etab, admin.0, admin.1, Some(inc))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        sqlx::query("UPDATE ent_dis_signalement_externe SET reference = 'x' WHERE id = $1")
+            .bind(s.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err(),
+        "ajout seul"
+    );
 
     // Pilotage sans nom : direction et administration ; jamais la vie scolaire.
     for _ in 0..2 {
         punir(&ent, etab, cpe.0, carnet, lea).await;
     }
-    assert!(interdit(ent.discipline_bilan_ca_for_actor(etab, cpe.0, cpe.1, None).await));
-    assert!(interdit(ent.discipline_registre_sanctions_for_actor(etab, cpe.0, cpe.1, None).await));
-    let b = ent.discipline_bilan_ca_for_actor(etab, dir.0, dir.1, None).await.unwrap();
-    assert_eq!(b.punitions, None, "deux punitions : case masquée (secret statistique)");
+    assert!(interdit(
+        ent.discipline_bilan_ca_for_actor(etab, cpe.0, cpe.1, None)
+            .await
+    ));
+    assert!(interdit(
+        ent.discipline_registre_sanctions_for_actor(etab, cpe.0, cpe.1, None)
+            .await
+    ));
+    let b = ent
+        .discipline_bilan_ca_for_actor(etab, dir.0, dir.1, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        b.punitions, None,
+        "deux punitions : case masquée (secret statistique)"
+    );
     assert_eq!(b.sanctions, Some(0), "zéro s'affiche");
     for _ in 0..3 {
         punir(&ent, etab, cpe.0, carnet, lea).await;
     }
-    let b = ent.discipline_bilan_ca_for_actor(etab, dir.0, dir.1, None).await.unwrap();
-    // Contre-revue D10 (M4) : cinq punitions, toutes d'un seul élève, restent masquées au bilan comme aux indicateurs
-    // (le total ne dit pas ce que la case cache).
-    assert_eq!(b.punitions, None, "cinq punitions d'un seul élève : total masqué");
-    let ind = ent.discipline_indicateurs_for_actor(etab, admin.0, admin.1, jour - Duration::days(30), jour)
+    let b = ent
+        .discipline_bilan_ca_for_actor(etab, dir.0, dir.1, None)
         .await
         .unwrap();
-    let c = ind.punitions_par_nature.iter().find(|c| c.cle == "inscription_carnet").unwrap();
+    // Contre-revue D10 (M4) : cinq punitions, toutes d'un seul élève, restent masquées au bilan comme aux indicateurs
+    // (le total ne dit pas ce que la case cache).
+    assert_eq!(
+        b.punitions, None,
+        "cinq punitions d'un seul élève : total masqué"
+    );
+    let ind = ent
+        .discipline_indicateurs_for_actor(etab, admin.0, admin.1, jour - Duration::days(30), jour)
+        .await
+        .unwrap();
+    let c = ind
+        .punitions_par_nature
+        .iter()
+        .find(|c| c.cle == "inscription_carnet")
+        .unwrap();
     assert_eq!(c.n, None, "cinq punitions d'un seul élève : case masquée");
-    assert!(ind.incidents_par_lieu.iter().all(|c| c.n.is_none() || c.n == Some(0)));
-    assert!(refuse(ent.discipline_indicateurs_for_actor(etab, dir.0, dir.1, jour, jour - Duration::days(1)).await));
-    let reg = ent.discipline_registre_sanctions_for_actor(etab, dir.0, dir.1, None).await.unwrap();
-    assert!(!serde_json::to_string(&reg).unwrap().contains(&lea.to_string()));
-    let h = ent.discipline_bilan_harcelement_for_actor(etab, dir.0, dir.1, None).await.unwrap();
+    assert!(ind
+        .incidents_par_lieu
+        .iter()
+        .all(|c| c.n.is_none() || c.n == Some(0)));
+    assert!(refuse(
+        ent.discipline_indicateurs_for_actor(etab, dir.0, dir.1, jour, jour - Duration::days(1))
+            .await
+    ));
+    let reg = ent
+        .discipline_registre_sanctions_for_actor(etab, dir.0, dir.1, None)
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&reg)
+        .unwrap()
+        .contains(&lea.to_string()));
+    let h = ent
+        .discipline_bilan_harcelement_for_actor(etab, dir.0, dir.1, None)
+        .await
+        .unwrap();
     assert_eq!((h.situations, h.transmissions), (Some(0), Some(0)));
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND objet_type = 'pilotage'",
                     etab).await >= 4);

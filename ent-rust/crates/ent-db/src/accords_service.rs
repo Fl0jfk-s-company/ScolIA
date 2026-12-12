@@ -113,7 +113,12 @@ pub(crate) struct PreuveRetenue {
 }
 
 /// Empreinte d'une version : objet, numéro, texte et usages couverts (triés), longueurs encodées.
-pub(crate) fn empreinte_version(objet_code: &str, numero: i32, texte: &str, usages: &BTreeSet<String>) -> String {
+pub(crate) fn empreinte_version(
+    objet_code: &str,
+    numero: i32,
+    texte: &str,
+    usages: &BTreeSet<String>,
+) -> String {
     let n = numero.to_string();
     let u = usages.iter().cloned().collect::<Vec<_>>().join(",");
     empreinte_encodee(&[objet_code, &n, texte, &u])
@@ -124,14 +129,24 @@ impl PgEnt {
     // Droits
     // -----------------------------------------------------------------------
 
-    async fn exiger_accords_parametrer(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer).await
+    async fn exiger_accords_parametrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsParametrer)
+            .await
     }
 
     /// Lecture de gestion : `autorisations.gerer` ou `autorisations.parametrer`.
     async fn exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::AutorisationsGerer).await?
-            || self.a_action_etablissement(etab, acteur, role, Action::AutorisationsParametrer).await?
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::AutorisationsGerer)
+            .await?
+            || self
+                .a_action_etablissement(etab, acteur, role, Action::AutorisationsParametrer)
+                .await?
         {
             Ok(())
         } else {
@@ -185,9 +200,29 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
-            journaliser(&mut tx, etab, "objet_active", Some(o.id), None, None, None, acteur, None, Some("reactive")).await?;
-            publier_evt(&mut tx, etab, evenements::OBJET_ACTIVE, o.id, None, acteur, json!({ "objet_id": o.id, "reactive": true }))
-                .await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "objet_active",
+                Some(o.id),
+                None,
+                None,
+                None,
+                acteur,
+                None,
+                Some("reactive"),
+            )
+            .await?;
+            publier_evt(
+                &mut tx,
+                etab,
+                evenements::OBJET_ACTIVE,
+                o.id,
+                None,
+                acteur,
+                json!({ "objet_id": o.id, "reactive": true }),
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
             return self.accords_objet(etab, catalogue_code).await;
         }
@@ -201,7 +236,9 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let Some((nature, regle, avis, droit, preuve, validite, sujet, desaccord, libelle, texte)) = cat else {
+        let Some((nature, regle, avis, droit, preuve, validite, sujet, desaccord, libelle, texte)) =
+            cat
+        else {
             return Err(introuvable());
         };
         let id = Uuid::new_v4();
@@ -273,10 +310,29 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "objet_active", Some(id), Some(version_id), None, None, acteur, None, Some(catalogue_code))
-            .await?;
-        publier_evt(&mut tx, etab, evenements::OBJET_ACTIVE, id, None, acteur, json!({ "objet_id": id, "catalogue": catalogue_code }))
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "objet_active",
+            Some(id),
+            Some(version_id),
+            None,
+            None,
+            acteur,
+            None,
+            Some(catalogue_code),
+        )
+        .await?;
+        publier_evt(
+            &mut tx,
+            etab,
+            evenements::OBJET_ACTIVE,
+            id,
+            None,
+            acteur,
+            json!({ "objet_id": id, "catalogue": catalogue_code }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.accords_objet(etab, catalogue_code).await
     }
@@ -314,7 +370,10 @@ impl PgEnt {
         {
             return invalide("nature, règle, preuve, validité ou sujet inconnu");
         }
-        if n.droit_lien_code.as_deref().is_some_and(|d| !DROITS_LIEN.contains(&d)) {
+        if n.droit_lien_code
+            .as_deref()
+            .is_some_and(|d| !DROITS_LIEN.contains(&d))
+        {
             return invalide("droit du lien inconnu");
         }
         if (n.regle == "soi") != (n.sujet_type == "personne") {
@@ -326,11 +385,17 @@ impl PgEnt {
         if n.nature == "information" && n.regle == "tous" {
             return invalide("une information ne se refuse pas : règle `tous` interdite");
         }
-        if n.desaccord_objet.as_deref().is_some_and(|d| !["image", "sortie", "general"].contains(&d)) {
+        if n.desaccord_objet
+            .as_deref()
+            .is_some_and(|d| !["image", "sortie", "general"].contains(&d))
+        {
             return invalide("famille de désaccord inconnue (image, sortie ou general)");
         }
         // FD-17 : l'image d'un élève exige l'accord de tous les titulaires, jamais « un seul accord suffit ».
-        if n.sujet_type == "eleve" && objet_exige_tous(&n.code, n.desaccord_objet.as_deref()) && n.regle != "tous" {
+        if n.sujet_type == "eleve"
+            && objet_exige_tous(&n.code, n.desaccord_objet.as_deref())
+            && n.regle != "tous"
+        {
             return Err(EntDbError::ConflitDossier(
                 "le droit à l'image exige la règle `tous` : l'accord de chaque titulaire de l'autorité parentale",
             ));
@@ -340,11 +405,16 @@ impl PgEnt {
         }
         let mut codes = HashSet::new();
         for u in &n.usages {
-            if !code_valide(&u.code) || u.libelle.trim().is_empty() || !codes.insert(u.code.clone()) {
+            if !code_valide(&u.code) || u.libelle.trim().is_empty() || !codes.insert(u.code.clone())
+            {
                 return invalide("usage invalide ou en double");
             }
         }
-        if let Err(m) = controle_nature_usages(&n.nature, n.usages.iter().filter(|u| u.mission).count(), n.usages.len()) {
+        if let Err(m) = controle_nature_usages(
+            &n.nature,
+            n.usages.iter().filter(|u| u.mission).count(),
+            n.usages.len(),
+        ) {
             return invalide(m);
         }
         if let Some(a) = n.avis_eleve_des_ans {
@@ -357,11 +427,12 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("un objet porte déjà ce code"));
         }
         // R-FC6 : monter, jamais baisser sous la règle du catalogue pour la même famille (même code).
-        let cat: Option<(String, String)> = sqlx::query_as("SELECT regle_min, nature FROM ent_acc_catalogue WHERE code = $1")
-            .bind(&n.code)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let cat: Option<(String, String)> =
+            sqlx::query_as("SELECT regle_min, nature FROM ent_acc_catalogue WHERE code = $1")
+                .bind(&n.code)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         if let Some((min, nature_cat)) = &cat {
             if *nature_cat != n.nature || !regle_ne_baisse_pas(min, &n.regle) {
                 return Err(EntDbError::ConflitDossier(
@@ -437,13 +508,38 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "objet_cree", Some(id), Some(version_id), None, None, acteur, None, Some(&n.code)).await?;
-        publier_evt(&mut tx, etab, evenements::OBJET_ACTIVE, id, None, acteur, json!({ "objet_id": id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "objet_cree",
+            Some(id),
+            Some(version_id),
+            None,
+            None,
+            acteur,
+            None,
+            Some(&n.code),
+        )
+        .await?;
+        publier_evt(
+            &mut tx,
+            etab,
+            evenements::OBJET_ACTIVE,
+            id,
+            None,
+            acteur,
+            json!({ "objet_id": id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.accords_objet(etab, &n.code).await
     }
 
-    pub(crate) async fn accords_objet(&self, etab: Uuid, code: &str) -> Result<ObjetAccord, EntDbError> {
+    pub(crate) async fn accords_objet(
+        &self,
+        etab: Uuid,
+        code: &str,
+    ) -> Result<ObjetAccord, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(&OBJET_VUE_SQL.replace("{FILTRE}", "o.code = $2"))
             .bind(etab)
@@ -455,7 +551,12 @@ impl PgEnt {
     }
 
     /// Objets d'accord de l'établissement (actifs et désactivés).
-    pub async fn accords_objets(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ObjetAccord>, EntDbError> {
+    pub async fn accords_objets(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ObjetAccord>, EntDbError> {
         self.exiger_gestion(etab, acteur, role).await?;
         sqlx::query_as(&OBJET_VUE_SQL.replace("{FILTRE}", "true"))
             .bind(etab)
@@ -495,7 +596,9 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_accords_parametrer(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         if !o.actif {
             return Err(EntDbError::ConflitDossier("cet objet est déjà désactivé"));
         }
@@ -505,8 +608,29 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, "objet_desactive", Some(o.id), None, None, None, acteur, None, Some(objet_code)).await?;
-        publier_evt(&mut tx, etab, evenements::OBJET_DESACTIVE, o.id, None, acteur, json!({ "objet_id": o.id })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "objet_desactive",
+            Some(o.id),
+            None,
+            None,
+            None,
+            acteur,
+            None,
+            Some(objet_code),
+        )
+        .await?;
+        publier_evt(
+            &mut tx,
+            etab,
+            evenements::OBJET_DESACTIVE,
+            o.id,
+            None,
+            acteur,
+            json!({ "objet_id": o.id }),
+        )
+        .await?;
         tx.commit().await.map_err(db)
     }
 
@@ -527,10 +651,14 @@ impl PgEnt {
         self.exiger_accords_parametrer(etab, acteur, role).await?;
         let texte = r.texte.trim().to_string();
         if texte.is_empty() || texte.chars().count() > 10_000 {
-            return Err(EntDbError::SaisieInvalide("texte invalide (1 à 10 000 caractères)"));
+            return Err(EntDbError::SaisieInvalide(
+                "texte invalide (1 à 10 000 caractères)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 14))")
             .bind(format!("{etab}:{}", o.id))
             .execute(&mut *tx)
@@ -556,9 +684,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let voulus: BTreeSet<String> = r.usages.iter().cloned().chain(r.nouveaux_usages.iter().map(|u| u.code.clone())).collect();
+        let voulus: BTreeSet<String> = r
+            .usages
+            .iter()
+            .cloned()
+            .chain(r.nouveaux_usages.iter().map(|u| u.code.clone()))
+            .collect();
         if voulus.is_empty() || voulus.len() > 40 {
-            return Err(EntDbError::SaisieInvalide("au moins un usage couvert (40 au plus)"));
+            return Err(EntDbError::SaisieInvalide(
+                "au moins un usage couvert (40 au plus)",
+            ));
         }
         let connus: Vec<(Uuid, String, bool)> = sqlx::query_as(
             "SELECT id, code, mission FROM ent_acc_usage WHERE etablissement_id = $1 AND objet_id = $2",
@@ -568,7 +703,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let par_code: HashMap<&str, (Uuid, bool)> = connus.iter().map(|(i, c, m)| (c.as_str(), (*i, *m))).collect();
+        let par_code: HashMap<&str, (Uuid, bool)> = connus
+            .iter()
+            .map(|(i, c, m)| (c.as_str(), (*i, *m)))
+            .collect();
         if voulus.iter().any(|c| !par_code.contains_key(c.as_str())) {
             return Err(EntDbError::SaisieInvalide("usage inconnu pour cet objet"));
         }
@@ -639,24 +777,48 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
-        journaliser(&mut tx, etab, "version_redigee", Some(o.id), Some(version_id), None, None, acteur, None, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "version_redigee",
+            Some(o.id),
+            Some(version_id),
+            None,
+            None,
+            acteur,
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.accords_version(etab, version_id).await
     }
 
-    async fn accords_version(&self, etab: Uuid, version_id: Uuid) -> Result<VersionAccord, EntDbError> {
+    async fn accords_version(
+        &self,
+        etab: Uuid,
+        version_id: Uuid,
+    ) -> Result<VersionAccord, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v: Option<(Uuid, i32, String, Option<String>, Option<DateTime<Utc>>, Option<Uuid>, Option<DateTime<Utc>>)> =
-            sqlx::query_as(
-                "SELECT id, numero, texte, type_changement, publiee_le, publiee_par, texte_relu_le
+        let v: Option<(
+            Uuid,
+            i32,
+            String,
+            Option<String>,
+            Option<DateTime<Utc>>,
+            Option<Uuid>,
+            Option<DateTime<Utc>>,
+        )> = sqlx::query_as(
+            "SELECT id, numero, texte, type_changement, publiee_le, publiee_par, texte_relu_le
                    FROM ent_acc_version WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(version_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?;
-        let (id, numero, texte, type_changement, publiee_le, publiee_par, texte_relu_le) = v.ok_or_else(introuvable)?;
+        )
+        .bind(etab)
+        .bind(version_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        let (id, numero, texte, type_changement, publiee_le, publiee_par, texte_relu_le) =
+            v.ok_or_else(introuvable)?;
         let usages: Vec<(String,)> = sqlx::query_as(
             "SELECT u.code FROM ent_acc_version_usage vu
                JOIN ent_acc_usage u ON u.etablissement_id = vu.etablissement_id AND u.id = vu.usage_id
@@ -717,10 +879,14 @@ impl PgEnt {
     ) -> Result<VersionAccord, EntDbError> {
         self.exiger_accords_parametrer(etab, acteur, role).await?;
         if type_changement.is_some_and(|c| !["forme", "fond", "restriction"].contains(&c)) {
-            return Err(EntDbError::SaisieInvalide("changement : forme, fond ou restriction"));
+            return Err(EntDbError::SaisieInvalide(
+                "changement : forme, fond ou restriction",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 14))")
             .bind(format!("{etab}:{}", o.id))
             .execute(&mut *tx)
@@ -746,21 +912,36 @@ impl PgEnt {
             .bind(etab)
             .bind(v)
         };
-        let nouveaux: BTreeSet<String> = usages_v(version_id).fetch_all(&mut *tx).await.map_err(db)?.into_iter().map(|(c,)| c).collect();
+        let nouveaux: BTreeSet<String> = usages_v(version_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|(c,)| c)
+            .collect();
         if nouveaux.is_empty() {
-            return Err(EntDbError::ConflitDossier("la version ne couvre aucun usage"));
+            return Err(EntDbError::ConflitDossier(
+                "la version ne couvre aucun usage",
+            ));
         }
         let precedente = version_en_cours(&mut tx, etab, o.id).await?;
         let retenu: Option<&str> = match &precedente {
             None => {
                 if type_changement.is_some() {
-                    return Err(EntDbError::SaisieInvalide("une première version n'a pas de qualification de changement"));
+                    return Err(EntDbError::SaisieInvalide(
+                        "une première version n'a pas de qualification de changement",
+                    ));
                 }
                 None
             }
             Some((prec_id, _, _, _, _)) => {
-                let anciens: BTreeSet<String> =
-                    usages_v(*prec_id).fetch_all(&mut *tx).await.map_err(db)?.into_iter().map(|(c,)| c).collect();
+                let anciens: BTreeSet<String> = usages_v(*prec_id)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .into_iter()
+                    .map(|(c,)| c)
+                    .collect();
                 let ajoutes = nouveaux.difference(&anciens).count();
                 let retires = anciens.difference(&nouveaux).count();
                 let choisi = type_changement.unwrap_or("fond");
@@ -770,7 +951,9 @@ impl PgEnt {
                     ));
                 }
                 if choisi == "restriction" && retires == 0 {
-                    return Err(EntDbError::ConflitDossier("une restriction retire au moins un usage"));
+                    return Err(EntDbError::ConflitDossier(
+                        "une restriction retire au moins un usage",
+                    ));
                 }
                 Some(match choisi {
                     "forme" => "forme",
@@ -791,7 +974,19 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "version_publiee", Some(o.id), Some(version_id), None, None, acteur, None, retenu).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "version_publiee",
+            Some(o.id),
+            Some(version_id),
+            None,
+            None,
+            acteur,
+            None,
+            retenu,
+        )
+        .await?;
         let evt = publier_evt(
             &mut tx,
             etab,
@@ -827,7 +1022,8 @@ impl PgEnt {
                         user_id,
                         kind: "formulaire",
                         titre: "Un formulaire vous attend",
-                        corps: "Un accord à renouveler vous attend dans l'ENT (rubrique Mes accords).",
+                        corps:
+                            "Un accord à renouveler vous attend dans l'ENT (rubrique Mes accords).",
                         eleve_id: eleve,
                         notification_id: None,
                         source_type: "systeme",
@@ -859,7 +1055,9 @@ impl PgEnt {
     ) -> Result<VersionAccord, EntDbError> {
         self.exiger_accords_parametrer(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         let v: Option<(Uuid, bool)> = sqlx::query_as(
             "SELECT id, publiee_le IS NOT NULL FROM ent_acc_version WHERE etablissement_id = $1 AND objet_id = $2 AND numero = $3",
         )
@@ -871,7 +1069,9 @@ impl PgEnt {
         .map_err(db)?;
         let (version_id, publiee) = v.ok_or_else(introuvable)?;
         if !publiee {
-            return Err(EntDbError::ConflitDossier("relire après publication seulement"));
+            return Err(EntDbError::ConflitDossier(
+                "relire après publication seulement",
+            ));
         }
         sqlx::query(
             "UPDATE ent_acc_version SET texte_relu_le = now(), texte_relu_par = $3
@@ -883,7 +1083,19 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "version_relue", Some(o.id), Some(version_id), None, None, acteur, None, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "version_relue",
+            Some(o.id),
+            Some(version_id),
+            None,
+            None,
+            acteur,
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         self.accords_version(etab, version_id).await
     }
@@ -900,11 +1112,17 @@ impl PgEnt {
     ) -> Result<(String, Vec<UsageAccord>, bool), EntDbError> {
         self.exiger_gestion(etab, acteur, role).await?;
         if !["titulaire", "eleve", "majeur"].contains(&profil) {
-            return Err(EntDbError::SaisieInvalide("profil : titulaire, eleve ou majeur"));
+            return Err(EntDbError::SaisieInvalide(
+                "profil : titulaire, eleve ou majeur",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
-        let (version_id, _, texte, _, relue) = version_en_cours(&mut tx, etab, o.id).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
+        let (version_id, _, texte, _, relue) = version_en_cours(&mut tx, etab, o.id)
+            .await?
+            .ok_or_else(introuvable)?;
         let usages: Vec<UsageAccord> = sqlx::query_as(
             "SELECT u.code, u.libelle, u.mission FROM ent_acc_version_usage vu
                JOIN ent_acc_usage u ON u.etablissement_id = vu.etablissement_id AND u.id = vu.usage_id
@@ -928,9 +1146,12 @@ impl PgEnt {
         objet_code: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<DecisionDetail>, EntDbError> {
-        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         let lignes: Vec<DecisionDetail> = sqlx::query_as(
             "SELECT d.id AS decision_id, d.decideur_user_id, d.qualite, d.decision, d.canal, v.numero AS version,
                     d.decide_le, d.preuve_signature_id
@@ -944,8 +1165,19 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "lecture_detaillee", Some(o.id), None, Some(eleve_id), None, acteur, Some(lignes.len() as i32), Some("decisions"))
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "lecture_detaillee",
+            Some(o.id),
+            None,
+            Some(eleve_id),
+            None,
+            acteur,
+            Some(lignes.len() as i32),
+            Some("decisions"),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(lignes)
     }
@@ -994,7 +1226,9 @@ impl PgEnt {
                 _ => {
                     let age = naissance.map(|n| age_au(n, jour));
                     match (objet.nature.as_str(), objet.avis_eleve_des_ans, age) {
-                        ("consentement", Some(des), Some(age)) if age >= i32::from(des) => Some("eleve_avis"),
+                        ("consentement", Some(des), Some(age)) if age >= i32::from(des) => {
+                            Some("eleve_avis")
+                        }
                         _ => None,
                     }
                 }
@@ -1020,8 +1254,14 @@ impl PgEnt {
     /// Décider (FRM-113 à FRM-115) : usage par usage, sur la version publiée en cours. Le décideur et sa qualité sont
     /// **calculés**. Retourne **sa** décision, jamais celle d'un autre (R-FC16). Voir [`PgEnt::accords_decider_avec`] pour
     /// brancher la brique de signature.
-    pub async fn accords_decider(&self, etab: Uuid, user: Uuid, d: DecisionSaisie) -> Result<MaDecision, EntDbError> {
-        self.accords_decider_avec(etab, user, d, &SignatureAbsente).await
+    pub async fn accords_decider(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        d: DecisionSaisie,
+    ) -> Result<MaDecision, EntDbError> {
+        self.accords_decider_avec(etab, user, d, &SignatureAbsente)
+            .await
     }
 
     /// Décider avec un port de signature (socle 7, lot D6). Une preuve exigée que le port ne peut pas fournir (S2) refuse
@@ -1047,7 +1287,9 @@ impl PgEnt {
         usages: Option<Vec<String>>,
     ) -> Result<MaDecision, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o = objet_par_code(&mut conn, etab, objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut conn, etab, objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         let sujet = self.sujet_de(&mut conn, etab, user, &o, eleve_id).await?;
         let accordes: Vec<(String,)> = sqlx::query_as(
             "SELECT us.code FROM (
@@ -1076,13 +1318,26 @@ impl PgEnt {
         let a_retirer: Vec<ChoixUsage> = choisis
             .into_iter()
             .filter(|c| accordes.iter().any(|(a,)| a == c))
-            .map(|code| ChoixUsage { code, accorde: false })
+            .map(|code| ChoixUsage {
+                code,
+                accorde: false,
+            })
             .collect();
         if a_retirer.is_empty() {
             return Err(EntDbError::ConflitDossier("aucun accord à retirer"));
         }
-        self.decider_interne(etab, user, DecisionSaisie { objet_code: objet_code.to_string(), eleve_id, usages: a_retirer }, &SignatureAbsente, true)
-            .await
+        self.decider_interne(
+            etab,
+            user,
+            DecisionSaisie {
+                objet_code: objet_code.to_string(),
+                eleve_id,
+                usages: a_retirer,
+            },
+            &SignatureAbsente,
+            true,
+        )
+        .await
     }
 
     /// Sujet de la décision : l'élève (objet d'élève) ou la personne du compte (objet `soi`).
@@ -1096,7 +1351,9 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         if objet.sujet_type == "personne" {
             if eleve_id.is_some() {
-                return Err(EntDbError::SaisieInvalide("cet accord est personnel : pas d'élève"));
+                return Err(EntDbError::SaisieInvalide(
+                    "cet accord est personnel : pas d'élève",
+                ));
             }
             let p: Option<(Uuid,)> = sqlx::query_as(
                 "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL",
@@ -1120,7 +1377,9 @@ impl PgEnt {
         retrait: bool,
     ) -> Result<MaDecision, EntDbError> {
         let tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (tx, m) = self.decider_dans_tx(tx, etab, user, d, Preuve::Port(signature), retrait, None).await?;
+        let (tx, m) = self
+            .decider_dans_tx(tx, etab, user, d, Preuve::Port(signature), retrait, None)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(m)
     }
@@ -1142,10 +1401,15 @@ impl PgEnt {
             return Err(EntDbError::SaisieInvalide("au moins un usage (40 au plus)"));
         }
         let mut vus = HashSet::new();
-        if d.usages.iter().any(|u| !code_valide(&u.code) || !vus.insert(u.code.clone())) {
+        if d.usages
+            .iter()
+            .any(|u| !code_valide(&u.code) || !vus.insert(u.code.clone()))
+        {
             return Err(EntDbError::SaisieInvalide("usage invalide ou en double"));
         }
-        let o = objet_par_code(&mut tx, etab, &d.objet_code).await?.ok_or_else(introuvable)?;
+        let o = objet_par_code(&mut tx, etab, &d.objet_code)
+            .await?
+            .ok_or_else(introuvable)?;
         if !o.actif {
             return Err(EntDbError::ConflitDossier("cet accord n'est plus demandé"));
         }
@@ -1159,13 +1423,15 @@ impl PgEnt {
                 .ok_or_else(introuvable)?
         };
         // Après l'événement, un retrait d'autorisation est une demande à l'établissement (R-FC14, CK-35).
-        if retrait && o.nature == "autorisation" && o.evenement_fin.is_some_and(|f| f < Utc::now()) {
+        if retrait && o.nature == "autorisation" && o.evenement_fin.is_some_and(|f| f < Utc::now())
+        {
             return Err(EntDbError::ConflitDossier(
                 "l'événement a commencé : adressez votre demande à l'établissement",
             ));
         }
-        let (version_id, numero, _, empreinte_v, _) =
-            version_en_cours(&mut tx, etab, o.id).await?.ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
+        let (version_id, numero, _, empreinte_v, _) = version_en_cours(&mut tx, etab, o.id)
+            .await?
+            .ok_or(EntDbError::ConflitDossier("aucune version publiée"))?;
         // Usages couverts par la version en cours, hors mission (« non requis », rien à décider).
         let couverts: Vec<(Uuid, String, bool)> = sqlx::query_as(
             "SELECT u.id, u.code, u.mission FROM ent_acc_version_usage vu
@@ -1180,10 +1446,14 @@ impl PgEnt {
         let mut choix: Vec<(Uuid, &str, bool)> = Vec::new();
         for u in &d.usages {
             let Some((id, _, mission)) = couverts.iter().find(|(_, c, _)| *c == u.code) else {
-                return Err(EntDbError::SaisieInvalide("usage non couvert par la version en cours"));
+                return Err(EntDbError::SaisieInvalide(
+                    "usage non couvert par la version en cours",
+                ));
             };
             if *mission {
-                return Err(EntDbError::SaisieInvalide("usage de mission : aucun accord à donner"));
+                return Err(EntDbError::SaisieInvalide(
+                    "usage de mission : aucun accord à donner",
+                ));
             }
             choix.push((*id, u.code.as_str(), u.accorde));
         }
@@ -1211,8 +1481,12 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
-        let changes: Vec<&(Uuid, &str, bool)> = choix.iter().filter(|(id, _, acc)| dernieres.get(id) != Some(acc)).collect();
-        let usages_sortie: Vec<(String, bool)> = choix.iter().map(|(_, c, a)| (c.to_string(), *a)).collect();
+        let changes: Vec<&(Uuid, &str, bool)> = choix
+            .iter()
+            .filter(|(id, _, acc)| dernieres.get(id) != Some(acc))
+            .collect();
+        let usages_sortie: Vec<(String, bool)> =
+            choix.iter().map(|(_, c, a)| (c.to_string(), *a)).collect();
         if changes.is_empty() {
             return Ok((
                 tx,
@@ -1227,7 +1501,9 @@ impl PgEnt {
         }
         // Valeur de la décision : `retire` (tout ce qui change était accordé), `refuse` (rien d'accordé), sinon `accorde`.
         let tout_faux = changes.iter().all(|(_, _, a)| !*a);
-        let etait_accorde = changes.iter().all(|(id, _, _)| dernieres.get(id) == Some(&true));
+        let etait_accorde = changes
+            .iter()
+            .all(|(id, _, _)| dernieres.get(id) == Some(&true));
         let decision = if tout_faux && etait_accorde {
             "retire"
         } else if tout_faux {
@@ -1236,43 +1512,67 @@ impl PgEnt {
             "accorde"
         };
         // Preuve (socle 7) : demandée pour un don, jamais pour un retrait (R-FC15). S2 sans brique : refus (pas de simulation).
-        let (preuve, preuve_d6): (Option<Uuid>, Option<PreuveRetenue>) = if decision == "retire" || o.preuve_min == "S0" {
-            (None, None)
-        } else {
-            match preuve_demandee {
-                Preuve::Port(signature) => (
-                    signature
-                        .signer(DemandeSignature {
-                            etablissement_id: etab,
-                            objet_code: &o.code,
-                            version_numero: numero,
-                            empreinte_version: &empreinte_v,
-                            decideur_user_id: user,
-                            qualite,
-                            niveau: &o.preuve_min,
-                        })
-                        .await?,
-                    None,
-                ),
-                // Un refus ne demande aucune signature (il protège) : seule une décision qui accorde doit être prouvée.
-                Preuve::D6(_) if decision == "refuse" => (None, None),
-                Preuve::D6(signature_id) => {
-                    let r = self
-                        .verifier_signature_d6(&mut tx, etab, user, sujet, &o.code, o.id, version_id, &o.preuve_min, signature_id)
-                        .await?;
-                    (Some(signature_id), Some(r))
+        let (preuve, preuve_d6): (Option<Uuid>, Option<PreuveRetenue>) =
+            if decision == "retire" || o.preuve_min == "S0" {
+                (None, None)
+            } else {
+                match preuve_demandee {
+                    Preuve::Port(signature) => (
+                        signature
+                            .signer(DemandeSignature {
+                                etablissement_id: etab,
+                                objet_code: &o.code,
+                                version_numero: numero,
+                                empreinte_version: &empreinte_v,
+                                decideur_user_id: user,
+                                qualite,
+                                niveau: &o.preuve_min,
+                            })
+                            .await?,
+                        None,
+                    ),
+                    // Un refus ne demande aucune signature (il protège) : seule une décision qui accorde doit être prouvée.
+                    Preuve::D6(_) if decision == "refuse" => (None, None),
+                    Preuve::D6(signature_id) => {
+                        let r = self
+                            .verifier_signature_d6(
+                                &mut tx,
+                                etab,
+                                user,
+                                sujet,
+                                &o.code,
+                                o.id,
+                                version_id,
+                                &o.preuve_min,
+                                signature_id,
+                            )
+                            .await?;
+                        (Some(signature_id), Some(r))
+                    }
                 }
-            }
-        };
+            };
         let maintenant = Utc::now();
         let id = Uuid::new_v4();
-        let mut elements = vec![empreinte_v.clone(), sujet.to_string(), user.to_string(), qualite.to_string(), decision.to_string()];
-        let mut lignes: Vec<String> = changes.iter().map(|(_, c, a)| format!("{c}={}", u8::from(*a))).collect();
+        let mut elements = vec![
+            empreinte_v.clone(),
+            sujet.to_string(),
+            user.to_string(),
+            qualite.to_string(),
+            decision.to_string(),
+        ];
+        let mut lignes: Vec<String> = changes
+            .iter()
+            .map(|(_, c, a)| format!("{c}={}", u8::from(*a)))
+            .collect();
         lignes.sort();
         elements.push(lignes.join(","));
         elements.push(maintenant.to_rfc3339());
         let refs: Vec<&str> = elements.iter().map(String::as_str).collect();
-        let (eleve_sujet, personne_sujet) = if o.sujet_type == "personne" { (None, Some(sujet)) } else { (Some(sujet), None) };
+        let (eleve_sujet, personne_sujet) = if o.sujet_type == "personne" {
+            (None, Some(sujet))
+        } else {
+            (Some(sujet), None)
+        };
         sqlx::query(
             "INSERT INTO ent_acc_decision
                 (id, etablissement_id, objet_id, version_id, sujet_eleve_id, sujet_personne_id, decideur_user_id, qualite,
@@ -1326,7 +1626,11 @@ impl PgEnt {
         journaliser(
             &mut tx,
             etab,
-            if decision == "retire" { "retrait" } else { "decision" },
+            if decision == "retire" {
+                "retrait"
+            } else {
+                "decision"
+            },
             Some(o.id),
             Some(version_id),
             eleve_sujet,
@@ -1372,18 +1676,44 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if autres.is_some() {
-                publier_evt(&mut tx, etab, evenements::DESACCORD, o.id, eleve_sujet, user, json!({ "objet_id": o.id }))
-                    .await?;
+                publier_evt(
+                    &mut tx,
+                    etab,
+                    evenements::DESACCORD,
+                    o.id,
+                    eleve_sujet,
+                    user,
+                    json!({ "objet_id": o.id }),
+                )
+                .await?;
                 // FO3 : le désaccord est **remonté** au dossier de l'élève (socle 4) pour l'image et la sortie : il bloque
                 // alors tous les objets de la famille jusqu'à sa levée (pièce et motif).
                 if let (Some(eleve), Some(famille)) = (eleve_sujet, o.desaccord_objet.as_deref()) {
                     if famille == "image" || famille == "sortie" {
-                        self.ouvrir_desaccord(&mut tx, etab, eleve, famille, Some(o.id), "accord", user).await?;
+                        self.ouvrir_desaccord(
+                            &mut tx,
+                            etab,
+                            eleve,
+                            famille,
+                            Some(o.id),
+                            "accord",
+                            user,
+                        )
+                        .await?;
                     }
                 }
             }
         }
-        Ok((tx, MaDecision { decision_id: id, decision: decision.to_string(), qualite: qualite.to_string(), version: numero, usages: usages_sortie }))
+        Ok((
+            tx,
+            MaDecision {
+                decision_id: id,
+                decision: decision.to_string(),
+                qualite: qualite.to_string(),
+                version: numero,
+                usages: usages_sortie,
+            },
+        ))
     }
 
     // -----------------------------------------------------------------------
@@ -1392,7 +1722,11 @@ impl PgEnt {
 
     /// « Mes accords » : par enfant (et pour moi-même) et par objet, les usages, **ma** décision, la version et la date.
     /// Jamais la décision d'un autre titulaire (R-FC16, R-FC58).
-    pub async fn accords_mes_accords(&self, etab: Uuid, user: Uuid) -> Result<Vec<MesAccordsSujet>, EntDbError> {
+    pub async fn accords_mes_accords(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+    ) -> Result<Vec<MesAccordsSujet>, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let objets: Vec<ObjetLigne> = sqlx::query_as(&format!(
@@ -1426,8 +1760,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut sortie = Vec::new();
-        let mut sujets: Vec<(Option<Uuid>, Uuid, String)> =
-            enfants.into_iter().map(|(id, p)| (Some(id), id, p)).collect();
+        let mut sujets: Vec<(Option<Uuid>, Uuid, String)> = enfants
+            .into_iter()
+            .map(|(id, p)| (Some(id), id, p))
+            .collect();
         if let Some((pid, prenom)) = personne {
             sujets.push((None, pid, prenom.unwrap_or_default()));
         }
@@ -1439,12 +1775,17 @@ impl PgEnt {
                 }
                 let qualite: &'static str = match eleve {
                     None => "personne_soi",
-                    Some(e) => match self.qualite_decideur(&mut conn, etab, user, e, o, jour).await? {
+                    Some(e) => match self
+                        .qualite_decideur(&mut conn, etab, user, e, o, jour)
+                        .await?
+                    {
                         Some(q) => q,
                         None => continue,
                     },
                 };
-                let Some((version_id, numero, texte, _, relue)) = version_en_cours(&mut conn, etab, o.id).await? else {
+                let Some((version_id, numero, texte, _, relue)) =
+                    version_en_cours(&mut conn, etab, o.id).await?
+                else {
                     continue;
                 };
                 // Mes dernières décisions par usage (jamais celles d'un autre décideur).
@@ -1521,13 +1862,24 @@ impl PgEnt {
                         ma_decision: m.map(|m| m.1),
                         decide_le: m.map(|m| m.2),
                         a_renouveler: m.is_none()
-                            && ma_premiere.is_some_and(|mv| couvertures.get(&uid).is_some_and(|c| mv < *c)),
-                        preuve: m.map(|m| if m.3.is_some() { "signature".to_string() } else { "en_ligne".to_string() }),
+                            && ma_premiere
+                                .is_some_and(|mv| couvertures.get(&uid).is_some_and(|c| mv < *c)),
+                        preuve: m.map(|m| {
+                            if m.3.is_some() {
+                                "signature".to_string()
+                            } else {
+                                "en_ligne".to_string()
+                            }
+                        }),
                     });
                 }
             }
             if !accords.is_empty() {
-                sortie.push(MesAccordsSujet { eleve_id: eleve, prenom, accords });
+                sortie.push(MesAccordsSujet {
+                    eleve_id: eleve,
+                    prenom,
+                    accords,
+                });
             }
         }
         Ok(sortie)
@@ -1540,10 +1892,22 @@ impl PgEnt {
 
 /// Objets de consentement administratif du socle 4 (`ent_personne_consentement`, 275) → (objet d'accord, usage).
 const REPRISE_275: [(&str, &str, &str); 4] = [
-    ("diffusion_associations_parents", "coordonnees_associations", "liste_parents_association"),
-    ("diffusion_transport", "coordonnees_transport", "transporteur"),
+    (
+        "diffusion_associations_parents",
+        "coordonnees_associations",
+        "liste_parents_association",
+    ),
+    (
+        "diffusion_transport",
+        "coordonnees_transport",
+        "transporteur",
+    ),
     ("photo_remise", "photo_personne_autorisee", "remise_accueil"),
-    ("annuaire_parents_classe", "liste_representants", "liste_classe"),
+    (
+        "annuaire_parents_classe",
+        "liste_representants",
+        "liste_classe",
+    ),
 ];
 
 impl PgEnt {
@@ -1613,15 +1977,34 @@ impl PgEnt {
                         bilan.ignorees += 1;
                         continue;
                     }
-                    let (regle, avis, droit, preuve, validite, desaccord, du_catalogue) = match cat {
+                    let (regle, avis, droit, preuve, validite, desaccord, du_catalogue) = match cat
+                    {
                         Some((_, r, a, d, p, v, z)) => (r, a, d, p, v, z, true),
                         None => (
-                            if crate::formulaires::regle_par_defaut(Some(&code)) == crate::formulaires::Regle::Tous { "tous" } else { "un" }
-                                .to_string(),
+                            if crate::formulaires::regle_par_defaut(Some(&code))
+                                == crate::formulaires::Regle::Tous
+                            {
+                                "tous"
+                            } else {
+                                "un"
+                            }
+                            .to_string(),
                             None,
-                            Some(if nature == "autorisation" { "autoriser_sorties" } else { "signer_documents" }.to_string()),
+                            Some(
+                                if nature == "autorisation" {
+                                    "autoriser_sorties"
+                                } else {
+                                    "signer_documents"
+                                }
+                                .to_string(),
+                            ),
                             "S1".to_string(),
-                            if nature == "autorisation" { "evenement" } else { "annee_scolaire" }.to_string(),
+                            if nature == "autorisation" {
+                                "evenement"
+                            } else {
+                                "annee_scolaire"
+                            }
+                            .to_string(),
                             None,
                             false,
                         ),
@@ -1784,7 +2167,19 @@ impl PgEnt {
             .map_err(db)?;
             bilan.deja_reprises += (total as usize).saturating_sub(inserees as usize);
         }
-        journaliser(&mut tx, etab, "reprise", None, None, None, None, acteur, Some(bilan.decisions as i32), Some("formulaire_193")).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "reprise",
+            None,
+            None,
+            None,
+            None,
+            acteur,
+            Some(bilan.decisions as i32),
+            Some("formulaire_193"),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(bilan)
     }
@@ -1808,21 +2203,29 @@ impl PgEnt {
                 objet_par_code(&mut c, etab, objet_code).await?
             };
             if existe.is_none() {
-                self.accords_activer_objet(etab, acteur, role, objet_code).await?;
+                self.accords_activer_objet(etab, acteur, role, objet_code)
+                    .await?;
                 bilan.objets += 1;
             }
             let publiee = {
                 let mut c = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                let o = objet_par_code(&mut c, etab, objet_code).await?.ok_or_else(introuvable)?;
+                let o = objet_par_code(&mut c, etab, objet_code)
+                    .await?
+                    .ok_or_else(introuvable)?;
                 version_en_cours(&mut c, etab, o.id).await?.is_some()
             };
             if !publiee {
-                self.accords_publier_version(etab, acteur, role, objet_code, None).await?;
+                self.accords_publier_version(etab, acteur, role, objet_code, None)
+                    .await?;
                 bilan.versions += 1;
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
-            let (version_id, _, _, _, _) = version_en_cours(&mut tx, etab, o.id).await?.ok_or_else(introuvable)?;
+            let o = objet_par_code(&mut tx, etab, objet_code)
+                .await?
+                .ok_or_else(introuvable)?;
+            let (version_id, _, _, _, _) = version_en_cours(&mut tx, etab, o.id)
+                .await?
+                .ok_or_else(introuvable)?;
             let (usage_id,): (Uuid,) = sqlx::query_as(
                 "SELECT id FROM ent_acc_usage WHERE etablissement_id = $1 AND objet_id = $2 AND code = $3",
             )
@@ -1895,8 +2298,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
             bilan.decisions += (inserees + retraits) as usize;
-            journaliser(&mut tx, etab, "reprise", Some(o.id), Some(version_id), None, None, acteur, Some((inserees + retraits) as i32), Some("personne_consentement_275"))
-                .await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "reprise",
+                Some(o.id),
+                Some(version_id),
+                None,
+                None,
+                acteur,
+                Some((inserees + retraits) as i32),
+                Some("personne_consentement_275"),
+            )
+            .await?;
             tx.commit().await.map_err(db)?;
         }
         Ok(bilan)

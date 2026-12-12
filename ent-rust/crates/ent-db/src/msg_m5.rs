@@ -21,7 +21,9 @@ use domain_eleve::{DomainError, MsgPiece};
 use ent_auth::Role;
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_object::presign::Disposition;
-use ent_object::upload::{AnalyseurAntivirus, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse};
+use ent_object::upload::{
+    AnalyseurAntivirus, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse,
+};
 use ent_object::ObjectStore;
 use serde::Serialize;
 use serde_json::json;
@@ -89,7 +91,12 @@ pub fn png_nettoye(entree: &[u8]) -> Result<Vec<u8>, &'static str> {
         if pos + 12 > entree.len() {
             return Err("image PNG tronquée");
         }
-        let longueur = u32::from_be_bytes([entree[pos], entree[pos + 1], entree[pos + 2], entree[pos + 3]]) as usize;
+        let longueur = u32::from_be_bytes([
+            entree[pos],
+            entree[pos + 1],
+            entree[pos + 2],
+            entree[pos + 3],
+        ]) as usize;
         let fin = pos
             .checked_add(12)
             .and_then(|x| x.checked_add(longueur))
@@ -97,7 +104,12 @@ pub fn png_nettoye(entree: &[u8]) -> Result<Vec<u8>, &'static str> {
         if fin > entree.len() {
             return Err("image PNG tronquée");
         }
-        let genre: [u8; 4] = [entree[pos + 4], entree[pos + 5], entree[pos + 6], entree[pos + 7]];
+        let genre: [u8; 4] = [
+            entree[pos + 4],
+            entree[pos + 5],
+            entree[pos + 6],
+            entree[pos + 7],
+        ];
         if premier && &genre != b"IHDR" {
             return Err("image PNG illisible");
         }
@@ -165,8 +177,14 @@ fn jours_depuis_env(nom: &str, defaut: i64) -> i64 {
 /// (0 à 365 jours), sinon 7 et 30 jours.
 pub fn retention_pieces_msg_depuis_env() -> (i64, i64) {
     (
-        jours_depuis_env("ENT_MSG_PIECES_INFECTEES_RETENTION_JOURS", RETENTION_MSG_INFECTEES_JOURS),
-        jours_depuis_env("ENT_MSG_PIECES_REJETEES_RETENTION_JOURS", RETENTION_MSG_REJETEES_JOURS),
+        jours_depuis_env(
+            "ENT_MSG_PIECES_INFECTEES_RETENTION_JOURS",
+            RETENTION_MSG_INFECTEES_JOURS,
+        ),
+        jours_depuis_env(
+            "ENT_MSG_PIECES_REJETEES_RETENTION_JOURS",
+            RETENTION_MSG_REJETEES_JOURS,
+        ),
     )
 }
 
@@ -205,7 +223,8 @@ struct LignePiece {
     created_by_user_id: Uuid,
 }
 
-const COLONNES_PIECE: &str = "p.fil_id, p.message_id, p.nom, p.mime_type, p.etat, p.created_at, p.storage_key, p.sha256,
+const COLONNES_PIECE: &str =
+    "p.fil_id, p.message_id, p.nom, p.mime_type, p.etat, p.created_at, p.storage_key, p.sha256,
     p.cle_objet_servi, p.sha256_servi, p.mime_servi, p.taille_servie,
     (m.retire_le IS NOT NULL) AS retire, p.created_by_user_id";
 
@@ -224,7 +243,11 @@ struct PieceAServir {
 }
 
 impl PgEnt {
-    async fn ligne_piece(&self, etab: Uuid, piece_id: Uuid) -> Result<Option<LignePiece>, EntDbError> {
+    async fn ligne_piece(
+        &self,
+        etab: Uuid,
+        piece_id: Uuid,
+    ) -> Result<Option<LignePiece>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query_as::<_, LignePiece>(&format!(
             "SELECT {COLONNES_PIECE}
@@ -252,7 +275,10 @@ impl PgEnt {
         role: &str,
         piece_id: Uuid,
     ) -> Result<PieceAServir, EntDbError> {
-        let ligne = self.ligne_piece(etab, piece_id).await?.ok_or_else(introuvable)?;
+        let ligne = self
+            .ligne_piece(etab, piece_id)
+            .await?
+            .ok_or_else(introuvable)?;
         let fil = self
             .messages
             .get_fil(etab, ligne.fil_id)
@@ -261,7 +287,11 @@ impl PgEnt {
         if !self.actor_can_access_fil(etab, user, role, &fil).await? {
             return Err(introuvable());
         }
-        if !self.messages.message_remis_pour(etab, ligne.message_id, user).await? {
+        if !self
+            .messages
+            .message_remis_pour(etab, ligne.message_id, user)
+            .await?
+        {
             return Err(introuvable());
         }
         // R-M32 : la pièce d'un message retiré est conservée, plus servie.
@@ -271,7 +301,10 @@ impl PgEnt {
         match ligne.etat.as_str() {
             "saine" => {}
             "en_quarantaine" => {
-                return Err(EntDbError::Refus(RefusMetier::Conflit, "pièce en cours d'analyse"));
+                return Err(EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "pièce en cours d'analyse",
+                ));
             }
             _ => return Err(EntDbError::Refus(RefusMetier::Conflit, "pièce refusée")),
         }
@@ -334,8 +367,12 @@ impl PgEnt {
         role: &str,
         piece_id: Uuid,
     ) -> Result<MsgPiece, EntDbError> {
-        let p = self.piece_a_servir(etab, actor_user_id, role, piece_id).await?;
-        let octets = self.lire_objet_empreinte(etab, &p.cle, Some(&p.sha256)).await?;
+        let p = self
+            .piece_a_servir(etab, actor_user_id, role, piece_id)
+            .await?;
+        let octets = self
+            .lire_objet_empreinte(etab, &p.cle, Some(&p.sha256))
+            .await?;
         self.journaliser_acces_piece(etab, actor_user_id, &p, "telechargement")
             .await?;
         Ok(MsgPiece {
@@ -380,7 +417,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let piece_id = id.ok_or_else(introuvable)?;
         let p = self.piece_a_servir(etab, user, role, piece_id).await?;
-        self.journaliser_acces_piece(etab, user, &p, "ouverture").await?;
+        self.journaliser_acces_piece(etab, user, &p, "ouverture")
+            .await?;
         Ok(true)
     }
 
@@ -399,7 +437,9 @@ impl PgEnt {
         if !self.presigner().peut_servir_par_application() {
             return Err(EntDbError::LiensIndisponibles);
         }
-        let p = self.piece_a_servir(etab, actor_user_id, role, piece_id).await?;
+        let p = self
+            .piece_a_servir(etab, actor_user_id, role, piece_id)
+            .await?;
         if !self.objet_existe(&p.cle).await? {
             return Err(EntDbError::FichierAbsent);
         }
@@ -412,7 +452,8 @@ impl PgEnt {
             &p.mime,
             DUREE_LIEN_PIECE_SECS,
         )?;
-        self.journaliser_acces_piece(etab, actor_user_id, &p, "lien").await?;
+        self.journaliser_acces_piece(etab, actor_user_id, &p, "lien")
+            .await?;
         self.tracer_acces_sensible(
             etab,
             actor_user_id,
@@ -448,7 +489,9 @@ impl PgEnt {
         // L'original est sous `{etab}/messages/` : un autre établissement ou un autre espace est refusé. (Les jumeaux d'un
         // fil dédoublé partagent l'original de la pièce copiée : la clé n'est donc pas liée à l'identifiant de la ligne.)
         if !cle.starts_with(&format!("{etab}/messages/")) || cle.contains("..") {
-            return self.conclure_piece(etab, piece_id, "rejetee", "clé d'objet inattendue").await;
+            return self
+                .conclure_piece(etab, piece_id, "rejetee", "clé d'objet inattendue")
+                .await;
         }
         let original = self.lire_objet_empreinte(etab, cle, Some(sha)).await?;
         // 1. Antivirus (client réseau synchrone : fil bloquant). Fermé par défaut : indisponible → quarantaine.
@@ -483,16 +526,20 @@ impl PgEnt {
             }
             VerdictAnalyse::Infecte(nom) => {
                 let motif = format!("menace : {}", nom.chars().take(80).collect::<String>());
-                return self.conclure_piece(etab, piece_id, "infectee", &motif).await;
+                return self
+                    .conclure_piece(etab, piece_id, "infectee", &motif)
+                    .await;
             }
             VerdictAnalyse::Sain => {}
         }
         // 2. Forme : la validation du dépôt est relue sur l'original (une pièce reprise de l'historique n'a pas
         //    forcément passé la politique actuelle : macros, SVG actif, type annoncé).
-        let valide = match self
-            .uploads
-            .valider(UsageFichier::PieceMessage, &l.nom, Some(&l.mime_type), &original)
-        {
+        let valide = match self.uploads.valider(
+            UsageFichier::PieceMessage,
+            &l.nom,
+            Some(&l.mime_type),
+            &original,
+        ) {
             Ok(v) => v,
             Err(e) => {
                 let motif: String = e.to_string().chars().take(200).collect();
@@ -511,10 +558,12 @@ impl PgEnt {
             },
             // F3 : sans EXIF ni GPS, mais l'**orientation** est gardée sous la forme d'un segment minimal (la seule balise
             // d'orientation) : la photo s'affiche à l'endroit, sans décodage ni réencodage des pixels (D-062, comme E9).
-            TypeFichier::Jpeg => match crate::photo_nettoyage::sans_metadonnees("image/jpeg", &original) {
-                Ok(j) => (j, valide.mime, valide.extension),
-                Err(m) => return self.conclure_piece(etab, piece_id, "rejetee", m).await,
-            },
+            TypeFichier::Jpeg => {
+                match crate::photo_nettoyage::sans_metadonnees("image/jpeg", &original) {
+                    Ok(j) => (j, valide.mime, valide.extension),
+                    Err(m) => return self.conclure_piece(etab, piece_id, "rejetee", m).await,
+                }
+            }
             TypeFichier::Png => match png_nettoye(&original) {
                 Ok(o) => (o, valide.mime, valide.extension),
                 Err(m) => return self.conclure_piece(etab, piece_id, "rejetee", m).await,
@@ -545,7 +594,8 @@ impl PgEnt {
         if r.rows_affected() != 1 {
             return Ok(IssueAnalyse::DejaTraitee);
         }
-        self.publier_piece_analysee(etab, piece_id, l.fil_id, "saine").await?;
+        self.publier_piece_analysee(etab, piece_id, l.fil_id, "saine")
+            .await?;
         Ok(IssueAnalyse::Saine)
     }
 
@@ -576,7 +626,8 @@ impl PgEnt {
         let Some((fil_id,)) = fil else {
             return Ok(IssueAnalyse::DejaTraitee);
         };
-        self.publier_piece_analysee(etab, piece_id, fil_id, etat).await?;
+        self.publier_piece_analysee(etab, piece_id, fil_id, etat)
+            .await?;
         Ok(if etat == "infectee" {
             IssueAnalyse::Infectee
         } else {
@@ -629,7 +680,10 @@ impl PgEnt {
         let mut bilan = BilanAnalysePieces::default();
         let mut indisponibles = 0usize;
         for (id,) in ids {
-            let issue = match self.analyser_piece_message(etab, id, antivirus.clone()).await {
+            let issue = match self
+                .analyser_piece_message(etab, id, antivirus.clone())
+                .await
+            {
                 Ok(i) => i,
                 Err(e) => {
                     // Ni nom ni clé dans le journal : l'identifiant de la pièce et la cause seulement.
@@ -731,7 +785,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(RapportRepriseM5 { reprise, analyse, restent_en_quarantaine: restent })
+        Ok(RapportRepriseM5 {
+            reprise,
+            analyse,
+            restent_en_quarantaine: restent,
+        })
     }
 
     // ───────────────────────── Purge des pièces refusées (M5) ─────────────────────────
@@ -836,7 +894,11 @@ impl PgEnt {
     /// Le droit **de ce lecteur** sur un document du socle 7, **sans effet de bord** (ni trace, ni accusé, ni octet
     /// lu) : un titulaire le retrouve dans son coffre (droit du jour : lien, autorité parentale, majorité), un
     /// personnel par le droit de lecture du domaine du document sur son sujet.
-    async fn document_lisible_par(&self, a: &Acteur<'_>, document_id: Uuid) -> Result<Option<String>, EntDbError> {
+    async fn document_lisible_par(
+        &self,
+        a: &Acteur<'_>,
+        document_id: Uuid,
+    ) -> Result<Option<String>, EntDbError> {
         if let Some(ligne) = self
             .coffre_for_actor(a, &FiltreCoffre::default())
             .await?
@@ -845,7 +907,9 @@ impl PgEnt {
         {
             return Ok(Some(ligne.titre));
         }
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let doc: Option<(String, Option<Uuid>, String, String, String)> = sqlx::query_as(
             "SELECT domaine, eleve_id, sensibilite, etat, titre FROM ent_doc_document
               WHERE etablissement_id = $1 AND id = $2",
@@ -872,8 +936,15 @@ impl PgEnt {
     }
 
     /// L'élève à porter par un événement du fil : jamais pour un fil C3.
-    pub(crate) async fn eleve_pour_evenement(&self, fil: &domain_eleve::MsgFil) -> Result<Option<Uuid>, EntDbError> {
-        Ok(if self.fil_est_c3(fil.etablissement_id, fil.id).await? { None } else { Some(fil.eleve_id) })
+    pub(crate) async fn eleve_pour_evenement(
+        &self,
+        fil: &domain_eleve::MsgFil,
+    ) -> Result<Option<Uuid>, EntDbError> {
+        Ok(if self.fil_est_c3(fil.etablissement_id, fil.id).await? {
+            None
+        } else {
+            Some(fil.eleve_id)
+        })
     }
 
     /// Détruit des objets de messagerie au magasin **puis** les marque supprimés au registre (`ent_objet`). Au mieux :
@@ -946,15 +1017,27 @@ impl PgEnt {
         message_id: Uuid,
         document_id: Uuid,
     ) -> Result<CarteDocument, EntDbError> {
-        let msg = self.messages.get_message(etab, message_id).await?.ok_or_else(introuvable)?;
-        let fil = self.messages.get_fil(etab, msg.fil_id).await?.ok_or_else(introuvable)?;
+        let msg = self
+            .messages
+            .get_message(etab, message_id)
+            .await?
+            .ok_or_else(introuvable)?;
+        let fil = self
+            .messages
+            .get_fil(etab, msg.fil_id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !self.actor_can_access_fil(etab, user, role, &fil).await? {
             return Err(introuvable());
         }
         if msg.auteur_user_id != user {
             return Err(EntDbError::Forbidden);
         }
-        let acteur = Acteur { etablissement_id: etab, user_id: user, role };
+        let acteur = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role,
+        };
         let Some(titre) = self.document_lisible_par(&acteur, document_id).await? else {
             // Même réponse que pour un document inexistant : aucun indice.
             return Err(introuvable());
@@ -969,7 +1052,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if nb >= CARTES_MAX_PAR_MESSAGE {
-            return Err(EntDbError::SaisieInvalide("5 documents au plus par message"));
+            return Err(EntDbError::SaisieInvalide(
+                "5 documents au plus par message",
+            ));
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
@@ -986,7 +1071,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier("ce document est déjà joint à ce message"));
+            return Err(EntDbError::ConflitDossier(
+                "ce document est déjà joint à ce message",
+            ));
         }
         tx.commit().await.map_err(db)?;
         let c3 = self.fil_est_c3(etab, msg.fil_id).await?;
@@ -1022,7 +1109,11 @@ impl PgEnt {
         role: &str,
         fil_id: Uuid,
     ) -> Result<Vec<CarteDocument>, EntDbError> {
-        let fil = self.messages.get_fil(etab, fil_id).await?.ok_or_else(introuvable)?;
+        let fil = self
+            .messages
+            .get_fil(etab, fil_id)
+            .await?
+            .ok_or_else(introuvable)?;
         if !self.actor_can_access_fil(etab, user, role, &fil).await? {
             return Err(introuvable());
         }
@@ -1042,11 +1133,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let acteur = Acteur { etablissement_id: etab, user_id: user, role };
+        let acteur = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role,
+        };
         let mut vues = Vec::with_capacity(cartes.len());
         for (id, message_id, document_id) in cartes {
             let titre = self.document_lisible_par(&acteur, document_id).await?;
-            vues.push(CarteDocument { id, message_id, document_id, lisible: titre.is_some(), titre });
+            vues.push(CarteDocument {
+                id,
+                message_id,
+                document_id,
+                lisible: titre.is_some(),
+                titre,
+            });
         }
         Ok(vues)
     }
@@ -1072,14 +1173,22 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let (fil_id, document_id) = c.ok_or_else(introuvable)?;
         // Le lecteur doit toujours lire le fil (un participant retiré n'ouvre plus rien) …
-        let cartes = self.cartes_du_fil_for_actor(etab, user, role, fil_id).await?;
+        let cartes = self
+            .cartes_du_fil_for_actor(etab, user, role, fil_id)
+            .await?;
         // … et la carte doit être servie (message ni retiré ni différé) et lisible par lui.
         let Some(carte) = cartes.iter().find(|x| x.id == carte_id && x.lisible) else {
             return Err(introuvable());
         };
         let titre = carte.titre.clone().unwrap_or_default();
-        let acteur = Acteur { etablissement_id: etab, user_id: user, role };
-        let d = self.lire_document_for_actor(&acteur, document_id, None).await?;
+        let acteur = Acteur {
+            etablissement_id: etab,
+            user_id: user,
+            role,
+        };
+        let d = self
+            .lire_document_for_actor(&acteur, document_id, None)
+            .await?;
         // F5 : type et nom selon le document **réel** (signature des octets), jamais un PDF supposé.
         let (mime, ext) = match detecter_type(&d.octets) {
             Some(t) => (t.mime(), t.extension()),
@@ -1087,14 +1196,28 @@ impl PgEnt {
         };
         let base: String = titre
             .chars()
-            .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect::<String>()
             .trim()
             .chars()
             .take(80)
             .collect();
-        let base = if base.is_empty() { "document".to_string() } else { base };
-        Ok(CarteOuverte { nom: format!("{base}.{ext}"), mime, octets: d.octets })
+        let base = if base.is_empty() {
+            "document".to_string()
+        } else {
+            base
+        };
+        Ok(CarteOuverte {
+            nom: format!("{base}.{ext}"),
+            mime,
+            octets: d.octets,
+        })
     }
 }
 

@@ -1,8 +1,8 @@
+use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{DomainError, JournalEntree};
 use sqlx::PgPool;
 use uuid::Uuid;
-use crate::tenant_tx::TenantTx;
 
 pub struct PgJournalRepo {
     pool: PgPool,
@@ -18,7 +18,9 @@ impl PgJournalRepo {
     /// laisser aucune trace dans le journal de celui-ci). Renvoie `false` dans
     /// ce cas.
     pub async fn insert(&self, e: &JournalEntree) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let r = sqlx::query(
             r#"
             INSERT INTO ent_journal_modif (
@@ -57,7 +59,9 @@ impl PgJournalRepo {
         famille_seulement: bool,
         limit: i64,
     ) -> Result<Vec<JournalEntree>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(map_sqlx)?;
         let rows = if famille_seulement {
             sqlx::query_as::<_, Row>(
                 r#"
@@ -116,7 +120,11 @@ impl PgJournalRepo {
         .bind(etablissement_id)
         .bind(domaine)
         .bind(limit)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(Row::into_entree).collect())

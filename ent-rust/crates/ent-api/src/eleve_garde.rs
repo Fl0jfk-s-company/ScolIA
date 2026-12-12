@@ -22,7 +22,11 @@ pub fn eleve_du_chemin(chemin: &str) -> Option<Uuid> {
 }
 
 /// Couche d'`app()`.
-pub async fn exiger_eleve_visible(State(state): State<AppState>, req: Request, next: Next) -> Response {
+pub async fn exiger_eleve_visible(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
     let Some(eleve) = eleve_du_chemin(req.uri().path()) else {
         return next.run(req).await;
     };
@@ -33,7 +37,12 @@ pub async fn exiger_eleve_visible(State(state): State<AppState>, req: Request, n
     };
     match state
         .ent
-        .eleve_cache_au_tiers(session.etablissement_id, session.user_id, &session.role, eleve)
+        .eleve_cache_au_tiers(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            eleve,
+        )
         .await
     {
         Ok(false) => next.run(Request::from_parts(parts, body)).await,
@@ -51,7 +60,10 @@ mod tests {
     fn chemin_eleve() {
         let id = Uuid::from_u128(7);
         assert_eq!(eleve_du_chemin(&format!("/eleves/{id}")), Some(id));
-        assert_eq!(eleve_du_chemin(&format!("/eleves/{id}/identite/x")), Some(id));
+        assert_eq!(
+            eleve_du_chemin(&format!("/eleves/{id}/identite/x")),
+            Some(id)
+        );
         assert_eq!(eleve_du_chemin("/eleves/pastilles"), None);
         assert_eq!(eleve_du_chemin("/eleves"), None);
         assert_eq!(eleve_du_chemin("/sante/eleves/x"), None);
@@ -63,10 +75,19 @@ mod tests {
     fn mime_de_photo_par_signature() {
         use crate::routes::mime_image_par_signature as mime;
         assert_eq!(mime(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 16]), "image/jpeg");
-        assert_eq!(mime(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]), "image/png");
+        assert_eq!(
+            mime(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]),
+            "image/png"
+        );
         assert_eq!(mime(b"RIFF\x00\x00\x00\x00WEBPVP8 "), "image/webp");
-        assert_eq!(mime(b"<html><script>alert(1)</script>"), "application/octet-stream");
-        assert_eq!(mime(b"<svg xmlns='http://www.w3.org/2000/svg'/>"), "application/octet-stream");
+        assert_eq!(
+            mime(b"<html><script>alert(1)</script>"),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            mime(b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            "application/octet-stream"
+        );
         assert_eq!(mime(&[]), "application/octet-stream");
     }
 }

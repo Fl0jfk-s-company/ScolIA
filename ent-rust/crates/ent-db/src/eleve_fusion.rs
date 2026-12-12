@@ -198,7 +198,11 @@ fn objet_cle(t: &TableEleve) -> String {
 
 /// `k("id" text, …)` : la définition de colonnes pour `jsonb_to_record(set)`.
 fn definition_cle(t: &TableEleve) -> String {
-    let cols: Vec<String> = t.cle_hors_eleve().iter().map(|c| format!("{} text", guillemets(c))).collect();
+    let cols: Vec<String> = t
+        .cle_hors_eleve()
+        .iter()
+        .map(|c| format!("{} text", guillemets(c)))
+        .collect();
     format!("k({})", cols.join(", "))
 }
 
@@ -216,14 +220,25 @@ fn est_conflit_d_unicite(e: &sqlx::Error) -> bool {
 }
 
 async fn point_de_reprise(tx: &mut TenantTx<'static>, nom: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&format!("SAVEPOINT {nom}")).execute(&mut **tx).await.map(|_| ())
+    sqlx::query(&format!("SAVEPOINT {nom}"))
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
 }
 async fn revenir_au_point(tx: &mut TenantTx<'static>, nom: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&format!("ROLLBACK TO SAVEPOINT {nom}")).execute(&mut **tx).await?;
-    sqlx::query(&format!("RELEASE SAVEPOINT {nom}")).execute(&mut **tx).await.map(|_| ())
+    sqlx::query(&format!("ROLLBACK TO SAVEPOINT {nom}"))
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(&format!("RELEASE SAVEPOINT {nom}"))
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
 }
 async fn liberer_point(tx: &mut TenantTx<'static>, nom: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&format!("RELEASE SAVEPOINT {nom}")).execute(&mut **tx).await.map(|_| ())
+    sqlx::query(&format!("RELEASE SAVEPOINT {nom}"))
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
 }
 
 /// Drapeaux locaux à la transaction : la garde des tables immuables accepte le repointage de
@@ -245,9 +260,14 @@ async fn desarmer_drapeaux(tx: &mut TenantTx<'static>) -> Result<(), sqlx::Error
 
 /// Colonnes d'`ent_eleve` qui sont des projections de tables déplacées (statut dérivé, dates,
 /// INE, badge) : sauvegardées avant la fusion, restaurées à la défusion.
-const PROJECTIONS: &str = "status, statut, date_entree, date_sortie, motif_sortie, ine, numero_badge";
+const PROJECTIONS: &str =
+    "status, statut, date_entree, date_sortie, motif_sortie, ine, numero_badge";
 
-async fn lire_projections(tx: &mut TenantTx<'static>, etab: Uuid, eleve: Uuid) -> Result<Value, sqlx::Error> {
+async fn lire_projections(
+    tx: &mut TenantTx<'static>,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Value, sqlx::Error> {
     sqlx::query_scalar(&format!(
         "SELECT to_jsonb(p) FROM (SELECT {PROJECTIONS} FROM ent_eleve WHERE etablissement_id = $1 AND id = $2) p"
     ))
@@ -290,8 +310,16 @@ async fn ecrire_projections(
 }
 
 /// Projections recalculées par la base (après un déplacement) pour un élève.
-async fn recalculer_projections(tx: &mut TenantTx<'static>, etab: Uuid, eleve: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT ent_eleve_scolarite_projeter($1, $2)").bind(etab).bind(eleve).execute(&mut **tx).await?;
+async fn recalculer_projections(
+    tx: &mut TenantTx<'static>,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT ent_eleve_scolarite_projeter($1, $2)")
+        .bind(etab)
+        .bind(eleve)
+        .execute(&mut **tx)
+        .await?;
     for systeme in ["INE", "BADGE"] {
         sqlx::query("SELECT ent_eleve_identifiant_projeter($1, $2, $3)")
             .bind(etab)
@@ -333,7 +361,10 @@ async fn empreintes(
         .bind(Value::Array(cles.to_vec()))
         .fetch_all(&mut **tx)
         .await?;
-    Ok(lignes.into_iter().map(|(c, e)| (cle_texte(t.table, &c), e)).collect())
+    Ok(lignes
+        .into_iter()
+        .map(|(c, e)| (cle_texte(t.table, &c), e))
+        .collect())
 }
 
 // ───────────────────────── Plan : le déplacement lui-même ─────────────────────────
@@ -385,7 +416,11 @@ impl Plan {
             }
             let domaine = domaine_fusion(p.table.table).to_string();
             let protege = domaine_protege(p.table.table);
-            let cle = if protege { domaine.clone() } else { format!("{domaine}|{}", p.table.table) };
+            let cle = if protege {
+                domaine.clone()
+            } else {
+                format!("{domaine}|{}", p.table.table)
+            };
             let l = par_domaine.entry(cle).or_insert_with(|| LigneApercu {
                 domaine: domaine.clone(),
                 table: (!protege).then(|| p.table.table.to_string()),
@@ -401,7 +436,12 @@ impl Plan {
     }
 }
 
-async fn compter(tx: &mut TenantTx<'static>, t: &TableEleve, etab: Uuid, eleve: Uuid) -> Result<usize, sqlx::Error> {
+async fn compter(
+    tx: &mut TenantTx<'static>,
+    t: &TableEleve,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<usize, sqlx::Error> {
     let n: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM {} t WHERE t.etablissement_id = $1 AND t.eleve_id = $2",
         t.table
@@ -473,7 +513,14 @@ async fn deplacer_table(
     let (mut deplacees, mut conflits) = (Vec::new(), Vec::new());
     for cle in cles {
         point_de_reprise(tx, "fusion_ligne").await?;
-        match sqlx::query(&une).bind(etab).bind(absorbe).bind(conserve).bind(&cle).execute(&mut **tx).await {
+        match sqlx::query(&une)
+            .bind(etab)
+            .bind(absorbe)
+            .bind(conserve)
+            .bind(&cle)
+            .execute(&mut **tx)
+            .await
+        {
             Ok(_) => {
                 liberer_point(tx, "fusion_ligne").await?;
                 deplacees.push(cle);
@@ -500,12 +547,22 @@ async fn planifier(
     for t in TABLES_ELEVE {
         if t.strategie == StrategieFusion::Reste {
             let restent = compter(tx, t, etab, absorbe).await?;
-            tables.push(PlanTable { table: t, deplacees: Vec::new(), conflits: Vec::new(), restent });
+            tables.push(PlanTable {
+                table: t,
+                deplacees: Vec::new(),
+                conflits: Vec::new(),
+                restent,
+            });
         }
     }
     for t in tables_a_deplacer() {
         let (deplacees, conflits) = deplacer_table(tx, t, etab, absorbe, conserve).await?;
-        tables.push(PlanTable { table: t, deplacees, conflits, restent: 0 });
+        tables.push(PlanTable {
+            table: t,
+            deplacees,
+            conflits,
+            restent: 0,
+        });
     }
     desarmer_drapeaux(tx).await?;
     recalculer_projections(tx, etab, absorbe).await?;
@@ -532,7 +589,8 @@ struct LigneFusion {
 
 impl LigneFusion {
     fn en_fusion(self) -> FusionEleves {
-        let conflits: Vec<ConflitFusion> = serde_json::from_value(self.conflits_resolus).unwrap_or_default();
+        let conflits: Vec<ConflitFusion> =
+            serde_json::from_value(self.conflits_resolus).unwrap_or_default();
         let resume: Vec<LigneApercu> = self
             .resume
             .get("lignes")
@@ -585,19 +643,38 @@ struct EtatEleve {
 }
 
 fn motif_valide(code: &str, texte: Option<&str>) -> Result<(), EntDbError> {
-    if !["doublon_saisie", "doublon_import", "erreur_creation", "autre"].contains(&code) {
+    if ![
+        "doublon_saisie",
+        "doublon_import",
+        "erreur_creation",
+        "autre",
+    ]
+    .contains(&code)
+    {
         return Err(EntDbError::SaisieInvalide("motif de fusion inconnu"));
     }
     match texte.map(str::trim) {
-        Some(t) if t.chars().count() > 500 => Err(EntDbError::SaisieInvalide("motif trop long (500 caractères)")),
-        None | Some("") if code == "autre" => Err(EntDbError::SaisieInvalide("motif libre obligatoire pour « autre »")),
+        Some(t) if t.chars().count() > 500 => Err(EntDbError::SaisieInvalide(
+            "motif trop long (500 caractères)",
+        )),
+        None | Some("") if code == "autre" => Err(EntDbError::SaisieInvalide(
+            "motif libre obligatoire pour « autre »",
+        )),
         _ => Ok(()),
     }
 }
 
 impl PgEnt {
-    async fn exiger_droit_fusion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::ElevesFusionner).await? {
+    async fn exiger_droit_fusion(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::ElevesFusionner)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -616,7 +693,9 @@ impl PgEnt {
         conserve: Uuid,
     ) -> Result<(EtatEleve, EtatEleve), EntDbError> {
         if absorbe == conserve {
-            return Err(EntDbError::SaisieInvalide("une fiche ne se fusionne pas avec elle-même"));
+            return Err(EntDbError::SaisieInvalide(
+                "une fiche ne se fusionne pas avec elle-même",
+            ));
         }
         let lignes: Vec<EtatEleve> = sqlx::query_as(
             "SELECT e.id, e.fusionne_dans, ent_eleve_confidentiel(e.etablissement_id, e.id) AS protege,
@@ -638,10 +717,15 @@ impl PgEnt {
             }
         }
         // R-E10 : pas de décision sur un élève avec lequel l'agent est en conflit d'intérêts.
-        self.exiger_pas_de_conflit(etab, acteur, role, absorbe).await?;
-        self.exiger_pas_de_conflit(etab, acteur, role, conserve).await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, absorbe)
+            .await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, conserve)
+            .await?;
         let mut it = lignes.into_iter();
-        let (x, y) = (it.next().expect("deux lignes"), it.next().expect("deux lignes"));
+        let (x, y) = (
+            it.next().expect("deux lignes"),
+            it.next().expect("deux lignes"),
+        );
         Ok(if x.id == absorbe { (x, y) } else { (y, x) })
     }
 
@@ -656,11 +740,19 @@ impl PgEnt {
     ) -> Result<ApercuFusion, EntDbError> {
         self.exiger_droit_fusion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (absorbe, conserve) = self.verrouiller_paire(&mut tx, etab, acteur, role, absorbe_id, conserve_id).await?;
+        let (absorbe, conserve) = self
+            .verrouiller_paire(&mut tx, etab, acteur, role, absorbe_id, conserve_id)
+            .await?;
         let profil = self.profil_champs(etab, acteur, role).await?;
         let repo = PgEleveRepo::new(self.pool().clone());
         let eleves = repo.list_by_ids(etab, &[absorbe_id, conserve_id]).await?;
-        let trouve = |id: Uuid| eleves.iter().find(|e| e.id == id).cloned().ok_or(DomainError::NotFound);
+        let trouve = |id: Uuid| {
+            eleves
+                .iter()
+                .find(|e| e.id == id)
+                .cloned()
+                .ok_or(DomainError::NotFound)
+        };
         let (ea, ec) = (trouve(absorbe_id)?, trouve(conserve_id)?);
         let possible = absorbe.fusionne_dans.is_none() && conserve.fusionne_dans.is_none();
         let mut avertissements = Vec::new();
@@ -673,12 +765,13 @@ impl PgEnt {
             if conflits.iter().any(|c| c.table == "ent_eleve_compte") {
                 avertissements.push(AvertissementFusion::DeuxComptes);
             }
-            let statut_absorbe: Option<String> =
-                sqlx::query_scalar("SELECT statut FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-                    .bind(etab)
-                    .bind(absorbe_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            let statut_absorbe: Option<String> = sqlx::query_scalar(
+                "SELECT statut FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(absorbe_id)
+            .fetch_one(&mut *tx)
+            .await?;
             if statut_absorbe.as_deref() == Some("scolarise") {
                 avertissements.push(AvertissementFusion::AbsorbeEncoreScolarise);
             }
@@ -753,30 +846,48 @@ impl PgEnt {
         motif_valide(&demande.motif_code, demande.motif.as_deref())?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (absorbe, conserve) = self
-            .verrouiller_paire(&mut tx, etab, acteur, role, demande.absorbe_id, demande.conserve_id)
+            .verrouiller_paire(
+                &mut tx,
+                etab,
+                acteur,
+                role,
+                demande.absorbe_id,
+                demande.conserve_id,
+            )
             .await?;
         if absorbe.fusionne_dans.is_some() || conserve.fusionne_dans.is_some() {
-            return Err(EntDbError::ConflitDossier("une des fiches est déjà fusionnée"));
+            return Err(EntDbError::ConflitDossier(
+                "une des fiches est déjà fusionnée",
+            ));
         }
         let proj_absorbe = lire_projections(&mut tx, etab, absorbe.id).await?;
         let proj_conserve = lire_projections(&mut tx, etab, conserve.id).await?;
         let plan = planifier(&mut tx, etab, absorbe.id, conserve.id).await?;
         let conflits = plan.conflits();
-        let acquittes: HashSet<String> = demande.conflits_acquittes.iter().map(ConflitFusion::cle_texte).collect();
-        let non_acquittes: Vec<ConflitFusion> =
-            conflits.iter().filter(|c| !acquittes.contains(&c.cle_texte())).cloned().collect();
+        let acquittes: HashSet<String> = demande
+            .conflits_acquittes
+            .iter()
+            .map(ConflitFusion::cle_texte)
+            .collect();
+        let non_acquittes: Vec<ConflitFusion> = conflits
+            .iter()
+            .filter(|c| !acquittes.contains(&c.cle_texte()))
+            .cloned()
+            .collect();
         if !non_acquittes.is_empty() {
             drop(tx); // rien n'est écrit
             return Ok(ResultatFusion::ConflitsAResoudre(non_acquittes));
         }
         // L'élève absorbé est marqué ; les doublons qui le concernent sont mis à jour.
         let (x, y) = domain_eleve::paire_ordonnee(absorbe.id, conserve.id);
-        sqlx::query("UPDATE ent_eleve SET fusionne_dans = $3 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(absorbe.id)
-            .bind(conserve.id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE ent_eleve SET fusionne_dans = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(absorbe.id)
+        .bind(conserve.id)
+        .execute(&mut *tx)
+        .await?;
         let touches: Vec<(Uuid, String)> = sqlx::query_as(
             "UPDATE ent_eleve_doublon d
                 SET statut = CASE WHEN d.eleve_a = $2 AND d.eleve_b = $3 THEN 'fusionne' ELSE 'obsolete' END,
@@ -801,10 +912,13 @@ impl PgEnt {
             }
             let emp = empreintes(&mut tx, p.table, etab, conserve.id, &p.deplacees, false).await?;
             for cle in &p.deplacees {
-                let e = emp.get(&cle_texte(p.table.table, cle)).ok_or(EntDbError::ConflitDossier(
-                    "une ligne déplacée n'a pas pu être relue",
-                ))?;
-                lignes_registre.push(json!({ "table_nom": p.table.table, "cle": cle, "empreinte": e }));
+                let e =
+                    emp.get(&cle_texte(p.table.table, cle))
+                        .ok_or(EntDbError::ConflitDossier(
+                            "une ligne déplacée n'a pas pu être relue",
+                        ))?;
+                lignes_registre
+                    .push(json!({ "table_nom": p.table.table, "cle": cle, "empreinte": e }));
             }
         }
         let proj_absorbe_apres = lire_projections(&mut tx, etab, absorbe.id).await?;
@@ -895,8 +1009,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await?;
         }
-        self.tracer_fusion(&mut tx, etab, fusion_id, absorbe.id, conserve.id, "fusionne", acteur, &demande.motif_code)
-            .await?;
+        self.tracer_fusion(
+            &mut tx,
+            etab,
+            fusion_id,
+            absorbe.id,
+            conserve.id,
+            "fusionne",
+            acteur,
+            &demande.motif_code,
+        )
+        .await?;
         let ligne: LigneFusion = sqlx::query_as(&format!(
             "SELECT {COLONNES_FUSION} FROM ent_eleve_fusion WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -924,9 +1047,17 @@ impl PgEnt {
         motif_code: &str,
     ) -> Result<(), EntDbError> {
         let (type_name, action, libelle) = if quoi == "fusionne" {
-            (types::ELEVE_FUSIONNE, "eleve_fusionne", "Fiche d'élève fusionnée")
+            (
+                types::ELEVE_FUSIONNE,
+                "eleve_fusionne",
+                "Fiche d'élève fusionnée",
+            )
         } else {
-            (types::ELEVE_DEFUSIONNE, "eleve_defusionne", "Fusion de fiches d'élèves annulée")
+            (
+                types::ELEVE_DEFUSIONNE,
+                "eleve_defusionne",
+                "Fusion de fiches d'élèves annulée",
+            )
         };
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
@@ -976,14 +1107,20 @@ impl PgEnt {
         .bind(fusion_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(f) = f else { return Err(DomainError::NotFound.into()) };
+        let Some(f) = f else {
+            return Err(DomainError::NotFound.into());
+        };
         let (absorbe_id, conserve_id) = (f.absorbe_id, f.conserve_id);
-        let (absorbe, conserve) = self.verrouiller_paire(&mut tx, etab, acteur, role, absorbe_id, conserve_id).await?;
+        let (absorbe, conserve) = self
+            .verrouiller_paire(&mut tx, etab, acteur, role, absorbe_id, conserve_id)
+            .await?;
         if f.annule_le.is_some() {
             return Err(EntDbError::ConflitDossier("fusion déjà annulée"));
         }
         if Utc::now() - f.fusionne_le > Duration::days(DELAI_DEFUSION_JOURS) {
-            return Err(EntDbError::ConflitDossier("délai d'annulation de la fusion dépassé"));
+            return Err(EntDbError::ConflitDossier(
+                "délai d'annulation de la fusion dépassé",
+            ));
         }
         if conserve.fusionne_dans.is_some() {
             return Err(EntDbError::ConflitDossier(
@@ -991,7 +1128,9 @@ impl PgEnt {
             ));
         }
         if absorbe.fusionne_dans != Some(conserve_id) {
-            return Err(EntDbError::ConflitDossier("l'état de la fiche absorbée ne correspond plus à la fusion"));
+            return Err(EntDbError::ConflitDossier(
+                "l'état de la fiche absorbée ne correspond plus à la fusion",
+            ));
         }
         // Les lignes déplacées, table par table.
         let lignes: Vec<(String, Value, String)> = sqlx::query_as(
@@ -1013,7 +1152,9 @@ impl PgEnt {
         let mut modifiees: Vec<LigneModifiee> = Vec::new();
         for (nom, l) in &par_table {
             let Some(t) = domain_eleve::table_eleve(nom) else {
-                return Err(EntDbError::ConflitDossier("table inconnue du registre de fusion"));
+                return Err(EntDbError::ConflitDossier(
+                    "table inconnue du registre de fusion",
+                ));
             };
             let cles: Vec<Value> = l.iter().map(|(c, _)| c.clone()).collect();
             let actuelles = empreintes(&mut tx, t, etab, conserve_id, &cles, true).await?;
@@ -1060,13 +1201,17 @@ impl PgEnt {
                 .await
                 .map_err(|e| {
                     if est_conflit_d_unicite(&e) {
-                        EntDbError::ConflitDossier("la défusion heurte une ligne créée depuis la fusion")
+                        EntDbError::ConflitDossier(
+                            "la défusion heurte une ligne créée depuis la fusion",
+                        )
                     } else {
                         e.into()
                     }
                 })?;
             if r.rows_affected() as usize != l.len() {
-                return Err(EntDbError::ConflitDossier("des lignes déplacées n'ont pas pu être restituées"));
+                return Err(EntDbError::ConflitDossier(
+                    "des lignes déplacées n'ont pas pu être restituées",
+                ));
             }
         }
         desarmer_drapeaux(&mut tx).await?;
@@ -1074,19 +1219,27 @@ impl PgEnt {
         //    changé depuis ; sinon recalculées (une sortie ou un INE posés depuis la fusion
         //    restent vrais). Marquage levé ; doublons rétablis.
         let proj = f.resume.get("projections").cloned().unwrap_or(Value::Null);
-        let apres = f.resume.get("projections_apres").cloned().unwrap_or(Value::Null);
+        let apres = f
+            .resume
+            .get("projections_apres")
+            .cloned()
+            .unwrap_or(Value::Null);
         for (id, cle) in [(absorbe_id, "absorbe"), (conserve_id, "conserve")] {
             let actuelle = lire_projections(&mut tx, etab, id).await?;
             match (proj.get(cle).filter(|p| p.is_object()), apres.get(cle)) {
-                (Some(avant), Some(ap)) if *ap == actuelle => ecrire_projections(&mut tx, etab, id, avant).await?,
+                (Some(avant), Some(ap)) if *ap == actuelle => {
+                    ecrire_projections(&mut tx, etab, id, avant).await?
+                }
                 _ => recalculer_projections(&mut tx, etab, id).await?,
             }
         }
-        sqlx::query("UPDATE ent_eleve SET fusionne_dans = NULL WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(absorbe_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE ent_eleve SET fusionne_dans = NULL WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(absorbe_id)
+        .execute(&mut *tx)
+        .await?;
         let touches: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT doublon_id, statut_avant FROM ent_eleve_fusion_doublon
               WHERE etablissement_id = $1 AND fusion_id = $2",
@@ -1109,8 +1262,17 @@ impl PgEnt {
             .bind(acteur)
             .execute(&mut *tx)
             .await?;
-        self.tracer_fusion(&mut tx, etab, fusion_id, absorbe_id, conserve_id, "defusionne", acteur, &f.motif_code)
-            .await?;
+        self.tracer_fusion(
+            &mut tx,
+            etab,
+            fusion_id,
+            absorbe_id,
+            conserve_id,
+            "defusionne",
+            acteur,
+            &f.motif_code,
+        )
+        .await?;
         let ligne: LigneFusion = sqlx::query_as(&format!(
             "SELECT {COLONNES_FUSION} FROM ent_eleve_fusion WHERE etablissement_id = $1 AND id = $2"
         ))

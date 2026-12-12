@@ -148,7 +148,11 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "/comptabilite/budgets".into(),
             Some(json!({ "exercice_id": id, "libelle": "Budget" })),
         ),
-        ("GET", format!("/comptabilite/budgets/suivi?{exercice}"), None),
+        (
+            "GET",
+            format!("/comptabilite/budgets/suivi?{exercice}"),
+            None,
+        ),
         ("GET", format!("/comptabilite/budgets/{id}"), None),
         ("DELETE", format!("/comptabilite/budgets/{id}"), None),
         (

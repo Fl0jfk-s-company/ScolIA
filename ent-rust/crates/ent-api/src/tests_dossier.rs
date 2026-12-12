@@ -12,7 +12,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn etat() -> Option<AppState> {
-    let url = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty())?;
+    let url = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())?;
     let ent = PgEnt::connect(&url).await.ok()?;
     ent.migrate().await.ok()?;
     Some(AppState::nouveau(ent))
@@ -58,7 +60,14 @@ async fn dossier_routes_droits_minimisation_suspension_isolation() {
     // Création d'une personne sans e-mail : 201 (direction), 403 (prof, parent).
     let corps = json!({ "nom": "Potter", "prenom": "James", "telephone": "06 11 22 33 44" });
     for jeton in [cast.prof.token.as_str(), parent] {
-        let (st, _) = appel(&app, "POST", "/dossier/personnes", jeton, Some(corps.clone())).await;
+        let (st, _) = appel(
+            &app,
+            "POST",
+            "/dossier/personnes",
+            jeton,
+            Some(corps.clone()),
+        )
+        .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
     let (st, txt) = appel(&app, "POST", "/dossier/personnes", dir, Some(corps)).await;
@@ -66,9 +75,23 @@ async fn dossier_routes_droits_minimisation_suspension_isolation() {
     let pere: PersonneDto = serde_json::from_str(&txt).unwrap();
     assert!(!pere.a_compte);
     // Saisie invalide → 400 ; personne d'un autre établissement → 404.
-    let (st, _) = appel(&app, "POST", "/dossier/personnes", dir, Some(json!({ "nom": " " }))).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/dossier/personnes",
+        dir,
+        Some(json!({ "nom": " " })),
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, _) = appel(&app, "GET", &format!("/dossier/personnes/{}", pere.id), &autre.direction.token, None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/personnes/{}", pere.id),
+        &autre.direction.token,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // Lien au père (foyer distinct), puis doublon → 409.
@@ -81,30 +104,75 @@ async fn dossier_routes_droits_minimisation_suspension_isolation() {
     assert_eq!(st, StatusCode::CONFLICT);
 
     // Fiche : direction voit coordonnées et actions ; parent voit le père sans coordonnées.
-    let (st, txt) = appel(&app, "GET", &format!("/dossier/eleves/{harry}/fiche"), dir, None).await;
+    let (st, txt) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{harry}/fiche"),
+        dir,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{txt}");
     let f: FicheEleveDto = serde_json::from_str(&txt).unwrap();
-    assert!(f.responsables.iter().any(|r| r.personne.id == pere.id && r.personne.telephone.is_some()));
+    assert!(f
+        .responsables
+        .iter()
+        .any(|r| r.personne.id == pere.id && r.personne.telephone.is_some()));
     assert!(f.actions.iter().any(|a| a.code == "personnes.gerer"));
-    let (st, txt) = appel(&app, "GET", &format!("/dossier/eleves/{harry}/fiche"), parent, None).await;
+    let (st, txt) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{harry}/fiche"),
+        parent,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{txt}");
     let f: FicheEleveDto = serde_json::from_str(&txt).unwrap();
-    let vu = f.responsables.iter().find(|r| r.personne.id == pere.id).unwrap();
+    let vu = f
+        .responsables
+        .iter()
+        .find(|r| r.personne.id == pere.id)
+        .unwrap();
     assert_eq!(vu.personne.telephone, None);
     assert!(f.actions.is_empty() && f.alertes.is_empty());
-    let (st, _) = appel(&app, "GET", &format!("/dossier/eleves/{harry}/fiche"), &cast.parent_tom.token, None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{harry}/fiche"),
+        &cast.parent_tom.token,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, _) = appel(&app, "GET", &format!("/dossier/eleves/{harry}/chronologie"), parent, None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{harry}/chronologie"),
+        parent,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
 
     // Suspension du lien de la mère : 403 administratif, 200 direction, puis la
     // mère perd l'accès aux routes existantes ET nouvelles ; rétablissement.
     let (_, txt) = appel(&app, "GET", &uri, dir, None).await;
     let resp: Vec<ResponsableDto> = serde_json::from_str(&txt).unwrap();
-    let mere = resp.iter().find(|r| r.personne.a_compte && r.lien != "père").unwrap();
+    let mere = resp
+        .iter()
+        .find(|r| r.personne.a_compte && r.lien != "père")
+        .unwrap();
     let susp = format!("/dossier/liens/{}/suspendre", mere.lien_id);
     let motif = json!({ "motif": "Ordonnance du juge", "reference": "JAF-1" });
-    let (st, _) = appel(&app, "POST", &susp, &cast.administratif.token, Some(motif.clone())).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &susp,
+        &cast.administratif.token,
+        Some(motif.clone()),
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, txt) = appel(&app, "POST", &susp, dir, Some(motif.clone())).await;
     assert_eq!(st, StatusCode::OK, "{txt}");
@@ -124,41 +192,112 @@ async fn dossier_routes_droits_minimisation_suspension_isolation() {
     }
     let (st, txt) = appel(&app, "GET", "/famille/enfants", parent, None).await;
     if st == StatusCode::OK {
-        assert!(!txt.contains(&harry.to_string()), "enfant masqué après suspension");
+        assert!(
+            !txt.contains(&harry.to_string()),
+            "enfant masqué après suspension"
+        );
     }
-    let (st, _) = appel(&app, "POST", &format!("/dossier/liens/{}/retablir", mere.lien_id), dir, None).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/dossier/liens/{}/retablir", mere.lien_id),
+        dir,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
-    let (st, _) = appel(&app, "GET", &format!("/dossier/eleves/{harry}/fiche"), parent, None).await;
+    let (st, _) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{harry}/fiche"),
+        parent,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
 
     // Payeurs : parts ≠ 100 → 400 ; compta autorisée ; prof refusé.
-    let pere_lien = resp.iter().find(|r| r.personne.id == pere.id).unwrap().lien_id;
+    let pere_lien = resp
+        .iter()
+        .find(|r| r.personne.id == pere.id)
+        .unwrap()
+        .lien_id;
     let uri_p = format!("/dossier/eleves/{harry}/payeurs");
-    let (st, _) = appel(&app, "PUT", &uri_p, &cast.prof.token, Some(json!({ "payeurs": [] }))).await;
+    let (st, _) = appel(
+        &app,
+        "PUT",
+        &uri_p,
+        &cast.prof.token,
+        Some(json!({ "payeurs": [] })),
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(&app, "PUT", &uri_p, &cast.compta.token,
-        Some(json!({ "payeurs": [{ "lien_id": mere.lien_id, "part": 70 }] }))).await;
+    let (st, _) = appel(
+        &app,
+        "PUT",
+        &uri_p,
+        &cast.compta.token,
+        Some(json!({ "payeurs": [{ "lien_id": mere.lien_id, "part": 70 }] })),
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     // Le père n'a pas de foyer : refusé comme payeur.
     let (st, _) = appel(&app, "PUT", &uri_p, &cast.compta.token,
         Some(json!({ "payeurs": [{ "lien_id": mere.lien_id, "part": 50 }, { "lien_id": pere_lien, "part": 50 }] }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, _) = appel(&app, "PUT", &uri_p, &cast.compta.token,
-        Some(json!({ "payeurs": [{ "lien_id": mere.lien_id, "part": 100 }] }))).await;
+    let (st, _) = appel(
+        &app,
+        "PUT",
+        &uri_p,
+        &cast.compta.token,
+        Some(json!({ "payeurs": [{ "lien_id": mere.lien_id, "part": 100 }] })),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
 
     // Fusion : 403 administratif ; aller-retour par la direction.
-    let (_, txt) = appel(&app, "POST", "/dossier/personnes", dir, Some(json!({ "nom": "Potter", "prenom": "Jamie" }))).await;
+    let (_, txt) = appel(
+        &app,
+        "POST",
+        "/dossier/personnes",
+        dir,
+        Some(json!({ "nom": "Potter", "prenom": "Jamie" })),
+    )
+    .await;
     let dup: PersonneDto = serde_json::from_str(&txt).unwrap();
     let corps = json!({ "source_id": dup.id, "cible_id": pere.id, "motif": "Doublon" });
-    let (st, _) = appel(&app, "POST", "/dossier/fusions", &cast.administratif.token, Some(corps.clone())).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/dossier/fusions",
+        &cast.administratif.token,
+        Some(corps.clone()),
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, txt) = appel(&app, "POST", "/dossier/fusions", dir, Some(corps)).await;
     assert_eq!(st, StatusCode::CREATED, "{txt}");
-    let id = serde_json::from_str::<Value>(&txt).unwrap()["id"].as_str().unwrap().to_string();
-    let (st, _) = appel(&app, "POST", &format!("/dossier/fusions/{id}/annuler"), dir, None).await;
+    let id = serde_json::from_str::<Value>(&txt).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/dossier/fusions/{id}/annuler"),
+        dir,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
-    let (st, _) = appel(&app, "POST", &format!("/dossier/fusions/{id}/annuler"), &autre.direction.token, None).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/dossier/fusions/{id}/annuler"),
+        &autre.direction.token,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND, "fusion d'un autre établissement");
 }
 
@@ -185,7 +324,14 @@ async fn a1_http_interdictions_masquages_et_conflits() {
     let corps = json!({ "personne_libelle": "M. Inconnu A1", "objet": ["remise"],
         "fondement": "ordonnance_protection", "motif": motif,
         "consigne": "Ne pas remettre ; prévenir la direction" });
-    let (st, _) = appel(&app, "POST", &uri, dir, Some(json!({ "objet": [], "fondement": "x", "consigne": "y" }))).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &uri,
+        dir,
+        Some(json!({ "objet": [], "fondement": "x", "consigne": "y" })),
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     let (st, _) = appel(&app, "POST", &uri, cpe, Some(corps.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -207,15 +353,36 @@ async fn a1_http_interdictions_masquages_et_conflits() {
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
     // La fiche porte l'interdiction à la vie scolaire (pas à la famille) et les raisons de masquage.
-    let (st, txt) = appel(&app, "GET", &format!("/dossier/eleves/{eleve}/fiche"), cpe, None).await;
+    let (st, txt) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{eleve}/fiche"),
+        cpe,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{txt}");
     let fiche: FicheEleveDto = serde_json::from_str(&txt).unwrap();
     assert_eq!(fiche.interdictions.len(), 1);
     assert!(fiche.interdictions[0].motif.is_none());
-    let f2 = fiche.masquages.iter().find(|m| m.groupe == "F2").expect("F2 expliqué");
+    let f2 = fiche
+        .masquages
+        .iter()
+        .find(|m| m.groupe == "F2")
+        .expect("F2 expliqué");
     assert_eq!(f2.raison, "droit_manquant");
-    assert_eq!(f2.action_a_demander.as_deref(), Some("responsables.adresses.lire"));
-    let (st, txt) = appel(&app, "GET", &format!("/dossier/eleves/{eleve}/fiche"), parent, None).await;
+    assert_eq!(
+        f2.action_a_demander.as_deref(),
+        Some("responsables.adresses.lire")
+    );
+    let (st, txt) = appel(
+        &app,
+        "GET",
+        &format!("/dossier/eleves/{eleve}/fiche"),
+        parent,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{txt}");
     let fiche: FicheEleveDto = serde_json::from_str(&txt).unwrap();
     assert!(fiche.interdictions.is_empty());
@@ -228,8 +395,14 @@ async fn a1_http_interdictions_masquages_et_conflits() {
         let (st, _) = appel(&app, "GET", "/dossier/conflits-interet", jeton, None).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
-    let (st, _) = appel(&app, "POST", &format!("/dossier/eleves/{eleve}/conflit-interet"), cpe,
-        Some(json!({ "nature": "invente" }))).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/dossier/eleves/{eleve}/conflit-interet"),
+        cpe,
+        Some(json!({ "nature": "invente" })),
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
     // Levée : refusée à la vie scolaire, motif obligatoire, puis disparition.
@@ -238,8 +411,18 @@ async fn a1_http_interdictions_masquages_et_conflits() {
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, _) = appel(&app, "POST", &lever, dir, Some(json!({ "motif": " " }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, _) = appel(&app, "POST", &lever, dir, Some(json!({ "motif": "Décision d'appel" }))).await;
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &lever,
+        dir,
+        Some(json!({ "motif": "Décision d'appel" })),
+    )
+    .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
     let (_, txt) = appel(&app, "GET", &uri, cpe, None).await;
-    assert!(!txt.contains("Ne pas remettre"), "interdiction levée encore visible : {txt}");
+    assert!(
+        !txt.contains("Ne pas remettre"),
+        "interdiction levée encore visible : {txt}"
+    );
 }

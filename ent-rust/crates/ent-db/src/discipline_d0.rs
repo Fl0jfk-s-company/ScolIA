@@ -129,9 +129,12 @@ impl PgEnt {
     /// des sanctions échues au jour métier de l'établissement, puis rejeu du registre. Idempotente ; une erreur
     /// d'un établissement n'arrête pas les autres. Rend le nombre de sanctions effacées.
     pub async fn discipline_effacement_tache(&self) -> Result<usize, EntDbError> {
-        let etabs = etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("discipline_effacement"))
-            .await
-            .map_err(EntDbError::from)?;
+        let etabs = etablissements_systeme(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("discipline_effacement"),
+        )
+        .await
+        .map_err(EntDbError::from)?;
         let mut n = 0;
         for etab in etabs {
             let jour = match self.aujourdhui_etablissement(etab).await {
@@ -144,18 +147,24 @@ impl PgEnt {
             // Socle 13, lot D3 : les sanctions de la procédure (ent_dis_sanction), échues au jour de l'établissement.
             match self.discipline_effacer_echues_d3(etab, jour, None).await {
                 Ok(r) => n += r.effacees.len() + r.rejouees.len(),
-                Err(e) => tracing::warn!(error = %e, "effacement des sanctions (lot D3) non exécuté"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "effacement des sanctions (lot D3) non exécuté")
+                }
             }
             // Socle 13, lot D4 : jours d'exclusion passés marqués exécutés, sursis échus constatés.
             match self.discipline_execution_quotidienne(etab, jour).await {
                 Ok(r) => n += r.sursis_echus.len(),
-                Err(e) => tracing::warn!(error = %e, "suivi quotidien de l'exécution des sanctions non exécuté"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "suivi quotidien de l'exécution des sanctions non exécuté")
+                }
             }
             // Socle 13, lot D7 : silence de deux mois, demandes et termes de scolarité exécutés (sauf gel), sort
             // final de l'archive, purges à durée des observations et des punitions.
             match self.discipline_d7_quotidienne(etab, jour).await {
                 Ok(r) => n += r.demandes_executees + r.fins_scolarite_executees,
-                Err(e) => tracing::warn!(error = %e, "passe quotidienne de l'effacement (lot D7) non exécutée"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "passe quotidienne de l'effacement (lot D7) non exécutée")
+                }
             }
         }
         Ok(n)

@@ -35,8 +35,9 @@ use ent_discipline::evenements as ev;
 use ent_discipline::execution::{self as rx, bornes};
 use ent_discipline::regles::{self, Refus};
 use ent_discipline::{
-    CategorieSanction, EtatAttendu, EtatResponsabilisation, IssueAlternative, MotifRemiseEleve, MotifSuspension,
-    NatureStructure, Origine, OrigineResponsabilisation, PresenceAccueil, QualiteSuspendu, SourceEtatAttendu, Sursis,
+    CategorieSanction, EtatAttendu, EtatResponsabilisation, IssueAlternative, MotifRemiseEleve,
+    MotifSuspension, NatureStructure, Origine, OrigineResponsabilisation, PresenceAccueil,
+    QualiteSuspendu, SourceEtatAttendu, Sursis,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -51,10 +52,22 @@ use uuid::Uuid;
 fn refus(r: Refus) -> EntDbError {
     use Refus::*;
     match r {
-        SursisDejaRevoque | SanctionNonNotifiee | AccordManquant | ConventionManquante | EngagementNonSigne
-        | AlternativeAbsente | PlafondHuitJours | SursisEchu | MemeProcedure | NiveauInsuffisant
-        | SeanceAccueilInvalide | SeanceComplete | DecisionImpossible => EntDbError::Refus(RefusMetier::Conflit, r.message()),
-        RevocationReserveeConseil | HorsCompetence | RemiseRefusee => EntDbError::Refus(RefusMetier::Interdit, r.message()),
+        SursisDejaRevoque
+        | SanctionNonNotifiee
+        | AccordManquant
+        | ConventionManquante
+        | EngagementNonSigne
+        | AlternativeAbsente
+        | PlafondHuitJours
+        | SursisEchu
+        | MemeProcedure
+        | NiveauInsuffisant
+        | SeanceAccueilInvalide
+        | SeanceComplete
+        | DecisionImpossible => EntDbError::Refus(RefusMetier::Conflit, r.message()),
+        RevocationReserveeConseil | HorsCompetence | RemiseRefusee => {
+            EntDbError::Refus(RefusMetier::Interdit, r.message())
+        }
         _ => refus_d1(r),
     }
 }
@@ -236,13 +249,24 @@ pub struct PrevoirResponsabilisation {
 #[derive(Debug, Clone)]
 pub enum GesteResponsabilisation {
     /// Accord de l'élève (et de ses représentants s'il est mineur), daté.
-    Accord { le: NaiveDate },
-    Convention { le: NaiveDate },
+    Accord {
+        le: NaiveDate,
+    },
+    Convention {
+        le: NaiveDate,
+    },
     Commencer,
-    Heures { jour: NaiveDate, heures: i16 },
-    Attestation { le: NaiveDate },
+    Heures {
+        jour: NaiveDate,
+        heures: i16,
+    },
+    Attestation {
+        le: NaiveDate,
+    },
     Realisee,
-    NonRealisee { motif: String },
+    NonRealisee {
+        motif: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -396,10 +420,14 @@ impl SanctionRow {
         self.etat == "notifiee"
     }
     fn jours_fermes(&self) -> i16 {
-        self.duree_jours.map(|n| rx::jours_fermes(n, self.sursis(), self.sursis_jours)).unwrap_or(0)
+        self.duree_jours
+            .map(|n| rx::jours_fermes(n, self.sursis(), self.sursis_jours))
+            .unwrap_or(0)
     }
     fn jours_avec_sursis(&self) -> i16 {
-        self.duree_jours.map(|n| rx::jours_avec_sursis(n, self.sursis(), self.sursis_jours)).unwrap_or(0)
+        self.duree_jours
+            .map(|n| rx::jours_avec_sursis(n, self.sursis(), self.sursis_jours))
+            .unwrap_or(0)
     }
 }
 
@@ -407,7 +435,12 @@ const COLONNES_SANCTION_D4: &str = "id, numero, eleve_id, procedure_id, categori
     heures_responsabilisation, sursis, sursis_jours, revocable_jusqu_au, alternative_proposee, decision_le, etat, \
     efface_prevu_le";
 
-async fn lire_sanction(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bool) -> Result<SanctionRow, EntDbError> {
+async fn lire_sanction(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    verrou: bool,
+) -> Result<SanctionRow, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT {COLONNES_SANCTION_D4} FROM ent_dis_sanction WHERE etablissement_id = $1 AND id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
@@ -420,8 +453,12 @@ async fn lire_sanction(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: bo
     .ok_or_else(introuvable)
 }
 
-async fn alternative_de(conn: &mut PgConnection, etab: Uuid, sanction: Uuid, verrou: bool)
-    -> Result<Option<AlternativeVue>, EntDbError> {
+async fn alternative_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sanction: Uuid,
+    verrou: bool,
+) -> Result<Option<AlternativeVue>, EntDbError> {
     sqlx::query_as(&format!(
         "SELECT {COLONNES_ALTERNATIVE} FROM ent_dis_alternative WHERE etablissement_id = $1 AND sanction_id = $2{}",
         if verrou { " FOR UPDATE" } else { "" }
@@ -433,7 +470,11 @@ async fn alternative_de(conn: &mut PgConnection, etab: Uuid, sanction: Uuid, ver
     .map_err(db)
 }
 
-async fn revocation_active(conn: &mut PgConnection, etab: Uuid, sanction: Uuid) -> Result<Option<RevocationVue>, EntDbError> {
+async fn revocation_active(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sanction: Uuid,
+) -> Result<Option<RevocationVue>, EntDbError> {
     sqlx::query_as(
         "SELECT id, sanction_id, procedure_id, nouvelle_sanction_id, niveau_nouveaux_faits, faits_le, jours_revoques,
                 debut, decidee_le
@@ -447,7 +488,11 @@ async fn revocation_active(conn: &mut PgConnection, etab: Uuid, sanction: Uuid) 
 }
 
 /// Jours actifs (programmés, non annulés) d'une sanction.
-async fn jours_actifs(conn: &mut PgConnection, etab: Uuid, sanction: Uuid) -> Result<i16, EntDbError> {
+async fn jours_actifs(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sanction: Uuid,
+) -> Result<i16, EntDbError> {
     let n: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_dis_sanction_jour WHERE etablissement_id = $1 AND sanction_id = $2 AND annule_le IS NULL",
     )
@@ -500,7 +545,12 @@ async fn programmer_jours(
     Ok(jours)
 }
 
-async fn est_mineur(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+async fn est_mineur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
     Ok(!crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, eleve, jour).await?)
 }
 
@@ -518,7 +568,11 @@ struct Voulu {
     fin: NaiveDate,
 }
 
-async fn etats_voulus(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Vec<Voulu>, EntDbError> {
+async fn etats_voulus(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<Voulu>, EntDbError> {
     let mut v = Vec::new();
     // Sanctions notifiées : leurs jours d'exécution actifs, en plages (un week-end ne coupe pas une exclusion).
     let jours: Vec<(Uuid, String, Option<String>, NaiveDate)> = sqlx::query_as(
@@ -533,18 +587,29 @@ async fn etats_voulus(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let mut par_sanction: BTreeMap<Uuid, (String, Option<String>, Vec<NaiveDate>)> = BTreeMap::new();
+    let mut par_sanction: BTreeMap<Uuid, (String, Option<String>, Vec<NaiveDate>)> =
+        BTreeMap::new();
     for (id, cat, service, jour) in jours {
-        par_sanction.entry(id).or_insert((cat, service, Vec::new())).2.push(jour);
+        par_sanction
+            .entry(id)
+            .or_insert((cat, service, Vec::new()))
+            .2
+            .push(jour);
     }
     for (id, (cat, service, js)) in par_sanction {
-        let Some(etat) = CategorieSanction::parse(&cat).and_then(rx::etat_attendu) else { continue };
+        let Some(etat) = CategorieSanction::parse(&cat).and_then(rx::etat_attendu) else {
+            continue;
+        };
         for (debut, fin) in rx::plages(&js, est_ouvre) {
             v.push(Voulu {
                 source_type: SourceEtatAttendu::Sanction,
                 source_id: id,
                 etat,
-                service: if etat == EtatAttendu::ExcluService { service.clone() } else { None },
+                service: if etat == EtatAttendu::ExcluService {
+                    service.clone()
+                } else {
+                    None
+                },
                 debut,
                 fin,
             });
@@ -566,7 +631,14 @@ async fn etats_voulus(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
             "demi_pension" => (EtatAttendu::ExcluService, Some("demi_pension".to_string())),
             _ => (EtatAttendu::MesureConservatoire, None),
         };
-        v.push(Voulu { source_type: SourceEtatAttendu::MesureConservatoire, source_id: id, etat, service, debut, fin });
+        v.push(Voulu {
+            source_type: SourceEtatAttendu::MesureConservatoire,
+            source_id: id,
+            etat,
+            service,
+            debut,
+            fin,
+        });
     }
     // Suspensions de l'accès de l'élève (R421-12-1) ; celle d'un parent ne touche pas la journée de l'élève.
     let susp: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
@@ -595,7 +667,12 @@ async fn etats_voulus(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Resul
 /// ne correspondent plus à une source s'annulent (avec leur situation d'appel et leur continuité), les nouveaux se
 /// publient. Idempotent. Appelé par chaque fait qui change une source (notification, annulation, mesure, levée,
 /// alternative, révocation, suspension).
-pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn reconcilier_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    eleve: Uuid,
+    acteur: Uuid,
+) -> Result<(), EntDbError> {
     let voulus = etats_voulus(tx, etab, eleve).await?;
     let existants: Vec<EtatAttenduVue> = sqlx::query_as(
         "SELECT id, eleve_id, source_type, source_id, etat, service, debut, fin, situation_id, continuite_id
@@ -610,12 +687,41 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
     let cle = |s: &str, id: Uuid, e: &str, sv: &Option<String>, d: NaiveDate, f: NaiveDate| {
         (s.to_string(), id, e.to_string(), sv.clone(), d, f)
     };
-    let voulues: HashSet<_> =
-        voulus.iter().map(|v| cle(v.source_type.code(), v.source_id, v.etat.code(), &v.service, v.debut, v.fin)).collect();
-    let presentes: HashSet<_> =
-        existants.iter().map(|e| cle(&e.source_type, e.source_id, &e.etat, &e.service, e.debut, e.fin)).collect();
+    let voulues: HashSet<_> = voulus
+        .iter()
+        .map(|v| {
+            cle(
+                v.source_type.code(),
+                v.source_id,
+                v.etat.code(),
+                &v.service,
+                v.debut,
+                v.fin,
+            )
+        })
+        .collect();
+    let presentes: HashSet<_> = existants
+        .iter()
+        .map(|e| {
+            cle(
+                &e.source_type,
+                e.source_id,
+                &e.etat,
+                &e.service,
+                e.debut,
+                e.fin,
+            )
+        })
+        .collect();
     for e in &existants {
-        if voulues.contains(&cle(&e.source_type, e.source_id, &e.etat, &e.service, e.debut, e.fin)) {
+        if voulues.contains(&cle(
+            &e.source_type,
+            e.source_id,
+            &e.etat,
+            &e.service,
+            e.debut,
+            e.fin,
+        )) {
             continue;
         }
         sqlx::query("UPDATE ent_dis_etat_attendu SET annule_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -647,20 +753,41 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
             .await
             .map_err(db)?;
         }
-        journaliser(tx, etab, "etat_attendu", e.id, "etat_retire", Some(acteur), Origine::Systeme, None).await?;
+        journaliser(
+            tx,
+            etab,
+            "etat_attendu",
+            e.id,
+            "etat_retire",
+            Some(acteur),
+            Origine::Systeme,
+            None,
+        )
+        .await?;
         publier(tx, etab, ev::EXCLUSION_EFFET, e.id, Some(eleve),
                 json!({ "etat_attendu_id": e.id, "action": "retire", "etat": e.etat, "service": e.service,
                         "debut": e.debut.to_string(), "fin": e.fin.to_string() }), acteur).await?;
     }
     for v in &voulus {
-        if presentes.contains(&cle(v.source_type.code(), v.source_id, v.etat.code(), &v.service, v.debut, v.fin)) {
+        if presentes.contains(&cle(
+            v.source_type.code(),
+            v.source_id,
+            v.etat.code(),
+            &v.service,
+            v.debut,
+            v.fin,
+        )) {
             continue;
         }
         let id = Uuid::new_v4();
         // Appel (socle 12) : situation « exclusion » pré-remplie, jamais une absence (R-DS19).
         let situation = if v.etat.hors_des_cours() {
             let sid = Uuid::new_v4();
-            let nature = if v.etat == EtatAttendu::ExcluClasse { "exclusion_inclusion" } else { "exclusion_temporaire" };
+            let nature = if v.etat == EtatAttendu::ExcluClasse {
+                "exclusion_inclusion"
+            } else {
+                "exclusion_temporaire"
+            };
             sqlx::query(
                 "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, fin_jour, source,
                                                 origine_ref_type, origine_ref_id, canal, cree_par)
@@ -682,7 +809,11 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
             None
         };
         // Cahier de textes (socle 20) : continuité « exclusion » sur les cours de l'élève, pour le travail (DIS-182).
-        let continuite = if v.etat.hors_des_cours() { ouvrir_continuite(tx, etab, eleve, v.debut, v.fin, acteur).await? } else { None };
+        let continuite = if v.etat.hors_des_cours() {
+            ouvrir_continuite(tx, etab, eleve, v.debut, v.fin, acteur).await?
+        } else {
+            None
+        };
         sqlx::query(
             "INSERT INTO ent_dis_etat_attendu (id, etablissement_id, eleve_id, source_type, source_id, etat, service,
                                                debut, fin, situation_id, continuite_id)
@@ -702,7 +833,17 @@ pub(crate) async fn reconcilier_tx(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uui
         .execute(&mut **tx)
         .await
         .map_err(db)?;
-        journaliser(tx, etab, "etat_attendu", id, "etat_publie", Some(acteur), Origine::Systeme, None).await?;
+        journaliser(
+            tx,
+            etab,
+            "etat_attendu",
+            id,
+            "etat_publie",
+            Some(acteur),
+            Origine::Systeme,
+            None,
+        )
+        .await?;
         publier(tx, etab, ev::EXCLUSION_EFFET, id, Some(eleve),
                 json!({ "etat_attendu_id": id, "action": "publie", "etat": v.etat.code(), "service": v.service,
                         "acces_interdit": v.etat.acces_interdit(), "debut": v.debut.to_string(),
@@ -796,7 +937,12 @@ pub async fn etats_attendus_eleve(
     Ok(rows
         .into_iter()
         .filter_map(|(eleve_id, etat, service, acces_interdit)| {
-            EtatAttendu::parse(&etat).map(|etat| EtatDuJour { eleve_id, etat, service, acces_interdit })
+            EtatAttendu::parse(&etat).map(|etat| EtatDuJour {
+                eleve_id,
+                etat,
+                service,
+                acces_interdit,
+            })
         })
         .collect())
 }
@@ -832,11 +978,22 @@ pub(crate) async fn sanction_notifiee_tx(
         .map_err(db)?
         .rows_affected();
         if cree > 0 {
-            journaliser(tx, etab, "alternative", id, "alternative_proposee", Some(acteur), Origine::Systeme, None).await?;
+            journaliser(
+                tx,
+                etab,
+                "alternative",
+                id,
+                "alternative_proposee",
+                Some(acteur),
+                Origine::Systeme,
+                None,
+            )
+            .await?;
         }
     } else if s.categorie().exclusion_temporaire() {
         let debut = s.debut.unwrap_or(jour_notification).max(jour_notification);
-        let jours = programmer_jours(tx, etab, s.id, debut, s.jours_fermes(), "decision", None).await?;
+        let jours =
+            programmer_jours(tx, etab, s.id, debut, s.jours_fermes(), "decision", None).await?;
         if !jours.is_empty() {
             publier(tx, etab, ev::EXECUTION_PROGRAMMEE, s.id, Some(s.eleve_id),
                     json!({ "sanction_id": s.id, "origine": "decision", "jours": jours.len(),
@@ -881,7 +1038,11 @@ pub(crate) async fn sanction_annulee_tx(
 
 /// Effacement R511-13 IV en profondeur (D3, R-DS25) : motivation de la révocation, activité et motifs de la mesure de
 /// responsabilisation, motif de l'issue de l'alternative.
-pub(crate) async fn effacer_tx(tx: &mut TenantTx<'_>, etab: Uuid, sanction_id: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn effacer_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    sanction_id: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "UPDATE ent_dis_sursis_revocation SET motivation = public.ent_dis_texte_efface()
           WHERE etablissement_id = $1 AND (sanction_id = $2 OR nouvelle_sanction_id = $2)
@@ -928,22 +1089,39 @@ impl PgEnt {
         }
     }
 
-    async fn d4_a(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<bool, EntDbError> {
+    async fn d4_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<bool, EntDbError> {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Ok(false);
         }
-        self.a_action_etablissement(etab, acteur, role, action).await
+        self.a_action_etablissement(etab, acteur, role, action)
+            .await
     }
 
-    async fn d4_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    async fn d4_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
         self.d4_staff(role).await?;
         self.exiger_action_etab(etab, acteur, role, action).await
     }
 
     /// Suivre l'exécution : vie scolaire (`discipline.execution.suivre`) ou direction qui conduit les procédures.
     async fn d4_suivre(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?
-            || self.d4_a(etab, acteur, role, Action::DisciplineProceduresEngager).await?
+        if self
+            .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+            .await?
+            || self
+                .d4_a(etab, acteur, role, Action::DisciplineProceduresEngager)
+                .await?
         {
             Ok(())
         } else {
@@ -953,16 +1131,25 @@ impl PgEnt {
 
     /// Décider (direction, chef ou adjoint par délégation) : révocation, non-respect de l'alternative, suspension.
     async fn d4_decider(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineProceduresEngager).await?;
+        self.d4_exiger(etab, acteur, role, Action::DisciplineProceduresEngager)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)
     }
 
     // ── Annuaire des structures partenaires (DIS-104) ───────────────────────────────────────────────────────
 
-    pub async fn discipline_structures_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<Vec<StructureVue>, EntDbError> {
-        if !(self.d4_a(etab, acteur, role, Action::DisciplineParametrer).await?
-            || self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?)
+    pub async fn discipline_structures_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<StructureVue>, EntDbError> {
+        if !(self
+            .d4_a(etab, acteur, role, Action::DisciplineParametrer)
+            .await?
+            || self
+                .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+                .await?)
         {
             return Err(interdit());
         }
@@ -987,10 +1174,14 @@ impl PgEnt {
         role: &str,
         cmd: NouvelleStructure,
     ) -> Result<StructureVue, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineParametrer).await?;
+        self.d4_exiger(etab, acteur, role, Action::DisciplineParametrer)
+            .await?;
         let nom = regles::texte(&cmd.nom, bornes::STRUCTURE_NOM).map_err(refus)?;
-        let contact = regles::texte_facultatif(cmd.contact_professionnel.as_deref(), bornes::STRUCTURE_CONTACT)
-            .map_err(refus)?;
+        let contact = regles::texte_facultatif(
+            cmd.contact_professionnel.as_deref(),
+            bornes::STRUCTURE_CONTACT,
+        )
+        .map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
         let r = sqlx::query_as(
@@ -1007,20 +1198,48 @@ impl PgEnt {
         .await;
         let v: StructureVue = match r {
             Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
-                return Err(EntDbError::Refus(RefusMetier::Conflit, "une structure active porte déjà ce nom"));
+                return Err(EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "une structure active porte déjà ce nom",
+                ));
             }
             r => r.map_err(db)?,
         };
-        journaliser(&mut tx, etab, "structure", id, "structure_enregistree", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::STRUCTURE_ENREGISTREE, id, None, json!({ "structure_id": id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "structure",
+            id,
+            "structure_enregistree",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::STRUCTURE_ENREGISTREE,
+            id,
+            None,
+            json!({ "structure_id": id }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Retire une structure de l'annuaire (les mesures en cours la gardent).
-    pub async fn discipline_retirer_structure_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid)
-        -> Result<StructureVue, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineParametrer).await?;
+    pub async fn discipline_retirer_structure_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<StructureVue, EntDbError> {
+        self.d4_exiger(etab, acteur, role, Action::DisciplineParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v: StructureVue = sqlx::query_as(
             "UPDATE ent_dis_structure SET actif = false WHERE etablissement_id = $1 AND id = $2 AND actif
@@ -1032,7 +1251,17 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        journaliser(&mut tx, etab, "structure", id, "structure_retiree", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "structure",
+            id,
+            "structure_retiree",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1040,8 +1269,13 @@ impl PgEnt {
     // ── Lectures de l'exécution ─────────────────────────────────────────────────────────────────────────────
 
     /// L'exécution d'une sanction : jours, alternative, mesures, révocation, états publiés.
-    pub async fn discipline_execution_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sanction_id: Uuid)
-        -> Result<ExecutionVue, EntDbError> {
+    pub async fn discipline_execution_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        sanction_id: Uuid,
+    ) -> Result<ExecutionVue, EntDbError> {
         self.d4_suivre(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = execution_de(&mut tx, etab, sanction_id).await?;
@@ -1051,8 +1285,12 @@ impl PgEnt {
 
     /// File « à suivre » : mesures prévues ou en cours (par échéance), alternatives sans issue, mesures à prévoir,
     /// sursis encore révocables.
-    pub async fn discipline_execution_a_suivre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<ExecutionASuivre, EntDbError> {
+    pub async fn discipline_execution_a_suivre_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ExecutionASuivre, EntDbError> {
         self.d4_suivre(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -1103,14 +1341,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ExecutionASuivre { responsabilisations, alternatives, responsabilisations_a_prevoir: a_prevoir, sursis_en_cours: sursis })
+        Ok(ExecutionASuivre {
+            responsabilisations,
+            alternatives,
+            responsabilisations_a_prevoir: a_prevoir,
+            sursis_en_cours: sursis,
+        })
     }
 
     /// États attendus d'un jour (port `etat_attendu`, vue de la vie scolaire) : sans motif.
-    pub async fn discipline_etats_attendus_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, jour: NaiveDate)
-        -> Result<Vec<EtatDuJour>, EntDbError> {
-        if !(self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?
-            || self.d4_a(etab, acteur, role, Action::DisciplineElevesRemettre).await?)
+    pub async fn discipline_etats_attendus_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        jour: NaiveDate,
+    ) -> Result<Vec<EtatDuJour>, EntDbError> {
+        if !(self
+            .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+            .await?
+            || self
+                .d4_a(etab, acteur, role, Action::DisciplineElevesRemettre)
+                .await?)
         {
             return Err(interdit());
         }
@@ -1127,7 +1379,12 @@ impl PgEnt {
         Ok(rows
             .into_iter()
             .filter_map(|(eleve_id, etat, service, acces_interdit)| {
-                EtatAttendu::parse(&etat).map(|etat| EtatDuJour { eleve_id, etat, service, acces_interdit })
+                EtatAttendu::parse(&etat).map(|etat| EtatDuJour {
+                    eleve_id,
+                    etat,
+                    service,
+                    acces_interdit,
+                })
             })
             .collect())
     }
@@ -1158,24 +1415,33 @@ impl PgEnt {
         if cmd.debut < s.decision_le {
             return Err(refus(Refus::DatesExecution));
         }
-        let (origine, alternative_id, heures) = if s.categorie() == CategorieSanction::Responsabilisation {
-            if s.sursis() != Sursis::Aucun && revocation_active(&mut tx, etab, s.id).await?.is_none() {
-                // Une mesure avec sursis ne s'exécute qu'après révocation (R-DS13).
-                return Err(refus(Refus::TransitionInterdite));
-            }
-            let max = s.heures_responsabilisation.unwrap_or(bornes::HEURES_MAX);
-            let h = cmd.heures_prevues.unwrap_or(max);
-            if h > max {
-                return Err(refus(Refus::HeuresDepassees));
-            }
-            (OrigineResponsabilisation::Sanction, None, h)
-        } else {
-            let a = alternative_de(&mut tx, etab, s.id, true).await?.ok_or(refus(Refus::AlternativeAbsente))?;
-            if !matches!(a.issue.as_str(), "proposee" | "acceptee") {
-                return Err(refus(Refus::TransitionInterdite));
-            }
-            (OrigineResponsabilisation::Alternative, Some(a.id), cmd.heures_prevues.ok_or(refus(Refus::HeuresDepassees))?)
-        };
+        let (origine, alternative_id, heures) =
+            if s.categorie() == CategorieSanction::Responsabilisation {
+                if s.sursis() != Sursis::Aucun
+                    && revocation_active(&mut tx, etab, s.id).await?.is_none()
+                {
+                    // Une mesure avec sursis ne s'exécute qu'après révocation (R-DS13).
+                    return Err(refus(Refus::TransitionInterdite));
+                }
+                let max = s.heures_responsabilisation.unwrap_or(bornes::HEURES_MAX);
+                let h = cmd.heures_prevues.unwrap_or(max);
+                if h > max {
+                    return Err(refus(Refus::HeuresDepassees));
+                }
+                (OrigineResponsabilisation::Sanction, None, h)
+            } else {
+                let a = alternative_de(&mut tx, etab, s.id, true)
+                    .await?
+                    .ok_or(refus(Refus::AlternativeAbsente))?;
+                if !matches!(a.issue.as_str(), "proposee" | "acceptee") {
+                    return Err(refus(Refus::TransitionInterdite));
+                }
+                (
+                    OrigineResponsabilisation::Alternative,
+                    Some(a.id),
+                    cmd.heures_prevues.ok_or(refus(Refus::HeuresDepassees))?,
+                )
+            };
         rx::controler_heures_prevues(heures).map_err(refus)?;
         if let Some(st) = cmd.structure_id {
             let actif: Option<bool> = sqlx::query_scalar(
@@ -1216,11 +1482,24 @@ impl PgEnt {
         .await;
         if let Err(sqlx::Error::Database(d)) = &r {
             if d.code().as_deref() == Some("23505") {
-                return Err(EntDbError::Refus(RefusMetier::Conflit, "une mesure est déjà prévue ou en cours pour cette sanction"));
+                return Err(EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "une mesure est déjà prévue ou en cours pour cette sanction",
+                ));
             }
         }
         r.map_err(db)?;
-        journaliser(&mut tx, etab, "responsabilisation", id, "responsabilisation_prevue", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "responsabilisation",
+            id,
+            "responsabilisation_prevue",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         publier(&mut tx, etab, ev::RESPONSABILISATION_PREVUE, id, Some(s.eleve_id),
                 json!({ "responsabilisation_id": id, "sanction_id": s.id, "origine": origine.code(),
                         "heures": heures, "accord_requis": rx::accord_requis(cmd.hors_temps_scolaire),
@@ -1254,10 +1533,25 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let (_sanction, eleve, origine, alternative_id, structure, hors_temps, accord, convention, prevues, realisees,
-             attestation, etat) = r;
+        let (
+            _sanction,
+            eleve,
+            origine,
+            alternative_id,
+            structure,
+            hors_temps,
+            accord,
+            convention,
+            prevues,
+            realisees,
+            attestation,
+            etat,
+        ) = r;
         let etat = EtatResponsabilisation::parse(&etat).ok_or_else(introuvable)?;
-        let ouverte = matches!(etat, EtatResponsabilisation::Prevue | EtatResponsabilisation::EnCours);
+        let ouverte = matches!(
+            etat,
+            EtatResponsabilisation::Prevue | EtatResponsabilisation::EnCours
+        );
         if !ouverte {
             return Err(refus(Refus::TransitionInterdite));
         }
@@ -1267,7 +1561,11 @@ impl PgEnt {
                 if accord.is_some() || !date_ok(*le) {
                     return Err(refus(Refus::TransitionInterdite));
                 }
-                let par = if est_mineur(&mut tx, etab, eleve, jour).await? { "eleve_et_representants" } else { "eleve" };
+                let par = if est_mineur(&mut tx, etab, eleve, jour).await? {
+                    "eleve_et_representants"
+                } else {
+                    "eleve"
+                };
                 sqlx::query("UPDATE ent_dis_responsabilisation SET accord_recueilli_le = $3, accord_par = $4
                               WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id).bind(le).bind(par)
@@ -1281,10 +1579,14 @@ impl PgEnt {
                 sqlx::query("UPDATE ent_dis_responsabilisation SET convention_signee_le = $3 WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id).bind(le)
                     .execute(&mut *tx).await.map_err(db)?;
-                ("responsabilisation_convention", ev::RESPONSABILISATION_CONVENTION)
+                (
+                    "responsabilisation_convention",
+                    ev::RESPONSABILISATION_CONVENTION,
+                )
             }
             GesteResponsabilisation::Commencer => {
-                rx::transition_responsabilisation(etat, EtatResponsabilisation::EnCours).map_err(refus)?;
+                rx::transition_responsabilisation(etat, EtatResponsabilisation::EnCours)
+                    .map_err(refus)?;
                 let engagement_signe = match alternative_id {
                     Some(a) => {
                         let issue: String = sqlx::query_scalar(
@@ -1295,7 +1597,8 @@ impl PgEnt {
                     None => false,
                 };
                 rx::controler_debut(&rx::DebutMesure {
-                    origine: OrigineResponsabilisation::parse(&origine).unwrap_or(OrigineResponsabilisation::Sanction),
+                    origine: OrigineResponsabilisation::parse(&origine)
+                        .unwrap_or(OrigineResponsabilisation::Sanction),
                     hors_temps_scolaire: hors_temps,
                     accord_recueilli: accord.is_some(),
                     dans_une_structure: structure.is_some(),
@@ -1306,7 +1609,10 @@ impl PgEnt {
                 sqlx::query("UPDATE ent_dis_responsabilisation SET etat = 'en_cours' WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id)
                     .execute(&mut *tx).await.map_err(db)?;
-                ("responsabilisation_commencee", ev::RESPONSABILISATION_COMMENCEE)
+                (
+                    "responsabilisation_commencee",
+                    ev::RESPONSABILISATION_COMMENCEE,
+                )
             }
             GesteResponsabilisation::Heures { jour: le, heures } => {
                 if etat != EtatResponsabilisation::EnCours || !date_ok(*le) {
@@ -1332,22 +1638,32 @@ impl PgEnt {
                 sqlx::query("UPDATE ent_dis_responsabilisation SET attestation_recue_le = $3 WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id).bind(le)
                     .execute(&mut *tx).await.map_err(db)?;
-                ("responsabilisation_attestation", ev::RESPONSABILISATION_HEURES)
+                (
+                    "responsabilisation_attestation",
+                    ev::RESPONSABILISATION_HEURES,
+                )
             }
             GesteResponsabilisation::Realisee => {
-                rx::transition_responsabilisation(etat, EtatResponsabilisation::Realisee).map_err(refus)?;
+                rx::transition_responsabilisation(etat, EtatResponsabilisation::Realisee)
+                    .map_err(refus)?;
                 // Toutes les heures faites ; dans une structure, l'attestation de la structure reçue.
-                if !rx::realisable(prevues, realisees) || (structure.is_some() && attestation.is_none()) {
+                if !rx::realisable(prevues, realisees)
+                    || (structure.is_some() && attestation.is_none())
+                {
                     return Err(refus(Refus::TransitionInterdite));
                 }
                 sqlx::query("UPDATE ent_dis_responsabilisation SET etat = 'realisee', etat_par = $3, etat_le = now()
                               WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab).bind(id).bind(acteur)
                     .execute(&mut *tx).await.map_err(db)?;
-                ("responsabilisation_realisee", ev::RESPONSABILISATION_REALISEE)
+                (
+                    "responsabilisation_realisee",
+                    ev::RESPONSABILISATION_REALISEE,
+                )
             }
             GesteResponsabilisation::NonRealisee { motif } => {
-                rx::transition_responsabilisation(etat, EtatResponsabilisation::NonRealisee).map_err(refus)?;
+                rx::transition_responsabilisation(etat, EtatResponsabilisation::NonRealisee)
+                    .map_err(refus)?;
                 let motif = regles::texte(motif, bornes::MOTIF).map_err(refus)?;
                 sqlx::query("UPDATE ent_dis_responsabilisation SET etat = 'non_realisee', etat_motif = $3, etat_par = $4,
                                     etat_le = now()
@@ -1355,12 +1671,33 @@ impl PgEnt {
                     .bind(etab).bind(id).bind(&motif).bind(acteur)
                     .execute(&mut *tx).await.map_err(db)?;
                 // Retour au décideur (§8.9) : jamais une sanction automatique (R-DS15).
-                ("responsabilisation_non_realisee", ev::RESPONSABILISATION_NON_REALISEE)
+                (
+                    "responsabilisation_non_realisee",
+                    ev::RESPONSABILISATION_NON_REALISEE,
+                )
             }
         };
-        journaliser(&mut tx, etab, "responsabilisation", id, action, Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, evenement, id, Some(eleve), json!({ "responsabilisation_id": id, "geste": action }), acteur)
-            .await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "responsabilisation",
+            id,
+            action,
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            evenement,
+            id,
+            Some(eleve),
+            json!({ "responsabilisation_id": id, "geste": action }),
+            acteur,
+        )
+        .await?;
         let v = responsabilisation(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -1390,22 +1727,33 @@ impl PgEnt {
         if !s.notifiee() {
             return Err(refus(Refus::SanctionNonNotifiee));
         }
-        let a = alternative_de(&mut tx, etab, s.id, true).await?.ok_or(refus(Refus::AlternativeAbsente))?;
+        let a = alternative_de(&mut tx, etab, s.id, true)
+            .await?
+            .ok_or(refus(Refus::AlternativeAbsente))?;
         let avant = IssueAlternative::parse(&a.issue).ok_or_else(introuvable)?;
         rx::transition_alternative(avant, cmd.issue).map_err(refus)?;
         let motif = match cmd.issue {
-            IssueAlternative::Refusee | IssueAlternative::NonRespectee => {
-                Some(regles::texte(cmd.motif.as_deref().unwrap_or(""), bornes::MOTIVATION).map_err(refus)?)
+            IssueAlternative::Refusee | IssueAlternative::NonRespectee => Some(
+                regles::texte(cmd.motif.as_deref().unwrap_or(""), bornes::MOTIVATION)
+                    .map_err(refus)?,
+            ),
+            _ => {
+                regles::texte_facultatif(cmd.motif.as_deref(), bornes::MOTIVATION).map_err(refus)?
             }
-            _ => regles::texte_facultatif(cmd.motif.as_deref(), bornes::MOTIVATION).map_err(refus)?,
         };
         let (action, evenement) = match cmd.issue {
             IssueAlternative::Acceptee => {
-                let le = cmd.engagement_signe_le.ok_or(refus(Refus::EngagementNonSigne))?;
+                let le = cmd
+                    .engagement_signe_le
+                    .ok_or(refus(Refus::EngagementNonSigne))?;
                 if le > jour || le < s.decision_le {
                     return Err(refus(Refus::DatesExecution));
                 }
-                let par = if est_mineur(&mut tx, etab, s.eleve_id, jour).await? { "eleve_et_representants" } else { "eleve" };
+                let par = if est_mineur(&mut tx, etab, s.eleve_id, jour).await? {
+                    "eleve_et_representants"
+                } else {
+                    "eleve"
+                };
                 sqlx::query(
                     "UPDATE ent_dis_alternative SET issue = 'acceptee', engagement_signe_le = $3, engagement_signe_par = $4,
                             issue_par = $5, issue_le = now(), issue_motif = $6
@@ -1422,8 +1770,10 @@ impl PgEnt {
                 )
                 .bind(etab).bind(a.id).fetch_one(&mut *tx).await.map_err(db)?;
                 if !faite {
-                    return Err(EntDbError::Refus(RefusMetier::Conflit,
-                        "la mesure de responsabilisation de l'alternative n'est pas réalisée"));
+                    return Err(EntDbError::Refus(
+                        RefusMetier::Conflit,
+                        "la mesure de responsabilisation de l'alternative n'est pas réalisée",
+                    ));
                 }
                 let efface = rx::echeance_alternative(s.decision_le);
                 sqlx::query(
@@ -1463,11 +1813,28 @@ impl PgEnt {
                     }
                     None => s.debut.unwrap_or(jour).max(jour),
                 };
-                let jours = programmer_jours(&mut tx, etab, s.id, debut, s.jours_fermes(), "reprogrammation", None).await?;
-                publier(&mut tx, etab, ev::EXECUTION_PROGRAMMEE, s.id, Some(s.eleve_id),
-                        json!({ "sanction_id": s.id, "origine": "reprogrammation", "jours": jours.len(),
+                let jours = programmer_jours(
+                    &mut tx,
+                    etab,
+                    s.id,
+                    debut,
+                    s.jours_fermes(),
+                    "reprogrammation",
+                    None,
+                )
+                .await?;
+                publier(
+                    &mut tx,
+                    etab,
+                    ev::EXECUTION_PROGRAMMEE,
+                    s.id,
+                    Some(s.eleve_id),
+                    json!({ "sanction_id": s.id, "origine": "reprogrammation", "jours": jours.len(),
                                 "debut": jours.first().map(|d| d.to_string()),
-                                "fin": jours.last().map(|d| d.to_string()) }), acteur).await?;
+                                "fin": jours.last().map(|d| d.to_string()) }),
+                    acteur,
+                )
+                .await?;
                 if cmd.issue == IssueAlternative::Refusee {
                     ("alternative_refusee", ev::ALTERNATIVE_REFUSEE)
                 } else {
@@ -1476,10 +1843,28 @@ impl PgEnt {
             }
             IssueAlternative::Proposee => return Err(refus(Refus::TransitionInterdite)),
         };
-        journaliser(&mut tx, etab, "alternative", a.id, action, Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, evenement, a.id, Some(s.eleve_id),
-                json!({ "alternative_id": a.id, "sanction_id": s.id, "issue": cmd.issue.code(),
-                        "famille": cmd.issue == IssueAlternative::Respectee }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "alternative",
+            a.id,
+            action,
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            evenement,
+            a.id,
+            Some(s.eleve_id),
+            json!({ "alternative_id": a.id, "sanction_id": s.id, "issue": cmd.issue.code(),
+                        "famille": cmd.issue == IssueAlternative::Respectee }),
+            acteur,
+        )
+        .await?;
         reconcilier_tx(&mut tx, etab, s.eleve_id, acteur).await?;
         let v = execution_de(&mut tx, etab, s.id).await?;
         tx.commit().await.map_err(db)?;
@@ -1500,7 +1885,8 @@ impl PgEnt {
         cmd: RevoquerSursis,
     ) -> Result<ExecutionVue, EntDbError> {
         self.d4_decider(etab, acteur, role).await?;
-        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer).await?;
+        self.exiger_action_etab(etab, acteur, role, Action::SanctionsPrononcer)
+            .await?;
         let motivation = rx::motivation(&cmd.motivation).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -1522,7 +1908,9 @@ impl PgEnt {
         if instance != "chef" {
             return Err(refus(Refus::HorsCompetence));
         }
-        if matches!(p_etat.as_str(), "abandonnee" | "classee" | "suspendue") || possible.is_none_or(|d| d > jour) {
+        if matches!(p_etat.as_str(), "abandonnee" | "classee" | "suspendue")
+            || possible.is_none_or(|d| d > jour)
+        {
             return Err(refus(Refus::DecisionImpossible));
         }
         // Contre-revue D4 (M1) : jour de l'établissement (son fuseau), jamais un fuseau écrit en dur.
@@ -1553,7 +1941,9 @@ impl PgEnt {
         let mut jours_nouvelle = 0i16;
         if let Some(ns) = cmd.nouvelle_sanction_id {
             let n = lire_sanction(&mut tx, etab, ns, false).await?;
-            if n.procedure_id != cmd.procedure_id || !matches!(n.etat.as_str(), "prononcee" | "notifiee") {
+            if n.procedure_id != cmd.procedure_id
+                || !matches!(n.etat.as_str(), "prononcee" | "notifiee")
+            {
                 return Err(refus(Refus::TransitionInterdite));
             }
             if n.categorie().rang() > niveau.rang() {
@@ -1568,7 +1958,11 @@ impl PgEnt {
             }
         }
         let deja = revocation_active(&mut tx, etab, s.id).await?.is_some();
-        let jours_revoques = if s.categorie().exclusion_temporaire() { s.jours_avec_sursis() } else { 0 };
+        let jours_revoques = if s.categorie().exclusion_temporaire() {
+            s.jours_avec_sursis()
+        } else {
+            0
+        };
         let jours_deja = jours_actifs(&mut tx, etab, s.id).await? + jours_nouvelle;
         rx::controler_revocation(&rx::Revocation {
             categorie_revoquee: s.categorie(),
@@ -1614,9 +2008,28 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if let Some(d) = debut {
-            programmer_jours(&mut tx, etab, s.id, d, jours_revoques, "revocation", Some(id)).await?;
+            programmer_jours(
+                &mut tx,
+                etab,
+                s.id,
+                d,
+                jours_revoques,
+                "revocation",
+                Some(id),
+            )
+            .await?;
         }
-        journaliser(&mut tx, etab, "revocation", id, "sursis_revoque", Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "revocation",
+            id,
+            "sursis_revoque",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         publier(&mut tx, etab, ev::SURSIS_REVOQUE, s.id, Some(s.eleve_id),
                 json!({ "revocation_id": id, "sanction_id": s.id, "procedure_id": cmd.procedure_id,
                         "jours": jours_revoques, "debut": debut.map(|d| d.to_string()), "famille": true }), acteur).await?;
@@ -1635,7 +2048,8 @@ impl PgEnt {
         role: &str,
         cmd: SuspendreAcces,
     ) -> Result<SuspensionVue, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+        self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires)
+            .await?;
         crate::discipline_d0::exiger_profil_direction(role)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
@@ -1643,12 +2057,14 @@ impl PgEnt {
         if cmd.saisine_dasen_le.is_some_and(|d| d > jour) {
             return Err(refus(Refus::DateFuture));
         }
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(cmd.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(cmd.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -1692,8 +2108,17 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "suspension_acces", id, "suspension_acces", Some(acteur), Origine::Ecran,
-                    Some(cmd.motif.code())).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "suspension_acces",
+            id,
+            "suspension_acces",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.motif.code()),
+        )
+        .await?;
         publier(&mut tx, etab, ev::SUSPENSION_ACCES, id, Some(cmd.eleve_id),
                 json!({ "suspension_id": id, "qualite": cmd.qualite.code(), "debut": cmd.debut.to_string(),
                         "fin": cmd.fin.to_string() }), acteur).await?;
@@ -1712,7 +2137,8 @@ impl PgEnt {
         saisine_dasen_le: Option<NaiveDate>,
         lever: bool,
     ) -> Result<SuspensionVue, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+        self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         if saisine_dasen_le.is_some_and(|d| d > jour) {
@@ -1735,11 +2161,32 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or(refus(Refus::TransitionInterdite))?;
-        journaliser(&mut tx, etab, "suspension_acces", id, if lever { "suspension_levee" } else { "saisine_dasen" },
-                    Some(acteur), Origine::Ecran, None).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "suspension_acces",
+            id,
+            if lever {
+                "suspension_levee"
+            } else {
+                "saisine_dasen"
+            },
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
         if lever {
-            publier(&mut tx, etab, ev::SUSPENSION_ACCES_LEVEE, id, Some(v.eleve_id), json!({ "suspension_id": id }), acteur)
-                .await?;
+            publier(
+                &mut tx,
+                etab,
+                ev::SUSPENSION_ACCES_LEVEE,
+                id,
+                Some(v.eleve_id),
+                json!({ "suspension_id": id }),
+                acteur,
+            )
+            .await?;
         }
         reconcilier_tx(&mut tx, etab, v.eleve_id, acteur).await?;
         tx.commit().await.map_err(db)?;
@@ -1757,11 +2204,20 @@ impl PgEnt {
         role: &str,
         s: NouvelleSeance,
     ) -> Result<SeanceAccueil, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineRetenuesGerer).await?;
+        self.d4_exiger(etab, acteur, role, Action::DisciplineRetenuesGerer)
+            .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let s = self.d2_valider_seance(&s, jour)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.d2_verifier_lieu(&mut tx, etab, s.salle_id, &s.lieu_texte, s.surveillant_user_id, s.capacite).await?;
+        self.d2_verifier_lieu(
+            &mut tx,
+            etab,
+            s.salle_id,
+            &s.lieu_texte,
+            s.surveillant_user_id,
+            s.capacite,
+        )
+        .await?;
         let id = self
             .d2_inserer_seance_tx(&mut tx, etab, acteur, None, &s, "accueil_exclusion")
             .await?
@@ -1780,7 +2236,9 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<SeanceAccueil>, EntDbError> {
-        let gestion = self.d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer).await?;
+        let gestion = self
+            .d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer)
+            .await?;
         if !gestion {
             self.d4_suivre(etab, acteur, role).await?;
         }
@@ -1788,13 +2246,15 @@ impl PgEnt {
             return Err(refus(Refus::SeanceMalFormee));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_as(&format!("{SELECT_SEANCE_ACCUEIL} AND jour BETWEEN $2 AND $3 ORDER BY debut, id"))
-            .bind(etab)
-            .bind(du)
-            .bind(au)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let v = sqlx::query_as(&format!(
+            "{SELECT_SEANCE_ACCUEIL} AND jour BETWEEN $2 AND $3 ORDER BY debut, id"
+        ))
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -1810,8 +2270,12 @@ impl PgEnt {
         sanction_id: Uuid,
         travail_prevu: bool,
     ) -> Result<ListeAccueil, EntDbError> {
-        if !(self.d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer).await?
-            || self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?)
+        if !(self
+            .d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer)
+            .await?
+            || self
+                .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+                .await?)
         {
             return Err(interdit());
         }
@@ -1863,24 +2327,51 @@ impl PgEnt {
             }
         }
         r.map_err(db)?;
-        journaliser(&mut tx, etab, "accueil_exclusion", id, "accueil_planifie", Some(acteur), Origine::Ecran, None).await?;
-        publier(&mut tx, etab, ev::ACCUEIL_EXCLUSION_PLANIFIE, id, Some(s.eleve_id),
-                json!({ "accueil_id": id, "seance_id": seance.id, "sanction_id": s.id }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "accueil_exclusion",
+            id,
+            "accueil_planifie",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::ACCUEIL_EXCLUSION_PLANIFIE,
+            id,
+            Some(s.eleve_id),
+            json!({ "accueil_id": id, "seance_id": seance.id, "sanction_id": s.id }),
+            acteur,
+        )
+        .await?;
         let v = liste_accueil(&mut tx, etab, seance.id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
 
     /// Liste de la séance d'accueil, pour son surveillant ou la vie scolaire : élèves, classe, travail ; **sans motif**.
-    pub async fn discipline_liste_accueil_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance_id: Uuid)
-        -> Result<ListeAccueil, EntDbError> {
+    pub async fn discipline_liste_accueil_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        seance_id: Uuid,
+    ) -> Result<ListeAccueil, EntDbError> {
         self.d4_staff(role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = liste_accueil(&mut tx, etab, seance_id).await?;
         tx.commit().await.map_err(db)?;
         if v.seance.surveillant_user_id != Some(acteur)
-            && !self.d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer).await?
-            && !self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?
+            && !self
+                .d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer)
+                .await?
+            && !self
+                .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+                .await?
         {
             return Err(interdit());
         }
@@ -1911,8 +2402,12 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         if surveillant != Some(acteur)
-            && !self.d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer).await?
-            && !self.d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre).await?
+            && !self
+                .d4_a(etab, acteur, role, Action::DisciplineRetenuesGerer)
+                .await?
+            && !self
+                .d4_a(etab, acteur, role, Action::DisciplineExecutionSuivre)
+                .await?
         {
             return Err(interdit());
         }
@@ -1931,10 +2426,27 @@ impl PgEnt {
         if n == 0 {
             return Err(refus(Refus::DejaRendu));
         }
-        journaliser(&mut tx, etab, "accueil_exclusion", accueil_id, "accueil_pointe", Some(acteur), Origine::Ecran, None)
-            .await?;
-        publier(&mut tx, etab, ev::ACCUEIL_EXCLUSION_POINTE, accueil_id, Some(eleve),
-                json!({ "accueil_id": accueil_id, "presence": presence.code() }), acteur).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "accueil_exclusion",
+            accueil_id,
+            "accueil_pointe",
+            Some(acteur),
+            Origine::Ecran,
+            None,
+        )
+        .await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::ACCUEIL_EXCLUSION_POINTE,
+            accueil_id,
+            Some(eleve),
+            json!({ "accueil_id": accueil_id, "presence": presence.code() }),
+            acteur,
+        )
+        .await?;
         let v = liste_accueil(&mut tx, etab, seance_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
@@ -1944,9 +2456,14 @@ impl PgEnt {
 
     /// Liste du jour de l'accueil : élèves dont l'accès est interdit aujourd'hui et parents dont l'accès est suspendu,
     /// **sans motif ni date de fin** ; la lecture est journalisée.
-    pub async fn discipline_liste_du_jour_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
-        -> Result<ListeDuJour, EntDbError> {
-        self.d4_exiger(etab, acteur, role, Action::DisciplineElevesRemettre).await?;
+    pub async fn discipline_liste_du_jour_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ListeDuJour, EntDbError> {
+        self.d4_exiger(etab, acteur, role, Action::DisciplineElevesRemettre)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let eleves: Vec<PersonneInterdite> = sqlx::query_as(
@@ -1972,10 +2489,22 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        publier(&mut tx, etab, ev::LISTE_ACCUEIL_LUE, etab, None,
-                json!({ "jour": jour.to_string(), "eleves": eleves.len(), "parents": parents.len() }), acteur).await?;
+        publier(
+            &mut tx,
+            etab,
+            ev::LISTE_ACCUEIL_LUE,
+            etab,
+            None,
+            json!({ "jour": jour.to_string(), "eleves": eleves.len(), "parents": parents.len() }),
+            acteur,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
-        Ok(ListeDuJour { jour, eleves, parents })
+        Ok(ListeDuJour {
+            jour,
+            eleves,
+            parents,
+        })
     }
 
     /// Remet un élève (exclu, sous mesure conservatoire ou accès suspendu) à une personne que la règle de remise de
@@ -1989,18 +2518,22 @@ impl PgEnt {
     ) -> Result<RemiseVue, EntDbError> {
         if cmd.motif == MotifRemiseEleve::RetourAnticipe {
             // Retour anticipé d'un séjour : mesure de sûreté décidée par la direction (DIS-297).
-            self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires).await?;
+            self.d4_exiger(etab, acteur, role, Action::DisciplineMesuresConservatoires)
+                .await?;
         } else {
-            self.d4_exiger(etab, acteur, role, Action::DisciplineElevesRemettre).await?;
+            self.d4_exiger(etab, acteur, role, Action::DisciplineElevesRemettre)
+                .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab)
-            .bind(cmd.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
+        )
+        .bind(etab)
+        .bind(cmd.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         if !existe {
             return Err(introuvable());
         }
@@ -2051,10 +2584,27 @@ impl PgEnt {
         };
         let seul = match cmd.personne_id {
             Some(p) => {
-                if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(&mut tx, etab, cmd.eleve_id, p, jour).await? {
+                if !crate::internat_sorties::personne_peut_prendre_l_eleve_tx(
+                    &mut tx,
+                    etab,
+                    cmd.eleve_id,
+                    p,
+                    jour,
+                )
+                .await?
+                {
                     // Refus tracé (sans contenu) : la tentative compte autant que la remise.
-                    journaliser(&mut tx, etab, "remise_eleve", cmd.eleve_id, "remise_refusee", Some(acteur), Origine::Ecran,
-                                None).await?;
+                    journaliser(
+                        &mut tx,
+                        etab,
+                        "remise_eleve",
+                        cmd.eleve_id,
+                        "remise_refusee",
+                        Some(acteur),
+                        Origine::Ecran,
+                        None,
+                    )
+                    .await?;
                     tx.commit().await.map_err(db)?;
                     return Err(refus(Refus::RemiseRefusee));
                 }
@@ -2087,9 +2637,22 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "remise_eleve", id, "eleve_remis", Some(acteur), Origine::Ecran, Some(cmd.motif.code()))
-            .await?;
-        let evenement = if cmd.motif == MotifRemiseEleve::RetourAnticipe { ev::RETOUR_ANTICIPE } else { ev::ELEVE_REMIS };
+        journaliser(
+            &mut tx,
+            etab,
+            "remise_eleve",
+            id,
+            "eleve_remis",
+            Some(acteur),
+            Origine::Ecran,
+            Some(cmd.motif.code()),
+        )
+        .await?;
+        let evenement = if cmd.motif == MotifRemiseEleve::RetourAnticipe {
+            ev::RETOUR_ANTICIPE
+        } else {
+            ev::ELEVE_REMIS
+        };
         publier(&mut tx, etab, evenement, id, Some(cmd.eleve_id),
                 json!({ "remise_id": id, "motif": cmd.motif.code(), "sortie_id": cmd.sortie_id, "seul_majeur": seul }),
                 acteur).await?;
@@ -2101,8 +2664,11 @@ impl PgEnt {
 
     /// Tâche quotidienne d'un établissement : jours d'exclusion passés marqués exécutés ; sursis arrivés à échéance
     /// rappelés une fois au décideur (DIS-186 ; la sanction reste au dossier selon R511-13 IV). Idempotente.
-    pub async fn discipline_execution_quotidienne(&self, etab: Uuid, jour: NaiveDate)
-        -> Result<RapportExecution, EntDbError> {
+    pub async fn discipline_execution_quotidienne(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<RapportExecution, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_dis_sanction_jour j SET executee = true
@@ -2132,11 +2698,33 @@ impl PgEnt {
         .map_err(db)?;
         let systeme = Uuid::nil();
         for (sid, eleve) in &echus {
-            journaliser(&mut tx, etab, "sanction", *sid, "sursis_echu", None, Origine::Systeme, None).await?;
-            publier(&mut tx, etab, ev::SURSIS_ECHU, *sid, Some(*eleve), json!({ "sanction_id": sid }), systeme).await?;
+            journaliser(
+                &mut tx,
+                etab,
+                "sanction",
+                *sid,
+                "sursis_echu",
+                None,
+                Origine::Systeme,
+                None,
+            )
+            .await?;
+            publier(
+                &mut tx,
+                etab,
+                ev::SURSIS_ECHU,
+                *sid,
+                Some(*eleve),
+                json!({ "sanction_id": sid }),
+                systeme,
+            )
+            .await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(RapportExecution { jours_executes: n, sursis_echus: echus.into_iter().map(|e| e.0).collect() })
+        Ok(RapportExecution {
+            jours_executes: n,
+            sursis_echus: echus.into_iter().map(|e| e.0).collect(),
+        })
     }
 }
 
@@ -2144,17 +2732,27 @@ impl PgEnt {
 // Assemblage des vues
 // ---------------------------------------------------------------------------------------------------------------
 
-async fn responsabilisation(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ResponsabilisationVue, EntDbError> {
-    sqlx::query_as(&format!("{SELECT_RESPONSABILISATION} WHERE r.etablissement_id = $1 AND r.id = $2"))
-        .bind(etab)
-        .bind(id)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
+async fn responsabilisation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<ResponsabilisationVue, EntDbError> {
+    sqlx::query_as(&format!(
+        "{SELECT_RESPONSABILISATION} WHERE r.etablissement_id = $1 AND r.id = $2"
+    ))
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
 }
 
-async fn execution_de(conn: &mut PgConnection, etab: Uuid, sanction_id: Uuid) -> Result<ExecutionVue, EntDbError> {
+async fn execution_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    sanction_id: Uuid,
+) -> Result<ExecutionVue, EntDbError> {
     let s = lire_sanction(conn, etab, sanction_id, false).await?;
     let jour = aujourdhui(conn, etab).await?;
     let jours = sqlx::query_as(
@@ -2195,7 +2793,10 @@ async fn execution_de(conn: &mut PgConnection, etab: Uuid, sanction_id: Uuid) ->
         etat: s.etat.clone(),
         sursis: s.sursis.clone(),
         revocable_jusqu_au: s.revocable_jusqu_au,
-        sursis_echu: s.revocable_jusqu_au.is_some_and(|r| rx::sursis_echu(r, jour)) && revocation.is_none(),
+        sursis_echu: s
+            .revocable_jusqu_au
+            .is_some_and(|r| rx::sursis_echu(r, jour))
+            && revocation.is_none(),
         jours_fermes: s.jours_fermes(),
         jours_avec_sursis: s.jours_avec_sursis(),
         jours,
@@ -2219,7 +2820,11 @@ const SELECT_SEANCE_ACCUEIL: &str = "SELECT * FROM (
      WHERE s.usage = 'accueil_exclusion') x
   WHERE x.etablissement_id = $1";
 
-async fn seance_accueil(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceAccueil, EntDbError> {
+async fn seance_accueil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<SeanceAccueil, EntDbError> {
     sqlx::query_as(&format!("{SELECT_SEANCE_ACCUEIL} AND x.id = $2"))
         .bind(etab)
         .bind(id)
@@ -2229,7 +2834,11 @@ async fn seance_accueil(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result
         .ok_or_else(introuvable)
 }
 
-async fn liste_accueil(conn: &mut PgConnection, etab: Uuid, seance_id: Uuid) -> Result<ListeAccueil, EntDbError> {
+async fn liste_accueil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    seance_id: Uuid,
+) -> Result<ListeAccueil, EntDbError> {
     let seance = seance_accueil(conn, etab, seance_id).await?;
     let eleves = sqlx::query_as(
         "SELECT a.id, a.eleve_id, (e.nom || ' ' || e.prenom) AS eleve_nom, e.classe, a.travail_prevu, a.presence

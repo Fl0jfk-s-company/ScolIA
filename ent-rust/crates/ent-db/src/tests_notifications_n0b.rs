@@ -88,9 +88,15 @@ async fn n0b_deces_annule_les_remises_en_attente() {
         .expect("envoi");
         ids.push(id);
     }
-    ent.enregistrer_deces(Role::Direction.as_str(), etab, e.id, jour_paris(), cast.direction.user_id)
-        .await
-        .expect("décès");
+    ent.enregistrer_deces(
+        Role::Direction.as_str(),
+        etab,
+        e.id,
+        jour_paris(),
+        cast.direction.user_id,
+    )
+    .await
+    .expect("décès");
     distribuer(&ent, etab).await;
     let lire = |id: Uuid| {
         let pool = ent.pool_verif().clone();
@@ -104,10 +110,21 @@ async fn n0b_deces_annule_les_remises_en_attente() {
             .unwrap()
         }
     };
-    assert_eq!(lire(ids[0]).await, ("annule".to_string(), Some("deces".to_string())));
-    assert_eq!(lire(ids[1]).await.0, "en_attente", "l'envoi d'un autre élève est intact");
+    assert_eq!(
+        lire(ids[0]).await,
+        ("annule".to_string(), Some("deces".to_string()))
+    );
+    assert_eq!(
+        lire(ids[1]).await.0,
+        "en_attente",
+        "l'envoi d'un autre élève est intact"
+    );
     // Les envois du témoin sont retirés pour ne pas être expédiés par un autre test.
-    sqlx::query("DELETE FROM ent_notification_envoi WHERE id = $1").bind(ids[1]).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("DELETE FROM ent_notification_envoi WHERE id = $1")
+        .bind(ids[1])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
 }
 
 /// (f) Ancien chemin : un responsable sans `peut_voir_notes` n'est pas destinataire du bulletin
@@ -126,19 +143,46 @@ async fn n0b_ancien_chemin_relit_le_droit_du_lien() {
     // Référence : tous les droits → destinataire.
     sqlx::query("UPDATE ent_eleve_lien SET peut_voir_notes = true, peut_voir_vs = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab).bind(eleve).bind(user).execute(ent.pool_verif()).await.unwrap();
-    assert!(courriels(None).await.unwrap().contains(&adresse), "parent de référence absent");
-    assert!(courriels(Some(DroitLien::Notes)).await.unwrap().contains(&adresse));
+    assert!(
+        courriels(None).await.unwrap().contains(&adresse),
+        "parent de référence absent"
+    );
+    assert!(courriels(Some(DroitLien::Notes))
+        .await
+        .unwrap()
+        .contains(&adresse));
     // Notes retirées.
     sqlx::query("UPDATE ent_eleve_lien SET peut_voir_notes = false WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab).bind(eleve).bind(user).execute(ent.pool_verif()).await.unwrap();
-    assert!(!courriels(Some(DroitLien::Notes)).await.unwrap().contains(&adresse), "bulletin sans droit");
-    assert!(courriels(Some(DroitLien::VieScolaire)).await.unwrap().contains(&adresse));
-    assert!(courriels(None).await.unwrap().contains(&adresse), "sans droit exigé : inchangé");
+    assert!(
+        !courriels(Some(DroitLien::Notes))
+            .await
+            .unwrap()
+            .contains(&adresse),
+        "bulletin sans droit"
+    );
+    assert!(courriels(Some(DroitLien::VieScolaire))
+        .await
+        .unwrap()
+        .contains(&adresse));
+    assert!(
+        courriels(None).await.unwrap().contains(&adresse),
+        "sans droit exigé : inchangé"
+    );
     // Vie scolaire retirée.
     sqlx::query("UPDATE ent_eleve_lien SET peut_voir_notes = true, peut_voir_vs = false WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab).bind(eleve).bind(user).execute(ent.pool_verif()).await.unwrap();
-    assert!(!courriels(Some(DroitLien::VieScolaire)).await.unwrap().contains(&adresse), "carnet sans droit");
-    assert!(courriels(Some(DroitLien::Notes)).await.unwrap().contains(&adresse));
+    assert!(
+        !courriels(Some(DroitLien::VieScolaire))
+            .await
+            .unwrap()
+            .contains(&adresse),
+        "carnet sans droit"
+    );
+    assert!(courriels(Some(DroitLien::Notes))
+        .await
+        .unwrap()
+        .contains(&adresse));
     // Le choix du droit selon la nature de l'envoi.
     for k in ["bulletin", "livret_competences", "conseil_decision"] {
         assert_eq!(DroitLien::pour_kind(k), Some(DroitLien::Notes), "{k}");
@@ -192,8 +236,14 @@ async fn n0b_avis_infirmerie_envoye_sans_peut_voir_vs() {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    assert!(lignes.iter().any(|l| l.0 == "email"), "e-mail planifié pour le parent sans peut_voir_vs : {lignes:?}");
-    assert!(lignes.iter().all(|l| l.1.as_deref() == Some("lien")), "{lignes:?}");
+    assert!(
+        lignes.iter().any(|l| l.0 == "email"),
+        "e-mail planifié pour le parent sans peut_voir_vs : {lignes:?}"
+    );
+    assert!(
+        lignes.iter().all(|l| l.1.as_deref() == Some("lien")),
+        "{lignes:?}"
+    );
     sqlx::query("UPDATE ent_eleve_lien SET peut_voir_vs = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab).bind(eleve).bind(parent).execute(ent.pool_verif()).await.unwrap();
 }
@@ -208,7 +258,9 @@ async fn n0b_resume_a_l_heure_de_l_etablissement() {
     };
     let (etab, user) = (cast.etablissement_id, cast.parent_lea.user_id);
     let maintenant: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 11, 10, 11, 0, 0).unwrap();
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1, 'Indian/Reunion')
          ON CONFLICT (etablissement_id) DO UPDATE SET fuseau = 'Indian/Reunion'",
@@ -246,14 +298,17 @@ async fn n0b_resume_a_l_heure_de_l_etablissement() {
     };
     let n = planifier_envois(&mut tx, &envoi, maintenant).await.unwrap();
     assert_eq!(n, 1, "un envoi e-mail planifié");
-    let (pour,): (DateTime<Utc>,) = sqlx::query_as(
-        "SELECT planifie_pour FROM ent_notification_envoi WHERE cle_dedup = $1",
-    )
-    .bind(&cle)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(pour, Utc.with_ymd_and_hms(2026, 11, 11, 3, 30, 0).unwrap(), "7 h 30 locale = 03 h 30 UTC");
+    let (pour,): (DateTime<Utc>,) =
+        sqlx::query_as("SELECT planifie_pour FROM ent_notification_envoi WHERE cle_dedup = $1")
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        pour,
+        Utc.with_ymd_and_hms(2026, 11, 11, 3, 30, 0).unwrap(),
+        "7 h 30 locale = 03 h 30 UTC"
+    );
     // Témoin : sans paramètre d'établissement (Paris, UTC+1 en novembre) → 06 h 30 UTC.
     sqlx::query("DELETE FROM ent_etablissement_parametre WHERE etablissement_id = $1")
         .bind(etab)
@@ -261,15 +316,20 @@ async fn n0b_resume_a_l_heure_de_l_etablissement() {
         .await
         .unwrap();
     let cle2 = format!("n0b-paris-{}", Uuid::new_v4());
-    let envoi2 = EnvoiAPlanifier { cle_dedup: cle2.clone(), source_id: Uuid::new_v4(), ..envoi };
-    planifier_envois(&mut tx, &envoi2, maintenant).await.unwrap();
-    let (paris,): (DateTime<Utc>,) = sqlx::query_as(
-        "SELECT planifie_pour FROM ent_notification_envoi WHERE cle_dedup = $1",
-    )
-    .bind(&cle2)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    let envoi2 = EnvoiAPlanifier {
+        cle_dedup: cle2.clone(),
+        source_id: Uuid::new_v4(),
+        ..envoi
+    };
+    planifier_envois(&mut tx, &envoi2, maintenant)
+        .await
+        .unwrap();
+    let (paris,): (DateTime<Utc>,) =
+        sqlx::query_as("SELECT planifie_pour FROM ent_notification_envoi WHERE cle_dedup = $1")
+            .bind(&cle2)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     assert_eq!(paris, Utc.with_ymd_and_hms(2026, 11, 11, 6, 30, 0).unwrap());
     // La transaction est abandonnée (rollback) : rien n'est écrit dans le jeu partagé.
     drop(tx);

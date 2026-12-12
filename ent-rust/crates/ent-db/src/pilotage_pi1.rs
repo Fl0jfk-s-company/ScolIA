@@ -31,12 +31,18 @@ fn introuvable() -> EntDbError {
 
 fn erreur(e: ErreurPilotage) -> EntDbError {
     match e {
-        ErreurPilotage::SeuilBaisse => refus("le seuil ne peut pas être inférieur à celui de l'indicateur"),
+        ErreurPilotage::SeuilBaisse => {
+            refus("le seuil ne peut pas être inférieur à celui de l'indicateur")
+        }
         ErreurPilotage::SeuilInvalide => refus("le seuil minimal est de 5"),
         ErreurPilotage::AxeInterdit => refus("cet axe n'est jamais permis"),
         ErreurPilotage::TropDAxes => refus("au plus deux axes se croisent"),
-        ErreurPilotage::CroisementInterdit => refus("ce croisement est interdit pour cet indicateur"),
-        ErreurPilotage::PeriodeTropFine => refus("période plus fine que celle permise pour cet indicateur"),
+        ErreurPilotage::CroisementInterdit => {
+            refus("ce croisement est interdit pour cet indicateur")
+        }
+        ErreurPilotage::PeriodeTropFine => {
+            refus("période plus fine que celle permise pour cet indicateur")
+        }
         ErreurPilotage::ReserveAuService => refus("indicateur réservé au service concerné"),
     }
 }
@@ -65,15 +71,27 @@ const SELECT_INDICATEUR: &str = "SELECT i.code, i.domaine_code, i.libelle, i.sen
      WHERE (i.actif_par_defaut OR p.indicateur_code IS NOT NULL)";
 
 impl PgEnt {
-    async fn pilotage_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, action).await? {
+    async fn pilotage_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
         }
     }
 
-    async fn pilotage_axes(conn: &mut sqlx::PgConnection, version: Uuid) -> Result<Vec<String>, EntDbError> {
+    async fn pilotage_axes(
+        conn: &mut sqlx::PgConnection,
+        version: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
         let v: Vec<(String,)> = sqlx::query_as("SELECT axe_code FROM ref_pil_indicateur_axe WHERE indicateur_version_id = $1 ORDER BY ordre")
             .bind(version)
             .fetch_all(&mut *conn)
@@ -84,23 +102,33 @@ impl PgEnt {
 
     /// Catalogue visible de l'établissement : sans les indicateurs réservés au service (S2) ni ceux qu'il a masqués ; chaque ligne porte
     /// le seuil **réellement appliqué** (celui de l'indicateur, relevé le cas échéant par l'établissement).
-    pub async fn pilotage_catalogue(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<IndicateurCatalogue>, EntDbError> {
-        self.pilotage_exiger(etab, acteur, role, Action::PilotageLire).await?;
+    pub async fn pilotage_catalogue(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<IndicateurCatalogue>, EntDbError> {
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let lignes: Vec<LigneIndicateur> = sqlx::query_as(&format!("{SELECT_INDICATEUR} ORDER BY i.code"))
-            .bind(etab)
-            .bind(jour)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let lignes: Vec<LigneIndicateur> =
+            sqlx::query_as(&format!("{SELECT_INDICATEUR} ORDER BY i.code"))
+                .bind(etab)
+                .bind(jour)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let mut sortie = Vec::new();
         for l in lignes {
-            let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
+            let Some(sens) = Sensibilite::depuis(&l.sensibilite) else {
+                continue;
+            };
             if sens == Sensibilite::S2 || l.masque == Some(true) {
                 continue;
             }
-            let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
+            let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from))
+                .map_err(erreur)?;
             sortie.push(IndicateurCatalogue {
                 code: l.code,
                 domaine: l.domaine_code,
@@ -118,17 +146,27 @@ impl PgEnt {
 
     /// PIL (S-4700) : masque ou rétablit un indicateur et relève son seuil k. Baisser k sous celui de l'indicateur, ou sous 5, est refusé ;
     /// un indicateur réservé au service ne se paramètre pas.
-    pub async fn pilotage_parametrer(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, masque: bool, k: Option<i64>) -> Result<(), EntDbError> {
-        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer).await?;
+    pub async fn pilotage_parametrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+        masque: bool,
+        k: Option<i64>,
+    ) -> Result<(), EntDbError> {
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let l: Option<LigneIndicateur> = sqlx::query_as(&format!("{SELECT_INDICATEUR} AND i.code = $3"))
-            .bind(etab)
-            .bind(jour)
-            .bind(code)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let l: Option<LigneIndicateur> =
+            sqlx::query_as(&format!("{SELECT_INDICATEUR} AND i.code = $3"))
+                .bind(etab)
+                .bind(jour)
+                .bind(code)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let l = l.ok_or_else(introuvable)?;
         let sens = Sensibilite::depuis(&l.sensibilite).ok_or_else(introuvable)?;
         pilotage::k_applique(i64::from(l.k_defaut), sens, k).map_err(erreur)?;
@@ -162,17 +200,22 @@ impl PgEnt {
         debut: NaiveDate,
         fin: NaiveDate,
     ) -> Result<Uuid, EntDbError> {
-        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer).await?;
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer)
+            .await?;
         let regulier = match nature {
             "jour" => debut == fin,
-            "semaine" => debut.weekday().num_days_from_monday() == 0 && fin == debut + Duration::days(6),
+            "semaine" => {
+                debut.weekday().num_days_from_monday() == 0 && fin == debut + Duration::days(6)
+            }
             "mois" => debut.day() == 1 && fin == last_of_month(debut),
             "trimestre" | "periode_evaluation" => debut <= fin && (fin - debut).num_days() <= 125,
             "annee" => debut <= fin,
             _ => return Err(refus("nature de période inconnue")),
         };
         if !regulier {
-            return Err(refus("la période doit être un jour, une semaine, un mois ou une période du calendrier"));
+            return Err(refus(
+                "la période doit être un jour, une semaine, un mois ou une période du calendrier",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let borne: Option<(NaiveDate, NaiveDate)> =
@@ -215,16 +258,18 @@ impl PgEnt {
         periode: &str,
         etablissement_entier: bool,
     ) -> Result<(), EntDbError> {
-        self.pilotage_exiger(etab, acteur, role, Action::PilotageLire).await?;
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageLire)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let l: Option<LigneIndicateur> = sqlx::query_as(&format!("{SELECT_INDICATEUR} AND i.code = $3"))
-            .bind(etab)
-            .bind(jour)
-            .bind(code)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let l: Option<LigneIndicateur> =
+            sqlx::query_as(&format!("{SELECT_INDICATEUR} AND i.code = $3"))
+                .bind(etab)
+                .bind(jour)
+                .bind(code)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
         let l = l.ok_or_else(introuvable)?;
         if l.masque == Some(true) {
             return Err(introuvable());
@@ -234,29 +279,43 @@ impl PgEnt {
         if axes.iter().any(|a| !permis.iter().any(|p| p == a)) {
             return Err(refus("axe non déclaré pour cet indicateur"));
         }
-        let drapeaux: Vec<(String, bool)> = sqlx::query_as("SELECT code, interdit_s1 FROM ref_pil_axe WHERE code = ANY($1)")
-            .bind(axes.iter().map(|a| a.to_string()).collect::<Vec<_>>())
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let drapeaux: Vec<(String, bool)> =
+            sqlx::query_as("SELECT code, interdit_s1 FROM ref_pil_axe WHERE code = ANY($1)")
+                .bind(axes.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
         let liste: Vec<Axe<'_>> = axes
             .iter()
-            .map(|a| Axe { code: a, interdit_s1: drapeaux.iter().any(|(c, i)| c == a && *i) })
+            .map(|a| Axe {
+                code: a,
+                interdit_s1: drapeaux.iter().any(|(c, i)| c == a && *i),
+            })
             .collect();
-        let interdits: Vec<(String, String)> = sqlx::query_as("SELECT axe_a, axe_b FROM ref_pil_croisement_interdit WHERE indicateur_version_id = $1")
-            .bind(l.version_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-        let refs: Vec<(&str, &str)> = interdits.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let interdits: Vec<(String, String)> = sqlx::query_as(
+            "SELECT axe_a, axe_b FROM ref_pil_croisement_interdit WHERE indicateur_version_id = $1",
+        )
+        .bind(l.version_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let refs: Vec<(&str, &str)> = interdits
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
         pilotage::croisement_permis(sens, &liste, &refs).map_err(erreur)?;
-        let demandee = pilotage::Finesse::depuis(periode).ok_or_else(|| refus("période inconnue"))?;
+        let demandee =
+            pilotage::Finesse::depuis(periode).ok_or_else(|| refus("période inconnue"))?;
         let minimale = pilotage::Finesse::depuis(&l.periode_min).ok_or_else(introuvable)?;
         pilotage::periode_permise(demandee, minimale, etablissement_entier).map_err(erreur)
     }
 }
 
 fn last_of_month(d: NaiveDate) -> NaiveDate {
-    let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
+    let (y, m) = if d.month() == 12 {
+        (d.year() + 1, 1)
+    } else {
+        (d.year(), d.month() + 1)
+    };
     NaiveDate::from_ymd_opt(y, m, 1).expect("mois valide") - Duration::days(1)
 }

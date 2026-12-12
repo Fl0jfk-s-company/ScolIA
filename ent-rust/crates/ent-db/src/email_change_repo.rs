@@ -170,7 +170,9 @@ impl PgEmailChangeRepo {
         let err = |_| AuthError::InvalidCredentials;
         let mut tx = self.pool.begin().await.map_err(err)?;
         // Même ordre de verrous que `creer` : la personne d'abord, la demande ensuite.
-        self.verrouiller_personne(&mut tx, "confirm_hash", confirm_hash).await.map_err(err)?;
+        self.verrouiller_personne(&mut tx, "confirm_hash", confirm_hash)
+            .await
+            .map_err(err)?;
         let row: Option<Ligne> = sqlx::query_as(
             "UPDATE ent_email_change SET statut = 'confirmee', confirmed_at = now()
              WHERE confirm_hash = $1 AND statut = 'demandee' AND confirm_expires_at > now()
@@ -215,7 +217,9 @@ impl PgEmailChangeRepo {
     pub async fn annuler(&self, annul_hash: &str) -> Result<Option<ChangementEmail>, AuthError> {
         let err = |_| AuthError::InvalidCredentials;
         let mut tx = self.pool.begin().await.map_err(err)?;
-        self.verrouiller_personne(&mut tx, "annul_hash", annul_hash).await.map_err(err)?;
+        self.verrouiller_personne(&mut tx, "annul_hash", annul_hash)
+            .await
+            .map_err(err)?;
         let row: Option<(Uuid, Uuid, Uuid, Uuid, bool, String, String, String)> = sqlx::query_as(
             "SELECT id, user_id, etablissement_id, actor_user_id, tiers, ancien_email,
                     nouveau_email, statut
@@ -237,13 +241,12 @@ impl PgEmailChangeRepo {
         let retabli = statut == "confirmee";
         let mut sessions = 0;
         if retabli {
-            let maj = sqlx::query(
-                "UPDATE ent_user SET email = $2, updated_at = now() WHERE id = $1",
-            )
-            .bind(user_id)
-            .bind(&ancien)
-            .execute(&mut *tx)
-            .await;
+            let maj =
+                sqlx::query("UPDATE ent_user SET email = $2, updated_at = now() WHERE id = $1")
+                    .bind(user_id)
+                    .bind(&ancien)
+                    .execute(&mut *tx)
+                    .await;
             match maj {
                 Ok(_) => {}
                 Err(e) if email_pris(&e) => return Err(AuthError::EmailTaken),
@@ -262,14 +265,12 @@ impl PgEmailChangeRepo {
             .await
             .map_err(err)?;
         }
-        sqlx::query(
-            "UPDATE ent_email_change SET statut = $2, closed_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .bind(if retabli { "revertee" } else { "annulee" })
-        .execute(&mut *tx)
-        .await
-        .map_err(err)?;
+        sqlx::query("UPDATE ent_email_change SET statut = $2, closed_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(if retabli { "revertee" } else { "annulee" })
+            .execute(&mut *tx)
+            .await
+            .map_err(err)?;
         tx.commit().await.map_err(err)?;
         Ok(Some(ChangementEmail {
             id,
@@ -296,7 +297,10 @@ impl PgEmailChangeRepo {
             "confirm_hash" => "SELECT user_id FROM ent_email_change WHERE confirm_hash = $1",
             _ => "SELECT user_id FROM ent_email_change WHERE annul_hash = $1",
         };
-        let u: Option<(Uuid,)> = sqlx::query_as(sql).bind(hash).fetch_optional(&mut **tx).await?;
+        let u: Option<(Uuid,)> = sqlx::query_as(sql)
+            .bind(hash)
+            .fetch_optional(&mut **tx)
+            .await?;
         if let Some((u,)) = u {
             sqlx::query("SELECT id FROM ent_user WHERE id = $1 FOR UPDATE")
                 .bind(u)

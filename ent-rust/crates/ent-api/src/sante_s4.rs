@@ -31,7 +31,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -39,8 +42,11 @@ fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
     r.map(Json).map_err(map_db)
 }
 
-async fn enregistrer(State(st): State<AppState>, s: EntSession, Json(e): Json<EnregistrerInaptitude>)
-    -> Res<(StatusCode, Json<ResultatInaptitude>)> {
+async fn enregistrer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<EnregistrerInaptitude>,
+) -> Res<(StatusCode, Json<ResultatInaptitude>)> {
     st.ent
         .sante_inaptitude_enregistrer_for_actor(s.etablissement_id, s.user_id, &s.role, e)
         .await
@@ -49,21 +55,53 @@ async fn enregistrer(State(st): State<AppState>, s: EntSession, Json(e): Json<En
 }
 
 async fn annee(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<InaptitudeVue>>> {
-    json(st.ent.sante_inaptitudes_annee_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_inaptitudes_annee_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 async fn avis_a_donner(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<InaptitudeVue>>> {
-    json(st.ent.sante_inaptitudes_avis_a_donner_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_inaptitudes_avis_a_donner_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<InaptitudeVue>>> {
-    json(st.ent.sante_inaptitudes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn eleve(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<InaptitudeVue>>> {
+    json(
+        st.ent
+            .sante_inaptitudes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn lever(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<InaptitudeVue>> {
-    json(st.ent.sante_inaptitude_lever_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn lever(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<InaptitudeVue>> {
+    json(
+        st.ent
+            .sante_inaptitude_lever_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn donner_avis(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<InaptitudeVue>> {
-    json(st.ent.sante_inaptitude_avis_donner_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn donner_avis(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<InaptitudeVue>> {
+    json(
+        st.ent
+            .sante_inaptitude_avis_donner_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }

@@ -50,7 +50,12 @@ fn config_test(etab: Uuid) -> ConfigDistribution {
     }
 }
 
-fn brouillon(etab: Uuid, type_name: &str, aggregate_id: Uuid, eleve_id: Option<Uuid>) -> MetierEventDraft {
+fn brouillon(
+    etab: Uuid,
+    type_name: &str,
+    aggregate_id: Uuid,
+    eleve_id: Option<Uuid>,
+) -> MetierEventDraft {
     MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.into(),
@@ -70,7 +75,11 @@ async fn publier_seul(ent: &PgEnt, d: MetierEventDraft) -> ent_events::MetierEve
 }
 
 async fn compter(ent: &PgEnt, sql: &str, id: Uuid) -> i64 {
-    let (n,): (i64,) = sqlx::query_as(sql).bind(id).fetch_one(ent.pool()).await.unwrap();
+    let (n,): (i64,) = sqlx::query_as(sql)
+        .bind(id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
     n
 }
 
@@ -84,7 +93,11 @@ async fn notifications(ent: &PgEnt, etab: Uuid, user: Uuid, kind: &str, eleve: U
 }
 
 /// Ouvre l'appel Rogue/4B du jour, pointe les états donnés, renvoie l'appel.
-async fn appel_4b(ent: &PgEnt, cast: &LaboCast, etats: &[(Uuid, LigneEtat)]) -> crate::appel_repo::Appel {
+async fn appel_4b(
+    ent: &PgEnt,
+    cast: &LaboCast,
+    etats: &[(Uuid, LigneEtat)],
+) -> crate::appel_repo::Appel {
     let (appel, _) = ent
         .ouvrir_appel(
             cast.etablissement_id,
@@ -111,7 +124,10 @@ async fn appel_4b(ent: &PgEnt, cast: &LaboCast, etats: &[(Uuid, LigneEtat)]) -> 
 }
 
 fn eleve_nomme<'a>(cast: &'a LaboCast, prenom: &str) -> &'a LaboEleve {
-    cast.eleves.iter().find(|e| e.prenom == prenom).expect("élève du cast")
+    cast.eleves
+        .iter()
+        .find(|e| e.prenom == prenom)
+        .expect("élève du cast")
 }
 
 /// Consommateur de test : journalise l'ordre, peut échouer sur commande, et
@@ -152,12 +168,17 @@ impl Consommateur for Sonde {
     fn rejouable(&self) -> bool {
         self.rejouable
     }
-    fn traiter<'a>(&'a self, tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(async move {
-            let (etab,): (String,) = sqlx::query_as("SELECT current_setting('app.etablissement_id', true)")
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|e| e.to_string())?;
+            let (etab,): (String,) =
+                sqlx::query_as("SELECT current_setting('app.etablissement_id', true)")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|e| e.to_string())?;
             if etab != evt.etablissement_id().to_string() {
                 self.hors_etab.fetch_add(1, Ordering::SeqCst);
             }
@@ -172,7 +193,10 @@ impl Consommateur for Sonde {
                 return Err("panne passagère".into());
             }
             self.appels.fetch_add(1, Ordering::SeqCst);
-            self.vus.lock().unwrap().push((evt.event().aggregate_id, evt.seq_agregat));
+            self.vus
+                .lock()
+                .unwrap()
+                .push((evt.event().aggregate_id, evt.seq_agregat));
             Ok(())
         })
     }
@@ -187,15 +211,40 @@ async fn transaction_annulee_aucun_evenement() {
         return;
     };
     let mut tx = ent.pool().begin().await.unwrap();
-    let e = tx.publier(brouillon(etab, "test.annule", Uuid::new_v4(), None)).await.unwrap();
+    let e = tx
+        .publier(brouillon(etab, "test.annule", Uuid::new_v4(), None))
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_outbox WHERE event_id = $1", e.id).await, 0);
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE id = $1", e.id).await, 0);
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_outbox WHERE event_id = $1",
+            e.id
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_metier_event WHERE id = $1",
+            e.id
+        )
+        .await,
+        0
+    );
 
     // Établissement obligatoire, type non vide.
     let mut tx = ent.pool().begin().await.unwrap();
-    assert!(tx.publier(brouillon(Uuid::nil(), "test.x", Uuid::new_v4(), None)).await.is_err());
-    assert!(tx.publier(brouillon(etab, "  ", Uuid::new_v4(), None)).await.is_err());
+    assert!(tx
+        .publier(brouillon(Uuid::nil(), "test.x", Uuid::new_v4(), None))
+        .await
+        .is_err());
+    assert!(tx
+        .publier(brouillon(etab, "  ", Uuid::new_v4(), None))
+        .await
+        .is_err());
 }
 
 /// Panne simulée entre le fait et l'événement : l'écriture dans l'outbox échoue
@@ -245,7 +294,11 @@ async fn panne_outbox_annule_la_cloture_d_appel() {
         .unwrap();
 
     assert!(r.is_err(), "la clôture doit échouer avec l'outbox");
-    assert_eq!(compter(&ent, absences_harry, cast.eleve_lea_id).await, avant, "aucune absence");
+    assert_eq!(
+        compter(&ent, absences_harry, cast.eleve_lea_id).await,
+        avant,
+        "aucune absence"
+    );
     assert_eq!(
         compter(&ent, "SELECT count(*) FROM ent_metier_event WHERE aggregate_id = $1 AND type = 'appel.closed'", appel.id).await,
         0,
@@ -262,17 +315,30 @@ async fn panne_outbox_annule_la_cloture_d_appel() {
     ent.clore_appel(etab, appel.id, cast.prof.user_id, Role::Prof.as_str(), None)
         .await
         .expect("clore après réparation");
-    assert!(ent.eleve_est_absent(etab, cast.eleve_lea_id, jour).await.unwrap());
+    assert!(ent
+        .eleve_est_absent(etab, cast.eleve_lea_id, jour)
+        .await
+        .unwrap());
     // AS0 (DA-05) : le jeu de labo a déjà une absence `a_traiter` du jour pour cet élève ;
     // la séance s'y rattache au lieu de créer une ligne (une journée = une absence).
     assert!(compter(&ent, absences_harry, cast.eleve_lea_id).await >= avant);
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_absence_seance WHERE appel_id = $1", appel.id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_absence_seance WHERE appel_id = $1",
+            appel.id
+        )
+        .await,
         1,
         "fait enregistré avec sa séance"
     );
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_outbox WHERE aggregate_id = $1 AND type = 'appel.closed'", appel.id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_outbox WHERE aggregate_id = $1 AND type = 'appel.closed'",
+            appel.id
+        )
+        .await,
         1
     );
 }
@@ -293,7 +359,17 @@ async fn double_distribution_un_seul_effet() {
 
     let d = ent.distributeur(config_test(etab));
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 1);
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        1
+    );
 
     // Redistribution forcée (ex. panne après l'effet, avant la marque « distribué »).
     sqlx::query("UPDATE ent_outbox SET statut = 'a_distribuer' WHERE etablissement_id = $1")
@@ -303,9 +379,19 @@ async fn double_distribution_un_seul_effet() {
         .unwrap();
     let r = d.distribuer_tout().await.unwrap();
     assert!(r.distribues >= 1);
-    assert!(d.metriques().doublons >= 1, "la seconde livraison est reconnue comme doublon");
+    assert!(
+        d.metriques().doublons >= 1,
+        "la seconde livraison est reconnue comme doublon"
+    );
     assert_eq!(
-        notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await,
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
         1,
         "un seul effet malgré deux livraisons"
     );
@@ -326,7 +412,14 @@ async fn double_distribution_un_seul_effet() {
     a.unwrap();
     b.unwrap();
     assert_eq!(
-        notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await,
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
         1
     );
     let etat = d.etat(etab).await.unwrap();
@@ -350,7 +443,10 @@ async fn ordre_garanti_par_agregat_meme_avec_echec() {
     // Le premier événement de A échoue une fois : B avance, A attend.
     sonde.echecs_restants.store(1, Ordering::SeqCst);
     d.enregistrer(sonde.clone()).unwrap();
-    assert!(d.enregistrer(sonde.clone()).is_err(), "nom en double refusé");
+    assert!(
+        d.enregistrer(sonde.clone()).is_err(),
+        "nom en double refusé"
+    );
 
     let r1 = d.distribuer_un_lot().await.unwrap();
     assert_eq!(r1.lus, 2, "un seul événement par agrégat et par lot");
@@ -358,8 +454,16 @@ async fn ordre_garanti_par_agregat_meme_avec_echec() {
     d.distribuer_tout().await.unwrap();
 
     let vus = sonde.vus.lock().unwrap().clone();
-    let ordre_a: Vec<i64> = vus.iter().filter(|(g, _)| *g == a).map(|(_, s)| *s).collect();
-    let ordre_b: Vec<i64> = vus.iter().filter(|(g, _)| *g == b).map(|(_, s)| *s).collect();
+    let ordre_a: Vec<i64> = vus
+        .iter()
+        .filter(|(g, _)| *g == a)
+        .map(|(_, s)| *s)
+        .collect();
+    let ordre_b: Vec<i64> = vus
+        .iter()
+        .filter(|(g, _)| *g == b)
+        .map(|(_, s)| *s)
+        .collect();
     assert_eq!(ordre_a, vec![1, 2, 3]);
     assert_eq!(ordre_b, vec![1, 2]);
     assert_eq!(sonde.hors_etab.load(Ordering::SeqCst), 0);
@@ -412,21 +516,44 @@ async fn echec_reprise_puis_file_des_echecs_et_rejeu() {
     assert_eq!(echecs.len(), 1);
     assert_eq!(echecs[0].event_id, e1.id);
     assert_eq!(echecs[0].tentatives, 3);
-    assert!(echecs[0].derniere_erreur.as_deref().unwrap_or("").contains("test.reprise.ko"));
+    assert!(echecs[0]
+        .derniere_erreur
+        .as_deref()
+        .unwrap_or("")
+        .contains("test.reprise.ko"));
     // Le successeur du même agrégat reste bloqué ; le consommateur réussi n'a
     // agi qu'une fois malgré les trois tentatives.
-    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_outbox WHERE event_id = $1 AND statut = 'a_distribuer'", e2.id).await, 1);
+    assert_eq!(
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_outbox WHERE event_id = $1 AND statut = 'a_distribuer'",
+            e2.id
+        )
+        .await,
+        1
+    );
     assert_eq!(ok.appels.load(Ordering::SeqCst), 1);
     assert!(d.metriques().echecs >= 1);
 
     // Correction puis rejeu depuis la file des échecs : tout s'écoule, dans l'ordre.
     ko.echoue_toujours.store(false, Ordering::SeqCst);
     assert!(d.rejouer_echec(etab, e1.id).await.unwrap());
-    assert!(!d.rejouer_echec(Uuid::new_v4(), e1.id).await.unwrap(), "rejeu borné à l'établissement");
+    assert!(
+        !d.rejouer_echec(Uuid::new_v4(), e1.id).await.unwrap(),
+        "rejeu borné à l'établissement"
+    );
     d.distribuer_tout().await.unwrap();
     assert_eq!(ok.appels.load(Ordering::SeqCst), 2);
     assert_eq!(ko.appels.load(Ordering::SeqCst), 2);
-    assert_eq!(ko.vus.lock().unwrap().iter().map(|(_, s)| *s).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(
+        ko.vus
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, s)| *s)
+            .collect::<Vec<_>>(),
+        vec![1, 2]
+    );
     assert_eq!(d.etat(etab).await.unwrap().echecs, 0);
 }
 
@@ -456,11 +583,28 @@ async fn rejeu_d_un_consommateur_sans_rejouer_les_effets_externes() {
         .execute(ent.pool())
         .await
         .unwrap();
-    let remis = d.rejouer_consommateur(CONSOMMATEUR_NOTIFICATIONS, etab, 0).await.unwrap();
+    let remis = d
+        .rejouer_consommateur(CONSOMMATEUR_NOTIFICATIONS, etab, 0)
+        .await
+        .unwrap();
     assert!(remis >= 1);
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 1);
-    assert_eq!(envoi.appels.load(Ordering::SeqCst), 1, "l'envoi externe n'est jamais rejoué");
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        envoi.appels.load(Ordering::SeqCst),
+        1,
+        "l'envoi externe n'est jamais rejoué"
+    );
     assert!(matches!(
         d.rejouer_consommateur("test.envoi_externe", etab, 0).await,
         Err(crate::outbox::ErreurRejeu::NonRejouable)
@@ -484,25 +628,53 @@ async fn consommateur_borne_a_l_etablissement_de_l_evenement() {
     // Événement forgé dans B qui cite un élève de A : depuis la clé composée
     // (etablissement_id, eleve_id) du lot E0, la base le REFUSE à l'écriture
     // (avant : il était accepté puis ignoré par les consommateurs).
-    let mut forge = brouillon(etab_b, types::ELEVE_ABSENCE_DECLARED, Uuid::new_v4(), Some(cast.eleve_lea_id));
+    let mut forge = brouillon(
+        etab_b,
+        types::ELEVE_ABSENCE_DECLARED,
+        Uuid::new_v4(),
+        Some(cast.eleve_lea_id),
+    );
     forge.aggregate = AggregateKind::Absence;
     forge.payload = json!({"debut": "2026-11-05", "source": "appel"});
     let mut tx = ent.pool().begin().await.unwrap();
-    assert!(tx.publier(forge).await.is_err(), "événement inter-établissements accepté");
+    assert!(
+        tx.publier(forge).await.is_err(),
+        "événement inter-établissements accepté"
+    );
     drop(tx);
 
     let mut d = ent.distributeur(config_test(etab_b));
-    let sonde = Arc::new(Sonde::new("test.isolation", &[types::ELEVE_ABSENCE_DECLARED]));
+    let sonde = Arc::new(Sonde::new(
+        "test.isolation",
+        &[types::ELEVE_ABSENCE_DECLARED],
+    ));
     d.enregistrer(sonde.clone()).unwrap();
     let r = d.distribuer_tout().await.unwrap();
     assert_eq!(r.distribues, 0);
-    assert_eq!(sonde.hors_etab.load(Ordering::SeqCst), 0, "transaction bornée à l'établissement");
-    assert!(ent.mes_notifications(etab_b, cast.parent_lea.user_id, 50).await.unwrap().is_empty());
+    assert_eq!(
+        sonde.hors_etab.load(Ordering::SeqCst),
+        0,
+        "transaction bornée à l'établissement"
+    );
+    assert!(ent
+        .mes_notifications(etab_b, cast.parent_lea.user_id, 50)
+        .await
+        .unwrap()
+        .is_empty());
     // Un distributeur restreint à B ne touche pas aux événements de A.
-    let e_a = publier_seul(&ent, brouillon(etab_a, "test.isolation", Uuid::new_v4(), None)).await;
+    let e_a = publier_seul(
+        &ent,
+        brouillon(etab_a, "test.isolation", Uuid::new_v4(), None),
+    )
+    .await;
     d.distribuer_tout().await.unwrap();
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_outbox WHERE event_id = $1 AND statut = 'a_distribuer'", e_a.id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_outbox WHERE event_id = $1 AND statut = 'a_distribuer'",
+            e_a.id
+        )
+        .await,
         1
     );
 }
@@ -533,14 +705,35 @@ async fn reactions_appel_absence_retard_justificatif() {
     )
     .await;
     let clos = ent
-        .clore_appel(etab, appel.id, cast.prof.user_id, Role::Prof.as_str(), Some(cast.prof.user_id.to_string()))
+        .clore_appel(
+            etab,
+            appel.id,
+            cast.prof.user_id,
+            Role::Prof.as_str(),
+            Some(cast.prof.user_id.to_string()),
+        )
         .await
         .unwrap();
     assert_eq!(clos.statut, crate::appel_repo::AppelStatut::Clos);
-    assert!(ent.brain().unwrap().journal.types().contains(&"appel.closed".to_string()));
+    assert!(ent
+        .brain()
+        .unwrap()
+        .journal
+        .types()
+        .contains(&"appel.closed".to_string()));
 
     // Avant distribution : le fait est là, la réaction pas encore.
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 0);
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        0
+    );
     // Chaîne de causalité : les absences sont causées par la clôture.
     let (causes,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_outbox o JOIN ent_outbox c ON c.event_id = o.causation_id \
@@ -555,33 +748,105 @@ async fn reactions_appel_absence_retard_justificatif() {
 
     let d = ent.distributeur(config_test(etab));
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 1);
-    assert_eq!(notifications(&ent, etab, hermione.parent.user_id, "absence_constatee", hermione.id).await, 1);
     assert_eq!(
-        notifications(&ent, etab, ginny.parent.user_id, "absence_constatee", ginny.id).await,
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            hermione.parent.user_id,
+            "absence_constatee",
+            hermione.id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            ginny.parent.user_id,
+            "absence_constatee",
+            ginny.id
+        )
+        .await,
         0,
         "responsable sans droit vie scolaire : pas de notification"
     );
     // Aucun texte libre de l'événement recopié, pas d'information d'un autre enfant.
-    let n = ent.mes_notifications(etab, cast.parent_lea.user_id, 50).await.unwrap();
+    let n = ent
+        .mes_notifications(etab, cast.parent_lea.user_id, 50)
+        .await
+        .unwrap();
     assert!(n.iter().all(|x| x.eleve_id == Some(cast.eleve_lea_id)));
     assert!(n.iter().any(|x| x.titre.contains("Harry")));
 
     // Justificatifs : accepté pour Harry, refusé pour Hermione.
     let file = ent.list_absences_a_traiter(etab, jour).await.unwrap();
-    let abs_harry = file.iter().find(|a| a.eleve_id == cast.eleve_lea_id).unwrap().id;
+    let abs_harry = file
+        .iter()
+        .find(|a| a.eleve_id == cast.eleve_lea_id)
+        .unwrap()
+        .id;
     let abs_hermione = file.iter().find(|a| a.eleve_id == hermione.id).unwrap().id;
-    ent.accepter_justificatif_for_actor(etab, cast.cpe.user_id, Role::Cpe.as_str(), abs_harry, Some("note interne".into()))
-        .await
-        .unwrap();
-    ent.refuser_justificatif_for_actor(etab, cast.cpe.user_id, Role::Cpe.as_str(), abs_hermione, None)
-        .await
-        .unwrap();
+    ent.accepter_justificatif_for_actor(
+        etab,
+        cast.cpe.user_id,
+        Role::Cpe.as_str(),
+        abs_harry,
+        Some("note interne".into()),
+    )
+    .await
+    .unwrap();
+    ent.refuser_justificatif_for_actor(
+        etab,
+        cast.cpe.user_id,
+        Role::Cpe.as_str(),
+        abs_hermione,
+        None,
+    )
+    .await
+    .unwrap();
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_justifiee", cast.eleve_lea_id).await, 1);
-    assert_eq!(notifications(&ent, etab, hermione.parent.user_id, "absence_refusee", hermione.id).await, 1);
-    let n = ent.mes_notifications(etab, cast.parent_lea.user_id, 50).await.unwrap();
-    assert!(n.iter().all(|x| !x.corps.contains("note interne")), "note de décision jamais recopiée");
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_justifiee",
+            cast.eleve_lea_id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            hermione.parent.user_id,
+            "absence_refusee",
+            hermione.id
+        )
+        .await,
+        1
+    );
+    let n = ent
+        .mes_notifications(etab, cast.parent_lea.user_id, 50)
+        .await
+        .unwrap();
+    assert!(
+        n.iter().all(|x| !x.corps.contains("note interne")),
+        "note de décision jamais recopiée"
+    );
 
     // Droits relus au traitement : lien retiré avant distribution → rien.
     sqlx::query("UPDATE ent_eleve_lien SET peut_voir_vs = false WHERE etablissement_id = $1 AND eleve_id = $2")
@@ -590,12 +855,27 @@ async fn reactions_appel_absence_retard_justificatif() {
         .execute(ent.pool())
         .await
         .unwrap();
-    let mut evt = brouillon(etab, types::RETARD_DECLARE, Uuid::new_v4(), Some(cast.eleve_lea_id));
+    let mut evt = brouillon(
+        etab,
+        types::RETARD_DECLARE,
+        Uuid::new_v4(),
+        Some(cast.eleve_lea_id),
+    );
     evt.aggregate = AggregateKind::Retard;
     evt.payload = json!({"jour": jour.to_string()});
     publier_seul(&ent, evt).await;
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "retard", cast.eleve_lea_id).await, 0);
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "retard",
+            cast.eleve_lea_id
+        )
+        .await,
+        0
+    );
 }
 
 /// Retard pointé à l'appel → fait canonique + événement en transaction →
@@ -612,13 +892,38 @@ async fn reaction_retard_a_l_appel() {
         .await
         .unwrap();
     assert_eq!(
-        compter(&ent, "SELECT count(*) FROM ent_retard WHERE source_appel_id = $1", appel.id).await,
+        compter(
+            &ent,
+            "SELECT count(*) FROM ent_retard WHERE source_appel_id = $1",
+            appel.id
+        )
+        .await,
         1
     );
     let d = ent.distributeur(config_test(etab));
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "retard", cast.eleve_lea_id).await, 1);
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 0);
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "retard",
+            cast.eleve_lea_id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        0
+    );
 }
 
 /// Absence déclarée par la famille (hors appel) : pas de notification à la famille.
@@ -629,13 +934,28 @@ async fn absence_hors_appel_non_notifiee() {
         return;
     };
     let etab = cast.etablissement_id;
-    let mut evt = brouillon(etab, types::ELEVE_ABSENCE_DECLARED, Uuid::new_v4(), Some(cast.eleve_lea_id));
+    let mut evt = brouillon(
+        etab,
+        types::ELEVE_ABSENCE_DECLARED,
+        Uuid::new_v4(),
+        Some(cast.eleve_lea_id),
+    );
     evt.aggregate = AggregateKind::Absence;
     evt.payload = json!({"debut": "2026-11-05", "source": "famille"});
     publier_seul(&ent, evt).await;
     let d = ent.distributeur(config_test(etab));
     d.distribuer_tout().await.unwrap();
-    assert_eq!(notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await, 0);
+    assert_eq!(
+        notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id
+        )
+        .await,
+        0
+    );
 }
 
 /// La boucle tokio distribue d'elle-même puis s'arrête sur demande.
@@ -654,14 +974,26 @@ async fn boucle_de_distribution_en_tache_de_fond() {
     let tache = d.clone().lancer();
     let mut ok = false;
     for _ in 0..200 {
-        if notifications(&ent, etab, cast.parent_lea.user_id, "absence_constatee", cast.eleve_lea_id).await == 1 {
+        if notifications(
+            &ent,
+            etab,
+            cast.parent_lea.user_id,
+            "absence_constatee",
+            cast.eleve_lea_id,
+        )
+        .await
+            == 1
+        {
             ok = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     d.arreter();
-    tokio::time::timeout(Duration::from_secs(5), tache).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), tache)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(ok, "notification produite par la boucle de fond");
     assert!(d.metriques().lots >= 1);
 }
@@ -686,14 +1018,20 @@ impl Consommateur for SondeVerrou {
     fn rejouable(&self) -> bool {
         true
     }
-    fn traiter<'a>(&'a self, _tx: &'a mut PgConnection, evt: &'a EvenementDistribue) -> FutureTraitement<'a> {
+    fn traiter<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
         Box::pin(async move {
             let mut autre = self.pool.begin().await.map_err(|e| e.to_string())?;
-            let libre = sqlx::query("SELECT 1 FROM ent_outbox WHERE event_id = $1 FOR NO KEY UPDATE NOWAIT")
-                .bind(evt.event().id)
-                .fetch_optional(&mut *autre)
-                .await
-                .is_ok();
+            let libre = sqlx::query(
+                "SELECT 1 FROM ent_outbox WHERE event_id = $1 FOR NO KEY UPDATE NOWAIT",
+            )
+            .bind(evt.event().id)
+            .fetch_optional(&mut *autre)
+            .await
+            .is_ok();
             self.verrou_libre.lock().unwrap().push(libre);
             drop(autre);
             if evt.event().aggregate_id == self.echoue {
@@ -731,11 +1069,12 @@ async fn lot_sans_verrou_retenu_et_succes_conserves_malgre_un_echec_suivant() {
     let statut = |id: Uuid| {
         let pool = ent.pool().clone();
         async move {
-            let (s,): (String,) = sqlx::query_as("SELECT statut FROM ent_outbox WHERE event_id = $1")
-                .bind(id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+            let (s,): (String,) =
+                sqlx::query_as("SELECT statut FROM ent_outbox WHERE event_id = $1")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
             s
         }
     };

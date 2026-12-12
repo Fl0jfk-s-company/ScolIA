@@ -29,9 +29,16 @@ impl PgEnt {
         actif: bool,
     ) -> Result<bool, EntDbError> {
         if actif {
-            self.sante_module_activer_for_actor(etablissement_id, acteur, role, "n1").await?;
+            self.sante_module_activer_for_actor(etablissement_id, acteur, role, "n1")
+                .await?;
         } else {
-            self.sante_module_desactiver_for_actor(etablissement_id, acteur, role, "Désactivation du module").await?;
+            self.sante_module_desactiver_for_actor(
+                etablissement_id,
+                acteur,
+                role,
+                "Désactivation du module",
+            )
+            .await?;
         }
         self.module_sante_actif(etablissement_id).await
     }
@@ -55,6 +62,8 @@ impl PgEnt {
 impl PgEnt {
     /// Tests : active le module santé d'un établissement sans acteur (le verrou D-02 le demande).
     pub(crate) async fn activer_module_sante_test(&self, etablissement_id: Uuid) {
-        self.sante_niveau_labo(etablissement_id, true).await.expect("activation module santé (N-1 fictif)");
+        self.sante_niveau_labo(etablissement_id, true)
+            .await
+            .expect("activation module santé (N-1 fictif)");
     }
 }

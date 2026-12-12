@@ -17,9 +17,9 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, NaiveTime};
 use domain_eleve::UpsertPai;
 use ent_db::accompagnement::{
-    AeshAffectation, AffecterAesh, Amenagement, AmenagementsEleve, CATALOGUE_AMENAGEMENTS,
-    DefinirAmenagement, DispositifARevoir, DispositifVue, DossierAccompagnement, OuvrirDispositif,
-    PlanifierReunion, ReunionEquipe,
+    AeshAffectation, AffecterAesh, Amenagement, AmenagementsEleve, DefinirAmenagement,
+    DispositifARevoir, DispositifVue, DossierAccompagnement, OuvrirDispositif, PlanifierReunion,
+    ReunionEquipe, CATALOGUE_AMENAGEMENTS,
 };
 use ent_db::sante_acc::{
     Audience, ClorePassage, ContraintePubliee, ContraintesEleve, EnregistrerProtocole, ExtrasPai,
@@ -65,7 +65,9 @@ const SEGMENTS_ELEVE_SANTE: &[&str] = &[
 /// `/sante/majorite/*` (accès rouverts par l'élève majeur), qui ne portent aucune donnée de santé et servent en N-0.
 pub fn chemin_de_sante(chemin: &str) -> bool {
     let chemin = chemin.trim_end_matches('/');
-    if chemin == "/sante/module" || chemin.starts_with("/sante/module/") || chemin == "/sante/majorite"
+    if chemin == "/sante/module"
+        || chemin.starts_with("/sante/module/")
+        || chemin == "/sante/majorite"
         || chemin.starts_with("/sante/majorite/")
     {
         return false;
@@ -152,12 +154,21 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/passages", get(passages).post(creer_passage))
         .route("/sante/passages/{id}/cloturer", post(cloturer_passage))
         .route("/sante/passages/{id}/corriger", post(corriger_passage))
-        .route("/sante/passages/{id}/informer-famille", post(informer_famille))
+        .route(
+            "/sante/passages/{id}/informer-famille",
+            post(informer_famille),
+        )
         .route("/sante/pai-a-reviser", get(pai_a_reviser))
-        .route("/eleves/{id}/pai-complet", get(pai_complet).put(enregistrer_pai))
+        .route(
+            "/eleves/{id}/pai-complet",
+            get(pai_complet).put(enregistrer_pai),
+        )
         .route("/eleves/{id}/pai/signatures", post(signer_pai))
         .route("/eleves/{id}/fiche-urgence", get(fiche_urgence))
-        .route("/sante/protocoles", get(protocoles).put(enregistrer_protocole))
+        .route(
+            "/sante/protocoles",
+            get(protocoles).put(enregistrer_protocole),
+        )
         // Contraintes publiées
         .route("/sante/contraintes", get(contraintes_liste))
         .route("/sante/contraintes/{id}", delete(retirer_contrainte))
@@ -168,9 +179,18 @@ pub fn routes() -> Router<AppState> {
         // Accompagnement
         .route("/accompagnement/mes-amenagements", get(mes_amenagements))
         .route("/accompagnement/a-reviser", get(dispositifs_a_reviser))
-        .route("/accompagnement/dispositifs/{id}/reviser", post(reviser_dispositif))
-        .route("/accompagnement/amenagements/{id}", delete(retirer_amenagement))
-        .route("/accompagnement/reunions/{id}/compte-rendu", post(compte_rendu))
+        .route(
+            "/accompagnement/dispositifs/{id}/reviser",
+            post(reviser_dispositif),
+        )
+        .route(
+            "/accompagnement/amenagements/{id}",
+            delete(retirer_amenagement),
+        )
+        .route(
+            "/accompagnement/reunions/{id}/compte-rendu",
+            post(compte_rendu),
+        )
         .route("/eleves/{id}/accompagnement", get(dossier_accompagnement))
         .route("/eleves/{id}/dispositifs", post(ouvrir_dispositif))
         .route(
@@ -377,7 +397,12 @@ async fn informer_famille(
 ) -> Res<Json<PassageSante>> {
     state
         .ent
-        .informer_famille_passage_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .informer_famille_passage_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -609,7 +634,13 @@ async fn contraintes_eleve(
     let a = q.audience.as_deref().map(audience).transpose()?;
     state
         .ent
-        .contraintes_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id, a)
+        .contraintes_eleve_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            a,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -705,7 +736,12 @@ async fn dossier_accompagnement(
 ) -> Res<Json<DossierAccompagnement>> {
     state
         .ent
-        .dossier_accompagnement_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .dossier_accompagnement_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
         .await
         .map(Json)
         .map_err(map_db)

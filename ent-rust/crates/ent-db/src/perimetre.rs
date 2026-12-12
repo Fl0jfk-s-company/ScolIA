@@ -136,7 +136,11 @@ impl PgEnt {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(jour)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .fetch_one(
+            &mut *TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(db)?,
+        )
         .await
         .map_err(db)?;
         Ok(ok)
@@ -150,8 +154,11 @@ impl PgEnt {
         prof_user_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        self.eleves_suivis_par_prof_conn(&mut tx, etablissement_id, prof_user_id, jour).await
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+            .await
+            .map_err(db)?;
+        self.eleves_suivis_par_prof_conn(&mut tx, etablissement_id, prof_user_id, jour)
+            .await
     }
 
     /// Même règle sur la connexion **déjà ouverte** de l'appelant (F7).

@@ -14,8 +14,8 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::sante_acc::FicheUrgence;
 use ent_db::sante_s1::{
-    AccesMajeurVue, AjoutMembre, AttestationVue, Attester, DossierAvisDpo, EtatModuleSante, FiltreJournal,
-    LigneAccesSante, MembreCercleVue,
+    AccesMajeurVue, AjoutMembre, AttestationVue, Attester, DossierAvisDpo, EtatModuleSante,
+    FiltreJournal, LigneAccesSante, MembreCercleVue,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,10 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/eleves/{id}/urgence", post(urgence))
         // Majorité : accès rouverts par l'élève (R-S13)
         .route("/sante/majorite/acces", get(majorite).post(majorite_ouvrir))
-        .route("/sante/majorite/acces/{id}/revocation", post(majorite_revoquer))
+        .route(
+            "/sante/majorite/acces/{id}/revocation",
+            post(majorite_revoquer),
+        )
 }
 
 fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
@@ -73,22 +76,47 @@ struct MotifEntree {
 }
 
 async fn etat(State(st): State<AppState>, s: EntSession) -> Res<Json<EtatModuleSante>> {
-    json(st.ent.sante_module_etat_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_module_etat_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn demander(State(st): State<AppState>, s: EntSession, Json(e): Json<NiveauEntree>)
-    -> Res<Json<EtatModuleSante>> {
-    json(st.ent.sante_module_demander_for_actor(s.etablissement_id, s.user_id, &s.role, &e.niveau).await)
+async fn demander(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<NiveauEntree>,
+) -> Res<Json<EtatModuleSante>> {
+    json(
+        st.ent
+            .sante_module_demander_for_actor(s.etablissement_id, s.user_id, &s.role, &e.niveau)
+            .await,
+    )
 }
 
-async fn activer(State(st): State<AppState>, s: EntSession, Json(e): Json<NiveauEntree>)
-    -> Res<Json<EtatModuleSante>> {
-    json(st.ent.sante_module_activer_for_actor(s.etablissement_id, s.user_id, &s.role, &e.niveau).await)
+async fn activer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<NiveauEntree>,
+) -> Res<Json<EtatModuleSante>> {
+    json(
+        st.ent
+            .sante_module_activer_for_actor(s.etablissement_id, s.user_id, &s.role, &e.niveau)
+            .await,
+    )
 }
 
-async fn desactiver(State(st): State<AppState>, s: EntSession, Json(e): Json<MotifEntree>)
-    -> Res<Json<EtatModuleSante>> {
-    json(st.ent.sante_module_desactiver_for_actor(s.etablissement_id, s.user_id, &s.role, &e.motif).await)
+async fn desactiver(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<MotifEntree>,
+) -> Res<Json<EtatModuleSante>> {
+    json(
+        st.ent
+            .sante_module_desactiver_for_actor(s.etablissement_id, s.user_id, &s.role, &e.motif)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -100,21 +128,50 @@ struct AttesterEntree {
     document_id: Option<Uuid>,
 }
 
-async fn attester(State(st): State<AppState>, s: EntSession, Json(e): Json<AttesterEntree>)
-    -> Res<(StatusCode, Json<AttestationVue>)> {
-    let a = Attester { niveau: e.niveau, avis: e.avis, reference: e.reference, avis_le: e.avis_le,
-                       document_id: e.document_id };
-    cree(st.ent.sante_module_attester_for_actor(s.etablissement_id, s.user_id, &s.role, a).await)
+async fn attester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<AttesterEntree>,
+) -> Res<(StatusCode, Json<AttestationVue>)> {
+    let a = Attester {
+        niveau: e.niveau,
+        avis: e.avis,
+        reference: e.reference,
+        avis_le: e.avis_le,
+        document_id: e.document_id,
+    };
+    cree(
+        st.ent
+            .sante_module_attester_for_actor(s.etablissement_id, s.user_id, &s.role, a)
+            .await,
+    )
 }
 
-async fn revoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<MotifEntree>)
-    -> Res<Json<EtatModuleSante>> {
-    json(st.ent.sante_module_revoquer_attestation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif)
-        .await)
+async fn revoquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<Json<EtatModuleSante>> {
+    json(
+        st.ent
+            .sante_module_revoquer_attestation_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &e.motif,
+            )
+            .await,
+    )
 }
 
 async fn dossier_dpo(State(st): State<AppState>, s: EntSession) -> Res<Json<DossierAvisDpo>> {
-    json(st.ent.sante_dossier_dpo_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_dossier_dpo_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -125,15 +182,35 @@ struct MembreEntree {
     au: Option<NaiveDate>,
 }
 
-async fn cercle_ajouter(State(st): State<AppState>, s: EntSession, Json(e): Json<MembreEntree>)
-    -> Res<(StatusCode, Json<MembreCercleVue>)> {
-    let m = AjoutMembre { user_id: e.user_id, fonction: e.fonction, du: e.du, au: e.au };
-    cree(st.ent.sante_cercle_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, m).await)
+async fn cercle_ajouter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<MembreEntree>,
+) -> Res<(StatusCode, Json<MembreCercleVue>)> {
+    let m = AjoutMembre {
+        user_id: e.user_id,
+        fonction: e.fonction,
+        du: e.du,
+        au: e.au,
+    };
+    cree(
+        st.ent
+            .sante_cercle_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, m)
+            .await,
+    )
 }
 
-async fn cercle_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
-                        Json(e): Json<MotifEntree>) -> Res<StatusCode> {
-    vide(st.ent.sante_cercle_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif).await)
+async fn cercle_retirer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .sante_cercle_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif)
+            .await,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -143,23 +220,53 @@ struct JournalQuery {
     urgences: bool,
 }
 
-async fn journal(State(st): State<AppState>, s: EntSession, Query(q): Query<JournalQuery>)
-    -> Res<Json<Vec<LigneAccesSante>>> {
-    let f = FiltreJournal { eleve_id: q.eleve_id, urgences_seulement: q.urgences };
-    json(st.ent.sante_journal_acces_for_actor(s.etablissement_id, s.user_id, &s.role, f).await)
+async fn journal(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<JournalQuery>,
+) -> Res<Json<Vec<LigneAccesSante>>> {
+    let f = FiltreJournal {
+        eleve_id: q.eleve_id,
+        urgences_seulement: q.urgences,
+    };
+    json(
+        st.ent
+            .sante_journal_acces_for_actor(s.etablissement_id, s.user_id, &s.role, f)
+            .await,
+    )
 }
 
-async fn accuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.sante_urgence_accuser_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn accuser(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .sante_urgence_accuser_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn urgence(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<MotifEntree>)
-    -> Res<Json<FicheUrgence>> {
-    json(st.ent.sante_urgence_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif).await)
+async fn urgence(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<Json<FicheUrgence>> {
+    json(
+        st.ent
+            .sante_urgence_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif)
+            .await,
+    )
 }
 
 async fn majorite(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AccesMajeurVue>>> {
-    json(st.ent.sante_acces_majeur_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_acces_majeur_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -167,13 +274,28 @@ struct OuvrirEntree {
     user_id: Uuid,
 }
 
-async fn majorite_ouvrir(State(st): State<AppState>, s: EntSession, Json(e): Json<OuvrirEntree>)
-    -> Res<(StatusCode, Json<AccesMajeurVue>)> {
-    cree(st.ent.sante_acces_majeur_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, e.user_id).await)
+async fn majorite_ouvrir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<OuvrirEntree>,
+) -> Res<(StatusCode, Json<AccesMajeurVue>)> {
+    cree(
+        st.ent
+            .sante_acces_majeur_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, e.user_id)
+            .await,
+    )
 }
 
-async fn majorite_revoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.sante_acces_majeur_revoquer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn majorite_revoquer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .sante_acces_majeur_revoquer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 /// Labo seulement (feature `labo`, environnement non productif) : ouvrir N-1 avec une attestation fictive, ou revenir en
@@ -190,12 +312,18 @@ struct LaboNiveauEntree {
 }
 
 #[cfg(feature = "labo")]
-async fn labo_niveau(State(st): State<AppState>, s: EntSession, Json(e): Json<LaboNiveauEntree>)
-    -> Res<Json<serde_json::Value>> {
+async fn labo_niveau(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<LaboNiveauEntree>,
+) -> Res<Json<serde_json::Value>> {
     if !crate::routes::env_non_prod() {
         return Err((StatusCode::NOT_FOUND, "introuvable".into()));
     }
-    let actif = st.ent.sante_niveau_labo_for_actor(s.etablissement_id, s.user_id, &s.role, e.actif).await
+    let actif = st
+        .ent
+        .sante_niveau_labo_for_actor(s.etablissement_id, s.user_id, &s.role, e.actif)
+        .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "actif": actif })))
 }
