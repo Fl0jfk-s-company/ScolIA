@@ -22,7 +22,7 @@ use ent_auth::Action;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-pub const CHAMPS_ECHANGE: [&str; 5] = ["jours_centre_attendus", "jours_absents", "heures_realisees", "etat_contrat", "dates_contrat"];
+pub const CHAMPS_ECHANGE: [&str; 6] = ["jours_centre_attendus", "jours_absents", "heures_realisees", "etat_contrat", "dates_contrat", "moyennes_matieres"];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Echange {
@@ -40,6 +40,25 @@ pub struct LigneExport {
     pub reference_source: Option<String>,
     pub jours_centre_attendus: i32,
     pub jours_absents: i32,
+}
+
+/// Moyenne d'une matière sur la période exportée (PBA-212), sur 20, deux décimales.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct LigneEvaluation {
+    pub contrat_id: Uuid,
+    pub eleve_id: Uuid,
+    pub reference_source: Option<String>,
+    pub matiere_code: String,
+    pub matiere_libelle: String,
+    pub moyenne_sur_20: String,
+    pub nb_notes: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportEvaluations {
+    pub id: Uuid,
+    pub empreinte: String,
+    pub lignes: Vec<LigneEvaluation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +105,22 @@ pub struct Ecart {
     pub nature: &'static str,
     pub valeur_cfa: String,
     pub valeur_scolia: String,
+}
+
+/// Événement d'outbox du module apprentissage, dans la transaction du fait. Charge utile : identifiants seulement (E14).
+pub(crate) async fn evenement_apprentissage(conn: &mut sqlx::PgConnection, etab: Uuid, type_name: &str, aggregate_id: Uuid, acteur: Option<Uuid>) -> Result<(), EntDbError> {
+    use crate::outbox::Publier;
+    conn.publier(ent_events::MetierEventDraft {
+        etablissement_id: etab,
+        type_name: type_name.to_string(),
+        aggregate: ent_events::AggregateKind::Apprentissage,
+        aggregate_id,
+        eleve_id: None,
+        payload: serde_json::json!({ "id": aggregate_id }),
+        actor_user_id: acteur.map(|u| u.to_string()),
+    })
+    .await?;
+    Ok(())
 }
 
 fn introuvable() -> EntDbError {
@@ -155,6 +190,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.echange_declare", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -257,8 +293,106 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.envoi", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(ExportArrete { id, empreinte: emp, lignes })
+    }
+
+    /// PBA-212 : arrête et fige l'export des évaluations d'une période (semestre) : une ligne par contrat en cours dans la période et
+    /// par matière notée (moyenne des notes publiées ramenées sur 20). L'échange doit déclarer le champ `moyennes_matieres`.
+    pub async fn export_evaluations_arreter(&self, etab: Uuid, acteur: Uuid, role: &str, echange: Uuid, du: NaiveDate, au: NaiveDate) -> Result<ExportEvaluations, EntDbError> {
+        self.cfa_exiger(etab, acteur, role).await?;
+        if au < du || (au - du).num_days() > 400 {
+            return Err(conflit("période invalide"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let champs = Self::echange_actif(&mut tx, etab, echange).await?;
+        if !champs.contains("moyennes_matieres") {
+            return Err(conflit("cet échange ne porte pas les évaluations"));
+        }
+        let lignes: Vec<LigneEvaluation> = sqlx::query_as(
+            "SELECT c.id AS contrat_id, c.eleve_id, c.reference_source, m.code AS matiere_code, m.libelle AS matiere_libelle, \
+                    ROUND(AVG(n.valeur / n.sur * 20)::numeric, 2)::text AS moyenne_sur_20, COUNT(*)::int AS nb_notes \
+               FROM ent_apprentissage_contrat c \
+               JOIN ent_note n ON n.etablissement_id = c.etablissement_id AND n.eleve_id = c.eleve_id AND n.date_note BETWEEN $2 AND $3 \
+                    AND n.statut = 'note' AND n.valeur IS NOT NULL AND n.publiee \
+               JOIN ent_matiere m ON m.id = n.matiere_id \
+              WHERE c.etablissement_id = $1 AND c.debut <= $3 AND c.fin >= $2 AND c.etat NOT IN ('projet', 'refuse_depot') \
+              GROUP BY c.id, c.eleve_id, c.reference_source, m.code, m.libelle \
+              ORDER BY c.reference_source NULLS LAST, c.id, m.code",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let contenu: String = lignes
+            .iter()
+            .map(|l| format!("{}|{}|{}|{}|{}|{}\n", l.contrat_id, l.eleve_id, l.reference_source.as_deref().unwrap_or(""), l.matiere_code, l.moyenne_sur_20, l.nb_notes))
+            .collect();
+        let emp = empreinte(&format!("{du}|{au}|{contenu}"));
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_apprentissage_export (id, etablissement_id, echange_id, nature, periode_du, periode_au, nb_lignes, empreinte, arrete_par_user_id) \
+             VALUES ($1,$2,$3,'evaluations',$4,$5,$6,$7,$8)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(echange)
+        .bind(du)
+        .bind(au)
+        .bind(lignes.len() as i32)
+        .bind(&emp)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        for l in &lignes {
+            sqlx::query(
+                "INSERT INTO ent_apprentissage_export_evaluation (id, etablissement_id, export_id, contrat_id, eleve_id, reference_source, matiere_code, matiere_libelle, moyenne_sur_20, nb_notes) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::numeric,$10)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(l.contrat_id)
+            .bind(l.eleve_id)
+            .bind(l.reference_source.as_deref())
+            .bind(&l.matiere_code)
+            .bind(&l.matiere_libelle)
+            .bind(&l.moyenne_sur_20)
+            .bind(l.nb_notes)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.envoi", id, Some(acteur)).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ExportEvaluations { id, empreinte: emp, lignes })
+    }
+
+    /// Relit un export d'évaluations figé.
+    pub async fn export_evaluations_lire(&self, etab: Uuid, acteur: Uuid, role: &str, export: Uuid) -> Result<ExportEvaluations, EntDbError> {
+        self.cfa_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let e: Option<(String,)> = sqlx::query_as("SELECT empreinte FROM ent_apprentissage_export WHERE etablissement_id = $1 AND id = $2 AND nature = 'evaluations'")
+            .bind(etab)
+            .bind(export)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let (emp,) = e.ok_or_else(introuvable)?;
+        let lignes = sqlx::query_as(
+            "SELECT contrat_id, eleve_id, reference_source, matiere_code, matiere_libelle, moyenne_sur_20::text AS moyenne_sur_20, nb_notes \
+               FROM ent_apprentissage_export_evaluation WHERE etablissement_id = $1 AND export_id = $2 ORDER BY reference_source NULLS LAST, contrat_id, matiere_code",
+        )
+        .bind(etab)
+        .bind(export)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(ExportEvaluations { id: export, empreinte: emp, lignes })
     }
 
     /// Jours en centre attendus et, parmi eux, jours avec au moins une absence (R-PBA10, R-PBA11).
@@ -363,6 +497,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "interop.reception", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }

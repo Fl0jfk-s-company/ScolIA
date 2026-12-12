@@ -4,7 +4,9 @@ use super::*;
 use crate::postbac_pba6::rythme_en_semaines;
 use crate::postbac_pba7::NouveauContrat;
 use crate::postbac_pba8::LigneImport;
+use crate::tests_evaluations_v1::{d, evaluation, monde_v1, note, PROF};
 use crate::tests_paie_rh1::donner;
+use domain_eleve::evaluation_moteur::Comptage;
 use chrono::{Duration, NaiveDate};
 use uuid::Uuid;
 
@@ -120,4 +122,46 @@ async fn export_fige_import_en_proposition_ecarts() {
     let (contrat, faits) = ent.contrat_lire(etab, coo, "direction", c).await.unwrap();
     assert_eq!(contrat.diplome_code, "BTS-MCO", "la copie n'est pas écrasée");
     assert!(faits.iter().any(|f| f.nature == "resynchronisation"));
+}
+
+#[tokio::test]
+async fn export_evaluations_moyenne_par_matiere_figee() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    let (etab, coo) = (w.etab, w.direction);
+    donner(&ent, etab, coo, &["interop.cfa", "apprentissage.contrats"]).await;
+    let eleve = w.eleves_a[0];
+    let siret = siret_valide();
+    let employeur = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, siret, created_by_user_id) VALUES ($1,$2,'Atelier évaluations',$3,$4)")
+        .bind(employeur).bind(etab).bind(&siret).bind(coo).execute(ent.pool_verif()).await.unwrap();
+    let c = ent.contrat_enregistrer(etab, coo, "direction", &NouveauContrat {
+        eleve_id: eleve, source: "cfa_externe".into(), reference_source: Some(format!("EV-{}", &Uuid::new_v4().simple().to_string()[..8])), employeur_entreprise_id: employeur,
+        siret_execution: siret, diplome_code: "BTS-MCO".into(), rncp_code: None, opco_code: None, debut: d(2031, 9, 1),
+        fin: d(2033, 8, 31), debut_formation: Some(d(2031, 9, 1)), numero_depot: None, etat_initial: "projet".into(),
+    }).await.unwrap();
+    sqlx::query("UPDATE ent_apprentissage_contrat SET etat = 'en_cours', numero_depot = $2 WHERE id = $1").bind(c).bind(format!("D{}", &Uuid::new_v4().simple().to_string()[..8])).execute(ent.pool_verif()).await.unwrap();
+    // 10/20 et 9/10, toutes deux publiées : (10 + 18) / 2 = 14. Une troisième, non publiée, n'est jamais exportée.
+    let e1 = evaluation(&ent, &w, w.cours_maths, d(2031, 10, 10), "DS1", 20.0, 1.0, Comptage::Normal, true).await;
+    let e2 = evaluation(&ent, &w, w.cours_maths, d(2031, 11, 10), "DS2", 10.0, 1.0, Comptage::Normal, true).await;
+    let e3 = evaluation(&ent, &w, w.cours_maths, d(2031, 12, 10), "DS3", 20.0, 1.0, Comptage::Normal, false).await;
+    for (ev, v) in [(e1, 10_000), (e2, 9_000), (e3, 2_000)] {
+        ent.eva_v1_ecrire_resultat_for_actor(etab, w.prof, PROF, &note(ev, eleve, v)).await.unwrap();
+    }
+
+    assert!(matches!(ent.echange_cfa_declarer(etab, cast.parent_lea.user_id, "parent", "CFA Sud", "csv", "semestrielle", &["moyennes_matieres".into()]).await, Err(EntDbError::Forbidden)));
+    let sans = ent.echange_cfa_declarer(etab, coo, "direction", "CFA Sud", "csv", "mensuelle", &["jours_absents".into()]).await.unwrap();
+    assert!(ent.export_evaluations_arreter(etab, coo, "direction", sans, d(2031, 9, 1), d(2032, 1, 31)).await.is_err(), "l'échange ne déclare pas les moyennes");
+    let ech = ent.echange_cfa_declarer(etab, coo, "direction", "CFA Sud", "csv", "semestrielle", &["moyennes_matieres".into()]).await.unwrap();
+    assert!(matches!(ent.export_evaluations_arreter(etab, cast.parent_lea.user_id, "parent", ech, d(2031, 9, 1), d(2032, 1, 31)).await, Err(EntDbError::Forbidden)));
+    assert!(ent.export_evaluations_arreter(etab, coo, "direction", ech, d(2032, 1, 31), d(2031, 9, 1)).await.is_err(), "période inversée");
+
+    let ev = ent.export_evaluations_arreter(etab, coo, "direction", ech, d(2031, 9, 1), d(2032, 1, 31)).await.unwrap();
+    let l = ev.lignes.iter().find(|l| l.contrat_id == c).expect("ligne d'évaluation du contrat");
+    assert_eq!((l.moyenne_sur_20.as_str(), l.nb_notes), ("14.00", 2), "{l:?}");
+    assert_eq!(ent.export_evaluations_lire(etab, coo, "direction", ev.id).await.unwrap().empreinte, ev.empreinte);
+    assert!(sqlx::query("UPDATE ent_apprentissage_export_evaluation SET nb_notes = 5 WHERE export_id = $1").bind(ev.id).execute(ent.pool_verif()).await.is_err(), "export figé");
+    assert!(sqlx::query("DELETE FROM ent_apprentissage_export_evaluation WHERE export_id = $1").bind(ev.id).execute(ent.pool_verif()).await.is_err());
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'interop.envoi'").bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(n >= 1, "événement interop.envoi publié");
 }

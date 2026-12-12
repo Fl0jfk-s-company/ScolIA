@@ -28,3 +28,12 @@
 * **Mobile** (livret de l'apprenti, visite pour l'enseignant) : non fait ici, le registre de modules mobile est en cours de refonte (PR 496).
 * Événements `apprentissage.*`, rattachement à l'unité (PBA2, PR 501), tâche d'accompagnement.
 Compte RLS : +19 (calculé au registre).
+
+## Tour 3 (2026-12-12) : compléments de module
+
+- **PBA-212, export des évaluations du semestre** (migration **3039**, nature « evaluations » des exports figés, table `ent_apprentissage_export_evaluation`) : moyenne par matière sur la période, sur 20, des seules notes **publiées** ; l'échange doit déclarer le champ `moyennes_matieres` ; export figé par déclencheur, empreinte SHA-256. Routes `POST /apprentissage/echanges-cfa/{id}/exports-evaluations`, `GET /apprentissage/exports-evaluations/{id}`. La migration 3039 n'est donc plus disponible pour les retraits de statut (décision E8 : prendre un numéro libre à ce moment).
+- **Événements** (outbox, charge utile : identifiants seulement) : `apprentissage.visite_realisee`, `apprentissage.entretien_signe`, `apprentissage.alerte_signalee`, `apprentissage.derogation_declaree`, `interop.echange_declare`, `interop.envoi`, `interop.reception` (agrégat `apprentissage`).
+- **Web** : `/web/apprentissage/cfa` (déclaration d'un échange, exports assiduité et évaluations, indicateurs calculés et publiés, enregistrement d'un indicateur officiel, avis d'aptitude daté sans contenu médical).
+- **Mobile, lecture seule** (Android et iOS) : module « Apprentissage ». Apprenti : contrat, visites (sans compte rendu du formateur), entretiens, livret (`GET /apprentissage/mes-contrats`, `mon-livret/{id}`). Personnel avec `apprentissage.livret` : contrats suivis et alertes. L'empreinte de caractérisation des espaces (`contrat/mobile/regles/espaces_fnv.txt`) passe à `6a092156a97a1a1d` : seul le profil élève voit un module de plus (justification : l'apprenti suit son contrat).
+- **Vérifié en local** : tests ent-db PBA (13), registre, RLS, séparation ent-api, web (tests, clippy, fmt). **Non vérifié ici** : builds Android et iOS (hôte dl.google.com refusé, pas de Swift) ; leurs tests sont écrits (`ApprentissageTest.kt`) mais à voir en CI. Fixtures mobiles écrites à la main sur la forme des réponses.
+- **Reste hors lot** : écran web de déclaration de dérogation (route prête et client prêt, pas de formulaire, la pièce justificative demande l'envoi d'un objet), indicateurs sur mobile, PBA3, PBA11, PBA12, retraits (E8).

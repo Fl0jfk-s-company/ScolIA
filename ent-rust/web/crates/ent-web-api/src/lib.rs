@@ -153,8 +153,8 @@ pub use vie_scolaire::DecisionApi;
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
 pub use apprentissage_suivi::{
-    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EcheanceDerogation,
-    ReferentApprentissage,
+    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
+    ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,

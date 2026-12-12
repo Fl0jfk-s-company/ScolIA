@@ -109,6 +109,19 @@ pub struct ContratSuivi {
     pub etat: String,
 }
 
+/// Un contrat vu par l'apprenti : ses visites (sans compte rendu du formateur) et ses entretiens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonContrat {
+    pub id: Uuid,
+    pub diplome_code: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub etat: String,
+    pub visites: Vec<VisiteVueMaitre>,
+    /// L'entretien et « signé par moi ».
+    pub entretiens: Vec<(Entretien, bool)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoleLivret {
     Formateur,
@@ -256,6 +269,7 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("visite introuvable ou déjà close"));
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.visite_realisee", visite, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -394,6 +408,51 @@ impl PgEnt {
         }
     }
 
+    /// Les contrats de l'apprenti connecté (compte rattaché à l'élève), avec visites et entretiens. Un compte sans contrat obtient
+    /// une liste vide. Aucun droit de catalogue : seul le lien compte-élève ouvre la lecture.
+    pub async fn mes_contrats_apprenti(&self, etab: Uuid, user: Uuid) -> Result<Vec<MonContrat>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let contrats: Vec<(Uuid, String, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+            "SELECT c.id, c.diplome_code, c.debut, c.fin, c.etat FROM ent_apprentissage_contrat c JOIN ent_eleve_compte ec \
+                 ON ec.etablissement_id = c.etablissement_id AND ec.eleve_id = c.eleve_id \
+              WHERE c.etablissement_id = $1 AND ec.user_id = $2 ORDER BY c.debut DESC, c.id",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut v = Vec::with_capacity(contrats.len());
+        for (id, diplome_code, debut, fin, etat) in contrats {
+            let visites = sqlx::query_as(
+                "SELECT id, prevue_le, lieu, etat, confirmee_le FROM ent_apprentissage_visite WHERE etablissement_id = $1 AND contrat_id = $2 \
+                  ORDER BY prevue_le DESC LIMIT 50",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let entretiens: Vec<Entretien> = sqlx::query_as(&format!(
+                "SELECT {COLS_ENTRETIEN} FROM ent_apprentissage_entretien WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY tenu_le DESC LIMIT 50"
+            ))
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let entretiens = entretiens
+                .into_iter()
+                .map(|e| {
+                    let moi = e.signe_apprenti_le.is_some();
+                    (e, moi)
+                })
+                .collect();
+            v.push(MonContrat { id, diplome_code, debut, fin, etat, visites, entretiens });
+        }
+        Ok(v)
+    }
+
     async fn livret_lire(&self, etab: Uuid, contrat: Uuid, historique: bool) -> Result<Vec<LigneLivret>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = if historique {
@@ -481,6 +540,7 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("entretien introuvable ou déjà signé par le formateur"));
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.entretien_signe", entretien, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -504,6 +564,7 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.entretien_signe", entretien, Some(user)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -545,6 +606,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.alerte_signalee", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }

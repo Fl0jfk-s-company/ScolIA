@@ -4,7 +4,9 @@ import Foundation
 /// neuf (sa `DeclarationModule`) + une ligne ici. `RegistreModulesTests` vérifie les identifiants et les ordres uniques.
 public enum RegistreModules {
     public static let declarations: [DeclarationModule] =
-        ModulesHistoriques.declarations
+        ModulesHistoriques.declarations + [
+            Apprentissage.declaration,
+        ]
 
     public static func priorite(_ m: Module) -> Int? {
         declarations.first { $0.module == m }?.priorite

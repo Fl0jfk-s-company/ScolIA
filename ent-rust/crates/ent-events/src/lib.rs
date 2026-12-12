@@ -791,6 +791,8 @@ pub enum AggregateKind {
     Accueil,
     /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.
     Conseil,
+    /// Module apprentissage et échanges CFA du socle 51 (lots PBA8 à PBA10). Charge utile : identifiants seulement (E14).
+    Apprentissage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

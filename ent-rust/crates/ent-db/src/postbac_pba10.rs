@@ -145,6 +145,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         }
+        crate::postbac_pba8::evenement_apprentissage(&mut tx, etab, "apprentissage.derogation_declaree", id, Some(acteur)).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }

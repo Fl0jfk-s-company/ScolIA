@@ -70,7 +70,7 @@ pub fn PageApprentissageSuivi() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
+            Some(Ok(_)) => view! { <p><a href=super::apprentissage_cfa::ADRESSE_APPRENTISSAGE_CFA>"Échanges avec le CFA, indicateurs et aptitudes"</a></p><Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
         }}
     }
 }

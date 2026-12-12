@@ -54,7 +54,161 @@ pub struct ContratSuiviApi {
     pub etat: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EchangeCfa {
+    pub id: Uuid,
+    pub cfa_libelle: String,
+    pub adaptateur_code: String,
+    pub frequence: String,
+    pub actif: bool,
+}
+
+/// Résultat d'un export figé (assiduité ou évaluations) : seule l'empreinte et le nombre de lignes sont affichés.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ExportCfa {
+    pub id: Uuid,
+    pub empreinte: String,
+    pub lignes: Vec<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct StatutEffectif {
+    pub statut: String,
+    pub effectif: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct IndicateursCalcules {
+    pub jour: NaiveDate,
+    pub effectifs_par_statut: Vec<StatutEffectif>,
+    pub contrats_en_cours: i64,
+    pub ruptures_sur_la_periode: i64,
+    pub jours_centre_attendus: i64,
+    pub jours_absents: i64,
+    pub taux_presence_centre: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct IndicateurPublieApi {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub valeur: String,
+    pub unite: String,
+    pub millesime: String,
+    pub source_url: String,
+    pub releve_le: NaiveDate,
+}
+
 impl ApiClient {
+    pub async fn apprentissage_echanges_cfa(&self) -> Result<Vec<EchangeCfa>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/echanges-cfa", None)
+            .await
+    }
+
+    pub async fn apprentissage_declarer_echange(
+        &self,
+        cfa: &str,
+        adaptateur: &str,
+        frequence: &str,
+        champs: &[String],
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "cfa_libelle": cfa, "adaptateur_code": adaptateur, "frequence": frequence, "champs": champs });
+        self.appel(Methode::Post, "/apprentissage/echanges-cfa", Some(corps))
+            .await
+    }
+
+    pub async fn apprentissage_exporter_assiduite(
+        &self,
+        echange: Uuid,
+        mois: NaiveDate,
+    ) -> Result<ExportCfa, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/echanges-cfa/{echange}/exports"),
+            Some(serde_json::json!({ "mois": mois })),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_exporter_evaluations(
+        &self,
+        echange: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<ExportCfa, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/echanges-cfa/{echange}/exports-evaluations"),
+            Some(serde_json::json!({ "du": du, "au": au })),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_declarer_derogation(
+        &self,
+        lieu: &str,
+        codes: &[String],
+        declaree_le: NaiveDate,
+        preuve: Uuid,
+        echeance: Option<NaiveDate>,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "lieu": lieu, "travaux_codes": codes, "declaree_le": declaree_le, "preuve_objet_id": preuve, "echeance": echeance });
+        self.appel(Methode::Post, "/apprentissage/derogations", Some(corps))
+            .await
+    }
+
+    pub async fn apprentissage_enregistrer_aptitude(
+        &self,
+        eleve: Uuid,
+        derogation: Uuid,
+        avis_le: NaiveDate,
+        valide_jusqu_au: NaiveDate,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "derogation_id": derogation, "avis_le": avis_le, "valide_jusqu_au": valide_jusqu_au });
+        self.appel(Methode::Post, "/apprentissage/aptitudes", Some(corps))
+            .await
+    }
+
+    pub async fn apprentissage_indicateurs(
+        &self,
+        jour: NaiveDate,
+    ) -> Result<IndicateursCalcules, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/indicateurs?jour={jour}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_indicateurs_publies(
+        &self,
+    ) -> Result<Vec<IndicateurPublieApi>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/indicateurs/publies", None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn apprentissage_publier_indicateur(
+        &self,
+        code: &str,
+        libelle: &str,
+        valeur: &str,
+        unite: &str,
+        millesime: &str,
+        source_url: &str,
+        releve_le: NaiveDate,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "code": code, "libelle": libelle, "valeur": valeur, "unite": unite, "millesime": millesime, "source_url": source_url, "releve_le": releve_le });
+        self.appel(
+            Methode::Post,
+            "/apprentissage/indicateurs/publies",
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn apprentissage_contrats(&self) -> Result<Vec<ContratSuiviApi>, ApiError> {
         self.appel(Methode::Get, "/apprentissage/contrats", None)
             .await

@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/visites/{id}/realiser", post(visite_realiser))
         .route("/apprentissage/visites/{id}/annuler", post(visite_annuler))
         .route("/apprentissage/contrats/{id}/livret", get(livret).post(livret_formateur))
+        .route("/apprentissage/mes-contrats", get(mes_contrats))
         .route("/apprentissage/mon-livret/{id}", get(mon_livret).post(mon_livret_saisir))
         .route("/apprentissage/contrats/{id}/entretiens", get(entretiens).post(entretien_creer))
         .route("/apprentissage/entretiens/{id}/corriger", post(entretien_corriger))
@@ -51,6 +52,8 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/echanges-cfa", get(echanges_cfa).post(echange_declarer))
         .route("/apprentissage/echanges-cfa/{id}/exports", post(export_arreter))
         .route("/apprentissage/echanges-cfa/{id}/imports", post(import_recevoir))
+        .route("/apprentissage/echanges-cfa/{id}/exports-evaluations", post(export_evaluations_arreter))
+        .route("/apprentissage/exports-evaluations/{id}", get(export_evaluations_lire))
         .route("/apprentissage/exports/{id}", get(export_lire))
         .route("/apprentissage/imports/{id}/lignes", get(import_lignes))
         .route("/apprentissage/imports/{id}/ecarts", get(import_ecarts))
@@ -156,6 +159,18 @@ async fn livret_formateur(State(st): State<AppState>, s: EntSession, Path(c): Pa
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn mes_contrats(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.mes_contrats_apprenti(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|c| json!({
+            "id": c.id, "diplome_code": c.diplome_code, "debut": c.debut, "fin": c.fin, "etat": c.etat,
+            "visites": c.visites.into_iter().map(|x| json!({"id": x.id, "prevue_le": x.prevue_le, "lieu": x.lieu, "etat": x.etat})).collect::<Vec<_>>(),
+            "entretiens": c.entretiens.into_iter().map(|(e, moi)| json!({"id": e.id, "tenu_le": e.tenu_le, "compte_rendu": e.compte_rendu, "etat": e.etat(), "signe_par_moi": moi})).collect::<Vec<_>>(),
+        }))
+        .collect::<Vec<_>>())))
 }
 
 async fn mon_livret(State(st): State<AppState>, s: EntSession, Path(c): Path<Uuid>) -> Res<Json<Value>> {
@@ -426,6 +441,29 @@ async fn export_arreter(State(st): State<AppState>, s: EntSession, Path(id): Pat
 async fn export_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
     let e = st.ent.export_assiduite_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     Ok(Json(export_json(e)))
+}
+
+#[derive(Deserialize)]
+struct ExportEvaluationsBody {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+fn export_evaluations_json(e: ent_db::postbac_pba8::ExportEvaluations) -> Value {
+    json!({"id": e.id, "empreinte": e.empreinte, "lignes": e.lignes.into_iter().map(|l| json!({
+        "contrat_id": l.contrat_id, "eleve_id": l.eleve_id, "reference_source": l.reference_source,
+        "matiere_code": l.matiere_code, "matiere_libelle": l.matiere_libelle,
+        "moyenne_sur_20": l.moyenne_sur_20, "nb_notes": l.nb_notes})).collect::<Vec<_>>()})
+}
+
+async fn export_evaluations_arreter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ExportEvaluationsBody>) -> Res<(StatusCode, Json<Value>)> {
+    let e = st.ent.export_evaluations_arreter(s.etablissement_id, s.user_id, &s.role, id, b.du, b.au).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(export_evaluations_json(e))))
+}
+
+async fn export_evaluations_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let e = st.ent.export_evaluations_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(export_evaluations_json(e)))
 }
 
 #[derive(Deserialize)]

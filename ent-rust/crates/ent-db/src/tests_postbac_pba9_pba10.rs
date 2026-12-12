@@ -127,6 +127,9 @@ async fn pba9_visite_livret_entretien_alerte() {
     assert!(ent.lien_livret(&jeton2).await.unwrap().is_empty(), "l'autre employeur ne voit pas ce livret");
     assert_eq!(ent.livret_de_l_apprenti(etab, user_apprenti, c).await.unwrap().len(), 3);
     assert!(ent.livret_de_l_apprenti(etab, user_apprenti, c2).await.is_err());
+    let mes = ent.mes_contrats_apprenti(etab, user_apprenti).await.unwrap();
+    assert!(mes.iter().any(|m| m.id == c) && mes.iter().all(|m| m.id != c2), "l'apprenti ne voit que son contrat");
+    assert!(ent.mes_contrats_apprenti(etab, Uuid::new_v4()).await.unwrap().is_empty(), "un compte sans contrat : liste vide");
     assert!(sqlx::query("UPDATE ent_apprentissage_livret_ligne SET appreciation = 'x' WHERE contrat_id = $1").bind(c).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_apprentissage_livret_ligne WHERE contrat_id = $1").bind(c).execute(ent.pool_verif()).await.is_err());
 
