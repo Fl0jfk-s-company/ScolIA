@@ -52,4 +52,18 @@ async fn la_famille_lit_ses_dossiers_avec_le_motif_code_jamais_le_texte_libre_ni
     assert!(!json.contains("52 000") && !json.contains("plafond_depasse") || json.contains("motif_libelle"), "pas de texte libre");
     assert!(!json.contains("52 000"), "le texte libre ne sort pas");
     assert!(!tom.iter().any(|v| v.id == d_lea.id));
+
+    // La décision (accord ou refus) notifie les responsables, sans montant ni motif ; une annulation ne notifie personne.
+    for (parent, eleve) in [(cast.parent_lea.user_id, cast.eleve_lea_id), (cast.parent_tom.user_id, cast.eleve_tom_id)] {
+        let corps: Vec<(String,)> = sqlx::query_as(
+            "SELECT corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'bourse_decision' AND eleve_id = $2",
+        )
+        .bind(parent)
+        .bind(eleve)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+        assert!(!corps.is_empty(), "un avis de décision par dossier décidé");
+        assert!(corps.iter().all(|c| !c.0.contains("450") && !c.0.contains("plafond") && !c.0.contains("52 000")));
+    }
 }

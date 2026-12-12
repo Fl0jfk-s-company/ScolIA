@@ -140,6 +140,16 @@ impl DroitsMoteur {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
     }
 
+    /// Scanner les passages au self (socle 40, R0).
+    pub fn peut_scanner_repas(&self) -> bool {
+        self.a_etablissement("repas.scanner") || self.a_etablissement("repas.gerer")
+    }
+
+    /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
+    pub fn peut_gerer_repas(&self) -> bool {
+        self.a_etablissement("repas.gerer")
+    }
+
     /// Générer, émettre, prélever, relancer, exporter (S2-9).
     pub fn peut_gerer_facturation(&self) -> bool {
         self.a_etablissement("facturation.gerer")
