@@ -494,7 +494,7 @@ mod tests {
         let mut p = var(s, "prime", "prime", "centimes", 10_000);
         p.source_type = "decision".into();
         p.source_id = None;
-        let r = controler_periode(&[p.clone()], &[ctx(s)], SEUILS);
+        let r = controler_periode(std::slice::from_ref(&p), &[ctx(s)], SEUILS);
         assert_eq!(codes(&r), ["prime_sans_decision"]);
         assert_eq!(r[0].gravite, "bloquante");
         p.a_decision = true;
@@ -504,7 +504,11 @@ mod tests {
         m.source_type = "manuelle".into();
         m.source_id = None;
         assert_eq!(
-            codes(&controler_periode(&[m.clone()], &[ctx(s)], SEUILS)),
+            codes(&controler_periode(
+                std::slice::from_ref(&m),
+                &[ctx(s)],
+                SEUILS
+            )),
             ["manuelle_sans_motif"]
         );
         m.a_motif = true;
@@ -529,14 +533,18 @@ mod tests {
         // Salarié sorti avec variable : avertissement ; sans variable : rien.
         let mut c = ctx(s);
         c.sorti = true;
-        assert!(controler_periode(&[], &[c.clone()], SEUILS).is_empty());
+        assert!(controler_periode(&[], std::slice::from_ref(&c), SEUILS).is_empty());
         let r = controler_periode(&[var(s, "x", "absence", "jour", 1_000)], &[c], SEUILS);
         assert_eq!(codes(&r), ["variable_salarie_sorti"]);
         assert_eq!(r[0].gravite, "avertissement");
         // Heures hors limites ; sans limite, rien.
         let h = var(s, "rh_heure_supplementaire", "heure", "heure", 12_000);
         assert_eq!(
-            codes(&controler_periode(&[h.clone()], &[ctx(s)], SEUILS)),
+            codes(&controler_periode(
+                std::slice::from_ref(&h),
+                &[ctx(s)],
+                SEUILS
+            )),
             ["heures_hors_limites"]
         );
         assert!(controler_periode(
@@ -553,7 +561,11 @@ mod tests {
         c.montants_mois_precedent = 10_000;
         let grand = var(s, "prime", "retenue", "centimes", 16_000);
         assert_eq!(
-            codes(&controler_periode(&[grand], &[c.clone()], SEUILS)),
+            codes(&controler_periode(
+                &[grand],
+                std::slice::from_ref(&c),
+                SEUILS
+            )),
             ["ecart_mois_precedent"]
         );
         let petit = var(s, "prime", "retenue", "centimes", 14_000);
