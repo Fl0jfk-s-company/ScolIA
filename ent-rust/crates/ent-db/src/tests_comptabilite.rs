@@ -767,9 +767,9 @@ fn encaissement(fait: Uuid, jour: NaiveDate, tiers_id: Uuid, montant: i64, piece
 async fn jeu_lettrage(ent: &PgEnt, c: &Cg, fam: &TiersDto) -> Vec<Uuid> {
     let mut ids = Vec::new();
     for e in [
-        facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 100_00, 0),
+        facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 10_000, 0),
         facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 50_00, 0),
-        encaissement(Uuid::new_v4(), d(2026, 10, 12), fam.id, 100_00, "REG-1"),
+        encaissement(Uuid::new_v4(), d(2026, 10, 12), fam.id, 10_000, "REG-1"),
         encaissement(Uuid::new_v4(), d(2026, 10, 13), fam.id, 30_00, "REG-2"),
     ] {
         ids.push(ent.cg_comptabiliser(c.etab, c.sec, &e, false, t(9, 13)).await.unwrap().id);
@@ -795,7 +795,7 @@ async fn lettrage_manuel_et_delettrage() {
     let l = lignes_411(&ent, &c, &fam, "non_lettrees").await;
     assert_eq!(l.len(), 4);
     assert!(l.iter().all(|x| x.tiers_nom.is_none()), "aucun nom sans facturation.lire");
-    let (f1, f2, e1, e2) = (ligne_de(&l, 100_00, 0).ligne_id, ligne_de(&l, 50_00, 0).ligne_id, ligne_de(&l, 0, 100_00).ligne_id, ligne_de(&l, 0, 30_00).ligne_id);
+    let (f1, f2, e1, e2) = (ligne_de(&l, 10_000, 0).ligne_id, ligne_de(&l, 50_00, 0).ligne_id, ligne_de(&l, 0, 10_000).ligne_id, ligne_de(&l, 0, 30_00).ligne_id);
     let empreinte_avant: Option<String> = sqlx::query_scalar("SELECT empreinte FROM ent_cg_ecriture WHERE id = $1").bind(ecritures[0]).fetch_one(ent.pool_verif()).await.unwrap();
     // Droits : lire pour consulter, saisir pour lettrer.
     assert!(matches!(ent.cg_lettrer_a(c.etab, cast.prof.user_id, "prof", &LettrerBody { ligne_ids: vec![f1, e1] }, t(9, 17)).await, Err(EntDbError::Forbidden)));
@@ -811,7 +811,7 @@ async fn lettrage_manuel_et_delettrage() {
     invalide(ent.cg_lettrer_a(c.etab, c.sec, SEC, &LettrerBody { ligne_ids: vec![produit[0], f1] }, t(9, 17)).await);
     // Lettrage équilibré F1 ↔ E1 ; F2 + E2 (50 ≠ 30) reste ouvert.
     let lot = ent.cg_lettrer_a(c.etab, c.sec, SEC, &LettrerBody { ligne_ids: vec![f1, e1] }, t(9, 17)).await.unwrap();
-    assert_eq!((lot.code.as_str(), lot.mode.as_str(), lot.nb_lignes, lot.montant_centimes), ("A", "manuel", 2, 100_00));
+    assert_eq!((lot.code.as_str(), lot.mode.as_str(), lot.nb_lignes, lot.montant_centimes), ("A", "manuel", 2, 10_000));
     en_conflit(ent.cg_lettrer_a(c.etab, c.sec, SEC, &LettrerBody { ligne_ids: vec![f1, e1] }, t(9, 18)).await);
     assert_eq!(lignes_411(&ent, &c, &fam, "non_lettrees").await.len(), 2);
     let lettrees = lignes_411(&ent, &c, &fam, "lettrees").await;
@@ -863,7 +863,7 @@ async fn lettrage_automatique() {
     let r = ent.cg_lettrage_auto_a(c.etab, c.sec, SEC, &b(false), t(9, 17)).await.unwrap();
     assert!(!r.appliquee && r.lettrages.is_empty());
     assert_eq!(r.propositions.len(), 1, "seul F1 100,00 ↔ E1 100,00 s'équilibre : {:?}", r.propositions);
-    assert_eq!((r.propositions[0].regle.as_str(), r.propositions[0].montant_centimes), ("montant", 100_00));
+    assert_eq!((r.propositions[0].regle.as_str(), r.propositions[0].montant_centimes), ("montant", 10_000));
     assert_eq!(lignes_411(&ent, &c, &fam, "non_lettrees").await.len(), 4);
     // Application : un lot automatique, F2 et E2 restent ouverts ; le second passage ne propose plus rien.
     let r = ent.cg_lettrage_auto_a(c.etab, c.sec, SEC, &b(true), t(9, 18)).await.unwrap();

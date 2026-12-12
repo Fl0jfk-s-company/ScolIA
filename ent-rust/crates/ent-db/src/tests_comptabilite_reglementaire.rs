@@ -6,7 +6,6 @@
 //! | valeur passée non réécrite, genre respecté, source obligatoire, historique, ajout seul en base | `parametres_dates_et_ajout_seul` |
 //! | notes de version (CGA-362) : droits, validation, lecture | `notes_de_version` |
 
-use super::*;
 use crate::tests_agenda_ag0::labo;
 use crate::tests_paie_rh1::*;
 use chrono::NaiveDate;
@@ -37,16 +36,16 @@ async fn parametres_dates_et_ajout_seul() {
     // Valeur en vigueur à une date, et prochain changement connu.
     let seuil = |v: Vec<ParametreDto>| v.into_iter().find(|p| p.cle == SEUIL).unwrap();
     let avant = seuil(ent.cg_parametres_a(etab, sec, SEC, d(2026, 3, 31)).await.unwrap());
-    assert_eq!((avant.valeur_centimes, avant.prochain_changement), (Some(40_000_00), Some(d(2026, 4, 1))));
-    assert_eq!(seuil(ent.cg_parametres_a(etab, sec, SEC, d(2026, 4, 1)).await.unwrap()).valeur_centimes, Some(60_000_00));
+    assert_eq!((avant.valeur_centimes, avant.prochain_changement), (Some(4_000_000), Some(d(2026, 4, 1))));
+    assert_eq!(seuil(ent.cg_parametres_a(etab, sec, SEC, d(2026, 4, 1)).await.unwrap()).valeur_centimes, Some(6_000_000));
     // Une valeur passée ne se réécrit pas ; source obligatoire ; genre respecté.
     en_conflit(ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2026, 1, 1), 1, "décret"), t(9, 11)).await);
     en_conflit(ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2026, 4, 1), 1, "décret"), t(9, 11)).await);
-    invalide(ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2027, 1, 1), 70_000_00, " "), t(9, 11)).await);
+    invalide(ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2027, 1, 1), 7_000_000, " "), t(9, 11)).await);
     invalide(ent.cg_parametre_fixer_a(etab, sec, SEC, &FixerParametreBody { valeur_centimes: None, valeur_texte: Some("x".into()), ..fixer(d(2027, 1, 1), 0, "décret") }, t(9, 11)).await);
     invalide(ent.cg_parametre_fixer_a(etab, sec, SEC, &FixerParametreBody { cle: "inconnu".into(), ..fixer(d(2027, 1, 1), 1, "décret") }, t(9, 11)).await);
-    let nouveau = ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2027, 1, 1), 70_000_00, "décret du 1er janvier 2027"), t(9, 12)).await.unwrap();
-    assert_eq!(nouveau.valeur_centimes, Some(70_000_00));
+    let nouveau = ent.cg_parametre_fixer_a(etab, sec, SEC, &fixer(d(2027, 1, 1), 7_000_000, "décret du 1er janvier 2027"), t(9, 12)).await.unwrap();
+    assert_eq!(nouveau.valeur_centimes, Some(7_000_000));
     let h = ent.cg_parametre_historique_a(etab, sec, SEC, SEUIL).await.unwrap();
     assert_eq!(h.len(), 3);
     assert_eq!((h[0].valide_au, h[1].valide_au, h[2].valide_au), (Some(d(2026, 3, 31)), Some(d(2026, 12, 31)), None));
