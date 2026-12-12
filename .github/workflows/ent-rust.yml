@@ -120,6 +120,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-lint
       - name: Clippy (bloquant sur les avertissements)
@@ -161,6 +165,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-archive
       - name: cargo-nextest (version épinglée, binaire vérifié par install-action)
@@ -576,6 +584,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
       - name: ent-types compile pour le navigateur (wasm32)
@@ -615,6 +627,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-wasm
       - name: Outils Leptos (versions épinglées, D-010)
@@ -659,6 +675,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-serveur
       - name: Outils Leptos (versions épinglées, D-010)
@@ -728,6 +748,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-archive
       - uses: taiki-e/install-action@v2
@@ -758,12 +782,12 @@ jobs:
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
-          # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
-          timeout 30m bash -c archive || {
+          timeout 55m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 30m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 55m bash -c archive
           }
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
