@@ -11,6 +11,7 @@ pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod personnels;
+mod paiements_banque;
 mod personnels_delegations;
 mod personnels_depart;
 mod personnels_export;

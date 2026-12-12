@@ -130,6 +130,15 @@ impl ChampsSensibles {
         format!("ent-champ:v1:{table}.{colonne}:{id}").into_bytes()
     }
 
+    /// Empreinte HMAC-SHA256 (hexadécimale) d'une valeur sensible, dépendante du secret serveur : permet de reconnaître le
+    /// même IBAN sans le déchiffrer ni le stocker en clair (socle 25, lot P2).
+    pub fn empreinte(&self, usage: &str, valeur: &str) -> Result<String, DomainError> {
+        let Some(b) = &self.boite else {
+            return Err(DomainError::Infrastructure);
+        };
+        b.hmac_hex(usage, valeur.as_bytes()).map_err(|_| DomainError::Infrastructure)
+    }
+
     /// Chiffre une valeur pour `(table, colonne, id)`. Vide → vide.
     pub fn sceller(
         &self,
