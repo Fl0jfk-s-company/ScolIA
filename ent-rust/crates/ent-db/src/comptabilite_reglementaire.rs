@@ -45,21 +45,21 @@ pub const CATALOGUE: &[ParametreCatalogue] = &[
         libelle: "Seuil de dispense de publicité et de mise en concurrence, fournitures et services (HT)",
         genre: "montant_centimes",
         defauts: &[
-            d((2020, 1, 1), Valeur::Centimes(40_000_00), "CCP R2122-8 (40 000 € HT avant le 1-4-2026)"),
-            d((2026, 4, 1), Valeur::Centimes(60_000_00), "décret du 29-12-2025 [V-sec] : numéro à confirmer"),
+            d((2020, 1, 1), Valeur::Centimes(4_000_000), "CCP R2122-8 (40 000 € HT avant le 1-4-2026)"),
+            d((2026, 4, 1), Valeur::Centimes(6_000_000), "décret du 29-12-2025 [V-sec] : numéro à confirmer"),
         ],
     },
     ParametreCatalogue {
         cle: "seuil_commande_publique_travaux_ht",
         libelle: "Seuil de dispense de publicité et de mise en concurrence, travaux (HT)",
         genre: "montant_centimes",
-        defauts: &[d((2020, 1, 1), Valeur::Centimes(100_000_00), "CCP R2122-8 [V-sec]")],
+        defauts: &[d((2020, 1, 1), Valeur::Centimes(10_000_000), "CCP R2122-8 [V-sec]")],
     },
     ParametreCatalogue {
         cle: "seuil_europeen_fournitures_services_ht",
         libelle: "Seuil européen, fournitures et services des pouvoirs adjudicateurs non centraux (HT)",
         genre: "montant_centimes",
-        defauts: &[d((2026, 1, 1), Valeur::Centimes(216_000_00), "règlement délégué de la Commission [V-sec]")],
+        defauts: &[d((2026, 1, 1), Valeur::Centimes(21_600_000), "règlement délégué de la Commission [V-sec]")],
     },
     ParametreCatalogue {
         cle: "tva_taux_normal",
@@ -376,8 +376,8 @@ mod tests {
             }
         }
         let seuil = trouver("seuil_commande_publique_fournitures_services_ht").unwrap();
-        assert_eq!(seuil.defauts[0].valeur, Valeur::Centimes(40_000_00));
-        assert_eq!(seuil.defauts[1].valeur, Valeur::Centimes(60_000_00));
+        assert_eq!(seuil.defauts[0].valeur, Valeur::Centimes(4_000_000));
+        assert_eq!(seuil.defauts[1].valeur, Valeur::Centimes(6_000_000));
         assert_eq!(trouver("tva_taux_normal").unwrap().defauts[0].valeur, Valeur::Bp(2000));
     }
 
