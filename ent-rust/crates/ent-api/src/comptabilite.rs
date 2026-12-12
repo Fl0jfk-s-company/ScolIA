@@ -68,6 +68,21 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
         .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))
         .route("/comptabilite/budgets/{id}/voter", post(voter_budget))
+        // CG9b : lettrage, balance du cabinet, dossier de révision.
+        .route("/comptabilite/lettrage", get(lettrages).post(lettrer))
+        .route("/comptabilite/lettrage/lignes", get(lignes_lettrables))
+        .route("/comptabilite/lettrage/automatique", post(lettrage_auto))
+        .route("/comptabilite/lettrage/{id}/delettrer", post(delettrer))
+        .route(
+            "/comptabilite/rapprochement-cabinet",
+            get(balances_cabinet).post(importer_balance_cabinet),
+        )
+        .route("/comptabilite/rapprochement-cabinet/{id}", get(rapprochement_cabinet))
+        .route("/comptabilite/rapprochement-cabinet/{id}/justifier", post(justifier_ecart))
+        .route("/comptabilite/rapprochement-cabinet/{id}/annuler", post(annuler_balance_cabinet))
+        .route("/comptabilite/revision", get(dossier_revision))
+        .route("/comptabilite/revision/preparer", post(preparer_revision))
+        .route("/comptabilite/revision/viser", post(viser_revision))
 }
 
 #[derive(Deserialize)]
@@ -544,6 +559,202 @@ async fn voter_budget(
     Ok(Json(
         st.ent
             .cg_budget_voter_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ───────────────────────── CG9b : lettrage, balance du cabinet, dossier de révision ─────────────────────────
+
+#[derive(Deserialize)]
+struct FiltreLignes {
+    compte: String,
+    tiers: Option<String>,
+    etat: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FiltreLettrages {
+    compte: Option<String>,
+    #[serde(default)]
+    delettres: bool,
+}
+
+/// Lignes validées d'un compte, lettrées ou non (`comptabilite.lire`).
+async fn lignes_lettrables(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreLignes>,
+) -> Res<Json<Vec<LigneLettrableDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_lignes_lettrables_a(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                &f.compte,
+                f.tiers.as_deref(),
+                f.etat.as_deref().unwrap_or("non_lettrees"),
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lettrages(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreLettrages>,
+) -> Res<Json<Vec<LettrageDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_lettrages_a(s.etablissement_id, s.user_id, &s.role, f.compte.as_deref(), f.delettres)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lettrer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<LettrerBody>,
+) -> Res<(StatusCode, Json<LettrageDto>)> {
+    let l = st
+        .ent
+        .cg_lettrer_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(l)))
+}
+
+async fn lettrage_auto(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<LettrageAutoBody>,
+) -> Res<Json<RapportLettrageAutoDto>> {
+    Ok(Json(
+        st.ent
+            .cg_lettrage_auto_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn delettrer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DelettrerBody>,
+) -> Res<Json<LettrageDto>> {
+    Ok(Json(
+        st.ent
+            .cg_delettrer_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn balances_cabinet(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExercice>,
+) -> Res<Json<Vec<BalanceCabinetDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_balances_cabinet_a(s.etablissement_id, s.user_id, &s.role, f.exercice)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn importer_balance_cabinet(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ImporterBalanceCabinetBody>,
+) -> Res<(StatusCode, Json<BalanceCabinetDto>)> {
+    let r = st
+        .ent
+        .cg_importer_balance_cabinet_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+async fn rapprochement_cabinet(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RapprochementCabinetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_rapprochement_cabinet_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn justifier_ecart(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<JustifierEcartBody>,
+) -> Res<Json<RapprochementCabinetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_justifier_ecart_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn annuler_balance_cabinet(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AnnulerBalanceCabinetBody>,
+) -> Res<Json<BalanceCabinetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_annuler_balance_cabinet_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn dossier_revision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExercice>,
+) -> Res<Json<DossierRevisionDto>> {
+    Ok(Json(
+        st.ent
+            .cg_dossier_revision_a(s.etablissement_id, s.user_id, &s.role, f.exercice)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn preparer_revision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<PreparerRevisionBody>,
+) -> Res<Json<DossierRevisionDto>> {
+    Ok(Json(
+        st.ent
+            .cg_preparer_revision_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn viser_revision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<VisaRevisionBody>,
+) -> Res<Json<DossierRevisionDto>> {
+    Ok(Json(
+        st.ent
+            .cg_viser_revision_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))

@@ -456,3 +456,197 @@ pub struct SuiviBudgetDto {
     pub vote_produits_centimes: i64,
     pub realise_produits_centimes: i64,
 }
+
+// ───────────────────────── Lot CG9b : lettrage, balance du cabinet, dossier de révision ─────────────────────────
+
+/// Corps de `POST /comptabilite/lettrage` (`comptabilite.saisir`) : réunit des lignes validées d'un même compte et d'un même tiers
+/// dont le total débit égale le total crédit.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LettrerBody {
+    pub ligne_ids: Vec<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/lettrage/{id}/delettrer` (`comptabilite.valider`) : le motif est obligatoire.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelettrerBody {
+    pub motif: String,
+}
+
+/// Corps de `POST /comptabilite/lettrage/automatique` (`comptabilite.saisir`). Sans `appliquer`, le serveur ne fait que proposer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LettrageAutoBody {
+    #[serde(default)]
+    pub compte_numero: Option<String>,
+    #[serde(default)]
+    pub appliquer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneLettrableDto {
+    pub ligne_id: Uuid,
+    pub ecriture_id: Uuid,
+    pub ecriture_numero: Option<i64>,
+    pub journal_code: String,
+    pub date_ecriture: NaiveDate,
+    pub piece_ref: Option<String>,
+    pub libelle: Option<String>,
+    pub compte_numero: String,
+    /// Numéro du tiers (`C000123`), jamais un nom (R-CG21) ; le nom d'un tiers famille n'est donné qu'avec `facturation.lire`.
+    pub tiers_numero: Option<String>,
+    pub tiers_nom: Option<String>,
+    pub debit_centimes: i64,
+    pub credit_centimes: i64,
+    pub echeance: Option<NaiveDate>,
+    pub lettrage_code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LettrageDto {
+    pub id: Uuid,
+    pub code: String,
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    /// `manuel` ou `automatique`.
+    pub mode: String,
+    /// `piece` ou `montant` (lettrage automatique seulement).
+    pub regle: Option<String>,
+    pub nb_lignes: i32,
+    pub montant_centimes: i64,
+    pub lettre_le: DateTime<Utc>,
+    pub delettre_le: Option<DateTime<Utc>>,
+    pub delettre_motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionLettrageDto {
+    pub compte_numero: String,
+    pub tiers_numero: Option<String>,
+    pub regle: String,
+    pub ligne_ids: Vec<Uuid>,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportLettrageAutoDto {
+    pub appliquee: bool,
+    pub propositions: Vec<PropositionLettrageDto>,
+    /// Lots créés (vide tant que `appliquer` est faux).
+    pub lettrages: Vec<LettrageDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneBalanceCabinetBody {
+    pub compte_numero: String,
+    #[serde(default)]
+    pub libelle: Option<String>,
+    #[serde(default)]
+    pub debit_centimes: i64,
+    #[serde(default)]
+    pub credit_centimes: i64,
+}
+
+/// Corps de `POST /comptabilite/rapprochement-cabinet` (`comptabilite.valider`) : soit `lignes`, soit `csv` (`compte;libellé;débit;crédit`,
+/// séparateur `;` ou tabulation, virgule décimale, en-tête facultatif).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImporterBalanceCabinetBody {
+    pub exercice_id: Uuid,
+    pub date_balance: NaiveDate,
+    pub source: String,
+    #[serde(default)]
+    pub csv: Option<String>,
+    #[serde(default)]
+    pub lignes: Vec<LigneBalanceCabinetBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceCabinetDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub date_balance: NaiveDate,
+    pub source: String,
+    pub nb_comptes: i32,
+    pub importee_le: DateTime<Utc>,
+    pub annulee_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcartCabinetDto {
+    pub compte_numero: String,
+    pub libelle: Option<String>,
+    /// Solde débiteur positif, créditeur négatif.
+    pub cabinet_solde_centimes: i64,
+    pub scolia_solde_centimes: i64,
+    pub ecart_centimes: i64,
+    /// `concordant`, `ecart`, `absent_scolia` ou `absent_cabinet`.
+    pub statut: String,
+    pub justification: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapprochementCabinetDto {
+    pub balance: BalanceCabinetDto,
+    pub comptes: Vec<EcartCabinetDto>,
+    pub nb_ecarts: i64,
+    pub nb_ecarts_non_justifies: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JustifierEcartBody {
+    pub compte_numero: String,
+    pub justification: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnulerBalanceCabinetBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevisionCompteDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub nb_lignes: i64,
+    pub solde_centimes: i64,
+    /// Lignes dont l'écriture n'a pas de pièce (justificatif manquant).
+    pub nb_lignes_sans_piece: i64,
+    /// Lignes non lettrées (comptes de tiers et comptes de classe 4 seulement).
+    pub nb_lignes_non_lettrees: i64,
+    /// `a_revoir`, `prepare` ou `revu`.
+    pub statut: String,
+    pub commentaire: Option<String>,
+    pub prepare_le: Option<DateTime<Utc>>,
+    pub revu_le: Option<DateTime<Utc>>,
+    /// Écart avec la dernière balance du cabinet non annulée, s'il y en a une.
+    pub ecart_cabinet_centimes: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DossierRevisionDto {
+    pub exercice_id: Uuid,
+    pub nb_comptes: i64,
+    pub nb_revus: i64,
+    pub comptes: Vec<RevisionCompteDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparerRevisionBody {
+    pub exercice_id: Uuid,
+    pub compte_numero: String,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisaRevisionBody {
+    pub exercice_id: Uuid,
+    pub compte_numero: String,
+}

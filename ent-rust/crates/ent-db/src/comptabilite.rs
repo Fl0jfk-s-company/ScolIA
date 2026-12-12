@@ -121,7 +121,7 @@ pub(crate) async fn entite_id(conn: &mut PgConnection, etab: Uuid) -> Result<Uui
 }
 
 /// Numéro suivant d'un compteur (ligne verrouillée par l'`UPDATE` : deux transactions concurrentes se succèdent, aucun trou).
-async fn compteur_suivant(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
+pub(crate) async fn compteur_suivant(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
     sqlx::query(
         "INSERT INTO ent_cg_compteur (etablissement_id, entite_id, cle, valeur) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING",
     )
