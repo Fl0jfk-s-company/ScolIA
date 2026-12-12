@@ -132,6 +132,21 @@ Interface prête (`FournisseurPush`), implémentation par défaut inactive. À l
 - **Build Debug et passkeys** : le build Debug a l'identifiant `fr.scolia.mobile.debug` ; une passkey native n'y fonctionne que si `assetlinks.json` déclare aussi ce paquet et son empreinte de signature debug (M1). Sans cela, se connecter au labo par mot de passe.
 - **Invitation** (lien ou QR) : le code est lu et validé, jamais mémorisé ni envoyé, tant que le serveur n'a pas de route d'activation (M2 ci-dessous).
 
+## 8 ter. Ajouter un module mobile (registres, 2026-12-12)
+
+Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un module = **des fichiers neufs**, plus au plus une ligne alphabétique dans chaque registre :
+
+| Quoi | Android | iOS |
+|---|---|---|
+| Identité (id, titre, ordre, icône) et règle de visibilité | `core/.../<Module>.kt` : `val MODULE_X = Module(...)` + `declarer(MODULE_X) { c -> ... }` | `ScolIACore/<Module>.swift` : `static let` dans une extension de `Module` + `DeclarationModule(...)` |
+| Registre des déclarations | une ligne dans `RegistreModules.kt` | une ligne dans `RegistreModules.swift` |
+| Écran | `EcranDeclare(MODULE_X) { m, c, ouvrir -> ... }` dans le fichier du module | `EcranDeclare(.x) { ctx in ... }` dans le fichier du module |
+| Registre des écrans | une ligne dans `RegistreEcrans.kt` | une ligne dans `RegistreEcrans.swift` |
+| Icône | nom neutre (`liste`, `calendrier`, `personne`…) résolu dans `Racine.kt` ; un nom neuf = une ligne | `symbole` SF Symbols dans la déclaration |
+| Routes et clés ignorées | `contrat/mobile/routes.d/<module>.txt`, `cles_ignorees.d/<module>.txt` | idem (mêmes fichiers) |
+
+Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |
