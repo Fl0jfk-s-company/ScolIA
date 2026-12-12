@@ -69,7 +69,7 @@ async fn export_fige_import_en_proposition_ecarts() {
     assert!(ent.echange_cfa_declarer(etab, coo, "direction", "CFA Sud", "csv", "mensuelle", &["secret".into()]).await.is_err());
     assert!(ent.echange_cfa_declarer(etab, coo, "direction", "CFA Sud", "csv", "jamais", &["jours_absents".into()]).await.is_err());
     let ech = ent.echange_cfa_declarer(etab, coo, "direction", "CFA Sud", "csv", "mensuelle", &["jours_centre_attendus".into(), "jours_absents".into(), "dates_contrat".into()]).await.unwrap();
-    assert_eq!(ent.echanges_cfa(etab, coo, "direction").await.unwrap().len() >= 1, true);
+    assert!(!ent.echanges_cfa(etab, coo, "direction").await.unwrap().is_empty());
 
     // ── Export figé : un mois qui contient des jours en centre ──
     let mois = lundi;
