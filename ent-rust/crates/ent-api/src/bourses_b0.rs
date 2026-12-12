@@ -33,6 +33,10 @@ pub fn routes() -> Router<AppState> {
         .route("/moi/bourses", get(mes_dossiers))
         .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
+        .route("/bourses/dossiers/{id}/echeances", get(echeances).post(generer_echeances))
+        .route("/bourses/echeances", get(liste_echeances))
+        .route("/bourses/echeances/{id}/versement", post(verser_echeance))
+        .route("/moi/bourses/echeances", get(mes_echeances))
         .route("/bourses/aides/dispositifs", get(dispositifs).post(creer_dispositif))
         .route("/bourses/aides/dispositifs/{id}/publication", post(publier_dispositif))
         .route("/bourses/aides/dispositifs/{id}/attributions", get(attributions))
@@ -132,6 +136,36 @@ async fn joindre_piece(State(st): State<AppState>, s: EntSession, Path(id): Path
 
 async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2::PieceVue>> {
     json(st.ent.bourses_piece_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Lot B4 : échéances de versement à la famille (trois trimestres, accord en mode `famille`).
+async fn echeances(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
+    json(st.ent.bourses_echeances_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn generer_echeances(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<Vec<ent_db::bourses_b4::EcheanceVue>>)> {
+    st.ent.bourses_echeances_generer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn verser_echeance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b4::VerserEcheance>) -> Res<Json<ent_db::bourses_b4::EcheanceVue>> {
+    json(st.ent.bourses_echeance_verser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreEcheances {
+    statut: Option<String>,
+    trimestre: Option<i16>,
+}
+
+async fn liste_echeances(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEcheances>) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceVue>>> {
+    json(st.ent.bourses_echeances_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.statut, f.trimestre).await)
+}
+
+/// La famille (ou l'élève majeur) lit les versements de ses dossiers : jamais la référence du versement.
+async fn mes_echeances(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b4::EcheanceFamilleVue>>> {
+    json(st.ent.bourses_mes_echeances_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 // Lots B6, B7, B7b, B9 : aides locales, quotient familial, primes, recours, pilotage, lecture famille.
