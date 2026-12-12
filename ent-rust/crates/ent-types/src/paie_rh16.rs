@@ -63,6 +63,37 @@ pub struct ValidationCalculDto {
     pub depot_erreur: Option<String>,
 }
 
+/// Un employeur de paie proposé pour lancer un calcul.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EmployeurPaieDto {
+    pub id: Uuid,
+    pub raison_sociale: String,
+}
+
+/// Une ligne de la liste des calculs de paie (RH12b), le mois le plus récent d'abord. Aucun bulletin nominatif.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CalculPaieResumeDto {
+    pub id: Uuid,
+    pub employeur_id: Uuid,
+    pub employeur: String,
+    pub annee: i32,
+    pub mois: i32,
+    /// `calcule`, `valide` ou `annule`.
+    pub etat: String,
+    pub nb_bulletins: i32,
+    pub brut_total_centimes: i64,
+    pub net_a_payer_total_centimes: i64,
+    /// Vrai si c'est le compte appelant qui a lancé le calcul : il ne peut pas le valider (séparation des rôles).
+    pub lance_par_moi: bool,
+}
+
+/// `GET /paie/calculs` : les employeurs et les calculs de l'établissement.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CalculsPaieDto {
+    pub employeurs: Vec<EmployeurPaieDto>,
+    pub calculs: Vec<CalculPaieResumeDto>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,8 +9,10 @@
 
 - **Routes HTTP de RH12b** (`ent-api/src/paie_rh12.rs`) : `POST /paie/calculs` (lancer, `paie.calculer`), `GET /paie/calculs/{id}` (consulter, `paie.bulletins.lire`), `POST /paie/calculs/{id}/validation` (valider par un autre compte que le lanceur, `paie.valider` ; dépose les bulletins au coffre et rend `{calcul, depot, depot_erreur}`), `POST /paie/calculs/{id}/annulation`. Aucun contrôle de rôle dans la route : l'autorité est `ent-db`.
 
+- **Liste des calculs** : `GET /paie/calculs` (employeurs et 36 derniers calculs, totaux seulement ; droit `paie.bulletins.lire` ou `paie.calculer`).
+- **Écran web gestionnaire** `/web/paie/calculs` (entrée « Calculs de paie ») : lancer le calcul d'un employeur pour un mois, voir les bulletins calculés avec leurs anomalies, valider (confirmation, refusée au compte qui a lancé), annuler avec motif, redéposer les bulletins. Variables de paie : le lancement n'en envoie aucune (la saisie des variables n'a pas d'écran à ce jour).
+
 ## Non livré, et pourquoi
-- Écran web gestionnaire des calculs (lancer, consulter, valider) : il s'appuie sur le socle web RH de la PR 514 (client `ent-web-api`, navigation, droits), absent de la base de la 427 ; à coder dès que la 514 et la 427 sont versées.
 - Le vrai cachet de production (scellement par clé d'établissement) : à brancher avec l'hébergement.
 - Pas de route générique « émettre un document » pour les autres natures (attestations) : le moteur est prêt, les routes viendront avec les écrans du socle 7.
 - Le dépôt automatique existe côté base (`paie_valider_et_deposer_a` : valide, puis dépose ; la validation reste acquise si le dépôt échoue, rejeu par la route de dépôt) et la route HTTP de validation l'appelle.

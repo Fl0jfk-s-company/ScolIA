@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
 use ent_types::paie_rh::{AnnulerCalculBody, CalculPaieDto, CalculerPaieBody};
-use ent_types::paie_rh16::ValidationCalculDto;
+use ent_types::paie_rh16::{CalculsPaieDto, ValidationCalculDto};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -23,7 +23,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/paie/calculs", post(lancer))
+        .route("/paie/calculs", get(lister).post(lancer))
         .route("/paie/calculs/{id}", get(consulter))
         .route("/paie/calculs/{id}/validation", post(valider))
         .route("/paie/calculs/{id}/annulation", post(annuler))
@@ -36,6 +36,15 @@ async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response
         header::HeaderValue::from_static("no-store"),
     );
     r
+}
+
+/// `GET /paie/calculs` (`paie.bulletins.lire` ou `paie.calculer`) : les employeurs et les calculs (totaux seulement).
+async fn lister(State(st): State<AppState>, s: EntSession) -> Res<Json<CalculsPaieDto>> {
+    st.ent
+        .paie_calculs_a(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 /// `POST /paie/calculs` (`paie.calculer`) : calcule la paie du mois de l'employeur. Tout ou rien.

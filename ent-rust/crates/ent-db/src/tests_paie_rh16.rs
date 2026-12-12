@@ -414,3 +414,28 @@ async fn depot_des_bulletins_au_coffre_rejouable() {
     .unwrap();
     assert_eq!((docs, mads), (1, 1));
 }
+
+/// RH12b : la liste des calculs et des employeurs pour l'écran du gestionnaire (totaux seulement, droit de lecture).
+#[tokio::test]
+async fn liste_des_calculs_pour_le_gestionnaire() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    donner(&ent, b.c.etab, b.c.valid, &["paie.bulletins.lire"]).await;
+    let annee = annee_neuve();
+    let id = bulletin(&ent, &b, annee, 12, true, b.moi, b.contrat_moi, 152_000).await;
+    let calcul: Uuid = sqlx::query_scalar("SELECT calcul_id FROM ent_paie_bulletin WHERE id = $1")
+        .bind(id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let l = ent.paie_calculs_a(b.c.etab, b.c.valid, COMPTA).await.unwrap();
+    assert!(l.employeurs.iter().any(|e| e.id == b.c.employeur));
+    let c = l.calculs.iter().find(|c| c.id == calcul).expect("le calcul est listé");
+    assert_eq!((c.annee, c.mois, c.etat.as_str()), (annee, 12, "valide"));
+    assert_eq!((c.nb_bulletins, c.brut_total_centimes, c.net_a_payer_total_centimes), (1, 200_000, 152_000));
+    assert!(!c.lance_par_moi, "le validateur n'est pas le lanceur");
+    // Sans droit de lecture ni de calcul : refus.
+    interdit(ent.paie_calculs_a(b.c.etab, cast.cpe.user_id, "cpe").await);
+}
