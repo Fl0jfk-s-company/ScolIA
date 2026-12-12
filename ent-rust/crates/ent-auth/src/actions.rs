@@ -325,6 +325,8 @@ pub enum Action {
     RhEtatArreter,
     /// Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires).
     RhPublicGerer,
+    /// Suivre les agents de la collectivité (habilitations, EPI, accidents de service, export mensuel).
+    RhCollectiviteGerer,
     // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
     /// Lire les écritures, journaux, balances et le plan comptable.
     ComptabiliteLire,
@@ -943,7 +945,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 387] = [
+    pub const TOUTES: [Action; 388] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1284,6 +1286,7 @@ impl Action {
         Action::RhPayeurParametrer,
         Action::RhEtatArreter,
         Action::RhPublicGerer,
+        Action::RhCollectiviteGerer,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         Action::ComptabiliteLire,
         Action::ComptabiliteSaisir,
@@ -1518,6 +1521,7 @@ impl Action {
             Self::RhPayeurParametrer => "rh.payeur.parametrer",
             Self::RhEtatArreter => "rh.etat.arreter",
             Self::RhPublicGerer => "rh.public.gerer",
+            Self::RhCollectiviteGerer => "rh.collectivite.gerer",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
             Self::ComptabiliteValider => "comptabilite.valider",
@@ -1911,6 +1915,7 @@ impl Action {
             Self::RhPayeurParametrer => "Déclarer les payeurs externes de l'établissement (formats, dates limites)",
             Self::RhEtatArreter => "Arrêter et signer l'état mensuel remis à un payeur externe",
             Self::RhPublicGerer => "Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires)",
+            Self::RhCollectiviteGerer => "Suivre les agents de la collectivité (habilitations, EPI, accidents de service)",
             Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
             Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
             Self::ComptabiliteValider => "Valider, contrepasser les écritures et clore une période comptable",
@@ -2390,6 +2395,7 @@ impl Action {
             | Self::RhPayeurParametrer
             | Self::RhEtatArreter
             | Self::RhPublicGerer
+            | Self::RhCollectiviteGerer
             | Self::ComptabiliteLire
             | Self::ComptabiliteSaisir
             | Self::ComptabiliteValider
@@ -5290,7 +5296,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 32, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 33, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());

@@ -1420,6 +1420,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_revue_acces_ligne", "personnels", Portee::Etablissement).perso().export(),
     // Socle 49 (paie), lot RH1a : NIR et IBAN de salarié scellés ; aucun export de portabilité tant que la double validation
     // (D-041) n'est pas livrée (RH0 : aucune donnée de paie hors de cette brique).
+    t("ent_rh_accident_service", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_aesh_eleve", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_avenant", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_candidat", "paie_rh", Portee::Etablissement).perso(),
@@ -1431,9 +1432,14 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rh_dpae", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_embauche_lien", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_employeur", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_entretien", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_entretien_partie", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_epi_remise", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_etat_contestation", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_etat_payeur", "paie_rh", Portee::Etablissement),
     t("ent_rh_etat_payeur_ligne", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_formation_demande", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_habilitation", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_journal", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_payeur_externe", "paie_rh", Portee::Etablissement),
     t("ent_rh_piece_attendue", "paie_rh", Portee::Etablissement),

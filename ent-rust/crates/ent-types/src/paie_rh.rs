@@ -753,7 +753,8 @@ pub struct EnregistrerCandidatBody {
 impl std::fmt::Debug for EnregistrerCandidatBody {
     /// Jamais l'identité ni le contact d'un candidat dans une trace.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EnregistrerCandidatBody").finish_non_exhaustive()
+        f.debug_struct("EnregistrerCandidatBody")
+            .finish_non_exhaustive()
     }
 }
 
@@ -772,7 +773,10 @@ pub struct CandidatDto {
 
 impl std::fmt::Debug for CandidatDto {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CandidatDto").field("id", &self.id).field("statut", &self.statut).finish_non_exhaustive()
+        f.debug_struct("CandidatDto")
+            .field("id", &self.id)
+            .field("statut", &self.statut)
+            .finish_non_exhaustive()
     }
 }
 
@@ -860,4 +864,262 @@ pub struct AlerteRequalificationDto {
     pub code: String,
     pub nombre_contrats: i32,
     pub jours_cumules: i64,
+}
+
+// ───────────────────────── Lot RH9 : collectif et rapports ─────────────────────────
+
+/// Une catégorie d'un rapport d'effectifs (RHP-231) : `effectif` est `None` sous le seuil de diffusion (R-RH25).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CategorieEffectifDto {
+    pub categorie: String,
+    pub effectif: Option<i64>,
+    pub masque: bool,
+}
+
+/// Un seuil d'obligation (RHP-232) : seul « atteint ou non » est publié, jamais l'écart.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SeuilObligationDto {
+    pub code: String,
+    pub libelle: String,
+    pub seuil: i64,
+    pub atteint: bool,
+}
+
+/// Rapport RH agrégé (RHP-231, 232, 234) à une date.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RapportEffectifsDto {
+    pub au: NaiveDate,
+    pub par_type_contrat: Vec<CategorieEffectifDto>,
+    /// `None` quand l'afficher permettrait de retrouver une catégorie masquée, ou sous le seuil de diffusion.
+    pub total: Option<i64>,
+    pub total_masque: bool,
+    pub seuils: Vec<SeuilObligationDto>,
+    pub entrees: Option<i64>,
+    pub sorties: Option<i64>,
+}
+
+/// Masse salariale prévue d'une catégorie (RHP-236), en centimes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CategorieMasseDto {
+    pub categorie: String,
+    pub effectif: Option<i64>,
+    pub masse_base_centimes: Option<i64>,
+    pub masque: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MasseSalarialeDto {
+    pub mois: NaiveDate,
+    pub categories: Vec<CategorieMasseDto>,
+    pub total_base_centimes: Option<i64>,
+    pub total_masque: bool,
+}
+
+/// Comparaison de rémunérations de base par catégorie (RHP-243) : jamais nominative, masquée sous le seuil.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ComparaisonRemunerationDto {
+    pub categorie: String,
+    pub effectif: Option<i64>,
+    pub minimum_centimes: Option<i64>,
+    pub mediane_centimes: Option<i64>,
+    pub maximum_centimes: Option<i64>,
+    pub masque: bool,
+}
+
+// ───────────────────────── Lot RH8 : entretiens et formation ─────────────────────────
+
+/// Une échéance d'entretien calculée (RHP-211, 215) : jamais la nature d'une absence.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EcheanceEntretienDto {
+    pub salarie_id: Uuid,
+    /// `parcours`, `bilan_8_ans` ou `retour_absence`.
+    pub type_entretien: String,
+    pub echeance_le: NaiveDate,
+    pub en_retard: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanifierEntretienBody {
+    /// `parcours`, `bilan_8_ans`, `retour_absence` ou `annuel`.
+    pub type_entretien: String,
+    pub prevu_le: NaiveDate,
+    /// Obligatoire pour `retour_absence` : date de reprise.
+    #[serde(default)]
+    pub reprise_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EcrirePartieBody {
+    /// `employeur` ou `salarie`.
+    pub partie: String,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntretienPartieDto {
+    pub partie: String,
+    pub texte: String,
+    pub signee: bool,
+    pub signee_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntretienDto {
+    pub id: Uuid,
+    pub salarie_id: Uuid,
+    pub type_entretien: String,
+    pub prevu_le: NaiveDate,
+    pub tenu_le: Option<NaiveDate>,
+    /// `planifie`, `tenu`, `clos` ou `annule`.
+    pub etat: String,
+    pub reprise_le: Option<NaiveDate>,
+    /// Le salarié ne voit la partie de l'employeur qu'une fois signée (copie au salarié, RHP-214).
+    pub parties: Vec<EntretienPartieDto>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemanderFormationBody {
+    pub intitule: String,
+    #[serde(default)]
+    pub organisme: Option<String>,
+    pub heures: i32,
+    #[serde(default)]
+    pub cout_centimes: i64,
+    #[serde(default)]
+    pub souhaitee_du: Option<NaiveDate>,
+    pub annee_plan: i32,
+    #[serde(default)]
+    pub entretien_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeciderFormationBody {
+    pub accepter: bool,
+    /// Obligatoire en cas de refus.
+    #[serde(default)]
+    pub motif_refus: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InscrireFormationBody {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpcoFormationBody {
+    /// `a_demander`, `demandee`, `accordee` ou `refusee`.
+    pub opco_etat: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FormationDto {
+    pub id: Uuid,
+    pub salarie_id: Uuid,
+    pub origine: String,
+    pub intitule: String,
+    pub organisme: Option<String>,
+    pub heures: i32,
+    pub cout_centimes: i64,
+    pub annee_plan: i32,
+    /// `demandee`, `acceptee`, `refusee`, `inscrite`, `realisee` ou `annulee`.
+    pub etat: String,
+    pub motif_refus: Option<String>,
+    pub inscrit_du: Option<NaiveDate>,
+    pub inscrit_au: Option<NaiveDate>,
+    pub attestation_le: Option<NaiveDate>,
+    pub opco_etat: String,
+}
+
+/// Plan de développement des compétences d'une année (RHP-219) : totaux budgétaires (non nominatifs).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlanFormationDto {
+    pub annee: i32,
+    pub demandes: Vec<FormationDto>,
+    pub budget_accepte_centimes: i64,
+    pub heures_acceptees: i64,
+}
+
+// ───────────────────────── Lot RH26 : agents de la collectivité ─────────────────────────
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclarerHabilitationBody {
+    pub type_habilitation: String,
+    pub obtenue_le: NaiveDate,
+    #[serde(default)]
+    pub valide_jusqu_au: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HabilitationDto {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub type_habilitation: String,
+    pub obtenue_le: NaiveDate,
+    pub valide_jusqu_au: Option<NaiveDate>,
+    pub expiree: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemettreEpiBody {
+    pub categorie: String,
+    pub remis_le: NaiveDate,
+    #[serde(default)]
+    pub a_renouveler_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EpiDto {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub categorie: String,
+    pub remis_le: NaiveDate,
+    pub a_renouveler_le: Option<NaiveDate>,
+    pub a_renouveler: bool,
+}
+
+/// Déclaration d'un accident de service : le fait seulement, aucune description ni lésion (R-RH6).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclarerAccidentServiceBody {
+    pub survenu_le: NaiveDate,
+    /// `etablissement`, `trajet` ou `exterieur`.
+    pub lieu: String,
+    /// `chute`, `manutention`, `outil`, `circulation`, `produit` ou `autre`.
+    pub categorie: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccidentServiceDto {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub survenu_le: NaiveDate,
+    pub lieu: String,
+    pub categorie: String,
+    pub transmis_collectivite_le: Option<NaiveDate>,
+}
+
+/// Une ligne de l'export mensuel vers la collectivité (RHP-359) : nature codée non médicale.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExportCollectiviteLigneDto {
+    pub agent_id: Uuid,
+    pub nature_code: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExportCollectiviteDto {
+    pub mois: NaiveDate,
+    pub lignes: Vec<ExportCollectiviteLigneDto>,
+    /// Le même contenu au format texte `agent;nature;du;au` (une ligne par absence).
+    pub csv: String,
 }
