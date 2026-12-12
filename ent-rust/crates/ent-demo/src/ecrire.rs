@@ -12,7 +12,10 @@ use ent_db::structure_calendrier::EvenementSaisie;
 use ent_db::structure_lieux::SalleSaisie;
 use ent_db::structure_offre::MatiereSaisie;
 use ent_db::structure_periodes::{CibleSaisie, PeriodeS7Saisie, PeriodisationSaisie};
-use ent_db::{Acteur, PgEnt};
+use ent_db::{Acteur, InvitationEmise, PgEnt, ResultatCreationAgent};
+use ent_types::personnels::{
+    AccepterInvitationBody, CreerAgentBody, EngagementBody, InviterAgentBody, PersonneAgentBody,
+};
 use uuid::Uuid;
 
 use crate::{ErreurDemo, Jeu};
@@ -377,4 +380,205 @@ pub async fn charger_salles(
         salles.insert(code.to_string(), s.id);
     }
     Ok(salles)
+}
+
+/// Fonction du catalogue (`ent_fonction`) correspondant au libellé du fichier 07.
+pub fn fonction_de(libelle: &str) -> &'static str {
+    let l = libelle.to_lowercase();
+    let a = |s: &str| l.contains(s);
+    if a("protection des données") || a("apprenti") {
+        "a_preciser"
+    } else if a("adjoint") {
+        "adjoint"
+    } else if a("chef") && a("cuisine") {
+        "chef_cuisine"
+    } else if a("cheffe d'établissement") || a("chef d'établissement") {
+        "chef_etablissement"
+    } else if a("cuisine") {
+        "agent_restauration"
+    } else if a("cpe") {
+        "cpe"
+    } else if a("secrétaire de direction") {
+        "secretaire_direction"
+    } else if a("secrétaire") {
+        "secretaire_scolarite"
+    } else if a("comptable") {
+        "comptable"
+    } else if a("gestionnaire") {
+        "gestionnaire"
+    } else if a("infirmi") {
+        "infirmier"
+    } else if a("psycholog") {
+        "psychologue"
+    } else if a("professeur") {
+        "enseignant"
+    } else if a("documentaliste") {
+        "documentaliste"
+    } else if a("surveillant") {
+        "surveillant"
+    } else if a("assistant") && a("éducation") || a("assistante d'éducation") {
+        "aed"
+    } else if a("aesh") {
+        "aesh"
+    } else if a("animateur") {
+        "animateur"
+    } else if a("entretien") {
+        "agent_entretien"
+    } else if a("accueil") {
+        "agent_accueil"
+    } else {
+        "a_preciser"
+    }
+}
+
+/// Nature d'engagement reconnue par le serveur (le jeu dit « enseignant_contractuel » : maître contractuel, privé sous contrat).
+pub fn nature_de(nature_jeu: &str) -> &str {
+    match nature_jeu {
+        "enseignant_contractuel" => "maitre_contractuel",
+        autre => autre,
+    }
+}
+
+/// Profil de base d'un accès : « agent » (entretien, cuisine) n'a pas de droit propre.
+pub fn profil_acces(profil_jeu: &str) -> &str {
+    match profil_jeu {
+        "agent" => "personnel",
+        autre => autre,
+    }
+}
+
+/// Agents, engagements et accès du personnel (fichiers 07 et 14), par les services du socle 6 : création de l'agent,
+/// engagement à la rentrée, invitation par QR code puis acceptation avec le mot de passe de démonstration (le compte et le
+/// lien agent ↔ compte sont posés par le service, comme pour une vraie arrivée). Le compte administrateur existe déjà.
+pub async fn charger_personnels(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    r: &RapportStructure,
+) -> Result<BTreeMap<String, Uuid>, ErreurDemo> {
+    let (_, debut, _) = annee_du_jeu(jeu)?;
+    let pt = table(jeu, "07_personnels")?;
+    let ct = table(jeu, "14_comptes")?;
+    let mut comptes: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    for l in &ct.lignes {
+        if champ(ct, l, "type_sujet")? == "personnel" {
+            comptes.insert(
+                champ(ct, l, "sujet_id")?,
+                (
+                    champ(ct, l, "courriel")?,
+                    champ(ct, l, "mot_de_passe_demo")?,
+                ),
+            );
+        }
+    }
+    let mut agents = BTreeMap::new();
+    for l in &pt.lignes {
+        let id = champ(pt, l, "id")?;
+        let profil = champ(pt, l, "profil")?;
+        let nom = champ(pt, l, "nom")?;
+        let prenom = champ(pt, l, "prenom")?;
+        let qui = format!("{prenom} {nom}");
+        if profil == "admin" {
+            continue; // compte déjà créé avec l'établissement
+        }
+        let &(courriel, mot_de_passe) = comptes
+            .get(id)
+            .ok_or_else(|| echec(&qui, "aucun compte dans 14_comptes"))?;
+        let fonction = fonction_de(champ(pt, l, "fonction")?);
+        let cree = ent
+            .creer_agent_for_actor(
+                r.etablissement_id,
+                r.admin_id,
+                "admin",
+                &CreerAgentBody {
+                    personne: Some(PersonneAgentBody {
+                        nom: nom.to_string(),
+                        prenom: Some(prenom.to_string()),
+                        civilite: Some(
+                            if champ(pt, l, "sexe")? == "F" {
+                                "mme"
+                            } else {
+                                "m"
+                            }
+                            .to_string(),
+                        ),
+                        email: Some(courriel.to_string()),
+                        telephone: None,
+                        adresse: None,
+                    }),
+                    confirmer_nouvelle: true,
+                    fonction_code: Some(fonction.to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|e| echec(&qui, e))?;
+        let ResultatCreationAgent::Cree(agent) = cree else {
+            return Err(echec(&qui, "création à confirmer"));
+        };
+        let quotite: f64 = champ(pt, l, "quotite_pct")?.parse().unwrap_or(100.0);
+        ent.ajouter_engagement_for_actor(
+            r.etablissement_id,
+            r.admin_id,
+            "admin",
+            agent.agent_id,
+            &EngagementBody {
+                du: Some(debut),
+                au: None,
+                nature: nature_de(champ(pt, l, "nature_engagement")?).to_string(),
+                employeur_type: champ(pt, l, "employeur")?.to_string(),
+                employeur_organisme_id: None,
+                quotite_pct: Some(quotite),
+                jours_travailles: None,
+                heures_dues_hebdo: None,
+                motif_arrivee: Some("rentree".into()),
+                referent_agent_id: None,
+                remplace_agent_id: None,
+            },
+        )
+        .await
+        .map_err(|e| echec(&format!("engagement de {qui}"), e))?;
+        if profil_acces(profil) == "personnel" {
+            // Le profil minimal n'est pas invitable (contrainte de l'invitation) : l'agent existe, sans accès.
+            agents.insert(id.to_string(), agent.agent_id);
+            continue;
+        }
+        let invitation = ent
+            .inviter_agent_for_actor(
+                r.etablissement_id,
+                r.admin_id,
+                "admin",
+                agent.agent_id,
+                &InviterAgentBody {
+                    canal: "qr".into(),
+                    profil: profil_acces(profil).to_string(),
+                    email: Some(courriel.to_string()),
+                },
+                "https://demo.scolia.invalid",
+            )
+            .await
+            .map_err(|e| echec(&format!("invitation de {qui}"), e))?;
+        let InvitationEmise::Qr(qr) = invitation else {
+            return Err(echec(&qui, "invitation QR attendue"));
+        };
+        let jeton = qr
+            .lien
+            .rsplit(['=', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        ent.accepter_invitation_personnel(
+            &AccepterInvitationBody {
+                token: jeton,
+                mot_de_passe: Some(mot_de_passe.to_string()),
+                email: Some(courriel.to_string()),
+                nom_affiche: Some(qui.clone()),
+                confirmer_rattachement: false,
+            },
+            None,
+        )
+        .await
+        .map_err(|e| echec(&format!("accès de {qui}"), format!("{e:?}")))?;
+        agents.insert(id.to_string(), agent.agent_id);
+    }
+    Ok(agents)
 }

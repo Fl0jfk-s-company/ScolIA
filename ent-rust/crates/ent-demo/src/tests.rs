@@ -140,3 +140,28 @@ fn seules_les_semaines_de_vacances_sont_declarees() {
         "le férié isolé n'est pas une vacance"
     );
 }
+
+#[test]
+fn fonctions_et_profils_du_jeu() {
+    use ecrire::{fonction_de, nature_de, profil_acces};
+    assert_eq!(fonction_de("Cheffe d'établissement"), "chef_etablissement");
+    assert_eq!(fonction_de("Directrice adjointe (lycée)"), "adjoint");
+    assert_eq!(fonction_de("Professeur · Anglais LV1"), "enseignant");
+    assert_eq!(fonction_de("Chef de cuisine"), "chef_cuisine");
+    assert_eq!(fonction_de("Aide de cuisine"), "agent_restauration");
+    assert_eq!(
+        fonction_de("Secrétaire de direction"),
+        "secretaire_direction"
+    );
+    assert_eq!(fonction_de("Secrétaire scolarité"), "secretaire_scolarite");
+    assert_eq!(fonction_de("Assistante d'éducation"), "aed");
+    assert_eq!(fonction_de("Accueil"), "agent_accueil");
+    assert_eq!(
+        fonction_de("Déléguée à la protection des données (externe)"),
+        "a_preciser"
+    );
+    assert_eq!(nature_de("enseignant_contractuel"), "maitre_contractuel");
+    assert_eq!(nature_de("aed"), "aed");
+    assert_eq!(profil_acces("agent"), "personnel");
+    assert_eq!(profil_acces("vie_scolaire"), "vie_scolaire");
+}

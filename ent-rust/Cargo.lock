@@ -643,6 +643,7 @@ dependencies = [
  "chrono",
  "csv",
  "ent-db",
+ "ent-types",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

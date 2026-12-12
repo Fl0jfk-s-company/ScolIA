@@ -27,12 +27,16 @@ fn jeu_mini() -> Jeu {
         t("id;code;libelle;type\ns1;S01;Salle 101;banalisee\ns2;S02;Labo;labo\n"),
     );
     j.tables.insert(
+        "07_personnels".into(),
+        t("id;prenom;nom;sexe;fonction;profil;employeur;nature_engagement;quotite_pct;matiere\npa;Ad;Min;M;Administrateur;admin;organisme_gestion;salarie_organisme;100;\npp;Jean;Dupont;M;Professeur · Français;prof;etat;enseignant_contractuel;100;FR\n"),
+    );
+    j.tables.insert(
         "03_classes".into(),
         t("id;code;niveau\nc1;6A;6e\nc2;2NDA;2nde\n"),
     );
     j.tables.insert(
         "14_comptes".into(),
-        t("id;courriel;profil;mot_de_passe_demo\na1;admin@demo.scolia.invalid;admin;DemoScolia!2026\n"),
+        t("id;courriel;profil;type_sujet;sujet_id;mot_de_passe_demo\na1;admin@demo.scolia.invalid;admin;personnel;pa;DemoScolia!2026\na2;prof1@demo.scolia.invalid;prof;personnel;pp;DemoScolia!2026\n"),
     );
     j
 }
@@ -60,6 +64,14 @@ async fn la_structure_se_charge_une_fois_dans_une_base_vide() {
                 .await
                 .expect("salles");
             assert_eq!(salles.len(), 2);
+            let agents = ecrire::charger_personnels(&ent, &jeu, &r)
+                .await
+                .expect("personnels");
+            assert_eq!(
+                agents.len(),
+                1,
+                "l'administrateur existe déjà, un professeur est créé"
+            );
         }
         Err(e) => assert_eq!(e, ent_demo::ErreurDemo::DejaCharge),
     }

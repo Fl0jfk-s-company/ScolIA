@@ -96,6 +96,9 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
         ent_demo::ecrire::charger_salles(&ent, &jeu, &r)
             .await
             .map_err(|e| e.to_string())?;
+        ent_demo::ecrire::charger_personnels(&ent, &jeu, &r)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok::<_, String>(r)
     });
     match resultat {

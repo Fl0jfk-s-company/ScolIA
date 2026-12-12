@@ -19,3 +19,9 @@
 
 ## Palier 4 — site et salles (2026-12-12)
 `charger_salles` : site principal (`ref_creer_site`, adresse du fichier 01, UAI fictif non écrit) puis 40 salles (`structure_salle_creer`), types du jeu traduits vers ceux du référentiel (`labo`→`laboratoire`, `info`→`informatique`, `sport`→`gymnase`, `techno`→`atelier`). Reste de la structure : EDT (06, par publication d'une version).
+
+## Palier 5 — personnels et comptes du personnel (2026-12-12)
+`charger_personnels` (fichiers 07 et 14), par les services du socle 6 : `creer_agent_for_actor` (fonction du catalogue déduite du libellé, civilité, courriel de démonstration), `ajouter_engagement_for_actor` (à la rentrée, quotité du fichier, nature `enseignant_contractuel` → `maitre_contractuel`), puis `inviter_agent_for_actor` (QR code, profil de base) et `accepter_invitation_personnel` avec le mot de passe de démonstration : le compte, son rôle et le lien agent ↔ compte sont posés comme pour une vraie arrivée. Vérifié sur le jeu réel : 82 agents, 77 comptes (4 direction, 5 administratif, 2 compta, 9 cpe/vie scolaire, 55 professeurs, 1 infirmerie, 1 psy, plus l'administrateur).
+* **Limite connue** : les 4 agents du profil minimal « personnel » (entretien, cuisine) existent mais n'ont pas de compte : l'invitation n'accepte pas ce profil (contrainte `profil_base` de la migration 357). À régler côté serveur si la démo doit les connecter.
+* Le TOTP des comptes direction, compta et admin (`totp_requis`) et les passkeys restent à enrôler à la main avant la démo.
+* Reste de la structure : enseignements et groupes (08, 08b), puis EDT (06) par publication.

@@ -12,5 +12,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 chrono = { workspace = true }
 ent-db = { path = "../ent-db" }
+ent-types = { path = "../ent-types" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 uuid = { workspace = true }
