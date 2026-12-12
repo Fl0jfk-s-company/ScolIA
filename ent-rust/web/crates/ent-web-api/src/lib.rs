@@ -153,7 +153,7 @@ pub use vie_scolaire::DecisionApi;
 // du prototype sont conservés comme alias.
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
-    DossierBourseFamille, EchelonPilotage, EcheanceBourse, EcheanceBourseFamille, PilotageBourses,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
     PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
