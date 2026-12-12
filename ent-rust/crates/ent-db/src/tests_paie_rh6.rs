@@ -21,7 +21,7 @@ fn jour(a: i32, m: u32, d: u32) -> NaiveDate {
 }
 
 /// CDD d'usage du 2 novembre 2026 au 31 mars 2027, essai jusqu'au 15 décembre, signé.
-async fn cdd_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid) -> Uuid {
+pub(crate) async fn cdd_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid) -> Uuid {
     let k = ent
         .rh_preparer_contrat_a(
             c.etab,
@@ -53,7 +53,7 @@ async fn cdd_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid) -> Uuid {
     k.id
 }
 
-async fn preparer(ent: &PgEnt, cast: &crate::seed::LaboCast, c: &Cadre) {
+pub(crate) async fn preparer(ent: &PgEnt, cast: &crate::seed::LaboCast, c: &Cadre) {
     droits_contrat(ent, cast).await;
     donner(ent, c.etab, c.gest, &["rh.echeances.lire"]).await;
 }
