@@ -1,11 +1,14 @@
-//! Orientation (socle 37, lot OR1) : `/web/orientation`, paramétrage de l'année (calendrier daté et sourcé, demi-journées, mode
+//! Orientation (socle 37, lots OR1 et OR2) : plan de l'année, activités, intervenants, `/web/orientation`, paramétrage de l'année (calendrier daté et sourcé, demi-journées, mode
 //! « doublon »), types d'activités, référentiel de la fiche Avenir et catalogue des formations cibles. Droits jugés par le serveur
 //! (`orientation.plan_gerer`, `orientation.catalogue_gerer`) ; l'écran affiche.
 
+mod activites;
 mod calendrier;
 mod catalogue;
+mod intervenants;
 pub mod modele;
 mod parametres;
+mod plan;
 mod referentiel;
 mod types;
 
@@ -68,7 +71,7 @@ fn Contenu() -> impl IntoView {
 
 #[component]
 fn Sections(annee: RwSignal<String>, options: Vec<(String, String)>) -> impl IntoView {
-    let section = RwSignal::new("calendrier".to_string());
+    let section = RwSignal::new("plan".to_string());
     let onglets = modele::SECTIONS
         .iter()
         .map(|(c, l)| OptionSegment::new(*c, *l))
@@ -82,6 +85,9 @@ fn Sections(annee: RwSignal<String>, options: Vec<(String, String)>) -> impl Int
             let Ok(id) = annee.get().parse::<Uuid>() else { return ().into_any() };
             let autres: Vec<(String, String)> = toutes.iter().filter(|(v, _)| *v != id.to_string()).cloned().collect();
             match section.get().as_str() {
+                "plan" => view! { <plan::Plan annee=id autres=autres/> }.into_any(),
+                "activites" => view! { <activites::Activites annee=id/> }.into_any(),
+                "intervenants" => view! { <intervenants::Intervenants/> }.into_any(),
                 "calendrier" => view! { <calendrier::Calendrier annee=id autres=autres/> }.into_any(),
                 "parametres" => view! { <parametres::Parametres annee=id/> }.into_any(),
                 "types" => view! { <types::Types/> }.into_any(),

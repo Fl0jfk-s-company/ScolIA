@@ -69,11 +69,17 @@ mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod orientation;
+mod orientation_plan;
 mod personnels_annuaire;
 mod personnels_invitation;
 pub use orientation::{
     AvisChefOri, ChampAvenirOri, DateCalendrierOri, FormationCibleOri, ParametreAnneeOri,
     ReferentielAvenirOri, SaisieFormationOri, TypeActiviteOri,
+};
+pub use orientation_plan::{
+    ActiviteIntervenantOri, ActiviteOri, ActiviteResumeOri, CouvertureOri, EncadrantOri,
+    IntervenantOri, ParticipationOri, PlanNiveauOri, PlanOri, PublicOri, SaisieActiviteOri,
+    SaisieIntervenantOri,
 };
 pub use personnels_invitation::SaisieAcceptation;
 mod personnels_depart;
