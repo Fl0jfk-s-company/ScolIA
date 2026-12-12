@@ -15,9 +15,9 @@ struct EcranPrelevements: View {
         List {
             Chargeur(modele: modele, cle: "prelevements#\(version)", charger: {
                 let c = modele.client!
-                return direct((try await c.mesMandats(), try await c.mesPrenotifications()))
+                return direct((try await c.mesMandats(), try await c.mesPrenotifications(), try await c.mesIncidentsPrelevement()))
             }) { donnees, _ in
-                let (mandats, annonces) = donnees
+                let (mandats, annonces, incidents) = donnees
                 let n = Prelevements.aSigner(mandats)
                 if n > 0 { Text("\(n) mandat(s) à signer.").foregroundStyle(.red) }
                 Section("Mes mandats") {
@@ -34,6 +34,18 @@ struct EcranPrelevements: View {
                             }
                         }
                         .accessibilityElement(children: .combine)
+                    }
+                }
+                if !incidents.isEmpty {
+                    Section("Incidents de prélèvement") {
+                        ForEach(incidents) { i in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(Prelevements.libelleIncident(i.nature)) — \(Prelevements.euros(i.montantCentimes))").font(.headline)
+                                Text(i.explication)
+                                Text(Prelevements.libelleSuite(i.suite)).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                     }
                 }
                 Section("Prélèvements annoncés") {

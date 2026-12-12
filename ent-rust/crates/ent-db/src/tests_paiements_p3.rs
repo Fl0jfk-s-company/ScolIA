@@ -15,9 +15,9 @@ use uuid::Uuid;
 const IBAN_CRED_A: &str = "FR14 2004 1010 0505 0001 3M02 606";
 const IBAN_CRED_B: &str = "FR76 3000 6000 0112 3456 7890 189";
 const IBAN_DEBITEUR: &str = "DE89 3704 0044 0532 0130 00";
-const PARENT: &str = "parent";
+pub(crate) const PARENT: &str = "parent";
 
-async fn labo() -> Option<(PgEnt, LaboCast)> {
+pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     Some(
         crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
@@ -27,16 +27,16 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     )
 }
 
-fn d(a: i32, m: u32, j: u32) -> NaiveDate {
+pub(crate) fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
 
-fn midi(jour: NaiveDate) -> DateTime<Utc> {
+pub(crate) fn midi(jour: NaiveDate) -> DateTime<Utc> {
     Utc.from_utc_datetime(&jour.and_hms_opt(10, 0, 0).unwrap())
 }
 
 /// Année lointaine tirée au hasard : un lot est unique par mois et les bases de test sont réutilisées.
-fn annee_alea() -> i32 {
+pub(crate) fn annee_alea() -> i32 {
     2100 + (Uuid::new_v4().as_u128() % 800) as i32
 }
 
@@ -61,17 +61,17 @@ fn corps_creancier(iban: &str, nom: &str) -> ProposerCreancierBody {
     }
 }
 
-fn compta(c: &LaboCast) -> (Uuid, &'static str) {
+pub(crate) fn compta(c: &LaboCast) -> (Uuid, &'static str) {
     (c.compta.user_id, Role::Compta.as_str())
 }
 
-fn direction(c: &LaboCast) -> (Uuid, &'static str) {
+pub(crate) fn direction(c: &LaboCast) -> (Uuid, &'static str) {
     (c.direction.user_id, Role::Direction.as_str())
 }
 
 /// Qui propose (`facturation.parametrer`) et qui valide en second (`facturation.exporter`, autre personne) : on cherche, parmi la
 /// direction et la comptabilité du jeu de labo, un couple (proposant, validateur) qui a les droits.
-async fn couple_n3(ent: &PgEnt, c: &LaboCast) -> ((Uuid, &'static str), (Uuid, &'static str)) {
+pub(crate) async fn couple_n3(ent: &PgEnt, c: &LaboCast) -> ((Uuid, &'static str), (Uuid, &'static str)) {
     let etab = c.etablissement_id;
     let mut param = Vec::new();
     let mut export = Vec::new();
@@ -102,7 +102,7 @@ async fn couple_n3(ent: &PgEnt, c: &LaboCast) -> ((Uuid, &'static str), (Uuid, &
 }
 
 /// Un créancier actif et utilisable (rend le délai de 24 h échu pour les scénarios qui ne le testent pas).
-async fn creancier_pret(ent: &PgEnt, c: &LaboCast, iban: &str) {
+pub(crate) async fn creancier_pret(ent: &PgEnt, c: &LaboCast, iban: &str) {
     let etab = c.etablissement_id;
     let ((pu, pr), (vu, vr)) = couple_n3(ent, c).await;
     if let Some(att) = ent
@@ -132,15 +132,15 @@ async fn creancier_pret(ent: &PgEnt, c: &LaboCast, iban: &str) {
     .unwrap();
 }
 
-struct Famille {
-    foyer: Uuid,
-    mandat: Uuid,
-    facture: Uuid,
-    echeances: Vec<Uuid>,
+pub(crate) struct Famille {
+    pub(crate) foyer: Uuid,
+    pub(crate) mandat: Uuid,
+    pub(crate) facture: Uuid,
+    pub(crate) echeances: Vec<Uuid>,
 }
 
 /// Foyer neuf dont `parent` est payeur, mandat historique actif (IBAN scellé), facture émise et ses échéances (rang, montant, date).
-async fn famille(
+pub(crate) async fn famille(
     ent: &PgEnt,
     c: &LaboCast,
     parent: Uuid,
@@ -246,7 +246,7 @@ fn xmllint_valide(xml: &str) {
     }
 }
 
-async fn compter(ent: &PgEnt, sql: &str, id: Uuid) -> i64 {
+pub(crate) async fn compter(ent: &PgEnt, sql: &str, id: Uuid) -> i64 {
     let (n,): (i64,) = sqlx::query_as(sql)
         .bind(id)
         .fetch_one(ent.pool_verif())

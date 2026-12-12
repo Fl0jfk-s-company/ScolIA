@@ -804,7 +804,7 @@ async fn prenotification_dto_par_id(
 }
 
 /// Pose la preuve complète si elle l'est (in-app **et** e-mail, ou courrier) ; renvoie vrai si la preuve vient d'être posée.
-async fn completer_preuve(
+pub(crate) async fn completer_preuve(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -1150,7 +1150,7 @@ impl PgEnt {
 
     /// Envoie l'e-mail aux payeurs du foyer et dit s'il est **prouvé** : envoi réel, ou (builds de labo seulement) enregistrement
     /// à blanc. Aucun e-mail, aucune preuve.
-    async fn mail_pre_notification(
+    pub(crate) async fn mail_pre_notification(
         &self,
         etab: Uuid,
         actor: Uuid,

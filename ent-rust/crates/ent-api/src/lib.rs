@@ -16,6 +16,7 @@ mod personnels_depart;
 mod personnels_export;
 mod paiements_mandats;
 mod paiements_prelevements;
+mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_equipes;

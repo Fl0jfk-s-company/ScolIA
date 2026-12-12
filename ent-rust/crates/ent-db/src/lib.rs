@@ -473,6 +473,7 @@ pub mod paiements_mandats;
 pub mod paiements_creancier;
 pub mod paiements_lots;
 pub mod paiements_pain008;
+pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -945,6 +946,8 @@ mod tests_personnels_p7;
 mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]

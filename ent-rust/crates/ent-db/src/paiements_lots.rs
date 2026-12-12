@@ -698,7 +698,7 @@ impl PgEnt {
                     Some(v) => *v,
                     None => {
                         let (avant,): (i64,) = sqlx::query_as(
-                            "SELECT count(*) FROM ent_fac_sepa_prelevement WHERE etablissement_id = $1 AND mandat_id = $2 AND statut IN ('exporte', 'execute')",
+                            "SELECT count(*) FROM ent_fac_sepa_prelevement p WHERE p.etablissement_id = $1 AND p.mandat_id = $2 AND (p.statut IN ('exporte', 'execute') OR EXISTS (SELECT 1 FROM ent_pay_rtransaction r WHERE r.etablissement_id = p.etablissement_id AND r.prelevement_id = p.id))",
                         )
                         .bind(etab)
                         .bind(mandat.0)

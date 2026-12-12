@@ -85,6 +85,7 @@ pub mod materiel;
 pub mod paie_rh;
 pub mod paiements_mandats;
 pub mod paiements_prelevements;
+pub mod paiements_rtransactions;
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;

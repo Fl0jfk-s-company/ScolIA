@@ -84,4 +84,20 @@ class PrelevementsTest {
         assertTrue(corps["credential"]!!.jsonObject.containsKey("response"))
         assertEquals("mandat-signature:m1:d1", Prelevements.intentionSigner("m1", "d1"))
     }
+
+    @Test
+    fun decode_incidents_et_regles() = runTest {
+        val json = """[{"id":"i1","numero":3,"type_rtransaction":"reject","foyer_id":"f1","foyer":"Famille Dupont","montant_centimes":10000,"date_reglement":"2027-03-05",
+          "libelle_motif":"Provision insuffisante","explication":"Le prélèvement de 100,00 € a été rejeté.","suite":"representation","mandat_suspendu":false,"saisi_le":"2027-03-06T10:00:00Z","champ_futur":1},
+          {"id":"i2","numero":4,"type_rtransaction":"refund","montant_centimes":500,"date_reglement":"2027-03-05","libelle_motif":"Contestation","explication":"Remboursé.","suite":"echeance_rouverte","mandat_suspendu":true}]"""
+        val s = FauxServeur(mapOf("GET /paiements/mes-incidents" to ReponseHttp(200, json)))
+        val l = client(s).mesIncidentsPrelevement()
+        assertEquals(2, l.size)
+        assertEquals("Provision insuffisante", l[0].libelleMotif)
+        assertEquals("Prélèvement rejeté", Prelevements.libelleIncident(l[0].nature))
+        assertEquals("Prélèvement remboursé", Prelevements.libelleIncident(l[1].nature))
+        assertEquals("L'échéance sera annoncée de nouveau.", Prelevements.libelleSuite(l[0].suite))
+        assertEquals(1, Prelevements.aRegler(l))
+        assertTrue(l[1].mandatSuspendu)
+    }
 }

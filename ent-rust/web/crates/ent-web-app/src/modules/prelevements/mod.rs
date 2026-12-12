@@ -41,6 +41,7 @@ pub fn PagePrelevementsFamille() -> impl IntoView {
         <EnTetePage titre="Mes prélèvements annoncés"
             sous_titre="Avant chaque prélèvement, l'établissement vous annonce les dates et les montants".to_string()/>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
+        <super::incidents_prelevement::SectionIncidentsFamille/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des annonces…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -67,6 +68,7 @@ pub fn PagePrelevementsPersonnel() -> impl IntoView {
         <EnTetePage titre="Prélèvements SEPA"
             sous_titre="Créancier, pré-notifications, lots mensuels et fichier de remise à la banque".to_string()/>
         <p><a href="/web/mandats">"Voir les mandats de prélèvement"</a></p>
+        <p><a href="/web/incidents-prelevement">"Incidents de prélèvement (rejets, retours, remboursements)"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match creanciers.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des prélèvements…"/> }.into_any(),

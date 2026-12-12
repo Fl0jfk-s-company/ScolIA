@@ -890,6 +890,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // tableau**, règle 38). Fonctions avec `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("5505_paiements_p3a_creancier_prenotification"),
     m!("5506_paiements_p3b_lots"),
+    // Socle 25, lot P4 (5507 : R-transactions, enquête de remboursement, contre-passation des encaissements ; **fin de tableau**, règle 38).
+    m!("5507_paiements_p4_rtransactions"),
     // Socle 22, lot C3a (2446 : synthèses de période et leur historique ; **fin de tableau**, règle 38 ; 2445 réservé à la suite de C2).
     m!("2446_competences_c3_syntheses"),
     // Socle 40 (restauration), lot R1 (plage 2800–2819) : services (horaires, jours d'ouverture), points de service,

@@ -38,7 +38,7 @@ use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
     aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row,
     comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, opt_texte, paliers_tx,
-    params_tx, poser_mode, prochain_numero, publier_finance, verrou_foyer, FactureRow,
+    params_tx, prochain_numero, publier_finance, verrou_foyer, FactureRow,
     SELECT_FACTURE,
 };
 use crate::finances_calcul::{self as calcul, Ecriture};
@@ -162,6 +162,19 @@ async fn facturer_frais(
     _actor: Uuid,
 ) -> Result<Option<Uuid>, EntDbError> {
     Ok(None)
+}
+
+/// Point d'entrée des R-transactions (lot P4) vers la facturation de frais : désactivée tant que Q-F21 n'est pas tranchée.
+pub(crate) async fn facturer_frais_rtr(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    montant: i64,
+    libelle: &str,
+    source: &str,
+    actor: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
+    facturer_frais(conn, etab, foyer, montant, libelle, source, actor).await
 }
 
 #[derive(sqlx::FromRow)]
@@ -874,6 +887,8 @@ impl PgEnt {
 
     /// Traite le rejet d'un prélèvement exporté : échéance rouverte, frais,
     /// notification, retour au paiement manuel si motif définitif ou rejets répétés.
+    /// Depuis le lot P4, c'est une R-transaction « reject » (`paiements_rtransactions.rs`) : même effet, motif du référentiel
+    /// versionné, fait conservé et expliqué au payeur.
     pub async fn traiter_rejet_for_actor(
         &self,
         etab: Uuid,
@@ -882,157 +897,42 @@ impl PgEnt {
         prelevement: Uuid,
         b: &RejetBody,
     ) -> Result<RejetDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
-        let code = b.code.trim().to_ascii_uppercase();
-        let (libelle, definitif) =
-            calcul::motif_rejet(&code).ok_or(invalide("code de rejet SEPA inconnu"))?;
-        let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(Uuid, Uuid, Option<Uuid>, i64, String)> = sqlx::query_as(
-            "SELECT foyer_id, facture_id, echeance_id, montant_centimes, statut FROM ent_fac_sepa_prelevement
-              WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(etab)
-        .bind(prelevement)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (foyer, facture, echeance, montant, statut) = r.ok_or_else(introuvable)?;
-        if statut != "exporte" {
-            return Err(conflit(
-                "seul un prélèvement exporté (transmis à la banque) peut être rejeté",
-            ));
-        }
-        verrou_foyer(&mut tx, etab, foyer).await?;
-        let p = params_tx(&mut tx, etab).await?;
-        sqlx::query(
-            "UPDATE ent_fac_sepa_prelevement SET statut = 'rejete', motif_rejet = $3, rejete_at = now()
-              WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(prelevement)
-        .bind(&code)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (rejets,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM ent_fin_rejet
-              WHERE etablissement_id = $1 AND foyer_id = $2 AND traite_le > now() - interval '365 days'",
-        )
-        .bind(etab)
-        .bind(foyer)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let manuel = definitif || rejets + 1 >= p.rejets_avant_manuel as i64;
-        let suite = if manuel { "manuel" } else { "representation" };
-        if manuel {
-            poser_mode(
-                &mut tx,
+        let r = self
+            .enregistrer_rtransaction_for_actor(
                 etab,
-                foyer,
-                "manuel",
-                Some(&format!("rejet de prélèvement ({code})")),
-                Some(actor),
+                actor,
+                role,
+                &ent_types::paiements_rtransactions::EnregistrerRtransactionBody {
+                    type_rtransaction: "reject".into(),
+                    prelevement_id: prelevement,
+                    code: b.code.clone(),
+                    recue_le: None,
+                    motif: None,
+                },
             )
             .await?;
-        }
-        let frais_facture = facturer_frais(
-            &mut tx,
-            etab,
-            foyer,
-            p.frais_rejet_centimes,
-            &format!("Frais de rejet de prélèvement ({code})"),
-            &format!("rejet:{prelevement}:frais"),
-            actor,
+        let mut tx = self.fin_tx(etab).await?;
+        let (id, facture_frais, traite_le): (Uuid, Option<Uuid>, DateTime<Utc>) = sqlx::query_as(
+            "SELECT id, facture_frais_id, traite_le FROM ent_fin_rejet WHERE etablissement_id = $1 AND prelevement_id = $2",
         )
-        .await?;
-        let id = Uuid::new_v4();
-        let (traite_le,): (DateTime<Utc>,) = sqlx::query_as(
-            "INSERT INTO ent_fin_rejet (id, etablissement_id, prelevement_id, foyer_id, facture_id, echeance_id,
-                    code_motif, libelle_motif, montant_centimes, frais_centimes, facture_frais_id, suite, traite_par)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING traite_le",
-        )
-        .bind(id)
         .bind(etab)
         .bind(prelevement)
-        .bind(foyer)
-        .bind(facture)
-        .bind(echeance)
-        .bind(&code)
-        .bind(libelle)
-        .bind(montant)
-        .bind(if frais_facture.is_some() { p.frais_rejet_centimes } else { 0 })
-        .bind(frais_facture)
-        .bind(suite)
-        .bind(actor)
         .fetch_one(&mut *tx)
         .await
-        .map_err(|e| {
-            if e.as_database_error().and_then(|d| d.code()).is_some_and(|c| c == "23505") {
-                conflit("rejet déjà traité")
-            } else {
-                db(e)
-            }
-        })?;
-        let evt = publier_finance(
-            &mut tx,
-            etab,
-            types::FAC_SEPA_REJET,
-            AggregateKind::Facture,
-            facture,
-            None,
-            json!({ "prelevement_id": prelevement, "facture_id": facture, "foyer_id": foyer, "code": code,
-                    "suite": suite, "frais_facture_id": frais_facture }),
-            Some(actor),
-            Causalite::default(),
-        )
-        .await?;
-        notifier_payeurs(
-            &mut tx,
-            etab,
-            foyer,
-            evt.id,
-            "fin.rejet",
-            "Prélèvement rejeté",
-            &format!(
-                "Le prélèvement de {} a été rejeté par votre banque ({libelle}). {}",
-                euros(montant),
-                if manuel {
-                    "Merci de régler cette échéance par un autre moyen ; les prochaines échéances ne seront plus prélevées."
-                } else {
-                    "L'échéance sera présentée à nouveau au prochain prélèvement."
-                }
-            ),
-        )
-        .await?;
-        let foyer_nom = facture_row(&mut tx, etab, facture).await?.libelle_foyer();
-        journaliser_tx(
-            &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevement.rejeter", "prelevement")
-                .objet(prelevement)
-                .foyer(foyer)
-                .montant(montant)
-                .detail(&format!("rejet {code}")),
-        )
-        .await?;
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(RejetDto {
             id,
             prelevement_id: prelevement,
-            foyer_id: foyer,
-            foyer: foyer_nom,
-            facture_id: facture,
-            code_motif: code,
-            libelle_motif: libelle.into(),
-            montant_centimes: montant,
-            frais_centimes: if frais_facture.is_some() {
-                p.frais_rejet_centimes
-            } else {
-                0
-            },
-            facture_frais_id: frais_facture,
-            suite: suite.into(),
+            foyer_id: r.foyer_id,
+            foyer: r.foyer,
+            facture_id: r.facture_id,
+            code_motif: r.code_motif,
+            libelle_motif: r.libelle_motif,
+            montant_centimes: r.montant_centimes,
+            frais_centimes: r.frais_centimes,
+            facture_frais_id: facture_frais,
+            suite: if r.suite == "paiement_manuel" { "manuel".into() } else { "representation".into() },
             traite_le,
         })
     }
@@ -1234,6 +1134,10 @@ impl PgEnt {
         let today = aujourd_hui();
         let mut nouvelles = Vec::new();
         for f in factures {
+            // P4 : aucune relance automatique pendant 10 jours après un remboursement.
+            if crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, f.foyer_id, today).await? {
+                continue;
+            }
             let mut retard_max = 0_i64;
             let mut du = 0_i64;
             for (e, c) in echeances_couvertes(&mut tx, etab, &f).await? {
@@ -1359,6 +1263,9 @@ impl PgEnt {
         let (facture, foyer, palier, libelle, du, frais, statut) = r.ok_or_else(introuvable)?;
         if statut != "proposee" {
             return Err(conflit("relance déjà traitée"));
+        }
+        if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, aujourd_hui()).await? {
+            return Err(conflit("relances suspendues : un remboursement vient d'être reçu (10 jours sans relance)"));
         }
         if confirmer {
             let frais_facture = facturer_frais(
@@ -1522,7 +1429,7 @@ impl PgEnt {
                             AND x.facture_id = e.facture_id AND x.code IS NOT NULL LIMIT 1)
                    FROM ent_fac_encaissement e
                    JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id
-                  WHERE e.etablissement_id = $1 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
+                  WHERE e.etablissement_id = $1 AND e.montant_centimes > 0 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3
                     AND NOT EXISTS (SELECT 1 FROM ent_fin_export_piece x WHERE x.etablissement_id = e.etablissement_id
                                     AND x.piece_type = 'encaissement' AND x.piece_id = e.id AND x.annule_le IS NULL)
                   ORDER BY e.encaisse_at, e.id",

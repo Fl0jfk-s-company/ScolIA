@@ -106,6 +106,39 @@ public struct Prenotification: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Incident de prélèvement (socle 25, P4) : ce qui s'est passé, pourquoi, et la suite. Ni IBAN ni motif interne.
+public struct IncidentPrelevement: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let numero: Int64
+    /// `reject`, `return`, `refund`, `reversal`, `revocation`.
+    public let nature: String
+    public let montantCentimes: Int64
+    public let dateReglement: String
+    public let libelleMotif: String
+    public let explication: String
+    /// `representation`, `paiement_manuel`, `echeance_rouverte`.
+    public let suite: String
+    public let mandatSuspendu: Bool
+    public init(id: String, numero: Int64 = 0, nature: String = "", montantCentimes: Int64 = 0, dateReglement: String = "", libelleMotif: String = "",
+                explication: String = "", suite: String = "", mandatSuspendu: Bool = false) {
+        self.id = id; self.numero = numero; self.nature = nature; self.montantCentimes = montantCentimes; self.dateReglement = dateReglement
+        self.libelleMotif = libelleMotif; self.explication = explication; self.suite = suite; self.mandatSuspendu = mandatSuspendu
+    }
+    enum CodingKeys: String, CodingKey { case id, numero, nature = "typeRtransaction", montantCentimes, dateReglement, libelleMotif, explication, suite, mandatSuspendu }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        numero = try c.decodeIfPresent(Int64.self, forKey: .numero) ?? 0
+        nature = try c.decodeIfPresent(String.self, forKey: .nature) ?? ""
+        montantCentimes = try c.decodeIfPresent(Int64.self, forKey: .montantCentimes) ?? 0
+        dateReglement = try c.decodeIfPresent(String.self, forKey: .dateReglement) ?? ""
+        libelleMotif = try c.decodeIfPresent(String.self, forKey: .libelleMotif) ?? ""
+        explication = try c.decodeIfPresent(String.self, forKey: .explication) ?? ""
+        suite = try c.decodeIfPresent(String.self, forKey: .suite) ?? ""
+        mandatSuspendu = try c.decodeIfPresent(Bool.self, forKey: .mandatSuspendu) ?? false
+    }
+}
+
 /// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
 public enum Prelevements {
     public static let messageCoupure = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -168,6 +201,29 @@ public enum Prelevements {
         return "\(e.factureNumero) — \(e.libelle) : \(euros(e.montantCentimes)) le \(jour)"
     }
 
+    public static func libelleIncident(_ n: String) -> String {
+        switch n {
+        case "reject": return "Prélèvement rejeté"
+        case "return": return "Prélèvement retourné"
+        case "refund": return "Prélèvement remboursé"
+        case "reversal": return "Prélèvement annulé par l'établissement"
+        case "revocation": return "Prélèvement retiré avant le règlement"
+        default: return "Incident de prélèvement"
+        }
+    }
+
+    public static func libelleSuite(_ s: String) -> String {
+        switch s {
+        case "representation": return "L'échéance sera annoncée de nouveau."
+        case "paiement_manuel": return "À régler par un autre moyen ; les prochaines échéances ne sont plus prélevées."
+        case "echeance_rouverte": return "L'échéance est de nouveau à régler."
+        default: return ""
+        }
+    }
+
+    /// Incidents qui demandent une action de la famille : à régler par un autre moyen.
+    public static func aRegler(_ l: [IncidentPrelevement]) -> Int { l.filter { $0.suite == "paiement_manuel" || $0.suite == "echeance_rouverte" }.count }
+
     public static func intentionSigner(_ id: String, _ defiId: String) -> String { "mandat-signature:\(id):\(defiId)" }
 }
 
@@ -175,6 +231,8 @@ public extension ApiClient {
     func mesMandats() async throws -> [Mandat] { try await get("/paiements/mandats") }
 
     func mesPrenotifications() async throws -> [Prenotification] { try await get("/paiements/prenotifications") }
+
+    func mesIncidentsPrelevement() async throws -> [IncidentPrelevement] { try await get("/paiements/mes-incidents") }
 
     func defiMandat(_ id: String) async throws -> DefiMandat {
         try decoder(try await envoyer("POST", "/paiements/mandats/\(seg(id))/signature/demarrage", corps: Data("{}".utf8)), brut: true)

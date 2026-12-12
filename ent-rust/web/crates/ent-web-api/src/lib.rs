@@ -70,6 +70,7 @@ mod journee_vs;
 mod materiel;
 mod paiements_mandats;
 mod paiements_prelevements;
+mod paiements_rtransactions;
 mod personnels_annuaire;
 mod personnels_invitation;
 pub use personnels_invitation::SaisieAcceptation;

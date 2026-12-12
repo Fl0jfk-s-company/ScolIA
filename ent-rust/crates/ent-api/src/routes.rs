@@ -979,6 +979,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_mandats::routes());
     // Créancier, pré-notifications et lots de prélèvements (socle 25, lots P3a et P3b : `paiements_prelevements.rs`).
     let r = r.merge(crate::paiements_prelevements::routes());
+    // R-transactions SEPA (socle 25, lot P4 : `paiements_rtransactions.rs`).
+    let r = r.merge(crate::paiements_rtransactions::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).

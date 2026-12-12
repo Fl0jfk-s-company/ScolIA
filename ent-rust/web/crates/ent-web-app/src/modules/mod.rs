@@ -43,6 +43,7 @@ pub mod formulaires;
 pub mod frm;
 pub mod grilles_structure;
 pub mod groupes_structure;
+pub mod incidents_prelevement;
 pub mod inclusion;
 pub mod individu;
 pub mod infirmerie;

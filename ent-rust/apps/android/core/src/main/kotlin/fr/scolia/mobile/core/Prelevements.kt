@@ -62,6 +62,22 @@ data class Prenotification(
     val statut: String = "",
 )
 
+/** Incident de prélèvement (socle 25, P4) : ce qui s'est passé, pourquoi, et la suite. Ni IBAN ni motif interne. */
+@Serializable
+data class IncidentPrelevement(
+    val id: String,
+    val numero: Long = 0,
+    /** `reject`, `return`, `refund`, `reversal`, `revocation`. */
+    @SerialName("type_rtransaction") val nature: String = "",
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+    @SerialName("date_reglement") val dateReglement: String = "",
+    @SerialName("libelle_motif") val libelleMotif: String = "",
+    val explication: String = "",
+    /** `representation`, `paiement_manuel`, `echeance_rouverte`. */
+    val suite: String = "",
+    @SerialName("mandat_suspendu") val mandatSuspendu: Boolean = false,
+)
+
 /** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
 object Prelevements {
     const val MESSAGE_COUPURE = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -113,6 +129,25 @@ object Prelevements {
         return "${e.factureNumero} — ${e.libelle} : ${euros(e.montantCentimes)} le $jour"
     }
 
+    fun libelleIncident(nature: String) = when (nature) {
+        "reject" -> "Prélèvement rejeté"
+        "return" -> "Prélèvement retourné"
+        "refund" -> "Prélèvement remboursé"
+        "reversal" -> "Prélèvement annulé par l'établissement"
+        "revocation" -> "Prélèvement retiré avant le règlement"
+        else -> "Incident de prélèvement"
+    }
+
+    fun libelleSuite(suite: String) = when (suite) {
+        "representation" -> "L'échéance sera annoncée de nouveau."
+        "paiement_manuel" -> "À régler par un autre moyen ; les prochaines échéances ne sont plus prélevées."
+        "echeance_rouverte" -> "L'échéance est de nouveau à régler."
+        else -> ""
+    }
+
+    /** Incidents qui demandent une action de la famille : à régler par un autre moyen. */
+    fun aRegler(l: List<IncidentPrelevement>) = l.count { it.suite == "paiement_manuel" || it.suite == "echeance_rouverte" }
+
     fun intentionSigner(id: String, defiId: String) = "mandat-signature:$id:$defiId"
 }
 
@@ -129,3 +164,6 @@ suspend fun ApiClient.defiMandat(id: String): DefiMandat =
 /** `cle` : même clé pour la même signature tant que l'issue est incertaine (voir `ClesIntention`). */
 suspend fun ApiClient.signerMandat(id: String, corps: SignerMandatBody, cle: String? = null): Mandat =
     post("/paiements/mandats/${ApiClient.seg(id)}/signature", json.encodeToString(SignerMandatBody.serializer(), corps), Mandat.serializer(), cle = cle)
+
+suspend fun ApiClient.mesIncidentsPrelevement(): List<IncidentPrelevement> =
+    get("/paiements/mes-incidents", ListSerializer(IncidentPrelevement.serializer()))

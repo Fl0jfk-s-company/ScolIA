@@ -38,6 +38,7 @@ import fr.scolia.mobile.core.Mandat
 import fr.scolia.mobile.core.Prelevements
 import fr.scolia.mobile.core.SignerMandatBody
 import fr.scolia.mobile.core.defiMandat
+import fr.scolia.mobile.core.mesIncidentsPrelevement
 import fr.scolia.mobile.core.mesMandats
 import fr.scolia.mobile.core.mesPrenotifications
 import fr.scolia.mobile.core.signerMandat
@@ -61,8 +62,8 @@ fun EcranPrelevements(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Prélèvements")
         Chargeur(version, modele::sessionPerdue, {
-            Lecture(client.mesMandats() to client.mesPrenotifications(), false, System.currentTimeMillis())
-        }) { (mandats, annonces), _ ->
+            Lecture(Triple(client.mesMandats(), client.mesPrenotifications(), client.mesIncidentsPrelevement()), false, System.currentTimeMillis())
+        }) { (mandats, annonces, incidents), _ ->
             val n = Prelevements.aSigner(mandats)
             if (n > 0) Text("$n mandat(s) à signer.", Modifier.testTag("prelevements-a-signer"), color = MaterialTheme.colorScheme.error)
             val vivants = Prelevements.vivants(mandats)
@@ -79,6 +80,18 @@ fun EcranPrelevements(modele: AppModele) {
                             Button(onClick = { aSigner = m }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("mandat-signer-${m.id}")) {
                                 Text("Lire et signer")
                             }
+                        }
+                    }
+                }
+            }
+            if (incidents.isNotEmpty()) {
+                Text("Incidents de prélèvement", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                incidents.forEach { i ->
+                    Card(Modifier.fillMaxWidth().testTag("incident-${i.id}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${Prelevements.libelleIncident(i.nature)} — ${Prelevements.euros(i.montantCentimes)}", style = MaterialTheme.typography.titleMedium)
+                            Text(i.explication)
+                            Text(Prelevements.libelleSuite(i.suite), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
