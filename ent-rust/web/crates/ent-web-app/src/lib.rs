@@ -179,6 +179,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("eleves") view=modules::eleves::PageListeEleves/>
                     <Route path=path!("eleves/:id") view=PageEleve/>
                     <Route path=path!("eleves/:id/enseignements") view=modules::enseignements_eleve::PageEnseignementsEleve/>
+                    <Route path=path!("eleves/:id/documents") view=modules::documents_eleve::PageDocumentsEleve/>
                     <Route path=path!("eleves/:id/dossier") view=modules::dossier::PageFicheEleve/>
                     <Route path=path!("fiches/propositions") view=modules::eleves_qualite::PagePropositionsEleves/>
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>

@@ -44,3 +44,11 @@ async fn la_page_mes_documents_est_dans_la_coquille() {
     assert!(page.contains("Navigation principale"), "coquille");
     assert!(page.contains("Mes documents"), "titre de la page");
 }
+
+#[tokio::test]
+async fn la_page_documents_d_un_eleve_est_dans_la_coquille() {
+    let base = demarrer().await;
+    let page = html(&base, "/web/eleves/6f1c3c80-0000-4000-8000-000000000607/documents").await;
+    assert!(page.contains("Aller au contenu"), "lien d'évitement");
+    assert!(page.contains("Navigation principale"), "coquille");
+}
