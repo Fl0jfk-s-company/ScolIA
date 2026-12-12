@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use ent_db::ia_conversations::{AuteurMessage, ConversationResume, PreferenceIa};
 use axum::{Json, Router};
 use ent_db::ia_repo::IaReglageModif;
 use ent_ia::{Mode, NiveauConfirmation, Profil, Refus};
@@ -38,6 +39,11 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
         .route("/ia/taches/{tache}", post(lancer_tache))
+        .route("/ia/conversations", post(conversation_creer).get(conversations_lister))
+        .route("/ia/conversations/{id}", get(conversation_lire).delete(conversation_effacer))
+        .route("/ia/conversations/{id}/messages", post(conversation_ajouter))
+        .route("/ia/preferences", get(preference_lire).put(preference_poser))
+        .route("/ia/formation/suivie", post(formation_suivie))
 }
 
 /// Fournisseur construit une fois depuis l'environnement d'exploitation (`None` = non branché).
@@ -261,4 +267,89 @@ async fn journal(State(s): State<AppState>, se: EntSession, Query(q): Query<Filt
             })
             .collect(),
     ))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// CH5a : conversations (propriétaire seul), préférences, formation. Aucune réponse du modèle ici : la route de message n'enregistre que le
+// message de la personne ; la réponse viendra de l'orchestrateur (CH4a) branché sur une conversation.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+fn conv_dto(c: ConversationResume) -> ConversationIaDto {
+    ConversationIaDto { id: c.id, eleve_id: c.eleve_id, titre: c.titre, cree_le: c.cree_le, maj_le: c.maj_le, effacer_apres: c.effacer_apres }
+}
+
+async fn conversation_creer(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelleConversationIaDto>) -> Res<Json<serde_json::Value>> {
+    profil_de(&se)?;
+    let id = s
+        .ent
+        .ia_conversation_creer(se.etablissement_id, se.user_id, &se.role, n.eleve_id, &n.titre)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "id": id })))
+}
+
+async fn conversations_lister(State(s): State<AppState>, se: EntSession, Query(q): Query<FiltreConversationsIaQuery>) -> Res<Json<Vec<ConversationIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_conversations_lister(se.etablissement_id, se.user_id, &se.role, q.limite.unwrap_or(50))
+        .await
+        .map_err(map_db)?;
+    Ok(Json(l.into_iter().map(conv_dto).collect()))
+}
+
+async fn conversation_lire(State(s): State<AppState>, se: EntSession, Path(id): Path<uuid::Uuid>) -> Res<Json<ConversationCompleteIaDto>> {
+    profil_de(&se)?;
+    let c = s.ent.ia_conversation_lire(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+    Ok(Json(ConversationCompleteIaDto {
+        conversation: conv_dto(c.resume),
+        messages: c
+            .messages
+            .into_iter()
+            .map(|m| MessageIaDto { rang: m.rang, auteur: m.auteur, contenu: m.contenu, cree_le: m.cree_le })
+            .collect(),
+        mention: MENTION.to_string(),
+    }))
+}
+
+async fn conversation_ajouter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+    Json(m): Json<NouveauMessageIaDto>,
+) -> Res<Json<serde_json::Value>> {
+    profil_de(&se)?;
+    let rang = s
+        .ent
+        .ia_conversation_ajouter(se.etablissement_id, se.user_id, &se.role, id, AuteurMessage::Personne, &m.texte)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "rang": rang })))
+}
+
+async fn conversation_effacer(State(s): State<AppState>, se: EntSession, Path(id): Path<uuid::Uuid>) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent.ia_conversation_effacer(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn preference_lire(State(s): State<AppState>, se: EntSession) -> Res<Json<PreferenceIaDto>> {
+    profil_de(&se)?;
+    let p = s.ent.ia_preference_lire(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    Ok(Json(PreferenceIaDto { ton: p.ton, langue: p.langue }))
+}
+
+async fn preference_poser(State(s): State<AppState>, se: EntSession, Json(p): Json<PreferenceIaDto>) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent
+        .ia_preference_poser(se.etablissement_id, se.user_id, &se.role, &PreferenceIa { ton: p.ton, langue: p.langue })
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn formation_suivie(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent.ia_formation_suivie(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

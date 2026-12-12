@@ -130,3 +130,61 @@ pub struct FiltreJournalIaQuery {
     #[serde(default)]
     pub avant: Option<chrono::DateTime<chrono::Utc>>,
 }
+
+/// `POST /ia/conversations` : ouvre une conversation (sur un élève, ou sans).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleConversationIaDto {
+    #[serde(default)]
+    pub eleve_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub titre: String,
+}
+
+/// Une conversation, sans ses messages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationIaDto {
+    pub id: uuid::Uuid,
+    pub eleve_id: Option<uuid::Uuid>,
+    pub titre: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub maj_le: chrono::DateTime<chrono::Utc>,
+    /// Date d'effacement automatique (la conversation disparaît ensuite).
+    pub effacer_apres: chrono::DateTime<chrono::Utc>,
+}
+
+/// Un message d'une conversation (`auteur` : `personne` ou `assistant`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageIaDto {
+    pub rang: i32,
+    pub auteur: String,
+    pub contenu: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// `GET /ia/conversations/{id}` : relue en base, jamais fournie par le client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationCompleteIaDto {
+    pub conversation: ConversationIaDto,
+    pub messages: Vec<MessageIaDto>,
+    pub mention: String,
+}
+
+/// `POST /ia/conversations/{id}/messages`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauMessageIaDto {
+    pub texte: String,
+}
+
+/// `GET|PUT /ia/preferences` : listes fermées (ton : `neutre`, `court`, `detaille` ; langue : code à deux ou trois lettres).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreferenceIaDto {
+    pub ton: String,
+    pub langue: String,
+}
+
+/// Filtre de `GET /ia/conversations`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreConversationsIaQuery {
+    #[serde(default)]
+    pub limite: Option<i64>,
+}

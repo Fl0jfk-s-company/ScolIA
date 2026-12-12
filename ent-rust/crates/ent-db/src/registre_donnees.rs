@@ -1039,6 +1039,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
     // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
+    // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
+    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
