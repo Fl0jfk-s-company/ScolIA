@@ -815,6 +815,9 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 23, lot B3 (2026-12-07)
 **2463** `conseils_b3_seance` (la séance : `cns_examen` (appréciation, avis pour l'examen, proposition de passage, de redoublement avec son motif, d'orientation, versionné), `cns_examen_mention`, `cns_examen_historique` et `cns_examen_historique_mention` en ajout seul, `cns_delegues_sortie` en ajout seul ; déclencheur `cns_seance_garde` : écriture seulement pendant la séance ou une réouverture, suppression après clôture ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +5 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2464–2479 libres (B4 : avis sur vœux et spécialités, procès-verbal, synthèse des délégués).
 
+### Socle 23, lot B4 (2026-12-07)
+
+**2464** `conseils_b4_pv` (`cns_pv` : procès-verbal d'un conseil, brouillon puis validé par le président, figé ensuite ; `cns_synthese_delegues` : compte rendu anonyme pour les délégués des parents ; déclencheur `cns_pv_garde` : écriture pendant ou après la séance seulement, rien ne se modifie une fois validé, rien ne se supprime ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +2 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2465–2479 libres (B6 : bulletins).
 ### Socle 49 (paie), lot RH1a (2026-12-07)
 **2981** `paie_rh1_salaries` (`ent_rh_employeur`, `ent_rh_salarie` à NIR et IBAN scellés, `ent_rh_salarie_iban_demande` validée par une autre personne, `ent_rh_journal` en ajout seul ; RLS posée dans la migration). Fin de tableau de `migrate.rs`, plage 2980–2999 : 2980 et 2982–2999 libres (2982 pièces du dossier au lot RH1b, 2994 RLS et registre des tables RH suivantes). `MIGRATION_TAG` inchangé. Compte RLS de `tests_rls.rs` : +4.
 
