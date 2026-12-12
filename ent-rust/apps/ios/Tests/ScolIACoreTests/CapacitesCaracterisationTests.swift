@@ -15,6 +15,9 @@ final class CapacitesCaracterisationTests: XCTestCase {
         Droit(action: "amenagements.lire", portee: "designes"), Droit(action: "eleves.annuaire", portee: "etablissement"),
     ]
 
+    /// Seuls les modules d'origine sont figés : un module neuf a son propre test et ne change pas l'empreinte.
+    private let historiques = Set(ModulesHistoriques.declarations.map(\.module))
+
     private func me(_ role: String, eleveId: String? = nil, portee: String = "complete") -> Me {
         Me(userId: "u1", email: "p@ent.test", etablissementId: "e1", role: role, eleveId: eleveId, portee: portee)
     }

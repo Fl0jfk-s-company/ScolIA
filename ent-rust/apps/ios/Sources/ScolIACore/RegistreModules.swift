@@ -9,6 +9,8 @@ public enum RegistreModules {
             .ecrireFamille,
             .finSeance,
             .personnesAutorisees,
+            declarationNotifications,
+            declarationRencontres,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

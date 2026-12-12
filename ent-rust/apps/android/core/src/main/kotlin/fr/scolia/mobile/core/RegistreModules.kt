@@ -11,6 +11,8 @@ object RegistreModules {
         DECLARATION_ECRIRE_FAMILLE,
         DECLARATION_FIN_SEANCE,
         DECLARATION_PERSONNES_AUTORISEES,
+        declarationNotifications,
+        declarationRencontres,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

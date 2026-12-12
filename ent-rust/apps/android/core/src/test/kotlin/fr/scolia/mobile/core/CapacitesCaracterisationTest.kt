@@ -18,6 +18,9 @@ class CapacitesCaracterisationTest {
         Droit("agenda.lieux.lire", "etablissement"), Droit("amenagements.lire", "designes"), Droit("eleves.annuaire", "etablissement"),
     )
 
+    /** Seuls les modules d'origine sont figés : un module neuf a son propre test et ne change pas l'empreinte. */
+    private val historiques = ModulesHistoriques.declarations.map { it.module }.toSet()
+
     private val dossier: File = File(System.getProperty("scolia.contrat") ?: "../../../contrat/mobile").canonicalFile
 
     private fun me(role: String, eleveId: String? = null, portee: String = "complete") =
