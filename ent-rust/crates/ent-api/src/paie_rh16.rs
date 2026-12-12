@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/rh/moi/bulletins", get(mes_bulletins))
         .route("/rh/moi/bulletins/{id}", get(mon_bulletin))
+        .route("/rh/moi/bulletins/{id}/pdf", get(mon_bulletin_pdf))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -56,4 +57,49 @@ async fn mon_bulletin(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+/// `GET /rh/moi/bulletins/{id}/pdf` : mon bulletin en PDF (RH16b), pièce jointe, jamais mise en cache, lecture journalisée.
+async fn mon_bulletin_pdf(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let (nom, octets) = st
+        .ent
+        .rh_mon_bulletin_pdf_a(s.etablissement_id, s.user_id, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    let mut r = axum::response::Response::new(axum::body::Body::from(octets));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/pdf"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    let sur: String = nom
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        header::HeaderValue::from_str(&format!("attachment; filename=\"{sur}\"")).map_err(
+            |_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "nom de fichier".to_string(),
+                )
+            },
+        )?,
+    );
+    Ok(r)
 }

@@ -5,3 +5,4 @@
 
 GET /rh/moi/bulletins
 GET /rh/moi/bulletins/{id}
+GET /rh/moi/bulletins/{id}/pdf

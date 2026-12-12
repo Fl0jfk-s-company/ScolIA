@@ -299,3 +299,41 @@ async fn rien_d_interne_ne_sort() {
         );
     }
 }
+
+#[tokio::test]
+async fn pdf_du_bulletin_meme_droit_et_meme_journal() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    let id = bulletin(
+        &ent,
+        &b,
+        annee_neuve(),
+        12,
+        true,
+        b.moi,
+        b.contrat_moi,
+        152_000,
+    )
+    .await;
+    let moi = cast.prof.user_id;
+    let (nom, pdf) = ent
+        .rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 9))
+        .await
+        .unwrap();
+    assert!(nom.starts_with("bulletin-") && nom.ends_with(".pdf"));
+    assert!(pdf.starts_with(b"%PDF-"));
+    let lectures: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM ent_paie_bulletin_lecture WHERE bulletin_id = $1")
+            .bind(id)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(lectures, 1);
+    // Le bulletin d'un autre, ou d'un calcul non validé : refus, rien de journalisé.
+    assert!(ent
+        .rh_mon_bulletin_pdf_a(b.c.etab, cast.cpe.user_id, id, t(9, 10))
+        .await
+        .is_err());
+}
