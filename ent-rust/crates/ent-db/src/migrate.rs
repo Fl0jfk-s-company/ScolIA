@@ -992,6 +992,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 30, lot CH2 : journal de l'IA en ajout seul, sans contenu, et marque d'origine du journal métier (2601). Fin de tableau, règle 38.
     m!("2601_ia_journal"),
     // Socle 30, lot CH5a : conversations de l'assistant (2606), préférences et formation (2607). Fin de tableau, règle 38.
+    // Socle 30, lot CH11 : compteurs de consommation du modèle (2604), reconstructibles depuis le journal. Fin de tableau, règle 38.
+    m!("2604_ia_consommation"),
     m!("2606_ia_conversations"),
     m!("2607_ia_preferences"),
 ];

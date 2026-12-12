@@ -1118,6 +1118,8 @@ mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_conversations;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ia_consommation;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ia_exclusion;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac1;

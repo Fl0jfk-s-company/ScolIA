@@ -188,3 +188,16 @@ pub struct FiltreConversationsIaQuery {
     #[serde(default)]
     pub limite: Option<i64>,
 }
+
+/// `GET /ia/consommation` : mon quota du jour et le plafond du mois de l'établissement (compteurs, jamais de contenu).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsommationIaDto {
+    pub appels_aujourdhui: i64,
+    pub quota_jour: i64,
+    pub quota_restant: i64,
+    pub jetons_entree_mois: i64,
+    pub jetons_sortie_mois: i64,
+    /// Estimation prudente (surestimée) ; la facture du fournisseur fait foi.
+    pub cout_estime_mois_centimes: u64,
+    pub plafond_mensuel_centimes: i64,
+}

@@ -16,9 +16,83 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Les compteurs de consommation (plafond, quotas) arrivent avec le lot CH11. Tant qu'ils ne sont pas branchés, toute tâche **avec modèle**
-/// est tenue pour « plafond atteint » : on échoue fermé, jamais ouvert.
-const COMPTEURS_BRANCHES: bool = false;
+/// Mesure d'une demande avec modèle (jetons annoncés par le fournisseur, durée). Aucune mesure pour une demande sans modèle.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MesureIa {
+    pub jetons_entree: Option<i32>,
+    pub jetons_sortie: Option<i32>,
+    pub duree_ms: Option<i32>,
+}
+
+/// Consommation de la personne aujourd'hui et de l'établissement ce mois-ci (heure de Paris), avec modèle seulement (CH11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConsommationIa {
+    pub appels_aujourdhui: i64,
+    pub jetons_entree_mois: i64,
+    pub jetons_sortie_mois: i64,
+    pub cout_estime_mois_centimes: u64,
+}
+
+const JOUR_PARIS: &str = "(now() AT TIME ZONE 'Europe/Paris')::date";
+const DEBUT_MOIS_PARIS: &str = "date_trunc('month', now() AT TIME ZONE 'Europe/Paris')::date";
+
+/// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
+async fn lire_consommation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+) -> Result<ConsommationIa, EntDbError> {
+    let appels: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(nb_appels), 0)::bigint FROM ent_ia_consommation WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
+    ))
+    .bind(etab)
+    .bind(acteur)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (ent, sor): (i64, i64) = sqlx::query_as(&format!(
+        "SELECT COALESCE(SUM(jetons_entree), 0)::bigint, COALESCE(SUM(jetons_sortie), 0)::bigint FROM ent_ia_consommation \
+         WHERE etablissement_id = $1 AND jour >= {DEBUT_MOIS_PARIS}"
+    ))
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(ConsommationIa {
+        appels_aujourdhui: appels,
+        jetons_entree_mois: ent,
+        jetons_sortie_mois: sor,
+        cout_estime_mois_centimes: ent_ia::politique::cout_estime_centimes(
+            ent.max(0) as u64,
+            sor.max(0) as u64,
+        ),
+    })
+}
+
+/// Incrémente **atomiquement** le compteur du jour (une ligne par jour × personne × tâche), dans la transaction de la demande.
+async fn compter_appel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    tache: &str,
+    m: &MesureIa,
+) -> Result<(), EntDbError> {
+    sqlx::query(&format!(
+        "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_appels, jetons_entree, jetons_sortie) \
+         VALUES ($1, {JOUR_PARIS}, $2, $3, 1, $4, $5) \
+         ON CONFLICT (etablissement_id, jour, user_id, tache_code) DO UPDATE SET nb_appels = ent_ia_consommation.nb_appels + 1, \
+         jetons_entree = ent_ia_consommation.jetons_entree + EXCLUDED.jetons_entree, jetons_sortie = ent_ia_consommation.jetons_sortie + EXCLUDED.jetons_sortie"
+    ))
+    .bind(etab)
+    .bind(acteur)
+    .bind(tache)
+    .bind(i64::from(m.jetons_entree.unwrap_or(0).max(0)))
+    .bind(i64::from(m.jetons_sortie.unwrap_or(0).max(0)))
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
 
 /// Domaine du journal métier pour les changements de réglage de l'IA.
 pub const DOMAINE_JOURNAL_IA: &str = "ia";
@@ -308,11 +382,25 @@ impl PgEnt {
             .map_err(db)?;
         }
         let (action, libelle) = if actif {
-            ("ia.fournisseur_actif", "Fournisseur de modèle de l'assistant activé")
+            (
+                "ia.fournisseur_actif",
+                "Fournisseur de modèle de l'assistant activé",
+            )
         } else {
-            ("ia.fournisseur_coupe", "Fournisseur de modèle de l'assistant coupé")
+            (
+                "ia.fournisseur_coupe",
+                "Fournisseur de modèle de l'assistant coupé",
+            )
         };
-        journaliser(&mut tx, etab, action, libelle, acteur, serde_json::json!({})).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            action,
+            libelle,
+            acteur,
+            serde_json::json!({}),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(actif)
     }
@@ -364,7 +452,8 @@ impl PgEnt {
                 let ligne = ouvertures
                     .iter()
                     .find(|o| o.tache_code == t.code && o.profil == profil);
-                let ouverte = ligne.map_or(!t.avec_modele && profil == Profil::Personnel, |o| o.ouverte);
+                let ouverte =
+                    ligne.map_or(!t.avec_modele && profil == Profil::Personnel, |o| o.ouverte);
                 (t.code, t.avec_modele, ouverte)
             })
             .collect())
@@ -379,15 +468,28 @@ impl PgEnt {
         tache_code: &str,
         avec_modele: bool,
         succes: bool,
+        mesure: MesureIa,
     ) -> Result<(), EntDbError> {
         let tache = ent_ia::tache(tache_code).ok_or_else(|| refus("tâche inconnue"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libelle = format!(
             "Demande à l'assistant : {tache_code} ({}, {})",
-            if avec_modele { "avec modèle" } else { "sans modèle" },
+            if avec_modele {
+                "avec modèle"
+            } else {
+                "sans modèle"
+            },
             if succes { "réponse" } else { "sans réponse" }
         );
-        journaliser(&mut tx, etab, "ia.demande", &libelle, acteur, serde_json::json!({})).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "ia.demande",
+            &libelle,
+            acteur,
+            serde_json::json!({}),
+        )
+        .await?;
         crate::ia_journal::ecrire_journal(
             &mut tx,
             etab,
@@ -402,20 +504,78 @@ impl PgEnt {
                     crate::ia_journal::DecisionJournal::Indisponible
                 },
                 fournisseur_code: avec_modele.then_some("mistral"),
-                jetons_entree: None,
-                jetons_sortie: None,
-                duree_ms: None,
+                jetons_entree: mesure.jetons_entree,
+                jetons_sortie: mesure.jetons_sortie,
+                duree_ms: mesure.duree_ms,
                 capacites: tache
                     .capacites
                     .iter()
-                    .map(|c| crate::ia_journal::CapaciteJournal { capacite_id: c, nb_lignes: 0, refusee: false })
+                    .map(|c| crate::ia_journal::CapaciteJournal {
+                        capacite_id: c,
+                        nb_lignes: 0,
+                        refusee: false,
+                    })
                     .collect(),
                 donnees: vec![("C0", 0)],
             },
         )
         .await?;
+        if avec_modele {
+            compter_appel(&mut tx, etab, acteur, tache.code, &mesure).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Ma consommation du jour et celle de l'établissement ce mois-ci (`ia.utiliser` ou `ia.parametrer`). Compteurs seulement, aucun contenu.
+    pub async fn ia_consommation(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ConsommationIa, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
+            .await?
+        {
+            self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = lire_consommation(&mut tx, etab, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
+    /// Reconstruit les compteurs depuis le journal de l'IA (`ia.parametrer`), après perte ou suppression volontaire de la table. Les demandes
+    /// avec modèle du journal redonnent exactement les compteurs (une ligne de journal = un appel). Renvoie le nombre de lignes reconstruites.
+    pub async fn ia_consommation_reconstruire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<u64, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("DELETE FROM ent_ia_consommation WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let n = sqlx::query(
+            "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_appels, jetons_entree, jetons_sortie) \
+             SELECT etablissement_id, (created_at AT TIME ZONE 'Europe/Paris')::date, acteur_user_id, tache_code, count(*)::int, \
+             COALESCE(SUM(jetons_entree), 0), COALESCE(SUM(jetons_sortie), 0) FROM ent_ia_journal \
+             WHERE etablissement_id = $1 AND mode = 'avec_modele' GROUP BY 1, 2, 3, 4",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
     }
 
     /// Coupe-circuit (AST-221) : coupe l'assistant tout de suite, sans rien effacer. Redemander est sans effet.
@@ -553,12 +713,22 @@ impl PgEnt {
         } else {
             true
         };
+        let conso = if tache.avec_modele {
+            lire_consommation(&mut tx, etab, acteur).await?
+        } else {
+            ConsommationIa::default()
+        };
         tx.commit().await.map_err(db)?;
+        // Dépassement : arrêt propre du **modèle** seulement ; le déterministe continue (R-CH25).
+        let plafond_atteint = tache.avec_modele
+            && conso.cout_estime_mois_centimes >= u64::from(reglage.plafond_mensuel_centimes);
+        let quota_atteint =
+            tache.avec_modele && conso.appels_aujourdhui >= i64::from(reglage.quota_jour(profil));
         let etat = Etat {
             reglage: &reglage,
             ouvertures: &ouvertures,
-            plafond_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
-            quota_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
+            plafond_atteint,
+            quota_atteint,
             fournisseur_disponible,
         };
         Ok(decider(

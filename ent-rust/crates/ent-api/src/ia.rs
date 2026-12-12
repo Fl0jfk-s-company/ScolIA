@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::ia_conversations::{AuteurMessage, ConversationResume, PreferenceIa};
-use ent_db::ia_repo::IaReglageModif;
+use ent_db::ia_repo::{IaReglageModif, MesureIa};
 use ent_ia::{Mode, NiveauConfirmation, Profil, Refus};
 use ent_ia_fournisseurs::mistral::{ConfigMistral, Mistral, MODELE_PAR_DEFAUT};
 use ent_ia_fournisseurs::{DemandeIa, FournisseurIa, MessageIa, Role};
@@ -38,6 +38,11 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/taches-ouvertes", put(ouvrir_tache))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
+        .route("/ia/consommation", get(consommation))
+        .route(
+            "/ia/consommation/reconstruire",
+            post(consommation_reconstruire),
+        )
         .route("/ia/taches/{tache}", post(lancer_tache))
         .route(
             "/ia/conversations",
@@ -266,6 +271,7 @@ async fn lancer_tache(
         .await
         .map_err(map_db)?
         .map_err(refus_http)?;
+    let mut mesure = MesureIa::default();
     let (mode, texte) = match (t.code, decision.mode) {
         ("assistant.etat", _) => {
             let r = s
@@ -305,7 +311,14 @@ async fn lancer_tache(
             let propre = saisie.replace("<texte>", "").replace("</texte>", "");
             let Some(m) = mistral() else {
                 s.ent
-                    .ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false)
+                    .ia_tracer_demande(
+                        se.etablissement_id,
+                        se.user_id,
+                        t.code,
+                        true,
+                        false,
+                        MesureIa::default(),
+                    )
                     .await
                     .map_err(map_db)?;
                 return Err(refus_http(Refus::ModeleIndisponible));
@@ -326,12 +339,27 @@ async fn lancer_tache(
                     .budget_jetons
                     .min(ent_ia_fournisseurs::mistral::MAX_JETONS_SORTIE),
             };
+            let debut = std::time::Instant::now();
             match m.completer(&demande).await {
-                Ok(rep) => ("avec_modele", rep.texte.trim().to_string()),
+                Ok(rep) => {
+                    mesure = MesureIa {
+                        jetons_entree: i32::try_from(rep.jetons_entree).ok(),
+                        jetons_sortie: i32::try_from(rep.jetons_sortie).ok(),
+                        duree_ms: i32::try_from(debut.elapsed().as_millis()).ok(),
+                    };
+                    ("avec_modele", rep.texte.trim().to_string())
+                }
                 Err(_) => {
                     // Aucun détail du fournisseur, aucun repli (R-CH13, R-CH21).
                     s.ent
-                        .ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false)
+                        .ia_tracer_demande(
+                            se.etablissement_id,
+                            se.user_id,
+                            t.code,
+                            true,
+                            false,
+                            MesureIa::default(),
+                        )
                         .await
                         .map_err(map_db)?;
                     return Err(refus_http(Refus::ModeleIndisponible));
@@ -352,6 +380,7 @@ async fn lancer_tache(
             t.code,
             mode == "avec_modele",
             true,
+            mesure,
         )
         .await
         .map_err(map_db)?;
@@ -557,4 +586,43 @@ async fn formation_suivie(State(s): State<AppState>, se: EntSession) -> Res<Stat
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ma consommation du jour (quota) et celle de l'établissement ce mois-ci (plafond) : compteurs seulement, jamais de contenu.
+async fn consommation(State(s): State<AppState>, se: EntSession) -> Res<Json<ConsommationIaDto>> {
+    profil_de(&se)?;
+    let r = s
+        .ent
+        .ia_reglage(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    let c = s
+        .ent
+        .ia_consommation(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    let quota = i64::from(r.quota_jour(Profil::Personnel));
+    Ok(Json(ConsommationIaDto {
+        appels_aujourdhui: c.appels_aujourdhui,
+        quota_jour: quota,
+        quota_restant: (quota - c.appels_aujourdhui).max(0),
+        jetons_entree_mois: c.jetons_entree_mois,
+        jetons_sortie_mois: c.jetons_sortie_mois,
+        cout_estime_mois_centimes: c.cout_estime_mois_centimes,
+        plafond_mensuel_centimes: i64::from(r.plafond_mensuel_centimes),
+    }))
+}
+
+/// Reconstruit les compteurs depuis le journal (`ia.parametrer`).
+async fn consommation_reconstruire(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<serde_json::Value>> {
+    profil_de(&se)?;
+    let n = s
+        .ent
+        .ia_consommation_reconstruire(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "lignes": n })))
 }
