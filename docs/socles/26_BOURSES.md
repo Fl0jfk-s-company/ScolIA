@@ -52,7 +52,7 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | **B0** | campagnes, dossiers, instruction, accord, refus, annulation, historique (API, base, RLS, tests) | ce lot |
 | B1 | lecture par la famille et l'élève majeur (`GET /moi/bourses`, écran web `/web/mes-bourses`) ; **motif codé** (Q5) | **fait** (migration 2611). Reste : notification de décision, pièces justificatives (socle 7), mobile (après la PR 364 des factures) |
 | B2 | barème par échelon par campagne (reprise de `ent_fin_bourse_bareme`), montant proposé à l'accord, **échelon borné par le cycle (collège 1 à 3, lycée 1 à 6)**, plafonds de ressources de l'année [H] | à faire |
-| B3 | branchement sur la facturation : déduction de l'accord (`mode = deduction`) **par trimestre**, fin de la double source `ent_eleve_bourse` | à faire |
+| B3 | branchement sur la facturation : déduction de l'accord (`mode = deduction`) au prorata des mois dus, fin de la double source `ent_eleve_bourse` (dès qu'un dossier non annulé existe pour l'élève et l'année, l'ancienne source se tait) ; `mode = famille` ne déduit rien | **fait** (aucune migration ; `finances.rs`, test `b3_accord_du_dossier_deduit_de_la_facture_sans_double_source`) |
 | B4 | versement à la famille **en trois échéances trimestrielles** (`ent_echeance_bourse`), reliquat après déduction, rapprochement avec le socle 25 | à faire |
 | B5 | fonds social : commission, décision anonymisée, plafond annuel | à faire |
 | B6 | aides locales (région, département), quotient familial | à faire |
