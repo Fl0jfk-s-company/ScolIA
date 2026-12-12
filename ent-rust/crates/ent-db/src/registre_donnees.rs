@@ -237,6 +237,12 @@ const N_ESPACE_RESERVATION: Neutralisation = Neutralisation::Maj {
     set: "liberee_le = now(), liberee_motif = 'restauration'",
     ou: "confirmee_le IS NULL AND liberee_le IS NULL",
 };
+/// Brouillons d'action (socle 30, CH3a) : à la restauration, un brouillon `propose` passe `expire` et un brouillon `confirme` (exécution
+/// interrompue) passe `echec` : ce sont les seules sorties que la garde de la table autorise depuis ces deux états.
+const N_BROUILLON_OUVERT: Neutralisation = Neutralisation::Maj {
+    set: "etat = CASE etat WHEN 'propose' THEN 'expire' ELSE 'echec' END",
+    ou: "etat IN ('propose', 'confirme')",
+};
 const N_PUSH_DEVICE: Neutralisation = Neutralisation::Maj {
     set: "revoked_at = now(), revoque_motif = 'restauration'",
     ou: "revoked_at IS NULL",
@@ -515,6 +521,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bilan_cycle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bilan_cycle_composante", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par ent_bilan_cycle"),
     t("ent_bourse_type", "finances", Portee::Etablissement),
+    // Socle 30 (assistant IA), lot CH3a (2602) : brouillons d'action (assistant, palette, règles, contrôles). Les brouillons ouverts sont
+    // expirés à la restauration (E9) : une base restaurée ne doit jamais laisser confirmer une action préparée avant la panne.
+    t("ent_brouillon_action", "conformite", Portee::Etablissement).perso().neutralise(N_BROUILLON_OUVERT),
+    t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
+    t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),

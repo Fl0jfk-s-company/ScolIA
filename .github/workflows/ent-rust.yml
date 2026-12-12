@@ -25,6 +25,10 @@ concurrency:
   group: ent-rust-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/ENT' }}
 
+# CI par grappe (12-12) : une PR ordinaire ne passe que formatage, audits, clippy et frontend-lint (~50 min de
+# runner au lieu de ~580). La suite complète (archives, 20 tranches de tests, builds release, tests frontend)
+# ne tourne que sur ENT, workflow_dispatch et les branches `grappe/*` (intégration de 5 PR au plus). ENT n'avance
+# que par une grappe entièrement verte (voir docs/PILOTAGE.md).
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"          # inutile en CI, alourdit le cache
@@ -66,16 +70,28 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.20.2,cargo-audit@0.22.2
-      - name: cargo deny (vulnérabilités, licences, doublons, provenance)
+      - name: cargo deny (licences, doublons, provenance — bloquant)
         run: |
-          cargo deny --manifest-path ent-rust/Cargo.toml check
-          cargo deny --manifest-path ent-rust/web/Cargo.toml check
-      - name: cargo audit — backend
-        working-directory: ent-rust
-        run: cargo audit
-      - name: cargo audit — frontend
-        working-directory: ent-rust/web
-        run: cargo audit
+          cargo deny --manifest-path ent-rust/Cargo.toml check bans licenses sources
+          cargo deny --manifest-path ent-rust/web/Cargo.toml check bans licenses sources
+      # Les avis de sécurité dépendent de la date, pas du code : un nouvel avis ou une version retirée de crates.io
+      # rendait rouge TOUTES les PR d'un coup (9 des 60 derniers runs rouges). Sur une PR ordinaire ils restent
+      # visibles (avertissement) sans bloquer ; ils BLOQUENT sur ENT, workflow_dispatch et les branches grappe/*,
+      # donc aucune dépendance vulnérable n'entre dans ENT. Le correctif de dépendance se verse par une grappe.
+      - name: cargo deny advisories et cargo audit
+        run: |
+          rouge=0
+          for m in ent-rust ent-rust/web; do
+            cargo deny --manifest-path "$m/Cargo.toml" check advisories || rouge=1
+            (cd "$m" && cargo audit) || rouge=1
+          done
+          if [ "$rouge" = 1 ]; then
+            if [ "${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/') }}" = "true" ]; then
+              echo "::error::avis de sécurité ou crate retirée : bloquant sur ENT et les grappes"
+              exit 1
+            fi
+            echo "::warning::avis de sécurité ou crate retirée (non bloquant sur une PR ordinaire, bloquant dans la grappe)"
+          fi
 
   # ---------------------------------------------------------------------------------------------
   # Backend en parallèle (cf. docs/PILOTAGE.md, règle 4). Avant : un seul job de 1 h 45 à 3 h 30
@@ -127,7 +143,7 @@ jobs:
 
   backend-archive:
     name: Backend — compilation des binaires de test (archives nextest)
-    if: github.event.pull_request.draft != true
+    if: github.event.pull_request.draft != true && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
     timeout-minutes: 80
     env:
@@ -392,6 +408,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v8
+        if: needs.backend-archive.result == 'success'
         with:
           pattern: "{inventaire,execution-*}"
           path: ${{ runner.temp }}/resultats
@@ -462,12 +479,22 @@ jobs:
         run: |
           set -eu
           echo "lint=${{ needs.backend-lint.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
-          for r in "${{ needs.backend-lint.result }}" "${{ needs.backend-archive.result }}" "${{ needs.tests-labo.result }}" "${{ needs.tests-sans-labo.result }}" "${{ needs.portee.result }}"; do
+          complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
+          for r in "${{ needs.backend-lint.result }}" "${{ needs.portee.result }}"; do
             if [ "$r" != "success" ]; then
               echo "::error::un job requis n'est pas vert ($r) — voir les jobs ci-dessus"
               exit 1
             fi
           done
+          # Archive et tests : requis en CI complète (ENT, grappe/*, dispatch) ; sautés sur une PR ordinaire.
+          for r in "${{ needs.backend-archive.result }}" "${{ needs.tests-labo.result }}" "${{ needs.tests-sans-labo.result }}"; do
+            if [ "$complet" = "true" ]; then
+              [ "$r" = "success" ] || { echo "::error::CI complète : un job de tests n'est pas vert ($r)"; exit 1; }
+            else
+              case "$r" in skipped|success) ;; *) echo "::error::job de tests : $r"; exit 1;; esac
+            fi
+          done
+          [ "$complet" = "true" ] || echo "PR ordinaire : tests complets sautés, ils tourneront dans la grappe (branche grappe/*)."
           # RLS stricte : requise sur ENT seulement (règle 27). Sur une branche, « ignoré » est attendu.
           if [ "${{ github.ref }}" = "refs/heads/ENT" ]; then
             [ "${{ needs.tests-rls-stricte.result }}" = "success" ] || { echo "::error::RLS stricte non verte sur ENT (${{ needs.tests-rls-stricte.result }})"; exit 1; }
@@ -571,7 +598,7 @@ jobs:
   frontend-build-wasm:
     name: Frontend — build release WebAssembly + précompression
     needs: portee
-    if: needs.portee.outputs.frontend == 'true'
+    if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -612,7 +639,7 @@ jobs:
   frontend-build-serveur:
     name: Frontend — build release du serveur
     needs: portee
-    if: needs.portee.outputs.frontend == 'true'
+    if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -673,7 +700,7 @@ jobs:
   frontend-archive:
     name: Frontend — compilation des binaires de test (archive nextest)
     needs: portee
-    if: needs.portee.outputs.frontend == 'true'
+    if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
     # 4-12 : à froid (cache absent), l'archive dépasse 60 min sur un runner lent (annulée à 65 min, run 47341602277) ;
     # 120 min laissent le premier run finir et remplir le cache, les suivants repassent à ~30 min.
@@ -873,8 +900,14 @@ jobs:
           PY
       - run: |
           echo "lint=${{ needs.frontend-lint.result }} wasm=${{ needs.frontend-build-wasm.result }} serveur=${{ needs.frontend-build-serveur.result }} archive=${{ needs.frontend-archive.result }} tests=${{ needs.frontend-tests.result }}"
-          for r in "${{ needs.frontend-lint.result }}" "${{ needs.frontend-build-wasm.result }}" "${{ needs.frontend-build-serveur.result }}" "${{ needs.frontend-archive.result }}" "${{ needs.frontend-tests.result }}"; do
-            [ "$r" = "success" ] || { echo "::error::une partie du frontend n'est pas verte ($r)"; exit 1; }
+          [ "${{ needs.frontend-lint.result }}" = "success" ] || { echo "::error::frontend-lint n'est pas vert (${{ needs.frontend-lint.result }})"; exit 1; }
+          complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
+          for r in "${{ needs.frontend-build-wasm.result }}" "${{ needs.frontend-build-serveur.result }}" "${{ needs.frontend-archive.result }}" "${{ needs.frontend-tests.result }}"; do
+            if [ "$complet" = "true" ]; then
+              [ "$r" = "success" ] || { echo "::error::une partie du frontend n'est pas verte ($r)"; exit 1; }
+            else
+              case "$r" in skipped|success) ;; *) echo "::error::frontend : $r"; exit 1;; esac
+            fi
           done
 
   # ---------------------------------------------------------------------------------------------

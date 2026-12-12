@@ -997,6 +997,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2765_examens_ex6_jour_j"),
     // Socle 38 examens, lot EX7 (2766, sujets confidentiels, auteurs, journal d'accès, impressions ; **fin de tableau**, règle 38).
     m!("2766_examens_ex7_sujets"),
+    // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
+    m!("2602_brouillons_action"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
