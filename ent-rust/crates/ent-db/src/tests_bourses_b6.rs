@@ -8,7 +8,7 @@ use chrono::Duration;
 use uuid::Uuid;
 
 fn annee_libre() -> String {
-    let n = (Uuid::new_v4().as_u128() % 200) as i32 + 2600;
+    let n = (Uuid::new_v4().as_u128() % 200) as i32 + 2000; // année valide : 1990..=2200 (annee_scolaire_valide)
     format!("{n}-{}", n + 1)
 }
 
