@@ -156,6 +156,8 @@ pub const FORMULAIRES_FRM: &str = "/web/frm";
 pub const FORMULAIRES_A_REPONDRE: &str = "/web/frm/a-repondre";
 /// Finances (S2-9) : comptabilité (personnel) et factures des payeurs (familles).
 pub const COMPTABILITE: &str = "/web/comptabilite";
+pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
+pub const RESTAURATION: &str = "/web/restauration";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
 pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 pub const MES_FACTURES: &str = "/web/mes-factures";
@@ -615,6 +617,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // S2-9 : comptabilité selon le moteur de droits (rôles paramétrés compris).
     if moteur.peut_lire_facturation() {
         v.push(entree("Comptabilité", COMPTABILITE, NomIcone::Salle));
+        v.push(entree(
+            "Grilles tarifaires",
+            GRILLES_TARIFAIRES,
+            NomIcone::Salle,
+        ));
+    }
+    // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
+    if moteur.peut_scanner_repas() {
+        v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
     }
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));
