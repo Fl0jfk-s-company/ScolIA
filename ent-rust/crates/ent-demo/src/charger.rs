@@ -565,15 +565,9 @@ pub async fn charger_familles(
     Ok(r)
 }
 
-/// Comptes du plan livré qui manquent au jeu (répétition à blanc du 2026-12-11, B5d).
-const COMPTES_MANQUANTS: [(&str, &str); 6] = [
-    ("215400", "Matériel et outillage"),
-    ("218100", "Installations générales, agencements"),
-    ("442100", "Prélèvement à la source"),
-    ("613000", "Locations"),
-    ("622000", "Rémunérations d'intermédiaires et honoraires"),
-    ("741100", "Subventions d'exploitation"),
-];
+/// Comptes du plan livré qui manquent au jeu. Vide depuis la renumérotation du jeu vers les comptes du plan livré
+/// (218400, 437000, 613500, 622600, 215000, 741000).
+const COMPTES_MANQUANTS: [(&str, &str); 0] = [];
 
 /// Palier 7 : comptabilité. Aucun profil n'a les droits comptables par défaut (D-017) : on crée le rôle « Comptable (démo) »
 /// avec les droits de lecture, saisie, validation, paramétrage, export et budget, attribué aux comptes de la compta, de la
