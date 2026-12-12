@@ -621,13 +621,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_exercice", "comptabilite", Portee::Etablissement),
     t("ent_cg_geste", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_journal", "comptabilite", Portee::Etablissement),
-<<<<<<< HEAD
     t("ent_cg_lettrage", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_lettrage_ligne", "comptabilite", Portee::Etablissement).exc(Exception::SansHorodatage, "liaison lot ↔ ligne d'écriture en ajout seul : la date est celle du lot (`ent_cg_lettrage.lettre_le`)").export(),
-=======
     t("ent_cg_note_version", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_parametre", "comptabilite", Portee::Etablissement).export(),
->>>>>>> 6f29e79f5 (Socle 48, lot CG19 : paramètres réglementaires datés et notes de version (migration 2991))
     t("ent_cg_periode", "comptabilite", Portee::Etablissement),
     t("ent_cg_revision_compte", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_schema", "comptabilite", Portee::Etablissement),
