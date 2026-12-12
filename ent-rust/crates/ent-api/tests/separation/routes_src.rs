@@ -26,6 +26,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/messagerie_m3.rs"),
     include_str!("../../src/messagerie_m2_m4.rs"),
     include_str!("../../src/comptabilite.rs"),
+    include_str!("../../src/paie_rh.rs"),
     include_str!("../../src/competences_c1.rs"),
     include_str!("../../src/competences_c2.rs"),
     include_str!("../../src/competences_c7.rs"),
@@ -170,6 +171,7 @@ pub const SOURCES: &[&str] = &[
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
     "comptabilite.rs",
+    "paie_rh.rs",
     "competences_c1.rs",
     "competences_c2.rs",
     "competences_c7.rs",

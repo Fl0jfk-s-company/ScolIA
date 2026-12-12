@@ -917,6 +917,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
+    let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::finances_grilles::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
