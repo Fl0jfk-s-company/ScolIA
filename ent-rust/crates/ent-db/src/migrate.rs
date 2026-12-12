@@ -970,6 +970,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3900_echanges_parametres"),
     m!("3901_echanges_reception_lot"),
     m!("3902_echanges_enregistrements"),
+    // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2613_bourses_b4_echeances"),
     // Socle 22, lot C7a (2451 : échelles propres à un élément, motif interne d'un « non évaluable » ; **fin de tableau**, règle 38).
     m!("2451_competences_c7a_echelles_motifs"),
     // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).

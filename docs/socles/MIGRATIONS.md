@@ -885,3 +885,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 30, lot CH3a (2026-12-12)
 **2602** `brouillons_action` (`ent_brouillon_action` : brouillon d'action de l'assistant, de la palette, d'une règle ou d'un contrôle, état `propose` / `confirme` / `execute` / `abandonne` / `expire` / `refuse_reverification` / `echec`, empreinte SHA-256 en hexadécimal, destinataire personne ou file d'un type de mission, jamais les deux ; `ent_brouillon_parametre` : une seule colonne de valeur remplie selon le type ; `ent_brouillon_element` : 50 éléments au plus ; `ent_brouillon_evenement` : ajout seul). Gardes par déclencheur : un brouillon ne se modifie pas (seul l'état change, selon la table du domaine), le journal est en ajout seul. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS ; neutralisées à la restauration (brouillons ouverts → `expire`).
+
+### Socle 26, lot B4 (2026-12-12)
+**2613** `bourses_b4_echeances` (table `brs_echeance` : trois échéances trimestrielles d'un accord en mode `famille`, `prevue` → `versee` (date, référence) ou `annulee`, définitif ensuite ; aucune suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6429 : `MIGRATION_TAG` inchangé. RLS posée.
