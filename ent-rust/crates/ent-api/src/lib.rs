@@ -74,6 +74,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod comptabilite_reglementaire;
 mod materiel;
 mod messagerie_m2_m4;
 mod messagerie_m3;

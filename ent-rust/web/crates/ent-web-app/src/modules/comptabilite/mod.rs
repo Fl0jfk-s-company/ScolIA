@@ -6,6 +6,7 @@
 mod budget;
 mod lettrage;
 mod modele;
+mod reglementation;
 
 use ent_types::comptabilite::{EcritureDto, ExerciceDto};
 use ent_web_api::ApiError;
@@ -28,6 +29,7 @@ use modele::{
     phrase_integrite, phrase_non_reparti, phrase_rapport_faits, phrase_totaux, totaux_balance,
     LigneSaisie,
 };
+use reglementation::Reglementation;
 
 #[component]
 pub fn PageEcritures() -> impl IntoView {
@@ -96,6 +98,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <BalanceCabinet exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Plan plan=plan ecriture=ecriture/>
+                <Reglementation rev=budget_rev ecriture=ecriture/>
             }.into_any(),
         }}
     }

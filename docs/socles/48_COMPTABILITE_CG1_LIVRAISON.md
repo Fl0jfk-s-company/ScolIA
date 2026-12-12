@@ -41,3 +41,10 @@ Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), eng
 - Écran web : trois sections ajoutées à `/web/comptabilite/ecritures` (Lettrage, Rapprochement avec la balance du cabinet, Dossier de révision). Aucun nom de famille : tiers par numéro, nom avec `facturation.lire` seulement (serveur).
 - Mobile : sans objet pour ce lot (travail de comptable, web seulement, `CG-M1` couvre les écrans mobiles de la comptabilité).
 - Vérifié en local : scénario complet sur PostgreSQL (lettrage, délettrage, auto, import, écarts, justification, annulation, revue, immuabilité) ; tests unitaires des fonctions pures ; clippy et tests de l'écran. Non exécutés en local (mémoire du bac à sable) : les tests `ent-db` et `ent-api` de ce lot, à jouer en CI.
+## Veille réglementaire (lot CG19, migration 2991)
+
+- Catalogue de paramètres datés (R-CG33) : seuils de la commande publique (40 000 € puis 60 000 € HT au 1-4-2026, travaux, seuil européen), taux de TVA, référence de texte de la TVA (CGI jusqu'au 31-12-2026, CIBS au 1-1-2027), version du plan ANC, format du FEC, formats de facture électronique. `POST /comptabilite/reglementation/initialiser` pose les valeurs de départ ; celles marquées « [V-sec] » dans leur source sont à confirmer avec le cabinet.
+- `GET /comptabilite/reglementation/parametres?date=` (valeur en vigueur et prochain changement), `.../parametres/historique?cle=`, `POST .../parametres` (nouvelle valeur strictement postérieure, source obligatoire, genre respecté), `GET/POST .../notes` (notes de version, CGA-362). Lecture `comptabilite.lire`, écriture `comptabilite.parametrer`.
+- Écran : section « Veille réglementaire » de `/web/comptabilite/ecritures`.
+- Non-régression : test `catalogue_coherent_et_fige` (clés uniques, dates croissantes, genre, valeurs clés figées) et test de la valeur en vigueur à une date.
+- Hors lot : branchement des seuils sur les contrôles d'achats (CG3/CG4, PR ouvertes) : ils liront ces paramètres.
