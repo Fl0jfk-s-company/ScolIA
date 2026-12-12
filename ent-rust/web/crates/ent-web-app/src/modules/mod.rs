@@ -58,6 +58,7 @@ pub mod messagerie;
 pub mod messagerie_suivi;
 pub mod notifications;
 pub mod offre_gestion;
+pub mod paie_mon_espace;
 pub mod palette;
 pub mod periodisations_structure;
 pub mod personnels_annuaire;

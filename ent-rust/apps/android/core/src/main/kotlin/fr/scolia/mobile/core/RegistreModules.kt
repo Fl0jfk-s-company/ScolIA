@@ -6,9 +6,10 @@ package fr.scolia.mobile.core
  * déclaration n'est oubliée, que les identifiants sont uniques et que l'ordre d'affichage l'est aussi.
  */
 object RegistreModules {
-    val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
-        RetardsModule.declaration,
-    )
+    val declarations: List<DeclarationModule> = ModulesHistoriques.declarations +
+        declarationNotifications +
+        declarationRencontres +
+        RetardsModule.declaration
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
 }
