@@ -79,9 +79,9 @@ mod personnels_repartition;
 mod personnels_revue;
 mod portail;
 mod referentiel;
-mod retards;
 mod referentiel_admin;
 pub mod restauration;
+mod retards;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
@@ -130,6 +130,7 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
@@ -139,7 +140,6 @@ pub use sante_consignes::{
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
-pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,
