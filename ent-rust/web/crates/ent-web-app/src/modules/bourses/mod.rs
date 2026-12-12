@@ -7,6 +7,6 @@ mod fonds;
 pub mod modele;
 mod personnel;
 
-pub use fonds::{PageFondsSocial, ADRESSE_FONDS};
 pub use famille::{PageBoursesFamille, ADRESSE_MES_BOURSES};
+pub use fonds::{PageFondsSocial, ADRESSE_FONDS};
 pub use personnel::{PageBoursesPersonnel, ADRESSE_BOURSES};

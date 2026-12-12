@@ -150,7 +150,8 @@ pub use vie_scolaire::DecisionApi;
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
 pub use bourses::{
-    CampagneBourse, DemandeFonds, DemandeFondsCommission, DossierBourse, DossierBourseFamille, FondsBourse,
+    CampagneBourse, DemandeFonds, DemandeFondsCommission, DossierBourse, DossierBourseFamille,
+    FondsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
