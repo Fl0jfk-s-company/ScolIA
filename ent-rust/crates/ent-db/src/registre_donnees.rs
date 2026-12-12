@@ -1425,6 +1425,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rh_compteur_type", "paie_rh", Portee::Etablissement),
     t("ent_rh_contrat", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_dossier_piece", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_echeance", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_employeur", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_journal", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_piece_attendue", "paie_rh", Portee::Etablissement),
