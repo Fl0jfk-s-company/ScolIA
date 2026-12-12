@@ -73,3 +73,53 @@ pub struct VisiteursPresentsDto {
     pub visites: Vec<VisiteDto>,
     pub depart_non_enregistre: Vec<VisiteDto>,
 }
+
+// ───────────────────────── AC2 : remise d'un élève à une personne ─────────────────────────
+
+/// Une personne qui peut (ou ne doit pas) prendre l'élève. Jamais d'adresse ni de téléphone ici.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneRemiseDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    /// Relation avec l'élève (libellé du lien ou du contact) ; absente pour une personne interdite.
+    #[serde(default)]
+    pub relation: Option<String>,
+}
+
+/// Qui peut prendre l'élève aujourd'hui. Les interdictions sont rendues **sans motif ni fondement**.
+/// `interdiction_sans_cible` : une interdiction sans personne identifiée est en vigueur, on ne peut pas vérifier qui est
+/// à la porte : aucune remise (consigne : appeler la direction).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonnesAutoriseesDto {
+    pub eleve_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub autorisees: Vec<PersonneRemiseDto>,
+    pub interdites: Vec<PersonneRemiseDto>,
+    pub interdiction_sans_cible: bool,
+}
+
+/// Remise d'un élève à une personne identifiée. `motif` : `fin_de_journee`, `sortie_anticipee`, `rendez_vous`,
+/// `maladie_famille`, `autre`. La pièce d'identité doit avoir été vue.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseSaisieDto {
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+    pub motif: String,
+    pub piece_verifiee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+    /// `remis` ou `refuse`.
+    pub issue: String,
+    /// `autorisee`, `interdite`, `sans_cible`, `non_autorisee`.
+    pub verdict: String,
+    #[serde(default)]
+    pub relation: Option<String>,
+    pub motif: String,
+    pub a: DateTime<Utc>,
+}

@@ -20253,8 +20253,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         question: &str,
     ) -> Result<ReponseCopilote, EntDbError> {
-        let r = Role::parse(role).unwrap_or(Role::Parent);
-        let jour = today_utc();
+        // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
+        // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
+        let jour = self.aujourdhui_etablissement(etablissement_id).await?;
         let reponse = match copilote::analyser(question) {
             copilote::Intention::Capacites => ReponseCopilote::new(
                 "capacites",
@@ -20274,7 +20275,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 json!({ "capacites": copilote::CAPACITES }),
             ),
             copilote::Intention::Effectif { classe } => {
-                if !r.can_read_effectif() {
+                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await? {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
@@ -20303,7 +20304,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !r.can_lire_vs_absences() {
+                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await? {
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
                     let depuis = jour - chrono::Duration::days(i64::from(jours));
@@ -20343,7 +20344,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                         })
                         .collect();
                     let mut msg = format!(
-                        "Absences non justifiées ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s).",
+                        "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal.",
                         rows.len()
                     );
                     if !detail.is_empty() {
@@ -20364,7 +20365,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::Impayes => {
-                if !Self::role_can_lire_facturation(role) {
+                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire).await? {
                     ReponseCopilote::refus("impayes", question)
                 } else {
                     let list = self
@@ -20390,7 +20391,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::SansCompte => {
-                if !Self::role_can_manage_eleves(role) {
+                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer).await? {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
@@ -20426,6 +20427,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
         };
+        // Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
+        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        sqlx::query(
+            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(actor_user_id)
+        .bind(&reponse.intention)
+        .bind(reponse.refusee)
+        .bind(nb_nommes)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::internat_nuit::db)?;
+        tx.commit().await.map_err(crate::internat_nuit::db)?;
         Ok(reponse)
     }
 }

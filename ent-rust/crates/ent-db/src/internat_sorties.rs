@@ -581,7 +581,7 @@ async fn remise_pour_tx(
     Ok(remise_de(&code, relation))
 }
 
-async fn remise_sql_tx(
+pub(crate) async fn remise_sql_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,

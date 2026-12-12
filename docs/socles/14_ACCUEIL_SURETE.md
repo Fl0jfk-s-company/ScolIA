@@ -17,9 +17,9 @@
 | Lot | Contenu | État |
 |---|---|---|
 | **AC0** | Registre des visiteurs : arrivée, départ, badge, personne visitée, pièce vue (oui / non), accompagnants, visiteurs présents, relecture journalisée, anonymisation à 6 mois. | **Fait** (`14_ACCUEIL_SURETE_AC0_LIVRAISON.md`) |
-| AC1 | Avis à la personne visitée à l'arrivée (notification, consommateur dédié) ; rendez-vous attendus (lien avec l'agenda, socle 19) ; pré-enregistrement ; export CSV du registre. | à faire |
-| AC2 | Remise d'un élève à une personne autorisée, vérifiée contre le socle 4 (liens, interdictions, autorité) ; sortie anticipée avec avis aux responsables. | à faire |
-| AC3 | Régimes et autorisations de sortie (niveau, régime, emploi du temps), contrôle aux portes (reprend sorties 062–065 et badge 036). | à faire |
+| AC1 | Avis à la personne visitée à l'arrivée ; export CSV du registre. Reste : rendez-vous attendus (socle 19), pré-enregistrement. | **Fait** (PR 293) |
+| AC2 | Remise d'un élève à une personne vérifiée contre le socle 4, refus tracés. Reste : sortie anticipée (assiduité, avis aux responsables) en AC3. | **Fait** (`14_ACCUEIL_SURETE_AC2_LIVRAISON.md`) |
+| AC3 | Sortie anticipée (assiduité, avis aux responsables). Régimes et contrôle aux portes : existant sorties 062–065, badge 036 (écran en AC7). | **Fait** (`14_ACCUEIL_SURETE_AC3_LIVRAISON.md`) |
 | AC4 | Mise en sûreté PPMS : déclenchement d'une alerte, liste des présents en temps réel (élèves via l'appel du socle 12, internes via le port d'I5, visiteurs via AC0, personnels), appel d'urgence par adulte. | à faire |
 | AC5 | Comptes rendus d'exercice PPMS et registre de sécurité ; rappels des exercices obligatoires. | à faire |
 | AC6 | Main courante de l'accueil. | à faire |

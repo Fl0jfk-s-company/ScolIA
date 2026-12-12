@@ -78,6 +78,9 @@ final class ContratClesTests: XCTestCase {
             try await $0.declarerIncident(Signalement.corps(intitule: "Clé USB perdue", description: "", sansDonneePersonnelle: false))
         },
         "rgpd_violations_mes_declarations": { try await $0.mesDeclarations() },
+        "materiel_bien_scan": { try await $0.bienParEtiquette("INF-014") },
+        "materiel_signaler": { try await $0.signalerMateriel(Materiel.corpsBien(bienId: "b1", nature: "panne", urgence: "haute", description: "Écran noir")) },
+        "materiel_mes_demandes": { try await $0.mesDemandesMateriel() },
     ]
 
     /// Réponses sans corps (204) : rien à lire.

@@ -77,6 +77,9 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ),
     // Socle 13, lot D7 : archive des textes disciplinaires effacés (toujours scellés à l'écriture).
     ("ent_dis_archive_texte", &["texte"]),
+    // Socle 49, lot RH1a : NIR et IBAN d'un salarié, IBAN d'une demande en attente (toujours scellés à l'écriture).
+    ("ent_rh_salarie", &["nir_chiffre", "iban_chiffre"]),
+    ("ent_rh_salarie_iban_demande", &["iban_chiffre"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).

@@ -803,8 +803,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::structure_groupes::routes());
     // Socle 42, lot V0a : sorties et voyages scolaires collectifs (`voyages.rs`).
     let r = r.merge(crate::voyages::routes());
+    let r = r.merge(crate::materiel::routes());
+    let r = r.merge(crate::messagerie_m3::routes());
+    let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
+    let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
     let r = r.merge(crate::voyages_achats::routes());
 
@@ -929,6 +934,7 @@ pub fn router() -> Router<AppState> {
     // Finances reliées (socle 2, S2-9 : `finances.rs`).
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
+    let r = r.merge(crate::comptabilite::routes());
     let r = r.merge(crate::finances_grilles::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
@@ -954,7 +960,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in9::routes());
     let r = r.merge(crate::competences_c1::routes());
     let r = r.merge(crate::competences_c2::routes());
+    let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
+    let r = r.merge(crate::bourses_b0::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
@@ -989,6 +997,11 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
+    // Socle 7, lot D12 (courrier) : registre du courrier.
+    let r = r.merge(crate::documents_courrier::routes());
+    let r = r.merge(crate::documents_coffre::routes());
+    // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
+    let r = r.merge(crate::mobile_domaines::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))

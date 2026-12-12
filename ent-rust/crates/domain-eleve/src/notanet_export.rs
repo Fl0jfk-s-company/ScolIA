@@ -1,5 +1,7 @@
-//! Export Notanet / notes bac (P2 stub CSV).
+//! Export de travail Notanet (non officiel) — CSV ; n'est **pas** un fichier Notanet (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use uuid::Uuid;
 
@@ -17,22 +19,14 @@ pub fn render_notanet_csv(lignes: &[LigneNotanet]) -> String {
     for l in lignes {
         out.push_str(&format!(
             "{};{};{};{};{:.2}\n",
-            esc(&l.ine),
-            esc(&l.nom),
-            esc(&l.prenom),
-            esc(&l.matiere),
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.matiere),
             l.note_sur_20
         ));
     }
     out
-}
-
-fn esc(s: &str) -> String {
-    if s.contains(';') || s.contains('"') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
 }
 
 #[derive(Debug, Clone)]

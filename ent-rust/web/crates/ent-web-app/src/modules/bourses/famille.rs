@@ -1,0 +1,56 @@
+//! `/web/mes-bourses` : bourses des enfants du responsable connecté (ou de l'élève majeur). Lecture seule.
+
+use ent_web_api::{ApiError, DossierBourseFamille};
+use ent_web_ui::{AccesRefuse, Badge, EnTetePage, EtatVide, Squelette};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use super::modele::{euros, libelle_mode, ton_statut, NOMS_TRIMESTRES};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+pub const ADRESSE_MES_BOURSES: &str = "/web/mes-bourses";
+
+#[component]
+pub fn PageBoursesFamille() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().bourses_mes_dossiers().await });
+    let recharger = Callback::new(move |_| liste.refetch());
+    view! {
+        <Title text="Bourses"/>
+        <EnTetePage titre="Bourses" sous_titre="Les demandes de bourse de collège et de lycée de vos enfants".to_string()/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement des bourses…"/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables et aux élèves majeurs."/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! {
+                <EtatVide titre="Aucune demande" message="Aucune demande de bourse n'est enregistrée pour vos enfants. Le secrétariat saisit les dossiers déposés."/>
+            }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|d| view! { <Dossier dossier=d/> }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Dossier(dossier: DossierBourseFamille) -> impl IntoView {
+    let titre = format!(
+        "{} {} — {}",
+        dossier.eleve_prenom, dossier.eleve_nom, dossier.annee_scolaire
+    );
+    let etiquette = titre.clone();
+    let ton = ton_statut(&dossier.statut);
+    view! {
+        <section class="pile carte" aria-label=etiquette>
+            <h2 class="vs-section-titre">{titre}</h2>
+            <p>{dossier.campagne_libelle.clone()}" "<Badge libelle=dossier.statut_libelle.clone() ton=ton/></p>
+            {dossier.echelon.map(|e| view! { <p>"Échelon : "<strong>{e}</strong></p> })}
+            {dossier.montant_annuel_centimes.map(|m| view! { <p>"Montant annuel : "<strong>{euros(m)}</strong></p> })}
+            {dossier.mode_versement.as_deref().map(|m| view! { <p>{libelle_mode(m)}</p> })}
+            {dossier.trimestres_centimes.map(|t| view! {
+                <ul>
+                    {t.iter().zip(NOMS_TRIMESTRES).map(|(c, n)| view! { <li>{n}" : "{euros(*c)}</li> }).collect_view()}
+                </ul>
+            })}
+            {dossier.motif_libelle.clone().map(|m| view! { <p>"Motif : "{m}</p> })}
+        </section>
+    }
+}

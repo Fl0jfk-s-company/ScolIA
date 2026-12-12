@@ -14,11 +14,23 @@ enum class Module(val titre: String) {
     AGENDA("Cahier de textes"),
     EDT("Emploi du temps"),
     MESSAGERIE("Messages"),
+    /** Formulaires publiés à remplir (socle 18) : la famille pour son enfant, l'élève pour lui-même. */
+    FORMULAIRES("Formulaires"),
     SIGNALER("Signaler un incident"),
+    /** Matériel (socle 44, M6) : scanner une étiquette, signaler une panne, suivre ses demandes. */
+    MATERIEL("Matériel"),
     /** Inclusion (IN10a) : élèves accompagnés par l'AESH connecté. */
     AESH("Mes élèves"),
     /** Inclusion (IN10a) : aménagements de l'élève, ou de l'enfant pour une famille. */
     MES_AMENAGEMENTS("Mes aménagements"),
+    /** Inclusion (IN10b) : liste du personnel qui lit les aménagements (`amenagements.lire`), avec accusé de lecture. */
+    ELEVES_AMENAGES("Élèves à aménagement"),
+    /** Inclusion (IN10b) : convocations aux réunions de suivi, pour la famille et l'élève. */
+    MES_CONVOCATIONS("Convocations"),
+    /** Fiche élève allégée (socle 2, E10) : recherche, désignation, classe, pastilles autorisées. Personnel seulement. */
+    ELEVES("Élèves"),
+    /** Structure (socle 5) : mes classes, mes groupes et le calendrier de l'établissement, en lecture. Personnel qui enseigne. */
+    MES_CLASSES("Mes classes"),
     PROFIL("Mon compte"),
 }
 
@@ -66,8 +78,8 @@ object Capacites {
         val m = linkedSetOf(Module.ACCUEIL)
         var enseigne = false
         when (profil) {
-            Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.MES_AMENAGEMENTS)
-            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.MES_AMENAGEMENTS)
+            Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.FORMULAIRES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
+            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.MES_AMENAGEMENTS, Module.MES_CONVOCATIONS)
             Profil.PERSONNEL -> {
                 fun a(action: String, portee: (String) -> Boolean = { true }) =
                     droits.any { it.action == action && portee(it.portee) }
@@ -88,9 +100,19 @@ object Capacites {
                 // Registre des violations (socle 27) : tout personnel déclare en trente secondes ; le registre reste
                 // sur le web. Élèves et familles passent par le guichet des droits.
                 if (a("violations.declarer")) m += Module.SIGNALER
+                // Matériel (socle 44, M6) : tout le personnel signale une panne (`agenda.lieux.lire`, hypothèse H de la
+                // conception) ; prêts, inventaire et file de suivi restent sur le web.
+                if (a("agenda.lieux.lire") { it == PORTEE_ETABLISSEMENT }) m += Module.MATERIEL
                 // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
                 // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
                 if (Module.APPEL !in m && Module.VIE_SCOLAIRE !in m && !a("notes.saisir")) m += Module.AESH
+                // Inclusion (IN10b) : liste « élèves à aménagement » du personnel qui lit les aménagements ; le serveur juge
+                // élève par élève (portée) et l'ouverture d'un élève vaut accusé de lecture.
+                if (a(InclusionIn10b.ACTION_LISTE_PROFESSEUR)) m += Module.ELEVES_AMENAGES
+                // Fiche élève allégée (socle 2, E10) : l'annuaire des élèves (`eleves.annuaire`, portée jugée par le serveur).
+                if (a("eleves.annuaire")) m += Module.ELEVES
+                // Structure (socle 5) : « mes cours et mes groupes » en lecture ; aucune gestion de structure sur mobile (D-003).
+                if (enseigne) m += Module.MES_CLASSES
             }
         }
         m += Module.PROFIL
@@ -111,7 +133,7 @@ object Capacites {
     private fun ordreNavigation(modules: List<Module>): List<Module> {
         val prioritaires = listOf(
             Module.ACCUEIL, Module.APPEL, Module.VIE_SCOLAIRE, Module.ABSENCES,
-            Module.MESSAGERIE, Module.NOTES, Module.EDT, Module.AGENDA, Module.SAISIE_NOTES, Module.SIGNALER,
+            Module.MESSAGERIE, Module.NOTES, Module.EDT, Module.AGENDA, Module.SAISIE_NOTES, Module.SIGNALER, Module.MATERIEL,
         )
         val tri = modules.sortedBy { mod -> prioritaires.indexOf(mod).let { if (it < 0) Int.MAX_VALUE else it } }
         // « Mon compte » toujours en dernier.

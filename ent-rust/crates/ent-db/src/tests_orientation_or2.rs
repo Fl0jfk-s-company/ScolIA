@@ -51,7 +51,7 @@ async fn or2_plan_activites_participations() {
     // Activité imposée : public = classe de Léa ; publication fige la liste ; pointage.
     let a = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "impose", None)).await.unwrap();
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT classe_id FROM ent_affectation WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL
-                                                    AND date_debut <= now()::date AND (date_fin IS NULL OR date_fin >= now()::date) LIMIT 1").bind(etab).bind(lea).fetch_optional(pool).await.unwrap();
+                                                    AND date_debut <= ent_aujourdhui_etab($1) AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)) LIMIT 1").bind(etab).bind(lea).fetch_optional(pool).await.unwrap();
     let cible = |classe_id| CibleActivite { niveau_id: None, classe_id, groupe_id: None, eleve_id: None };
     assert!(refus(ent.orientation_public_ajouter_for_actor(etab, adm, "administratif", a, cible(None)).await));
     ent.orientation_public_ajouter_for_actor(etab, adm, "administratif", a, CibleActivite { niveau_id: Some(niveau), classe_id: None, groupe_id: None, eleve_id: None }).await.unwrap();

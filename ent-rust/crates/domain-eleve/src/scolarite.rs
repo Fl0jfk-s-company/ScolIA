@@ -93,7 +93,10 @@ codes! {
 codes! {
     pub enum StatutApprenant {
         Scolaire => "scolaire",
+        Etudiant => "etudiant",
         Apprenti => "apprenti",
+        ApprentiSansContrat => "apprenti_sans_contrat",
+        StagiaireFormationContinue => "stagiaire_formation_continue",
         Autre => "autre",
     }
 }

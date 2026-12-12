@@ -65,6 +65,18 @@ const EXCLUES: &[(&str, &str)] = &[
         "propre à la session : signalement déclaré par la personne elle-même (G5 complément), aucun objet d'autrui visé",
     ),
     (
+        "GET /materiel/interventions",
+        "propre à la session : le non-gestionnaire ne relit que ses propres demandes (M6), aucun objet d'autrui visé",
+    ),
+    (
+        "POST /materiel/interventions",
+        "propre à la session : demande ouverte par la personne elle-même (M6) ; le bien visé est cherché dans son établissement",
+    ),
+    (
+        "GET /materiel/biens/scan",
+        "banc MB2 : parité web / appli pour chaque persona, et refus (404) d'une étiquette d'un autre établissement (M6)",
+    ),
+    (
         "POST /eva/evaluations",
         "refus exacts déjà prouvés par le banc MB2 (autre professeur, parent, élève, autre établissement)",
     ),
@@ -665,7 +677,11 @@ fn sessions_conformes(web: &Value, appli: &Value) -> bool {
             .collect()
     };
     let (cw, ca) = (courante(web), courante(appli));
-    ids(web) == ids(appli) && stable(web) == stable(appli) && cw.len() == 1 && ca.len() == 1 && cw != ca
+    ids(web) == ids(appli)
+        && stable(web) == stable(appli)
+        && cw.len() == 1
+        && ca.len() == 1
+        && cw != ca
 }
 
 macro_rules! monde_ou_skip {

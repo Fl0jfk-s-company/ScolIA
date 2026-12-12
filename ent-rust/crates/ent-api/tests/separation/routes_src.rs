@@ -20,10 +20,16 @@ const METHODES: [(&str, &str); 5] = [
 /// Toutes les sources qui déclarent des routes (routeurs fusionnés par
 /// `routes.rs` : cahier, communication_s28, dossier, edt_s2, évaluations, finances, inscriptions, santé, référentiel, référentiel S2-2, rôles,
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
-pub const SOURCES: [&str; 151] = [
+pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/materiel.rs"),
+    include_str!("../../src/messagerie_m3.rs"),
+    include_str!("../../src/messagerie_m2_m4.rs"),
+    include_str!("../../src/comptabilite.rs"),
     include_str!("../../src/competences_c1.rs"),
     include_str!("../../src/competences_c2.rs"),
+    include_str!("../../src/competences_c7.rs"),
+    include_str!("../../src/bourses_b0.rs"),
     include_str!("../../src/competences_c3.rs"),
     include_str!("../../src/cahier.rs"),
     include_str!("../../src/cahier_c3.rs"),
@@ -126,6 +132,9 @@ pub const SOURCES: [&str; 151] = [
     include_str!("../../src/internat_vie.rs"),
     include_str!("../../src/internat_securite.rs"),
     include_str!("../../src/accueil.rs"),
+    include_str!("../../src/visio.rs"),
+    include_str!("../../src/documents_courrier.rs"),
+    include_str!("../../src/documents_coffre.rs"),
     include_str!("../../src/internat_rentree.rs"),
     include_str!("../../src/voyages_achats.rs"),
     include_str!("../../src/voyages_v0d.rs"),
@@ -168,6 +177,7 @@ pub const SOURCES: [&str; 151] = [
     include_str!("../../src/espaces.rs"),
     include_str!("../../src/formulaires_s18.rs"),
     include_str!("../../src/mobile_labo.rs"),
+    include_str!("../../src/mobile_domaines.rs"),
     include_str!("../../src/rgpd_droits.rs"),
     include_str!("../../src/rgpd_extrait.rs"),
     include_str!("../../src/acces_traces.rs"),
@@ -175,10 +185,13 @@ pub const SOURCES: [&str; 151] = [
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
-pub const NOMS_SOURCES: [&str; 151] = [
+pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "comptabilite.rs",
     "competences_c1.rs",
     "competences_c2.rs",
+    "competences_c7.rs",
+    "bourses_b0.rs",
     "competences_c3.rs",
     "cahier.rs",
     "cahier_c3.rs",
@@ -281,6 +294,9 @@ pub const NOMS_SOURCES: [&str; 151] = [
     "internat_vie.rs",
     "internat_securite.rs",
     "accueil.rs",
+    "visio.rs",
+    "documents_courrier.rs",
+    "documents_coffre.rs",
     "internat_rentree.rs",
     "voyages_achats.rs",
     "voyages_v0d.rs",
@@ -323,10 +339,14 @@ pub const NOMS_SOURCES: [&str; 151] = [
     "espaces.rs",
     "formulaires_s18.rs",
     "mobile_labo.rs",
+    "mobile_domaines.rs",
     "rgpd_droits.rs",
     "rgpd_extrait.rs",
     "acces_traces.rs",
     "rgpd_violations.rs",
+    "materiel.rs",
+    "messagerie_m3.rs",
+    "messagerie_m2_m4.rs",
 ];
 
 pub fn routes() -> Vec<RouteDecl> {
