@@ -1,4 +1,3 @@
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::{
     DispositifKind, DocConfidentialite, DocTiroir, DocumentGrant, DomainError, EleveDispositif,
@@ -6,6 +5,7 @@ use domain_eleve::{
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 pub struct PgDocumentRepo {
     pool: PgPool,
@@ -17,9 +17,7 @@ impl PgDocumentRepo {
     }
 
     pub async fn upsert_document(&self, doc: &EleveDocument) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, doc.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, doc.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_document (
@@ -71,11 +69,7 @@ impl PgDocumentRepo {
         )
         .bind(etablissement_id)
         .bind(document_ids)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows
@@ -107,11 +101,7 @@ impl PgDocumentRepo {
         )
         .bind(etablissement_id)
         .bind(document_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(DocRow::into_doc))
@@ -133,20 +123,14 @@ impl PgDocumentRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(DocRow::into_doc).collect())
     }
 
     pub async fn upsert_grant(&self, g: &DocumentGrant) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, g.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, g.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_document_grant (
@@ -202,11 +186,7 @@ impl PgDocumentRepo {
         )
         .bind(etablissement_id)
         .bind(grant_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(GrantRow::into_grant))
@@ -236,11 +216,7 @@ impl PgDocumentRepo {
         .bind(document_id)
         .bind(user_id)
         .bind(now)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(GrantRow::into_grant).collect())
@@ -266,11 +242,7 @@ impl PgDocumentRepo {
         .bind(etablissement_id)
         .bind(document_id)
         .bind(user_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(|(s,)| s))
@@ -290,20 +262,14 @@ impl PgDocumentRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(GrantRow::into_grant).collect())
     }
 
     pub async fn upsert_dispositif(&self, d: &EleveDispositif) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_dispositif (
@@ -346,11 +312,7 @@ impl PgDocumentRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(DispRow::into_disp).collect())

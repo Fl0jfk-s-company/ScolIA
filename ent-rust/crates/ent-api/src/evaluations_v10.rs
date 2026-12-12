@@ -12,9 +12,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_types::evaluations_v10::{
-    AxeStatistiques, ChargeClasseDto, CommuneDto, ComparaisonCommuneDto, ConsultationDto,
-    CreerCommuneBody, EcartsExamenDto, EvaluationsBody, HarmonisationDto, NonPublieesDto,
-    RepartitionNaturesDto, StatistiquesPeriodeDto,
+    AxeStatistiques, ChargeClasseDto, ComparaisonCommuneDto, CommuneDto, ConsultationDto, CreerCommuneBody,
+    EcartsExamenDto, EvaluationsBody, HarmonisationDto, NonPublieesDto, RepartitionNaturesDto,
+    StatistiquesPeriodeDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -66,12 +66,7 @@ async fn creer_commune(
     Json(b): Json<CreerCommuneBody>,
 ) -> Res<(StatusCode, Json<CommuneDto>)> {
     s.ent
-        .eva_v10_creer_commune_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            &b,
-        )
+        .eva_v10_creer_commune_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
         .await
         .map(|r| (StatusCode::CREATED, Json(r)))
         .map_err(map_db)
@@ -84,13 +79,7 @@ async fn commune(
 ) -> Res<Json<CommuneDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v10_commune_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            id,
-        )
+        .eva_v10_commune_for_actor(session.etablissement_id, session.user_id, &session.role, j, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -103,13 +92,7 @@ async fn rattacher(
     Json(b): Json<EvaluationsBody>,
 ) -> Res<Json<CommuneDto>> {
     s.ent
-        .eva_v10_rattacher_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b,
-        )
+        .eva_v10_rattacher_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)
@@ -122,13 +105,7 @@ async fn detacher(
     Json(b): Json<EvaluationsBody>,
 ) -> Res<Json<CommuneDto>> {
     s.ent
-        .eva_v10_detacher_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            &b,
-        )
+        .eva_v10_detacher_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)
@@ -141,13 +118,7 @@ async fn comparaison(
 ) -> Res<Json<ComparaisonCommuneDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v10_comparer_commune_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            id,
-        )
+        .eva_v10_comparer_commune_for_actor(session.etablissement_id, session.user_id, &session.role, j, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -159,12 +130,7 @@ async fn ecarts_examen(
     Path(id): Path<Uuid>,
 ) -> Res<Json<EcartsExamenDto>> {
     s.ent
-        .eva_v10_ecarts_examen_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .eva_v10_ecarts_examen_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -214,13 +180,7 @@ async fn harmonisation(
     Path((id, niveau)): Path<(Uuid, Uuid)>,
 ) -> Res<Json<HarmonisationDto>> {
     s.ent
-        .eva_v10_harmonisation_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            niveau,
-        )
+        .eva_v10_harmonisation_for_actor(session.etablissement_id, session.user_id, &session.role, id, niveau)
         .await
         .map(Json)
         .map_err(map_db)
@@ -240,15 +200,7 @@ async fn charge(
 ) -> Res<Json<ChargeClasseDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v10_charge_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            id,
-            q.du,
-            q.au,
-        )
+        .eva_v10_charge_for_actor(session.etablissement_id, session.user_id, &session.role, j, id, q.du, q.au)
         .await
         .map(Json)
         .map_err(map_db)
@@ -266,13 +218,7 @@ async fn non_publiees(
 ) -> Res<Json<NonPublieesDto>> {
     let j = jour(&s, &session).await?;
     s.ent
-        .eva_v10_non_publiees_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j,
-            q.delai_jours,
-        )
+        .eva_v10_non_publiees_for_actor(session.etablissement_id, session.user_id, &session.role, j, q.delai_jours)
         .await
         .map(Json)
         .map_err(map_db)
@@ -289,12 +235,7 @@ async fn consultations(
     Query(q): Query<ActeurQuery>,
 ) -> Res<Json<Vec<ConsultationDto>>> {
     s.ent
-        .eva_v10_consultations_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.acteur_id,
-        )
+        .eva_v10_consultations_for_actor(session.etablissement_id, session.user_id, &session.role, q.acteur_id)
         .await
         .map(Json)
         .map_err(map_db)

@@ -31,10 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/absences/{id}/annulation", post(annuler_absence))
         .route("/internat/absences/{id}/opposition", post(opposer_absence))
         .route("/internat/absences/{id}/arbitrage", post(trancher_absence))
-        .route(
-            "/internat/absences/{id}/depart",
-            post(controler_depart_absence),
-        )
+        .route("/internat/absences/{id}/depart", post(controler_depart_absence))
         .route("/internat/eleves/{id}/absences", get(absences_eleve))
         .route("/internat/sorties", post(demander_sortie))
         .route("/internat/sorties/a-traiter", get(sorties_a_traiter))
@@ -48,63 +45,27 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/sorties/{id}/depart", post(controler_depart))
         .route("/internat/sorties/{id}/retour", post(controler_retour))
         .route("/internat/eleves/{id}/sorties", get(sorties_eleve))
-        .route(
-            "/internat/departs/{jour}/preparation",
-            post(preparer_departs),
-        )
+        .route("/internat/departs/{jour}/preparation", post(preparer_departs))
         .route("/internat/departs/{jour}/remise", get(liste_remise))
-        .route(
-            "/internat/nuits/{nuit}/sorties-du-soir",
-            get(sorties_du_soir),
-        )
+        .route("/internat/nuits/{nuit}/sorties-du-soir", get(sorties_du_soir))
         .route("/internat/correspondants", post(designer_correspondant))
-        .route(
-            "/internat/correspondants/{id}/suspension",
-            post(suspendre_correspondant),
-        )
-        .route(
-            "/internat/correspondants/{id}/reprise",
-            post(reprendre_correspondant),
-        )
-        .route(
-            "/internat/correspondants/{id}/fin",
-            post(terminer_correspondant),
-        )
-        .route(
-            "/internat/contacts/{id}/requalification",
-            post(requalifier_contact),
-        )
-        .route(
-            "/internat/eleves/{id}/correspondants",
-            get(correspondants_eleve),
-        )
+        .route("/internat/correspondants/{id}/suspension", post(suspendre_correspondant))
+        .route("/internat/correspondants/{id}/reprise", post(reprendre_correspondant))
+        .route("/internat/correspondants/{id}/fin", post(terminer_correspondant))
+        .route("/internat/contacts/{id}/requalification", post(requalifier_contact))
+        .route("/internat/eleves/{id}/correspondants", get(correspondants_eleve))
         .route("/internat/tiers", post(poser_tiers))
         .route("/internat/eleves/{id}/tiers", get(tiers_eleve))
         .route("/internat/tiers/{id}/revocation", post(revoquer_tiers))
         .route("/internat/tiers/{id}/opposition", post(opposer_tiers))
         .route("/internat/tiers/{id}/arbitrage", post(trancher_tiers))
         .route("/internat/tiers/{id}/reprise", post(reprendre_tiers))
-        .route(
-            "/internat/absences/{id}/historique",
-            get(historique_absence),
-        )
+        .route("/internat/absences/{id}/historique", get(historique_absence))
         .route("/internat/sorties/{id}/historique", get(historique_sortie))
-        .route(
-            "/internat/correspondants/{id}/historique",
-            get(historique_correspondant),
-        )
-        .route(
-            "/internat/eleves/{id}/autorisations",
-            get(autorisations_eleve),
-        )
-        .route(
-            "/internat/autorisations/demande",
-            post(demander_autorisations),
-        )
-        .route(
-            "/internat/autorisations/revocation",
-            post(revoquer_autorisation),
-        )
+        .route("/internat/correspondants/{id}/historique", get(historique_correspondant))
+        .route("/internat/eleves/{id}/autorisations", get(autorisations_eleve))
+        .route("/internat/autorisations/demande", post(demander_autorisations))
+        .route("/internat/autorisations/revocation", post(revoquer_autorisation))
 }
 
 /// Bornes raisonnables d'une date reçue d'un client : une date absurde (an 9999, an 0) ferait déborder les calculs de
@@ -115,10 +76,7 @@ fn date_bornee(d: NaiveDate) -> Res<NaiveDate> {
         NaiveDate::from_ymd_opt(2100, 12, 31).unwrap_or(NaiveDate::MAX),
     );
     if d < min || d > max {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "date hors des bornes raisonnables (2000 à 2100)".into(),
-        ));
+        return Err((StatusCode::BAD_REQUEST, "date hors des bornes raisonnables (2000 à 2100)".into()));
     }
     Ok(d)
 }
@@ -126,12 +84,7 @@ fn date_bornee(d: NaiveDate) -> Res<NaiveDate> {
 // ───────────────────────── Types de sortie ─────────────────────────
 
 async fn types_sortie(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SortieTypeDto>>> {
-    Ok(Json(
-        s.ent
-            .lister_types_sortie_a(se.etablissement_id)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.lister_types_sortie_a(se.etablissement_id).await.map_err(map_db)?))
 }
 
 async fn modifier_type(
@@ -142,14 +95,7 @@ async fn modifier_type(
 ) -> Res<Json<SortieTypeDto>> {
     Ok(Json(
         s.ent
-            .modifier_type_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                &code,
-                &b,
-                Utc::now(),
-            )
+            .modifier_type_sortie_a(se.etablissement_id, se.user_id, &se.role, &code, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -172,28 +118,13 @@ async fn annoncer_absence(
     Ok((StatusCode::CREATED, Json(r)))
 }
 
-async fn absences_a_traiter(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<Vec<AbsenceDto>>> {
-    Ok(Json(
-        s.ent
-            .absences_a_traiter_a(se.etablissement_id, se.user_id, &se.role)
-            .await
-            .map_err(map_db)?,
-    ))
+async fn absences_a_traiter(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AbsenceDto>>> {
+    Ok(Json(s.ent.absences_a_traiter_a(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?))
 }
 
-async fn absences_eleve(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<AbsenceDto>>> {
+async fn absences_eleve(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AbsenceDto>>> {
     Ok(Json(
-        s.ent
-            .absences_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.absences_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -204,30 +135,13 @@ async fn decider_absence(
     Json(b): Json<DecisionDto>,
 ) -> Res<Json<AbsenceDto>> {
     Ok(Json(
-        s.ent
-            .decider_absence_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.decider_absence_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn annuler_absence(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<AbsenceDto>> {
+async fn annuler_absence(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AbsenceDto>> {
     Ok(Json(
-        s.ent
-            .annuler_absence_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.annuler_absence_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -238,17 +152,7 @@ async fn opposer_absence(
     Json(b): Json<OppositionDto>,
 ) -> Res<Json<AbsenceDto>> {
     Ok(Json(
-        s.ent
-            .opposer_absence_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.opposer_absence_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -259,17 +163,7 @@ async fn trancher_absence(
     Json(b): Json<TrancheDto>,
 ) -> Res<Json<AbsenceDto>> {
     Ok(Json(
-        s.ent
-            .trancher_absence_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.trancher_absence_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -289,24 +183,12 @@ async fn demander_sortie(
 }
 
 async fn sorties_a_traiter(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<SortieDto>>> {
-    Ok(Json(
-        s.ent
-            .sorties_a_traiter_a(se.etablissement_id, se.user_id, &se.role)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.sorties_a_traiter_a(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?))
 }
 
-async fn sorties_eleve(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<SortieDto>>> {
+async fn sorties_eleve(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SortieDto>>> {
     Ok(Json(
-        s.ent
-            .sorties_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.sorties_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -317,17 +199,7 @@ async fn repondre_sortie(
     Json(b): Json<AccordTitulaireDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .repondre_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.repondre_sortie_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -338,30 +210,13 @@ async fn decider_sortie(
     Json(b): Json<SortieDecisionDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .decider_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.decider_sortie_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn annuler_sortie(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<SortieDto>> {
+async fn annuler_sortie(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .annuler_sortie_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.annuler_sortie_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -372,17 +227,7 @@ async fn opposer_sortie(
     Json(b): Json<OppositionDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .opposer_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.opposer_sortie_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -393,17 +238,7 @@ async fn trancher_sortie(
     Json(b): Json<TrancheDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .trancher_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.trancher_sortie_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -415,14 +250,7 @@ async fn designer_personne(
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
         s.ent
-            .designer_personne_sortie_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
+            .designer_personne_sortie_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -435,17 +263,7 @@ async fn annoncer_retard(
     Json(b): Json<RetardAnnonceDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .annoncer_retard_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.annoncer_retard_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -456,17 +274,7 @@ async fn controler_depart(
     Json(b): Json<ControleDepartDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .controler_depart_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.controler_depart_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -477,17 +285,7 @@ async fn controler_depart_absence(
     Json(b): Json<ControleDepartDto>,
 ) -> Res<Json<AbsenceDto>> {
     Ok(Json(
-        s.ent
-            .controler_depart_absence_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.controler_depart_absence_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -498,17 +296,7 @@ async fn controler_retour(
     Json(b): Json<ControleRetourDto>,
 ) -> Res<Json<SortieDto>> {
     Ok(Json(
-        s.ent
-            .controler_retour_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                &b,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.controler_retour_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -519,10 +307,7 @@ async fn preparer_departs(
 ) -> Res<Json<DepartsPrevusDto>> {
     let jour = date_bornee(jour)?;
     Ok(Json(
-        s.ent
-            .preparer_departs_a(se.etablissement_id, se.user_id, &se.role, jour, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.preparer_departs_a(se.etablissement_id, se.user_id, &se.role, jour, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -532,12 +317,7 @@ async fn liste_remise(
     Path(jour): Path<NaiveDate>,
 ) -> Res<Json<Vec<ListeRemiseLigneDto>>> {
     let jour = date_bornee(jour)?;
-    Ok(Json(
-        s.ent
-            .liste_remise_a(se.etablissement_id, se.user_id, &se.role, jour, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.liste_remise_a(se.etablissement_id, se.user_id, &se.role, jour, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn sorties_du_soir(
@@ -546,12 +326,7 @@ async fn sorties_du_soir(
     Path(nuit): Path<NaiveDate>,
 ) -> Res<Json<Vec<SortieDuSoirDto>>> {
     let nuit = date_bornee(nuit)?;
-    Ok(Json(
-        s.ent
-            .sorties_du_soir_a(se.etablissement_id, se.user_id, &se.role, nuit, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.sorties_du_soir_a(se.etablissement_id, se.user_id, &se.role, nuit, Utc::now()).await.map_err(map_db)?))
 }
 
 // ───────────────────────── Correspondants ─────────────────────────
@@ -581,10 +356,7 @@ async fn correspondants_eleve(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<CorrespondantDto>>> {
     Ok(Json(
-        s.ent
-            .correspondants_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.correspondants_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -596,15 +368,7 @@ async fn suspendre_correspondant(
 ) -> Res<Json<CorrespondantDto>> {
     Ok(Json(
         s.ent
-            .suspendre_correspondant_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                true,
-                &b,
-                Utc::now(),
-            )
+            .suspendre_correspondant_a(se.etablissement_id, se.user_id, &se.role, id, true, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -618,15 +382,7 @@ async fn reprendre_correspondant(
 ) -> Res<Json<CorrespondantDto>> {
     Ok(Json(
         s.ent
-            .suspendre_correspondant_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                id,
-                false,
-                &b,
-                Utc::now(),
-            )
+            .suspendre_correspondant_a(se.etablissement_id, se.user_id, &se.role, id, false, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))
@@ -638,17 +394,7 @@ async fn requalifier_contact(
     Path(id): Path<Uuid>,
     Json(b): Json<CorrespondantSuspensionDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .requalifier_contact_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
-        .await
-        .map_err(map_db)?;
+    s.ent.requalifier_contact_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -658,10 +404,7 @@ async fn terminer_correspondant(
     Path(id): Path<Uuid>,
 ) -> Res<Json<CorrespondantDto>> {
     Ok(Json(
-        s.ent
-            .terminer_correspondant_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.terminer_correspondant_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -673,10 +416,7 @@ async fn autorisations_eleve(
     Path(id): Path<Uuid>,
 ) -> Res<Json<AutorisationsEleveDto>> {
     Ok(Json(
-        s.ent
-            .autorisations_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.autorisations_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -685,12 +425,7 @@ async fn demander_autorisations(
     se: EntSession,
     Json(b): Json<AutorisationsDemandeDto>,
 ) -> Res<Json<AutorisationsDemandeesDto>> {
-    Ok(Json(
-        s.ent
-            .demander_autorisations_a(se.etablissement_id, se.user_id, &se.role, &b)
-            .await
-            .map_err(map_db)?,
-    ))
+    Ok(Json(s.ent.demander_autorisations_a(se.etablissement_id, se.user_id, &se.role, &b).await.map_err(map_db)?))
 }
 
 async fn revoquer_autorisation(
@@ -699,10 +434,7 @@ async fn revoquer_autorisation(
     Json(b): Json<RevocationDto>,
 ) -> Res<Json<RevocationResultatDto>> {
     Ok(Json(
-        s.ent
-            .revoquer_autorisation_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
-            .await
-            .map_err(map_db)?,
+        s.ent.revoquer_autorisation_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
@@ -710,68 +442,29 @@ async fn revoquer_autorisation(
 
 async fn historique(s: AppState, se: EntSession, objet: &str, id: Uuid) -> Res<Json<Vec<FaitDto>>> {
     Ok(Json(
-        s.ent
-            .historique_a(
-                se.etablissement_id,
-                se.user_id,
-                &se.role,
-                objet,
-                id,
-                Utc::now(),
-            )
-            .await
-            .map_err(map_db)?,
+        s.ent.historique_a(se.etablissement_id, se.user_id, &se.role, objet, id, Utc::now()).await.map_err(map_db)?,
     ))
 }
 
-async fn historique_absence(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<FaitDto>>> {
+async fn historique_absence(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<FaitDto>>> {
     historique(s, se, "absence", id).await
 }
 
-async fn historique_sortie(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<FaitDto>>> {
+async fn historique_sortie(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<FaitDto>>> {
     historique(s, se, "sortie", id).await
 }
 
-async fn historique_correspondant(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<FaitDto>>> {
+async fn historique_correspondant(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<FaitDto>>> {
     historique(s, se, "correspondant", id).await
 }
 
-async fn poser_tiers(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<TiersPoseDto>,
-) -> Res<(StatusCode, Json<TiersDto>)> {
-    let r = s
-        .ent
-        .poser_tiers_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
-        .await
-        .map_err(map_db)?;
+async fn poser_tiers(State(s): State<AppState>, se: EntSession, Json(b): Json<TiersPoseDto>) -> Res<(StatusCode, Json<TiersDto>)> {
+    let r = s.ent.poser_tiers_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now()).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(r)))
 }
 
-async fn tiers_eleve(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<TiersDto>>> {
-    Ok(Json(
-        s.ent
-            .tiers_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-            .await
-            .map_err(map_db)?,
-    ))
+async fn tiers_eleve(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<TiersDto>>> {
+    Ok(Json(s.ent.tiers_eleve_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn revoquer_tiers(
@@ -780,29 +473,12 @@ async fn revoquer_tiers(
     Path(id): Path<Uuid>,
     Json(b): Json<CorrespondantSuspensionDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .revoquer_tiers_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
-        .await
-        .map_err(map_db)?;
+    s.ent.revoquer_tiers_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn opposer_tiers(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<StatusCode> {
-    s.ent
-        .opposer_tiers_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
-        .await
-        .map_err(map_db)?;
+async fn opposer_tiers(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.opposer_tiers_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -812,17 +488,7 @@ async fn trancher_tiers(
     Path(id): Path<Uuid>,
     Json(b): Json<TrancheDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .trancher_tiers_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
-        .await
-        .map_err(map_db)?;
+    s.ent.trancher_tiers_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -832,16 +498,6 @@ async fn reprendre_tiers(
     Path(id): Path<Uuid>,
     Json(b): Json<TiersRepriseDto>,
 ) -> Res<StatusCode> {
-    s.ent
-        .reprendre_tiers_a(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            &b,
-            Utc::now(),
-        )
-        .await
-        .map_err(map_db)?;
+    s.ent.reprendre_tiers_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now()).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

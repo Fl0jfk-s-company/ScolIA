@@ -20,10 +20,7 @@ const ANNEE: &str = "2030-2031";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_mail_dry_run();
-    })
-    .await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await;
     Some((ent, cast))
 }
 
@@ -513,18 +510,10 @@ async fn prorata_fratrie_quotient_bourse() {
     }
     let mut tx = ent.pool_verif().begin().await.unwrap();
     for el in [dp_petite, dp_grande] {
-        crate::finances::facturer_annee_eleve(
-            &mut tx,
-            etab,
-            ANNEE,
-            el,
-            None,
-            None,
-            Default::default(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
     }
     tx.commit().await.unwrap();
     let ldp = lignes_foyer(&ent, etab, f_dp).await;
@@ -534,16 +523,8 @@ async fn prorata_fratrie_quotient_bourse() {
             .map(|x| x.1)
             .sum()
     };
-    assert_eq!(
-        bourse_de(dp_petite),
-        -120_000,
-        "bourse de 1 200 € imputée en entier sur la restauration"
-    );
-    assert_eq!(
-        bourse_de(dp_grande),
-        -300_000,
-        "bourse de 4 000 € plafonnée à la restauration (3 000 €)"
-    );
+    assert_eq!(bourse_de(dp_petite), -120_000, "bourse de 1 200 € imputée en entier sur la restauration");
+    assert_eq!(bourse_de(dp_grande), -300_000, "bourse de 4 000 € plafonnée à la restauration (3 000 €)");
     let restauration: i64 = ldp
         .iter()
         .filter(|x| x.2.as_deref() == Some("restauration"))
@@ -1057,10 +1038,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .unwrap();
     assert_eq!(rej.suite, "representation");
     assert_eq!(rej.frais_centimes, 0);
-    assert!(
-        rej.facture_frais_id.is_none(),
-        "FD-13 : facture de frais émise"
-    );
+    assert!(rej.facture_frais_id.is_none(), "FD-13 : facture de frais émise");
     assert!(matches!(
         ent.traiter_rejet_for_actor(
             etab,
@@ -1282,8 +1260,7 @@ async fn sepa_rejets_reglements_relances_export() {
     assert!(contenu.contains("|C000001|"), "tiers lisible");
     // CG0 (R-CG14) : annulation tracée (motif obligatoire), puis ré-export avec numérotation continue.
     assert!(matches!(
-        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "x")
-            .await,
+        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "x").await,
         Err(EntDbError::SaisieInvalide(_))
     ));
     let annule = ent
@@ -1308,19 +1285,9 @@ async fn sepa_rejets_reglements_relances_export() {
         )
         .await
         .unwrap();
-    assert_eq!(
-        second.nb_ecritures, exp.nb_ecritures,
-        "mêmes pièces ré-exportées"
-    );
+    assert_eq!(second.nb_ecritures, exp.nb_ecritures, "mêmes pièces ré-exportées");
     let premier_num = |c: &str| -> u32 {
-        c.lines()
-            .nth(1)
-            .unwrap()
-            .split('|')
-            .nth(2)
-            .unwrap()
-            .parse()
-            .unwrap()
+        c.lines().nth(1).unwrap().split('|').nth(2).unwrap().parse().unwrap()
     };
     assert!(
         premier_num(second.contenu.as_deref().unwrap()) > premier_num(&contenu),
@@ -1489,15 +1456,15 @@ async fn droits_et_isolation() {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     let forge = tx
         .publier(MetierEventDraft {
-            etablissement_id: c2.etablissement_id,
-            type_name: types::INSCRIPTION_VALIDEE.into(),
-            aggregate: AggregateKind::Eleve,
-            aggregate_id: e,
-            eleve_id: Some(e),
-            payload: json!({ "eleve_id": e, "annee_cible": ANNEE }),
-            actor_user_id: None,
-        })
-        .await;
+        etablissement_id: c2.etablissement_id,
+        type_name: types::INSCRIPTION_VALIDEE.into(),
+        aggregate: AggregateKind::Eleve,
+        aggregate_id: e,
+        eleve_id: Some(e),
+        payload: json!({ "eleve_id": e, "annee_cible": ANNEE }),
+        actor_user_id: None,
+    })
+    .await;
     assert!(forge.is_err(), "événement inter-établissements accepté");
     drop(tx);
     distributeur(&ent, c2.etablissement_id)
@@ -1626,26 +1593,10 @@ async fn faits_finances_comptabilises_une_fois() {
 
     // Sans entité comptable : refus net, aucune écriture.
     let sec = c.administratif.user_id;
-    donner(
-        &ent,
-        etab,
-        sec,
-        &[
-            "comptabilite.parametrer",
-            "comptabilite.saisir",
-            "comptabilite.lire",
-        ],
-    )
-    .await;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
     let aujourd_hui = domain_eleve::horloge::jour_paris();
-    let periode = ent_types::comptabilite::ComptabiliserFinancesBody {
-        du: aujourd_hui - Duration::days(2),
-        au: aujourd_hui + Duration::days(2),
-    };
-    assert!(ent
-        .cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now())
-        .await
-        .is_err());
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: aujourd_hui - Duration::days(2), au: aujourd_hui + Duration::days(2) };
+    assert!(ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.is_err());
 
     // Entité et exercice couvrant le jour du test.
     ent.cg_creer_entite_a(
@@ -1668,97 +1619,47 @@ async fn faits_finances_comptabilises_une_fois() {
             etab,
             sec,
             SEC,
-            &ent_types::comptabilite::OuvrirExerciceBody {
-                du: d(annee, 1, 1),
-                au: d(annee, 12, 31),
-            },
+            &ent_types::comptabilite::OuvrirExerciceBody { du: d(annee, 1, 1), au: d(annee, 12, 31) },
             Utc::now(),
         )
         .await
         .unwrap();
 
-    let r1 = ent
-        .cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now())
-        .await
-        .unwrap();
+    let r1 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
     // La base de labo est partagée : d'autres tests peuvent avoir émis des pièces le même jour ; on contrôle la nôtre.
     assert!(r1.factures >= 1 && r1.refuses.is_empty(), "{r1:?}");
-    let ecritures = ent
-        .cg_ecritures_a(etab, sec, SEC, ex.id, Some("brouillard"), None)
-        .await
-        .unwrap();
+    let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, Some("brouillard"), None).await.unwrap();
     let nos: Vec<_> = ecritures
         .iter()
-        .filter(|e| {
-            e.origine_type.as_deref() == Some("facture_famille") && e.total_centimes == total
-        })
+        .filter(|e| e.origine_type.as_deref() == Some("facture_famille") && e.total_centimes == total)
         .collect();
     assert!(!nos.is_empty());
     let e = nos[0];
     let debit: i64 = e.lignes.iter().map(|l| l.debit_centimes).sum();
     let credit: i64 = e.lignes.iter().map(|l| l.credit_centimes).sum();
     assert_eq!((debit, credit), (total, total));
-    let tiers = e
-        .lignes
-        .iter()
-        .find_map(|l| l.tiers_numero.clone())
-        .expect("tiers famille");
-    assert!(
-        tiers.starts_with('C') && tiers.len() == 7,
-        "numéro lisible, sans nom : {tiers}"
-    );
+    let tiers = e.lignes.iter().find_map(|l| l.tiers_numero.clone()).expect("tiers famille");
+    assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
 
     // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
     ent.enregistrer_reglement_for_actor(
         etab,
         u,
         rl,
-        &ReglementBody {
-            foyer_id: fa,
-            montant_centimes: total,
-            moyen: "cheque".into(),
-            reference: None,
-            recu_le: None,
-        },
+        &ReglementBody { foyer_id: fa, montant_centimes: total, moyen: "cheque".into(), reference: None, recu_le: None },
     )
     .await
     .unwrap();
-    let r2 = ent
-        .cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now())
-        .await
-        .unwrap();
+    let r2 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
     assert!(r2.encaissements >= 1 && r2.refuses.is_empty(), "{r2:?}");
-    let avant = ent
-        .cg_ecritures_a(etab, sec, SEC, ex.id, None, None)
-        .await
-        .unwrap()
-        .len();
-    let r3 = ent
-        .cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now())
-        .await
-        .unwrap();
+    let avant = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len();
+    let r3 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
     assert!(r3.refuses.is_empty(), "{r3:?}");
     // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
-    assert!(
-        ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None)
-            .await
-            .unwrap()
-            .len()
-            >= avant
-    );
-    assert_eq!(
-        r3.factures + r3.avoirs + r3.encaissements + r3.rejets,
-        (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None)
-            .await
-            .unwrap()
-            .len()
-            - avant) as i64
-    );
+    assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
+    assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
     // Droit : la lecture seule ne comptabilise pas.
-    assert!(ent
-        .cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now())
-        .await
-        .is_err());
+    assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }
 
 /// Socle 26, lot B3 : l'accord d'un dossier de bourse (`mode = deduction`) se déduit de la facture ; un dossier en mode
@@ -1783,12 +1684,7 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
         etab,
         u,
         r,
-        &BaremeBourseBody {
-            annee_scolaire: ANNEE.into(),
-            bourse_type_id: bt,
-            echelon: "4".into(),
-            montant_annuel_centimes: 400_000,
-        },
+        &BaremeBourseBody { annee_scolaire: ANNEE.into(), bourse_type_id: bt, echelon: "4".into(), montant_annuel_centimes: 400_000 },
     )
     .await
     .unwrap();
@@ -1816,30 +1712,13 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
             etab,
             u,
             r,
-            CreerCampagne {
-                annee_scolaire: ANNEE.into(),
-                libelle: "B3".into(),
-                ouverture: jour,
-                cloture_prevue: jour + Duration::days(30),
-            },
+            CreerCampagne { annee_scolaire: ANNEE.into(), libelle: "B3".into(), ouverture: jour, cloture_prevue: jour + Duration::days(30) },
         )
         .await
         .unwrap();
-    for (el, mode, montant) in [
-        (deduit, "deduction", 120_000),
-        (famille, "famille", 120_000),
-    ] {
+    for (el, mode, montant) in [(deduit, "deduction", 120_000), (famille, "famille", 120_000)] {
         let dos = ent
-            .bourses_dossier_ouvrir_for_actor(
-                etab,
-                u,
-                r,
-                OuvrirDossier {
-                    campagne_id: camp.id,
-                    eleve_id: el,
-                    reference_externe: None,
-                },
-            )
+            .bourses_dossier_ouvrir_for_actor(etab, u, r, OuvrirDossier { campagne_id: camp.id, eleve_id: el, reference_externe: None })
             .await
             .unwrap();
         ent.bourses_dossier_accorder_for_actor(
@@ -1847,47 +1726,23 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
             u,
             r,
             dos.id,
-            AccorderDossier {
-                version: dos.version,
-                echelon: 3,
-                montant_annuel_centimes: montant,
-                mode_versement: mode.into(),
-            },
+            AccorderDossier { version: dos.version, echelon: 3, montant_annuel_centimes: montant, mode_versement: mode.into() },
         )
         .await
         .unwrap();
     }
     let mut tx = ent.pool_verif().begin().await.unwrap();
     for el in [deduit, famille] {
-        crate::finances::facturer_annee_eleve(
-            &mut tx,
-            etab,
-            ANNEE,
-            el,
-            None,
-            None,
-            Default::default(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
     }
     tx.commit().await.unwrap();
     let l = lignes_foyer(&ent, etab, f).await;
     let bourse_de = |el: Uuid| -> i64 {
-        l.iter()
-            .filter(|x| x.0.contains(&el.to_string()) && x.0.contains(":bourse:"))
-            .map(|x| x.1)
-            .sum()
+        l.iter().filter(|x| x.0.contains(&el.to_string()) && x.0.contains(":bourse:")).map(|x| x.1).sum()
     };
-    assert_eq!(
-        bourse_de(deduit),
-        -120_000,
-        "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)"
-    );
-    assert_eq!(
-        bourse_de(famille),
-        0,
-        "mode famille : rien n'est déduit de la facture (versement : lot B4)"
-    );
+    assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
+    assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
 }

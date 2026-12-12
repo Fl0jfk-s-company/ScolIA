@@ -8,11 +8,11 @@ use super::*;
 use crate::tests_l3::{appel, etat, inscrire};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
 use chrono::{Duration, NaiveDate};
 use domain_eleve::CreateEleve;
-use http_body_util::BodyExt;
 use serde_json::json;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 /// Requête à corps brut : le corps et l'en-tête `Content-Type` sont choisis par le test (un corps VIDE accompagné de
@@ -25,18 +25,11 @@ async fn appel_brut(
     content_type: Option<&str>,
     corps: &str,
 ) -> (StatusCode, serde_json::Value) {
-    let mut b = Request::builder()
-        .method(methode)
-        .uri(uri)
-        .header("authorization", format!("Bearer {jeton}"));
+    let mut b = Request::builder().method(methode).uri(uri).header("authorization", format!("Bearer {jeton}"));
     if let Some(ct) = content_type {
         b = b.header("content-type", ct);
     }
-    let res = app
-        .clone()
-        .oneshot(b.body(Body::from(corps.to_string())).unwrap())
-        .await
-        .unwrap();
+    let res = app.clone().oneshot(b.body(Body::from(corps.to_string())).unwrap()).await.unwrap();
     let st = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     (st, serde_json::from_slice(&bytes).unwrap_or(json!({})))
@@ -69,9 +62,7 @@ async fn eleve_interne(ent: &PgEnt, etab: Uuid, sexe: &str) -> Uuid {
 
 #[tokio::test]
 async fn internat_api_aucune_route_sans_session() {
-    let Some((state, _ent)) = etat().await else {
-        return;
-    };
+    let Some((state, _ent)) = etat().await else { return };
     let app = app(state);
     let id = Uuid::new_v4();
     let routes: Vec<(&str, String)> = vec![
@@ -94,10 +85,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("PUT", format!("/internat/lits/{id}/neutralisation")),
         ("DELETE", format!("/internat/lits/{id}/neutralisation")),
         ("GET", format!("/internat/eleves/{id}/sejours")),
-        (
-            "POST",
-            format!("/internat/eleves/{id}/sejours/synchroniser"),
-        ),
+        ("POST", format!("/internat/eleves/{id}/sejours/synchroniser")),
         ("POST", format!("/internat/sejours/{id}/rythmes")),
         ("POST", "/internat/affectations".into()),
         ("POST", format!("/internat/eleves/{id}/changement-chambre")),
@@ -111,10 +99,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/internat/nuits/2026-03-28/effectif".into()),
         ("POST", "/internat/nuits/2026-03-28/transmission".into()),
         ("POST", "/internat/nuits-exceptionnelles".into()),
-        (
-            "POST",
-            format!("/internat/nuits-exceptionnelles/{id}/annulation"),
-        ),
+        ("POST", format!("/internat/nuits-exceptionnelles/{id}/annulation")),
         ("POST", "/internat/retraits".into()),
         ("POST", format!("/internat/retraits/{id}/annulation")),
         ("GET", "/internat/listes".into()),
@@ -182,10 +167,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("POST", "/internat/autorisations/revocation".into()),
         // Lot I4 : vie quotidienne (aucune action par lien sans compte, R-IT39).
         ("POST", "/internat/sorties-groupe".into()),
-        (
-            "GET",
-            "/internat/sorties-groupe?du=2026-04-01&au=2026-04-30".into(),
-        ),
+        ("GET", "/internat/sorties-groupe?du=2026-04-01&au=2026-04-30".into()),
         ("GET", format!("/internat/sorties-groupe/{id}")),
         ("PUT", format!("/internat/sorties-groupe/{id}")),
         ("POST", format!("/internat/sorties-groupe/{id}/soumission")),
@@ -193,33 +175,15 @@ async fn internat_api_aucune_route_sans_session() {
         ("POST", format!("/internat/sorties-groupe/{id}/annulation")),
         ("POST", format!("/internat/sorties-groupe/{id}/duplication")),
         ("POST", format!("/internat/sorties-groupe/{id}/encadrants")),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/encadrants/{id}/retrait"),
-        ),
+        ("POST", format!("/internat/sorties-groupe/{id}/encadrants/{id}/retrait")),
         ("POST", format!("/internat/sorties-groupe/{id}/eleves")),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/eleves/{id}/retrait"),
-        ),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/eleves/{id}/reponse"),
-        ),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/eleves/{id}/accord-hors-ligne"),
-        ),
+        ("POST", format!("/internat/sorties-groupe/{id}/eleves/{id}/retrait")),
+        ("POST", format!("/internat/sorties-groupe/{id}/eleves/{id}/reponse")),
+        ("POST", format!("/internat/sorties-groupe/{id}/eleves/{id}/accord-hors-ligne")),
         ("POST", format!("/internat/sorties-groupe/{id}/depart")),
         ("POST", format!("/internat/sorties-groupe/{id}/retour")),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/retour/annulation"),
-        ),
-        (
-            "POST",
-            format!("/internat/sorties-groupe/{id}/encadrants/remplacement"),
-        ),
+        ("POST", format!("/internat/sorties-groupe/{id}/retour/annulation")),
+        ("POST", format!("/internat/sorties-groupe/{id}/encadrants/remplacement")),
         ("POST", format!("/internat/sorties-groupe/{id}/cloture")),
         ("GET", format!("/internat/eleves/{id}/sorties-groupe")),
         ("GET", format!("/internat/eleves/{id}/planning")),
@@ -252,10 +216,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("PUT", "/internat/reglages-vie".into()),
         // Palier I5 : sécurité de nuit.
         ("GET", "/internat/securite/presents".into()),
-        (
-            "GET",
-            format!("/internat/securite/presents?batiment_id={id}"),
-        ),
+        ("GET", format!("/internat/securite/presents?batiment_id={id}")),
         ("GET", "/internat/securite/presents-prevus/pdf".into()),
         ("GET", "/internat/securite/exercices".into()),
         ("POST", "/internat/securite/exercices".into()),
@@ -279,14 +240,8 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/documents/non-ouverts?famille=inscriptions.".into()),
         ("GET", format!("/documents/{id}/accuses")),
         ("POST", format!("/documents/{id}/mises-a-disposition")),
-        (
-            "POST",
-            format!("/documents/mises-a-disposition/{id}/retrait"),
-        ),
-        (
-            "POST",
-            format!("/documents/mises-a-disposition/{id}/rendre"),
-        ),
+        ("POST", format!("/documents/mises-a-disposition/{id}/retrait")),
+        ("POST", format!("/documents/mises-a-disposition/{id}/rendre")),
         // Socle 14, lot AC0 : registre des visiteurs.
         ("POST", "/accueil/visites".into()),
         ("GET", "/accueil/visites?du=2026-01-01&au=2026-01-31".into()),
@@ -294,83 +249,43 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", format!("/accueil/eleves/{id}/personnes-autorisees")),
         ("POST", "/accueil/remises".into()),
         ("GET", "/accueil/remises?du=2026-01-01&au=2026-01-31".into()),
-        (
-            "GET",
-            "/accueil/visites/csv?du=2026-01-01&au=2026-01-31".into(),
-        ),
+        ("GET", "/accueil/visites/csv?du=2026-01-01&au=2026-01-31".into()),
         ("POST", format!("/accueil/visites/{id}/depart")),
         // Socle 33, lot VI1c : visio, salle d'un rendez-vous.
         ("POST", format!("/visio/rdv/{id}/rejoindre")),
         ("POST", format!("/visio/rdv/{id}/admettre")),
         // Palier I8 : rentrée et installation.
-        (
-            "GET",
-            format!("/internat/installation/campagnes?annee_id={id}"),
-        ),
+        ("GET", format!("/internat/installation/campagnes?annee_id={id}")),
         ("PUT", "/internat/installation/campagnes".into()),
-        (
-            "GET",
-            format!("/internat/installation/campagnes/{id}/creneaux"),
-        ),
-        (
-            "GET",
-            format!("/internat/installation/campagnes/{id}/reservations"),
-        ),
+        ("GET", format!("/internat/installation/campagnes/{id}/creneaux")),
+        ("GET", format!("/internat/installation/campagnes/{id}/reservations")),
         ("GET", "/internat/installation/famille".into()),
         ("POST", "/internat/installation/reservations".into()),
-        (
-            "POST",
-            format!("/internat/installation/reservations/{id}/annuler"),
-        ),
-        (
-            "GET",
-            format!("/internat/installation/reservations/{id}/ics"),
-        ),
+        ("POST", format!("/internat/installation/reservations/{id}/annuler")),
+        ("GET", format!("/internat/installation/reservations/{id}/ics")),
         ("GET", format!("/internat/rentree/voeux?annee_id={id}")),
         ("PUT", "/internat/rentree/voeux".into()),
-        (
-            "GET",
-            format!("/internat/rentree/separations?annee_id={id}"),
-        ),
+        ("GET", format!("/internat/rentree/separations?annee_id={id}")),
         ("POST", "/internat/rentree/separations".into()),
-        (
-            "POST",
-            format!("/internat/rentree/separations/{id}/retirer"),
-        ),
+        ("POST", format!("/internat/rentree/separations/{id}/retirer")),
         ("POST", "/internat/rentree/repartition".into()),
-        (
-            "POST",
-            format!("/internat/rentree/repartition/chambres/{id}/accepter"),
-        ),
-        (
-            "GET",
-            format!("/internat/rentree/reconductions?annee_id={id}"),
-        ),
+        ("POST", format!("/internat/rentree/repartition/chambres/{id}/accepter")),
+        ("GET", format!("/internat/rentree/reconductions?annee_id={id}")),
         ("POST", "/internat/rentree/reconductions".into()),
         ("GET", "/internat/rentree/capacite?date=2026-09-01".into()),
         ("GET", format!("/internat/rentree/tableau?annee_id={id}")),
         ("POST", "/internat/rentree/cloture".into()),
     ];
     for (methode, uri) in routes {
-        let corps = if methode == "GET" || methode == "DELETE" {
-            None
-        } else {
-            Some(json!({}))
-        };
+        let corps = if methode == "GET" || methode == "DELETE" { None } else { Some(json!({})) };
         let (st, _) = appel(&app, methode, &uri, None, corps).await;
-        assert_eq!(
-            st,
-            StatusCode::UNAUTHORIZED,
-            "{methode} {uri} doit exiger une session"
-        );
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "{methode} {uri} doit exiger une session");
     }
 }
 
 #[tokio::test]
 async fn internat_api_droits_par_role_et_refus_de_regle() {
-    let Some((state, ent)) = etat().await else {
-        return;
-    };
+    let Some((state, ent)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let cpe = inscrire(&app, etab, "cpe").await;
@@ -386,16 +301,8 @@ async fn internat_api_droits_par_role_et_refus_de_regle() {
             ("GET", format!("/eleves/{garcon}/internat"), None),
             ("GET", "/internat/plan".to_string(), None),
             ("GET", "/vs/internat/presences".to_string(), None),
-            (
-                "POST",
-                "/vs/internat/presences".to_string(),
-                Some(json!({"eleve_id": garcon, "statut": "present"})),
-            ),
-            (
-                "POST",
-                format!("/eleves/{garcon}/internat/suivis"),
-                Some(json!({"texte": "x"})),
-            ),
+            ("POST", "/vs/internat/presences".to_string(), Some(json!({"eleve_id": garcon, "statut": "present"}))),
+            ("POST", format!("/eleves/{garcon}/internat/suivis"), Some(json!({"texte": "x"}))),
         ] {
             let (st, _) = appel(&app, m, &uri, Some(&c.jeton), corps).await;
             assert_eq!(st, StatusCode::FORBIDDEN, "{nom} : {m} {uri}");
@@ -408,16 +315,9 @@ async fn internat_api_droits_par_role_et_refus_de_regle() {
         "capacite": 2, "public": "filles"
     }))).await;
     assert_eq!(st, StatusCode::CREATED, "{filles}");
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        "/internat/affectations",
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": garcon, "chambre_id": filles["id"], "debut": nuit
-        })),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", "/internat/affectations", Some(&cpe.jeton), Some(json!({
+        "eleve_id": garcon, "chambre_id": filles["id"], "debut": nuit
+    }))).await;
     assert_eq!(st, StatusCode::CONFLICT, "{corps}");
     let (st, g) = appel(&app, "POST", "/internat/chambres", Some(&cpe.jeton), Some(json!({
         "batiment": "A", "etage": 1, "code": format!("G{}", &Uuid::new_v4().simple().to_string()[..5]),
@@ -430,166 +330,62 @@ async fn internat_api_droits_par_role_et_refus_de_regle() {
     // `debut` doit être une date : la saisie invalide est refusée (4xx), jamais une panne.
     assert!(st.is_client_error(), "{st} {aff}");
     let debut = (nuit - Duration::days(3)).to_string();
-    let (st, aff) = appel(
-        &app,
-        "POST",
-        "/internat/affectations",
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": garcon, "chambre_id": g["id"], "debut": debut, "motif_code": "rentree"
-        })),
-    )
-    .await;
+    let (st, aff) = appel(&app, "POST", "/internat/affectations", Some(&cpe.jeton), Some(json!({
+        "eleve_id": garcon, "chambre_id": g["id"], "debut": debut, "motif_code": "rentree"
+    }))).await;
     assert_eq!(st, StatusCode::CREATED, "{aff}");
     assert!(aff["lit_id"].is_string() && aff["sejour_id"].is_string());
 
     // Présence : nuit courante par défaut ; deux pointages = deux faits (R-IT13) ; futur → 422 ;
     // passé sans motif → 422.
-    let (st, p) = appel(
-        &app,
-        "POST",
-        "/vs/internat/presences",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "statut": "present"})),
-    )
-    .await;
+    let (st, p) = appel(&app, "POST", "/vs/internat/presences", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "statut": "present"}))).await;
     assert_eq!(st, StatusCode::OK, "{p}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/vs/internat/presences",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "statut": "absent"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/vs/internat/presences", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "statut": "absent"}))).await;
     assert_eq!(st, StatusCode::OK);
-    let (st, h) = appel(
-        &app,
-        "GET",
-        &format!("/vs/internat/presences/historique?eleve_id={garcon}&jour={nuit}"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, h) = appel(&app, "GET", &format!("/vs/internat/presences/historique?eleve_id={garcon}&jour={nuit}"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(h.as_array().map(Vec::len), Some(2), "{h}");
     let futur = (nuit + Duration::days(1)).to_string();
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/vs/internat/presences",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "statut": "present", "jour": futur})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/vs/internat/presences", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "statut": "present", "jour": futur}))).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     let passe = (nuit - Duration::days(1)).to_string();
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/vs/internat/presences",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "statut": "present", "jour": passe})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/vs/internat/presences", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "statut": "present", "jour": passe}))).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/vs/internat/presences",
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": garcon, "statut": "present", "jour": passe, "motif_correction_code": "oubli"
-        })),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/vs/internat/presences", Some(&cpe.jeton), Some(json!({
+        "eleve_id": garcon, "statut": "present", "jour": passe, "motif_correction_code": "oubli"
+    }))).await;
     assert_eq!(st, StatusCode::OK);
 
     // Suivis : jamais visibles de la famille à la saisie ; la santé est signalée ; 300 caractères au plus.
-    let (st, s) = appel(
-        &app,
-        "POST",
-        &format!("/eleves/{garcon}/internat/suivis"),
-        Some(&cpe.jeton),
-        Some(json!({
-            "texte": "Allergie aux arachides à surveiller", "visible_famille": true
-        })),
-    )
-    .await;
+    let (st, s) = appel(&app, "POST", &format!("/eleves/{garcon}/internat/suivis"), Some(&cpe.jeton), Some(json!({
+        "texte": "Allergie aux arachides à surveiller", "visible_famille": true
+    }))).await;
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(s["visible_famille"], false);
     assert_eq!(s["avertissement"], "sante");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/eleves/{garcon}/internat/suivis"),
-        Some(&cpe.jeton),
-        Some(json!({"texte": "x".repeat(301)})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/eleves/{garcon}/internat/suivis"), Some(&cpe.jeton), Some(json!({"texte": "x".repeat(301)}))).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    let (st, r) = appel(
-        &app,
-        "GET",
-        &format!("/eleves/{garcon}/internat"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, r) = appel(&app, "GET", &format!("/eleves/{garcon}/internat"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
-    assert!(
-        r["suivis"].as_array().is_some_and(|l| !l.is_empty()),
-        "le CPE lit les suivis privés"
-    );
+    assert!(r["suivis"].as_array().is_some_and(|l| !l.is_empty()), "le CPE lit les suivis privés");
 
     // Paramètres : lecture CPE, modification direction seulement.
-    let (st, _) = appel(
-        &app,
-        "PUT",
-        "/internat/parametres",
-        Some(&cpe.jeton),
-        Some(json!({"seuil_retard_minutes": 40})),
-    )
-    .await;
+    let (st, _) = appel(&app, "PUT", "/internat/parametres", Some(&cpe.jeton), Some(json!({"seuil_retard_minutes": 40}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, p) = appel(
-        &app,
-        "PUT",
-        "/internat/parametres",
-        Some(&dir.jeton),
-        Some(json!({"seuil_retard_minutes": 40})),
-    )
-    .await;
+    let (st, p) = appel(&app, "PUT", "/internat/parametres", Some(&dir.jeton), Some(json!({"seuil_retard_minutes": 40}))).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(p["seuil_retard_minutes"], 40);
     // Plan : sans nom d'élève.
     let (st, plan) = appel(&app, "GET", "/internat/plan", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
-    assert!(
-        !plan.to_string().contains("Api"),
-        "le plan ne porte aucun nom : {plan}"
-    );
+    assert!(!plan.to_string().contains("Api"), "le plan ne porte aucun nom : {plan}");
     // Chambre : réduire sous l'occupation → 409.
-    let (st, _) = appel(
-        &app,
-        "PATCH",
-        &format!("/vs/internat/chambres/{}", g["id"].as_str().unwrap()),
-        Some(&cpe.jeton),
-        Some(json!({"capacite": 1})),
-    )
-    .await;
+    let (st, _) = appel(&app, "PATCH", &format!("/vs/internat/chambres/{}", g["id"].as_str().unwrap()), Some(&cpe.jeton), Some(json!({"capacite": 1}))).await;
     assert_eq!(st, StatusCode::OK, "1 occupant pour 1 lit : accepté");
     let autre = eleve_interne(&ent, etab, "M").await;
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/affectations",
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": autre, "chambre_id": g["id"], "debut": nuit
-        })),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/affectations", Some(&cpe.jeton), Some(json!({
+        "eleve_id": autre, "chambre_id": g["id"], "debut": nuit
+    }))).await;
     assert_eq!(st, StatusCode::CONFLICT, "chambre pleine");
 }
 
@@ -597,9 +393,7 @@ async fn internat_api_droits_par_role_et_refus_de_regle() {
 /// semaine par une version de rythme posée par la route, et chaque appel prend la nuit courante du serveur.
 #[tokio::test]
 async fn internat_api_la_nuit_parcours_droits_et_pdf() {
-    let Some((state, ent)) = etat().await else {
-        return;
-    };
+    let Some((state, ent)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let cpe = inscrire(&app, etab, "cpe").await;
@@ -617,16 +411,9 @@ async fn internat_api_la_nuit_parcours_droits_et_pdf() {
     }))).await;
     assert_eq!(st, StatusCode::CREATED, "{g}");
     let debut = (nuit - Duration::days(3)).to_string();
-    let (st, aff) = appel(
-        &app,
-        "POST",
-        "/internat/affectations",
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": garcon, "chambre_id": g["id"], "debut": debut, "motif_code": "rentree"
-        })),
-    )
-    .await;
+    let (st, aff) = appel(&app, "POST", "/internat/affectations", Some(&cpe.jeton), Some(json!({
+        "eleve_id": garcon, "chambre_id": g["id"], "debut": debut, "motif_code": "rentree"
+    }))).await;
     assert_eq!(st, StatusCode::CREATED, "{aff}");
     let sejour = aff["sejour_id"].as_str().unwrap().to_string();
     let (st, r) = appel(&app, "POST", &format!("/internat/sejours/{sejour}/rythmes"), Some(&cpe.jeton), Some(json!({
@@ -640,13 +427,7 @@ async fn internat_api_la_nuit_parcours_droits_et_pdf() {
         for (m, uri, corps) in [
             ("GET", format!("/internat/nuits/{nuit}/attendu"), None),
             ("GET", format!("/internat/appels?nuit={nuit}"), None),
-            (
-                "POST",
-                "/internat/appels".to_string(),
-                Some(
-                    json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()}),
-                ),
-            ),
+            ("POST", "/internat/appels".to_string(), Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()}))),
             ("GET", format!("/internat/cas?nuit={nuit}"), None),
             ("GET", "/internat/procedure".to_string(), None),
             ("GET", format!("/internat/nuits/{nuit}/effectif"), None),
@@ -657,253 +438,74 @@ async fn internat_api_la_nuit_parcours_droits_et_pdf() {
     }
 
     // L'attendu, puis l'appel du soir de tout l'internat.
-    let (st, att) = appel(
-        &app,
-        "GET",
-        &format!("/internat/nuits/{nuit}/attendu"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, att) = appel(&app, "GET", &format!("/internat/nuits/{nuit}/attendu"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{att}");
     assert_eq!(att["lignes"].as_array().map(Vec::len), Some(1));
-    let (st, vue) = appel(
-        &app,
-        "POST",
-        "/internat/appels",
-        Some(&cpe.jeton),
-        Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()})),
-    )
-    .await;
+    let (st, vue) = appel(&app, "POST", "/internat/appels", Some(&cpe.jeton), Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()}))).await;
     assert_eq!(st, StatusCode::CREATED, "{vue}");
     let id = vue["appel"]["id"].as_str().unwrap().to_string();
     // Deuxième ouverture du même appel : 409 (R-IT31). Périmètre incohérent : 4xx.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/appels",
-        Some(&cpe.jeton),
-        Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/appels", Some(&cpe.jeton), Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit.to_string()}))).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/appels",
-        Some(&cpe.jeton),
-        Some(json!({"type_appel": "soir", "perimetre": "zone", "nuit": nuit.to_string()})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/appels", Some(&cpe.jeton), Some(json!({"type_appel": "soir", "perimetre": "zone", "nuit": nuit.to_string()}))).await;
     assert!(st.is_client_error());
     // Clôture avant pointage : 409 ; pointage ; clôture ; validation U1 ; correction sans motif : 422.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/cloture"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/appels/{id}/cloture"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    let (st, p) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/pointages"),
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "marque": "present"})),
-    )
-    .await;
+    let (st, p) = appel(&app, "POST", &format!("/internat/appels/{id}/pointages"), Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "marque": "present"}))).await;
     assert_eq!(st, StatusCode::CREATED, "{p}");
-    let (st, p) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/pointages"),
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": Uuid::new_v4(), "marque": "present"})),
-    )
-    .await;
+    let (st, p) = appel(&app, "POST", &format!("/internat/appels/{id}/pointages"), Some(&cpe.jeton), Some(json!({"eleve_id": Uuid::new_v4(), "marque": "present"}))).await;
     assert!(st.is_client_error(), "élève hors périmètre : {st} {p}");
-    let (st, p) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/pointages"),
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "marque": "asthme"})),
-    )
-    .await;
+    let (st, p) = appel(&app, "POST", &format!("/internat/appels/{id}/pointages"), Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "marque": "asthme"}))).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{p}");
-    let (st, c) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/cloture"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, c) = appel(&app, "POST", &format!("/internat/appels/{id}/cloture"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{c}");
-    let (st, v) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/validation"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, v) = appel(&app, "POST", &format!("/internat/appels/{id}/validation"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["urgence"], "U1");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/pointages"),
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "marque": "absent"})),
-    )
-    .await;
-    assert_eq!(
-        st,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "correction sans motif"
-    );
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/appels/{id}/pointages"),
-        Some(&cpe.jeton),
-        Some(json!({
-            "eleve_id": garcon, "marque": "absent", "motif_correction_code": "erreur_saisie"
-        })),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/appels/{id}/pointages"), Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "marque": "absent"}))).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "correction sans motif");
+    let (st, _) = appel(&app, "POST", &format!("/internat/appels/{id}/pointages"), Some(&cpe.jeton), Some(json!({
+        "eleve_id": garcon, "marque": "absent", "motif_correction_code": "erreur_saisie"
+    }))).await;
     assert_eq!(st, StatusCode::CREATED);
     // Historique, PDF, liste des appels, cas, procédure par défaut, effectif, transmission idempotente.
-    let (st, h) = appel(
-        &app,
-        "GET",
-        &format!("/internat/appels/{id}/historique"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, h) = appel(&app, "GET", &format!("/internat/appels/{id}/historique"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(h.as_array().map(Vec::len), Some(2), "{h}");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/appels/{id}/pdf"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/appels/{id}/pdf"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
-    let (st, l) = appel(
-        &app,
-        "GET",
-        &format!("/internat/appels?nuit={nuit}"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, l) = appel(&app, "GET", &format!("/internat/appels?nuit={nuit}"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(l.as_array().map(Vec::len), Some(1));
     let (st, pr) = appel(&app, "GET", "/internat/procedure", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(pr["etapes"].as_array().map(Vec::len), Some(5));
     // Seules la direction et l'administration publient la procédure.
-    let (st, _) = appel(
-        &app,
-        "PUT",
-        "/internat/procedure",
-        Some(&cpe.jeton),
-        Some(json!({"etapes": []})),
-    )
-    .await;
+    let (st, _) = appel(&app, "PUT", "/internat/procedure", Some(&cpe.jeton), Some(json!({"etapes": []}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, e) = appel(
-        &app,
-        "GET",
-        &format!("/internat/nuits/{nuit}/effectif"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, e) = appel(&app, "GET", &format!("/internat/nuits/{nuit}/effectif"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(e["diner"], 1);
-    let (st, t) = appel(
-        &app,
-        "POST",
-        &format!("/internat/nuits/{nuit}/transmission"),
-        Some(&dir.jeton),
-        None,
-    )
-    .await;
+    let (st, t) = appel(&app, "POST", &format!("/internat/nuits/{nuit}/transmission"), Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{t}");
     assert_eq!(t["nouvelle"], true);
     // Corps facultatif : vide, même avec `Content-Type: application/json`, c'est « sans motif » (et non une erreur 400).
-    let (st, t) = appel_brut(
-        &app,
-        "POST",
-        &format!("/internat/nuits/{nuit}/transmission"),
-        &dir.jeton,
-        Some("application/json"),
-        "",
-    )
-    .await;
+    let (st, t) = appel_brut(&app, "POST", &format!("/internat/nuits/{nuit}/transmission"), &dir.jeton, Some("application/json"), "").await;
     assert_eq!(st, StatusCode::OK, "corps vide + Content-Type JSON : {t}");
     assert_eq!(t["nouvelle"], false);
-    let (st, t) = appel_brut(
-        &app,
-        "POST",
-        &format!("/internat/nuits/{nuit}/transmission"),
-        &dir.jeton,
-        Some("application/json"),
-        "{}",
-    )
-    .await;
+    let (st, t) = appel_brut(&app, "POST", &format!("/internat/nuits/{nuit}/transmission"), &dir.jeton, Some("application/json"), "{}").await;
     assert_eq!(st, StatusCode::OK, "objet vide : {t}");
-    let (st, t) = appel_brut(
-        &app,
-        "POST",
-        &format!("/internat/nuits/{nuit}/transmission"),
-        &dir.jeton,
-        Some("application/json"),
-        "{pas du json",
-    )
-    .await;
-    assert_eq!(
-        st,
-        StatusCode::BAD_REQUEST,
-        "corps invalide : 400, pas 500 : {t}"
-    );
-    let (st, t) = appel(
-        &app,
-        "POST",
-        &format!("/internat/nuits/{nuit}/transmission"),
-        Some(&dir.jeton),
-        None,
-    )
-    .await;
+    let (st, t) = appel_brut(&app, "POST", &format!("/internat/nuits/{nuit}/transmission"), &dir.jeton, Some("application/json"), "{pas du json").await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "corps invalide : 400, pas 500 : {t}");
+    let (st, t) = appel(&app, "POST", &format!("/internat/nuits/{nuit}/transmission"), Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(t["nouvelle"], false);
     // Journal des lectures : lisible par la direction, pas par le CPE.
-    let (st, j) = appel(
-        &app,
-        "GET",
-        "/internat/lectures-sensibles",
-        Some(&dir.jeton),
-        None,
-    )
-    .await;
+    let (st, j) = appel(&app, "GET", "/internat/lectures-sensibles", Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(j.as_array().is_some_and(|l| !l.is_empty()), "{j}");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/lectures-sensibles",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/lectures-sensibles", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
 
@@ -911,19 +513,11 @@ async fn internat_api_la_nuit_parcours_droits_et_pdf() {
 /// reçoivent, au lieu de faire déborder les calculs de dates de la base (500).
 #[tokio::test]
 async fn internat_api_dates_de_nuit_hors_bornes_refusees_en_400() {
-    let Some((state, _ent)) = etat().await else {
-        return;
-    };
+    let Some((state, _ent)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let dir = inscrire(&app, etab, "direction").await;
-    for nuit in [
-        "9999-12-31",
-        "+262142-12-31",
-        "0001-01-01",
-        "1999-12-31",
-        "2101-01-01",
-    ] {
+    for nuit in ["9999-12-31", "+262142-12-31", "0001-01-01", "1999-12-31", "2101-01-01"] {
         for (m, uri) in [
             ("GET", format!("/internat/nuits/{nuit}/attendu")),
             ("GET", format!("/internat/nuits/{nuit}/effectif")),
@@ -934,45 +528,15 @@ async fn internat_api_dates_de_nuit_hors_bornes_refusees_en_400() {
             let (st, r) = appel(&app, m, &uri, Some(&dir.jeton), None).await;
             assert_eq!(st, StatusCode::BAD_REQUEST, "{m} {uri} : {r}");
         }
-        let (st, r) = appel(
-            &app,
-            "POST",
-            "/internat/appels",
-            Some(&dir.jeton),
-            Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit})),
-        )
-        .await;
-        assert_eq!(
-            st,
-            StatusCode::BAD_REQUEST,
-            "ouverture d'appel {nuit} : {r}"
-        );
+        let (st, r) = appel(&app, "POST", "/internat/appels", Some(&dir.jeton), Some(json!({"type_appel": "soir", "perimetre": "internat", "nuit": nuit}))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "ouverture d'appel {nuit} : {r}");
     }
     // Dans les bornes : la route répond normalement (jamais 400 pour la date).
-    let (st, r) = appel(
-        &app,
-        "GET",
-        "/internat/nuits/2026-03-28/attendu",
-        Some(&dir.jeton),
-        None,
-    )
-    .await;
+    let (st, r) = appel(&app, "GET", "/internat/nuits/2026-03-28/attendu", Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{r}");
     // Corps vide avec Content-Type JSON, sans rien à transmettre : un refus MÉTIER (409), pas une erreur de corps.
-    let (st, r) = appel_brut(
-        &app,
-        "POST",
-        "/internat/nuits/2026-03-28/transmission",
-        &dir.jeton,
-        Some("application/json"),
-        "",
-    )
-    .await;
-    assert_eq!(
-        st,
-        StatusCode::CONFLICT,
-        "aucun appel : refus métier, pas d'erreur de corps : {r}"
-    );
+    let (st, r) = appel_brut(&app, "POST", "/internat/nuits/2026-03-28/transmission", &dir.jeton, Some("application/json"), "").await;
+    assert_eq!(st, StatusCode::CONFLICT, "aucun appel : refus métier, pas d'erreur de corps : {r}");
 }
 
 /// Lot I3 : parcours HTTP du CPE (régularisation d'une nuit passée, file à traiter, sortie exceptionnelle, décision,
@@ -980,9 +544,7 @@ async fn internat_api_dates_de_nuit_hors_bornes_refusees_en_400() {
 /// (titulaire, élève majeur, désaccords) sont éprouvés contre la base dans `ent-db/src/tests_internat_i3.rs`.
 #[tokio::test]
 async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
-    let Some((state, ent)) = etat().await else {
-        return;
-    };
+    let Some((state, ent)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let cpe = inscrire(&app, etab, "cpe").await;
@@ -993,33 +555,12 @@ async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
     let hier = (nuit - Duration::days(1)).to_string();
 
     // Les types de sortie se lisent de toute session ; seul `internat.gerer` les règle.
-    let (st, t) = appel(
-        &app,
-        "GET",
-        "/internat/sortie-types",
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, t) = appel(&app, "GET", "/internat/sortie-types", Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{t}");
     assert_eq!(t.as_array().map(Vec::len), Some(6));
-    let (st, _) = appel(
-        &app,
-        "PUT",
-        "/internat/sortie-types/soiree",
-        Some(&prof.jeton),
-        Some(json!({"actif": false})),
-    )
-    .await;
+    let (st, _) = appel(&app, "PUT", "/internat/sortie-types/soiree", Some(&prof.jeton), Some(json!({"actif": false}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "PUT",
-        "/internat/sortie-types/soiree",
-        Some(&cpe.jeton),
-        Some(json!({"autorisation": "au_hasard"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "PUT", "/internat/sortie-types/soiree", Some(&cpe.jeton), Some(json!({"autorisation": "au_hasard"}))).await;
     assert!(st.is_client_error() && st != StatusCode::FORBIDDEN, "{st}");
 
     // Régularisation d'une nuit passée par le CPE (CIT-37) : 201, puis visible dans l'historique de l'élève.
@@ -1027,178 +568,60 @@ async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
         "eleve_id": garcon, "du_nuit": hier, "au_nuit": hier, "regularisation": true, "motif_texte": "appel de la mère"
     }))).await;
     assert_eq!(st, StatusCode::CREATED, "{a}");
-    assert_eq!(
-        (a["statut"].as_str(), a["annonce_qualite"].as_str()),
-        (Some("regularisee"), Some("personnel"))
-    );
+    assert_eq!((a["statut"].as_str(), a["annonce_qualite"].as_str()), (Some("regularisee"), Some("personnel")));
     // Sans motif : refus de règle (4xx), jamais une panne ; un professeur n'annonce pas ; dates absurdes : 400.
     let (st, _) = appel(&app, "POST", "/internat/absences", Some(&cpe.jeton), Some(json!({
         "eleve_id": garcon, "du_nuit": (nuit - Duration::days(2)).to_string(), "au_nuit": (nuit - Duration::days(2)).to_string(), "regularisation": true
     }))).await;
     assert!(st.is_client_error(), "{st}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/absences",
-        Some(&prof.jeton),
-        Some(json!({"eleve_id": garcon, "du_nuit": nuit, "au_nuit": nuit})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/absences", Some(&prof.jeton), Some(json!({"eleve_id": garcon, "du_nuit": nuit, "au_nuit": nuit}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/absences",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "du_nuit": "9999-01-01", "au_nuit": "9999-01-02"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/absences", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "du_nuit": "9999-01-01", "au_nuit": "9999-01-02"}))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/departs/9999-01-01/remise",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/departs/9999-01-01/remise", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     let id_absence = a["id"].as_str().unwrap().to_string();
-    let (st, hist) = appel(
-        &app,
-        "GET",
-        &format!("/internat/absences/{id_absence}/historique"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, hist) = appel(&app, "GET", &format!("/internat/absences/{id_absence}/historique"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{hist}");
     assert_eq!(hist[0]["acte"], "regularisation");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/absences/{id_absence}/historique"),
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/absences/{id_absence}/historique"), Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/absences/{}/historique", Uuid::new_v4()),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/absences/{}/historique", Uuid::new_v4()), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    let (st, h) = appel(
-        &app,
-        "GET",
-        &format!("/internat/eleves/{garcon}/absences"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, h) = appel(&app, "GET", &format!("/internat/eleves/{garcon}/absences"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{h}");
     assert_eq!(h.as_array().map(Vec::len), Some(1));
     // File à traiter : réservée à `internat.sorties.decider`.
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/absences/a-traiter",
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/absences/a-traiter", Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, f) = appel(
-        &app,
-        "GET",
-        "/internat/absences/a-traiter",
-        Some(&dir.jeton),
-        None,
-    )
-    .await;
+    let (st, f) = appel(&app, "GET", "/internat/absences/a-traiter", Some(&dir.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{f}");
     // Trancher une absence qui n'est pas bloquée : 409 ; une absence inconnue : 404.
     let id = a["id"].as_str().unwrap().to_string();
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/absences/{id}/arbitrage"),
-        Some(&dir.jeton),
-        Some(json!({"decision": "lever"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/absences/{id}/arbitrage"), Some(&dir.jeton), Some(json!({"decision": "lever"}))).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/absences/{}/arbitrage", Uuid::new_v4()),
-        Some(&dir.jeton),
-        Some(json!({"decision": "lever"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/absences/{}/arbitrage", Uuid::new_v4()), Some(&dir.jeton), Some(json!({"decision": "lever"}))).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // Sortie exceptionnelle demandée par le CPE : en attente des titulaires (accord ponctuel), départ refusé tant que non autorisée.
     // Jour de l'établissement + 3 jours, à midi UTC (aucune lecture directe de l'horloge dans le test).
-    let debut = (nuit + Duration::days(3))
-        .and_hms_opt(10, 0, 0)
-        .unwrap()
-        .and_utc();
+    let debut = (nuit + Duration::days(3)).and_hms_opt(10, 0, 0).unwrap().and_utc();
     let (st, s) = appel(&app, "POST", "/internat/sorties", Some(&cpe.jeton), Some(json!({
         "eleve_id": garcon, "type_code": "exceptionnelle", "debut": debut, "fin_prevue": debut + Duration::hours(3), "seul": false
     }))).await;
     assert_eq!(st, StatusCode::CREATED, "{s}");
     assert_eq!(s["statut"], "demandee");
     let sid = s["id"].as_str().unwrap().to_string();
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/sorties/{sid}/depart"),
-        Some(&cpe.jeton),
-        Some(json!({})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/sorties/{sid}/depart"), Some(&cpe.jeton), Some(json!({}))).await;
     assert_eq!(st, StatusCode::CONFLICT, "pas encore autorisée");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/sorties/{sid}/annulation"),
-        Some(&cpe.jeton),
-        Some(json!({})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/sorties/{sid}/annulation"), Some(&cpe.jeton), Some(json!({}))).await;
     assert_eq!(st, StatusCode::OK);
     // Départs du vendredi : réservés à `internat.gerer` ; liste de remise : `internat.appel`.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/departs/2030-04-19/preparation",
-        Some(&prof.jeton),
-        Some(json!({})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/departs/2030-04-19/preparation", Some(&prof.jeton), Some(json!({}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, r) = appel(
-        &app,
-        "GET",
-        &format!("/internat/departs/{nuit}/remise"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, r) = appel(&app, "GET", &format!("/internat/departs/{nuit}/remise"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{r}");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/departs/{nuit}/remise"),
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/departs/{nuit}/remise"), Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
     // Tiers autorisé à récupérer (suites de l'I3, M3) : poser et lire sont réservés au personnel de l'internat (403 pour
@@ -1208,41 +631,13 @@ async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
         "demande_ecrite_le": (nuit - Duration::days(1)).to_string(), "du": nuit.to_string(),
         "au": (nuit + Duration::days(10)).to_string(), "motif_texte": "Demande écrite d'un titulaire"
     });
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/tiers",
-        Some(&prof.jeton),
-        Some(pose.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/tiers", Some(&prof.jeton), Some(pose.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/eleves/{garcon}/tiers"),
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/eleves/{garcon}/tiers"), Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/tiers",
-        Some(&cpe.jeton),
-        Some(pose),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/tiers", Some(&cpe.jeton), Some(pose)).await;
     assert!(st.is_client_error() && st != StatusCode::FORBIDDEN, "{st}");
-    let (st, l) = appel(
-        &app,
-        "GET",
-        &format!("/internat/eleves/{garcon}/tiers"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, l) = appel(&app, "GET", &format!("/internat/eleves/{garcon}/tiers"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{l}");
     assert_eq!(l.as_array().map(Vec::len), Some(0));
     // Un tiers inconnu : 404 pour l'opposition, l'arbitrage, la révocation et la reprise.
@@ -1250,23 +645,10 @@ async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
     for (route, corps) in [
         ("revocation", json!({})),
         ("opposition", json!({})),
-        (
-            "arbitrage",
-            json!({"decision": "lever", "motif_texte": "x"}),
-        ),
-        (
-            "reprise",
-            json!({"demande_par_personne_id": Uuid::new_v4(), "motif_texte": "x"}),
-        ),
+        ("arbitrage", json!({"decision": "lever", "motif_texte": "x"})),
+        ("reprise", json!({"demande_par_personne_id": Uuid::new_v4(), "motif_texte": "x"})),
     ] {
-        let (st, _) = appel(
-            &app,
-            "POST",
-            &format!("/internat/tiers/{inconnu}/{route}"),
-            Some(&dir.jeton),
-            Some(corps),
-        )
-        .await;
+        let (st, _) = appel(&app, "POST", &format!("/internat/tiers/{inconnu}/{route}"), Some(&dir.jeton), Some(corps)).await;
         assert_eq!(st, StatusCode::NOT_FOUND, "{route}");
     }
 }
@@ -1276,9 +658,7 @@ async fn internat_api_absences_sorties_parcours_cpe_droits_et_bornes() {
 /// interdictions, désaccords) sont éprouvées contre la base dans `ent-db/src/tests_internat_i4.rs`.
 #[tokio::test]
 async fn internat_api_vie_quotidienne_parcours_droits_et_bornes() {
-    let Some((state, ent)) = etat().await else {
-        return;
-    };
+    let Some((state, ent)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let cpe = inscrire(&app, etab, "cpe").await;
@@ -1288,153 +668,52 @@ async fn internat_api_vie_quotidienne_parcours_droits_et_bornes() {
     let garcon = eleve_interne(&ent, etab, "M").await;
     let nuit = ent.nuit_courante_internat(etab).await.unwrap();
     // Sortie de groupe : seul `internat.gerer` crée ; le brouillon est lisible de l'accompagnateur et du personnel.
-    let debut = (nuit + Duration::days(5))
-        .and_hms_opt(10, 0, 0)
-        .unwrap()
-        .and_utc();
+    let debut = (nuit + Duration::days(5)).and_hms_opt(10, 0, 0).unwrap().and_utc();
     let corps = json!({"titre": "Sortie cinéma", "lieu": "Cinéma municipal", "debut": debut, "fin": debut + Duration::hours(3),
                        "encadrants": [prof.id], "eleves": [garcon]});
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/sorties-groupe",
-        Some(&prof.jeton),
-        Some(corps.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/sorties-groupe", Some(&prof.jeton), Some(corps.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/sorties-groupe",
-        Some(&parent.jeton),
-        Some(corps.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/sorties-groupe", Some(&parent.jeton), Some(corps.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, g) = appel(
-        &app,
-        "POST",
-        "/internat/sorties-groupe",
-        Some(&cpe.jeton),
-        Some(corps),
-    )
-    .await;
+    let (st, g) = appel(&app, "POST", "/internat/sorties-groupe", Some(&cpe.jeton), Some(corps)).await;
     assert_eq!(st, StatusCode::CREATED, "{g}");
     assert_eq!(g["statut"], "brouillon");
-    assert_eq!(
-        g["ecartes"][0]["motif"], "plus_interne",
-        "un élève sans séjour est écarté avec son motif, jamais invité en silence"
-    );
+    assert_eq!(g["ecartes"][0]["motif"], "plus_interne", "un élève sans séjour est écarté avec son motif, jamais invité en silence");
     let gid = g["id"].as_str().unwrap().to_string();
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/sorties-groupe/{gid}"),
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/sorties-groupe/{gid}"), Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "l'accompagnateur lit sa sortie");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/sorties-groupe/{gid}"),
-        Some(&parent.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/sorties-groupe/{gid}"), Some(&parent.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/sorties-groupe/{}", Uuid::new_v4()),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/internat/sorties-groupe/{}", Uuid::new_v4()), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     // Décision : la direction seulement, et jamais sur un brouillon (409) ; l'accompagnateur n'a pas ce droit.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/sorties-groupe/{gid}/decision"),
-        Some(&prof.jeton),
-        Some(json!({"accepte": true})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/sorties-groupe/{gid}/decision"), Some(&prof.jeton), Some(json!({"accepte": true}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/sorties-groupe/{gid}/decision"),
-        Some(&dir.jeton),
-        Some(json!({"accepte": true})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/sorties-groupe/{gid}/decision"), Some(&dir.jeton), Some(json!({"accepte": true}))).await;
     assert_eq!(st, StatusCode::CONFLICT);
     // Refus de règle au bon statut : motif d'annulation inconnu = 4xx autre que 403, horaires absurdes = 400.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/sorties-groupe/{gid}/annulation"),
-        Some(&cpe.jeton),
-        Some(json!({"motif_code": "pluie"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/sorties-groupe/{gid}/annulation"), Some(&cpe.jeton), Some(json!({"motif_code": "pluie"}))).await;
     assert!(st.is_client_error() && st != StatusCode::FORBIDDEN, "{st}");
     let (st, _) = appel(&app, "POST", "/internat/sorties-groupe", Some(&cpe.jeton), Some(json!({
         "titre": "X", "lieu": "Y", "debut": "9999-01-01T10:00:00Z", "fin": "9999-01-01T12:00:00Z"
     }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/sorties-groupe?du=2026-04-30&au=2026-04-01",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/sorties-groupe?du=2026-04-30&au=2026-04-01", Some(&cpe.jeton), None).await;
     assert!(st.is_client_error(), "{st}");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/sorties-groupe?du=0001-01-01&au=0001-01-02",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/sorties-groupe?du=0001-01-01&au=0001-01-02", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
     // Famille : aucune lecture d'un élève qui n'est pas le sien (ni de la liaison, ni du planning).
-    for chemin in [
-        format!("/internat/eleves/{garcon}/sorties-groupe"),
-        format!("/internat/eleves/{garcon}/planning"),
-        format!("/internat/eleves/{garcon}/liaison"),
-    ] {
+    for chemin in [format!("/internat/eleves/{garcon}/sorties-groupe"), format!("/internat/eleves/{garcon}/planning"), format!("/internat/eleves/{garcon}/liaison")] {
         let (st, _) = appel(&app, "GET", &chemin, Some(&parent.jeton), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{chemin}");
     }
 
     // Liaison : le catalogue se lit avec un droit de liaison ; le CPE écrit ; le professeur et la famille, non.
-    let (st, c) = appel(
-        &app,
-        "GET",
-        "/internat/liaison-codes",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, c) = appel(&app, "GET", "/internat/liaison-codes", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{c}");
     assert_eq!(c.as_array().map(Vec::len), Some(10));
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/liaison-codes",
-        Some(&parent.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/liaison-codes", Some(&parent.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let brut = app
         .clone()
@@ -1450,187 +729,61 @@ async fn internat_api_vie_quotidienne_parcours_droits_et_bornes() {
         .await
         .unwrap();
     let st = brut.status();
-    let l =
-        String::from_utf8_lossy(&brut.into_body().collect().await.unwrap().to_bytes()).to_string();
+    let l = String::from_utf8_lossy(&brut.into_body().collect().await.unwrap().to_bytes()).to_string();
     // Le séjour issu du régime démarre à la date du jour : l'élève n'est pas encore interne la nuit courante, le fait est
     // refusé (422) ; le parcours d'écriture réussi est éprouvé contre la base (`ent-db`, tests `liaison_*`).
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{l}");
     assert!(l.contains("interne"), "{l}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/liaison",
-        Some(&prof.jeton),
-        Some(json!({"eleve_id": garcon, "code": "objet_perdu"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/liaison", Some(&prof.jeton), Some(json!({"eleve_id": garcon, "code": "objet_perdu"}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/liaison",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon, "code": "fatigue", "texte": "Prend un traitement"})),
-    )
-    .await;
-    assert!(
-        st.is_client_error() && st != StatusCode::FORBIDDEN,
-        "un texte de santé est refusé : {st}"
-    );
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/internat/eleves/{garcon}/liaison"),
-        Some(&prof.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/liaison", Some(&cpe.jeton), Some(json!({"eleve_id": garcon, "code": "fatigue", "texte": "Prend un traitement"}))).await;
+    assert!(st.is_client_error() && st != StatusCode::FORBIDDEN, "un texte de santé est refusé : {st}");
+    let (st, _) = appel(&app, "GET", &format!("/internat/eleves/{garcon}/liaison"), Some(&prof.jeton), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, h) = appel(
-        &app,
-        "GET",
-        &format!("/internat/eleves/{garcon}/liaison"),
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, h) = appel(&app, "GET", &format!("/internat/eleves/{garcon}/liaison"), Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::OK, "{h}");
     assert_eq!(h.as_array().map(Vec::len), Some(0));
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/nuits/9999-01-01/liaison",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/nuits/9999-01-01/liaison", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
     // Événement de nuit : déclaré par l'internat, jamais lu par le professeur ni la famille.
-    let (st, e) = appel(
-        &app,
-        "POST",
-        "/internat/evenements",
-        Some(&cpe.jeton),
-        Some(json!({
-            "nature": "incident", "participants": [{"eleve_id": garcon, "role": "temoin"}]
-        })),
-    )
-    .await;
+    let (st, e) = appel(&app, "POST", "/internat/evenements", Some(&cpe.jeton), Some(json!({
+        "nature": "incident", "participants": [{"eleve_id": garcon, "role": "temoin"}]
+    }))).await;
     assert_eq!(st, StatusCode::CREATED, "{e}");
     let eid = e["id"].as_str().unwrap().to_string();
     for jeton in [&prof.jeton, &parent.jeton] {
-        let (st, _) = appel(
-            &app,
-            "GET",
-            &format!("/internat/evenements/{eid}"),
-            Some(jeton),
-            None,
-        )
-        .await;
+        let (st, _) = appel(&app, "GET", &format!("/internat/evenements/{eid}"), Some(jeton), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
-        let (st, _) = appel(
-            &app,
-            "POST",
-            "/internat/evenements",
-            Some(jeton),
-            Some(json!({"nature": "alarme"})),
-        )
-        .await;
+        let (st, _) = appel(&app, "POST", "/internat/evenements", Some(jeton), Some(json!({"nature": "alarme"}))).await;
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/evenements",
-        Some(&cpe.jeton),
-        Some(json!({"nature": "malaise", "complement": "a vomi"})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/evenements", Some(&cpe.jeton), Some(json!({"nature": "malaise", "complement": "a vomi"}))).await;
     assert!(st.is_client_error() && st != StatusCode::FORBIDDEN, "{st}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/evenements/{eid}/transmission"),
-        Some(&prof.jeton),
-        Some(json!({})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/evenements/{eid}/transmission"), Some(&prof.jeton), Some(json!({}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/evenements/{eid}/transmission"),
-        Some(&cpe.jeton),
-        Some(json!({})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/evenements/{eid}/transmission"), Some(&cpe.jeton), Some(json!({}))).await;
     assert_eq!(st, StatusCode::OK);
     // Préoccupation : sans aucun contenu dans le corps (un champ de texte inconnu est ignoré, jamais stocké).
-    let (st, p) = appel(
-        &app,
-        "POST",
-        "/internat/preoccupations",
-        Some(&cpe.jeton),
-        Some(json!({"eleve_id": garcon})),
-    )
-    .await;
+    let (st, p) = appel(&app, "POST", "/internat/preoccupations", Some(&cpe.jeton), Some(json!({"eleve_id": garcon}))).await;
     assert_eq!(st, StatusCode::CREATED, "{p}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/preoccupations",
-        Some(&prof.jeton),
-        Some(json!({"eleve_id": garcon})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/preoccupations", Some(&prof.jeton), Some(json!({"eleve_id": garcon}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
     // Temps du soir : créé par la gestion, lu par le personnel d'internat, l'élève n'y voit pas les autres.
-    let debut_t = (nuit + Duration::days(2))
-        .and_hms_opt(17, 0, 0)
-        .unwrap()
-        .and_utc();
+    let debut_t = (nuit + Duration::days(2)).and_hms_opt(17, 0, 0).unwrap().and_utc();
     let corps_t = json!({"nature": "etude", "libelle": "Étude du soir", "debut": debut_t, "fin": debut_t + Duration::hours(2), "places": 10, "encadrant_user_id": cpe.id});
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/temps",
-        Some(&prof.jeton),
-        Some(corps_t.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/temps", Some(&prof.jeton), Some(corps_t.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     // M6 : sans encadrant, un temps du soir est refusé.
     let mut sans = corps_t.clone();
     sans.as_object_mut().unwrap().remove("encadrant_user_id");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/internat/temps",
-        Some(&cpe.jeton),
-        Some(sans),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/internat/temps", Some(&cpe.jeton), Some(sans)).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    let (st, t) = appel(
-        &app,
-        "POST",
-        "/internat/temps",
-        Some(&cpe.jeton),
-        Some(corps_t),
-    )
-    .await;
+    let (st, t) = appel(&app, "POST", "/internat/temps", Some(&cpe.jeton), Some(corps_t)).await;
     assert_eq!(st, StatusCode::CREATED, "{t}");
     let tid = t["id"].as_str().unwrap().to_string();
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/internat/temps/{tid}/inscription"),
-        Some(&parent.jeton),
-        Some(json!({"eleve_id": garcon})),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/internat/temps/{tid}/inscription"), Some(&parent.jeton), Some(json!({"eleve_id": garcon}))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let brut = app
         .clone()
@@ -1646,19 +799,11 @@ async fn internat_api_vie_quotidienne_parcours_droits_et_bornes() {
         .await
         .unwrap();
     let st = brut.status();
-    let i =
-        String::from_utf8_lossy(&brut.into_body().collect().await.unwrap().to_bytes()).to_string();
+    let i = String::from_utf8_lossy(&brut.into_body().collect().await.unwrap().to_bytes()).to_string();
     // Sans séjour d'hébergement dans ce banc HTTP, l'élève n'est pas interne : refus de règle (422), jamais un succès
     // silencieux ; l'inscription réussie est éprouvée contre la base (`ent-db`, tests `temps_*`).
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{i}");
     assert!(i.contains("interne"), "{i}");
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/internat/temps?du=0001-01-01&au=0001-01-02",
-        Some(&cpe.jeton),
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/internat/temps?du=0001-01-01&au=0001-01-02", Some(&cpe.jeton), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }

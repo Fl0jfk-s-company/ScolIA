@@ -1,10 +1,10 @@
-use crate::tenant_tx::TenantTx;
 use domain_eleve::{
     DocTiroir, DomainError, ExigenceDocReinscription, OptionAnnee, OptionAnneeStatut, OptionNature,
     ReinscriptionCampagne, ScolariteAnnee, ScolariteAnneeStatut, ScolariteSource,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 pub struct PgContinuumRepo {
     pool: PgPool,
@@ -15,10 +15,11 @@ impl PgContinuumRepo {
         Self { pool }
     }
 
-    pub async fn upsert_campagne(&self, c: &ReinscriptionCampagne) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+    pub async fn upsert_campagne(
+        &self,
+        c: &ReinscriptionCampagne,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_reinscription_campagne (
@@ -71,20 +72,14 @@ impl PgContinuumRepo {
         )
         .bind(etablissement_id)
         .bind(annee_cible)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(CampagneRow::into_campagne))
     }
 
     pub async fn upsert_scolarite(&self, s: &ScolariteAnnee) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, s.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, s.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_scolarite_annee (
@@ -147,11 +142,7 @@ impl PgContinuumRepo {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(annee_scolaire)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(ScolariteRow::into_scol))
@@ -174,17 +165,10 @@ impl PgContinuumRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(ScolariteRow::into_scol)
-            .collect())
+        Ok(rows.into_iter().filter_map(ScolariteRow::into_scol).collect())
     }
 
     /// Toutes les scolarités d'une année scolaire pour un établissement (lot montée).
@@ -205,17 +189,10 @@ impl PgContinuumRepo {
         )
         .bind(etablissement_id)
         .bind(annee_scolaire)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(ScolariteRow::into_scol)
-            .collect())
+        Ok(rows.into_iter().filter_map(ScolariteRow::into_scol).collect())
     }
 
     pub async fn list_scolarites_continuum(
@@ -224,9 +201,7 @@ impl PgContinuumRepo {
         eleve_id: Uuid,
         annees: &[&str],
     ) -> Result<Vec<ScolariteAnnee>, DomainError> {
-        let all = self
-            .list_scolarites_eleve(etablissement_id, eleve_id)
-            .await?;
+        let all = self.list_scolarites_eleve(etablissement_id, eleve_id).await?;
         Ok(all
             .into_iter()
             .filter(|s| annees.contains(&s.annee_scolaire.as_str()))
@@ -234,9 +209,7 @@ impl PgContinuumRepo {
     }
 
     pub async fn upsert_option_annee(&self, o: &OptionAnnee) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, o.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, o.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_option_annee (
@@ -282,11 +255,7 @@ impl PgContinuumRepo {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(annee_scolaire)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(OptAnneeRow::into_opt).collect())
@@ -300,10 +269,7 @@ impl PgContinuumRepo {
     ) -> Result<Vec<OptionAnnee>, DomainError> {
         let mut out = Vec::new();
         for a in annees {
-            out.extend(
-                self.list_options_annee(etablissement_id, eleve_id, a)
-                    .await?,
-            );
+            out.extend(self.list_options_annee(etablissement_id, eleve_id, a).await?);
         }
         Ok(out)
     }
@@ -312,9 +278,7 @@ impl PgContinuumRepo {
         &self,
         e: &ExigenceDocReinscription,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_reinscription_exigence_doc (
@@ -356,11 +320,7 @@ impl PgContinuumRepo {
         )
         .bind(etablissement_id)
         .bind(annee_cible)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(ExigenceRow::into_ex).collect())

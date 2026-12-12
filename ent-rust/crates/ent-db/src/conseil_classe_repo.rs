@@ -1,10 +1,10 @@
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use domain_eleve::{
     ConseilClasse, ConseilClasseDossier, ConseilClasseStatut, DomainError, MentionConseil,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 pub struct PgConseilClasseRepo {
     pool: PgPool,
@@ -16,9 +16,7 @@ impl PgConseilClasseRepo {
     }
 
     pub async fn insert_conseil(&self, c: &ConseilClasse) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_conseil_classe (
@@ -45,9 +43,7 @@ impl PgConseilClasseRepo {
     }
 
     pub async fn update_statut(&self, c: &ConseilClasse) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_conseil_classe SET statut = $3
@@ -79,11 +75,7 @@ impl PgConseilClasseRepo {
         )
         .bind(etablissement_id)
         .bind(conseil_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(ConseilRow::into_conseil))
@@ -94,9 +86,7 @@ impl PgConseilClasseRepo {
         etablissement_id: Uuid,
         classe: Option<&str>,
     ) -> Result<Vec<ConseilClasse>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let rows = if let Some(cl) = classe {
             sqlx::query_as::<_, ConseilRow>(
                 r#"
@@ -127,16 +117,11 @@ impl PgConseilClasseRepo {
             .await
             .map_err(map_sqlx)?
         };
-        Ok(rows
-            .into_iter()
-            .filter_map(ConseilRow::into_conseil)
-            .collect())
+        Ok(rows.into_iter().filter_map(ConseilRow::into_conseil).collect())
     }
 
     pub async fn insert_dossier(&self, d: &ConseilClasseDossier) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_conseil_classe_dossier (
@@ -164,9 +149,7 @@ impl PgConseilClasseRepo {
     }
 
     pub async fn update_dossier(&self, d: &ConseilClasseDossier) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_conseil_classe_dossier
@@ -205,11 +188,7 @@ impl PgConseilClasseRepo {
         )
         .bind(etablissement_id)
         .bind(dossier_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(DossierRow::into_dossier))
@@ -231,17 +210,10 @@ impl PgConseilClasseRepo {
         )
         .bind(etablissement_id)
         .bind(conseil_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(DossierRow::into_dossier)
-            .collect())
+        Ok(rows.into_iter().filter_map(DossierRow::into_dossier).collect())
     }
 
     pub async fn list_dossiers_eleve(
@@ -250,9 +222,7 @@ impl PgConseilClasseRepo {
         eleve_id: Uuid,
         famille_seulement: bool,
     ) -> Result<Vec<ConseilClasseDossier>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let rows = if famille_seulement {
             sqlx::query_as::<_, DossierRow>(
                 r#"
@@ -285,10 +255,7 @@ impl PgConseilClasseRepo {
             .await
             .map_err(map_sqlx)?
         };
-        Ok(rows
-            .into_iter()
-            .filter_map(DossierRow::into_dossier)
-            .collect())
+        Ok(rows.into_iter().filter_map(DossierRow::into_dossier).collect())
     }
 }
 

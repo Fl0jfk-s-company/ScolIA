@@ -1,4 +1,3 @@
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{
     AutorisationSortie, ControleSortie, ControleSortieSource, ControleSortieVerdict,
@@ -7,6 +6,7 @@ use domain_eleve::{
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 pub struct PgSortieRepo {
     pool: PgPool,
@@ -18,9 +18,7 @@ impl PgSortieRepo {
     }
 
     pub async fn upsert_autorisation(&self, a: &AutorisationSortie) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, a.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, a.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_autorisation (
@@ -68,20 +66,17 @@ impl PgSortieRepo {
         )
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(AuthRow::into_auth))
     }
 
-    pub async fn insert_demande(&self, d: &DemandeSortieExceptionnelle) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+    pub async fn insert_demande(
+        &self,
+        d: &DemandeSortieExceptionnelle,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_demande (
@@ -109,10 +104,11 @@ impl PgSortieRepo {
         Ok(())
     }
 
-    pub async fn update_demande(&self, d: &DemandeSortieExceptionnelle) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+    pub async fn update_demande(
+        &self,
+        d: &DemandeSortieExceptionnelle,
+    ) -> Result<(), DomainError> {
+        let mut tx = TenantTx::begin(&self.pool, d.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             UPDATE ent_sortie_demande SET
@@ -151,11 +147,7 @@ impl PgSortieRepo {
         )
         .bind(etablissement_id)
         .bind(demande_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(DemandeRow::into_demande))
@@ -167,9 +159,7 @@ impl PgSortieRepo {
         eleve_id: Uuid,
         only_ouvertes: bool,
     ) -> Result<Vec<DemandeSortieExceptionnelle>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let rows = if only_ouvertes {
             sqlx::query_as::<_, DemandeRow>(
                 r#"
@@ -201,10 +191,7 @@ impl PgSortieRepo {
             .await
             .map_err(map_sqlx)?
         };
-        Ok(rows
-            .into_iter()
-            .filter_map(DemandeRow::into_demande)
-            .collect())
+        Ok(rows.into_iter().filter_map(DemandeRow::into_demande).collect())
     }
 
     pub async fn list_demandes_jour(
@@ -225,17 +212,10 @@ impl PgSortieRepo {
         .bind(etablissement_id)
         .bind(eleve_id)
         .bind(jour)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(DemandeRow::into_demande)
-            .collect())
+        Ok(rows.into_iter().filter_map(DemandeRow::into_demande).collect())
     }
 
     pub async fn list_demandes_en_attente(
@@ -252,23 +232,14 @@ impl PgSortieRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(DemandeRow::into_demande)
-            .collect())
+        Ok(rows.into_iter().filter_map(DemandeRow::into_demande).collect())
     }
 
     pub async fn insert_controle(&self, c: &ControleSortie) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_controle (
@@ -310,23 +281,14 @@ impl PgSortieRepo {
         )
         .bind(etablissement_id)
         .bind(jour)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(ControleRow::into_controle)
-            .collect())
+        Ok(rows.into_iter().filter_map(ControleRow::into_controle).collect())
     }
 
     pub async fn upsert_regle_niveau(&self, r: &SortieRegleNiveau) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_regle_niveau (
@@ -374,11 +336,7 @@ impl PgSortieRepo {
         )
         .bind(etablissement_id)
         .bind(niveau)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(RegleRow::into_regle))
@@ -398,20 +356,14 @@ impl PgSortieRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(RegleRow::into_regle).collect())
     }
 
     pub async fn upsert_regle_regime(&self, r: &SortieRegleRegime) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, r.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_regle_regime (
@@ -459,20 +411,14 @@ impl PgSortieRepo {
         )
         .bind(etablissement_id)
         .bind(regime)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(RegleRegimeRow::into_regle))
     }
 
     pub async fn upsert_param(&self, p: &SortieParamEtab) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_sortie_param (
@@ -507,11 +453,7 @@ impl PgSortieRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(ParamRow::into_param))
@@ -531,17 +473,10 @@ impl PgSortieRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(RegleRegimeRow::into_regle)
-            .collect())
+        Ok(rows.into_iter().filter_map(RegleRegimeRow::into_regle).collect())
     }
 }
 

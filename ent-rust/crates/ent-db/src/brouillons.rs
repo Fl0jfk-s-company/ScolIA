@@ -10,9 +10,9 @@
 //!
 //! Ce lot n'a ni route ni écran (CH3b) : aucune action `ia.*`, aucune exécution de commande ici.
 
-use crate::champs_chiffres::ChampsSensibles;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::brouillon::{self, Etat, Evenement, Parametre, Valeur};
+use crate::champs_chiffres::ChampsSensibles;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -43,9 +43,7 @@ impl OrigineBrouillon {
         }
     }
     fn depuis_code(c: &str) -> Option<Self> {
-        [Self::Assistant, Self::Palette, Self::Regle, Self::Controle]
-            .into_iter()
-            .find(|o| o.code() == c)
+        [Self::Assistant, Self::Palette, Self::Regle, Self::Controle].into_iter().find(|o| o.code() == c)
     }
     const fn sans_auteur(self) -> bool {
         matches!(self, Self::Regle | Self::Controle)
@@ -141,8 +139,7 @@ fn valider(nouveau: &NouveauBrouillon) -> Result<(), EntDbError> {
         let c = &nouveau.commande_code;
         c.len() >= 2
             && c.len() <= 80
-            && c.split('.')
-                .all(|seg| !seg.is_empty() && code_valide(seg, 80))
+            && c.split('.').all(|seg| !seg.is_empty() && code_valide(seg, 80))
     };
     if !commande_ok {
         return Err(invalide("code de commande invalide"));
@@ -150,18 +147,10 @@ fn valider(nouveau: &NouveauBrouillon) -> Result<(), EntDbError> {
     if !["N1", "N2", "N3"].contains(&nouveau.niveau.as_str()) {
         return Err(invalide("niveau de confirmation inconnu"));
     }
-    match (
-        nouveau.origine.sans_auteur(),
-        nouveau.auteur_user_id,
-        nouveau.destinataire,
-    ) {
+    match (nouveau.origine.sans_auteur(), nouveau.auteur_user_id, nouveau.destinataire) {
         (true, None, Some(_)) | (false, Some(_), None) => {}
         (false, Some(_), Some(_)) => {} // l'assistant ou la palette peut viser une file : l'auteur reste celui qui a préparé
-        _ => {
-            return Err(invalide(
-                "auteur et destinataire incohérents avec l'origine",
-            ))
-        }
+        _ => return Err(invalide("auteur et destinataire incohérents avec l'origine")),
     }
     if nouveau.regle_execution_id.is_some() && nouveau.origine != OrigineBrouillon::Regle {
         return Err(invalide("exécution de règle sans origine règle"));
@@ -169,33 +158,21 @@ fn valider(nouveau: &NouveauBrouillon) -> Result<(), EntDbError> {
     if nouveau.apercu_texte.trim().is_empty() || nouveau.apercu_texte.chars().count() > 4000 {
         return Err(invalide("aperçu vide ou trop long"));
     }
-    if nouveau
-        .commentaire_ia
-        .as_deref()
-        .is_some_and(|c| c.chars().count() > 2000)
-    {
+    if nouveau.commentaire_ia.as_deref().is_some_and(|c| c.chars().count() > 2000) {
         return Err(invalide("commentaire trop long"));
     }
     if nouveau.elements.len() > brouillon::ELEMENTS_MAX {
         return Err(invalide("plus de 50 éléments dans un lot"));
     }
     for e in &nouveau.elements {
-        if !code_valide(&e.objet_type, 60)
-            || e.objet_type.len() < 2
-            || e.apercu_ligne.trim().is_empty()
-            || e.apercu_ligne.chars().count() > 500
-        {
+        if !code_valide(&e.objet_type, 60) || e.objet_type.len() < 2 || e.apercu_ligne.trim().is_empty() || e.apercu_ligne.chars().count() > 500 {
             return Err(invalide("élément de lot invalide"));
         }
     }
-    if nouveau
-        .validite_minutes
-        .is_some_and(|m| !(1..=1440).contains(&m))
-    {
+    if nouveau.validite_minutes.is_some_and(|m| !(1..=1440).contains(&m)) {
         return Err(invalide("validité hors limites"));
     }
-    brouillon::verifier_parametres(&nouveau.parametres)
-        .map_err(|_| invalide("paramètre invalide"))?;
+    brouillon::verifier_parametres(&nouveau.parametres).map_err(|_| invalide("paramètre invalide"))?;
     Ok(())
 }
 
@@ -220,54 +197,27 @@ fn colonnes(v: &Valeur, id: Uuid, champs: &ChampsSensibles) -> Result<Colonnes, 
         Valeur::Instant(x) => c.instant = Some(*x),
         Valeur::Entier(x) => c.entier = Some(*x),
         Valeur::Decimal(x) => c.decimal = Some(brouillon::normaliser_decimal(x)),
-        Valeur::TexteCourt(x) => {
-            c.texte_scelle = Some(champs.sceller(T_PARAMETRE, "valeur_texte_scelle", id, x)?)
-        }
+        Valeur::TexteCourt(x) => c.texte_scelle = Some(champs.sceller(T_PARAMETRE, "valeur_texte_scelle", id, x)?),
         Valeur::Code(x) => c.code = Some(x.clone()),
         Valeur::Booleen(x) => c.booleen = Some(*x),
     }
     Ok(c)
 }
 
-fn valeur_depuis(
-    type_code: &str,
-    r: &sqlx::postgres::PgRow,
-    id: Uuid,
-    champs: &ChampsSensibles,
-) -> Result<Valeur, EntDbError> {
+fn valeur_depuis(type_code: &str, r: &sqlx::postgres::PgRow, id: Uuid, champs: &ChampsSensibles) -> Result<Valeur, EntDbError> {
     let manque = || EntDbError::SaisieInvalide("paramètre de brouillon illisible");
     Ok(match type_code {
         "uuid" => Valeur::Uuid(r.get::<Option<Uuid>, _>("valeur_uuid").ok_or_else(manque)?),
-        "date" => Valeur::Date(
-            r.get::<Option<NaiveDate>, _>("valeur_date")
-                .ok_or_else(manque)?,
-        ),
-        "instant" => Valeur::Instant(
-            r.get::<Option<DateTime<Utc>>, _>("valeur_instant")
-                .ok_or_else(manque)?,
-        ),
-        "entier" => Valeur::Entier(
-            r.get::<Option<i64>, _>("valeur_entier")
-                .ok_or_else(manque)?,
-        ),
-        "decimal" => Valeur::Decimal(brouillon::normaliser_decimal(
-            &r.get::<Option<String>, _>("valeur_decimal_txt")
-                .ok_or_else(manque)?,
-        )),
+        "date" => Valeur::Date(r.get::<Option<NaiveDate>, _>("valeur_date").ok_or_else(manque)?),
+        "instant" => Valeur::Instant(r.get::<Option<DateTime<Utc>>, _>("valeur_instant").ok_or_else(manque)?),
+        "entier" => Valeur::Entier(r.get::<Option<i64>, _>("valeur_entier").ok_or_else(manque)?),
+        "decimal" => Valeur::Decimal(brouillon::normaliser_decimal(&r.get::<Option<String>, _>("valeur_decimal_txt").ok_or_else(manque)?)),
         "texte_court" => {
-            let stocke: String = r
-                .get::<Option<String>, _>("valeur_texte_scelle")
-                .ok_or_else(manque)?;
+            let stocke: String = r.get::<Option<String>, _>("valeur_texte_scelle").ok_or_else(manque)?;
             Valeur::TexteCourt(champs.ouvrir(T_PARAMETRE, "valeur_texte_scelle", id, &stocke)?)
         }
-        "code" => Valeur::Code(
-            r.get::<Option<String>, _>("valeur_code")
-                .ok_or_else(manque)?,
-        ),
-        "booleen" => Valeur::Booleen(
-            r.get::<Option<bool>, _>("valeur_booleen")
-                .ok_or_else(manque)?,
-        ),
+        "code" => Valeur::Code(r.get::<Option<String>, _>("valeur_code").ok_or_else(manque)?),
+        "booleen" => Valeur::Booleen(r.get::<Option<bool>, _>("valeur_booleen").ok_or_else(manque)?),
         _ => return Err(manque()),
     })
 }
@@ -285,19 +235,11 @@ const VISIBLE_PAR_ACTEUR: &str = "(b.auteur_user_id = $2 OR b.destinataire_user_
 const COLONNES_ACTION: &str = "b.id, b.origine, b.commande_code, b.auteur_user_id, b.destinataire_user_id, b.destinataire_mission_type_id,
         b.niveau, b.empreinte, b.apercu_texte_scelle, b.commentaire_ia_scelle, b.etat, b.expire_le, b.created_at";
 
-async fn charger(
-    conn: &mut PgConnection,
-    etab: Uuid,
-    row: &sqlx::postgres::PgRow,
-    champs: &ChampsSensibles,
-) -> Result<BrouillonVue, EntDbError> {
+async fn charger(conn: &mut PgConnection, etab: Uuid, row: &sqlx::postgres::PgRow, champs: &ChampsSensibles) -> Result<BrouillonVue, EntDbError> {
     let id: Uuid = row.get("id");
     let origine: String = row.get("origine");
     let etat: String = row.get("etat");
-    let destinataire = match (
-        row.get::<Option<Uuid>, _>("destinataire_user_id"),
-        row.get::<Option<Uuid>, _>("destinataire_mission_type_id"),
-    ) {
+    let destinataire = match (row.get::<Option<Uuid>, _>("destinataire_user_id"), row.get::<Option<Uuid>, _>("destinataire_mission_type_id")) {
         (Some(u), _) => Some(DestinataireBrouillon::Personne(u)),
         (None, Some(m)) => Some(DestinataireBrouillon::FileMission(m)),
         (None, None) => None,
@@ -316,10 +258,7 @@ async fn charger(
     for p in &params {
         let pid: Uuid = p.get("id");
         let type_code: String = p.get("type");
-        parametres.push(Parametre {
-            nom: p.get("nom"),
-            valeur: valeur_depuis(&type_code, p, pid, champs)?,
-        });
+        parametres.push(Parametre { nom: p.get("nom"), valeur: valeur_depuis(&type_code, p, pid, champs)? });
     }
     let els = sqlx::query(
         "SELECT id, rang, objet_type, objet_id, retenu, motif_ecart, apercu_ligne_scelle
@@ -347,8 +286,7 @@ async fn charger(
     let commentaire: Option<String> = row.get("commentaire_ia_scelle");
     Ok(BrouillonVue {
         id,
-        origine: OrigineBrouillon::depuis_code(&origine)
-            .ok_or(EntDbError::SaisieInvalide("origine de brouillon inconnue"))?,
+        origine: OrigineBrouillon::depuis_code(&origine).ok_or(EntDbError::SaisieInvalide("origine de brouillon inconnue"))?,
         commande_code: row.get("commande_code"),
         auteur_user_id: row.get("auteur_user_id"),
         destinataire,
@@ -356,8 +294,7 @@ async fn charger(
         empreinte: row.get("empreinte"),
         apercu_texte: champs.ouvrir(T_ACTION, "apercu_texte_scelle", id, &apercu)?,
         commentaire_ia: champs.ouvrir_opt(T_ACTION, "commentaire_ia_scelle", id, commentaire)?,
-        etat: Etat::depuis_code(&etat)
-            .ok_or(EntDbError::SaisieInvalide("état de brouillon inconnu"))?,
+        etat: Etat::depuis_code(&etat).ok_or(EntDbError::SaisieInvalide("état de brouillon inconnu"))?,
         expire_le: row.get("expire_le"),
         created_at: row.get("created_at"),
         parametres,
@@ -392,26 +329,13 @@ async fn ecrire_evenement(
 
 impl PgEnt {
     /// Crée un brouillon `propose` (paramètres, éléments et événement de création dans la même transaction). Rend son identifiant.
-    pub async fn brouillon_creer(
-        &self,
-        etab: Uuid,
-        nouveau: NouveauBrouillon,
-    ) -> Result<Uuid, EntDbError> {
+    pub async fn brouillon_creer(&self, etab: Uuid, nouveau: NouveauBrouillon) -> Result<Uuid, EntDbError> {
         valider(&nouveau)?;
         let champs = ChampsSensibles::depuis_env();
         let id = Uuid::new_v4();
-        let empreinte = brouillon::empreinte(
-            &nouveau.commande_code,
-            &nouveau.parametres,
-            &nouveau.etat_simule,
-        );
+        let empreinte = brouillon::empreinte(&nouveau.commande_code, &nouveau.parametres, &nouveau.etat_simule);
         let apercu = champs.sceller(T_ACTION, "apercu_texte_scelle", id, &nouveau.apercu_texte)?;
-        let commentaire = champs.sceller_opt(
-            T_ACTION,
-            "commentaire_ia_scelle",
-            id,
-            nouveau.commentaire_ia.as_deref(),
-        )?;
+        let commentaire = champs.sceller_opt(T_ACTION, "commentaire_ia_scelle", id, nouveau.commentaire_ia.as_deref())?;
         let (dest_user, dest_mission) = match nouveau.destinataire {
             Some(DestinataireBrouillon::Personne(u)) => (Some(u), None),
             Some(DestinataireBrouillon::FileMission(m)) => (None, Some(m)),
@@ -487,37 +411,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        ecrire_evenement(
-            &mut tx,
-            etab,
-            id,
-            None,
-            Etat::Propose,
-            nouveau.auteur_user_id,
-            None,
-        )
-        .await?;
+        ecrire_evenement(&mut tx, etab, id, None, Etat::Propose, nouveau.auteur_user_id, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
 
     /// Lit un brouillon pour une personne : l'auteur, le destinataire, ou un agent ayant une mission active du type visé. Sinon `None`.
-    pub async fn brouillon_lire_pour_acteur(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        id: Uuid,
-    ) -> Result<Option<BrouillonVue>, EntDbError> {
+    pub async fn brouillon_lire_pour_acteur(&self, etab: Uuid, acteur: Uuid, id: Uuid) -> Result<Option<BrouillonVue>, EntDbError> {
         let champs = ChampsSensibles::depuis_env();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = format!("SELECT {COLONNES_ACTION} FROM ent_brouillon_action b WHERE b.etablissement_id = $1 AND b.id = $3 AND {VISIBLE_PAR_ACTEUR}");
-        let row = sqlx::query(&sql)
-            .bind(etab)
-            .bind(acteur)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let row = sqlx::query(&sql).bind(etab).bind(acteur).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
         let vue = match row {
             Some(r) => Some(charger(&mut tx, etab, &r, &champs).await?),
             None => None,
@@ -555,13 +459,7 @@ impl PgEnt {
                     "SELECT b.etat, b.expire_le, (b.expire_le <= now()) AS echu FROM ent_brouillon_action b
                       WHERE b.etablissement_id = $1 AND b.id = $3 AND {VISIBLE_PAR_ACTEUR} FOR UPDATE OF b"
                 );
-                sqlx::query(&sql)
-                    .bind(etab)
-                    .bind(a)
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?
+                sqlx::query(&sql).bind(etab).bind(a).bind(id).fetch_optional(&mut *tx).await.map_err(db)?
             }
             None => sqlx::query(
                 "SELECT etat, expire_le, (expire_le <= now()) AS echu FROM ent_brouillon_action
@@ -574,20 +472,16 @@ impl PgEnt {
             .map_err(db)?,
         };
         let ligne = ligne.ok_or_else(introuvable)?;
-        let actuel = Etat::depuis_code(&ligne.get::<String, _>("etat"))
-            .ok_or(EntDbError::SaisieInvalide("état de brouillon inconnu"))?;
+        let actuel = Etat::depuis_code(&ligne.get::<String, _>("etat")).ok_or(EntDbError::SaisieInvalide("état de brouillon inconnu"))?;
         let echu: bool = ligne.get("echu");
 
-        let (evenement, motif, refuse_apres) =
-            if echu && actuel == Etat::Propose && evenement == Evenement::Confirmer {
-                (Evenement::Expirer, Some("delai_depasse"), true)
-            } else {
-                (evenement, motif, false)
-            };
+        let (evenement, motif, refuse_apres) = if echu && actuel == Etat::Propose && evenement == Evenement::Confirmer {
+            (Evenement::Expirer, Some("delai_depasse"), true)
+        } else {
+            (evenement, motif, false)
+        };
         let Ok(suivant) = brouillon::transition(actuel, evenement) else {
-            return Err(EntDbError::ConflitDossier(
-                "transition de brouillon interdite",
-            ));
+            return Err(EntDbError::ConflitDossier("transition de brouillon interdite"));
         };
         sqlx::query("UPDATE ent_brouillon_action SET etat = $3, updated_at = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -606,11 +500,7 @@ impl PgEnt {
 
     /// Expire en masse les brouillons `propose` dont le délai est dépassé à `maintenant`. Rend le nombre de brouillons expirés.
     /// Un brouillon `confirme` n'expire pas : son exécution est en cours ou à reprendre.
-    pub async fn brouillon_expirer_echus(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<u64, EntDbError> {
+    pub async fn brouillon_expirer_echus(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_brouillon_action SET etat = 'expire', updated_at = now()
@@ -623,16 +513,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (id,) in &ids {
-            ecrire_evenement(
-                &mut tx,
-                etab,
-                *id,
-                Some(Etat::Propose),
-                Etat::Expire,
-                None,
-                Some("delai_depasse"),
-            )
-            .await?;
+            ecrire_evenement(&mut tx, etab, *id, Some(Etat::Propose), Etat::Expire, None, Some("delai_depasse")).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(ids.len() as u64)

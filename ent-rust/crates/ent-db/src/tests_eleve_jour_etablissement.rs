@@ -28,14 +28,12 @@ async fn etablissement_au_fuseau(ent: &PgEnt, fuseau: &str) -> Uuid {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1, $2)",
-    )
-    .bind(etab)
-    .bind(fuseau)
-    .execute(ent.pool_verif())
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1, $2)")
+        .bind(etab)
+        .bind(fuseau)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     etab
 }
 
@@ -49,10 +47,7 @@ async fn jour_du_fuseau(ent: &PgEnt, fuseau: &str) -> NaiveDate {
 }
 
 async fn jour_utc(ent: &PgEnt) -> NaiveDate {
-    sqlx::query_scalar("SELECT current_date")
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap()
+    sqlx::query_scalar("SELECT current_date").fetch_one(ent.pool_verif()).await.unwrap()
 }
 
 /// Garde-fou de la méta-condition : sur les deux fuseaux extrêmes, au moins un jour diffère du jour UTC.
@@ -64,10 +59,7 @@ async fn les_deux_fuseaux_extremes_couvrent_toute_heure() {
         jour_du_fuseau(&ent, FUSEAUX[0]).await,
         jour_du_fuseau(&ent, FUSEAUX[1]).await,
     );
-    assert!(
-        k != utc || p != utc,
-        "utc={utc} kiritimati={k} pago_pago={p}"
-    );
+    assert!(k != utc || p != utc, "utc={utc} kiritimati={k} pago_pago={p}");
 }
 
 /// Identifiant (281) : INE saisi (pont), puis retiré ; reprise de l'existant. Tous prennent le jour de
@@ -78,10 +70,7 @@ async fn identifiant_et_identite_initiale_au_jour_de_l_etablissement() {
     for fuseau in FUSEAUX {
         let etab = etablissement_au_fuseau(&ent, fuseau).await;
         let eleve = Uuid::new_v4();
-        let ine = format!(
-            "9{}",
-            Uuid::new_v4().simple().to_string()[..9].to_uppercase()
-        );
+        let ine = format!("9{}", Uuid::new_v4().simple().to_string()[..9].to_uppercase());
         let avant = jour_du_fuseau(&ent, fuseau).await;
         sqlx::query(
             "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, ine)
@@ -104,10 +93,7 @@ async fn identifiant_et_identite_initiale_au_jour_de_l_etablissement() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-        assert!(
-            jours_valides.contains(&valide_du),
-            "{fuseau} : INE valide dès {valide_du}, attendu {jours_valides:?}"
-        );
+        assert!(jours_valides.contains(&valide_du), "{fuseau} : INE valide dès {valide_du}, attendu {jours_valides:?}");
 
         // Identité initiale : effet_du = least(création au jour de l'établissement, jour de l'établissement).
         let (effet_du, cree_le): (NaiveDate, NaiveDate) = sqlx::query_as(
@@ -127,11 +113,7 @@ async fn identifiant_et_identite_initiale_au_jour_de_l_etablissement() {
 
         // Retrait (ancienne saisie vidée) : la révocation prend le jour de l'établissement.
         let avant = jour_du_fuseau(&ent, fuseau).await;
-        sqlx::query("UPDATE ent_eleve SET ine = NULL WHERE id = $1")
-            .bind(eleve)
-            .execute(ent.pool_verif())
-            .await
-            .unwrap();
+        sqlx::query("UPDATE ent_eleve SET ine = NULL WHERE id = $1").bind(eleve).execute(ent.pool_verif()).await.unwrap();
         let apres = jour_du_fuseau(&ent, fuseau).await;
         let valide_au: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT valide_au FROM ent_eleve_identifiant WHERE etablissement_id = $1 AND eleve_id = $2 AND systeme = 'INE'",
@@ -166,11 +148,7 @@ async fn numero_attribue_au_jour_de_l_etablissement() {
         .execute(&mut *tx)
         .await
         .unwrap();
-        let avant: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date")
-            .bind(fuseau)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+        let avant: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date").bind(fuseau).fetch_one(&mut *tx).await.unwrap();
         let eleve = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status) VALUES ($1,$2,'Numero','Zélie','actif')")
             .bind(eleve)
@@ -178,17 +156,12 @@ async fn numero_attribue_au_jour_de_l_etablissement() {
             .execute(&mut *tx)
             .await
             .unwrap();
-        let numero: Option<String> =
-            sqlx::query_scalar("SELECT numero FROM ent_eleve WHERE id = $1")
-                .bind(eleve)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
-        let apres: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date")
-            .bind(fuseau)
+        let numero: Option<String> = sqlx::query_scalar("SELECT numero FROM ent_eleve WHERE id = $1")
+            .bind(eleve)
             .fetch_one(&mut *tx)
             .await
             .unwrap();
+        let apres: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date").bind(fuseau).fetch_one(&mut *tx).await.unwrap();
         tx.rollback().await.unwrap();
         let numero = numero.expect("numéro attribué");
         assert!(
@@ -213,23 +186,13 @@ async fn resynchronisation_sans_argument_au_jour_de_chaque_etablissement() {
         .await
         .unwrap();
     // L'appel sans argument n'échoue pas et ne renvoie qu'un compte (idempotent : rien de plus à projeter).
-    let (n,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser()")
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser()").fetch_one(ent.pool_verif()).await.unwrap();
     assert!(n >= 0);
-    let (m,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser()")
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (m,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser()").fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(m, 0, "deuxième passe : plus rien à resynchroniser");
     // Un jour explicite reste possible (compatibilité de l'ancienne signature).
     let jour = jour_du_fuseau(&ent, FUSEAUX[0]).await;
-    let (_,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser($1)")
-        .bind(jour)
-        .fetch_one(ent.pool_verif())
-        .await
-        .unwrap();
+    let (_,): (i64,) = sqlx::query_as("SELECT ent_eleve_identite_resynchroniser($1)").bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
 }
 
 /// Garde-fou : plus aucune fonction du socle élève ne lit le jour du serveur (`current_date`) ni ne convertit
@@ -245,10 +208,7 @@ async fn aucune_fonction_eleve_ne_lit_le_jour_du_serveur() {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    assert!(
-        restantes.is_empty(),
-        "fonctions élève encore sur le jour UTC (current_date ou horodatage::date) : {restantes:?}"
-    );
+    assert!(restantes.is_empty(), "fonctions élève encore sur le jour UTC (current_date ou horodatage::date) : {restantes:?}");
 }
 
 // ── Conversions d'horodatage en date (migrations 297 et 343) ──────────────────────────────────────────────
@@ -268,17 +228,9 @@ fn jour(s: &str) -> NaiveDate {
 
 /// Insère un élève hors déclencheurs (`session_replication_role = replica`) avec des horodatages explicites,
 /// pour tester les fonctions de reprise qui ne traitent que des lignes sans numéro / sans scolarisation.
-async fn eleve_repris(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    etab: Uuid,
-    status: &str,
-    instant: &str,
-) -> Uuid {
+async fn eleve_repris(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, etab: Uuid, status: &str, instant: &str) -> Uuid {
     let eleve = Uuid::new_v4();
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut **tx)
-        .await
-        .unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut **tx).await.unwrap();
     sqlx::query(
         "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at)
          VALUES ($1,$2,'Reprise','Zélie',$3,$4::timestamptz,$4::timestamptz)",
@@ -290,10 +242,7 @@ async fn eleve_repris(
     .execute(&mut **tx)
     .await
     .unwrap();
-    sqlx::query("SET LOCAL session_replication_role = origin")
-        .execute(&mut **tx)
-        .await
-        .unwrap();
+    sqlx::query("SET LOCAL session_replication_role = origin").execute(&mut **tx).await.unwrap();
     eleve
 }
 
@@ -324,11 +273,7 @@ async fn creation_datee_au_jour_de_l_etablissement() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-        assert_eq!(
-            effet_du,
-            jour(attendu),
-            "{fuseau} : effet_du de la version initiale"
-        );
+        assert_eq!(effet_du, jour(attendu), "{fuseau} : effet_du de la version initiale");
         let entree: NaiveDate = sqlx::query_scalar(
             "SELECT date_entree FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2",
         )
@@ -337,11 +282,7 @@ async fn creation_datee_au_jour_de_l_etablissement() {
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();
-        assert_eq!(
-            entree,
-            jour(attendu),
-            "{fuseau} : date d'entrée de la première scolarisation (pont 283)"
-        );
+        assert_eq!(entree, jour(attendu), "{fuseau} : date d'entrée de la première scolarisation (pont 283)");
     }
 }
 
@@ -361,23 +302,12 @@ async fn reprise_des_numeros_au_jour_de_creation_de_l_etablissement() {
         .await
         .unwrap();
         let eleve = eleve_repris(&mut tx, etab, "actif", instant).await;
-        let (n,): (i64,) = sqlx::query_as("SELECT ent_eleve_numero_reprendre()")
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+        let (n,): (i64,) = sqlx::query_as("SELECT ent_eleve_numero_reprendre()").fetch_one(&mut *tx).await.unwrap();
         assert!(n >= 1);
         let numero: Option<String> =
-            sqlx::query_scalar("SELECT numero FROM ent_eleve WHERE id = $1")
-                .bind(eleve)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
+            sqlx::query_scalar("SELECT numero FROM ent_eleve WHERE id = $1").bind(eleve).fetch_one(&mut *tx).await.unwrap();
         tx.rollback().await.unwrap();
-        assert_eq!(
-            numero.as_deref(),
-            Some(attendu),
-            "{fuseau} : jour reçu par l'attribution de la reprise"
-        );
+        assert_eq!(numero.as_deref(), Some(attendu), "{fuseau} : jour reçu par l'attribution de la reprise");
     }
 }
 
@@ -390,10 +320,7 @@ async fn reprise_des_scolarisations_au_jour_de_l_etablissement() {
         let etab = etablissement_au_fuseau(&ent, fuseau).await;
         let mut tx = ent.pool_verif().begin().await.unwrap();
         let eleve = eleve_repris(&mut tx, etab, "sorti", instant).await;
-        sqlx::query("SELECT ent_eleve_scolarisation_reprendre()")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        sqlx::query("SELECT ent_eleve_scolarisation_reprendre()").execute(&mut *tx).await.unwrap();
         let (entree, sortie): (NaiveDate, Option<NaiveDate>) = sqlx::query_as(
             "SELECT date_entree, date_sortie FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2",
         )
@@ -404,11 +331,7 @@ async fn reprise_des_scolarisations_au_jour_de_l_etablissement() {
         .unwrap();
         tx.rollback().await.unwrap();
         assert_eq!(entree, jour(attendu), "{fuseau} : date d'entrée reprise");
-        assert_eq!(
-            sortie,
-            Some(jour(attendu)),
-            "{fuseau} : date de sortie reprise (dernière modification)"
-        );
+        assert_eq!(sortie, Some(jour(attendu)), "{fuseau} : date de sortie reprise (dernière modification)");
     }
 }
 

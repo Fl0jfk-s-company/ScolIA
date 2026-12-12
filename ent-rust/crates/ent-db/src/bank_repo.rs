@@ -1,10 +1,10 @@
 //! Rapprochement relevés bancaires ↔ prélèvements SEPA.
 
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::DomainError;
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone)]
 pub struct BankRapprochementRow {
@@ -35,9 +35,7 @@ impl BankRepo {
         &self,
         row: &BankRapprochementRow,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_bank_rapprochement (
@@ -64,7 +62,10 @@ impl BankRepo {
         Ok(())
     }
 
-    pub async fn count_rapprochements(&self, etablissement_id: Uuid) -> Result<i64, DomainError> {
+    pub async fn count_rapprochements(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<i64, DomainError> {
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COUNT(*)::bigint FROM ent_bank_rapprochement
@@ -72,11 +73,7 @@ impl BankRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
@@ -95,11 +92,7 @@ impl BankRepo {
         )
         .bind(etablissement_id)
         .bind(status)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)

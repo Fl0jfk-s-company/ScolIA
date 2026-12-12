@@ -23,21 +23,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/dispositifs", get(dispositifs))
         .route("/stages/dispositifs/{code}", put(activer_dispositif))
-        .route(
-            "/stages/parametres",
-            get(parametres).put(modifier_parametres),
-        )
-        .route(
-            "/stages/organismes/{id}",
-            get(organisme).put(modifier_organisme),
-        )
+        .route("/stages/parametres", get(parametres).put(modifier_parametres))
+        .route("/stages/organismes/{id}", get(organisme).put(modifier_organisme))
         .route("/stages/organismes/{id}/etat", post(changer_etat))
         .route("/stages/organismes/{id}/sites", get(sites).post(creer_site))
         .route("/stages/sites/{id}", put(modifier_site))
-        .route(
-            "/stages/organismes/{id}/contacts",
-            get(contacts).post(creer_contact),
-        )
+        .route("/stages/organismes/{id}/contacts", get(contacts).post(creer_contact))
         .route("/stages/contacts/{id}", put(modifier_contact))
         .route("/stages/contacts/{id}/desactiver", post(desactiver_contact))
         .route("/stages/periodes", get(periodes).post(creer_periode))
@@ -46,15 +37,8 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/periodes/{id}/fermer", post(fermer_periode))
 }
 
-async fn dispositifs(
-    State(s): State<AppState>,
-    se: EntSession,
-) -> Res<Json<Vec<DispositifStageDto>>> {
-    s.ent
-        .dispositifs_stage_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn dispositifs(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<DispositifStageDto>>> {
+    s.ent.dispositifs_stage_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn activer_dispositif(
@@ -64,24 +48,14 @@ async fn activer_dispositif(
     Json(b): Json<ActiverDispositifBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .activer_dispositif_stage_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            &code,
-            b.actif,
-        )
+        .activer_dispositif_stage_for_actor(se.etablissement_id, se.user_id, &se.role, &code, b.actif)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 
 async fn parametres(State(s): State<AppState>, se: EntSession) -> Res<Json<ParametresStageDto>> {
-    s.ent
-        .parametres_stage_for_actor(se.etablissement_id, se.user_id, &se.role)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.parametres_stage_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn modifier_parametres(
@@ -96,16 +70,8 @@ async fn modifier_parametres(
         .map_err(map_db)
 }
 
-async fn organisme(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<OrganismeStageDto>> {
-    s.ent
-        .organisme_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn organisme(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<OrganismeStageDto>> {
+    s.ent.organisme_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn modifier_organisme(
@@ -134,16 +100,8 @@ async fn changer_etat(
         .map_err(map_db)
 }
 
-async fn sites(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<SiteStageDto>>> {
-    s.ent
-        .sites_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn sites(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SiteStageDto>>> {
+    s.ent.sites_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn creer_site(
@@ -172,16 +130,8 @@ async fn modifier_site(
         .map_err(map_db)
 }
 
-async fn contacts(
-    State(s): State<AppState>,
-    se: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ContactStageDto>>> {
-    s.ent
-        .contacts_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id)
-        .await
-        .map(Json)
-        .map_err(map_db)
+async fn contacts(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ContactStageDto>>> {
+    s.ent.contacts_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
 }
 
 async fn creer_contact(
@@ -217,13 +167,7 @@ async fn desactiver_contact(
     Json(b): Json<VersionBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .desactiver_contact_stage_for_actor(
-            se.etablissement_id,
-            se.user_id,
-            &se.role,
-            id,
-            b.version,
-        )
+        .desactiver_contact_stage_for_actor(se.etablissement_id, se.user_id, &se.role, id, b.version)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -234,11 +178,7 @@ async fn periodes(
     se: EntSession,
     Query(f): Query<FiltrePeriodesStage>,
 ) -> Res<Json<Vec<PeriodeStageDto>>> {
-    s.ent
-        .periodes_stage_for_actor(se.etablissement_id, se.user_id, &se.role, &f)
-        .await
-        .map(Json)
-        .map_err(map_db)
+    s.ent.periodes_stage_for_actor(se.etablissement_id, se.user_id, &se.role, &f).await.map(Json).map_err(map_db)
 }
 
 async fn creer_periode(

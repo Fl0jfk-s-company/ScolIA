@@ -28,9 +28,7 @@ pub fn message_interne(request_id: &str) -> String {
 pub fn request_id_sur(valeur: &str) -> bool {
     !valeur.is_empty()
         && valeur.len() <= 64
-        && valeur
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && valeur.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// Retire un `x-request-id` entrant au format douteux (reflété dans le corps

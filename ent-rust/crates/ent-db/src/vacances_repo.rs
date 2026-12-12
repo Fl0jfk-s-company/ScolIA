@@ -1,8 +1,8 @@
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::{DomainError, PeriodeVacances, VacancesKind};
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 pub struct PgVacancesRepo {
     pool: PgPool,
@@ -14,9 +14,7 @@ impl PgVacancesRepo {
     }
 
     pub async fn insert(&self, p: &PeriodeVacances) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_periode_vacances (
@@ -40,7 +38,10 @@ impl PgVacancesRepo {
         Ok(())
     }
 
-    pub async fn list(&self, etablissement_id: Uuid) -> Result<Vec<PeriodeVacances>, DomainError> {
+    pub async fn list(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<Vec<PeriodeVacances>, DomainError> {
         let rows = sqlx::query_as::<_, Row>(
             r#"
             SELECT id, etablissement_id, libelle, kind, debut, fin,
@@ -51,11 +52,7 @@ impl PgVacancesRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(Row::into_periode).collect())
@@ -77,11 +74,7 @@ impl PgVacancesRepo {
         )
         .bind(etablissement_id)
         .bind(jour)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().filter_map(Row::into_periode).collect())
@@ -92,9 +85,7 @@ impl PgVacancesRepo {
         etablissement_id: Uuid,
         periode_id: Uuid,
     ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let r = sqlx::query(
             r#"
             DELETE FROM ent_periode_vacances

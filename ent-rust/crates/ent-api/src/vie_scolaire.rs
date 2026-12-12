@@ -325,12 +325,7 @@ async fn proposer_signalements(
     Json(b): Json<MoisBody>,
 ) -> Res<Json<Vec<SignalementAssiduite>>> {
     ent(&state)
-        .proposer_signalements(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            b.mois,
-        )
+        .proposer_signalements(session.etablissement_id, session.user_id, &session.role, b.mois)
         .await
         .map(Json)
         .map_err(map_db)

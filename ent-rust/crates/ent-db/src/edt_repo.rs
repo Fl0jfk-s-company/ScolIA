@@ -1,10 +1,10 @@
 //! Emploi du temps — créneaux hebdo + exceptions jour J + A/B + journal d'import CSV.
 
-use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
 use domain_eleve::{DomainError, EdtCalendrierAb, EdtException, EdtExceptionKind, EdtSemaineAb};
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdtCreneau {
@@ -34,9 +34,7 @@ impl PgEdtRepo {
     }
 
     pub async fn insert(&self, c: &EdtCreneau) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_edt_creneau (
@@ -79,11 +77,7 @@ impl PgEdtRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(CreneauRow::into_creneau))
@@ -106,17 +100,10 @@ impl PgEdtRepo {
         )
         .bind(etablissement_id)
         .bind(js)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(CreneauRow::into_creneau)
-            .collect())
+        Ok(rows.into_iter().filter_map(CreneauRow::into_creneau).collect())
     }
 
     pub async fn update_affectation(
@@ -126,9 +113,7 @@ impl PgEdtRepo {
         prof_user_id: Uuid,
         salle: Option<&str>,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let res = sqlx::query(
             r#"
             UPDATE ent_edt_creneau
@@ -167,11 +152,7 @@ impl PgEdtRepo {
         )
         .bind(etablissement_id)
         .bind(creneau_ids)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows
@@ -185,7 +166,10 @@ impl PgEdtRepo {
             .collect())
     }
 
-    pub async fn list_all(&self, etablissement_id: Uuid) -> Result<Vec<EdtCreneau>, DomainError> {
+    pub async fn list_all(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<Vec<EdtCreneau>, DomainError> {
         let rows = sqlx::query_as::<_, CreneauRow>(
             r#"
             SELECT id, etablissement_id, classe, matiere_id, matiere_libelle,
@@ -196,17 +180,10 @@ impl PgEdtRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(CreneauRow::into_creneau)
-            .collect())
+        Ok(rows.into_iter().filter_map(CreneauRow::into_creneau).collect())
     }
 
     pub async fn insert_import_journal(
@@ -220,9 +197,7 @@ impl PgEdtRepo {
         report_json: serde_json::Value,
         created_by_user_id: Uuid,
     ) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_edt_import (
@@ -246,7 +221,10 @@ impl PgEdtRepo {
         Ok(())
     }
 
-    pub async fn count_imports(&self, etablissement_id: Uuid) -> Result<i64, DomainError> {
+    pub async fn count_imports(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<i64, DomainError> {
         let row: (i64,) = sqlx::query_as(
             r#"
             SELECT COUNT(*)::bigint FROM ent_edt_import
@@ -254,11 +232,7 @@ impl PgEdtRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
@@ -285,23 +259,14 @@ impl PgEdtRepo {
         .bind(etablissement_id)
         .bind(prof_user_id)
         .bind(js)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
-        Ok(rows
-            .into_iter()
-            .filter_map(CreneauRow::into_creneau)
-            .collect())
+        Ok(rows.into_iter().filter_map(CreneauRow::into_creneau).collect())
     }
 
     pub async fn upsert_calendrier_ab(&self, c: &EdtCalendrierAb) -> Result<(), DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, c.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_edt_calendrier_ab (
@@ -336,11 +301,7 @@ impl PgEdtRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(CalendrierAbRow::into_calendrier))
@@ -364,11 +325,7 @@ impl PgEdtRepo {
         .bind(etablissement_id)
         .bind(creneau_id)
         .bind(jour)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.and_then(ExceptionRow::into_exception))
@@ -391,11 +348,7 @@ impl PgEdtRepo {
         )
         .bind(etablissement_id)
         .bind(jour)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows

@@ -7,8 +7,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::bourses_b0::{
-    AccorderDossier, CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue,
-    InstruireDossier, MotiverDossier, OuvrirDossier,
+    AccorderDossier, CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -32,19 +31,13 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/dossiers/{id}/historique", get(historique))
         .route("/eleves/{id}/bourses/dossiers", get(de_l_eleve))
         .route("/moi/bourses", get(mes_dossiers))
-        .route(
-            "/bourses/dossiers/{id}/pieces",
-            get(pieces).post(joindre_piece),
-        )
+        .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     r
 }
 
@@ -53,35 +46,17 @@ fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
 }
 
 async fn campagnes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CampagneVue>>> {
-    json(
-        st.ent
-            .bourses_campagnes_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+    json(st.ent.bourses_campagnes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
-async fn creer_campagne(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<CreerCampagne>,
-) -> Res<(StatusCode, Json<CampagneVue>)> {
-    st.ent
-        .bourses_campagne_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c)
-        .await
+async fn creer_campagne(State(st): State<AppState>, s: EntSession, Json(c): Json<CreerCampagne>) -> Res<(StatusCode, Json<CampagneVue>)> {
+    st.ent.bourses_campagne_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn clore_campagne(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<CampagneVue>> {
-    json(
-        st.ent
-            .bourses_campagne_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn clore_campagne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<CampagneVue>> {
+    json(st.ent.bourses_campagne_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,158 +65,56 @@ struct FiltreDossiers {
     statut: Option<String>,
 }
 
-async fn dossiers(
-    State(st): State<AppState>,
-    s: EntSession,
-    Query(f): Query<FiltreDossiers>,
-) -> Res<Json<Vec<DossierVue>>> {
-    json(
-        st.ent
-            .bourses_dossiers_for_actor(
-                s.etablissement_id,
-                s.user_id,
-                &s.role,
-                f.campagne_id,
-                f.statut,
-            )
-            .await,
-    )
+async fn dossiers(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDossiers>) -> Res<Json<Vec<DossierVue>>> {
+    json(st.ent.bourses_dossiers_for_actor(s.etablissement_id, s.user_id, &s.role, f.campagne_id, f.statut).await)
 }
 
-async fn ouvrir(
-    State(st): State<AppState>,
-    s: EntSession,
-    Json(c): Json<OuvrirDossier>,
-) -> Res<(StatusCode, Json<DossierVue>)> {
-    st.ent
-        .bourses_dossier_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, c)
-        .await
+async fn ouvrir(State(st): State<AppState>, s: EntSession, Json(c): Json<OuvrirDossier>) -> Res<(StatusCode, Json<DossierVue>)> {
+    st.ent.bourses_dossier_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn instruire(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<InstruireDossier>,
-) -> Res<Json<DossierVue>> {
-    json(
-        st.ent
-            .bourses_dossier_instruire_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
-            .await,
-    )
+async fn instruire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<InstruireDossier>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_instruire_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn accorder(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<AccorderDossier>,
-) -> Res<Json<DossierVue>> {
-    json(
-        st.ent
-            .bourses_dossier_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
-            .await,
-    )
+async fn accorder(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AccorderDossier>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn refuser(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<MotiverDossier>,
-) -> Res<Json<DossierVue>> {
-    json(
-        st.ent
-            .bourses_dossier_refuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
-            .await,
-    )
+async fn refuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<MotiverDossier>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_refuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn annuler(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<MotiverDossier>,
-) -> Res<Json<DossierVue>> {
-    json(
-        st.ent
-            .bourses_dossier_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
-            .await,
-    )
+async fn annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<MotiverDossier>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn historique(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<HistoriqueDossierVue>>> {
-    json(
-        st.ent
-            .bourses_dossier_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn historique(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<HistoriqueDossierVue>>> {
+    json(st.ent.bourses_dossier_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn de_l_eleve(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<DossierVue>>> {
-    json(
-        st.ent
-            .bourses_dossiers_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn de_l_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<DossierVue>>> {
+    json(st.ent.bourses_dossiers_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 /// Lot B1 : la famille et l'élève majeur lisent leurs dossiers (motif codé seulement, jamais le texte libre).
-async fn mes_dossiers(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<ent_db::bourses_b1::DossierFamilleVue>>> {
-    json(
-        st.ent
-            .bourses_mes_dossiers_for_actor(s.etablissement_id, s.user_id, &s.role)
-            .await,
-    )
+async fn mes_dossiers(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b1::DossierFamilleVue>>> {
+    json(st.ent.bourses_mes_dossiers_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 /// Lot B2 : pièces justificatives d'un dossier (liens vers les documents de l'élève).
-async fn pieces(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<Vec<ent_db::bourses_b2::PieceVue>>> {
-    json(
-        st.ent
-            .bourses_pieces_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn pieces(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b2::PieceVue>>> {
+    json(st.ent.bourses_pieces_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
-async fn joindre_piece(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-    Json(c): Json<ent_db::bourses_b2::JoindrePiece>,
-) -> Res<(StatusCode, Json<ent_db::bourses_b2::PieceVue>)> {
-    st.ent
-        .bourses_piece_joindre_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
-        .await
+async fn joindre_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2::JoindrePiece>) -> Res<(StatusCode, Json<ent_db::bourses_b2::PieceVue>)> {
+    st.ent.bourses_piece_joindre_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn retirer_piece(
-    State(st): State<AppState>,
-    s: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ent_db::bourses_b2::PieceVue>> {
-    json(
-        st.ent
-            .bourses_piece_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
-            .await,
-    )
+async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2::PieceVue>> {
+    json(st.ent.bourses_piece_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

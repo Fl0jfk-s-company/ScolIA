@@ -16,9 +16,7 @@ use uuid::Uuid;
 async fn etat() -> Option<AppState> {
     let url = ent_db::url_base_de_test()?;
     // Base annoncée mais inutilisable : échec explicite, jamais un test « vert » vide.
-    let mut ent = PgEnt::connect(&url)
-        .await
-        .expect("connexion à ENT_DATABASE_URL");
+    let mut ent = PgEnt::connect(&url).await.expect("connexion à ENT_DATABASE_URL");
     ent.migrate().await.expect("migrations");
     ent.install_mail_dry_run();
     Some(AppState::nouveau(ent))
@@ -472,11 +470,7 @@ async fn jeton_famille_limite_de_debit_et_roles() {
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
     // Élève : refusé s'il est mineur, accepté s'il est majeur.
-    let Some(compte) = cast
-        .eleves
-        .iter()
-        .find_map(|e| e.compte.clone().map(|c| (e.id, c)))
-    else {
+    let Some(compte) = cast.eleves.iter().find_map(|e| e.compte.clone().map(|c| (e.id, c))) else {
         return;
     };
     let (eleve_id, persona) = compte;
@@ -484,10 +478,7 @@ async fn jeton_famille_limite_de_debit_et_roles() {
         .await
         .unwrap();
     let naissance = |annees: i32| {
-        format!(
-            "{}-01-15",
-            chrono::Datelike::year(&chrono::Utc::now()) - annees
-        )
+        format!("{}-01-15", chrono::Datelike::year(&chrono::Utc::now()) - annees)
     };
     for (age, attendu) in [(14, StatusCode::FORBIDDEN), (20, StatusCode::OK)] {
         // L'identité ne s'écrit plus directement (E2) : correction versionnée.
@@ -498,9 +489,7 @@ async fn jeton_famille_limite_de_debit_et_roles() {
                 eleve_id,
                 version_id: None,
                 modif: domain_eleve::ModifIdentite {
-                    date_naissance: Some(
-                        chrono::NaiveDate::parse_from_str(&naissance(age), "%Y-%m-%d").ok(),
-                    ),
+                    date_naissance: Some(chrono::NaiveDate::parse_from_str(&naissance(age), "%Y-%m-%d").ok()),
                     ..Default::default()
                 },
                 motif_code: "faute_de_frappe".into(),
@@ -594,10 +583,7 @@ async fn jeton_famille_isole_entre_etablissements_http() {
         &app,
         "GET",
         "/preinscription/moi",
-        &[
-            ("host", hote_a.as_str()),
-            ("x-preinscription", &jeton.jeton),
-        ],
+        &[("host", hote_a.as_str()), ("x-preinscription", &jeton.jeton)],
         None,
     )
     .await;
@@ -606,10 +592,7 @@ async fn jeton_famille_isole_entre_etablissements_http() {
         &app,
         "GET",
         "/preinscription/moi",
-        &[
-            ("host", hote_b.as_str()),
-            ("x-preinscription", &jeton.jeton),
-        ],
+        &[("host", hote_b.as_str()), ("x-preinscription", &jeton.jeton)],
         None,
     )
     .await;
@@ -644,46 +627,18 @@ async fn i2_routes_http_droits_isolation_et_parcours() {
     let camp: CampagneDto = serde_json::from_str(&corps).unwrap();
     let offre_corps = json!({ "niveau_code": "6EME", "libelle_public": "6ᵉ", "capacite": 1 });
     let url_offres = format!("/inscriptions/campagnes/{}/offres", camp.id);
-    for (jeton, attendu) in [
-        (&prof_a, StatusCode::FORBIDDEN),
-        (&parent_a, StatusCode::FORBIDDEN),
-        (&dir_b, StatusCode::NOT_FOUND),
-    ] {
-        let (st, _) = appel(
-            &app,
-            "POST",
-            &url_offres,
-            &[("authorization", jeton)],
-            Some(offre_corps.clone()),
-        )
-        .await;
-        assert!(
-            st == attendu || st == StatusCode::FORBIDDEN,
-            "création d'offre : {st}"
-        );
+    for (jeton, attendu) in [(&prof_a, StatusCode::FORBIDDEN), (&parent_a, StatusCode::FORBIDDEN), (&dir_b, StatusCode::NOT_FOUND)] {
+        let (st, _) = appel(&app, "POST", &url_offres, &[("authorization", jeton)], Some(offre_corps.clone())).await;
+        assert!(st == attendu || st == StatusCode::FORBIDDEN, "création d'offre : {st}");
     }
     let (st, _) = appel(&app, "POST", &url_offres, &[], Some(offre_corps.clone())).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        &url_offres,
-        &[("authorization", &adm_a)],
-        Some(offre_corps.clone()),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", &url_offres, &[("authorization", &adm_a)], Some(offre_corps.clone())).await;
     assert_eq!(st, StatusCode::CREATED, "{corps}");
     let offre: ent_types::inscriptions::OffreOccupationDto = serde_json::from_str(&corps).unwrap();
     assert_eq!((offre.capacite, offre.disponibles), (Some(1), Some(1)));
     // Doublon de clé : 409.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &url_offres,
-        &[("authorization", &adm_a)],
-        Some(offre_corps.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &url_offres, &[("authorization", &adm_a)], Some(offre_corps.clone())).await;
     assert_eq!(st, StatusCode::CONFLICT);
     // Lecture : personnel de A seulement.
     let (st, corps) = appel(&app, "GET", &url_offres, &[("authorization", &dir_a)], None).await;
@@ -702,35 +657,14 @@ async fn i2_routes_http_droits_isolation_et_parcours() {
         }
     }
     // Ouverture, puis dépôt d'une démarche (fratrie) par la famille.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/inscriptions/campagnes/{}/ouvrir", camp.id),
-        &[("authorization", &dir_a)],
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/inscriptions/campagnes/{}/ouvrir", camp.id), &[("authorization", &dir_a)], None).await;
     assert_eq!(st, StatusCode::OK);
     let email = format!("i2-{}@exemple.test", Uuid::new_v4().simple());
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        "/preinscription/demarrer",
-        &[],
-        Some(json!({ "email": email, "etablissement_id": a.etablissement_id })),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", "/preinscription/demarrer", &[], Some(json!({ "email": email, "etablissement_id": a.etablissement_id }))).await;
     assert_eq!(st, StatusCode::ACCEPTED);
     let demande: DemarrerDto = serde_json::from_str(&corps).unwrap();
     let code = code_recu(&ent, &email);
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        "/preinscription/verifier",
-        &[],
-        Some(json!({ "demande_id": demande.demande_id, "code": code })),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", "/preinscription/verifier", &[], Some(json!({ "demande_id": demande.demande_id, "code": code }))).await;
     assert_eq!(st, StatusCode::OK, "{corps}");
     let j: JetonPreinscriptionDto = serde_json::from_str(&corps).unwrap();
     let h = [("x-preinscription", j.jeton.as_str())];
@@ -742,84 +676,31 @@ async fn i2_routes_http_droits_isolation_et_parcours() {
         ],
         "responsable": { "nom": "Granger", "prenom": "Jean" }
     });
-    let (st, _) = appel(
-        &app,
-        "POST",
-        "/preinscription/demarches",
-        &[],
-        Some(dem_corps.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", "/preinscription/demarches", &[], Some(dem_corps.clone())).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED, "sans jeton");
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        "/preinscription/demarches",
-        &h,
-        Some(dem_corps),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", "/preinscription/demarches", &h, Some(dem_corps)).await;
     assert_eq!(st, StatusCode::CREATED, "{corps}");
     let dem: ent_types::inscriptions::DemarcheDto = serde_json::from_str(&corps).unwrap();
     assert_eq!(dem.dossiers.len(), 2);
-    assert!(dem
-        .dossiers
-        .iter()
-        .all(|d| d.reference.starts_with("ADM-2027-")));
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/preinscription/demarches/{}", dem.id),
-        &h,
-        None,
-    )
-    .await;
+    assert!(dem.dossiers.iter().all(|d| d.reference.starts_with("ADM-2027-")));
+    let (st, _) = appel(&app, "GET", &format!("/preinscription/demarches/{}", dem.id), &h, None).await;
     assert_eq!(st, StatusCode::OK);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/preinscription/demarches/{}", dem.id),
-        &[],
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/preinscription/demarches/{}", dem.id), &[], None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
-    let (st, _) = appel(
-        &app,
-        "GET",
-        &format!("/preinscription/demarches/{}", Uuid::new_v4()),
-        &h,
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", &format!("/preinscription/demarches/{}", Uuid::new_v4()), &h, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // Décision par HTTP (offre à une place), puis dépassement sans confirmation : 409.
     let d0 = dem.dossiers[0].id;
     let d1 = dem.dossiers[1].id;
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        &format!("/inscriptions/dossiers/{d0}/decision"),
-        &[("authorization", &dir_a)],
-        Some(json!({ "decision": "admis", "offre_id": offre.id })),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", &format!("/inscriptions/dossiers/{d0}/decision"), &[("authorization", &dir_a)],
+        Some(json!({ "decision": "admis", "offre_id": offre.id }))).await;
     assert_eq!(st, StatusCode::OK, "{corps}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/inscriptions/dossiers/{d1}/decision"),
-        &[("authorization", &dir_a)],
-        Some(json!({ "decision": "admis", "offre_id": offre.id })),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/inscriptions/dossiers/{d1}/decision"), &[("authorization", &dir_a)],
+        Some(json!({ "decision": "admis", "offre_id": offre.id }))).await;
     assert_eq!(st, StatusCode::CONFLICT, "offre pleine");
     let (_, corps) = appel(&app, "GET", &url_offres, &[("authorization", &dir_a)], None).await;
-    assert!(
-        corps.contains("\"proposees\":1") && corps.contains("\"disponibles\":0"),
-        "{corps}"
-    );
+    assert!(corps.contains("\"proposees\":1") && corps.contains("\"disponibles\":0"), "{corps}");
 
     // Transition, blocage, annulation de validation, ne pas solliciter, prolongation, fermetures.
     let id_b = |chemin: &str| format!("/inscriptions/dossiers/{d0}/{chemin}");
@@ -832,21 +713,11 @@ async fn i2_routes_http_droits_isolation_et_parcours() {
         ("POST", id_b("blocage"), corps_blocage.clone()),
         ("POST", id_b("annuler-validation"), corps_annul.clone()),
         ("POST", id_b("ne-pas-solliciter"), corps_nps.clone()),
-        (
-            "POST",
-            format!("/inscriptions/campagnes/{}/prolonger", camp.id),
-            json!({ "objet": "cloture", "nouvelle_date": "2099-01-01", "motif_public": "Intempéries" }),
-        ),
-        (
-            "POST",
-            format!("/inscriptions/campagnes/{}/statut", camp.id),
-            json!({ "statut": "suspendue" }),
-        ),
-        (
-            "POST",
-            "/inscriptions/fermetures".to_string(),
-            json!({ "date_debut": "2099-07-01", "date_fin": "2099-08-20", "motif_public": "Vacances" }),
-        ),
+        ("POST", format!("/inscriptions/campagnes/{}/prolonger", camp.id),
+            json!({ "objet": "cloture", "nouvelle_date": "2099-01-01", "motif_public": "Intempéries" })),
+        ("POST", format!("/inscriptions/campagnes/{}/statut", camp.id), json!({ "statut": "suspendue" })),
+        ("POST", "/inscriptions/fermetures".to_string(),
+            json!({ "date_debut": "2099-07-01", "date_fin": "2099-08-20", "motif_public": "Vacances" })),
     ] {
         // Sans session : 401. Famille, professeur : refusés. Autre établissement : jamais de 2xx.
         let (st, _) = appel(&app, m, &chemin, &[], Some(c.clone())).await;
@@ -858,103 +729,29 @@ async fn i2_routes_http_droits_isolation_et_parcours() {
             vec![&prof_a, &parent_a, &dir_b]
         };
         for jeton in intrus {
-            let (st, corps) = appel(
-                &app,
-                m,
-                &chemin,
-                &[("authorization", jeton)],
-                Some(c.clone()),
-            )
-            .await;
+            let (st, corps) = appel(&app, m, &chemin, &[("authorization", jeton)], Some(c.clone())).await;
             assert!(!st.is_success(), "{chemin} : {st} {corps}");
         }
     }
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/inscriptions/fermetures",
-        &[("authorization", &parent_a)],
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/inscriptions/fermetures", &[("authorization", &parent_a)], None).await;
     assert!(!st.is_success());
-    let (st, _) = appel(
-        &app,
-        "GET",
-        "/inscriptions/fermetures",
-        &[("authorization", &dir_b)],
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "GET", "/inscriptions/fermetures", &[("authorization", &dir_b)], None).await;
     assert_eq!(st, StatusCode::OK, "B lit ses propres fermetures (aucune)");
     // Le personnel de A : blocage (secrétariat), transition de classement.
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        &id_b("blocage"),
-        &[("authorization", &adm_a)],
-        Some(corps_blocage),
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", &id_b("blocage"), &[("authorization", &adm_a)], Some(corps_blocage)).await;
     assert_eq!(st, StatusCode::OK, "{corps}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &id_b("transition"),
-        &[("authorization", &adm_a)],
-        Some(corps_t),
-    )
-    .await;
-    assert_eq!(
-        st,
-        StatusCode::CONFLICT,
-        "bloqué : aucune transition d'étape"
-    );
+    let (st, _) = appel(&app, "POST", &id_b("transition"), &[("authorization", &adm_a)], Some(corps_t)).await;
+    assert_eq!(st, StatusCode::CONFLICT, "bloqué : aucune transition d'étape");
     // « Ne pas solliciter » : le rang 1 (déposant) n'est pas marquable → 400 ; direction seulement.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &id_b("ne-pas-solliciter"),
-        &[("authorization", &adm_a)],
-        Some(corps_nps.clone()),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &id_b("ne-pas-solliciter"), &[("authorization", &adm_a)], Some(corps_nps.clone())).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &id_b("ne-pas-solliciter"),
-        &[("authorization", &dir_a)],
-        Some(json!({ "rang": 1, "motif": "Ordonnance" })),
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &id_b("ne-pas-solliciter"), &[("authorization", &dir_a)], Some(json!({ "rang": 1, "motif": "Ordonnance" }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     // Retrait par la famille d'un dossier bloqué : refusé ; d'un autre déposant : introuvable.
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/preinscription/dossiers/{d0}/retirer"),
-        &h,
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/preinscription/dossiers/{d0}/retirer"), &h, None).await;
     assert_eq!(st, StatusCode::CONFLICT);
-    let (st, corps) = appel(
-        &app,
-        "POST",
-        &format!("/preinscription/dossiers/{d1}/retirer"),
-        &h,
-        None,
-    )
-    .await;
+    let (st, corps) = appel(&app, "POST", &format!("/preinscription/dossiers/{d1}/retirer"), &h, None).await;
     assert_eq!(st, StatusCode::OK, "{corps}");
-    let (st, _) = appel(
-        &app,
-        "POST",
-        &format!("/preinscription/dossiers/{d1}/retirer"),
-        &[("x-preinscription", "forge")],
-        None,
-    )
-    .await;
+    let (st, _) = appel(&app, "POST", &format!("/preinscription/dossiers/{d1}/retirer"), &[("x-preinscription", "forge")], None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 }

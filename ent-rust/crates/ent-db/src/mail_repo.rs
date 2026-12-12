@@ -1,8 +1,8 @@
-use crate::tenant_tx::TenantTx;
 use domain_eleve::DomainError;
 use ent_mail::MailSendStatus;
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone)]
 pub struct MailOutboxRow {
@@ -46,9 +46,7 @@ impl PgMailRepo {
     pub async fn insert(&self, row: InsertMailOutbox) -> Result<MailOutboxRow, DomainError> {
         let id = Uuid::new_v4();
         let status = status_str(row.status);
-        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_mail_outbox (
@@ -103,11 +101,7 @@ impl PgMailRepo {
         )
         .bind(etablissement_id)
         .bind(kind)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
@@ -128,11 +122,7 @@ impl PgMailRepo {
         .bind(etablissement_id)
         .bind(source_id)
         .bind(kind)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
@@ -155,11 +145,7 @@ impl PgMailRepo {
         )
         .bind(etablissement_id)
         .bind(limit)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(MailOutboxSql::into_row).collect())

@@ -88,17 +88,7 @@ pub(crate) async fn refuser_tx(
     .await
     .map_err(db)?;
     if r.rows_affected() == 1 {
-        decision(
-            conn,
-            etab,
-            doc,
-            None,
-            "refusee",
-            Some(motif),
-            commentaire,
-            acteur,
-        )
-        .await?;
+        decision(conn, etab, doc, None, "refusee", Some(motif), commentaire, acteur).await?;
     }
     Ok(())
 }

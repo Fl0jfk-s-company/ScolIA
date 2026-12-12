@@ -3,25 +3,60 @@
 
 #[macro_use]
 mod masque;
+pub mod mobile_signature;
+pub mod anti_abus;
+pub mod purge;
+mod auth;
+pub mod client_ip;
+pub mod flux_limite;
+mod dossier;
+mod personnels;
+mod personnels_delegations;
+mod personnels_depart;
+mod personnels_export;
+mod personnels_repartition;
+mod personnels_revue;
+mod personnels_equipes;
+mod personnels_missions;
 mod absences_personnels;
-mod absences_personnels_greves;
-mod absences_personnels_heures;
 mod absences_personnels_impact;
 mod absences_personnels_pieces;
-mod absences_personnels_rattrapages;
-mod absences_personnels_rcd;
 mod absences_personnels_reponse;
 mod absences_personnels_suppleance;
-mod accords_s18;
+mod absences_personnels_rcd;
+mod absences_personnels_heures;
+mod absences_personnels_rattrapages;
+mod absences_personnels_greves;
+mod stages;
+mod personnels_services;
+mod dto;
+pub mod http_garde;
+pub mod enveloppe;
+pub mod idempotence;
+#[cfg(feature = "labo")]
+mod mobile_labo;
+pub mod mobile_domaines;
+mod ical;
+mod finances;
+mod finances_comptes;
+mod finances_grilles;
+mod inscriptions;
+mod inscriptions_decisions;
+mod inscriptions_pieces;
+mod documents_coffre;
+mod documents_courrier;
+mod documents_verif;
+mod internat;
+mod internat_nuit;
 mod accueil;
-mod afaire;
-mod agenda;
-pub mod anti_abus;
-mod assiduite;
-mod assiduite_familles;
-mod assiduite_tableau;
-mod assiduite_verification;
-mod auth;
+mod visio;
+mod visio_transport;
+mod internat_securite;
+mod internat_rentree;
+mod internat_sorties;
+mod internat_vie;
+pub mod obs;
+mod referentiel;
 mod cahier;
 mod cahier_c10;
 mod cahier_c3;
@@ -31,132 +66,75 @@ mod cahier_c6;
 mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
-pub mod client_ip;
-mod communication_s28;
-mod comptabilite;
-mod demandes;
-mod discipline;
-mod discipline_d10;
-mod discipline_d13;
-mod discipline_d2;
-mod discipline_d3;
-mod discipline_d4;
-mod discipline_d5;
-mod discipline_d7;
-mod discipline_d8;
-mod discipline_d9;
-mod documents_coffre;
-mod documents_courrier;
-mod documents_verif;
-mod dossier;
-mod dto;
-mod edt_s2;
-mod edt_t5;
-pub mod enveloppe;
-mod espaces;
-mod evaluations;
-mod evaluations_v10;
-mod evaluations_v11;
-mod evaluations_v14;
-mod evaluations_v15;
-mod evaluations_v16;
-mod evaluations_v3;
-mod evaluations_v3f;
-mod evaluations_v4;
-mod evaluations_v4b;
-mod evaluations_v5;
-mod evaluations_v6;
-mod evaluations_v7;
-mod evaluations_v8;
-mod finances;
-mod finances_comptes;
-mod finances_grilles;
-pub mod flux_limite;
-mod formulaires_s18;
-pub mod http_garde;
-mod ical;
-pub mod idempotence;
-mod inscriptions;
-mod inscriptions_decisions;
-mod inscriptions_pieces;
-mod internat;
-mod internat_nuit;
-mod internat_rentree;
-mod internat_securite;
-mod internat_sorties;
-mod internat_vie;
-mod materiel;
-mod messagerie_m2_m4;
-mod messagerie_m3;
-pub mod mobile_domaines;
-#[cfg(feature = "labo")]
-mod mobile_labo;
-pub mod mobile_signature;
-pub mod obs;
-mod personnels;
-mod personnels_delegations;
-mod personnels_depart;
-mod personnels_equipes;
-mod personnels_export;
-mod personnels_missions;
-mod personnels_repartition;
-mod personnels_revue;
-mod personnels_services;
-mod portail;
-pub mod purge;
-mod recherche;
-mod referentiel;
 mod referentiel_s2;
-mod roles;
-mod routes;
-mod stages;
 mod structure;
 mod structure_calendrier;
 mod structure_cours;
 mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
-mod vie_scolaire;
-mod visio;
-mod visio_transport;
+mod comptabilite;
+mod materiel;
+mod messagerie_m2_m4;
+mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
-mod voyages_argent;
 mod voyages_v0d;
 mod voyages_v1;
+mod voyages_argent;
+mod edt_s2;
+mod edt_t5;
+mod roles;
+mod routes;
+mod afaire;
+mod recherche;
+mod demandes;
+mod portail;
+mod assiduite;
+mod assiduite_familles;
+mod discipline;
+mod discipline_d2;
+mod discipline_d3;
+mod discipline_d4;
+mod discipline_d7;
+mod discipline_d5;
+mod discipline_d8;
+mod discipline_d9;
+mod discipline_d10;
+mod discipline_d13;
+mod espaces;
+mod assiduite_tableau;
+mod assiduite_verification;
+mod vie_scolaire;
+mod evaluations;
+mod evaluations_v3;
+mod evaluations_v4;
+mod evaluations_v14;
+mod evaluations_v4b;
+mod evaluations_v5;
+mod evaluations_v6;
+mod evaluations_v7;
+mod evaluations_v8;
+mod evaluations_v10;
+mod evaluations_v11;
+mod evaluations_v3f;
+mod evaluations_v16;
+mod evaluations_v15;
+mod agenda;
+mod communication_s28;
+mod accords_s18;
+mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
-mod acces_traces;
 mod rgpd_droits;
+mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
-mod bourses_b0;
-mod competences_c1;
-mod competences_c2;
-mod competences_c3;
-mod competences_c7;
+mod rgpd_violations;
+mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;
-mod eleve_propositions;
 mod eleve_protection;
 mod eleve_synthese;
-mod inclusion_in1;
-mod inclusion_in11a;
-mod inclusion_in11b;
-mod inclusion_in2;
-mod inclusion_in2b;
-mod inclusion_in3b;
-mod inclusion_in4a;
-mod inclusion_in5a;
-mod inclusion_in5b;
-mod inclusion_in6;
-mod inclusion_in7a;
-mod inclusion_in7b;
-mod inclusion_in8a;
-mod inclusion_in8d;
-mod inclusion_in9;
-mod orientation_or1;
-mod orientation_or2;
-mod rgpd_violations;
 mod sante;
 mod sante_s1;
 mod sante_s2;
@@ -165,14 +143,36 @@ mod sante_s2c;
 mod sante_s3;
 mod sante_s4;
 mod sante_s7;
+mod inclusion_in1;
+mod inclusion_in2;
+mod inclusion_in2b;
+mod inclusion_in3b;
+mod inclusion_in4a;
+mod inclusion_in11a;
+mod inclusion_in11b;
+mod inclusion_in5a;
+mod inclusion_in5b;
+mod inclusion_in6;
+mod inclusion_in7a;
+mod inclusion_in7b;
+mod inclusion_in8a;
+mod inclusion_in8d;
+mod inclusion_in9;
+mod competences_c1;
+mod competences_c2;
+mod competences_c7;
+mod competences_c3;
+mod bourses_b0;
+mod orientation_or1;
+mod orientation_or2;
 pub mod tenant;
 mod ui;
 
 pub use auth::EntSession;
+pub use tenant::TenantHote;
 /// Environnements non productifs (porte du labo et de l'inscription libre) ;
 /// exposé pour le test de parité avec le bandeau labo du frontend.
 pub use routes::ENVS_NON_PROD;
-pub use tenant::TenantHote;
 
 use axum::Router;
 use ent_db::PgEnt;
@@ -289,10 +289,8 @@ fn cors_layer_from_env() -> Option<CorsLayer> {
     if raw == "*" {
         return Some(CorsLayer::permissive());
     }
-    let origins: Vec<axum::http::HeaderValue> = raw
-        .split(',')
-        .filter_map(|s| s.trim().parse().ok())
-        .collect();
+    let origins: Vec<axum::http::HeaderValue> =
+        raw.split(',').filter_map(|s| s.trim().parse().ok()).collect();
     if origins.is_empty() {
         return None;
     }
@@ -438,48 +436,18 @@ pub async fn boot_from_env() -> Result<(AppState, String), String> {
 }
 
 // Tests L6 : ceux qui exigent `/auth/register` ou le cast labo sont gatés un à un.
-#[cfg(all(test, feature = "labo"))]
-mod tests_absences_personnels;
-#[cfg(all(test, feature = "labo"))]
-mod tests_abus;
-#[cfg(all(test, feature = "labo"))]
-mod tests_acces_g4_http;
-#[cfg(all(test, feature = "labo"))]
-mod tests_afaire_p3;
-#[cfg(all(test, feature = "labo"))]
-mod tests_afaire_p4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_comptabilite;
-#[cfg(all(test, feature = "labo"))]
-mod tests_contrat_mobile;
-#[cfg(all(test, feature = "labo"))]
-mod tests_dossier;
-#[cfg(all(test, feature = "labo"))]
-mod tests_edt_s2;
-#[cfg(all(test, feature = "labo"))]
-mod tests_eleve_propositions;
-#[cfg(all(test, feature = "labo"))]
-mod tests_evaluations_v0;
-#[cfg(all(test, feature = "labo"))]
-mod tests_finances;
-#[cfg(all(test, feature = "labo"))]
-mod tests_flux_m12;
-#[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions;
-#[cfg(all(test, feature = "labo"))]
-mod tests_internat;
-#[cfg(all(test, feature = "labo"))]
-mod tests_l3;
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
-mod tests_messagerie_m2_m4_http;
+mod tests_l3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_flux_m12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m3_http;
 #[cfg(all(test, feature = "labo"))]
-mod tests_mobile_mb1;
-#[cfg(test)]
-mod tests_palette_p6;
+mod tests_messagerie_m2_m4_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
 #[cfg(all(test, feature = "labo"))]
@@ -489,35 +457,55 @@ mod tests_personnels_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_absences_personnels;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p6;
 #[cfg(all(test, feature = "labo"))]
-mod tests_r2;
+mod tests_afaire_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_afaire_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_recherche_p5;
+#[cfg(test)]
+mod tests_palette_p6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_mobile_mb1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_contrat_mobile;
+#[cfg(all(test, feature = "labo"))]
+mod tests_r2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_eleve_propositions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_abus;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sso;
 #[cfg(all(test, feature = "labo"))]
 mod tests_recuperation;
 #[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3a_http;
+mod tests_dossier;
 #[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g3b_http;
+mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_g5_http;
+mod tests_evaluations_v0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_s2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_module;
 #[cfg(all(test, feature = "labo"))]
-mod tests_sso;
+mod tests_finances;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s4;
-#[cfg(all(test, feature = "labo"))]
-mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s6;
 #[cfg(all(test, feature = "labo"))]
@@ -526,6 +514,16 @@ mod tests_voyages;
 mod tests_voyages_v0d_v1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_voyages_v3_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3a_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g3b_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_acces_g4_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g5_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
 mod tests {
     use super::*;
@@ -587,11 +585,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(
-            res.status().is_success(),
-            "activation par lien : {}",
-            res.status()
-        );
+        assert!(res.status().is_success(), "activation par lien : {}", res.status());
         mdp
     }
 
@@ -600,7 +594,11 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap_or(json!({}))
     }
 
-    async fn register_and_login(app: &axum::Router, etab: Uuid, email: &str) -> String {
+    async fn register_and_login(
+        app: &axum::Router,
+        etab: Uuid,
+        email: &str,
+    ) -> String {
         register_and_login_role(app, etab, email, "admin").await
     }
 
@@ -886,7 +884,11 @@ mod tests {
         );
     }
 
-    fn login_request(etab: Uuid, email: &str, password: &str) -> axum::http::Request<Body> {
+    fn login_request(
+        etab: Uuid,
+        email: &str,
+        password: &str,
+    ) -> axum::http::Request<Body> {
         Request::builder()
             .method("POST")
             .uri("/auth/login")
@@ -941,10 +943,7 @@ mod tests {
         let body = json_body(res).await;
         assert_eq!(body["role"], "prof");
         // Aucun secret dans la réponse : une invitation part par e-mail.
-        assert!(
-            body.get("mot_de_passe_temporaire").is_none(),
-            "secret renvoyé : {body}"
-        );
+        assert!(body.get("mot_de_passe_temporaire").is_none(), "secret renvoyé : {body}");
         assert_eq!(body["invitation_envoyee"], true);
         let temp = activer_par_lien(&app, &ent, &prof_email).await;
 
@@ -1042,10 +1041,7 @@ mod tests {
         assert_eq!(res.status(), StatusCode::CREATED);
         let body = json_body(res).await;
         let prof_id = Uuid::parse_str(body["user_id"].as_str().unwrap()).unwrap();
-        assert!(
-            body.get("mot_de_passe_temporaire").is_none(),
-            "secret renvoyé : {body}"
-        );
+        assert!(body.get("mot_de_passe_temporaire").is_none(), "secret renvoyé : {body}");
         let temp1 = activer_par_lien(&app, &ent, &prof_email).await;
 
         // Le prof se connecte avec le mot de passe qu'il a choisi.
@@ -1055,10 +1051,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(login.status(), StatusCode::OK);
-        let prof_token = json_body(login).await["token"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let prof_token = json_body(login).await["token"].as_str().unwrap().to_string();
 
         // Admin réinitialise → nouveau mot de passe + sessions du prof révoquées.
         let reset_uri = format!("/etablissement/personnel/{prof_id}/reset-mot-de-passe");
@@ -1077,10 +1070,7 @@ mod tests {
         // Lien envoyé par e-mail (202) : aucun secret dans la réponse.
         assert_eq!(res.status(), StatusCode::ACCEPTED);
         let corps = json_body(res).await;
-        assert!(
-            corps.get("mot_de_passe_temporaire").is_none(),
-            "secret renvoyé : {corps}"
-        );
+        assert!(corps.get("mot_de_passe_temporaire").is_none(), "secret renvoyé : {corps}");
         assert_eq!(corps["lien_envoye"], true);
         let temp2 = activer_par_lien(&app, &ent, &prof_email).await;
         assert_ne!(temp1, temp2);
@@ -1117,9 +1107,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!(
-                        "/etablissement/personnel/{admin_id}/reset-mot-de-passe"
-                    ))
+                    .uri(format!("/etablissement/personnel/{admin_id}/reset-mot-de-passe"))
                     .header("authorization", format!("Bearer {dir_token}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -1133,9 +1121,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!(
-                        "/etablissement/personnel/{admin_id}/reset-mot-de-passe"
-                    ))
+                    .uri(format!("/etablissement/personnel/{admin_id}/reset-mot-de-passe"))
                     .header("authorization", format!("Bearer {admin_token}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -1271,7 +1257,9 @@ mod tests {
                     .uri("/eleves")
                     .header("authorization", &bearer)
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"nom":"Api","prenom":"Test","classe":"4B"}"#))
+                    .body(Body::from(
+                        r#"{"nom":"Api","prenom":"Test","classe":"4B"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1411,7 +1399,9 @@ mod tests {
                     .uri("/matieres")
                     .header("authorization", format!("Bearer {}", cast.compta.token))
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"code":"ANG","libelle":"Anglais"}"#))
+                    .body(Body::from(
+                        r#"{"code":"ANG","libelle":"Anglais"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1453,7 +1443,9 @@ mod tests {
                         format!("Bearer {}", cast.administratif.token),
                     )
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"code":"ANG","libelle":"Anglais bis"}"#))
+                    .body(Body::from(
+                        r#"{"code":"ANG","libelle":"Anglais bis"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -1485,7 +1477,10 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri(format!("/eleves/{}/notes", cast.eleve_lea_id))
-                    .header("authorization", format!("Bearer {}", cast.parent_lea.token))
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", cast.parent_lea.token),
+                    )
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -1497,7 +1492,10 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri(format!("/eleves/{}/notes", cast.eleve_lea_id))
-                    .header("authorization", format!("Bearer {}", cast.parent_tom.token))
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", cast.parent_tom.token),
+                    )
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -1613,7 +1611,10 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri(format!("/eleves/{}/journal", cast.eleve_lea_id))
-                    .header("authorization", format!("Bearer {}", cast.parent_lea.token))
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", cast.parent_lea.token),
+                    )
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -1701,7 +1702,10 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/copilote/ask")
-                    .header("authorization", format!("Bearer {}", cast.parent_lea.token))
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", cast.parent_lea.token),
+                    )
                     .header("content-type", "application/json")
                     .body(Body::from(r#"{"question":"effectif"}"#))
                     .unwrap(),
@@ -1817,7 +1821,9 @@ mod tests {
                     .method("POST")
                     .uri("/auth/reset-password")
                     .header("content-type", "application/json")
-                    .body(Body::from(r#"{"token":"deadbeef","new_password":"court"}"#))
+                    .body(Body::from(
+                        r#"{"token":"deadbeef","new_password":"court"}"#,
+                    ))
                     .unwrap(),
             )
             .await
@@ -2095,9 +2101,7 @@ mod tests {
                     .uri("/eleves")
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {token_admin}"))
-                    .body(Body::from(
-                        r#"{"nom":"Comp","prenom":"Test","classe":"4B"}"#,
-                    ))
+                    .body(Body::from(r#"{"nom":"Comp","prenom":"Test","classe":"4B"}"#))
                     .unwrap(),
             )
             .await
@@ -2152,9 +2156,7 @@ mod tests {
                     .uri("/competences")
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {token_admin}"))
-                    .body(Body::from(
-                        r#"{"domaine":"D1","code":"D1.9","libelle":"  "}"#,
-                    ))
+                    .body(Body::from(r#"{"domaine":"D1","code":"D1.9","libelle":"  "}"#))
                     .unwrap(),
             )
             .await
@@ -2227,9 +2229,7 @@ mod tests {
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(format!(
-                        "/eleves/{eleve_id}/competences?periode_id={periode_id}"
-                    ))
+                    .uri(format!("/eleves/{eleve_id}/competences?periode_id={periode_id}"))
                     .header("authorization", format!("Bearer {token_parent}"))
                     .body(Body::empty())
                     .unwrap(),
@@ -2775,10 +2775,7 @@ mod tests {
         assert_eq!(session["etablissement_id"], etab.to_string());
         assert_eq!(session["role"], "direction");
         assert_eq!(session["email"], idp.email);
-        assert!(
-            session["token"].is_string(),
-            "session ouverte après vérification"
-        );
+        assert!(session["token"].is_string(), "session ouverte après vérification");
 
         // 5) Le `state` est à usage unique : rejouer le même retour échoue.
         let replay = app
@@ -3046,10 +3043,7 @@ mod tests {
             .starts_with("text/plain"));
         let texte = body_text(metriques).await;
 
-        assert!(
-            texte.contains("# TYPE ent_http_requetes_total counter"),
-            "{texte}"
-        );
+        assert!(texte.contains("# TYPE ent_http_requetes_total counter"), "{texte}");
         assert!(
             valeur_metrique(
                 &texte,
@@ -3062,30 +3056,17 @@ mod tests {
         assert!(!texte.contains(&uuid_brut.to_string()), "{texte}");
         assert!(texte.contains("ent_http_duree_secondes_count"), "{texte}");
         // La jauge « en cours » compte la requête /metrics elle-même.
-        assert!(
-            valeur_metrique(&texte, "ent_http_requetes_en_cours ") >= 1.0,
-            "{texte}"
-        );
+        assert!(valeur_metrique(&texte, "ent_http_requetes_en_cours ") >= 1.0, "{texte}");
 
         // Sondes base + info de build.
         // R-05 : taille du pool configurable (20 par défaut, plus le 5 figé d'avant).
-        let max_pool = ent_db::ReglagePool::depuis_env()
-            .expect("réglage du pool")
-            .max_connexions;
+        let max_pool = ent_db::ReglagePool::depuis_env().expect("réglage du pool").max_connexions;
         assert!(
-            texte.contains(&format!(
-                "ent_db_pool_connexions{{etat=\"maximum\"}} {max_pool}"
-            )),
+            texte.contains(&format!("ent_db_pool_connexions{{etat=\"maximum\"}} {max_pool}")),
             "{texte}"
         );
-        assert!(
-            valeur_metrique(&texte, "ent_sessions_actives ") >= 0.0,
-            "{texte}"
-        );
-        assert!(
-            valeur_metrique(&texte, "ent_sondes_erreur ") == 0.0,
-            "{texte}"
-        );
+        assert!(valeur_metrique(&texte, "ent_sessions_actives ") >= 0.0, "{texte}");
+        assert!(valeur_metrique(&texte, "ent_sondes_erreur ") == 0.0, "{texte}");
         assert!(
             texte.contains(&format!("migration_tag=\"{}\"", ent_db::MIGRATION_TAG)),
             "{texte}"
@@ -3130,27 +3111,15 @@ mod tests {
         let etab = Uuid::new_v4();
         let etab2 = Uuid::new_v4();
 
-        let direction = register_and_login_role(
-            &app,
-            etab,
-            &format!("dir-pra-{}@ent.local", Uuid::new_v4()),
-            "direction",
-        )
-        .await;
-        let prof = register_and_login_role(
-            &app,
-            etab,
-            &format!("prof-pra-{}@ent.local", Uuid::new_v4()),
-            "prof",
-        )
-        .await;
-        let parent = register_and_login_role(
-            &app,
-            etab,
-            &format!("par-pra-{}@ent.local", Uuid::new_v4()),
-            "parent",
-        )
-        .await;
+        let direction =
+            register_and_login_role(&app, etab, &format!("dir-pra-{}@ent.local", Uuid::new_v4()), "direction")
+                .await;
+        let prof =
+            register_and_login_role(&app, etab, &format!("prof-pra-{}@ent.local", Uuid::new_v4()), "prof")
+                .await;
+        let parent =
+            register_and_login_role(&app, etab, &format!("par-pra-{}@ent.local", Uuid::new_v4()), "parent")
+                .await;
 
         // 1) Accès : anonyme 401, professeur / parent 403, direction 200.
         assert_eq!(
@@ -3161,10 +3130,7 @@ mod tests {
                 .status(),
             StatusCode::UNAUTHORIZED
         );
-        for (jeton, attendu) in [
-            (&prof, StatusCode::FORBIDDEN),
-            (&parent, StatusCode::FORBIDDEN),
-        ] {
+        for (jeton, attendu) in [(&prof, StatusCode::FORBIDDEN), (&parent, StatusCode::FORBIDDEN)] {
             let res = app
                 .clone()
                 .oneshot(get_bearer("/pra/inventaire", jeton))
@@ -3184,11 +3150,7 @@ mod tests {
         assert_eq!(inv1["portee"].as_str(), Some(etab.to_string().as_str()));
         assert_eq!(inv1["migration_tag"].as_str(), Some(ent_db::MIGRATION_TAG));
         let tables = inv1["tables"].as_array().unwrap();
-        assert!(
-            tables.len() > 20,
-            "inventaire trop maigre: {}",
-            tables.len()
-        );
+        assert!(tables.len() > 20, "inventaire trop maigre: {}", tables.len());
         assert!(tables.iter().any(|t| t["nom"] == "ent_eleve"));
         // Les tables volatiles ne sont jamais exposées ni sauvegardées.
         for volatile in ent_db::TABLES_VOLATILES {
@@ -3386,11 +3348,7 @@ mod tests {
                 .list_documents_meta_eleve_for_actor(etab, cast.admin.user_id, "admin", lea)
                 .await
                 .unwrap();
-            let doc = docs
-                .into_iter()
-                .map(|(d, _)| d)
-                .find(|d| d.id == id)
-                .expect("doc");
+            let doc = docs.into_iter().map(|(d, _)| d).find(|d| d.id == id).expect("doc");
             assert_eq!(doc.storage_key, None);
             let dl = get(cast.parent_lea.token.clone(), id).await;
             assert_ne!(dl.status(), StatusCode::OK, "pas de fichier sans clé");
@@ -3500,10 +3458,7 @@ mod tests {
         )
         .await;
         let classe = admin["classe"].as_str().expect("classe Léa").to_string();
-        let badge = admin["numero_badge"]
-            .as_str()
-            .expect("badge Léa")
-            .to_string();
+        let badge = admin["numero_badge"].as_str().expect("badge Léa").to_string();
         assert!(!admin["ine"].is_null() && !admin["date_naissance"].is_null());
 
         // Extrait l'élève Léa d'une réponse selon la route.
@@ -3536,17 +3491,7 @@ mod tests {
         for (nom, tok, sante, complet) in roles {
             for (i, uri) in routes.iter().enumerate() {
                 let v = lire((*uri).clone(), tok.clone()).await;
-                let e = extraire(
-                    if i == 0 {
-                        0
-                    } else if i == 1 {
-                        1
-                    } else {
-                        2
-                    },
-                    &v,
-                    cast.eleve_lea_id,
-                );
+                let e = extraire(if i == 0 { 0 } else if i == 1 { 1 } else { 2 }, &v, cast.eleve_lea_id);
                 if e.is_null() {
                     // La recherche « a » peut ne pas ramener Léa : on contrôle alors
                     // tous les éléments renvoyés.
@@ -3572,10 +3517,7 @@ mod tests {
         }
         // Infirmerie : sexe / naissance conservés sur la fiche de Léa.
         let inf = lire(uri_eleve.clone(), cast.infirmieres[0].token.clone()).await;
-        assert!(
-            !inf["date_naissance"].is_null(),
-            "infirmerie sans naissance"
-        );
+        assert!(!inf["date_naissance"].is_null(), "infirmerie sans naissance");
 
         // Pas d'oracle badge : Prof / Compta / Psy / Infirmerie / CPE → aucun résultat.
         for tok in [
@@ -3593,10 +3535,7 @@ mod tests {
             cast.administratif.token.clone(),
         )
         .await;
-        assert!(
-            !r.as_array().unwrap().is_empty(),
-            "gestionnaire sans recherche badge"
-        );
+        assert!(!r.as_array().unwrap().is_empty(), "gestionnaire sans recherche badge");
 
         // Famille : inchangé (identité complète de son propre enfant).
         let p = lire(uri_eleve.clone(), cast.parent_lea.token.clone()).await;
@@ -3641,10 +3580,7 @@ mod tests {
             } else {
                 assert!(d["age_ans"].is_null(), "{nom}: age_ans fuit");
             }
-            assert!(
-                d["eleve"]["redoublant"].is_null(),
-                "{nom}: redoublant non null"
-            );
+            assert!(d["eleve"]["redoublant"].is_null(), "{nom}: redoublant non null");
             for p in d["periodes"].as_array().expect("periodes") {
                 let k = p["kind"].as_str().unwrap_or_default();
                 assert!(k != "regime" && k != "mef", "{nom}: période {k} fuit");
@@ -3662,20 +3598,13 @@ mod tests {
         // M1 : octet NUL → 400 (et non 500).
         let r = app
             .clone()
-            .oneshot(get_bearer(
-                "/eleves/search?q=%00",
-                &cast.administratif.token,
-            ))
+            .oneshot(get_bearer("/eleves/search?q=%00", &cast.administratif.token))
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
         // M8 : `%` et `_` sont littéraux, pas des jokers.
         for q in ["%25", "_", "%5C"] {
-            let r = lire(
-                format!("/eleves/search?q={q}"),
-                cast.administratif.token.clone(),
-            )
-            .await;
+            let r = lire(format!("/eleves/search?q={q}"), cast.administratif.token.clone()).await;
             assert!(r.as_array().unwrap().is_empty(), "q={q} agit comme joker");
         }
     }
@@ -3719,11 +3648,7 @@ mod tests {
         }
 
         // Personnel : gestionnaire = identité complète, autres = DTO minimisé.
-        let adm = statut(get_bearer(
-            "/eleves/search?q=Harry",
-            &cast.administratif.token,
-        ))
-        .await;
+        let adm = statut(get_bearer("/eleves/search?q=Harry", &cast.administratif.token)).await;
         assert_eq!(adm.status(), StatusCode::OK);
         let adm = json_body(adm).await;
         assert!(adm
@@ -3732,7 +3657,11 @@ mod tests {
             .iter()
             .any(|e| !e["date_naissance"].is_null() || !e["ine"].is_null()));
         // (l'infirmerie, qui garde sexe / naissance, est couverte par api_identite_eleve_niveaux_par_role)
-        for tok in [&cast.prof.token, &cast.compta.token, &cast.psys[0].token] {
+        for tok in [
+            &cast.prof.token,
+            &cast.compta.token,
+            &cast.psys[0].token,
+        ] {
             let r = statut(get_bearer("/eleves/search?q=Harry", tok)).await;
             assert_eq!(r.status(), StatusCode::OK);
             let r = json_body(r).await;
@@ -3781,11 +3710,7 @@ mod tests {
         );
 
         // Foyers : Administratif / Compta / CPE oui ; Prof / Infirmerie / Psy non.
-        for tok in [
-            &cast.administratif.token,
-            &cast.compta.token,
-            &cast.cpe.token,
-        ] {
+        for tok in [&cast.administratif.token, &cast.compta.token, &cast.cpe.token] {
             assert_eq!(
                 statut(get_bearer("/foyers", tok)).await.status(),
                 StatusCode::OK
@@ -3822,14 +3747,7 @@ mod tests {
         .await;
         assert_eq!(d.status(), StatusCode::OK);
         let d = json_body(d).await;
-        for champ in [
-            "notes",
-            "sanctions",
-            "incidents",
-            "carnet",
-            "documents",
-            "dispositifs",
-        ] {
+        for champ in ["notes", "sanctions", "incidents", "carnet", "documents", "dispositifs"] {
             if let Some(a) = d[champ].as_array() {
                 assert!(a.is_empty(), "{champ} visible par Compta");
             }
@@ -3898,11 +3816,7 @@ mod sans_labo {
             return;
         };
         let app = app(state);
-        let r = app
-            .clone()
-            .oneshot(post("/labo/bootstrap", "{}"))
-            .await
-            .unwrap();
+        let r = app.clone().oneshot(post("/labo/bootstrap", "{}")).await.unwrap();
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         let corps = format!(
             r#"{{"email":"x@example.test","password":"MotDePasse-Test-1","etablissement_id":"{}","role":"admin"}}"#,
@@ -3920,12 +3834,7 @@ mod sans_labo {
         };
         let app = app(state);
         let r = app
-            .oneshot(
-                Request::builder()
-                    .uri("/login")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::builder().uri("/login").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::OK);

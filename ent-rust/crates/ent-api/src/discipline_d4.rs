@@ -14,14 +14,13 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, NaiveTime};
 use ent_db::discipline_d2::NouvelleSeance;
 use ent_db::discipline_d4::{
-    EtatDuJour, ExecutionASuivre, ExecutionVue, GesteResponsabilisation, IssueAlternativeCmd,
-    ListeAccueil, ListeDuJour, NouvelleStructure, PrevoirResponsabilisation, RemettreEleve,
-    RemiseVue, ResponsabilisationVue, RevoquerSursis, SeanceAccueil, StructureVue, SuspendreAcces,
-    SuspensionVue,
+    EtatDuJour, ExecutionASuivre, ExecutionVue, GesteResponsabilisation, IssueAlternativeCmd, ListeAccueil,
+    ListeDuJour, NouvelleStructure, PrevoirResponsabilisation, RemettreEleve, RemiseVue, ResponsabilisationVue,
+    RevoquerSursis, SeanceAccueil, StructureVue, SuspendreAcces, SuspensionVue,
 };
 use ent_discipline::{
-    CategorieSanction, IssueAlternative, MotifRemiseEleve, MotifSuspension, NatureStructure,
-    PresenceAccueil, QualiteSuspendu,
+    CategorieSanction, IssueAlternative, MotifRemiseEleve, MotifSuspension, NatureStructure, PresenceAccueil,
+    QualiteSuspendu,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -35,47 +34,23 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         // Annuaire des structures partenaires (DIS-104)
-        .route(
-            "/discipline/structures",
-            get(structures).post(enregistrer_structure),
-        )
-        .route(
-            "/discipline/structures/{id}/retirer",
-            post(retirer_structure),
-        )
+        .route("/discipline/structures", get(structures).post(enregistrer_structure))
+        .route("/discipline/structures/{id}/retirer", post(retirer_structure))
         // Exécution d'une sanction
         .route("/discipline/execution", get(a_suivre))
         .route("/discipline/execution/etats-attendus", get(etats_attendus))
         .route("/discipline/sanctions/{id}/execution", get(execution))
-        .route(
-            "/discipline/sanctions/{id}/responsabilisations",
-            post(prevoir_responsabilisation),
-        )
-        .route(
-            "/discipline/sanctions/{id}/alternative",
-            post(issue_alternative),
-        )
-        .route(
-            "/discipline/sanctions/{id}/revocation",
-            post(revoquer_sursis),
-        )
-        .route(
-            "/discipline/responsabilisations/{id}/gestes",
-            post(geste_responsabilisation),
-        )
+        .route("/discipline/sanctions/{id}/responsabilisations", post(prevoir_responsabilisation))
+        .route("/discipline/sanctions/{id}/alternative", post(issue_alternative))
+        .route("/discipline/sanctions/{id}/revocation", post(revoquer_sursis))
+        .route("/discipline/responsabilisations/{id}/gestes", post(geste_responsabilisation))
         // Suspension conservatoire de l'accès (R421-12-1)
         .route("/discipline/suspensions", post(suspendre_acces))
         .route("/discipline/suspensions/{id}", post(geste_suspension))
         // Accueil des exclus de la classe
-        .route(
-            "/discipline/accueil/seances",
-            get(seances_accueil).post(creer_seance_accueil),
-        )
+        .route("/discipline/accueil/seances", get(seances_accueil).post(creer_seance_accueil))
         .route("/discipline/accueil/seances/{id}", get(liste_accueil))
-        .route(
-            "/discipline/accueil/seances/{id}/eleves",
-            post(affecter_accueil),
-        )
+        .route("/discipline/accueil/seances/{id}/eleves", post(affecter_accueil))
         .route("/discipline/accueil/{id}/pointer", post(pointer_accueil))
         // Accueil de l'établissement : liste du jour et remise contrôlée
         .route("/discipline/accueil/liste-du-jour", get(liste_du_jour))
@@ -83,10 +58,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn code_inconnu(champ: &str) -> (StatusCode, String) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        format!("{champ} : valeur inconnue"),
-    )
+    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue"))
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -97,10 +69,7 @@ fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
 // Structures partenaires
 // ---------------------------------------------------------------------------------------------------------------
 
-async fn structures(
-    State(state): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<StructureVue>>> {
+async fn structures(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<StructureVue>>> {
     state
         .ent
         .discipline_structures_for_actor(session.etablissement_id, session.user_id, &session.role)
@@ -128,12 +97,7 @@ async fn enregistrer_structure(
     };
     state
         .ent
-        .discipline_enregistrer_structure_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_enregistrer_structure_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -146,12 +110,7 @@ async fn retirer_structure(
 ) -> Res<Json<StructureVue>> {
     state
         .ent
-        .discipline_retirer_structure_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .discipline_retirer_structure_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -161,17 +120,10 @@ async fn retirer_structure(
 // Exécution
 // ---------------------------------------------------------------------------------------------------------------
 
-async fn a_suivre(
-    State(state): State<AppState>,
-    session: EntSession,
-) -> Res<Json<ExecutionASuivre>> {
+async fn a_suivre(State(state): State<AppState>, session: EntSession) -> Res<Json<ExecutionASuivre>> {
     state
         .ent
-        .discipline_execution_a_suivre_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-        )
+        .discipline_execution_a_suivre_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
@@ -189,30 +141,16 @@ async fn etats_attendus(
 ) -> Res<Json<Vec<EtatDuJour>>> {
     state
         .ent
-        .discipline_etats_attendus_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            j.jour,
-        )
+        .discipline_etats_attendus_for_actor(session.etablissement_id, session.user_id, &session.role, j.jour)
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn execution(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ExecutionVue>> {
+async fn execution(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ExecutionVue>> {
     state
         .ent
-        .discipline_execution_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .discipline_execution_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -249,13 +187,7 @@ async fn prevoir_responsabilisation(
     };
     state
         .ent
-        .discipline_prevoir_responsabilisation_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            cmd,
-        )
+        .discipline_prevoir_responsabilisation_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -273,32 +205,21 @@ struct GesteEntree {
 }
 
 fn manquant(champ: &str) -> (StatusCode, String) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        format!("{champ} : obligatoire pour ce geste"),
-    )
+    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : obligatoire pour ce geste"))
 }
 
 fn geste_responsabilisation_de(g: GesteEntree) -> Res<GesteResponsabilisation> {
     Ok(match g.geste.as_str() {
-        "accord" => GesteResponsabilisation::Accord {
-            le: g.le.ok_or_else(|| manquant("le"))?,
-        },
-        "convention" => GesteResponsabilisation::Convention {
-            le: g.le.ok_or_else(|| manquant("le"))?,
-        },
+        "accord" => GesteResponsabilisation::Accord { le: g.le.ok_or_else(|| manquant("le"))? },
+        "convention" => GesteResponsabilisation::Convention { le: g.le.ok_or_else(|| manquant("le"))? },
         "commencer" => GesteResponsabilisation::Commencer,
         "heures" => GesteResponsabilisation::Heures {
             jour: g.jour.ok_or_else(|| manquant("jour"))?,
             heures: g.heures.ok_or_else(|| manquant("heures"))?,
         },
-        "attestation" => GesteResponsabilisation::Attestation {
-            le: g.le.ok_or_else(|| manquant("le"))?,
-        },
+        "attestation" => GesteResponsabilisation::Attestation { le: g.le.ok_or_else(|| manquant("le"))? },
         "realisee" => GesteResponsabilisation::Realisee,
-        "non_realisee" => GesteResponsabilisation::NonRealisee {
-            motif: g.motif.ok_or_else(|| manquant("motif"))?,
-        },
+        "non_realisee" => GesteResponsabilisation::NonRealisee { motif: g.motif.ok_or_else(|| manquant("motif"))? },
         _ => return Err(code_inconnu("geste")),
     })
 }
@@ -312,13 +233,7 @@ async fn geste_responsabilisation(
     let geste = geste_responsabilisation_de(g)?;
     state
         .ent
-        .discipline_responsabilisation_geste_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            geste,
-        )
+        .discipline_responsabilisation_geste_for_actor(session.etablissement_id, session.user_id, &session.role, id, geste)
         .await
         .map(Json)
         .map_err(map_db)
@@ -346,13 +261,7 @@ async fn issue_alternative(
     };
     state
         .ent
-        .discipline_issue_alternative_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            cmd,
-        )
+        .discipline_issue_alternative_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
         .await
         .map(Json)
         .map_err(map_db)
@@ -376,23 +285,13 @@ async fn revoquer_sursis(
     let cmd = RevoquerSursis {
         procedure_id: r.procedure_id,
         nouvelle_sanction_id: r.nouvelle_sanction_id,
-        niveau_nouveaux_faits: lire(
-            "niveau_nouveaux_faits",
-            &r.niveau_nouveaux_faits,
-            CategorieSanction::parse,
-        )?,
+        niveau_nouveaux_faits: lire("niveau_nouveaux_faits", &r.niveau_nouveaux_faits, CategorieSanction::parse)?,
         motivation: r.motivation,
         debut: r.debut,
     };
     state
         .ent
-        .discipline_revoquer_sursis_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            cmd,
-        )
+        .discipline_revoquer_sursis_for_actor(session.etablissement_id, session.user_id, &session.role, id, cmd)
         .await
         .map(Json)
         .map_err(map_db)
@@ -429,12 +328,7 @@ async fn suspendre_acces(
     };
     state
         .ent
-        .discipline_suspendre_acces_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_suspendre_acces_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -485,13 +379,7 @@ async fn seances_accueil(
 ) -> Res<Json<Vec<SeanceAccueil>>> {
     state
         .ent
-        .discipline_seances_accueil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            p.du,
-            p.au,
-        )
+        .discipline_seances_accueil_for_actor(session.etablissement_id, session.user_id, &session.role, p.du, p.au)
         .await
         .map(Json)
         .map_err(map_db)
@@ -524,30 +412,16 @@ async fn creer_seance_accueil(
     };
     state
         .ent
-        .discipline_creer_seance_accueil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_creer_seance_accueil_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
 }
 
-async fn liste_accueil(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(id): Path<Uuid>,
-) -> Res<Json<ListeAccueil>> {
+async fn liste_accueil(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ListeAccueil>> {
     state
         .ent
-        .discipline_liste_accueil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .discipline_liste_accueil_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -595,13 +469,7 @@ async fn pointer_accueil(
     let presence = lire("presence", &p.presence, PresenceAccueil::parse)?;
     state
         .ent
-        .discipline_pointer_accueil_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-            presence,
-        )
+        .discipline_pointer_accueil_for_actor(session.etablissement_id, session.user_id, &session.role, id, presence)
         .await
         .map(Json)
         .map_err(map_db)
@@ -612,17 +480,10 @@ async fn pointer_accueil(
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Liste du jour de l'accueil : noms et classes seulement, jamais de motif (R-DS41).
-async fn liste_du_jour(
-    State(state): State<AppState>,
-    session: EntSession,
-) -> Res<Json<ListeDuJour>> {
+async fn liste_du_jour(State(state): State<AppState>, session: EntSession) -> Res<Json<ListeDuJour>> {
     state
         .ent
-        .discipline_liste_du_jour_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-        )
+        .discipline_liste_du_jour_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
@@ -649,12 +510,7 @@ async fn remettre_eleve(
     };
     state
         .ent
-        .discipline_remettre_eleve_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            cmd,
-        )
+        .discipline_remettre_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, cmd)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -665,32 +521,14 @@ mod tests {
     use super::*;
 
     fn g(geste: &str) -> GesteEntree {
-        GesteEntree {
-            geste: geste.into(),
-            le: None,
-            jour: None,
-            heures: None,
-            motif: None,
-        }
+        GesteEntree { geste: geste.into(), le: None, jour: None, heures: None, motif: None }
     }
 
     #[test]
     fn un_geste_inconnu_ou_incomplet_est_un_422() {
-        assert_eq!(
-            geste_responsabilisation_de(g("effacer")).unwrap_err().0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            geste_responsabilisation_de(g("accord")).unwrap_err().0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            geste_responsabilisation_de(g("heures")).unwrap_err().0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert!(matches!(
-            geste_responsabilisation_de(g("commencer")),
-            Ok(GesteResponsabilisation::Commencer)
-        ));
+        assert_eq!(geste_responsabilisation_de(g("effacer")).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(geste_responsabilisation_de(g("accord")).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(geste_responsabilisation_de(g("heures")).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(matches!(geste_responsabilisation_de(g("commencer")), Ok(GesteResponsabilisation::Commencer)));
     }
 }

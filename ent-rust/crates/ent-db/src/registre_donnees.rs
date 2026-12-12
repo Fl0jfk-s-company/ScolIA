@@ -92,10 +92,7 @@ pub enum Neutralisation {
     /// Classée « effet de bord » mais sans état à suspendre : la raison dit pourquoi.
     JournalSeul(&'static str),
     /// Ne modifie rien mais **compte** les lignes à revoir à la main (`ou`).
-    Verification {
-        ou: &'static str,
-        pourquoi: &'static str,
-    },
+    Verification { ou: &'static str, pourquoi: &'static str },
 }
 
 /// Classement d'une table.
@@ -140,13 +137,9 @@ impl ClasseTable {
 
     /// Exceptions déclarées (type, raison).
     pub fn exceptions(&self) -> impl Iterator<Item = (Exception, &'static str)> + '_ {
-        [
-            Exception::EtabNullable,
-            Exception::SansRls,
-            Exception::SansHorodatage,
-        ]
-        .into_iter()
-        .filter_map(|e| self.exception(e).map(|r| (e, r)))
+        [Exception::EtabNullable, Exception::SansRls, Exception::SansHorodatage]
+            .into_iter()
+            .filter_map(|e| self.exception(e).map(|r| (e, r)))
     }
 
     /// La table est une file / un effet de bord à traiter à la restauration.
@@ -2034,10 +2027,7 @@ pub async fn neutraliser_files_restauration(
 /// `ent_devoir_*` (contre-revue du pilote, M-B).
 #[cfg(test)]
 pub(crate) fn est_table_evaluation(nom: &str) -> bool {
-    nom.starts_with("eva_")
-        || nom.starts_with("ent_eva_")
-        || nom.starts_with("ent_note_")
-        || nom.starts_with("ent_devoir_")
+    nom.starts_with("eva_") || nom.starts_with("ent_eva_") || nom.starts_with("ent_note_") || nom.starts_with("ent_devoir_")
 }
 
 /// Une justification écrite n'est pas une simple longueur : elle doit dire QUI a reçu ou rédigé ce que la table contient
@@ -2097,49 +2087,21 @@ mod tests {
         );
         // Une mention vide ne vaut pas justification.
         for c in REGISTRE.iter().filter(|c| c.export_integral.is_some()) {
-            assert!(
-                c.export_portabilite,
-                "{} : « tout exportable » sur une table non exportée",
-                c.nom
-            );
+            assert!(c.export_portabilite, "{} : « tout exportable » sur une table non exportée", c.nom);
         }
     }
 
     /// Test négatif : une table `eva_*` ajoutée à l'export sans déclaration est vue (et une raison vide ne suffit pas).
     #[test]
     fn une_table_eva_exportee_sans_declaration_est_vue() {
-        let nue = t(
-            "eva_nouvelle_table",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export();
-        let vide = t(
-            "eva_autre_table",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export()
-        .tout_exportable(" ");
-        let ok = t(
-            "eva_table_ok",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export()
-        .tout_exportable("chaque ligne et chaque colonne a été remise à la famille");
-        let non_exportee = t(
-            "eva_interne",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso();
-        let hors_domaine = t("ent_autre", "evaluations_pedagogie", Portee::Etablissement)
+        let nue = t("eva_nouvelle_table", "evaluations_pedagogie", Portee::Etablissement).perso().export();
+        let vide = t("eva_autre_table", "evaluations_pedagogie", Portee::Etablissement).perso().export().tout_exportable(" ");
+        let ok = t("eva_table_ok", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
-            .export();
+            .export()
+            .tout_exportable("chaque ligne et chaque colonne a été remise à la famille");
+        let non_exportee = t("eva_interne", "evaluations_pedagogie", Portee::Etablissement).perso();
+        let hors_domaine = t("ent_autre", "evaluations_pedagogie", Portee::Etablissement).perso().export();
         assert_eq!(
             eva_exportees_sans_declaration(&[nue, vide, ok, non_exportee, hors_domaine]),
             vec!["eva_nouvelle_table", "eva_autre_table"]
@@ -2168,10 +2130,7 @@ mod tests {
 
     /// Tables d'évaluation exportées, **à état**, sans `export_si` ni « tout exportable » justifié : `hors_export` (qui ne
     /// retire que des colonnes) ne dit rien des lignes qui ne doivent pas sortir (brouillon, non publié, annulé).
-    fn eva_a_etat_sans_decision(
-        registre: &[ClasseTable],
-        colonnes: &BTreeMap<String, Vec<String>>,
-    ) -> Vec<&'static str> {
+    fn eva_a_etat_sans_decision(registre: &[ClasseTable], colonnes: &BTreeMap<String, Vec<String>>) -> Vec<&'static str> {
         registre
             .iter()
             .filter(|c| est_table_evaluation(c.nom))
@@ -2221,9 +2180,7 @@ mod tests {
             "ent_note_archive",
         ] {
             assert!(
-                colonnes
-                    .get(connue)
-                    .is_some_and(|cols| cols.iter().any(|x| est_colonne_d_etat(x))),
+                colonnes.get(connue).is_some_and(|cols| cols.iter().any(|x| est_colonne_d_etat(x))),
                 "{connue} doit être reconnue comme table à état"
             );
         }
@@ -2239,27 +2196,14 @@ mod tests {
     /// `ent_note_*` est suivie comme une table `eva_*` ; une table hors extrait par élève n'est pas concernée.
     #[test]
     fn hors_export_seul_sur_une_table_a_etat_est_vu() {
-        let seul = t("eva_a", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"]);
-        let cond = t("eva_b", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"])
-            .export_si("x.etat = 'ok'");
+        let seul = t("eva_a", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]);
+        let cond = t("eva_b", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]).export_si("x.etat = 'ok'");
         let raison = t("eva_c", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
             .export()
             .tout_exportable("demande de la famille : tous les états lui ont été communiqués");
-        let vide = t("eva_d", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .tout_exportable("  ");
-        let sans_etat = t("eva_e", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"]);
+        let vide = t("eva_d", "evaluations_pedagogie", Portee::Etablissement).perso().export().tout_exportable("  ");
+        let sans_etat = t("eva_e", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]);
         let longue_creuse = t("eva_f", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
             .export()
@@ -2286,10 +2230,7 @@ mod tests {
         ] {
             cols.insert(n.to_string(), vec!["id".to_string(), "etat".to_string()]);
         }
-        cols.insert(
-            "eva_e".to_string(),
-            vec!["id".to_string(), "par".to_string()],
-        );
+        cols.insert("eva_e".to_string(), vec!["id".to_string(), "par".to_string()]);
         assert_eq!(
             eva_a_etat_sans_decision(
                 &[
@@ -2463,35 +2404,19 @@ mod tests {
     /// M4 / M5 / F3 : ce qui n'est pas communiqué à la famille n'est pas exporté.
     #[test]
     fn les_tables_internes_de_rattrapage_et_de_declaration_ne_sont_pas_exportees() {
-        for nom in [
-            "eva_rattrapage_historique",
-            "eva_rattrapage_autorise",
-            "eva_dispense_port",
-        ] {
+        for nom in ["eva_rattrapage_historique", "eva_rattrapage_autorise", "eva_dispense_port"] {
             let c = classer(nom).expect("classée");
-            assert!(
-                !c.export_portabilite,
-                "{nom} ne doit pas être exportée (D-069)"
-            );
+            assert!(!c.export_portabilite, "{nom} ne doit pas être exportée (D-069)");
         }
         // Contre-revue du pilote (Moyen 1) : l'enseignement externe sort avec une moyenne publiée (sa matière et son
         // organisme donnent son sens à la moyenne), jamais sans condition ni avec le référent, l'auteur ou la décision interne.
         let ens = classer("eva_enseignement_externe").expect("classée");
-        assert!(
-            ens.export_portabilite && ens.export_si.is_some(),
-            "eva_enseignement_externe : export conditionné"
-        );
+        assert!(ens.export_portabilite && ens.export_si.is_some(), "eva_enseignement_externe : export conditionné");
         for col in ["referent", "declare_par", "compte_moyenne_generale"] {
-            assert!(
-                ens.colonnes_hors_export.contains(&col),
-                "eva_enseignement_externe : {col} hors export"
-            );
+            assert!(ens.colonnes_hors_export.contains(&col), "eva_enseignement_externe : {col} hors export");
         }
         for nom in ["eva_rattrapage", "eva_moyenne_statut"] {
-            assert!(
-                classer(nom).expect("classée").export_si.is_some(),
-                "{nom} : condition d'état attendue"
-            );
+            assert!(classer(nom).expect("classée").export_si.is_some(), "{nom} : condition d'état attendue");
         }
     }
 
@@ -2499,25 +2424,13 @@ mod tests {
     fn regles_de_coherence_internes() {
         for c in REGISTRE {
             if c.portee == Portee::Etablissement {
-                assert!(
-                    c.colonne_etablissement,
-                    "{} : portée établissement => colonne",
-                    c.nom
-                );
+                assert!(c.colonne_etablissement, "{} : portée établissement => colonne", c.nom);
             }
             if c.sante {
-                assert!(
-                    c.donnees_personnelles,
-                    "{} : santé => données personnelles",
-                    c.nom
-                );
+                assert!(c.donnees_personnelles, "{} : santé => données personnelles", c.nom);
             }
             if matches!(c.fichiers, Fichiers::Bytea | Fichiers::ObjetAvecResidu) {
-                assert!(
-                    c.donnees_personnelles || c.nom.ends_with("_piece"),
-                    "{}",
-                    c.nom
-                );
+                assert!(c.donnees_personnelles || c.nom.ends_with("_piece"), "{}", c.nom);
             }
             // E9 : tout ce qui ressemble à une file d'envoi / jeton doit être déclaré.
             let suspect = ["outbox", "envoi", "invitation", "verification"]
@@ -2532,11 +2445,7 @@ mod tests {
             }
             // Un état éphémère n'est pas exportable.
             if c.retention == Retention::Ephemere {
-                assert!(
-                    !c.export_portabilite,
-                    "{} : éphémère => pas d'export",
-                    c.nom
-                );
+                assert!(!c.export_portabilite, "{} : éphémère => pas d'export", c.nom);
             }
         }
     }
@@ -2598,9 +2507,7 @@ mod tests {
         let url = crate::url_guard::url_labo_ou_echec()?;
         crate::url_guard::assert_local_postgres_url(&url).expect("base locale");
         let pool = sqlx::PgPool::connect(&url).await.expect("connect");
-        crate::migrate::apply_socle_migrations(&pool)
-            .await
-            .expect("migrate");
+        crate::migrate::apply_socle_migrations(&pool).await.expect("migrate");
         Some(pool)
     }
 
@@ -2618,10 +2525,7 @@ mod tests {
             non_classees.is_empty(),
             "tables NON classées dans registre_donnees.rs (D-037, E12) : {non_classees:?}"
         );
-        assert!(
-            obsoletes.is_empty(),
-            "entrées du registre sans table : {obsoletes:?}"
-        );
+        assert!(obsoletes.is_empty(), "entrées du registre sans table : {obsoletes:?}");
 
         let mut erreurs: Vec<String> = Vec::new();
         for (nom, col) in &cat {
@@ -2637,9 +2541,7 @@ mod tests {
             let sans_etab_declare = c.exception(Exception::EtabNullable);
             if c.portee == Portee::Etablissement {
                 if !etab_ok && sans_etab_declare.is_none() {
-                    erreurs.push(format!(
-                        "{nom} : « par établissement » sans etablissement_id NOT NULL"
-                    ));
+                    erreurs.push(format!("{nom} : « par établissement » sans etablissement_id NOT NULL"));
                 }
                 if etab_ok && sans_etab_declare.is_some() {
                     erreurs.push(format!("{nom} : exception EtabNullable inutile (retirer)"));
@@ -2648,56 +2550,35 @@ mod tests {
                     erreurs.push(format!("{nom} : « par établissement » sans RLS"));
                 }
                 if col.rls && c.exception(Exception::SansRls).is_some() {
-                    erreurs.push(format!(
-                        "{nom} : exception SansRls inutile (RLS posée, retirer)"
-                    ));
+                    erreurs.push(format!("{nom} : exception SansRls inutile (RLS posée, retirer)"));
                 }
             } else {
                 if sans_etab_declare.is_some() || c.exception(Exception::SansRls).is_some() {
-                    erreurs.push(format!(
-                        "{nom} : exceptions établissement sans objet hors portée établissement"
-                    ));
+                    erreurs.push(format!("{nom} : exceptions établissement sans objet hors portée établissement"));
                 }
             }
             if !col.horodatage && c.exception(Exception::SansHorodatage).is_none() {
-                erreurs.push(format!(
-                    "{nom} : aucun horodatage et pas d'exception déclarée (E6)"
-                ));
+                erreurs.push(format!("{nom} : aucun horodatage et pas d'exception déclarée (E6)"));
             }
             if col.horodatage && c.exception(Exception::SansHorodatage).is_some() {
-                erreurs.push(format!(
-                    "{nom} : exception SansHorodatage inutile (retirer)"
-                ));
+                erreurs.push(format!("{nom} : exception SansHorodatage inutile (retirer)"));
             }
             if col.bytea && !matches!(c.fichiers, Fichiers::Bytea | Fichiers::ObjetAvecResidu) {
-                erreurs.push(format!(
-                    "{nom} : colonne BYTEA non déclarée (Fichiers::Bytea, E5)"
-                ));
+                erreurs.push(format!("{nom} : colonne BYTEA non déclarée (Fichiers::Bytea, E5)"));
             }
             if !col.bytea && c.fichiers == Fichiers::Bytea {
-                erreurs.push(format!(
-                    "{nom} : déclarée BYTEA mais plus de colonne BYTEA (mettre à jour)"
-                ));
+                erreurs.push(format!("{nom} : déclarée BYTEA mais plus de colonne BYTEA (mettre à jour)"));
             }
             if c.fichiers == Fichiers::ObjetAvecResidu && !(col.bytea && col.storage_key) {
                 erreurs.push(format!("{nom} : « objet avec résidu » sans colonne BYTEA ou sans storage_key (passer en Objet)"));
             }
             if col.storage_key
-                && !matches!(
-                    c.fichiers,
-                    Fichiers::Objet | Fichiers::Bytea | Fichiers::ObjetAvecResidu
-                )
+                && !matches!(c.fichiers, Fichiers::Objet | Fichiers::Bytea | Fichiers::ObjetAvecResidu)
             {
-                erreurs.push(format!(
-                    "{nom} : colonne storage_key non déclarée (Fichiers::Objet)"
-                ));
+                erreurs.push(format!("{nom} : colonne storage_key non déclarée (Fichiers::Objet)"));
             }
         }
-        assert!(
-            erreurs.is_empty(),
-            "registre non conforme :\n{}",
-            erreurs.join("\n")
-        );
+        assert!(erreurs.is_empty(), "registre non conforme :\n{}", erreurs.join("\n"));
     }
 
     /// **Partitions** (premier usage dans ScolIA, migration 2546) : une partition est couverte par son parent. Le
@@ -2723,10 +2604,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .expect("partitions");
-        assert!(
-            !lignes.is_empty(),
-            "au moins une partition de traces (migration 2546)"
-        );
+        assert!(!lignes.is_empty(), "au moins une partition de traces (migration 2546)");
         let mut erreurs: Vec<String> = Vec::new();
         for (nom, parent, rls, force, politique, truncate) in &lignes {
             match classer(parent) {
@@ -2737,50 +2615,32 @@ mod tests {
                 Some(_) => {}
             }
             if classer(nom).is_some() {
-                erreurs.push(format!(
-                    "{nom} : une partition ne se classe pas, c'est son parent qui l'est"
-                ));
+                erreurs.push(format!("{nom} : une partition ne se classe pas, c'est son parent qui l'est"));
             }
             if !rls || !force {
-                erreurs.push(format!(
-                    "{nom} : RLS ou FORCE absente sur la partition elle-même"
-                ));
+                erreurs.push(format!("{nom} : RLS ou FORCE absente sur la partition elle-même"));
             }
             if !politique {
-                erreurs.push(format!(
-                    "{nom} : politique d'établissement stricte absente sur la partition"
-                ));
+                erreurs.push(format!("{nom} : politique d'établissement stricte absente sur la partition"));
             }
             if !truncate {
-                erreurs.push(format!(
-                    "{nom} : déclencheur TRUNCATE (ajout seul) absent sur la partition"
-                ));
+                erreurs.push(format!("{nom} : déclencheur TRUNCATE (ajout seul) absent sur la partition"));
             }
         }
-        assert!(
-            erreurs.is_empty(),
-            "partitions non conformes :\n{}",
-            erreurs.join("\n")
-        );
+        assert!(erreurs.is_empty(), "partitions non conformes :\n{}", erreurs.join("\n"));
     }
 
     /// Liste lisible des tables non conformes (dette déclarée) : exécutée pour
     /// que le décompte reste vérifié par la CI et visible avec `--nocapture`.
     #[test]
     fn dette_declaree_comptee() {
-        let sans_rls = REGISTRE
+        let sans_rls = REGISTRE.iter().filter(|c| c.exception(Exception::SansRls).is_some()).count();
+        let sans_horo = REGISTRE.iter().filter(|c| c.exception(Exception::SansHorodatage).is_some()).count();
+        let etab_nullable = REGISTRE.iter().filter(|c| c.exception(Exception::EtabNullable).is_some()).count();
+        let hors_etab = REGISTRE
             .iter()
-            .filter(|c| c.exception(Exception::SansRls).is_some())
+            .filter(|c| !c.colonne_etablissement)
             .count();
-        let sans_horo = REGISTRE
-            .iter()
-            .filter(|c| c.exception(Exception::SansHorodatage).is_some())
-            .count();
-        let etab_nullable = REGISTRE
-            .iter()
-            .filter(|c| c.exception(Exception::EtabNullable).is_some())
-            .count();
-        let hors_etab = REGISTRE.iter().filter(|c| !c.colonne_etablissement).count();
         println!(
             "dette déclarée : {sans_rls} sans RLS, {sans_horo} sans horodatage, {etab_nullable} établissement nullable, {hors_etab} sans etablissement_id sur {} tables",
             REGISTRE.len()
@@ -2798,11 +2658,7 @@ mod tests {
             .await
             .expect("neutralisation globale");
         let attendues = REGISTRE.iter().filter(|c| c.est_file_envoi()).count();
-        assert_eq!(
-            r.tables.len(),
-            attendues,
-            "une ligne de rapport par table classée"
-        );
+        assert_eq!(r.tables.len(), attendues, "une ligne de rapport par table classée");
         tx.rollback().await.expect("rollback");
 
         let mut tx = pool.begin().await.expect("tx");
@@ -2867,13 +2723,7 @@ mod tests {
         let r = neutraliser_files_restauration(&mut tx, PerimetreNeutralisation::Etablissement(a))
             .await
             .expect("neutralisation");
-        let ligne = |t: &str| {
-            r.tables
-                .iter()
-                .find(|l| l.table == t)
-                .expect("ligne")
-                .clone()
-        };
+        let ligne = |t: &str| r.tables.iter().find(|l| l.table == t).expect("ligne").clone();
         assert_eq!(ligne("ent_notification_envoi").lignes, 2);
         assert_eq!(ligne("ent_notification_envoi").action, "suspendu");
         assert_eq!(ligne("ent_inscription_envoi").lignes, 1);
@@ -2889,11 +2739,7 @@ mod tests {
             .bind(etab);
             q
         };
-        assert_eq!(
-            restant(a).fetch_one(&mut *tx).await.unwrap(),
-            0,
-            "A neutralisé"
-        );
+        assert_eq!(restant(a).fetch_one(&mut *tx).await.unwrap(), 0, "A neutralisé");
         assert_eq!(restant(b).fetch_one(&mut *tx).await.unwrap(), 3, "B intact");
 
         // Idempotence.

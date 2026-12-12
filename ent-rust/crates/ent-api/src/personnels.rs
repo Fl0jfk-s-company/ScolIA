@@ -117,10 +117,7 @@ pub fn routes() -> Router<AppState> {
             "/personnels/invitations/{id}/relancer",
             post(relancer_invitation),
         )
-        .route(
-            "/invitations/personnel/consulter",
-            post(consulter_invitation),
-        )
+        .route("/invitations/personnel/consulter", post(consulter_invitation))
         .route("/invitations/personnel/accepter", post(accepter_invitation))
         .route("/personnels/moi/arrivee", get(preparer_arrivee))
         .route("/auth/casquettes", get(casquettes))
@@ -794,10 +791,7 @@ async fn accepter_invitation(
     let etab_jeton = b.token.get(..32).and_then(|p| Uuid::parse_str(p).ok());
     if let Some(e) = etab_jeton {
         if !tenant.accepte(e) {
-            return (
-                StatusCode::BAD_REQUEST,
-                ent_db::personnels_acces::MSG_INVITATION_INVALIDE.to_string(),
-            )
+            return (StatusCode::BAD_REQUEST, ent_db::personnels_acces::MSG_INVITATION_INVALIDE.to_string())
                 .into_response();
         }
     }
