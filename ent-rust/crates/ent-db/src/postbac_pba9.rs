@@ -97,6 +97,18 @@ pub struct Alerte {
 
 const COLS_ALERTE: &str = "id, contrat_id, a, nature, description, traitee_le, traitement";
 
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct ContratSuivi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub diplome_code: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub etat: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoleLivret {
     Formateur,
@@ -160,6 +172,22 @@ impl PgEnt {
             return Err(conflit("le contrat est clos : plus de suivi possible"));
         }
         Ok(())
+    }
+
+    /// Contrats suivis (non clos), avec le nom de l'apprenti, pour choisir celui sur lequel on agit.
+    pub async fn contrats_suivis(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ContratSuivi>, EntDbError> {
+        self.livret_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_as(
+            "SELECT c.id, c.eleve_id, e.nom, e.prenom, c.diplome_code, c.debut, c.fin, c.etat FROM ent_apprentissage_contrat c \
+               JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id \
+              WHERE c.etablissement_id = $1 AND c.etat = ANY($2) ORDER BY e.nom, e.prenom, c.debut",
+        )
+        .bind(etab)
+        .bind(ETATS_OUVERTS.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
     }
 
     // ───────────────────────── Visites (PBA-220, 222) ─────────────────────────

@@ -4,8 +4,8 @@
 
 use ent_web_api::{AlerteApprentissage, ApiError, DerogationTravaux, ReferentApprentissage};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette,
-    TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -70,8 +70,243 @@ pub fn PageApprentissageSuivi() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Alertes/><Derogations/><Referents/> }.into_any(),
+            Some(Ok(_)) => view! { <Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
         }}
+    }
+}
+
+/// Libellé court d'un état de contrat.
+pub fn libelle_etat_contrat(etat: &str) -> &'static str {
+    match etat {
+        "projet" => "Projet",
+        "signe" => "Signé",
+        "transmis_opco" => "Transmis à l'OPCO",
+        "depose" => "Déposé",
+        "refuse_depot" => "Dépôt refusé",
+        "en_cours" => "En cours",
+        _ => "État à préciser",
+    }
+}
+
+/// Date saisie `AAAA-MM-JJ` ; message clair sinon.
+pub fn date_saisie(texte: &str) -> Result<chrono::NaiveDate, String> {
+    texte
+        .trim()
+        .parse()
+        .map_err(|_| "Date attendue au format AAAA-MM-JJ.".to_string())
+}
+
+/// Niveau d'acquisition de 1 à 4, ou rien.
+pub fn niveau_saisi(texte: &str) -> Result<Option<i16>, String> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    match t.parse::<i16>() {
+        Ok(n) if (1..=4).contains(&n) => Ok(Some(n)),
+        _ => Err("Le niveau d'acquisition va de 1 à 4.".to_string()),
+    }
+}
+
+#[component]
+fn Contrats() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().apprentissage_contrats().await });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <section class="fgc-section" aria-labelledby="ap-contrats">
+            <h2 id="ap-contrats" class="vs-section-titre">"Apprentis suivis"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun contrat suivi" message="Aucun contrat d'apprentissage n'est en cours."/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|c| view! { <UnContrat contrat=c ecriture=ecr/> }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn UnContrat(contrat: ent_web_api::ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
+    let id = contrat.id;
+    view! {
+        <article class="pile carte">
+            <h3>{format!("{} {}", contrat.prenom, contrat.nom)}" "<Badge libelle=libelle_etat_contrat(&contrat.etat) ton=TonEtat::Info/></h3>
+            <p>{contrat.diplome_code}" · du "{contrat.debut.to_string()}" au "{contrat.fin.to_string()}</p>
+            <FormVisite contrat=id ecriture=ecriture/>
+            <FormLivret contrat=id ecriture=ecriture/>
+            <FormEntretien contrat=id ecriture=ecriture/>
+            <FormAlerte contrat=id ecriture=ecriture/>
+        </article>
+    }
+}
+
+#[component]
+fn FormVisite(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    let heure = RwSignal::new("09:00".to_string());
+    let lieu = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = match date_saisie(&jour.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let Ok(h) = chrono::NaiveTime::parse_from_str(heure.get_untracked().trim(), "%H:%M") else {
+            return erreur.set(Some("Heure attendue au format HH:MM.".to_string()));
+        };
+        erreur.set(None);
+        let l = lieu.get_untracked();
+        // L'heure se saisit à l'heure de Paris et voyage en UTC.
+        let instant = crate::noyau::temps::paris_vers_utc(d.and_time(h));
+        ecriture.lancer(async move {
+            session::client()
+                .apprentissage_planifier_visite(contrat, instant, &l)
+                .await?;
+            Ok("Visite planifiée : le maître d'apprentissage pourra la confirmer.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Planifier une visite en entreprise"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("ap-v-j-{contrat}") libelle="Jour" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id=format!("ap-v-h-{contrat}") libelle="Heure" valeur=heure aide="HH:MM, heure de Paris" requis=true/>
+                <ChampTexte id=format!("ap-v-l-{contrat}") libelle="Lieu" valeur=lieu aide="Facultatif."/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Planifier"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn FormLivret(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let code = RwSignal::new(String::new());
+    let libelle = RwSignal::new(String::new());
+    let jour = RwSignal::new(aujourdhui().to_string());
+    let appreciation = RwSignal::new(String::new());
+    let niveau = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = match date_saisie(&jour.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let n = match niveau_saisi(&niveau.get_untracked()) {
+            Ok(n) => n,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let (c, l, a) = (
+            code.get_untracked(),
+            libelle.get_untracked(),
+            appreciation.get_untracked(),
+        );
+        if c.trim().is_empty() || l.trim().is_empty() || a.trim().is_empty() {
+            return erreur.set(Some(
+                "Code, compétence et appréciation sont obligatoires.".to_string(),
+            ));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .apprentissage_saisir_livret(contrat, c.trim(), l.trim(), d, a.trim(), n)
+                .await?;
+            Ok("Observation ajoutée au livret (chaque saisie est une version).".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Compléter le livret (formateur)"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("ap-l-c-{contrat}") libelle="Code de la compétence" valeur=code requis=true/>
+                <ChampTexte id=format!("ap-l-t-{contrat}") libelle="Compétence observée" valeur=libelle requis=true/>
+                <ChampTexte id=format!("ap-l-j-{contrat}") libelle="Observée le" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id=format!("ap-l-n-{contrat}") libelle="Niveau d'acquisition" valeur=niveau inputmode="numeric" aide="De 1 à 4 ; facultatif."/>
+                <ChampTexte id=format!("ap-l-a-{contrat}") libelle="Appréciation" valeur=appreciation requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Ajouter au livret"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn FormEntretien(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(aujourdhui().to_string());
+    let cr = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = match date_saisie(&jour.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let t = cr.get_untracked();
+        if t.trim().is_empty() {
+            return erreur.set(Some("Le compte rendu est obligatoire.".to_string()));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client().apprentissage_creer_entretien(contrat, d, t.trim()).await?;
+            Ok("Entretien enregistré en brouillon : il sera signé par l'apprenti, le maître et le formateur.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Enregistrer un entretien tripartite"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("ap-e-j-{contrat}") libelle="Tenu le" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id=format!("ap-e-c-{contrat}") libelle="Compte rendu" valeur=cr requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn FormAlerte(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let nature = RwSignal::new("risque_rupture".to_string());
+    let description = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let d = description.get_untracked();
+        if d.trim().is_empty() {
+            return erreur.set(Some("Décrivez la difficulté.".to_string()));
+        }
+        erreur.set(None);
+        let n = nature.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .apprentissage_signaler(contrat, &n, d.trim())
+                .await?;
+            Ok("Alerte signalée au coordinateur.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Signaler un risque de rupture"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection
+                    id=format!("ap-a-n-{contrat}")
+                    libelle="Nature"
+                    valeur=nature
+                    options=vec![
+                        ("risque_rupture".to_string(), "Risque de rupture".to_string()),
+                        ("difficulte".to_string(), "Difficulté".to_string()),
+                        ("autre".to_string(), "Autre".to_string()),
+                    ]
+                />
+                <ChampTexte id=format!("ap-a-d-{contrat}") libelle="Description" valeur=description requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Signaler"</Bouton></div>
+            </form>
+        </details>
     }
 }
 
@@ -235,5 +470,11 @@ mod tests {
         assert!(matches!(ton_echeance(-1), TonEtat::Mal));
         assert!(matches!(ton_echeance(30), TonEtat::Avertissement));
         assert!(matches!(ton_echeance(31), TonEtat::Ok));
+        assert_eq!(libelle_etat_contrat("en_cours"), "En cours");
+        assert!(date_saisie("2026-12-12").is_ok());
+        assert!(date_saisie("12/12/2026").is_err());
+        assert_eq!(niveau_saisi(" "), Ok(None));
+        assert_eq!(niveau_saisi("3"), Ok(Some(3)));
+        assert!(niveau_saisi("5").is_err());
     }
 }

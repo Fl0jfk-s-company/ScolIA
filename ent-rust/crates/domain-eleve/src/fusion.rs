@@ -90,6 +90,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_appel_ligne", &["id"]),
     r("ent_appel_ligne_histo", &["id"], "historique des lignes d'appel en ajout seul (déclencheur) : trace du geste, reste sur la fiche où il a eu lieu"),
     r("ent_apprentissage_contrat", &["id"], "contrat d'apprentissage (socle 51, PBA7) : copie de lecture dont l'élève ne se réécrit pas (déclencheur de 3030), il reste sur la fiche où il a été enregistré, lisible via la fusion"),
+    r("ent_apprentissage_export_ligne", &["id"], "ligne d'un export figé vers le CFA (socle 51, PBA8) : figée par déclencheur de 3037, reste sur la fiche concernée"),
     d("ent_asd_absence", &["id"]),
     d("ent_asd_absence_seance", &["id"]),
     d("ent_asd_alerte", &["id"]),

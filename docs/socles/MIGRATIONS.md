@@ -889,3 +889,9 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3031** `postbac_pba9_suivi_livret` (socle 51, lot PBA9 : visites en entreprise, livret en ajout seul, entretiens tripartites signés par trois, alertes de risque de rupture ; objets consultables du journal des liens élargis ; RLS posée dans la migration). Compte RLS : +4 (calculé au registre). Droit `apprentissage.livret`.
 
 **3032** `postbac_pba10_mineurs_referents` (socle 51, lot PBA10 : déclarations de dérogation de travaux réglementés, codes de travaux, avis d'aptitude sans contenu médical, référents handicap et mobilité ; RLS posée dans la migration). Compte RLS : +4 (calculé au registre). Droit `apprentissage.derogations`.
+
+**3037** `postbac_pba8_echanges_cfa` (socle 51, lot PBA8 : déclaration de l'échange avec le CFA, exports figés de l'assiduité en centre avec empreinte, imports en proposition, lignes importées à contenu immuable ; RLS posée dans la migration). Compte RLS : +6 (calculé au registre). Droit `interop.cfa`. Numéro arbitré : 3036 reste réservé à PBA13/PBA14.
+
+**3036** `postbac_pba14_reprise` (socle 51, lot PBA14 : zone de reprise transitoire d'un logiciel de CFA, lots et lignes colonne/valeur détruits à 60 jours ; RLS posée dans la migration). Compte RLS : +2 (calculé au registre). Droit `interop.cfa`.
+
+**3038** `postbac_pba13_indicateurs` (socle 51, lot PBA13 : indicateurs officiels publiés tels quels, en ajout seul ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre). Le retrait de `statut_apprenant` (3039) attend la décision E8 et n'est pas écrit.

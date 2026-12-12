@@ -1,4 +1,4 @@
-//! Routes `/apprentissage/*` du socle 51, lots PBA9 (visites, livret, entretiens tripartites, alertes) et PBA10 (dérogations de
+//! Routes `/apprentissage/*` du socle 51, lots PBA8 (échanges CFA), PBA9 (visites, livret, entretiens tripartites, alertes), PBA10 (dérogations de
 //! travaux réglementés, avis d'aptitude sans contenu médical, référents).
 //!
 //! Aucune règle ici : droits (`apprentissage.livret`, `apprentissage.derogations`, D-017), contrôles et gardes sont dans `ent-db`.
@@ -25,6 +25,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         // PBA9
+        .route("/apprentissage/contrats", get(contrats))
         .route("/apprentissage/contrats/{id}/visites", get(visites).post(visite_planifier))
         .route("/apprentissage/visites/{id}/realiser", post(visite_realiser))
         .route("/apprentissage/visites/{id}/annuler", post(visite_annuler))
@@ -46,6 +47,22 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/eleves/{id}/aptitudes", get(aptitudes))
         .route("/apprentissage/atelier/conformite", get(conformite))
         .route("/apprentissage/referents", get(referents).post(referent_designer))
+        // PBA8
+        .route("/apprentissage/echanges-cfa", get(echanges_cfa).post(echange_declarer))
+        .route("/apprentissage/echanges-cfa/{id}/exports", post(export_arreter))
+        .route("/apprentissage/echanges-cfa/{id}/imports", post(import_recevoir))
+        .route("/apprentissage/exports/{id}", get(export_lire))
+        .route("/apprentissage/imports/{id}/lignes", get(import_lignes))
+        .route("/apprentissage/imports/{id}/ecarts", get(import_ecarts))
+        .route("/apprentissage/imports/lignes/{id}/valider", post(import_valider))
+        .route("/apprentissage/imports/lignes/{id}/rejeter", post(import_rejeter))
+        .route("/apprentissage/contrats/{id}/resynchroniser", post(resynchroniser))
+        // PBA13 et PBA14
+        .route("/apprentissage/indicateurs", get(indicateurs))
+        .route("/apprentissage/indicateurs/publies", get(indicateurs_publies).post(indicateur_publier))
+        .route("/apprentissage/reprise/lots", post(reprise_deposer))
+        .route("/apprentissage/reprise/lots/{id}/proposer", post(reprise_proposer))
+        .route("/apprentissage/reprise/purger", post(reprise_purger))
 }
 
 fn ok(s: StatusCode) -> Res<StatusCode> {
@@ -54,11 +71,21 @@ fn ok(s: StatusCode) -> Res<StatusCode> {
 
 // ───────────── PBA9 ─────────────
 
+async fn contrats(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.contrats_suivis(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|c| json!({"id": c.id, "eleve_id": c.eleve_id, "nom": c.nom, "prenom": c.prenom, "diplome_code": c.diplome_code,
+            "debut": c.debut, "fin": c.fin, "etat": c.etat}))
+        .collect::<Vec<_>>())))
+}
+
 #[derive(Deserialize)]
 struct VisiteBody {
     prevue_le: DateTime<Utc>,
     lieu: Option<String>,
-    formateur_user_id: Uuid,
+    /// Par défaut, celui qui planifie tient la visite.
+    formateur_user_id: Option<Uuid>,
 }
 
 async fn visites(State(st): State<AppState>, s: EntSession, Path(c): Path<Uuid>) -> Res<Json<Value>> {
@@ -73,7 +100,7 @@ async fn visites(State(st): State<AppState>, s: EntSession, Path(c): Path<Uuid>)
 async fn visite_planifier(State(st): State<AppState>, s: EntSession, Path(c): Path<Uuid>, Json(b): Json<VisiteBody>) -> Res<(StatusCode, Json<Uuid>)> {
     let id = st
         .ent
-        .visite_planifier(s.etablissement_id, s.user_id, &s.role, c, b.prevue_le, b.lieu.as_deref(), b.formateur_user_id)
+        .visite_planifier(s.etablissement_id, s.user_id, &s.role, c, b.prevue_le, b.lieu.as_deref(), b.formateur_user_id.unwrap_or(s.user_id))
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -351,4 +378,218 @@ struct ReferentBody {
 async fn referent_designer(State(st): State<AppState>, s: EntSession, Json(b): Json<ReferentBody>) -> Res<(StatusCode, Json<Uuid>)> {
     let id = st.ent.referent_designer(s.etablissement_id, s.user_id, &s.role, &b.nature, b.personne_id, b.du).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
+}
+
+// ───────────── PBA8 ─────────────
+
+async fn echanges_cfa(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.echanges_cfa(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|e| json!({"id": e.id, "cfa_libelle": e.cfa_libelle, "adaptateur_code": e.adaptateur_code, "frequence": e.frequence, "actif": e.actif}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct EchangeBody {
+    cfa_libelle: String,
+    adaptateur_code: String,
+    frequence: String,
+    champs: Vec<String>,
+}
+
+async fn echange_declarer(State(st): State<AppState>, s: EntSession, Json(b): Json<EchangeBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st
+        .ent
+        .echange_cfa_declarer(s.etablissement_id, s.user_id, &s.role, &b.cfa_libelle, &b.adaptateur_code, &b.frequence, &b.champs)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+#[derive(Deserialize)]
+struct ExportBody {
+    mois: NaiveDate,
+}
+
+fn export_json(e: ent_db::postbac_pba8::ExportArrete) -> Value {
+    json!({"id": e.id, "empreinte": e.empreinte, "lignes": e.lignes.into_iter().map(|l| json!({
+        "contrat_id": l.contrat_id, "eleve_id": l.eleve_id, "reference_source": l.reference_source,
+        "jours_centre_attendus": l.jours_centre_attendus, "jours_absents": l.jours_absents})).collect::<Vec<_>>()})
+}
+
+async fn export_arreter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ExportBody>) -> Res<(StatusCode, Json<Value>)> {
+    let e = st.ent.export_assiduite_arreter(s.etablissement_id, s.user_id, &s.role, id, b.mois).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(export_json(e))))
+}
+
+async fn export_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let e = st.ent.export_assiduite_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(export_json(e)))
+}
+
+#[derive(Deserialize)]
+struct LigneImportBody {
+    reference: String,
+    siret: Option<String>,
+    diplome_code: Option<String>,
+    debut: Option<NaiveDate>,
+    fin: Option<NaiveDate>,
+    mois: Option<NaiveDate>,
+    jours_absents_cfa: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    nature: String,
+    lignes: Vec<LigneImportBody>,
+}
+
+async fn import_recevoir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ImportBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let lignes: Vec<ent_db::postbac_pba8::LigneImport> = b
+        .lignes
+        .into_iter()
+        .map(|l| ent_db::postbac_pba8::LigneImport {
+            reference: l.reference,
+            siret: l.siret,
+            diplome_code: l.diplome_code,
+            debut: l.debut,
+            fin: l.fin,
+            mois: l.mois,
+            jours_absents_cfa: l.jours_absents_cfa,
+        })
+        .collect();
+    let imp = st.ent.import_cfa_recevoir(s.etablissement_id, s.user_id, &s.role, id, &b.nature, &lignes).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(imp)))
+}
+
+async fn import_lignes(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let v = st.ent.import_cfa_lignes(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|l| json!({"id": l.id, "reference": l.reference, "siret": l.siret, "diplome_code": l.diplome_code, "debut": l.debut, "fin": l.fin,
+            "mois": l.mois, "jours_absents_cfa": l.jours_absents_cfa, "statut": l.statut, "contrat_id": l.contrat_id}))
+        .collect::<Vec<_>>())))
+}
+
+async fn import_ecarts(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let v = st.ent.import_cfa_ecarts(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|e| json!({"ligne_id": e.ligne_id, "reference": e.reference, "contrat_id": e.contrat_id, "nature": e.nature,
+            "valeur_cfa": e.valeur_cfa, "valeur_scolia": e.valeur_scolia}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct ValiderBody {
+    eleve_id: Uuid,
+    employeur_entreprise_id: Uuid,
+}
+
+async fn import_valider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ValiderBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let c = st
+        .ent
+        .import_cfa_valider_contrat(s.etablissement_id, s.user_id, &s.role, id, b.eleve_id, b.employeur_entreprise_id)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(c)))
+}
+
+async fn import_rejeter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.import_cfa_rejeter(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ResyncBody {
+    import_id: Uuid,
+    date_effet: Option<NaiveDate>,
+}
+
+async fn resynchroniser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ResyncBody>) -> Res<Json<usize>> {
+    let le = b.date_effet.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    let n = st.ent.contrat_resynchroniser(s.etablissement_id, s.user_id, &s.role, id, b.import_id, le).await.map_err(map_db)?;
+    Ok(Json(n))
+}
+
+// ───────────── PBA13 et PBA14 ─────────────
+
+#[derive(Deserialize)]
+struct JourQuery {
+    jour: Option<NaiveDate>,
+}
+
+async fn indicateurs(State(st): State<AppState>, s: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Value>> {
+    let jour = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    let i = st.ent.indicateurs_calcules(s.etablissement_id, s.user_id, &s.role, jour).await.map_err(map_db)?;
+    let taux = i.taux_presence_centre();
+    Ok(Json(json!({
+        "jour": i.jour,
+        "effectifs_par_statut": i.effectifs_par_statut.into_iter().map(|(statut, effectif)| json!({"statut": statut, "effectif": effectif})).collect::<Vec<_>>(),
+        "contrats_en_cours": i.contrats_en_cours,
+        "ruptures_sur_la_periode": i.ruptures_sur_la_periode,
+        "jours_centre_attendus": i.jours_centre_attendus,
+        "jours_absents": i.jours_absents,
+        "taux_presence_centre": taux,
+    })))
+}
+
+async fn indicateurs_publies(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.indicateurs_publies(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|i| json!({"id": i.id, "code": i.code, "libelle": i.libelle, "valeur": i.valeur, "unite": i.unite, "millesime": i.millesime,
+            "source_url": i.source_url, "releve_le": i.releve_le}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct PublieBody {
+    code: String,
+    libelle: String,
+    valeur: String,
+    unite: String,
+    millesime: String,
+    source_url: String,
+    releve_le: NaiveDate,
+}
+
+async fn indicateur_publier(State(st): State<AppState>, s: EntSession, Json(b): Json<PublieBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st
+        .ent
+        .indicateur_publie_enregistrer(s.etablissement_id, s.user_id, &s.role, &b.code, &b.libelle, &b.valeur, &b.unite, &b.millesime, &b.source_url, b.releve_le)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+#[derive(Deserialize)]
+struct LotBody {
+    libelle: String,
+    lignes: Vec<(i32, String, String)>,
+}
+
+async fn reprise_deposer(State(st): State<AppState>, s: EntSession, Json(b): Json<LotBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st.ent.reprise_deposer(s.etablissement_id, s.user_id, &s.role, &b.libelle, &b.lignes).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+#[derive(Deserialize)]
+struct ProposerBody {
+    echange_id: Uuid,
+}
+
+async fn reprise_proposer(State(st): State<AppState>, s: EntSession, Path(lot): Path<Uuid>, Json(b): Json<ProposerBody>) -> Res<Json<Value>> {
+    let r = st.ent.reprise_vers_import(s.etablissement_id, s.user_id, &s.role, lot, b.echange_id).await.map_err(map_db)?;
+    Ok(Json(json!({
+        "import_id": r.import_id,
+        "reprises": r.reprises,
+        "rejetees": r.rejetees.into_iter().map(|(n, m)| json!({"numero": n, "motif": m})).collect::<Vec<_>>(),
+    })))
+}
+
+async fn reprise_purger(State(st): State<AppState>, s: EntSession) -> Res<Json<u64>> {
+    let jour = domain_eleve::horloge::jour_paris();
+    Ok(Json(st.ent.reprise_purger(s.etablissement_id, s.user_id, &s.role, jour).await.map_err(map_db)?))
 }

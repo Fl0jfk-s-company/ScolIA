@@ -136,7 +136,7 @@ fn controler_duree(debut: NaiveDate, fin: NaiveDate) -> Result<(), EntDbError> {
     }
 }
 
-async fn lieux_sur(
+pub(crate) async fn lieux_sur(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     eleve: Uuid,
@@ -166,7 +166,7 @@ async fn lieux_sur(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn ecrire_fait(
+pub(crate) async fn ecrire_fait(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     contrat: Uuid,

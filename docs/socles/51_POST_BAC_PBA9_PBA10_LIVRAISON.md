@@ -1,6 +1,6 @@
-# Socle 51, lots PBA9 (suivi et livret) et PBA10 (mineurs, dérogations, référents) : livraison
+# Socle 51, lots PBA8 (échanges CFA), PBA9 (suivi et livret), PBA10 (mineurs, dérogations, référents), PBA13 (indicateurs) et PBA14 (reprise) : livraison
 
-**Date :** 2026-12-12. **Branche :** `claude/project-thread-mk1f9c`, sur ENT. **Migrations :** **3031** (suivi, livret, entretiens, alertes) et **3032** (dérogations, avis d'aptitude, référents), en fin de `MIGRATIONS` (règle 38). **Droits :** `apprentissage.livret` et `apprentissage.derogations` (aucun rôle par défaut ; catalogue d'actions +2).
+**Date :** 2026-12-12. **Branche :** `claude/project-thread-mk1f9c`, sur ENT. **Migrations :** **3031** (suivi, livret, entretiens, alertes), **3032** (dérogations, avis d'aptitude, référents), **3036** (reprise transitoire, PBA14), **3037** (échanges CFA, PBA8), **3038** (indicateurs publiés, PBA13), en fin de `MIGRATIONS` (règle 38). **Droits :** `apprentissage.livret`, `apprentissage.derogations`, `interop.cfa` (aucun rôle par défaut ; catalogue d'actions +3). `ApprentissageContrats` ouvre les indicateurs (PBA13).
 **Conception :** `51_POST_BAC_APPRENTISSAGE.md` §14.2, §14.3, §20.8 ; R-PBA16, R-PBA17, R-PBA18, R-PBA25, R-PBA26, R-PBA40.
 
 ## Livré
@@ -15,10 +15,16 @@
 * **PBA-232** référents handicap et mobilité : un seul par nature à une date (exclusion), le précédent est clos la veille.
 * Routes `/apprentissage/*` (ent-api, avec session) et écran web `/web/apprentissage` (alertes à traiter, dérogations et échéances, référents).
 
+## Ajouts du 12-12 (suite)
+* **Route publique du maître d'apprentissage** (`/apprentissage/maitre/{jeton}/…`, sans session) : livret (lecture et saisie), visites (sans compte rendu), confirmation d'une visite, entretiens, signature. Le jeton du lien nominatif fait foi ; le même 404 répond à tout lien refusé ; `noindex` et `no-store` ; débit limité par IP ; liste fermée `PUBLIQUES` de la matrice de séparation mise à jour.
+* **PBA8** `postbac_pba8` : déclaration de l'échange (adaptateur, fréquence, champs), **export figé** de l'assiduité en centre du mois avec empreinte SHA-256 (jours en centre attendus d'après le calendrier ; absences comptées seulement ces jours-là), **import en proposition** de contrats et d'assiduité (une ligne ne crée jamais de contrat seule ; la validation choisit l'élève et l'employeur), **écarts** (contrat inconnu, SIRET, diplôme, dates, absences) jamais appliqués, resynchronisation consignée en fait daté sans réécrire la copie. **Export des évaluations du semestre (PBA-212) non fait** : dépend du rattachement des notes du socle 21 aux apprentis.
+* **PBA13** indicateurs calculés en lecture (effectifs par statut, contrats en cours, ruptures du mois, taux de présence en centre) et indicateurs officiels publiés enregistrés **tels quels** (source https, millésime, ajout seul), jamais recalculés.
+* **PBA14** zone de reprise transitoire (lots à empreinte, lignes colonne/valeur, purge à 60 jours) convertie en propositions d'import ; rejouable sans doublon. Le retrait de `statut_apprenant` (3039) attend la décision E8 : non écrit. La reprise de `statut_apprenant` en périodes est déjà au PBA1.
+* Écran web : liste des apprentis suivis avec formulaires (visite, livret, entretien, alerte). Routes `/apprentissage/*` pour PBA8, PBA13, PBA14.
+
 ## Hors du lot (à faire ensuite)
-* **Route publique du maître d'apprentissage** (`lien_*` d'ent-db, prêts et testés) : demande une conception de la surface sans session (limitation de débit, résolution de l'établissement) ; non exposée ici volontairement.
 * **Branchement de `atelier_inscription_exiger`** sur l'inscription à une séance d'atelier : la séance de travaux réglementés n'existe pas encore dans ENT ; la garde est prête.
-* Formulaires web de saisie (planification de visite, livret, entretien, déclaration de dérogation, avis) : l'écran livré lit et traite ; la saisie passe par les routes.
+* Écrans web de PBA8 (exports, imports, écarts), de la déclaration de dérogation et de l'avis d'aptitude (la preuve de date certaine demande le téléversement d'une pièce), des indicateurs.
 * **Mobile** (livret de l'apprenti, visite pour l'enseignant) : non fait ici, le registre de modules mobile est en cours de refonte (PR 496).
-* Événements `apprentissage.*`, rattachement à l'unité (PBA2, PR 501), génération de la tâche d'accompagnement.
-Compte RLS : +8 (calculé au registre).
+* Événements `apprentissage.*`, rattachement à l'unité (PBA2, PR 501), tâche d'accompagnement.
+Compte RLS : +19 (calculé au registre).

@@ -43,7 +43,82 @@ pub struct ReferentApprentissage {
     pub au: Option<NaiveDate>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ContratSuiviApi {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub diplome_code: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub etat: String,
+}
+
 impl ApiClient {
+    pub async fn apprentissage_contrats(&self) -> Result<Vec<ContratSuiviApi>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/contrats", None)
+            .await
+    }
+
+    pub async fn apprentissage_planifier_visite(
+        &self,
+        contrat: Uuid,
+        prevue_le: DateTime<Utc>,
+        lieu: &str,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "prevue_le": prevue_le, "lieu": if lieu.trim().is_empty() { None } else { Some(lieu.trim()) } });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/visites"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_saisir_livret(
+        &self,
+        contrat: Uuid,
+        code: &str,
+        libelle: &str,
+        observe_le: NaiveDate,
+        appreciation: &str,
+        niveau: Option<i16>,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "element_code": code, "element_libelle": libelle, "observe_le": observe_le, "appreciation": appreciation, "niveau": niveau });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/livret"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_creer_entretien(
+        &self,
+        contrat: Uuid,
+        tenu_le: NaiveDate,
+        compte_rendu: &str,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "tenu_le": tenu_le, "compte_rendu": compte_rendu });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/entretiens"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_signaler(
+        &self,
+        contrat: Uuid,
+        nature: &str,
+        description: &str,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({ "contrat_id": contrat, "nature": nature, "description": description });
+        self.appel(Methode::Post, "/apprentissage/alertes", Some(corps))
+            .await
+    }
+
     pub async fn apprentissage_alertes(&self) -> Result<Vec<AlerteApprentissage>, ApiError> {
         self.appel(Methode::Get, "/apprentissage/alertes", None)
             .await
