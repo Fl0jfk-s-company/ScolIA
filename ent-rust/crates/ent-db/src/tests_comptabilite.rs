@@ -222,44 +222,44 @@ async fn comptabiliser_idempotent_equilibre_recalcul() {
     let c = cadre_cg(&ent, &cast).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let fait = Uuid::new_v4();
-    let e1 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let e1 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     assert_eq!((e1.etat.as_str(), e1.journal_code.as_str(), e1.total_centimes), ("brouillard", "VT", 10_000));
     assert_eq!(e1.lignes.len(), 3);
-    assert!(e1.lignes.iter().any(|l| l.compte_numero == "411000" && l.tiers_numero.as_deref() == Some(fam.numero.as_str()) && l.debit_centimes == 90_00));
-    assert!(e1.lignes.iter().any(|l| l.compte_numero == "709000" && l.debit_centimes == 10_00));
+    assert!(e1.lignes.iter().any(|l| l.compte_numero == "411000" && l.tiers_numero.as_deref() == Some(fam.numero.as_str()) && l.debit_centimes == 9_000));
+    assert!(e1.lignes.iter().any(|l| l.compte_numero == "709000" && l.debit_centimes == 1_000));
     assert!(e1.lignes.iter().any(|l| l.compte_numero == "706100" && l.credit_centimes == 10_000));
     // R-CG1 : idempotent (le second appel, même avec d'autres montants, ne change rien).
-    let e2 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 50_00, 0), false, t(9, 14)).await.unwrap();
+    let e2 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 5_000, 0), false, t(9, 14)).await.unwrap();
     assert_eq!(e2, e1);
     // R-CG9 : le brouillard se recalcule (même clé), il garde son identité.
-    let e3 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 50_00, 0), true, t(9, 15)).await.unwrap();
-    assert_eq!((e3.id, e3.total_centimes, e3.lignes.len()), (e1.id, 50_00, 2));
+    let e3 = ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 5_000, 0), true, t(9, 15)).await.unwrap();
+    assert_eq!((e3.id, e3.total_centimes, e3.lignes.len()), (e1.id, 5_000, 2));
     // Refus : déséquilibre, rôle inconnu, montant nul, type inconnu, date hors exercice, compte collectif ou inconnu, tiers manquant.
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 10_00);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 1_000);
     f.imputations[1].montant_centimes += 1;
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.imputations.push(ImputationFait { role: "inconnu".into(), montant_centimes: 1, compte_numero: None, tiers_id: None });
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.imputations[0].montant_centimes = 0;
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.type_fait = "inconnu_xyz".into();
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    invalide(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2030, 1, 1), fam.id, 90_00, 0), false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    invalide(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2030, 1, 1), fam.id, 9_000, 0), false, t(9, 13)).await);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.imputations[1].compte_numero = Some("411000".into());
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.imputations[1].compte_numero = Some("123456".into());
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
-    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 90_00, 0);
+    let mut f = facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 9_000, 0);
     f.imputations[0].tiers_id = None;
     invalide(ent.cg_comptabiliser(c.etab, c.sec, &f, false, t(9, 13)).await);
     // Après validation, plus de recalcul (R-CG9) : contrepasser.
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![e1.id] }, t(9, 16)).await.unwrap();
-    en_conflit(ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 70_00, 0), true, t(9, 17)).await);
+    en_conflit(ent.cg_comptabiliser(c.etab, c.sec, &facture(fait, d(2026, 10, 5), fam.id, 7_000, 0), true, t(9, 17)).await);
     // Une écriture automatique n'est jamais saisie à la main : la table le refuse.
     let m = sql_echoue(&ent, &format!("UPDATE ent_cg_ecriture SET saisie_manuelle = true WHERE id = '{}'", e1.id)).await;
     assert!(m.contains("immuable"), "{m}");
@@ -272,7 +272,7 @@ async fn validation_numerotation_chainage_immuabilite() {
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let mut ids = Vec::new();
     for i in 0..3 {
-        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 10_00 * (i as i64 + 1), 0), false, t(9, 13)).await.unwrap().id);
+        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 1_000 * (i as i64 + 1), 0), false, t(9, 13)).await.unwrap().id);
     }
     // Tout ou rien : un identifiant inconnu fait échouer l'ensemble, rien n'est numéroté.
     assert!(ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![ids[0], Uuid::new_v4()] }, t(9, 16)).await.is_err());
@@ -287,7 +287,7 @@ async fn validation_numerotation_chainage_immuabilite() {
     assert_ne!(e0, e1);
     en_conflit(ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![ids[0]] }, t(9, 17)).await);
     // La suivante prend le numéro 4, chaînée à la 3.
-    let n4 = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 9), fam.id, 5_00, 0), false, t(9, 13)).await.unwrap();
+    let n4 = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 9), fam.id, 500, 0), false, t(9, 13)).await.unwrap();
     let v4 = ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![n4.id] }, t(9, 18)).await.unwrap();
     assert_eq!(v4[0].numero, Some(4));
     let prec: Option<String> = sqlx::query_scalar("SELECT empreinte_precedente FROM ent_cg_ecriture WHERE id = $1").bind(n4.id).fetch_one(ent.pool_verif()).await.unwrap();
@@ -320,13 +320,13 @@ async fn validation_numerotation_chainage_immuabilite() {
         .await
         .unwrap();
     // L'équilibre est aussi contrôlé en base : un brouillard déséquilibré ne se valide pas.
-    let brouillon = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 10), fam.id, 7_00, 0), false, t(9, 13)).await.unwrap();
+    let brouillon = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 10), fam.id, 700, 0), false, t(9, 13)).await.unwrap();
     sqlx::query("UPDATE ent_cg_ecriture_ligne SET debit_centimes = 8 WHERE ecriture_id = $1 AND debit_centimes > 0").bind(brouillon.id).execute(ent.pool_verif()).await.unwrap();
     invalide(ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![brouillon.id] }, t(9, 19)).await);
     let m = sql_echoue(&ent, &format!("UPDATE ent_cg_ecriture SET etat = 'validee', numero = 50, valide_le = now(), valide_par_user_id = '{}', empreinte = repeat('a', 64) WHERE id = '{}'", c.compta, brouillon.id)).await;
     assert!(m.contains("déséquilibrée"), "{m}");
     // Une écriture sans pièce ne se valide pas (R-CG13) : la base le refuse aussi.
-    let sans_piece = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 11), fam.id, 3_00, 0), false, t(9, 13)).await.unwrap();
+    let sans_piece = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 11), fam.id, 300, 0), false, t(9, 13)).await.unwrap();
     sqlx::query("UPDATE ent_cg_ecriture SET piece_ref = NULL WHERE id = $1").bind(sans_piece.id).execute(ent.pool_verif()).await.unwrap();
     invalide(ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![sans_piece.id] }, t(9, 19)).await);
 }
@@ -392,11 +392,11 @@ async fn contrepassation_et_balance() {
     let Some((ent, cast)) = labo().await else { return };
     let c = cadre_cg(&ent, &cast).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let e = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let e = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     let v = ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![e.id] }, t(9, 14)).await.unwrap().remove(0);
     let corps = ContrepasserBody { motif: "Erreur de tarif".into(), date: None };
     // Brouillard : pas de contrepassation ; motif exigé.
-    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 1_00, 0), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 100, 0), false, t(9, 13)).await.unwrap();
     en_conflit(ent.cg_contrepasser_a(c.etab, c.compta, COMPTA, b.id, &corps, t(9, 15)).await);
     invalide(ent.cg_contrepasser_a(c.etab, c.compta, COMPTA, v.id, &ContrepasserBody { motif: "x".into(), date: None }, t(9, 15)).await);
     assert!(matches!(ent.cg_contrepasser_a(c.etab, cast.prof.user_id, "prof", v.id, &corps, t(9, 15)).await, Err(EntDbError::Forbidden)));
@@ -435,13 +435,13 @@ async fn cloture_de_periode() {
     // Dans l'ordre seulement.
     en_conflit(ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p(1), t(9, 14)).await);
     // Un brouillard daté dans la période bloque sa clôture.
-    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 9, 15), fam.id, 10_00, 0), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 9, 15), fam.id, 1_000, 0), false, t(9, 13)).await.unwrap();
     en_conflit(ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p(0), t(9, 14)).await);
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![b.id] }, t(9, 14)).await.unwrap();
     assert_eq!(ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p(0), t(9, 15)).await.unwrap().etat, "close");
     en_conflit(ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p(0), t(9, 15)).await);
     // R-CG8 : un fait daté dans la période close se date dans la première période ouverte, sa date d'origine conservée.
-    let tard = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 9, 20), fam.id, 5_00, 0), false, t(9, 16)).await.unwrap();
+    let tard = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 9, 20), fam.id, 500, 0), false, t(9, 16)).await.unwrap();
     assert_eq!((tard.date_ecriture, tard.date_piece), (d(2026, 10, 1), Some(d(2026, 9, 20))));
     // Une saisie manuelle n'est pas reportée en silence.
     let l = |n: &str, dd, cc| LigneOdBody { compte_numero: n.into(), section_activite_id: None, tiers_id: None, libelle: None, debit_centimes: dd, credit_centimes: cc, echeance: None };
@@ -463,7 +463,7 @@ async fn integrite_detecte_les_alterations() {
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let mut ids = Vec::new();
     for i in 0..4 {
-        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 10_00, 0), false, t(9, 13)).await.unwrap().id);
+        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 1_000, 0), false, t(9, 13)).await.unwrap().id);
     }
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: ids.clone() }, t(9, 14)).await.unwrap();
     let propre = ent.cg_verifier_integrite_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 15)).await.unwrap();
@@ -516,10 +516,10 @@ async fn fec_ecritures_validees_conforme() {
     let c = cadre_cg(&ent, &cast).await;
     donner(&ent, c.etab, c.compta, &["comptabilite.exporter"]).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
     // Un brouillard n'apparaît pas au FEC.
-    ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 7), fam.id, 1_00, 0), false, t(9, 13)).await.unwrap();
+    ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 7), fam.id, 100, 0), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
 
     // Droit : la validation ne donne pas l'export ; un professeur n'a rien.
@@ -558,13 +558,13 @@ async fn cloture_exercice_et_a_nouveaux() {
     let Some((ent, cast)) = labo().await else { return };
     let c = cadre_cg(&ent, &cast).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id] }, t(9, 14)).await.unwrap();
 
     // Contrôles rouges : périodes ouvertes, pas d'exercice suivant.
     let pre = ent.cg_preparer_cloture_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap();
     assert!(!pre.pret);
-    assert_eq!(pre.resultat_centimes, 90_00);
+    assert_eq!(pre.resultat_centimes, 9_000);
     let rouge: Vec<&str> = pre.controles.iter().filter(|x| !x.ok).map(|x| x.code.as_str()).collect();
     assert_eq!(rouge, vec!["periodes_closes", "exercice_suivant"]);
     en_conflit(ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(9, 15)).await);
@@ -583,15 +583,15 @@ async fn cloture_exercice_et_a_nouveaux() {
     assert!(pre.pret, "{pre:?}");
 
     let r = ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(9, 18)).await.unwrap();
-    assert_eq!((r.prochain_exercice_id, r.nb_lignes, r.resultat_centimes), (suivant.id, 2, 90_00));
+    assert_eq!((r.prochain_exercice_id, r.nb_lignes, r.resultat_centimes), (suivant.id, 2, 9_000));
     let an = r.ecriture_a_nouveaux_id.expect("écriture d'à-nouveaux");
     let e = ent.cg_ecriture_a(c.etab, c.compta, COMPTA, an).await.unwrap();
     assert_eq!((e.etat.as_str(), e.date_ecriture), ("validee", d(2027, 9, 1)));
     let bal = ent.cg_balance_a(c.etab, c.compta, COMPTA, suivant.id).await.unwrap();
     let cl = bal.iter().find(|l| l.compte_numero == "411000").expect("411 reporté");
-    assert_eq!((cl.debit_centimes, cl.credit_centimes), (90_00, 0));
+    assert_eq!((cl.debit_centimes, cl.credit_centimes), (9_000, 0));
     let res = bal.iter().find(|l| l.compte_numero == "120000").expect("résultat reporté");
-    assert_eq!((res.debit_centimes, res.credit_centimes), (0, 90_00));
+    assert_eq!((res.debit_centimes, res.credit_centimes), (0, 9_000));
     assert!(bal.iter().all(|l| !l.compte_numero.starts_with(['6', '7'])), "aucun compte de gestion reporté");
     // Le report du 411 garde son tiers.
     let avec_tiers: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_ecriture_ligne WHERE ecriture_id = $1 AND tiers_id = $2")
@@ -656,7 +656,7 @@ async fn sceaux_d_inalterabilite() {
     invalide(ent.cg_sceller_a(c.etab, c.sec, SEC, c.exercice, t(9, 12)).await);
     let mut ids = Vec::new();
     for i in 0..3 {
-        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 10_00, 0), false, t(9, 13)).await.unwrap().id);
+        ids.push(ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5 + i), fam.id, 1_000, 0), false, t(9, 13)).await.unwrap().id);
     }
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: ids.clone() }, t(9, 14)).await.unwrap();
     interdit(ent.cg_sceller_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 15)).await);
@@ -682,7 +682,7 @@ async fn sceaux_d_inalterabilite() {
     let m = sql_echoue(&ent, &format!("DELETE FROM ent_cg_sceau_tete WHERE sceau_id = '{}'", s1.id)).await;
     assert!(m.contains("ajout seul"), "{m}");
     // Une écriture ajoutée après le sceau n'altère pas le premier ; un second sceau prend le numéro suivant.
-    let n = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 9), fam.id, 5_00, 0), false, t(9, 17)).await.unwrap();
+    let n = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 9), fam.id, 500, 0), false, t(9, 17)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![n.id] }, t(9, 18)).await.unwrap();
     assert!(ent.cg_controler_sceaux_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 19)).await.unwrap()[0].conforme);
     assert_eq!(ent.cg_sceller_a(c.etab, c.sec, SEC, c.exercice, t(9, 20)).await.unwrap().numero, 2);
@@ -773,12 +773,12 @@ async fn comptes_annuels_figes_et_n_moins_1() {
     let Some((ent, cast)) = labo().await else { return };
     let c = cadre_cg(&ent, &cast).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id] }, t(9, 14)).await.unwrap();
     assert!(ent.cg_etats_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap().is_none());
     interdit(ent.cg_generer_etats_a(c.etab, cast.prof.user_id, "prof", c.exercice, t(9, 15)).await);
     let e1 = ent.cg_generer_etats_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 15)).await.unwrap();
-    assert_eq!((e1.version, e1.total_actif_centimes, e1.total_passif_centimes, e1.resultat_centimes), (1, 90_00, 90_00, 90_00));
+    assert_eq!((e1.version, e1.total_actif_centimes, e1.total_passif_centimes, e1.resultat_centimes), (1, 9_000, 9_000, 9_000));
     assert!(e1.lignes.iter().all(|l| l.montant_n1_centimes.is_none()));
     let e2 = ent.cg_generer_etats_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 16)).await.unwrap();
     assert_eq!(e2.version, 2);
@@ -807,7 +807,7 @@ async fn comptes_annuels_figes_et_n_moins_1() {
     // L'exercice suivant : à-nouveaux validés, ses comptes reprennent N-1 tel quel.
     let n = ent.cg_generer_etats_a(c.etab, c.compta, COMPTA, suivant.id, t(9, 22)).await.unwrap();
     let creances = n.lignes.iter().find(|l| l.code == "creances").unwrap();
-    assert_eq!((creances.montant_centimes, creances.montant_n1_centimes), (90_00, Some(90_00)));
+    assert_eq!((creances.montant_centimes, creances.montant_n1_centimes), (9_000, Some(9_000)));
     let prod = n.lignes.iter().find(|l| l.code == "produits_70");
     assert!(prod.is_none(), "aucun produit dans l'exercice suivant : le poste de gestion n'existe pas");
 }
@@ -820,7 +820,7 @@ async fn fec_conserve_numero_identique_annulation() {
     let c = cadre_cg(&ent, &cast).await;
     donner(&ent, c.etab, c.compta, &["comptabilite.exporter"]).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id] }, t(9, 14)).await.unwrap();
 
     assert!(matches!(ent.cg_fec_enregistrer_a(c.etab, c.sec, SEC, c.exercice, t(9, 15)).await, Err(EntDbError::Forbidden)));
@@ -906,14 +906,14 @@ async fn analytique_axes_fixes_repartition_et_realise() {
     let od = |lignes| SaisirOdBody { journal_code: None, date_ecriture: d(2026, 10, 5), date_piece: None, piece_ref: Some("F-1".into()), libelle: "Denrées".into(), lignes };
     let e = ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od(vec![l("606100", 10_000, 0, Some(resto)), l("512000", 0, 10_000, None)]), t(9, 21)).await.unwrap();
     // Une section sur un compte de bilan est refusée.
-    invalide(ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od(vec![l("606100", 5_00, 0, None), l("512000", 0, 5_00, Some(resto))]), t(9, 21)).await);
+    invalide(ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od(vec![l("606100", 500, 0, None), l("512000", 0, 500, Some(resto))]), t(9, 21)).await);
     // Répartition en deux parts (60 / 40), puis tentative partielle : refusée.
     let ligne = e.lignes.iter().find(|x| x.compte_numero == "606100").unwrap().id;
     let parts = |a, b| RepartirLigneBody {
         parts: vec![PartAnalytiqueBody { section_id: resto, montant_centimes: a }, PartAnalytiqueBody { section_id: enseignement, montant_centimes: b }],
     };
-    invalide(ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(60_00, 30_00), t(9, 22)).await);
-    ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(60_00, 40_00), t(9, 22)).await.unwrap();
+    invalide(ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(6_000, 3_000), t(9, 22)).await);
+    ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(6_000, 4_000), t(9, 22)).await.unwrap();
     // Deux axes différents dans une même répartition : refusé.
     invalide(
         ent.cg_repartir_ligne_a(
@@ -922,7 +922,7 @@ async fn analytique_axes_fixes_repartition_et_realise() {
             SEC,
             ligne,
             &RepartirLigneBody {
-                parts: vec![PartAnalytiqueBody { section_id: resto, montant_centimes: 50_00 }, PartAnalytiqueBody { section_id: sejour.id, montant_centimes: 50_00 }],
+                parts: vec![PartAnalytiqueBody { section_id: resto, montant_centimes: 5_000 }, PartAnalytiqueBody { section_id: sejour.id, montant_centimes: 5_000 }],
             },
             t(9, 22),
         )
@@ -938,7 +938,7 @@ async fn analytique_axes_fixes_repartition_et_realise() {
 
     // Validation par une autre personne ; ensuite, la répartition est immuable.
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![e.id] }, t(9, 23)).await.unwrap();
-    en_conflit(ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(50_00, 50_00), t(10, 0)).await);
+    en_conflit(ent.cg_repartir_ligne_a(c.etab, c.sec, SEC, ligne, &parts(5_000, 5_000), t(10, 0)).await);
     assert!(sqlx::query("DELETE FROM ent_cg_ecriture_analytique WHERE etablissement_id = $1")
         .bind(c.etab)
         .execute(ent.pool_verif())
@@ -948,7 +948,7 @@ async fn analytique_axes_fixes_repartition_et_realise() {
     // Réalisé : 60 € en restauration, 40 € en enseignement ; rien de non réparti sur l'axe activité.
     let r = ent.cg_realise_a(c.etab, c.compta, COMPTA, c.exercice, "activite").await.unwrap();
     let ligne_r = |code: &str| r.sections.iter().find(|s| s.section_code == code).unwrap();
-    assert_eq!((ligne_r("restauration").charges_centimes, ligne_r("enseignement").charges_centimes), (60_00, 40_00));
+    assert_eq!((ligne_r("restauration").charges_centimes, ligne_r("enseignement").charges_centimes), (6_000, 4_000));
     assert_eq!(ligne_r("internat").charges_centimes, 0);
     assert_eq!((r.charges_non_reparties_centimes, r.produits_non_repartis_centimes), (0, 0));
     // Sur l'axe pôle, tout reste à répartir.
@@ -957,7 +957,7 @@ async fn analytique_axes_fixes_repartition_et_realise() {
     invalide(ent.cg_realise_a(c.etab, c.compta, COMPTA, c.exercice, "libre").await);
 
     // Une validation dont la répartition est partielle est refusée (tout ou rien).
-    let e2 = ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od(vec![l("606100", 10_00, 0, None), l("512000", 0, 10_00, None)]), t(10, 1)).await.unwrap();
+    let e2 = ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od(vec![l("606100", 1_000, 0, None), l("512000", 0, 1_000, None)]), t(10, 1)).await.unwrap();
     let l2 = e2.lignes.iter().find(|x| x.compte_numero == "606100").unwrap().id;
     sqlx::query("INSERT INTO ent_cg_ecriture_analytique (id, etablissement_id, ligne_id, section_id, montant_centimes) VALUES ($1, $2, $3, $4, 400)")
         .bind(Uuid::new_v4())
@@ -979,7 +979,7 @@ async fn budget_versions_vote_et_suivi() {
     donner(&ent, c.etab, c.sec, &["budget.preparer"]).await;
     donner(&ent, c.etab, c.compta, &["budget.voter"]).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
-    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
     let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
 

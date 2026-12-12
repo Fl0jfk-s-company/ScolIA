@@ -350,27 +350,27 @@ mod tests {
     #[test]
     fn bilan_equilibre_par_construction() {
         // Encaissement 100 € (banque contre produit), 30 € de charge payée, une créance de 50 € contre un produit.
-        let soldes = [s("512000", 70_00), s("411000", 50_00), s("706100", -150_00), s("627000", 30_00)];
+        let soldes = [s("512000", 7_000), s("411000", 5_000), s("706100", -15_000), s("627000", 3_000)];
         let (p, a, pa, r) = calculer(&soldes);
-        assert_eq!((a, pa, r), (120_00, 120_00, 120_00));
+        assert_eq!((a, pa, r), (12_000, 12_000, 12_000));
         let m = |c: &str| p.iter().find(|x| x.1 == c).map(|x| x.3);
-        assert_eq!(m("disponibilites"), Some(70_00));
-        assert_eq!(m("creances"), Some(50_00));
-        assert_eq!(m("resultat_excedent"), Some(120_00));
-        assert_eq!(m("produits_70"), Some(150_00));
-        assert_eq!(m("charges_62"), Some(30_00));
-        assert_eq!(m("resultat"), Some(120_00));
+        assert_eq!(m("disponibilites"), Some(7_000));
+        assert_eq!(m("creances"), Some(5_000));
+        assert_eq!(m("resultat_excedent"), Some(12_000));
+        assert_eq!(m("produits_70"), Some(15_000));
+        assert_eq!(m("charges_62"), Some(3_000));
+        assert_eq!(m("resultat"), Some(12_000));
     }
 
     #[test]
     fn deficit_a_l_actif_et_amortissements_nets() {
         // Immobilisation 1000 € amortie 400 €, fonds propres 500 €, charge de 100 € payée par la banque (déficit).
-        let soldes = [s("215000", 1_000_00), s("281500", -400_00), s("101000", -500_00), s("512000", 100_00), s("606000", 100_00), s("164000", -200_00)];
+        let soldes = [s("215000", 1_000_00), s("281500", -40_000), s("101000", -50_000), s("512000", 10_000), s("606000", 10_000), s("164000", -20_000)];
         let (p, a, pa, r) = calculer(&soldes);
-        assert_eq!(r, -100_00);
+        assert_eq!(r, -10_000);
         assert_eq!(a, pa);
         let m = |c: &str| p.iter().find(|x| x.1 == c).map(|x| x.3);
-        assert_eq!(m("immobilisations"), Some(600_00));
-        assert_eq!(m("resultat_deficit"), Some(100_00));
+        assert_eq!(m("immobilisations"), Some(60_000));
+        assert_eq!(m("resultat_deficit"), Some(10_000));
     }
 }
