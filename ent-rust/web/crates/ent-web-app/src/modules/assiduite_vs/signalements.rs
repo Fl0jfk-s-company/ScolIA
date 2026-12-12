@@ -26,12 +26,12 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::dossier_annuel::TransmissionSignalementBloc;
 use super::dossier_modele::{
     decisions_signalement, franchit_le_seuil, libelle_mois, libelle_statut_signalement,
     lignes_dossier_signalement, lire_mois, phrase_rectification, resume_signalement,
     ton_statut_signalement, EtatSeuil,
 };
-use super::dossier_annuel::TransmissionSignalementBloc;
 use super::modele::libelle_periode_avis;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
