@@ -37,6 +37,7 @@ pub mod evaluations_famille;
 pub mod evaluations_periode;
 pub mod evaluations_pilotage;
 pub mod evaluations_secretariat;
+pub mod examens;
 pub mod finances;
 pub mod finances_comptes;
 pub mod formulaires;

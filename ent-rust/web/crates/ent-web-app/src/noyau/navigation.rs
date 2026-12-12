@@ -31,6 +31,11 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
+/// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
+/// national et règles s'atteignent depuis le tableau. Chemins disjoints : `lien_actif` compare par préfixe.
+pub const EXAMENS: &str = "/web/examens";
+pub const EXAMENS_CALENDRIER: &str = "/web/examens/calendrier";
+pub const EXAMENS_REGLAGES: &str = "/web/examens/reglages";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 pub const MES_CLASSES: &str = "/web/mes-classes";
@@ -541,6 +546,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a("personnels.rcd.gerer") || moteur.a("personnels.rcd.remontee") {
         v.push(entree("Plan de remplacement", RCD, NomIcone::Ecole));
+    }
+    if moteur.a("examens.session_gerer") || moteur.a("examens.parametrer") {
+        v.push(entree("Examens", EXAMENS, NomIcone::Ecole));
     }
     if moteur.a("personnels.absences.parametrer") {
         v.push(entree(
@@ -1057,6 +1065,23 @@ mod tests {
             MES_ABSENCES_PERSONNEL,
             SIGNALER_ABSENCE
         ));
+    }
+
+    #[test]
+    fn examens_suivent_les_droits_du_moteur() {
+        for role in ["prof", "cpe", "administratif", "accueil", "direction"] {
+            let v = adresses(droits_du_role(role), &DroitsMoteur::default());
+            assert!(!v.contains(&EXAMENS.to_string()), "{role}");
+        }
+        for action in ["examens.session_gerer", "examens.parametrer"] {
+            let v = adresses(
+                droits_du_role("administratif"),
+                &DroitsMoteur::new(vec![droit(action, "etablissement")]),
+            );
+            assert!(v.contains(&EXAMENS.to_string()), "{action}");
+        }
+        // Chemins disjoints : « lien_actif » compare par préfixe, les sous-écrans n'ont pas d'entrée de menu.
+        assert!(ent_web_ui::lien_actif(EXAMENS, EXAMENS_CALENDRIER));
     }
 
     #[test]

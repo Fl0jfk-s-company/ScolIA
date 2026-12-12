@@ -53,13 +53,13 @@ pub const CERTIFICATIONS_PREREGLEES: &[(&str, &str, &str)] = &[
     ("psc1", "Prévention et secours civiques de niveau 1", "psc1"),
 ];
 
-const FAMILLES: [&str; 6] = ["temps", "salle", "personne", "materiel", "sujet", "autre"];
-const UNITES: [&str; 3] = ["minutes", "fraction", "aucun"];
-const NATURES_DATE: [&str; 9] = [
+pub(crate) const FAMILLES: [&str; 6] = ["temps", "salle", "personne", "materiel", "sujet", "autre"];
+pub(crate) const UNITES: [&str; 3] = ["minutes", "fraction", "aucun"];
+pub(crate) const NATURES_DATE: [&str; 9] = [
     "inscription_limite", "confirmation_limite", "amenagement_limite", "convocations_dispo", "resultats_dnb",
     "resultats_bac", "lsl_limite", "eam", "autre",
 ];
-const NATURES_CERT: [&str; 6] = ["pix", "assr1", "assr2", "asns", "psc1", "libre"];
+pub(crate) const NATURES_CERT: [&str; 6] = ["pix", "assr1", "assr2", "asns", "psc1", "libre"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MesureRefVue {

@@ -60,6 +60,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens;
 mod finances;
 mod finances_comptes;
 mod frm;

@@ -1,0 +1,17 @@
+/* Examens (socle 38, EX-W1). Pas de style en ligne (CSP) : classes seulement. */
+.exa-liens { display: flex; flex-wrap: wrap; gap: var(--espace-3, 0.75rem); list-style: none; padding: 0; margin-block: var(--espace-3, 0.75rem); }
+.exa-entete { margin-block-end: var(--espace-3, 0.75rem); }
+.exa-ligne__titre { display: inline; margin-inline-end: 0.5rem; font-size: 1rem; }
+.exa-actions { display: flex; flex-wrap: wrap; gap: var(--espace-2, 0.5rem); margin-block: var(--espace-2, 0.5rem); }
+.exa-formulaire { display: grid; gap: var(--espace-3, 0.75rem); max-width: 40rem; margin-block: var(--espace-3, 0.75rem); }
+.exa-panneau { border-inline-start: 3px solid var(--bordure, #d0d5dd); padding-inline-start: var(--espace-3, 0.75rem); margin-block: var(--espace-2, 0.5rem); }
+.exa-panneau__titre { margin-block: var(--espace-3, 0.75rem) var(--espace-1, 0.25rem); font-size: 0.95rem; }
+.exa-public { list-style: none; padding: 0; display: grid; gap: 0.25rem; }
+.exa-public li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2, 0.5rem); }
+.exa-table { width: 100%; border-collapse: collapse; }
+.exa-table th, .exa-table td { text-align: start; vertical-align: top; padding: 0.5rem; border-bottom: 1px solid var(--bordure, #d0d5dd); }
+@media (max-width: 640px) {
+  .exa-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .exa-table tr { display: block; border-bottom: 1px solid var(--bordure, #d0d5dd); padding-block: 0.5rem; }
+  .exa-table th, .exa-table td { display: block; border: 0; padding: 0.15rem 0; }
+}
