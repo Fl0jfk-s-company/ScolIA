@@ -68,6 +68,7 @@ async fn ex7_sujets_acces_gel_compromission_impression() {
     assert!(conflit(ent.examens_impression_tracer_for_actor(etab, adm, "administratif", s1, None, 10).await), "pas d'impression avant validation");
     ent.examens_sujet_valider_for_actor(etab, adm, "administratif", s1).await.unwrap();
     assert!(conflit(ent.examens_sujet_valider_for_actor(etab, adm, "administratif", s1).await));
+    assert!(matches!(ent.examens_sujets_geler_for_actor(etab, adm, "administratif", Uuid::new_v4()).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "épreuve inconnue : introuvable");
     assert_eq!(ent.examens_sujets_geler_for_actor(etab, adm, "administratif", ep).await.unwrap(), 1, "seul le validé gèle");
     assert_eq!(ent.examens_sujets_geler_for_actor(etab, adm, "administratif", ep).await.unwrap(), 0);
     assert!(refus(ent.examens_impression_tracer_for_actor(etab, adm, "administratif", s1, None, 0).await));
