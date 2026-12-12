@@ -54,7 +54,7 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | B2 | barème par échelon par campagne (reprise de `ent_fin_bourse_bareme`), montant proposé à l'accord, **échelon borné par le cycle (collège 1 à 3, lycée 1 à 6)**, plafonds de ressources de l'année [H] | à faire |
 | B3 | branchement sur la facturation : déduction de l'accord (`mode = deduction`) **par trimestre**, fin de la double source `ent_eleve_bourse` | à faire |
 | B4 | versement à la famille **en trois échéances trimestrielles** (`ent_echeance_bourse`), reliquat après déduction, rapprochement avec le socle 25 | à faire |
-| B5 | fonds social : commission, décision anonymisée, plafond annuel | à faire |
+| B5 | fonds social et fonds des cantines : plafond annuel tenu par la base, demandes à référence opaque, commission pseudonymisée (la vue ne porte jamais l'élève), décisions codées, historique en ajout seul ; routes `/bourses/fonds…`, écran web `/web/bourses/fonds` | **fait** (migration 2520). Reste : membres externes de la commission avec droit propre, avis du conseil d'administration (pièce), mobile |
 | B6 | aides locales (région, département), quotient familial | à faire |
 | B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis) ; reprise des bourses de l'ancien modèle | à faire |
 | B1b | avis de décision aux responsables et à l'élève majeur (sans montant ni motif) ; pièces justificatives (lot B2 de code, migration 2612) ; écrans web du personnel `/web/bourses` | **fait** (branche, à verser) |

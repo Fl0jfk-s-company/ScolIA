@@ -25,6 +25,20 @@ pub fn libelle_mode(mode: &str) -> &'static str {
 
 /// Montant saisi en euros (« 450 », « 450,5 », « 450.50 ») vers des centimes entiers, jamais de flottant. 0,01 € à 5 000 €.
 pub fn centimes_depuis(saisie: &str) -> Result<i64, String> {
+    centimes_borne(saisie, 500_000).map_err(|e| match e {
+        ErreurMontant::Format => "Montant en euros, par exemple 450 ou 450,50.".to_string(),
+        ErreurMontant::Hors => "Le montant annuel est compris entre 0,01 € et 5 000 €.".to_string(),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ErreurMontant {
+    Format,
+    Hors,
+}
+
+/// Montant saisi en euros vers des centimes entiers, de 1 centime à `max` centimes.
+pub fn centimes_borne(saisie: &str, max: i64) -> Result<i64, ErreurMontant> {
     let t = saisie.trim().replace(',', ".").replace(' ', "");
     let (entier, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
     let valide = !entier.is_empty()
@@ -32,17 +46,17 @@ pub fn centimes_depuis(saisie: &str) -> Result<i64, String> {
         && frac.len() <= 2
         && frac.chars().all(|c| c.is_ascii_digit());
     if !valide {
-        return Err("Montant en euros, par exemple 450 ou 450,50.".to_string());
+        return Err(ErreurMontant::Format);
     }
     let centimes = entier
         .parse::<i64>()
-        .map_err(|_| "Montant trop grand.".to_string())?
-        * 100
+        .map_err(|_| ErreurMontant::Hors)?
+        .saturating_mul(100)
         + format!("{frac:0<2}").parse::<i64>().unwrap_or(0);
-    if (1..=500_000).contains(&centimes) {
+    if (1..=max).contains(&centimes) {
         Ok(centimes)
     } else {
-        Err("Le montant annuel est compris entre 0,01 € et 5 000 €.".to_string())
+        Err(ErreurMontant::Hors)
     }
 }
 
@@ -57,6 +71,58 @@ pub const MOTIFS_CODES: [(&str, &str); 8] = [
     ("changement_de_situation", "Changement de situation"),
     ("erreur_de_saisie", "Erreur de saisie"),
 ];
+
+/// Cibles d'une aide du fonds (mêmes codes que le serveur).
+pub const CIBLES_FONDS: [(&str, &str); 5] = [
+    ("restauration", "Restauration"),
+    ("internat", "Internat"),
+    ("scolarite", "Scolarité"),
+    ("voyage", "Voyage scolaire"),
+    ("autre", "Autre dépense"),
+];
+
+/// Motifs codés d'un refus ou d'une annulation au fonds (mêmes codes que le serveur ; jamais de texte libre).
+pub const MOTIFS_FONDS: [(&str, &str); 8] = [
+    ("situation_familiale", "Situation familiale"),
+    (
+        "ressources_insuffisantes",
+        "Ressources insuffisantes du foyer",
+    ),
+    ("plafond_du_fonds", "Plafond du fonds atteint"),
+    ("hors_conditions", "Hors des conditions du fonds"),
+    ("pieces_manquantes", "Pièces manquantes"),
+    ("doublon", "Demande en double"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+    ("autre", "Autre motif"),
+];
+
+pub fn libelle_statut_fonds(statut: &str) -> &'static str {
+    match statut {
+        "deposee" => "Déposée",
+        "commission" => "En commission",
+        "accordee" => "Accordée",
+        "refusee" => "Refusée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn ton_statut_fonds(statut: &str) -> TonEtat {
+    match statut {
+        "accordee" => TonEtat::Ok,
+        "deposee" | "commission" => TonEtat::Info,
+        "refusee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// Part du plafond déjà accordée, en pourcentage entier borné à 100 (arithmétique entière, jamais de flottant).
+pub fn pourcentage_engage(accorde: i64, plafond: i64) -> i64 {
+    if plafond <= 0 {
+        return 0;
+    }
+    (accorde.saturating_mul(100) / plafond).clamp(0, 100)
+}
 
 pub fn libelle_statut_personnel(statut: &str) -> &'static str {
     match statut {
@@ -86,6 +152,16 @@ mod tests {
         ] {
             assert!(centimes_depuis(mauvais).is_err(), "{mauvais}");
         }
+    }
+
+    #[test]
+    fn le_fonds_se_lit_en_pourcentage_entier() {
+        assert_eq!(pourcentage_engage(25_000, 100_000), 25);
+        assert_eq!(pourcentage_engage(100_000, 100_000), 100);
+        assert_eq!(pourcentage_engage(1, 0), 0);
+        assert_eq!(pourcentage_engage(200_000, 100_000), 100);
+        assert_eq!(ton_statut_fonds("commission"), TonEtat::Info);
+        assert_eq!(libelle_statut_fonds("refusee"), "Refusée");
     }
 
     #[test]

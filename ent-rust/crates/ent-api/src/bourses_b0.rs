@@ -33,6 +33,16 @@ pub fn routes() -> Router<AppState> {
         .route("/moi/bourses", get(mes_dossiers))
         .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
+        .route("/bourses/fonds", get(fonds).post(creer_fonds))
+        .route("/bourses/fonds/{id}/plafond", post(plafond_fonds))
+        .route("/bourses/fonds/{id}/demandes", get(demandes_fonds))
+        .route("/bourses/fonds/{id}/commission", get(commission_fonds))
+        .route("/bourses/fonds/demandes", post(deposer_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/commission", post(passer_en_commission))
+        .route("/bourses/fonds/demandes/{id}/accord", post(accorder_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/refus", post(refuser_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/annulation", post(annuler_demande_fonds))
+        .route("/bourses/fonds/demandes/{id}/historique", get(historique_demande_fonds))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -117,4 +127,59 @@ async fn joindre_piece(State(st): State<AppState>, s: EntSession, Path(id): Path
 
 async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2::PieceVue>> {
     json(st.ent.bourses_piece_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Lot B5 : fonds social et fonds des cantines (plafond annuel, commission pseudonymisée).
+async fn fonds(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b5::FondsVue>>> {
+    json(st.ent.bourses_fonds_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn creer_fonds(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::bourses_b5::CreerFonds>) -> Res<(StatusCode, Json<ent_db::bourses_b5::FondsVue>)> {
+    st.ent.bourses_fonds_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn plafond_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AjusterPlafond>) -> Res<Json<ent_db::bourses_b5::FondsVue>> {
+    json(st.ent.bourses_fonds_plafond_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+#[derive(Deserialize)]
+struct FiltreFonds {
+    statut: Option<String>,
+}
+
+async fn demandes_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreFonds>) -> Res<Json<Vec<ent_db::bourses_b5::DemandeVue>>> {
+    json(st.ent.bourses_fonds_demandes_for_actor(s.etablissement_id, s.user_id, &s.role, id, f.statut).await)
+}
+
+/// Vue de la commission : référence, cible et montants, **jamais l'élève**.
+async fn commission_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreFonds>) -> Res<Json<Vec<ent_db::bourses_b5::DemandeCommissionVue>>> {
+    json(st.ent.bourses_fonds_commission_for_actor(s.etablissement_id, s.user_id, &s.role, id, f.statut).await)
+}
+
+async fn deposer_demande_fonds(State(st): State<AppState>, s: EntSession, Json(c): Json<ent_db::bourses_b5::DeposerDemande>) -> Res<(StatusCode, Json<ent_db::bourses_b5::DemandeVue>)> {
+    st.ent.bourses_fonds_demande_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn passer_en_commission(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::GesteVersion>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_commission_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn accorder_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::AccorderDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn refuser_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::MotiverDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_refuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn annuler_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b5::MotiverDemande>) -> Res<Json<ent_db::bourses_b5::DemandeVue>> {
+    json(st.ent.bourses_fonds_demande_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn historique_demande_fonds(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b5::HistoriqueDemandeVue>>> {
+    json(st.ent.bourses_fonds_demande_historique_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }

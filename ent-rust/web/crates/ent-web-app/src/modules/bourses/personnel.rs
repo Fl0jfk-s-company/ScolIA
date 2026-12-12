@@ -48,6 +48,7 @@ fn Contenu() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| campagnes.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {

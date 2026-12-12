@@ -68,6 +68,7 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
 pub const TABLES_ELEVE: &[TableEleve] = &[
     r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
+    r("brs_fonds_demande", &["id"], "demande au fonds social (socle 26, B5) : élève immuable (garde de la base), ajout seul d'historique, décision définitive ; reste sur la fiche où elle a été déposée, lisible via la fusion"),
     r("brs_piece", &["id"], "pièce justificative d'un dossier de bourse (socle 26, B2) : élève immuable (garde de la base), ajout seul avec retrait daté ; reste sur la fiche du dossier, lisible via la fusion"),
     r("cmp_positionnement", &["id"], "positionnement de compétence (socle 22 C2) : élève immuable (déclencheur de 2444), historique en ajout seul ; reste sur la fiche où il a été saisi, lisible via la fusion ; la synthèse par élève conservé est une suite du lot C3"),
     r("cmp_synthese", &["id"], "synthèse de période (socle 22 C3a) : élève immuable (déclencheur de 2446), historique en ajout seul ; reste sur la fiche où elle a été validée, lisible via la fusion"),
