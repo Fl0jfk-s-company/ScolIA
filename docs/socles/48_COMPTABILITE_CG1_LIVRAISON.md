@@ -95,3 +95,19 @@ Module `modules/comptabilite_achats/` (Leptos), client `ent-web-api/src/comptabi
 Garde-fous visibles : **aucun IBAN complet affiché** (masques du serveur ; l'IBAN saisi part une fois, la zone est vidée) ; clé d'IBAN contrôlée avant l'envoi ; un lot « généré » est dit **non remis, rien n'est payé** ; seules les factures **cochées, affichées et payables** partent dans un lot (les sélections masquées sont comptées) ; le mot de passe de ré-authentification n'est ni gardé ni affiché ; une section refusée est dite (« non accessible avec vos droits »), jamais silencieuse.
 
 Hors de ce lot (déclaré) : lecture automatique de facture et écran à deux couches (CG21), photo du bon de livraison, catalogue et commandes récurrentes (CG3b), création de contrat, relevés bancaires et rapprochement (CG7b), mobile (CG-M1). Parcours navigateur (axe-core, 375 px) à jouer sur la base de démo.
+
+## Pièces entrantes et lecture sans OCR (CG20, CG21 réduit, 2026-12-12)
+
+**Livré** (migration 2978, `ent-db` `comptabilite_pieces.rs` et `comptabilite_lecture.rs`, `ent-pdf` `texte_natif.rs`, routes `/comptabilite/pieces/*`, écran `/web/comptabilite/pieces`) :
+
+- **Dépôt** (canal web ; le canal « mobile » est accepté par le serveur pour l'appli) : type déduit des octets (PDF, PNG, JPEG, WebP seulement), antivirus **avant** toute écriture et en échec fermé (analyse indisponible = dépôt refusé, aucune trace), fichier infecté = pièce en **quarantaine** (empreinte et motif, jamais l'objet, jamais lu, jamais indexé), même fichier = refusé avec le numéro de la première pièce (CCG-95), **original immuable** (SHA-256, triggers), **copie d'affichage désarmée** (PDF sans action de lancement, JPEG sans métadonnées) seule servie, par lien pré-signé court.
+- **Texte natif** des PDF par page (lecteur maison tolérant, flux compressés, polices `ToUnicode`) ; recherche plein texte (casse et accents ignorés).
+- **Lecture par règles** (sans OCR, sans réseau, sans IA) : référence, dates, HT/TVA/TTC, taux, SIREN (Luhn), TVA intracommunautaire, IBAN (mod 97, conservé **masqué**), numéro de commande ; chaque champ porte source, confiance, zone (page, caractères) et version du moteur ; **ancres par fournisseur** apprises à chaque validation ; fournisseur proposé d'après SIREN, TVA ou IBAN.
+- **Contrôles** qui annotent sans bloquer : total incohérent (tolérance des réglages), taux inhabituel, date future ou ancienne, échéance avant la date, SIREN/IBAN à clé fausse, doublon, montant inhabituel, **IBAN imprimé différent de l'IBAN validé = alerte de fraude** (jamais utilisé pour payer), texte qui ressemble à une consigne (traité comme une donnée).
+- **Validation humaine** : la personne saisit la facture (règles de CG6) et coche les valeurs lues qu'elle confirme ; la valeur validée est une **autre ligne** que la valeur machine ; exactitude par fournisseur et par champ ; pièce qui n'est pas une facture classée sans écriture ; rejet avec motif.
+- **Écran à deux couches** : texte du document avec la zone surlignée | champs lus et formulaire de validation préremplis.
+
+**Tests** : `ent-db` `tests_comptabilite_pieces.rs` (3 scénarios sur Postgres, **en mode RLS stricte**), 10 tests purs des règles, 4 tests du lecteur PDF, 6 tests du modèle d'écran, 1 test du client.
+
+**Non fait, déclaré** : OCR (Q-CG47 : une page scannée donne un texte vide, la facture se saisit à la main) ; courriel dédié et plateforme agréée (CG14) ; découpage d'un PDF multi-factures ; index `pg_trgm` ; IA (CG21b, hors lot) ; rectangle d'image des zones (les zones sont des intervalles de caractères) ; parcours navigateur (axe-core, 375 px) non exécuté ici ; tests HTTP de ces routes ajoutés à la liste « sans session et sans droit » mais non exécutés localement (mémoire).
+

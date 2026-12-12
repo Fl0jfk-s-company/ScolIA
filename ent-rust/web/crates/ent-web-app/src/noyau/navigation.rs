@@ -165,6 +165,8 @@ pub const ACHATS: &str = "/web/comptabilite/achats";
 /// Socle 48 (CG6) : factures fournisseurs (droits `factures_fournisseurs.*` ou `comptabilite.lire`).
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures-fournisseurs";
 /// Socle 48 (CG7a) : lots de paiement et virement SEPA (droits `paiements_fournisseurs.*`).
+/// Socle 48 (CG20, CG21) : pièces entrantes, lecture et validation (droits `factures_fournisseurs.*`).
+pub const PIECES_ENTRANTES: &str = "/web/comptabilite/pieces";
 pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements-fournisseurs";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
@@ -664,6 +666,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Factures fournisseurs",
             FACTURES_FOURNISSEURS,
+            NomIcone::Salle,
+        ));
+    }
+    if [
+        "factures_fournisseurs.deposer",
+        "factures_fournisseurs.gerer",
+        "factures_fournisseurs.valider",
+    ]
+    .iter()
+    .any(|a| moteur.a(a))
+    {
+        v.push(entree(
+            "Pièces entrantes",
+            PIECES_ENTRANTES,
             NomIcone::Salle,
         ));
     }
@@ -1363,6 +1379,7 @@ mod tests {
             FOURNISSEURS,
             ACHATS,
             FACTURES_FOURNISSEURS,
+            PIECES_ENTRANTES,
             PAIEMENTS_FOURNISSEURS,
         ] {
             assert!(!sans.contains(&h.to_string()), "{h}");
@@ -1382,9 +1399,14 @@ mod tests {
                 FOURNISSEURS,
                 ACHATS,
                 FACTURES_FOURNISSEURS,
+                PIECES_ENTRANTES,
                 PAIEMENTS_FOURNISSEURS,
             ] {
-                if autre != attendu {
+                // Les droits de factures ouvrent aussi les pièces entrantes (même domaine).
+                let meme_domaine = autre == PIECES_ENTRANTES
+                    && attendu == FACTURES_FOURNISSEURS
+                    && action.starts_with("factures_fournisseurs");
+                if autre != attendu && !meme_domaine {
                     assert!(
                         !v.contains(&autre.to_string()),
                         "{action} ne donne pas {autre}"

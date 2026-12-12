@@ -757,6 +757,29 @@ pub fn composer_facture(
     })
 }
 
+/// Facture saisie depuis une pièce entrante : une facture (jamais un avoir), sans commande, la pièce étant posée par le serveur.
+pub fn composer_facture_piece(
+    fournisseur: &str,
+    reference: &str,
+    jour_facture: &str,
+    echeance: &str,
+    iban_imprime: &str,
+    lignes: &[LigneSaisie],
+) -> Result<DeposerFactureBody, String> {
+    composer_facture(
+        fournisseur,
+        "facture",
+        "",
+        "",
+        reference,
+        jour_facture,
+        echeance,
+        iban_imprime,
+        "",
+        lignes,
+    )
+}
+
 pub fn composer_litige(motif: &str, avoir_attendu: &str) -> Result<OuvrirLitigeBody, String> {
     let avoir_attendu_centimes = match avoir_attendu.trim() {
         "" => None,

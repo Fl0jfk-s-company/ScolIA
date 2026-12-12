@@ -15,6 +15,8 @@ mod lots;
 mod modele;
 
 pub use achats::PageAchats;
+pub use commun::{a_un, message_section, ActionMotif, EditeurLignes, Lignes};
 pub use factures::PageFacturesFournisseurs;
 pub use fournisseurs::PageFournisseurs;
 pub use lots::PagePaiementsFournisseurs;
+pub use modele::composer_facture_piece;

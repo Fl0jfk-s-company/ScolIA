@@ -897,3 +897,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 48, lot CG7a (2026-12-12)
 **2972** `cg7a_paiements` (compte émetteur des virements à IBAN scellé, lots de paiement numérotés LP- avec leurs états, séparation des tâches par contraintes et garde de transitions, lignes de lot en ajout seul, paiements en ajout seul ; gestes du journal ajoutés à la contrainte par lecture de la contrainte courante). Un lot validé ou généré est annulé à la restauration d'une sauvegarde (neutralisation).
+
+### Socle 48, lots CG20 et CG21 réduit (2026-12-12)
+**2978** `cg20_pieces_entrantes` (pièces entrantes numérotées PE- : original immuable avec empreinte SHA-256 unique par entité, copie d'affichage désarmée, quarantaine sans objet ; texte natif par page ; champs lus par la machine par passes ; contrôles de cohérence ; valeurs validées par un humain dans des lignes séparées ; ancres par fournisseur ; gestes ajoutés à la liste fermée). Placée après 2972 dans `migrate.rs` (plage 2960–2979). Aucune colonne binaire (D-036) ; pas d'index `pg_trgm` : la recherche compare le texte plié (casse et accents) par `LIKE` échappé.
+

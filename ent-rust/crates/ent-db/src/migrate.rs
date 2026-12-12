@@ -964,6 +964,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2970_cg4_receptions"),
     m!("2971_cg6_factures"),
     m!("2972_cg7a_paiements"),
+    m!("2978_cg20_pieces_entrantes"),
     // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
     m!("2980_paie_rh11_referentiels"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
