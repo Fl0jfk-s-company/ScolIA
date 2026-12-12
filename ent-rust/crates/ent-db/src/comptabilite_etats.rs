@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn deficit_a_l_actif_et_amortissements_nets() {
         // Immobilisation 1000 € amortie 400 €, fonds propres 500 €, charge de 100 € payée par la banque (déficit).
-        let soldes = [s("215000", 1_000_00), s("281500", -40_000), s("101000", -50_000), s("512000", 10_000), s("606000", 10_000), s("164000", -20_000)];
+        let soldes = [s("215000", 100_000), s("281500", -40_000), s("101000", -50_000), s("512000", 10_000), s("606000", 10_000), s("164000", -20_000)];
         let (p, a, pa, r) = calculer(&soldes);
         assert_eq!(r, -10_000);
         assert_eq!(a, pa);

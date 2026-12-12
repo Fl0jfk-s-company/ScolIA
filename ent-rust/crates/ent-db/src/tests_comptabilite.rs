@@ -517,7 +517,7 @@ async fn fec_ecritures_validees_conforme() {
     donner(&ent, c.etab, c.compta, &["comptabilite.exporter"]).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
-    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 4_550, 0), false, t(9, 13)).await.unwrap();
     // Un brouillard n'apparaît pas au FEC.
     ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 7), fam.id, 100, 0), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
@@ -628,23 +628,23 @@ async fn reprise_de_la_balance_d_ouverture() {
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let l = |n: &str, t: Option<&str>, dd, cc| LigneRepriseBody { compte_numero: n.into(), tiers_numero: t.map(String::from), debit_centimes: dd, credit_centimes: cc };
     let corps = |total_d, total_c, lignes| ReprendreBalanceBody { reference: "Balance 2026-08-31".into(), total_debit_centimes: total_d, total_credit_centimes: total_c, lignes };
-    let bonnes = vec![l("411000", Some(fam.numero.as_str()), 1_200_00, 0), l("512000", None, 3_000_00, 0), l("101000", None, 0, 4_200_00)];
-    interdit(ent.cg_reprendre_balance_a(c.etab, c.compta, COMPTA, c.exercice, &corps(4_200_00, 4_200_00, bonnes.clone()), t(9, 15)).await);
+    let bonnes = vec![l("411000", Some(fam.numero.as_str()), 120_000, 0), l("512000", None, 300_000, 0), l("101000", None, 0, 420_000)];
+    interdit(ent.cg_reprendre_balance_a(c.etab, c.compta, COMPTA, c.exercice, &corps(420_000, 420_000, bonnes.clone()), t(9, 15)).await);
     // Écart avec la balance officielle, déséquilibre, compte de gestion, tiers manquant ou inconnu : refusés, rien d'écrit.
-    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(4_300_00, 4_200_00, bonnes.clone()), t(9, 15)).await);
-    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(4_200_00, 4_200_00, vec![l("512000", None, 100, 0), l("101000", None, 0, 90)]), t(9, 15)).await);
+    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(430_000, 420_000, bonnes.clone()), t(9, 15)).await);
+    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(420_000, 420_000, vec![l("512000", None, 100, 0), l("101000", None, 0, 90)]), t(9, 15)).await);
     invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(100, 100, vec![l("606100", None, 100, 0), l("101000", None, 0, 100)]), t(9, 15)).await);
-    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(1_200_00, 1_200_00, vec![l("411000", None, 1_200_00, 0), l("101000", None, 0, 1_200_00)]), t(9, 15)).await);
-    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(1_200_00, 1_200_00, vec![l("411000", Some("C999999"), 1_200_00, 0), l("101000", None, 0, 1_200_00)]), t(9, 15)).await);
-    let r = ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(4_200_00, 4_200_00, bonnes.clone()), t(9, 16)).await.unwrap();
-    assert_eq!((r.nb_lignes, r.total_centimes), (3, 4_200_00));
+    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(120_000, 120_000, vec![l("411000", None, 120_000, 0), l("101000", None, 0, 120_000)]), t(9, 15)).await);
+    invalide(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(120_000, 120_000, vec![l("411000", Some("C999999"), 120_000, 0), l("101000", None, 0, 120_000)]), t(9, 15)).await);
+    let r = ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(420_000, 420_000, bonnes.clone()), t(9, 16)).await.unwrap();
+    assert_eq!((r.nb_lignes, r.total_centimes), (3, 420_000));
     let e = ent.cg_ecriture_a(c.etab, c.compta, COMPTA, r.ecriture_id).await.unwrap();
     assert_eq!((e.etat.as_str(), e.date_ecriture), ("validee", d(2026, 9, 1)));
     let bal = ent.cg_balance_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap();
-    assert_eq!(bal.iter().map(|x| x.debit_centimes).sum::<i64>(), 4_200_00);
-    assert_eq!(bal.iter().find(|x| x.compte_numero == "411000").unwrap().debit_centimes, 1_200_00);
+    assert_eq!(bal.iter().map(|x| x.debit_centimes).sum::<i64>(), 420_000);
+    assert_eq!(bal.iter().find(|x| x.compte_numero == "411000").unwrap().debit_centimes, 120_000);
     // Une seule fois.
-    en_conflit(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(4_200_00, 4_200_00, bonnes), t(9, 17)).await);
+    en_conflit(ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, c.exercice, &corps(420_000, 420_000, bonnes), t(9, 17)).await);
 }
 
 /// CG16a : sceau posé sur un exercice propre, ajout seul, contrôle conforme puis altération (déclencheurs coupés) détectée.
@@ -833,7 +833,7 @@ async fn fec_conserve_numero_identique_annulation() {
     assert_eq!(un.empreinte, deux.empreinte, "même base, même fichier");
     assert_eq!(un.nb_anomalies, 0);
     // Nouvelle écriture validée : le fichier change, la copie conservée non.
-    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 17)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 4_550, 0), false, t(9, 17)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![b.id] }, t(9, 18)).await.unwrap();
     let trois = ent.cg_fec_enregistrer_a(c.etab, c.compta, COMPTA, c.exercice, t(9, 19)).await.unwrap();
     assert_eq!(trois.numero, 3);
@@ -980,7 +980,7 @@ async fn budget_versions_vote_et_suivi() {
     donner(&ent, c.etab, c.compta, &["budget.voter"]).await;
     let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
     let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 9_000, 1_000), false, t(9, 13)).await.unwrap();
-    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 4_550, 0), false, t(9, 13)).await.unwrap();
     ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
 
     // Droits : voter ne permet pas de préparer ; un professeur n'a rien.
