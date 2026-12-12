@@ -48,6 +48,7 @@ public struct MonBulletin: Decodable, Equatable, Sendable {
 public enum CheminsPaieBulletins {
     public static let liste = "/rh/moi/bulletins"
     public static func detail(_ id: String) -> String { "/rh/moi/bulletins/\(seg(id))" }
+    public static func pdf(_ id: String) -> String { "/rh/moi/bulletins/\(seg(id))/pdf" }
 }
 
 public extension ApiClient {
@@ -56,6 +57,9 @@ public extension ApiClient {
 
     /// Le détail d'un de mes bulletins (l'ouverture est journalisée par le serveur).
     func paieMonBulletin(_ id: String) async throws -> MonBulletin { try await get(CheminsPaieBulletins.detail(id)) }
+
+    /// Mon bulletin en PDF (RH16b) : octets bruts, jamais mis en cache ; chaque ouverture est journalisée par le serveur.
+    func paieMonBulletinPdf(_ id: String) async throws -> Data { try await getBrut(CheminsPaieBulletins.pdf(id)) }
 }
 
 // MARK: - Logique d'écran (mêmes textes que le web et Android)

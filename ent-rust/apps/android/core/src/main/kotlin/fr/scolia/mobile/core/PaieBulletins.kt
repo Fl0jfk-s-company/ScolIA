@@ -50,6 +50,9 @@ data class MonBulletin(
 object CheminsPaieBulletins {
     const val LISTE = "/rh/moi/bulletins"
     fun detail(id: String) = "/rh/moi/bulletins/${ApiClient.seg(id)}"
+
+    /** Le bulletin en PDF (RH16b) : téléchargement binaire par `ApiClient` (voir la PR du coffre mobile). */
+    fun pdf(id: String) = "/rh/moi/bulletins/${ApiClient.seg(id)}/pdf"
 }
 
 /** Mes bulletins, le plus récent d'abord. Jamais mis en cache hors ligne. */

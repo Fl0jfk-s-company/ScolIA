@@ -73,6 +73,14 @@ final class PaieBulletinsTests: XCTestCase {
         }
     }
 
+    func testPdfDuBulletinOctetsBrutsEtListeBlanche() async throws {
+        let s = FauxServeur(["GET /rh/moi/bulletins/\(id)/pdf": (200, "%PDF-1.4 test")])
+        let octets = try await client(s).paieMonBulletinPdf(id)
+        XCTAssertEqual(String(decoding: octets, as: UTF8.self), "%PDF-1.4 test")
+        let texte = try String(contentsOf: Self.dossier.appendingPathComponent("routes.txt"), encoding: .utf8)
+        XCTAssertTrue(texte.contains("GET /rh/moi/bulletins/{id}/pdf"))
+    }
+
     func testMontantsLimites() {
         XCTAssertEqual(PaieBulletins.euros(0), "0,00 €")
         XCTAssertEqual(PaieBulletins.euros(5), "0,05 €")

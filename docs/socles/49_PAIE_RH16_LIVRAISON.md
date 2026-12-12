@@ -10,6 +10,6 @@
 ## Non livré, et pourquoi
 - Le vrai cachet de production (scellement par clé d'établissement) : à brancher avec l'hébergement.
 - Pas de route générique « émettre un document » pour les autres natures (attestations) : le moteur est prêt, les routes viendront avec les écrans du socle 7.
-- Pas de dépôt automatique à la validation du calcul : le dépôt est une action explicite (à relier à la validation dans un second temps).
+- Le dépôt automatique existe côté base (`paie_valider_et_deposer_a` : valide, puis dépose ; la validation reste acquise si le dépôt échoue, rejeu par la route de dépôt) mais **aucune route HTTP ne valide encore un calcul** (RH12b n'expose que la couche base) : la route de validation devra appeler ce service.
 - Le PDF est un bulletin simplifié : les mentions légales de l'employeur (SIRET, convention, congés, cumuls) ne sont pas encore portées par le calcul.
-- Mobile : ouverture du PDF depuis l'appli (téléchargement avec jeton Bearer) à brancher dans une suite ; le coffre mobile (509) montre déjà « Mes documents » de l'agent.
+- Mobile : iOS ouvre le PDF depuis le détail du bulletin (`paieMonBulletinPdf`, feuille de partage, fichier temporaire protégé). Android : chemin et liste blanche prêts (`CheminsPaieBulletins.pdf`), l'écran attend le téléchargement binaire d'`ApiClient` de la PR 509 (non versée).

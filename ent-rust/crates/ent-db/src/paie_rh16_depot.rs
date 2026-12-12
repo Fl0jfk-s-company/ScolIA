@@ -128,6 +128,30 @@ pub fn bulletin_depuis_donnees(donnees: &[DonneeRendu]) -> Option<MonBulletinDto
 }
 
 impl PgEnt {
+    /// Valide un calcul (RH12b) **puis** dépose les bulletins au coffre des salariés (RH16b).
+    ///
+    /// La validation fait foi : elle est acquise même si le dépôt échoue (cachet indisponible, objet non écrit…). Le dépôt est
+    /// alors rendu **en erreur dans le second champ** et se rejoue par `rh_deposer_bulletins_a` sans rien dupliquer.
+    pub async fn paie_valider_et_deposer_a(
+        &self,
+        a: &Acteur<'_>,
+        calcul_id: Uuid,
+        maintenant: chrono::DateTime<chrono::Utc>,
+        moteur: &Moteur<'_>,
+    ) -> Result<
+        (
+            ent_types::paie_rh::CalculPaieDto,
+            Result<DepotBulletinsDto, EntDbError>,
+        ),
+        EntDbError,
+    > {
+        let calcul = self
+            .paie_valider_a(a.etablissement_id, a.user_id, a.role, calcul_id, maintenant)
+            .await?;
+        let depot = self.rh_deposer_bulletins_a(a, calcul_id, moteur).await;
+        Ok((calcul, depot))
+    }
+
     /// Dépose au coffre de chaque salarié son bulletin du calcul `calcul_id` (validé). Rejouable.
     pub async fn rh_deposer_bulletins_a(
         &self,

@@ -73,6 +73,14 @@ class PaieBulletinsTest {
     }
 
     @Test
+    fun chemin_du_pdf_dans_la_liste_blanche() {
+        val chemin = CheminsPaieBulletins.pdf(id)
+        assertEquals("/rh/moi/bulletins/$id/pdf", chemin)
+        val gabarits = File(dossier, "routes.txt").readLines().map { it.trim() }
+        assertTrue(gabarits.contains("GET /rh/moi/bulletins/{id}/pdf"))
+    }
+
+    @Test
     fun montants_limites() {
         assertEquals("0,00 €", PaieBulletins.euros(0))
         assertEquals("0,05 €", PaieBulletins.euros(5))

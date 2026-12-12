@@ -62,13 +62,27 @@ struct EcranMonBulletin: View {
     let id: String
     @State private var bulletin: MonBulletin?
     @State private var erreur: String?
+    @State private var pdf: URL?
+    @State private var pdfEnCours = false
 
     var body: some View {
         List {
             if let e = erreur {
                 Section { MessageErreur(texte: e) }
             } else if let b = bulletin {
-                Section { Text("N° \(b.resume.numero)").font(.footnote) }
+                Section {
+                    Text("N° \(b.resume.numero)").font(.footnote)
+                    if let pdf {
+                        ShareLink(item: pdf) { Label("Ouvrir ou enregistrer le PDF", systemImage: "doc.richtext") }
+                    } else {
+                        Button {
+                            Task { @MainActor in await preparerPdf(b) }
+                        } label: {
+                            Label(pdfEnCours ? "Préparation du PDF…" : "Télécharger le PDF", systemImage: "arrow.down.doc")
+                        }
+                        .disabled(pdfEnCours)
+                    }
+                }
                 ForEach(Array(PaieBulletins.groupes(b).enumerated()), id: \.offset) { _, g in
                     Section(g.titre) {
                         ForEach(Array(g.lignes.enumerated()), id: \.offset) { _, l in
@@ -101,6 +115,27 @@ struct EcranMonBulletin: View {
                 if Task.isCancelled || error is CancellationError { return }
                 erreur = error.localizedDescription
             }
+        }
+    }
+
+    /// Télécharge le PDF dans un fichier temporaire (nom du bulletin), partagé par la feuille système. Jamais conservé.
+    @MainActor
+    private func preparerPdf(_ b: MonBulletin) async {
+        guard let client = modele.client else { return }
+        pdfEnCours = true
+        defer { pdfEnCours = false }
+        do {
+            let octets = try await client.paieMonBulletinPdf(id)
+            let sur = String(b.resume.numero.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
+            let nom = "bulletin-\(sur).pdf"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(nom)
+            try octets.write(to: url, options: [.atomic, .completeFileProtection])
+            pdf = url
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch {
+            if Task.isCancelled || error is CancellationError { return }
+            erreur = error.localizedDescription
         }
     }
 }
