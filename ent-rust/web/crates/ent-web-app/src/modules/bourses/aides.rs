@@ -11,9 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele::{
-    centimes_borne, duree_lisible, euros, options, CIBLES_AIDE, FINANCEURS,
-};
+use super::modele::{centimes_borne, duree_lisible, euros, options, CIBLES_AIDE, FINANCEURS};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
