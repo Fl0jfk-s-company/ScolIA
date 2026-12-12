@@ -718,6 +718,10 @@ name = "ent-paie"
 version = "0.1.0"
 
 [[package]]
+name = "ent-paie-maintien"
+version = "0.1.0"
+
+[[package]]
 name = "ent-pdf"
 version = "0.1.0"
 
