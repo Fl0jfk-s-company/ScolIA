@@ -238,6 +238,8 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/documents/coffre/export".into()),
         ("GET", format!("/documents/coffre/{id}/fichier")),
         ("GET", "/documents/non-ouverts?famille=inscriptions.".into()),
+        ("GET", "/documents/registre".into()),
+        ("GET", format!("/documents/{id}/destinataires")),
         ("GET", format!("/documents/{id}/accuses")),
         ("POST", format!("/documents/{id}/mises-a-disposition")),
         ("POST", format!("/documents/mises-a-disposition/{id}/retrait")),
