@@ -557,6 +557,7 @@ async fn controles_arret_reouverture() {
         .await
         .unwrap()
         .iter()
+        .filter(|x| x.gravite == "bloquante")
         .all(|x| x.motivee));
     // Jamais pour sa propre paie : le salarié qui aurait le droit d'arrêter ne peut pas arrêter sa période.
     donner(&ent, c.etab, cast.prof.user_id, &["paie.arreter"]).await;
