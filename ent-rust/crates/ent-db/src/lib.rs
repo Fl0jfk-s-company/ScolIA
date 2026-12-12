@@ -469,6 +469,7 @@ mod email_change_repo;
 mod recuperation_repo;
 mod perimetre;
 pub mod acces;
+pub mod paiements_mandats;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -937,6 +938,8 @@ mod tests_personnels_p6;
 mod tests_personnels_p10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]

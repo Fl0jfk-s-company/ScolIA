@@ -18766,7 +18766,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// ni l'historique bancaire, ni les mandats SEPA, et ne peut ni créer ni
     /// révoquer de mandat (RS3-01 : le chemin historique `/facturation/*` ne
     /// filtrait pas `est_payeur`, contrairement au chemin `/finances/*`).
-    async fn foyer_ids_parent(
+    pub(crate) async fn foyer_ids_parent(
         &self,
         etablissement_id: Uuid,
         parent_user_id: Uuid,
