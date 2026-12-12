@@ -370,6 +370,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         b0_historique(&mut tx, etab, id, version + 1, geste, acteur).await?;
+        if geste == "annulation" {
+            // Lot B4 : les échéances encore prévues s'annulent avec le dossier ; celles déjà versées restent (trace).
+            sqlx::query("UPDATE brs_echeance SET statut = 'annulee' WHERE etablissement_id = $1 AND dossier_id = $2 AND statut = 'prevue'")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
         if decide {
             let evt = b0_evenement(&mut tx, etab, types::DOSSIER_DECIDE, id, eleve, acteur).await?;
             if matches!(geste, "accord" | "refus") {
