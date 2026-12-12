@@ -70,6 +70,7 @@ mod journee_vs;
 mod materiel;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod postbac;
 pub use personnels_invitation::SaisieAcceptation;
 mod personnels_depart;
 mod personnels_missions;
@@ -206,6 +207,11 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use postbac::{
+    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
+    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
+    UnitePostbac,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

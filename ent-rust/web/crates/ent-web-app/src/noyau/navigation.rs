@@ -161,6 +161,10 @@ pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
+/// Socle 51 : unités post-bac et CPGE (droits `postbac.unites` ou `postbac.cpge`).
+pub const POSTBAC: &str = "/web/postbac";
+/// Socle 51 : colles du colleur (droit `cpge.colles`).
+pub const MES_COLLES: &str = "/web/postbac/colles";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
 pub const PAYEURS_ELEVE: &str = "/web/payeurs";
 pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
@@ -618,6 +622,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("postbac.unites") || moteur.a_etablissement("postbac.cpge") {
+        v.push(entree("Post-bac", POSTBAC, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("cpge.colles") {
+        v.push(entree("Mes colles", MES_COLLES, NomIcone::Ecole));
     }
     if moteur.a_etablissement("comptabilite.lire") {
         v.push(entree("Écritures", ECRITURES_COMPTABLES, NomIcone::Salle));

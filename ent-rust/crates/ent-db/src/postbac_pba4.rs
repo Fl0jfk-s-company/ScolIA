@@ -116,6 +116,23 @@ pub struct NoteColle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct ConventionVue {
+    pub id: Uuid,
+    pub universite_libelle: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
+/// Un membre actif d'un trinôme (une ligne par membre).
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct MembreTrinome {
+    pub trinome_id: Uuid,
+    pub numero: i16,
+    pub eleve_id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct HeuresColleur {
     pub colleur_agent_id: Uuid,
     pub minutes: i64,
@@ -219,6 +236,28 @@ impl PgEnt {
         .map_err(erreur_ecriture)?;
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Conventions d'une unité CPGE (la plus récente d'abord).
+    pub async fn cpge_conventions(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        unite: Uuid,
+    ) -> Result<Vec<ConventionVue>, EntDbError> {
+        self.cpge_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as::<_, ConventionVue>(
+            "SELECT id, universite_libelle, du, au FROM ent_cpge_convention_universite WHERE etablissement_id = $1 AND unite_id = $2 ORDER BY du DESC",
+        )
+        .bind(etab)
+        .bind(unite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
     }
 
     /// PBA-131 : déclare (ou complète) l'inscription parallèle d'un étudiant pour une année. Une seule par étudiant et par année :
@@ -541,6 +580,38 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Trinômes d'une unité pour une année, avec leurs membres à la date donnée (coordination).
+    pub async fn cpge_trinomes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        unite: Uuid,
+        annee: Uuid,
+        jour: NaiveDate,
+    ) -> Result<Vec<MembreTrinome>, EntDbError> {
+        self.cpge_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as::<_, MembreTrinome>(
+            "SELECT t.id AS trinome_id, t.numero, e.id AS eleve_id, btrim(e.nom || ' ' || COALESCE(e.prenom, '')) AS libelle \
+             FROM ent_cpge_trinome t \
+             LEFT JOIN ent_cpge_trinome_membre m ON m.etablissement_id = t.etablissement_id AND m.trinome_id = t.id \
+                  AND m.du <= $4 AND (m.au IS NULL OR m.au > $4) \
+             LEFT JOIN ent_eleve e ON e.id = m.eleve_id AND e.etablissement_id = m.etablissement_id \
+             WHERE t.etablissement_id = $1 AND t.unite_id = $2 AND t.annee_id = $3 AND e.id IS NOT NULL \
+             ORDER BY t.numero, 4",
+        )
+        .bind(etab)
+        .bind(unite)
+        .bind(annee)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
     /// Colloscopes d'une unité et d'une année (coordination).
     pub async fn cpge_colloscopes(
         &self,
@@ -751,6 +822,34 @@ impl PgEnt {
              FROM ent_cpge_colle_note WHERE etablissement_id = $1 AND colle_id = $2 ORDER BY eleve_id, version DESC",
         )
         .bind(etab)
+        .bind(colle)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Étudiants du trinôme d'une colle, à la date de la colle : le colleur de la colle ou la coordination (nom et prénom seulement).
+    pub async fn cpge_colle_membres(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        colle: Uuid,
+    ) -> Result<Vec<crate::postbac_ref::Choix>, EntDbError> {
+        let c = self.colle_a_gerer(etab, acteur, role, colle).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as::<_, crate::postbac_ref::Choix>(
+            "SELECT e.id, btrim(e.nom || ' ' || COALESCE(e.prenom, '')) AS libelle FROM ent_cpge_trinome_membre m \
+             JOIN ent_eleve e ON e.id = m.eleve_id AND e.etablissement_id = m.etablissement_id \
+             WHERE m.etablissement_id = $1 AND m.trinome_id = $2 \
+               AND m.du <= (SELECT (creneau_debut AT TIME ZONE 'Europe/Paris')::date FROM ent_cpge_colle WHERE etablissement_id = $1 AND id = $3) \
+               AND (m.au IS NULL OR m.au > (SELECT (creneau_debut AT TIME ZONE 'Europe/Paris')::date FROM ent_cpge_colle WHERE etablissement_id = $1 AND id = $3)) \
+             ORDER BY 2",
+        )
+        .bind(etab)
+        .bind(c.trinome_id)
         .bind(colle)
         .fetch_all(&mut *tx)
         .await

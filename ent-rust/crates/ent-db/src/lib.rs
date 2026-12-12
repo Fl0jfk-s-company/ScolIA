@@ -409,6 +409,7 @@ pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
 pub mod postbac_pba4;
+pub mod postbac_ref;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 mod paie_rh2;
