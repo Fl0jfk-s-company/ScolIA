@@ -39,6 +39,7 @@ pub fn PageBoursesFamille() -> impl IntoView {
                     .into_any()
             }
         }}
+        <AidesFamille/>
     }
 }
 
@@ -74,5 +75,29 @@ fn Dossier(dossier: DossierBourseFamille, versements: Vec<EcheanceBourseFamille>
             })}
             {dossier.motif_libelle.clone().map(|m| view! { <p>"Motif : "{m}</p> })}
         </section>
+    }
+}
+
+/// Primes et aides locales publiées (lecture seule). Rien à afficher : la section reste absente.
+#[component]
+fn AidesFamille() -> impl IntoView {
+    let aides = LocalResource::new(|| async { session::client().bourses_mes_aides().await });
+    view! {
+        {move || match aides.get() {
+            Some(Ok(a)) if !a.primes.is_empty() || !a.aides_locales.is_empty() => view! {
+                <section class="pile carte" aria-labelledby="brs-aides-famille">
+                    <h2 id="brs-aides-famille" class="vs-section-titre">"Primes et aides locales"</h2>
+                    <ul>
+                        {a.primes.into_iter().map(|p| view! {
+                            <li>{format!("{} — {} {} : ", p.eleve_prenom, p.nature_libelle, p.annee_scolaire)}<strong>{euros(p.montant_centimes)}</strong></li>
+                        }).collect_view()}
+                        {a.aides_locales.into_iter().map(|l| view! {
+                            <li>{format!("{} — {} ({}, {}) {} : ", l.eleve_prenom, l.dispositif_libelle, l.financeur_libelle, l.cible_libelle, l.annee_scolaire)}<strong>{euros(l.montant_centimes)}</strong></li>
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }

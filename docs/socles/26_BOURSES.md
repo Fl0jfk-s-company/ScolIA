@@ -55,12 +55,12 @@ Gardes de la base : pas de suppression ; élève et campagne figés ; refusé et
 | B3 | branchement sur la facturation : déduction de l'accord (`mode = deduction`) au prorata des mois dus, fin de la double source `ent_eleve_bourse` (dès qu'un dossier non annulé existe pour l'élève et l'année, l'ancienne source se tait) ; `mode = famille` ne déduit rien | **fait** (aucune migration ; `finances.rs`, test `b3_accord_du_dossier_deduit_de_la_facture_sans_double_source`) |
 | B4 | versement à la famille **en trois échéances trimestrielles** (`brs_echeance`, migration 2613) pour les accords en mode `famille` : génération, versement daté avec référence, annulation avec le dossier ; lecture famille (`GET /moi/bourses/echeances`, jamais la référence du versement) ; liste filtrable pour la comptabilité (`GET /bourses/echeances?statut=&trimestre=`) ; écrans web (personnel et famille). Reste : reliquat après déduction, rapprochement avec le socle 25 | **fait** (API `/bourses/dossiers/{id}/echeances`, `/bourses/echeances/{id}/versement`) |
 | B5 | fonds social : commission, décision anonymisée, plafond annuel | à faire |
-| B6 | aides locales (région, département), quotient familial | à faire |
-| B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis) ; reprise des bourses de l'ancien modèle | à faire |
+| B6 | aides locales (région, département, commune, établissement) avec plafond par élève et budget, règlement publié aux familles ; quotient familial en ajout seul | **fait** (migration 2521) ; routes `/bourses/aides…`, `/bourses/quotient`, écran `/web/bourses/aides` |
+| B7 | primes (internat, équipement, reprise d'études, mérite : §3 bis), cumul avec la bourse sous 4 000 € | **fait** (migration 2522). Reste : reprise des bourses de l'ancien modèle |
 | B1b | avis de décision aux responsables et à l'élève majeur (sans montant ni motif) ; pièces justificatives (lot B2 de code, migration 2612) ; écrans web du personnel `/web/bourses` | **fait** (branche, à verser) |
-| B7b | recours et nouvelle demande après refus ou changement de situation (Q4) | à faire |
+| B7b | recours et nouvelle demande après refus ou changement de situation (Q4) | **fait** (migration 2522) : un recours accepté ouvre un dossier de remplacement |
 | B8 | écrans web (Leptos) et mobile | à faire |
-| B9 | tableau de bord : taux de dossiers instruits, délais, montants par échelon ; export | à faire |
+| B9 | tableau de bord : taux de dossiers décidés, délai moyen, montants par échelon, primes, recours ouverts | **fait** (`GET /bourses/campagnes/{id}/pilotage`, sans identité). Reste : export |
 
 ## 7. Questions ouvertes
 

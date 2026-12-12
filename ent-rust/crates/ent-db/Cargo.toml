@@ -20,6 +20,7 @@ ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
 ent-discipline = { path = "../ent-discipline" }
 ent-visio = { path = "../ent-visio" }
+ent-ia = { path = "../ent-ia" }
 ent-mail = { path = "../ent-mail" }
 ent-sms = { path = "../ent-sms" }
 ent-push = { path = "../ent-push" }
