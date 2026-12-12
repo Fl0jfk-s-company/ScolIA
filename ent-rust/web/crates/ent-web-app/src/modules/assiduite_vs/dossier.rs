@@ -226,6 +226,7 @@ fn DossierEleve(eleve_id: Uuid) -> impl IntoView {
         OptionSegment::new("decompte", "Décompte"),
         OptionSegment::new("suivi", "Contacts et courriers"),
         OptionSegment::new("chronologie", "Chronologie"),
+        OptionSegment::new("annuel", "Dossier annuel"),
     ];
     view! {
         {move || match fiche.get() {
@@ -240,6 +241,7 @@ fn DossierEleve(eleve_id: Uuid) -> impl IntoView {
             "absences" => view! { <OngletAbsences episodes=episodes natures=natures_liste recharger=recharger/> }.into_any(),
             "decompte" => view! { <OngletDecompte decompte=decompte/> }.into_any(),
             "suivi" => view! { <OngletSuivi suivi=suivi eleve_id=eleve_id/> }.into_any(),
+            "annuel" => view! { <super::dossier_annuel::OngletDossierAnnuel eleve_id=eleve_id/> }.into_any(),
             "chronologie" => view! { <OngletChronologie episodes=episodes decompte=decompte suivi=suivi/> }.into_any(),
             _ => view! { <OngletResume episodes=episodes decompte=decompte vue=vue/> }.into_any(),
         }}

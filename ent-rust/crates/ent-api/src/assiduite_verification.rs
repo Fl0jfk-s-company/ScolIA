@@ -36,6 +36,13 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/retards/lot", post(retards_en_lot))
         .route("/assiduite/retards/repetes", get(retards_repetes))
         .route("/assiduite/retards/{id}/annulation", post(annuler_retard))
+        .route("/assiduite/eleves/{eleve_id}/dossier-annuel", get(dossier_annuel).post(dossier_annuel_ouvrir))
+        .route("/assiduite/eleves/{eleve_id}/dossier-annuel/evenements", post(dossier_evenement))
+        .route("/assiduite/eleves/{eleve_id}/dossier-annuel/referent", post(dossier_referent))
+        .route("/assiduite/eleves/{eleve_id}/dossier-annuel/cloture", post(dossier_cloture))
+        .route("/assiduite/dossier-annuel/evenements/{id}/annulation", post(dossier_evenement_annuler))
+        .route("/moi/eleves/{eleve_id}/dossier-assiduite", get(dossier_famille))
+        .route("/vs/signalements/{id}/transmission", get(transmission_lire).post(transmission_noter))
         .route("/assiduite/eleves/{eleve_id}/retards", get(retards_eleve))
 }
 
@@ -226,4 +233,42 @@ async fn retards_repetes(State(st): State<AppState>, s: EntSession, Query(f): Qu
 
 async fn annuler_retard(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as7::AnnulerRetard>) -> Res<Json<ent_db::assiduite_as7::RetardVue>> {
     st.ent.retard_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(Json).map_err(map_db)
+}
+
+// ── Lot AS9a : dossier annuel d'assiduité et trace de transmission d'un signalement ──────────────────
+
+async fn dossier_annuel(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<Option<ent_db::assiduite_as9::DossierVue>>> {
+    st.ent.dossier_annuel_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
+async fn dossier_annuel_ouvrir(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ent_db::assiduite_as9::DossierVue>> {
+    st.ent.dossier_annuel_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
+async fn dossier_evenement(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as9::AjouterEvenement>) -> Res<(StatusCode, Json<ent_db::assiduite_as9::EvenementVue>)> {
+    st.ent.dossier_evenement_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, c).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn dossier_referent(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as9::DesignerReferent>) -> Res<Json<ent_db::assiduite_as9::DossierVue>> {
+    st.ent.dossier_referent_designer_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, c).await.map(Json).map_err(map_db)
+}
+
+async fn dossier_cloture(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ent_db::assiduite_as9::DossierVue>> {
+    st.ent.dossier_annuel_clore_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
+async fn dossier_evenement_annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as9::AnnulerEvenement>) -> Res<Json<ent_db::assiduite_as9::EvenementVue>> {
+    st.ent.dossier_evenement_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(Json).map_err(map_db)
+}
+
+async fn dossier_famille(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ent_db::assiduite_as9::DossierFamilleVue>> {
+    st.ent.dossier_annuel_famille_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id).await.map(Json).map_err(map_db)
+}
+
+async fn transmission_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Option<ent_db::assiduite_as9::TransmissionVue>>> {
+    st.ent.signalement_transmission_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn transmission_noter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::assiduite_as9::NoterTransmission>) -> Res<(StatusCode, Json<ent_db::assiduite_as9::TransmissionVue>)> {
+    st.ent.signalement_transmission_noter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
 }

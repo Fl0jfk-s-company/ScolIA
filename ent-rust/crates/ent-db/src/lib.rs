@@ -27,6 +27,7 @@ pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
 pub mod assiduite_as7;
+pub mod assiduite_as9;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;
@@ -1018,6 +1019,8 @@ mod garde_paie_rh0;
 mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]

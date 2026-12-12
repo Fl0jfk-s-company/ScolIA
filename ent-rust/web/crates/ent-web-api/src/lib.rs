@@ -76,6 +76,7 @@ mod personnels_invitation;
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;
 mod paie_rh6;
+mod dossier_annuel;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
@@ -114,6 +115,10 @@ pub use communication::{
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
 pub use dossier::ResultatLien;
+pub use dossier_annuel::{
+    DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
+    TYPES_EVENEMENT_DOSSIER,
+};
 pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,

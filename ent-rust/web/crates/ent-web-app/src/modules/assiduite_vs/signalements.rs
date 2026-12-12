@@ -9,8 +9,8 @@
 //! l'académie (R-AS26) : « transmis » est la trace d'un geste fait par une personne.
 //!
 //! Ce qui n'existe pas encore côté serveur (lot AS9) est **dit à l'écran** et n'est pas simulé :
-//! validation par passkey, dossier annuel d'événements, export par profil académique, note de
-//! transmission (date, outil, personne).
+//! validation par passkey, export par profil académique, profils académiques. Livrés au lot AS9a : le dossier annuel
+//! d'événements (onglet du dossier de l'élève) et la trace de la transmission (date, outil, référence).
 
 use std::collections::HashMap;
 
@@ -31,6 +31,7 @@ use super::dossier_modele::{
     lignes_dossier_signalement, lire_mois, phrase_rectification, resume_signalement,
     ton_statut_signalement, EtatSeuil,
 };
+use super::dossier_annuel::TransmissionSignalementBloc;
 use super::modele::libelle_periode_avis;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -40,11 +41,9 @@ use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 
 /// Ce que l'écran liste comme « manquant » : le serveur n'a pas encore ces fonctions (lot AS9).
-pub const MANQUE_AS9: [&str; 5] = [
-    "Le dossier annuel d'événements (entretiens, commission éducative, référent, engagements) : seules les absences, contacts, courriers et rectifications sont rassemblés.",
+pub const MANQUE_AS9: [&str; 3] = [
     "La validation par la direction avec ré-authentification (passkey) : aujourd'hui, un clic de confirmation.",
     "L'export du signalement (PDF, CSV) selon le profil de l'académie.",
-    "La trace de la transmission (date, outil utilisé, personne) : « Noter comme transmis » n'enregistre que l'état.",
     "Les profils académiques (niveaux et seuils de persistance, âge au-delà duquel le niveau pénal est désactivé).",
 ];
 
@@ -351,6 +350,9 @@ fn ListeSignalements(
                                 }}
                                 <p><a href=href aria-label=accessible_dossier>"Ouvrir le dossier d'assiduité"</a></p>
                             </details>
+                            {(statut == "emis").then(|| view! {
+                                <TransmissionSignalementBloc signalement=id peut_noter=moteur.get_untracked().peut_gerer_discipline()/>
+                            })}
                             {valide.then(|| view! {
                                 <p class="texte-attenue">
                                     "Validé : ScolIA n'envoie rien à l'académie. Transmettez le signalement par l'outil de votre académie, puis notez-le ici."
@@ -568,7 +570,7 @@ mod tests {
 
     #[test]
     fn le_manque_est_dit() {
-        assert_eq!(MANQUE_AS9.len(), 5);
+        assert_eq!(MANQUE_AS9.len(), 3);
         assert!(MANQUE_AS9.iter().any(|m| m.contains("passkey")));
         assert!(MANQUE_AS9
             .iter()
