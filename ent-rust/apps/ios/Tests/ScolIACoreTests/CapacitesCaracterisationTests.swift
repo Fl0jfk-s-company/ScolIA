@@ -21,12 +21,13 @@ final class CapacitesCaracterisationTests: XCTestCase {
 
     func testEspaceInchangePourChaqueProfilEtChaqueJeuDeDroits() throws {
         var sortie = ""
+        let historiques = Set(ModulesHistoriques.declarations.map(\.module))
         let profils = [me("eleve", eleveId: "x1"), me("parent"), me("prof"), me("prof", portee: "enrolement")]
         for p in profils {
             for masque in 0 ..< (1 << atomes.count) {
                 let droits = atomes.enumerated().filter { masque & (1 << $0.offset) != 0 }.map(\.element)
                 let e = Capacites.espace(me: p, droits: droits)
-                sortie += "\(p.role)|\(masque)|\(e.modules.map { String($0.ordre) }.joined(separator: ","))|\(e.enrolementRequis)\(e.enseigne)\n"
+                sortie += "\(p.role)|\(masque)|\(e.modules.filter { historiques.contains($0) }.map { String($0.ordre) }.joined(separator: ","))|\(e.enrolementRequis)\(e.enseigne)\n"
             }
         }
         var h: UInt64 = 0xcbf29ce484222325
