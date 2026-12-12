@@ -315,6 +315,16 @@ pub enum Action {
     PaieLireAgrege,
     /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
     RhEtatsExporter,
+    /// Voir le régime de chaque engagement et ce que ScolIA fait pour lui.
+    RhRegimeLire,
+    /// Confirmer, corriger ou changer le régime d'un engagement.
+    RhRegimeConfirmer,
+    /// Déclarer les payeurs externes de l'établissement (formats, dates limites).
+    RhPayeurParametrer,
+    /// Arrêter et signer l'état mensuel remis à un payeur externe.
+    RhEtatArreter,
+    /// Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires).
+    RhPublicGerer,
     // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
     /// Lire les écritures, journaux, balances et le plan comptable.
     ComptabiliteLire,
@@ -933,7 +943,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 382] = [
+    pub const TOUTES: [Action; 387] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1269,6 +1279,11 @@ impl Action {
         Action::PaiePayer,
         Action::PaieLireAgrege,
         Action::RhEtatsExporter,
+        Action::RhRegimeLire,
+        Action::RhRegimeConfirmer,
+        Action::RhPayeurParametrer,
+        Action::RhEtatArreter,
+        Action::RhPublicGerer,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         Action::ComptabiliteLire,
         Action::ComptabiliteSaisir,
@@ -1498,6 +1513,11 @@ impl Action {
             Self::PaiePayer => "paie.payer",
             Self::PaieLireAgrege => "paie.lire_agrege",
             Self::RhEtatsExporter => "rh.etats.exporter",
+            Self::RhRegimeLire => "rh.regime.lire",
+            Self::RhRegimeConfirmer => "rh.regime.confirmer",
+            Self::RhPayeurParametrer => "rh.payeur.parametrer",
+            Self::RhEtatArreter => "rh.etat.arreter",
+            Self::RhPublicGerer => "rh.public.gerer",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
             Self::ComptabiliteValider => "comptabilite.valider",
@@ -1886,6 +1906,11 @@ impl Action {
             Self::PaiePayer => "Préparer le fichier des nets à payer via la comptabilité",
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
             Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
+            Self::RhRegimeLire => "Voir le régime de chaque engagement et ce que ScolIA fait pour lui",
+            Self::RhRegimeConfirmer => "Confirmer, corriger ou changer le régime d'un engagement",
+            Self::RhPayeurParametrer => "Déclarer les payeurs externes de l'établissement (formats, dates limites)",
+            Self::RhEtatArreter => "Arrêter et signer l'état mensuel remis à un payeur externe",
+            Self::RhPublicGerer => "Suivre les contrats de l'EPLE (AED, AESH, PEC, vacataires)",
             Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
             Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
             Self::ComptabiliteValider => "Valider, contrepasser les écritures et clore une période comptable",
@@ -2360,6 +2385,11 @@ impl Action {
             | Self::PaiePayer
             | Self::PaieLireAgrege
             | Self::RhEtatsExporter
+            | Self::RhRegimeLire
+            | Self::RhRegimeConfirmer
+            | Self::RhPayeurParametrer
+            | Self::RhEtatArreter
+            | Self::RhPublicGerer
             | Self::ComptabiliteLire
             | Self::ComptabiliteSaisir
             | Self::ComptabiliteValider
@@ -5250,7 +5280,7 @@ mod f1_droits_fins {
         }
     }
 
-    /// Socle 49, lot RH0 : les 27 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les 27 droits RH et paie (32 avec les 5 droits des lots RH23 à RH25) (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -5260,7 +5290,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 27, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 32, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());

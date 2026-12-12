@@ -416,6 +416,10 @@ mod comptabilite_budget;
 mod comptabilite_faits;
 mod comptabilite_fec;
 mod comptabilite_plan;
+mod paie_rh23;
+mod paie_rh2c;
+mod paie_rh24;
+mod paie_rh25;
 mod paie_rh3;
 mod paie_rh11;
 mod conseils_b3;
@@ -1134,6 +1138,14 @@ mod tests_postbac_pba7;
 mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh23;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh24;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh25;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]

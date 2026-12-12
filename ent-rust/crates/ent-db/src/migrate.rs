@@ -974,6 +974,15 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2451_competences_c7a_echelles_motifs"),
     // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
     m!("2602_brouillons_action"),
+    // Socle 49 (paie), lots RH23 (3061 : régimes d'engagement, garde R-RH81 ; étend aussi les gestes du journal RH pour RH24 et RH25),
+    // RH24 (3062 : payeurs externes, états mensuels, lignes typées, contestations) et RH25 (3063 : suivi des contrats de l'EPLE,
+    // AESH par élève). **Fin de tableau**, règle 38 ; leurs fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("3061_paie_rh23_regimes_engagement"),
+    m!("3062_paie_rh24_etats_payeurs"),
+    m!("3063_paie_rh25_contrats_publics"),
+    // Socle 49 (paie), lot RH2c (2983 : postes, candidats purgés, DPAE attestée, titres de séjour, liens d'embauche à usage unique ;
+    // numéro de la plage 2980–2999, **fin de tableau**, règle 38 : le dernier à étendre les gestes du journal RH). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2983_paie_rh2c_recrutement_dpae"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
