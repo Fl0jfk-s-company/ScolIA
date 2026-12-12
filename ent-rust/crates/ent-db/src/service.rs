@@ -14959,17 +14959,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .find(|m| m.id == n.matiere_id)
                     .map(|m| m.code.clone())
                     .unwrap_or_else(|| "?".into());
-                let note_20 = if n.sur > 0.0 {
-                    n.valeur * 20.0 / n.sur
-                } else {
-                    n.valeur
-                };
+                // EX0 (XD2, XD3) : seules les notes publiées sont lues (`list_for_eleve`) et
+                // elles sortent telles quelles, avec leur barème, sans recalcul sur 20.
                 lignes.push(LigneNotanet {
                     ine: e.ine.clone().unwrap_or_default(),
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
                     matiere,
-                    note_sur_20: note_20,
+                    note: n.valeur,
+                    sur: n.sur,
                 });
             }
         }
