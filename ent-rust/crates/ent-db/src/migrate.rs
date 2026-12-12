@@ -955,6 +955,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2964_cg1_ecritures"),
     // Socle 48, lot CG1 (suite) : 2965 analytique à axes fixes (axes, sections, répartition des lignes) .
     m!("2965_cg1_analytique"),
+    // Socle 48, lot CG19 : 2991 paramètres réglementaires datés et notes de version (ajout seul).
+    m!("2991_cg19_reglementation"),
     // Socle 48, lot CG2 : 2966 budget en versions (brouillon, proposé, voté ; lignes par compte de charge ou de produit).
     m!("2966_cg2_budget"),
     // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
