@@ -61,10 +61,10 @@ mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
 mod finances;
-mod ia;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
+mod ia;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -186,6 +186,7 @@ pub use ent_types::edt::EdtCreneauDto as Creneau;
 pub use ent_types::finances as types_finances;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
+pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::portail as types_portail;
@@ -194,7 +195,6 @@ pub use ent_types::referentiel::{
     EnseignementDto as EnseignementApi, RapportAmorcageDto as RapportAmorcageApi,
     ServiceDto as ServiceApi,
 };
-pub use ent_types::ia as ia_types;
 pub use ent_types::rgpd_droits as rgpd_droits_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;
 pub use ent_types::rgpd_violations as rgpd_violations_types;
