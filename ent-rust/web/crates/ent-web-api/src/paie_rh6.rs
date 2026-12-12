@@ -2,6 +2,7 @@
 //! sécurité au travail (`/rh/sst/*`, RH7) d'`ent-api`, inchangés. Types d'`ent-types::paie_rh6` et `paie_rh7`.
 
 use chrono::NaiveDate;
+use ent_types::paie_rh21::{CampagneDto, NoteVersionDto};
 use ent_types::paie_rh6::{EcheanceFaiteDto, EcheanceSuiviDto, RecalculEcheancesDto};
 use ent_types::paie_rh7::{AccidentDto, AffichageEtatDto, DuerpVersionDto, VisiteDto};
 use serde_json::json;
@@ -110,5 +111,65 @@ impl ApiClient {
             Some(json!({ "code": code, "verifie_le": verifie_le, "conforme": conforme, "note": note })),
         )
         .await
+    }
+
+    /// `GET /paie/campagne/{annee}` : campagne de fin d'année (RH21).
+    pub async fn paie_campagne(&self, annee: i32) -> Result<CampagneDto, ApiError> {
+        self.appel(Methode::Get, &format!("/paie/campagne/{annee}"), None)
+            .await
+    }
+
+    /// `POST /paie/campagne/{annee}/etapes/{code}/faite` : étape faite avec sa preuve.
+    pub async fn paie_campagne_etape_faite(
+        &self,
+        annee: i32,
+        code: &str,
+        preuve: &str,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/paie/campagne/{annee}/etapes/{code}/faite"),
+                Some(json!({ "preuve_note": preuve })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /paie/notes-version?annee=` : notes de version d'une année.
+    pub async fn paie_notes_version(&self, annee: i32) -> Result<Vec<NoteVersionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/notes-version?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paie/notes-version` : rédige une note de version.
+    pub async fn paie_note_rediger(
+        &self,
+        annee: i32,
+        titre: &str,
+        contenu: &str,
+    ) -> Result<NoteVersionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/paie/notes-version",
+            Some(json!({ "annee": annee, "titre": titre, "contenu": contenu })),
+        )
+        .await
+    }
+
+    /// `POST /paie/notes-version/{id}/signature` : signature par une autre personne que le rédacteur.
+    pub async fn paie_note_signer(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/paie/notes-version/{id}/signature"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
     }
 }

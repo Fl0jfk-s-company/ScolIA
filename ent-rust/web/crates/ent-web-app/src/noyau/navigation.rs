@@ -23,6 +23,7 @@ pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
 /// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
+pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
@@ -487,6 +488,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_parametrer_paie() {
+        v.push(entree("Campagne de paie", CAMPAGNE_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_gerer_sst() {
         v.push(entree(

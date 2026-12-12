@@ -110,6 +110,11 @@ impl DroitsMoteur {
         self.a("rh.dossier.gerer")
     }
 
+    /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
+    pub fn peut_parametrer_paie(&self) -> bool {
+        self.a("rh.parametrer")
+    }
+
     /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
     pub fn peut_gerer_sst(&self) -> bool {
         self.a("rh.sst.gerer")

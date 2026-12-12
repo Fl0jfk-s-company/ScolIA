@@ -57,6 +57,7 @@ pub mod messagerie;
 pub mod messagerie_suivi;
 pub mod notifications;
 pub mod offre_gestion;
+pub mod paie_campagne;
 pub mod paie_echeances;
 pub mod paie_sante_securite;
 pub mod palette;
