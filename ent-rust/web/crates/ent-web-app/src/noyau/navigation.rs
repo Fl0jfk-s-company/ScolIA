@@ -22,6 +22,10 @@ pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
 pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
+/// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
+pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+/// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
+pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
 /// Préparation de la répartition N+1 (socle 6, P11d) : réservée à `services.gerer`.
 pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
@@ -480,6 +484,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MON_ESPACE_PERSONNEL,
             NomIcone::Personne,
         ));
+    }
+    if droits.personnel && moteur.peut_lire_echeances_rh() {
+        v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_gerer_sst() {
+        v.push(entree("Santé et sécurité", SANTE_SECURITE_RH, NomIcone::Personne));
     }
     if droits.personnel && moteur.peut_gerer_services() {
         v.push(entree(

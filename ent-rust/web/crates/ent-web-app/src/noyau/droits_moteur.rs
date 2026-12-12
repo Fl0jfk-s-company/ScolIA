@@ -100,6 +100,21 @@ impl DroitsMoteur {
         self.a("services.gerer")
     }
 
+    /// Lire le tableau des échéances RH (`rh.echeances.lire`, socle 49).
+    pub fn peut_lire_echeances_rh(&self) -> bool {
+        self.a("rh.echeances.lire")
+    }
+
+    /// Tenir les dossiers RH : marquer une échéance faite, recalculer (`rh.dossier.gerer`, socle 49).
+    pub fn peut_gerer_dossiers_rh(&self) -> bool {
+        self.a("rh.dossier.gerer")
+    }
+
+    /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
+    pub fn peut_gerer_sst(&self) -> bool {
+        self.a("rh.sst.gerer")
+    }
+
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
