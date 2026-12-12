@@ -1333,6 +1333,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pai_piece", "sante", Portee::Etablissement).perso().sante().fichiers(Fichiers::ObjetAvecResidu).export(),
     t("ent_pai_signature", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_pai_version_instantane", "sante", Portee::Etablissement).perso().sante().export(),
+    t("ent_paie_campagne_etape", "paie_rh", Portee::Etablissement),
+    t("ent_paie_note_version", "paie_rh", Portee::Etablissement),
     t("ent_paie_param_employeur", "paie_rh", Portee::Etablissement),
     t("ent_paie_parametre", "paie_rh", Portee::ReferentielGlobal),
     t("ent_param_eleve_champ", "structure_scolaire", Portee::Etablissement),

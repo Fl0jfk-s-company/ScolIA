@@ -85,6 +85,7 @@ pub mod materiel;
 pub mod paie_rh;
 pub mod paie_rh6;
 pub mod paie_rh7;
+pub mod paie_rh21;
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;
