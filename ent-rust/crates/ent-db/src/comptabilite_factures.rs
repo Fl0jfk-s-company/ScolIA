@@ -1307,9 +1307,17 @@ async fn fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> R
         .ok_or_else(introuvable)
 }
 
-/// Rattache à la fiche qui absorbe les lignes d'une table portant `fournisseur_id` ; rend leur nombre.
+/// Rattache à la fiche qui absorbe les lignes d'une table portant `fournisseur_id` ; rend leur nombre. Requêtes écrites en dur
+/// (aucun nom de table dynamique).
 async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uuid, cible: Uuid) -> Result<i64, EntDbError> {
-    let sql = format!("UPDATE {table} SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2");
-    let n = sqlx::query(&sql).bind(etab).bind(source).bind(cible).execute(conn).await.map_err(db)?.rows_affected();
+    let sql = match table {
+        "ent_cg_demande" => "UPDATE ent_cg_demande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        "ent_cg_commande" => "UPDATE ent_cg_commande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        "ent_cg_contrat" => "UPDATE ent_cg_contrat SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        "ent_cg_facture_fournisseur" => "UPDATE ent_cg_facture_fournisseur SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        "ent_cg_catalogue_article" => "UPDATE ent_cg_catalogue_article SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
+        _ => return Err(refus("table de rattachement inconnue")),
+    };
+    let n = sqlx::query(sql).bind(etab).bind(source).bind(cible).execute(conn).await.map_err(db)?.rows_affected();
     Ok(i64::try_from(n).unwrap_or(i64::MAX))
 }
