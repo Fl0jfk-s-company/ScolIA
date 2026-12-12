@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
-use ent_db::ia_conversations::{AuteurMessage, ConversationResume, PreferenceIa};
 use axum::{Json, Router};
+use ent_db::ia_conversations::{AuteurMessage, ConversationResume, PreferenceIa};
 use ent_db::ia_repo::IaReglageModif;
 use ent_ia::{Mode, NiveauConfirmation, Profil, Refus};
 use ent_ia_fournisseurs::mistral::{ConfigMistral, Mistral, MODELE_PAR_DEFAUT};
@@ -39,10 +39,22 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
         .route("/ia/taches/{tache}", post(lancer_tache))
-        .route("/ia/conversations", post(conversation_creer).get(conversations_lister))
-        .route("/ia/conversations/{id}", get(conversation_lire).delete(conversation_effacer))
-        .route("/ia/conversations/{id}/messages", post(conversation_ajouter))
-        .route("/ia/preferences", get(preference_lire).put(preference_poser))
+        .route(
+            "/ia/conversations",
+            post(conversation_creer).get(conversations_lister),
+        )
+        .route(
+            "/ia/conversations/{id}",
+            get(conversation_lire).delete(conversation_effacer),
+        )
+        .route(
+            "/ia/conversations/{id}/messages",
+            post(conversation_ajouter),
+        )
+        .route(
+            "/ia/preferences",
+            get(preference_lire).put(preference_poser),
+        )
         .route("/ia/formation/suivie", post(formation_suivie))
 }
 
@@ -84,14 +96,22 @@ fn dto(r: ent_ia::Reglage) -> ReglagesIaDto {
 
 async fn etat(State(s): State<AppState>, se: EntSession) -> Res<Json<EtatIaDto>> {
     let profil = profil_de(&se)?;
-    let r = s.ent.ia_reglage(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    let r = s
+        .ent
+        .ia_reglage(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
     let taches = if r.actif {
         s.ent
             .ia_taches_etat(se.etablissement_id, se.user_id, &se.role, profil)
             .await
             .map_err(map_db)?
             .into_iter()
-            .map(|(code, avec_modele, ouverte)| TacheEtatDto { code: code.to_string(), avec_modele, ouverte })
+            .map(|(code, avec_modele, ouverte)| TacheEtatDto {
+                code: code.to_string(),
+                avec_modele,
+                ouverte,
+            })
             .collect()
     } else {
         Vec::new()
@@ -107,10 +127,18 @@ async fn etat(State(s): State<AppState>, se: EntSession) -> Res<Json<EtatIaDto>>
 
 async fn reglages(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglagesIaDto>> {
     se.require_staff()?;
-    s.ent.ia_reglage(se.etablissement_id, se.user_id, &se.role).await.map(|r| Json(dto(r))).map_err(map_db)
+    s.ent
+        .ia_reglage(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(|r| Json(dto(r)))
+        .map_err(map_db)
 }
 
-async fn modifier_reglages(State(s): State<AppState>, se: EntSession, Json(b): Json<ModifReglagesIaBody>) -> Res<Json<ReglagesIaDto>> {
+async fn modifier_reglages(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ModifReglagesIaBody>,
+) -> Res<Json<ReglagesIaDto>> {
     se.require_staff()?;
     let m = IaReglageModif {
         actif: b.actif,
@@ -122,24 +150,50 @@ async fn modifier_reglages(State(s): State<AppState>, se: EntSession, Json(b): J
         quota_famille_jour: b.quota_famille_jour,
         quota_eleve_jour: b.quota_eleve_jour,
     };
-    s.ent.ia_parametrer(se.etablissement_id, se.user_id, &se.role, &m).await.map(|r| Json(dto(r))).map_err(map_db)
+    s.ent
+        .ia_parametrer(se.etablissement_id, se.user_id, &se.role, &m)
+        .await
+        .map(|r| Json(dto(r)))
+        .map_err(map_db)
 }
 
 /// Coupe-circuit : coupe l'assistant tout de suite, sans rien effacer. Redemander est sans effet.
 async fn coupe_circuit(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglagesIaDto>> {
     se.require_staff()?;
-    s.ent.ia_desactiver(se.etablissement_id, se.user_id, &se.role).await.map(|r| Json(dto(r))).map_err(map_db)
+    s.ent
+        .ia_desactiver(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(|r| Json(dto(r)))
+        .map_err(map_db)
 }
 
-async fn ouvrir_tache(State(s): State<AppState>, se: EntSession, Json(b): Json<OuvrirTacheIaBody>) -> Res<StatusCode> {
+async fn ouvrir_tache(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<OuvrirTacheIaBody>,
+) -> Res<StatusCode> {
     se.require_staff()?;
-    let profil = Profil::depuis(&b.profil).ok_or((StatusCode::UNPROCESSABLE_ENTITY, "profil inconnu".to_string()))?;
+    let profil = Profil::depuis(&b.profil).ok_or((
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "profil inconnu".to_string(),
+    ))?;
     let niveau = match b.niveau_minimal.as_deref() {
         None => None,
-        Some(n) => Some(NiveauConfirmation::depuis(n).ok_or((StatusCode::UNPROCESSABLE_ENTITY, "niveau inconnu".to_string()))?),
+        Some(n) => Some(NiveauConfirmation::depuis(n).ok_or((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "niveau inconnu".to_string(),
+        ))?),
     };
     s.ent
-        .ia_tache_ouvrir(se.etablissement_id, se.user_id, &se.role, &b.tache, profil, b.ouverte, niveau)
+        .ia_tache_ouvrir(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &b.tache,
+            profil,
+            b.ouverte,
+            niveau,
+        )
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
@@ -147,21 +201,40 @@ async fn ouvrir_tache(State(s): State<AppState>, se: EntSession, Json(b): Json<O
 
 async fn fournisseur(State(s): State<AppState>, se: EntSession) -> Res<Json<FournisseurIaDto>> {
     se.require_staff()?;
-    let modele = s.ent.ia_fournisseur_en_vigueur(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
-    Ok(Json(FournisseurIaDto { code: "mistral".to_string(), cle_presente: mistral().is_some(), modele_en_vigueur: modele }))
+    let modele = s
+        .ent
+        .ia_fournisseur_en_vigueur(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(FournisseurIaDto {
+        code: "mistral".to_string(),
+        cle_presente: mistral().is_some(),
+        modele_en_vigueur: modele,
+    }))
 }
 
-async fn regler_fournisseur(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglerFournisseurIaBody>) -> Res<Json<FournisseurIaDto>> {
+async fn regler_fournisseur(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglerFournisseurIaBody>,
+) -> Res<Json<FournisseurIaDto>> {
     se.require_staff()?;
     if b.actif && mistral().is_none() {
-        return Err((StatusCode::CONFLICT, "Le fournisseur n'est pas branché : la clé d'exploitation est absente.".into()));
+        return Err((
+            StatusCode::CONFLICT,
+            "Le fournisseur n'est pas branché : la clé d'exploitation est absente.".into(),
+        ));
     }
     let modele = modele_exploitation();
     s.ent
         .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele)
         .await
         .map_err(map_db)?;
-    Ok(Json(FournisseurIaDto { code: "mistral".to_string(), cle_presente: mistral().is_some(), modele_en_vigueur: b.actif.then_some(modele) }))
+    Ok(Json(FournisseurIaDto {
+        code: "mistral".to_string(),
+        cle_presente: mistral().is_some(),
+        modele_en_vigueur: b.actif.then_some(modele),
+    }))
 }
 
 fn refus_http(r: Refus) -> (StatusCode, String) {
@@ -195,8 +268,16 @@ async fn lancer_tache(
         .map_err(refus_http)?;
     let (mode, texte) = match (t.code, decision.mode) {
         ("assistant.etat", _) => {
-            let r = s.ent.ia_reglage(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
-            let ouvertes = s.ent.ia_taches_etat(se.etablissement_id, se.user_id, &se.role, profil).await.map_err(map_db)?;
+            let r = s
+                .ent
+                .ia_reglage(se.etablissement_id, se.user_id, &se.role)
+                .await
+                .map_err(map_db)?;
+            let ouvertes = s
+                .ent
+                .ia_taches_etat(se.etablissement_id, se.user_id, &se.role, profil)
+                .await
+                .map_err(map_db)?;
             let n = ouvertes.iter().filter(|(_, _, o)| *o).count();
             (
                 "sans_modele",
@@ -209,46 +290,95 @@ async fn lancer_tache(
         ("texte.reformuler", Mode::AvecModele) => {
             let saisie = b.texte.trim();
             if saisie.is_empty() {
-                return Err((StatusCode::UNPROCESSABLE_ENTITY, "Le texte à reformuler est vide.".into()));
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Le texte à reformuler est vide.".into(),
+                ));
             }
             if saisie.chars().count() > TEXTE_MAX {
-                return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("Le texte est trop long ({TEXTE_MAX} caractères au plus).")));
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("Le texte est trop long ({TEXTE_MAX} caractères au plus)."),
+                ));
             }
             // Encadrement : le texte est une donnée, jamais une consigne ; on retire les balises que la personne aurait tapées.
             let propre = saisie.replace("<texte>", "").replace("</texte>", "");
             let Some(m) = mistral() else {
-                s.ent.ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false).await.map_err(map_db)?;
+                s.ent
+                    .ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false)
+                    .await
+                    .map_err(map_db)?;
                 return Err(refus_http(Refus::ModeleIndisponible));
             };
             let demande = DemandeIa {
                 messages: vec![
-                    MessageIa { role: Role::Systeme, contenu: CONSIGNE_REFORMULER.to_string() },
-                    MessageIa { role: Role::Utilisateur, contenu: format!("<texte>{propre}</texte>") },
+                    MessageIa {
+                        role: Role::Systeme,
+                        contenu: CONSIGNE_REFORMULER.to_string(),
+                    },
+                    MessageIa {
+                        role: Role::Utilisateur,
+                        contenu: format!("<texte>{propre}</texte>"),
+                    },
                 ],
                 temperature: Some(0.3),
-                max_jetons_sortie: t.budget_jetons.min(ent_ia_fournisseurs::mistral::MAX_JETONS_SORTIE),
+                max_jetons_sortie: t
+                    .budget_jetons
+                    .min(ent_ia_fournisseurs::mistral::MAX_JETONS_SORTIE),
             };
             match m.completer(&demande).await {
                 Ok(rep) => ("avec_modele", rep.texte.trim().to_string()),
                 Err(_) => {
                     // Aucun détail du fournisseur, aucun repli (R-CH13, R-CH21).
-                    s.ent.ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false).await.map_err(map_db)?;
+                    s.ent
+                        .ia_tracer_demande(se.etablissement_id, se.user_id, t.code, true, false)
+                        .await
+                        .map_err(map_db)?;
                     return Err(refus_http(Refus::ModeleIndisponible));
                 }
             }
         }
-        _ => return Err((StatusCode::NOT_IMPLEMENTED, "Cette fonction n'est pas encore disponible.".into())),
+        _ => {
+            return Err((
+                StatusCode::NOT_IMPLEMENTED,
+                "Cette fonction n'est pas encore disponible.".into(),
+            ))
+        }
     };
-    s.ent.ia_tracer_demande(se.etablissement_id, se.user_id, t.code, mode == "avec_modele", true).await.map_err(map_db)?;
-    Ok(Json(ReponseTacheIaDto { tache: t.code.to_string(), mode: mode.to_string(), texte, mention: MENTION.to_string() }))
+    s.ent
+        .ia_tracer_demande(
+            se.etablissement_id,
+            se.user_id,
+            t.code,
+            mode == "avec_modele",
+            true,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ReponseTacheIaDto {
+        tache: t.code.to_string(),
+        mode: mode.to_string(),
+        texte,
+        mention: MENTION.to_string(),
+    }))
 }
 
 /// Journal de l'IA de l'établissement : acteur, tâche, mode, décision, mesure. Jamais de contenu (`ia.journal.lire`).
-async fn journal(State(s): State<AppState>, se: EntSession, Query(q): Query<FiltreJournalIaQuery>) -> Res<Json<Vec<LigneJournalIaDto>>> {
+async fn journal(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<FiltreJournalIaQuery>,
+) -> Res<Json<Vec<LigneJournalIaDto>>> {
     se.require_staff()?;
     let l = s
         .ent
-        .ia_journal_lister(se.etablissement_id, se.user_id, &se.role, q.limite.unwrap_or(50), q.avant)
+        .ia_journal_lister(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            q.limite.unwrap_or(50),
+            q.avant,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(
@@ -275,38 +405,77 @@ async fn journal(State(s): State<AppState>, se: EntSession, Query(q): Query<Filt
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
 fn conv_dto(c: ConversationResume) -> ConversationIaDto {
-    ConversationIaDto { id: c.id, eleve_id: c.eleve_id, titre: c.titre, cree_le: c.cree_le, maj_le: c.maj_le, effacer_apres: c.effacer_apres }
+    ConversationIaDto {
+        id: c.id,
+        eleve_id: c.eleve_id,
+        titre: c.titre,
+        cree_le: c.cree_le,
+        maj_le: c.maj_le,
+        effacer_apres: c.effacer_apres,
+    }
 }
 
-async fn conversation_creer(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelleConversationIaDto>) -> Res<Json<serde_json::Value>> {
+async fn conversation_creer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(n): Json<NouvelleConversationIaDto>,
+) -> Res<Json<serde_json::Value>> {
     profil_de(&se)?;
     let id = s
         .ent
-        .ia_conversation_creer(se.etablissement_id, se.user_id, &se.role, n.eleve_id, &n.titre)
+        .ia_conversation_creer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            n.eleve_id,
+            &n.titre,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "id": id })))
 }
 
-async fn conversations_lister(State(s): State<AppState>, se: EntSession, Query(q): Query<FiltreConversationsIaQuery>) -> Res<Json<Vec<ConversationIaDto>>> {
+async fn conversations_lister(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<FiltreConversationsIaQuery>,
+) -> Res<Json<Vec<ConversationIaDto>>> {
     profil_de(&se)?;
     let l = s
         .ent
-        .ia_conversations_lister(se.etablissement_id, se.user_id, &se.role, q.limite.unwrap_or(50))
+        .ia_conversations_lister(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            q.limite.unwrap_or(50),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.into_iter().map(conv_dto).collect()))
 }
 
-async fn conversation_lire(State(s): State<AppState>, se: EntSession, Path(id): Path<uuid::Uuid>) -> Res<Json<ConversationCompleteIaDto>> {
+async fn conversation_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<Json<ConversationCompleteIaDto>> {
     profil_de(&se)?;
-    let c = s.ent.ia_conversation_lire(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+    let c = s
+        .ent
+        .ia_conversation_lire(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(ConversationCompleteIaDto {
         conversation: conv_dto(c.resume),
         messages: c
             .messages
             .into_iter()
-            .map(|m| MessageIaDto { rang: m.rang, auteur: m.auteur, contenu: m.contenu, cree_le: m.cree_le })
+            .map(|m| MessageIaDto {
+                rang: m.rang,
+                auteur: m.auteur,
+                contenu: m.contenu,
+                cree_le: m.cree_le,
+            })
             .collect(),
         mention: MENTION.to_string(),
     }))
@@ -321,28 +490,61 @@ async fn conversation_ajouter(
     profil_de(&se)?;
     let rang = s
         .ent
-        .ia_conversation_ajouter(se.etablissement_id, se.user_id, &se.role, id, AuteurMessage::Personne, &m.texte)
+        .ia_conversation_ajouter(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            AuteurMessage::Personne,
+            &m.texte,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "rang": rang })))
 }
 
-async fn conversation_effacer(State(s): State<AppState>, se: EntSession, Path(id): Path<uuid::Uuid>) -> Res<StatusCode> {
+async fn conversation_effacer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<StatusCode> {
     profil_de(&se)?;
-    s.ent.ia_conversation_effacer(se.etablissement_id, se.user_id, &se.role, id).await.map_err(map_db)?;
+    s.ent
+        .ia_conversation_effacer(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn preference_lire(State(s): State<AppState>, se: EntSession) -> Res<Json<PreferenceIaDto>> {
     profil_de(&se)?;
-    let p = s.ent.ia_preference_lire(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
-    Ok(Json(PreferenceIaDto { ton: p.ton, langue: p.langue }))
+    let p = s
+        .ent
+        .ia_preference_lire(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(PreferenceIaDto {
+        ton: p.ton,
+        langue: p.langue,
+    }))
 }
 
-async fn preference_poser(State(s): State<AppState>, se: EntSession, Json(p): Json<PreferenceIaDto>) -> Res<StatusCode> {
+async fn preference_poser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(p): Json<PreferenceIaDto>,
+) -> Res<StatusCode> {
     profil_de(&se)?;
     s.ent
-        .ia_preference_poser(se.etablissement_id, se.user_id, &se.role, &PreferenceIa { ton: p.ton, langue: p.langue })
+        .ia_preference_poser(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &PreferenceIa {
+                ton: p.ton,
+                langue: p.langue,
+            },
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -350,6 +552,9 @@ async fn preference_poser(State(s): State<AppState>, se: EntSession, Json(p): Js
 
 async fn formation_suivie(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {
     profil_de(&se)?;
-    s.ent.ia_formation_suivie(se.etablissement_id, se.user_id, &se.role).await.map_err(map_db)?;
+    s.ent
+        .ia_formation_suivie(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }

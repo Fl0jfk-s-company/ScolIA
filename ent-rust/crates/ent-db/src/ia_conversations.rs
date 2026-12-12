@@ -211,7 +211,14 @@ impl PgEnt {
     ) -> Result<Vec<ConversationResume>, EntDbError> {
         self.ia_conv_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, Option<Uuid>, String, DateTime<Utc>, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+        let l: Vec<(
+            Uuid,
+            Option<Uuid>,
+            String,
+            DateTime<Utc>,
+            DateTime<Utc>,
+            DateTime<Utc>,
+        )> = sqlx::query_as(
             "SELECT id, eleve_id, titre, cree_le, maj_le, effacer_apres FROM ent_ia_conversation \
              WHERE etablissement_id = $1 AND proprietaire_user_id = $2 AND effacer_apres > now() \
              ORDER BY maj_le DESC, id DESC LIMIT $3",
@@ -344,12 +351,14 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        sqlx::query("UPDATE ent_ia_conversation SET maj_le = now() WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(conversation)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_ia_conversation SET maj_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(conversation)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rang)
     }
@@ -396,7 +405,12 @@ impl PgEnt {
     }
 
     /// Mes préférences (valeurs par défaut sans ligne).
-    pub async fn ia_preference_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<PreferenceIa, EntDbError> {
+    pub async fn ia_preference_lire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<PreferenceIa, EntDbError> {
         self.ia_conv_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(String, String)> =
@@ -407,11 +421,18 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.map(|(ton, langue)| PreferenceIa { ton, langue }).unwrap_or_default())
+        Ok(l.map(|(ton, langue)| PreferenceIa { ton, langue })
+            .unwrap_or_default())
     }
 
     /// Pose mes préférences.
-    pub async fn ia_preference_poser(&self, etab: Uuid, acteur: Uuid, role: &str, p: &PreferenceIa) -> Result<(), EntDbError> {
+    pub async fn ia_preference_poser(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        p: &PreferenceIa,
+    ) -> Result<(), EntDbError> {
         self.ia_conv_exiger(etab, acteur, role).await?;
         valider_preference(p)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -431,7 +452,12 @@ impl PgEnt {
     }
 
     /// Enregistre que j'ai suivi la formation (version courante du support). Hors porte de formation : sinon on ne pourrait jamais la suivre.
-    pub async fn ia_formation_suivie(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub async fn ia_formation_suivie(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
         if !self
             .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
             .await?
@@ -475,8 +501,20 @@ mod tests {
     #[test]
     fn preference_listes_fermees() {
         assert!(valider_preference(&PreferenceIa::default()).is_ok());
-        assert!(valider_preference(&PreferenceIa { ton: "bavard".into(), langue: "fr".into() }).is_err());
-        assert!(valider_preference(&PreferenceIa { ton: "court".into(), langue: "FR".into() }).is_err());
-        assert!(valider_preference(&PreferenceIa { ton: "court".into(), langue: "français".into() }).is_err());
+        assert!(valider_preference(&PreferenceIa {
+            ton: "bavard".into(),
+            langue: "fr".into()
+        })
+        .is_err());
+        assert!(valider_preference(&PreferenceIa {
+            ton: "court".into(),
+            langue: "FR".into()
+        })
+        .is_err());
+        assert!(valider_preference(&PreferenceIa {
+            ton: "court".into(),
+            langue: "français".into()
+        })
+        .is_err());
     }
 }
