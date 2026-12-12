@@ -69,6 +69,23 @@ pub fn libelle_statut_personnel(statut: &str) -> &'static str {
     }
 }
 
+pub fn libelle_statut_echeance(statut: &str) -> &'static str {
+    match statut {
+        "prevue" => "À verser",
+        "versee" => "Versée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn ton_echeance(statut: &str) -> TonEtat {
+    match statut {
+        "versee" => TonEtat::Ok,
+        "prevue" => TonEtat::Info,
+        _ => TonEtat::Neutre,
+    }
+}
+
 pub const NOMS_TRIMESTRES: [&str; 3] = ["1er trimestre", "2e trimestre", "3e trimestre"];
 
 #[cfg(test)]
@@ -93,6 +110,14 @@ mod tests {
         assert_eq!(ton_statut("accordee"), TonEtat::Ok);
         assert_eq!(ton_statut("refusee"), TonEtat::Mal);
         assert_eq!(ton_statut("autre"), TonEtat::Neutre);
+    }
+
+    #[test]
+    fn une_echeance_se_lit_en_toutes_lettres() {
+        assert_eq!(libelle_statut_echeance("prevue"), "À verser");
+        assert_eq!(libelle_statut_echeance("versee"), "Versée");
+        assert_eq!(ton_echeance("versee"), TonEtat::Ok);
+        assert_eq!(ton_echeance("annulee"), TonEtat::Neutre);
     }
 
     #[test]

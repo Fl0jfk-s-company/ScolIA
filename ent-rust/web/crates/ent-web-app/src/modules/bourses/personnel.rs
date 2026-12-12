@@ -2,7 +2,7 @@
 //! instruction, accord (échelon, montant annuel, mode de versement), refus et annulation motivés.
 
 use chrono::NaiveDate;
-use ent_web_api::{ApiError, CampagneBourse, DossierBourse, FiltreListeEleves};
+use ent_web_api::{ApiError, CampagneBourse, DossierBourse, EcheanceBourse, FiltreListeEleves};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, Variante,
@@ -12,7 +12,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    centimes_depuis, euros, libelle_mode, libelle_statut_personnel, ton_statut, MOTIFS_CODES,
+    centimes_depuis, euros, libelle_mode, libelle_statut_echeance, libelle_statut_personnel,
+    ton_echeance, ton_statut, MOTIFS_CODES, NOMS_TRIMESTRES,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -280,6 +281,8 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
                     })>"Passer en instruction"</Bouton>
                 })}
             </div>
+            {(dossier.statut == "accordee" && dossier.mode_versement.as_deref() == Some("famille"))
+                .then(|| view! { <Echeances dossier=id/> })}
             {ouvert.then(|| view! { <Accord id=id version=version ecriture=ecriture/> })}
             {(ouvert || annulable).then(|| view! { <Motiver id=id version=version annulable=dossier.statut == "accordee" ecriture=ecriture/> })}
         </article>
@@ -382,5 +385,95 @@ fn Motiver(id: Uuid, version: i32, annulable: bool, ecriture: Ecriture) -> impl 
                 </div>
             </div>
         </details>
+    }
+}
+
+/// Échéances de versement d'un accord versé à la famille : génération (une fois), puis versement daté avec référence.
+#[component]
+fn Echeances(dossier: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().bourses_echeances(dossier).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <section class="pile" aria-label="Versements à la famille">
+            <h4>"Versements à la famille"</h4>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des versements…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <p>"Les trois versements trimestriels ne sont pas encore générés."</p>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().bourses_generer_echeances(dossier).await?;
+                                Ok("Versements générés.".to_string())
+                            });
+                        })>"Générer les trois versements"</Bouton>
+                    </div>
+                }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|e| view! { <Echeance echeance=e ecriture=ecriture/> }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Echeance(echeance: EcheanceBourse, ecriture: Ecriture) -> impl IntoView {
+    let id = echeance.id;
+    let nom = NOMS_TRIMESTRES
+        .get((echeance.trimestre.max(1) - 1) as usize)
+        .copied()
+        .unwrap_or("Trimestre");
+    let a_verser = echeance.statut == "prevue";
+    let date = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let r = reference.get_untracked();
+        let Ok(d) = date.get_untracked().parse::<NaiveDate>() else {
+            erreur.set(Some("Date au format AAAA-MM-JJ.".to_string()));
+            return;
+        };
+        if r.trim().is_empty() {
+            erreur.set(Some(
+                "La référence du versement est obligatoire (virement, chèque).".to_string(),
+            ));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .bourses_verser_echeance(id, d, r.trim())
+                .await?;
+            Ok("Versement enregistré.".to_string())
+        });
+    };
+    view! {
+        <div class="carte">
+            <p>
+                <strong>{nom}</strong>" : "{euros(echeance.montant_centimes)}" "
+                <Badge libelle=libelle_statut_echeance(&echeance.statut) ton=ton_echeance(&echeance.statut)/>
+            </p>
+            {echeance.versee_le.map(|d| view! {
+                <p>"Versée le "{d.format("%d/%m/%Y").to_string()}{echeance.reference_versement.clone().map(|r| format!(" — {r}"))}</p>
+            })}
+            {a_verser.then(|| view! {
+                <details>
+                    <summary>"Enregistrer le versement"</summary>
+                    <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                        <ChampTexte id=format!("brs-vdate-{id}") libelle="Date du versement" valeur=date aide="AAAA-MM-JJ" requis=true/>
+                        <ChampTexte id=format!("brs-vref-{id}") libelle="Référence (virement, chèque)" valeur=reference requis=true/>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
+                        </div>
+                    </form>
+                </details>
+            })}
+        </div>
     }
 }
