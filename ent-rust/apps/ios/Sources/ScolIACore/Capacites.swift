@@ -2,7 +2,7 @@ import Foundation
 
 /// Écrans de l'appli quotidienne (D-003), dans l'ordre d'affichage par défaut.
 public enum Module: String, CaseIterable, Identifiable, Sendable {
-    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, profil
+    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, autorisations, signaler, materiel, orientation, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, profil
     public var id: String { rawValue }
     public var titre: String {
         switch self {
@@ -19,6 +19,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .autorisations: return "Autorisations"
         case .signaler: return "Signaler un incident"
         case .materiel: return "Matériel"
+        case .orientation: return "Orientation"
         case .aesh: return "Mes élèves"
         case .mesAmenagements: return "Mes aménagements"
         case .elevesAmenages: return "Élèves à aménagement"
@@ -44,6 +45,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
         case .autorisations: return "checkmark.seal"
         case .signaler: return "lock.shield"
         case .materiel: return "wrench.and.screwdriver"
+        case .orientation: return "signpost.right"
         case .aesh: return "person.2"
         case .mesAmenagements: return "checkmark.shield"
         case .elevesAmenages: return "person.badge.shield.checkmark"
@@ -122,6 +124,9 @@ public enum Capacites {
             // Matériel (socle 44, M6) : tout le personnel signale une panne (`agenda.lieux.lire`, hypothèse H de la
             // conception) ; prêts, inventaire et file de suivi restent sur le web.
             if a("agenda.lieux.lire", { $0 == "etablissement" }) { m.append(.materiel) }
+            // Orientation (socle 37, OR2) : l'encadrant d'une activité est un enseignant sans droit propre ; le serveur ne rend
+            // que ses activités (liste vide sinon). Direction et secrétariat voient celles de l'année courante.
+            if enseigne || a("orientation.plan_gerer") || a("orientation.catalogue_gerer") { m.append(.orientation) }
             // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
             // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
             if !m.contains(.appel) && !m.contains(.vieScolaire) && !a("notes.saisir") { m.append(.aesh) }

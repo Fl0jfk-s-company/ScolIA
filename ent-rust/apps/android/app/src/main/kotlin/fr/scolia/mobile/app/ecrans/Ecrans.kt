@@ -80,6 +80,7 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
         Module.MESSAGERIE -> EcranMessagerie(modele)
         Module.SIGNALER -> EcranSignaler(modele)
         Module.MATERIEL -> EcranMateriel(modele)
+        Module.ORIENTATION -> EcranOrientation(modele)
         Module.FORMULAIRES -> EcranFormulaires(modele)
         Module.AUTORISATIONS -> EcranAutorisations(modele)
         Module.AESH -> EcranMesAccompagnes(modele)

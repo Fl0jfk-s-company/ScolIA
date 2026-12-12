@@ -21,6 +21,8 @@ enum class Module(val titre: String) {
     SIGNALER("Signaler un incident"),
     /** Matériel (socle 44, M6) : scanner une étiquette, signaler une panne, suivre ses demandes. */
     MATERIEL("Matériel"),
+    /** Orientation (socle 37, OR2) : mes activités d'orientation et pointage de la présence. Encadrants (enseignants), secrétariat, direction. */
+    ORIENTATION("Orientation"),
     /** Inclusion (IN10a) : élèves accompagnés par l'AESH connecté. */
     AESH("Mes élèves"),
     /** Inclusion (IN10a) : aménagements de l'élève, ou de l'enfant pour une famille. */
@@ -105,6 +107,9 @@ object Capacites {
                 // Matériel (socle 44, M6) : tout le personnel signale une panne (`agenda.lieux.lire`, hypothèse H de la
                 // conception) ; prêts, inventaire et file de suivi restent sur le web.
                 if (a("agenda.lieux.lire") { it == PORTEE_ETABLISSEMENT }) m += Module.MATERIEL
+                // Orientation (socle 37, OR2) : l'encadrant d'une activité est un enseignant sans droit propre ; le serveur ne rend
+                // que ses activités (liste vide sinon). Direction et secrétariat voient celles de l'année courante.
+                if (enseigne || a("orientation.plan_gerer") || a("orientation.catalogue_gerer")) m += Module.ORIENTATION
                 // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
                 // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
                 if (Module.APPEL !in m && Module.VIE_SCOLAIRE !in m && !a("notes.saisir")) m += Module.AESH

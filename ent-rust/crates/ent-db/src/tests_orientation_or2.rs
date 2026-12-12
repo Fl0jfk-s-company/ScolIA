@@ -651,6 +651,10 @@ async fn pointage_tenue_bilan_par_un_encadrant() {
         .await
         .unwrap();
     assert_eq!(liste.len(), 1);
+    // Mobile : « mes activités » rend celles de l'encadrant sans année ; un compte sans lien reçoit une liste vide.
+    let mes = ent.orientation_mes_activites_for_actor(etab, prof, "prof").await.unwrap();
+    assert_eq!(mes.iter().filter(|m| m.id == a.resume.id).count(), 1);
+    assert!(ent.orientation_mes_activites_for_actor(etab, cast.parent_lea.user_id, "parent").await.unwrap().iter().all(|m| m.id != a.resume.id));
     assert!(ent
         .orientation_activite_for_actor(etab, prof, "prof", a.resume.id)
         .await

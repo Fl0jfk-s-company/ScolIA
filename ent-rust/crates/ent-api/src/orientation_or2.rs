@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
             put(plan_niveau_ecrire).delete(plan_niveau_retirer),
         )
         .route("/orientation/annees/{annee}/couverture", get(couverture))
+        .route("/orientation/mes-activites", get(mes_activites))
         .route(
             "/orientation/annees/{annee}/activites",
             get(activites).post(activite_creer),
@@ -81,7 +82,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/orientation/activites/{id}/participations/{eleve}/pointage",
-            put(pointer),
+            put(pointer).post(pointer),
         )
         .route(
             "/orientation/intervenants",
@@ -251,6 +252,10 @@ async fn activite_creer(
             .orientation_activite_creer_for_actor(s.etablissement_id, s.user_id, &s.role, annee, c)
             .await,
     )
+}
+
+async fn mes_activites(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ActiviteResume>>> {
+    json(st.ent.orientation_mes_activites_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn activite(

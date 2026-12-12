@@ -1217,6 +1217,31 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Mobile : mes activités (publiées, tenues ou au bilan) sans choisir d'année. Un encadrant voit les siennes ; un porteur de
+    /// `orientation.plan_gerer` ou `orientation.catalogue_gerer` voit celles de l'année courante. Aucun droit requis : un compte
+    /// sans lien reçoit une liste vide.
+    pub async fn orientation_mes_activites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ActiviteResume>, EntDbError> {
+        let gestion = self.a_action_etablissement(etab, acteur, role, Action::OrientationPlanGerer).await?
+            || self.a_action_etablissement(etab, acteur, role, Action::OrientationCatalogueGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(&format!(
+            "{SELECT_ACTIVITE} WHERE a.etablissement_id = $1 AND a.etat IN ('publiee', 'tenue', 'bilan')
+               AND (EXISTS (
+                    SELECT 1 FROM ori_activite_encadrant e JOIN ent_personne pe ON pe.etablissement_id = e.etablissement_id AND pe.id = e.personne_id
+                     WHERE e.etablissement_id = a.etablissement_id AND e.activite_id = a.id AND pe.user_id = $3 AND pe.fusionnee_dans IS NULL)
+                    OR ($2 AND EXISTS (SELECT 1 FROM ent_annee_scolaire y WHERE y.etablissement_id = a.etablissement_id AND y.id = a.annee_id AND y.courante)))
+             ORDER BY a.debut DESC, a.titre LIMIT 100"
+        ))
+        .bind(etab)
+        .bind(gestion)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.iter().map(resume_ligne).collect())
+    }
+
     // ───────────── Participations ─────────────
 
     pub async fn orientation_participations_for_actor(

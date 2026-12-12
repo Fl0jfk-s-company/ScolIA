@@ -23,7 +23,7 @@ Aucune nouvelle action. Écriture : `orientation.plan_gerer` (direction, adminis
 - **Réservation de salle (agenda, 19) et sortie (42)** : le lieu est un texte libre ; les rattachements arriveront par une migration d'un lot suivant.
 - **Activité sur plusieurs jours** : acceptée par le serveur (14 jours au plus), l'écran n'offre qu'un jour.
 - **Appel** : la source `appel` du pointage est prévue au schéma ; le raccordement à l'appel de la vie scolaire n'est pas fait.
-- **Mobile** : écran de pointage Android et iOS (voir `ent-rust/apps/`) ; non compilable dans cet environnement.
+- **Mobile** (D-003, une appli par plateforme) : module « Orientation » Android (`core/Orientation.kt`, `ecrans/Orientation.kt`) et iOS (`ScolIACore/Orientation.swift`, `ScolIAUI/Orientation.swift`) : mes activités, participants, pointage présent, absent, excusé. Route `GET /orientation/mes-activites` sans année, alias `POST` du pointage (les clients mobiles n'envoient que GET et POST). Proposé aux enseignants, au secrétariat et à la direction ; le serveur ne rend que les activités dont le compte est encadrant. **Non compilé ici** (Gradle et Xcode indisponibles) : tests unitaires `OrientationTest.kt` et `OrientationTests.swift` écrits, à exécuter en CI mobile.
 - Convention de couverture (6 h = 2 demi-journées) proposée, à valider avec la direction.
 
 ## Vérifications
