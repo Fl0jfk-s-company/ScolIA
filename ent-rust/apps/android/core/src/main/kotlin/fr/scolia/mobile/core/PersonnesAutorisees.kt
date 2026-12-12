@@ -73,3 +73,10 @@ object PersonnesAutorisees {
 
 suspend fun ApiClient.contactsEleve(eleveId: String): List<ContactEleve> =
     get("/dossier/eleves/${ApiClient.seg(eleveId)}/contacts", ListSerializer(ContactEleve.serializer()))
+
+// ---------- Module (registre) ----------
+
+/** Personnes autorisées et contacts d'urgence de l'enfant (socle 4), en lecture, pour la famille. */
+val MODULE_PERSONNES_AUTORISEES = Module("PERSONNES_AUTORISEES", "Personnes autorisées", 200, "personne")
+
+val DECLARATION_PERSONNES_AUTORISEES = declarer(MODULE_PERSONNES_AUTORISEES) { it.profil == Profil.FAMILLE }

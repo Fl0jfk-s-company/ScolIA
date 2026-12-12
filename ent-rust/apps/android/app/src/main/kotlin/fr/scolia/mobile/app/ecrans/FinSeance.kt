@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.core.MODULE_FIN_SEANCE
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
@@ -234,3 +235,6 @@ private fun EcranSeance(modele: AppModele, seance: SeanceCahier, retour: () -> U
         )
     }
 }
+
+/** Écran du module (registre). */
+val ecranFinSeance = EcranDeclare(MODULE_FIN_SEANCE) { m, _, _ -> EcranFinSeance(m) }

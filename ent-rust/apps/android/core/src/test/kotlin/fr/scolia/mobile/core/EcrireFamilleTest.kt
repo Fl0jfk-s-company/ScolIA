@@ -23,10 +23,10 @@ class EcrireFamilleTest {
     @Test
     fun module_pour_le_personnel_qui_peut_ecrire_et_chercher() {
         val d = listOf(Droit("messagerie.eleve", "mes_classes"), Droit("eleves.annuaire", "mes_classes"))
-        assertTrue(Capacites.espacePour(me("prof"), d).contient(Module.ECRIRE_FAMILLE))
-        assertFalse(Capacites.espacePour(me("prof"), d.take(1)).contient(Module.ECRIRE_FAMILLE))
-        assertFalse(Capacites.espacePour(me("prof"), d.drop(1)).contient(Module.ECRIRE_FAMILLE))
-        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(Module.ECRIRE_FAMILLE))
+        assertTrue(Capacites.espacePour(me("prof"), d).contient(MODULE_ECRIRE_FAMILLE))
+        assertFalse(Capacites.espacePour(me("prof"), d.take(1)).contient(MODULE_ECRIRE_FAMILLE))
+        assertFalse(Capacites.espacePour(me("prof"), d.drop(1)).contient(MODULE_ECRIRE_FAMILLE))
+        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_ECRIRE_FAMILLE))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("prof"), d).modules.last())
     }
 

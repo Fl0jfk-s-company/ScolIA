@@ -91,3 +91,14 @@ public enum PersonnesAutorisees {
 public extension ApiClient {
     func contactsEleve(_ eleveId: String) async throws -> [ContactEleve] { try await get("/dossier/eleves/\(seg(eleveId))/contacts") }
 }
+
+// MARK: - Module (registre)
+
+extension Module {
+    /// Personnes autorisées et contacts d'urgence de l'enfant (socle 4), en lecture, pour la famille.
+    public static let personnesAutorisees = Module(id: "personnesAutorisees", titre: "Personnes autorisées", ordre: 200, symbole: "person.badge.key")
+}
+
+extension DeclarationModule {
+    public static let personnesAutorisees = DeclarationModule(.personnesAutorisees) { $0.profil == .famille }
+}

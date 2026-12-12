@@ -323,3 +323,15 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/cahier/travaux", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 }
+
+// MARK: - Module (registre)
+
+extension Module {
+    /// Cahier de textes du professeur (socle 20, C11) : contenu de la séance et travail donné, en fin de cours.
+    public static let finSeance = Module(id: "finSeance", titre: "Fin de séance", ordre: 190, symbole: "square.and.pencil")
+}
+
+extension DeclarationModule {
+    /// Le professeur renseigne ce qui a été fait et le travail donné ; le serveur juge la séance.
+    public static let finSeance = DeclarationModule(.finSeance) { $0.profil == .personnel && $0.enseigne && $0.a("cahier.ecrire") }
+}

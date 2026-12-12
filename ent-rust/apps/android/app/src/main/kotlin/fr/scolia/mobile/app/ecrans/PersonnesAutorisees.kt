@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.core.MODULE_PERSONNES_AUTORISEES
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
@@ -46,3 +47,6 @@ fun EcranPersonnesAutorisees(modele: AppModele) {
         }
     }
 }
+
+/** Écran du module (registre). */
+val ecranPersonnesAutorisees = EcranDeclare(MODULE_PERSONNES_AUTORISEES) { m, _, _ -> EcranPersonnesAutorisees(m) }

@@ -166,4 +166,7 @@ private struct SeanceCahierVue: View {
         }
     }
 }
+
+/// Écran du module (registre).
+let ecranFinSeance = EcranDeclare(.finSeance) { EcranFinSeance(modele: $0.modele) }
 #endif

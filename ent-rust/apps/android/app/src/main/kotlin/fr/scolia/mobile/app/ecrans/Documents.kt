@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.core.MODULE_DOCUMENTS
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.MessageErreur
@@ -160,3 +161,6 @@ private fun rendre(contexte: Context, octets: ByteArray, largeur: Int): List<Bit
         f.delete()
     }
 }
+
+/** Écran du module (registre). */
+val ecranDocuments = EcranDeclare(MODULE_DOCUMENTS) { m, _, _ -> EcranDocuments(m) }

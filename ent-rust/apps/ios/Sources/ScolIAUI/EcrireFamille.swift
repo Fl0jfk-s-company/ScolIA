@@ -114,4 +114,7 @@ private struct RedactionMessage: View {
         }
     }
 }
+
+/// Écran du module (registre).
+let ecranEcrireFamille = EcranDeclare(.ecrireFamille) { EcranEcrireFamille(modele: $0.modele) }
 #endif

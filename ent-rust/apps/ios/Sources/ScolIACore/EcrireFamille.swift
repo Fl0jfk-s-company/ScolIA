@@ -171,3 +171,14 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/messages/fils", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 }
+
+// MARK: - Module (registre)
+
+extension Module {
+    /// Écrire à la famille d'un élève (socle 16) : le logiciel calcule les destinataires (matrice), un fil par foyer. Personnel.
+    public static let ecrireFamille = Module(id: "ecrireFamille", titre: "Écrire à une famille", ordre: 220, symbole: "square.and.pencil.circle")
+}
+
+extension DeclarationModule {
+    public static let ecrireFamille = DeclarationModule(.ecrireFamille) { $0.profil == .personnel && $0.a("messagerie.eleve") && $0.a("eleves.annuaire") }
+}

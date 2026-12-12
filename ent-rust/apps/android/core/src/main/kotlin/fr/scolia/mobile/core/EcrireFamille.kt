@@ -115,3 +115,12 @@ suspend fun ApiClient.apercuDestinataires(eleveId: String): ApercuDestinataires 
 /** `cle` : même clé pour le même message tant que l'issue est incertaine (voir `ClesIntention`). */
 suspend fun ApiClient.ecrireALaFamille(corps: NouveauFilBody, cle: String? = null): FilOuvert =
     post("/messages/fils", json.encodeToString(NouveauFilBody.serializer(), corps), FilOuvert.serializer(), cle = cle)
+
+// ---------- Module (registre) ----------
+
+/** Écrire à la famille d'un élève (socle 16) : le logiciel calcule les destinataires (matrice), un fil par foyer. Personnel. */
+val MODULE_ECRIRE_FAMILLE = Module("ECRIRE_FAMILLE", "Écrire à une famille", 220, "message")
+
+val DECLARATION_ECRIRE_FAMILLE = declarer(MODULE_ECRIRE_FAMILLE) { c ->
+    c.profil == Profil.PERSONNEL && c.a("messagerie.eleve") && c.a("eleves.annuaire")
+}

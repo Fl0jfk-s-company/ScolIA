@@ -28,12 +28,12 @@ class FinSeanceTest {
     @Test
     fun module_pour_le_professeur_qui_ecrit_au_cahier() {
         val droits = listOf(Droit("cahier.ecrire", "mes_classes"))
-        assertTrue(Capacites.espacePour(me("prof"), droits).contient(Module.FIN_SEANCE))
+        assertTrue(Capacites.espacePour(me("prof"), droits).contient(MODULE_FIN_SEANCE))
         // Sans le droit d'écrire, ou sans cours à soi : pas d'écran.
-        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.lire", "mes_classes"))).contient(Module.FIN_SEANCE))
-        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "etablissement"))).contient(Module.FIN_SEANCE))
-        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(Module.FIN_SEANCE))
-        assertFalse(Capacites.espacePour(me("eleve"), emptyList()).contient(Module.FIN_SEANCE))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.lire", "mes_classes"))).contient(MODULE_FIN_SEANCE))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "etablissement"))).contient(MODULE_FIN_SEANCE))
+        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_FIN_SEANCE))
+        assertFalse(Capacites.espacePour(me("eleve"), emptyList()).contient(MODULE_FIN_SEANCE))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("prof"), droits).modules.last())
     }
 

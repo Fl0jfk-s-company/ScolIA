@@ -91,4 +91,7 @@ private struct VisionneuseDocument: View {
         }
     }
 }
+
+/// Écran du module (registre).
+let ecranDocuments = EcranDeclare(.documents) { EcranDocuments(modele: $0.modele) }
 #endif

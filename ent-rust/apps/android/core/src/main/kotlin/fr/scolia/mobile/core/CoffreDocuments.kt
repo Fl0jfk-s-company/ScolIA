@@ -65,3 +65,10 @@ suspend fun ApiClient.coffre(): List<LigneCoffre> =
 /** Octets du PDF d'une mise à disposition. À n'appeler que sur un geste explicite (accusé de première ouverture). */
 suspend fun ApiClient.ouvrirDocument(miseADispositionId: String): ByteArray =
     getOctets("/documents/coffre/${ApiClient.seg(miseADispositionId)}/fichier")
+
+// ---------- Module (registre) ----------
+
+/** Coffre de documents (socle 7) : bulletins, attestations, documents reçus de l'établissement, en lecture. Famille seulement. */
+val MODULE_DOCUMENTS = Module("DOCUMENTS", "Documents", 210, "liste")
+
+val DECLARATION_DOCUMENTS = declarer(MODULE_DOCUMENTS) { it.profil == Profil.FAMILLE }

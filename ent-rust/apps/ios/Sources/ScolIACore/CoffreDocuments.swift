@@ -89,3 +89,14 @@ public extension ApiClient {
         try await envoyer("GET", "/documents/coffre/\(seg(miseADispositionId))/fichier", corps: nil)
     }
 }
+
+// MARK: - Module (registre)
+
+extension Module {
+    /// Coffre de documents (socle 7) : bulletins, attestations, documents reçus de l'établissement, en lecture. Famille seulement.
+    public static let documents = Module(id: "documents", titre: "Documents", ordre: 210, symbole: "doc.richtext")
+}
+
+extension DeclarationModule {
+    public static let documents = DeclarationModule(.documents) { $0.profil == .famille }
+}

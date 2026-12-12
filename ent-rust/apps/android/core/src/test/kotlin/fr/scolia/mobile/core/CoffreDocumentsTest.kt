@@ -22,9 +22,9 @@ class CoffreDocumentsTest {
 
     @Test
     fun module_pour_la_famille_seulement() {
-        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.DOCUMENTS))
-        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(Module.DOCUMENTS))
-        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(Module.DOCUMENTS))
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_DOCUMENTS))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_DOCUMENTS))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_DOCUMENTS))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
     }
 

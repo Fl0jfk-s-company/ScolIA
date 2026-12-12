@@ -25,4 +25,7 @@ struct EcranPersonnesAutorisees: View {
         .masqueSiCapture()
     }
 }
+
+/// Écran du module (registre).
+let ecranPersonnesAutorisees = EcranDeclare(.personnesAutorisees) { EcranPersonnesAutorisees(modele: $0.modele) }
 #endif

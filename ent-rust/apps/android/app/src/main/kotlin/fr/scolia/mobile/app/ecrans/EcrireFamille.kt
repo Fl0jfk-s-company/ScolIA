@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.core.MODULE_ECRIRE_FAMILLE
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
@@ -174,3 +175,6 @@ private fun RedactionMessage(modele: AppModele, eleve: EleveLigne, retour: () ->
         }
     }
 }
+
+/** Écran du module (registre). */
+val ecranEcrireFamille = EcranDeclare(MODULE_ECRIRE_FAMILLE) { m, _, _ -> EcranEcrireFamille(m) }
