@@ -743,6 +743,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ent-rh-echeances"
+version = "0.1.0"
+dependencies = [
+ "ent-dsn",
+]
+
+[[package]]
 name = "ent-sms"
 version = "0.1.0"
 dependencies = [

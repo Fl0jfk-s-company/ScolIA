@@ -150,6 +150,20 @@ pub const BLOCS: &[Bloc] = &[
         max: 0,
     },
     Bloc {
+        nom: "S21.G00.60",
+        libelle: "arrêt de travail",
+        parent: Some("S21.G00.40"),
+        min: 0,
+        max: 0,
+    },
+    Bloc {
+        nom: "S21.G00.62",
+        libelle: "fin du contrat",
+        parent: Some("S21.G00.40"),
+        min: 0,
+        max: 0,
+    },
+    Bloc {
         nom: "S21.G00.50",
         libelle: "versement individu",
         parent: Some("S21.G00.30"),
