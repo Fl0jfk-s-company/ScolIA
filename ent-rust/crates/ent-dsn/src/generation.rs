@@ -1,5 +1,5 @@
 //! Écriture du fichier de la DSN mensuelle : une rubrique par ligne, `S21.G00.30.002,'NOM'`, valeur entre apostrophes
-//! (apostrophe doublée), séparateur de ligne `\n`, ordre des blocs imposé par `dictionnaire::BLOCS`.
+//! (apostrophe doublée), séparateur de ligne `\n`, ordre des blocs garanti par l'écrivain (le contrôle vérifie la présence du parent, pas l'ordre).
 
 use crate::controle::{controler_declaration, controler_texte};
 use crate::date::Date;
@@ -14,7 +14,7 @@ pub fn decimal(centimes: i64) -> String {
 }
 
 /// Valeur de texte : les caractères de contrôle deviennent des espaces, les apostrophes sont doublées à l'écriture.
-fn nettoyer(v: &str) -> String {
+pub(crate) fn nettoyer(v: &str) -> String {
     v.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>()
