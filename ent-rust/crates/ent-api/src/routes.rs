@@ -895,6 +895,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex6::routes());
     let r = r.merge(crate::examens_ex7::routes());
     let r = r.merge(crate::examens_ex8::routes());
+    let r = r.merge(crate::examens_ex11::routes());
+    let r = r.merge(crate::examens_ex10::routes());
+    let r = r.merge(crate::examens_ex9::routes());
     let r = r.merge(crate::examens_ex12::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
