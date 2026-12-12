@@ -58,6 +58,9 @@ pub fn nir_valide(nir: &str) -> bool {
         return false;
     }
     let (corps, cle) = nir.split_at(13);
+    if !cle.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
     let Ok(cle) = cle.parse::<u64>() else {
         return false;
     };
@@ -545,9 +548,10 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
                     "cotisation d'un organisme sans versement déclaré",
                 );
             }
-            *agrege_individuel
+            agrege_individuel
                 .entry((k.organisme.clone(), k.code.clone()))
-                .or_insert(0) += k.montant_centimes;
+                .and_modify(|v| *v = i64::saturating_add(*v, k.montant_centimes))
+                .or_insert(k.montant_centimes);
         }
         if i.versements.is_empty() {
             bloque(
@@ -600,9 +604,10 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
     for o in &d.organismes {
         for b in &o.bordereaux {
             for c in &b.cotisations {
-                *agrege
+                agrege
                     .entry((o.identifiant.clone(), c.code.clone()))
-                    .or_insert(0) += c.montant_centimes;
+                    .and_modify(|v| *v = i64::saturating_add(*v, c.montant_centimes))
+                    .or_insert(c.montant_centimes);
             }
         }
     }
