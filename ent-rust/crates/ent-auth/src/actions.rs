@@ -672,6 +672,12 @@ pub enum Action {
     StagesParametrer,
     /// Socle 39, lot ST1 (a) : planifier, modifier, publier et fermer les périodes de stage.
     StagesPeriodesGerer,
+    /// Socle 37 (orientation), lot OR1 : paramètres de l'année (demi-journées, dates de contrôle, mode « doublon »), types
+    /// d'activités, calendrier daté, référentiel de la fiche Avenir (direction ; le référent orientation par mission, lot ultérieur).
+    OrientationPlanGerer,
+    /// Socle 37, lot OR1 : catalogue des formations cibles (Affelnet, Parcoursup) ; aussi le calendrier daté et le référentiel
+    /// de la fiche Avenir (secrétariat, direction).
+    OrientationCatalogueGerer,
     // ── Socle N1 : demandes et flux de travail (`N1_DEMANDES.md` §24.1, D-017) ──
     /// Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel).
     DemandesDeposer,
@@ -933,7 +939,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 382] = [
+    pub const TOUTES: [Action; 384] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1103,6 +1109,8 @@ impl Action {
         Action::StagesOrganismesGerer,
         Action::StagesParametrer,
         Action::StagesPeriodesGerer,
+        Action::OrientationPlanGerer,
+        Action::OrientationCatalogueGerer,
         Action::DemandesDeposer,
         Action::DemandesDeposerPourCompte,
         Action::DemandesTraiter,
@@ -1651,6 +1659,8 @@ impl Action {
             Self::StagesOrganismesGerer => "stages.organismes.gerer",
             Self::StagesParametrer => "stages.parametrer",
             Self::StagesPeriodesGerer => "stages.periodes.gerer",
+            Self::OrientationPlanGerer => "orientation.plan_gerer",
+            Self::OrientationCatalogueGerer => "orientation.catalogue_gerer",
             Self::DemandesDeposer => "demandes.deposer",
             Self::DemandesDeposerPourCompte => "demandes.deposer_pour_compte",
             Self::DemandesTraiter => "demandes.traiter",
@@ -2041,6 +2051,8 @@ impl Action {
             Self::StagesOrganismesGerer => "Tenir le carnet des organismes d'accueil de stage",
             Self::StagesParametrer => "Paramétrer les stages (dispositifs, assurance, quotas) et interdire un organisme",
             Self::StagesPeriodesGerer => "Planifier, publier et fermer les périodes de stage",
+            Self::OrientationPlanGerer => "Paramétrer l'orientation : année, types d'activités, calendrier, mode doublon",
+            Self::OrientationCatalogueGerer => "Tenir le catalogue des formations cibles et le référentiel de la fiche Avenir",
             Self::DemandesDeposer => "Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel)",
             Self::DemandesDeposerPourCompte => "Déposer une demande au nom d'une autre personne (accueil, secrétariat, direction) : le déposant est tracé",
             Self::DemandesTraiter => "Traiter les demandes des files dont on est membre (membres calculés ; aucun modèle ne le donne à tout un rôle)",
@@ -2489,6 +2501,8 @@ impl Action {
             | Self::StagesOrganismesGerer
             | Self::StagesParametrer
             | Self::StagesPeriodesGerer
+            | Self::OrientationPlanGerer
+            | Self::OrientationCatalogueGerer
             | Self::DemandesDeposer
             | Self::DemandesDeposerPourCompte
             | Self::DemandesTraiter
@@ -3381,6 +3395,13 @@ fn socle_39_stages(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Prof {
         d.push((StagesLire, Portee::MesClasses));
+    }
+    // Socle 37 (`37_ORIENTATION.md` §17.1), lot OR1 : plan et paramètres = direction ; catalogue = secrétariat et direction.
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(OrientationPlanGerer));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push(etab(OrientationCatalogueGerer));
     }
 }
 
@@ -5373,5 +5394,26 @@ mod f1_droits_fins {
         assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
         assert!(Action::BudgetPreparer.accordee_par().is_empty());
         assert!(Action::BudgetVoter.accordee_par().is_empty());
+    }
+
+    /// Socle 37, lot OR1 : droits d'orientation, établissement seulement ; plan = direction, catalogue = secrétariat et direction.
+    #[test]
+    fn or1_droits_orientation_par_defaut() {
+        use Action::*;
+        for a in [OrientationPlanGerer, OrientationCatalogueGerer] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(a.code().starts_with("orientation."));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+        }
+        for r in [
+            Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+            Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+        ] {
+            let m = modele_par_defaut(r);
+            let a = |x: Action| m.iter().any(|(y, _)| *y == x);
+            assert_eq!(a(OrientationPlanGerer), matches!(r, Role::Admin | Role::Direction), "{r:?} plan");
+            assert_eq!(a(OrientationCatalogueGerer), matches!(r, Role::Admin | Role::Direction | Role::Administratif), "{r:?} catalogue");
+        }
     }
 }

@@ -791,6 +791,8 @@ pub enum AggregateKind {
     Accueil,
     /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.
     Conseil,
+    /// Orientation (socle 37) : calendrier, plan, catalogue. Charge utile : identifiants et codes, jamais une donnée d'élève.
+    Orientation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

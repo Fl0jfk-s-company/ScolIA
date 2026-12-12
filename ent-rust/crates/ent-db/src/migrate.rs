@@ -974,6 +974,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2451_competences_c7a_echelles_motifs"),
     // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
     m!("2602_brouillons_action"),
+    // Socle 37 (orientation), lot OR1 (2740 : paramètres de l'année, calendrier daté et sourcé, types d'activités ; 2741 : référentiel de la fiche Avenir,
+    // catalogue des formations cibles ; **fin de tableau**, règle 38). Numéros sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2740_orientation_or1_parametres_calendrier"),
+    m!("2741_orientation_or1_referentiels_catalogue"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
