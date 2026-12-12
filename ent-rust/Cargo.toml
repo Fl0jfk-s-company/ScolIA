@@ -24,6 +24,7 @@ members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-ia",
 ]
 default-members = [
     "crates/ent-types",
@@ -49,6 +50,7 @@ default-members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-ia",
 ]
 
 [workspace.package]
