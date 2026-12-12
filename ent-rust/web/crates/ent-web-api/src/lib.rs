@@ -63,6 +63,7 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod finances;
 mod finances_comptes;
+pub mod finances_grilles;
 mod frm;
 mod inclusion;
 mod individu;
@@ -80,6 +81,7 @@ mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+pub mod restauration;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
@@ -154,7 +156,11 @@ pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EcheanceDerogation,
     ReferentApprentissage,
 };
-pub use bourses::{CampagneBourse, DossierBourse, DossierBourseFamille};
+pub use bourses::{
+    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
+    DossierBourseFamille, EchelonPilotage, PilotageBourses, PrimeBourse, PrimeFamille,
+    QuotientBourse, RecoursBourse,
+};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{

@@ -895,3 +895,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3036** `postbac_pba14_reprise` (socle 51, lot PBA14 : zone de reprise transitoire d'un logiciel de CFA, lots et lignes colonne/valeur détruits à 60 jours ; RLS posée dans la migration). Compte RLS : +2 (calculé au registre). Droit `interop.cfa`.
 
 **3038** `postbac_pba13_indicateurs` (socle 51, lot PBA13 : indicateurs officiels publiés tels quels, en ajout seul ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre). Le retrait de `statut_apprenant` (3039) attend la décision E8 et n'est pas écrit.
+
+### Socle 26, lots B6, B7, B7b et B9 (2026-12-12)
+**2521** `bourses_b6_aides_locales_quotient` (tables `brs_aide_dispositif`, `brs_aide_attribution`, `brs_quotient` : dispositifs locaux avec plafond par élève et budget tenus par la base, règlement publié une seule fois, quotient familial en ajout seul) et **2522** `bourses_b7_primes_recours` (tables `brs_prime`, `brs_recours` ; l'index d'unicité du dossier actif cesse de compter les dossiers refusés, le service continue d'interdire un second dossier sans recours accepté ; cumul bourse et primes sous 4 000 € tenu par la base). Plage 2520–2539 du socle 26 ; ajoutées **à la fin** de `migrate.rs` (règle 38), `MIGRATION_TAG` inchangé. Compteurs (règle 28) : registre des données **+5**, `TABLES_ELEVE` **+4** (`brs_aide_attribution`, `brs_prime`, `brs_quotient`, `brs_recours`), `Action::TOUTES` inchangé (droit `bourses.gerer`), sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
+
