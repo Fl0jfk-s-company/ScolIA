@@ -67,8 +67,12 @@ const fn r(table: &'static str, cle: &'static [&'static str], raison: &'static s
 
 /// Registre de toutes les tables qui portent `eleve_id` (ordre alphabétique).
 pub const TABLES_ELEVE: &[TableEleve] = &[
+    r("brs_aide_attribution", &["id"], "aide locale attribuée à un élève (socle 26, B6) : élève immuable (garde de la base), annulation motivée, jamais de suppression ; reste sur la fiche concernée, lisible via la fusion"),
     r("brs_dossier", &["id"], "dossier de bourse (socle 26, B0) : l'élève d'un dossier ne change pas (garde de la base) ; le dossier reste sur la fiche où il a été ouvert, lisible via la fusion"),
     r("brs_piece", &["id"], "pièce justificative d'un dossier de bourse (socle 26, B2) : élève immuable (garde de la base), ajout seul avec retrait daté ; reste sur la fiche du dossier, lisible via la fusion"),
+    r("brs_prime", &["id"], "prime attachée à une bourse (socle 26, B7) : élève immuable (garde de la base), annulation motivée ; reste sur la fiche du dossier, lisible via la fusion"),
+    r("brs_quotient", &["id"], "quotient familial en ajout seul (socle 26, B6) : une ligne par version, jamais modifiée ni supprimée ; reste sur la fiche où il a été saisi, lisible via la fusion"),
+    r("brs_recours", &["id"], "recours après refus de bourse (socle 26, B7b) : élève immuable (garde de la base), décision définitive ; reste sur la fiche du dossier, lisible via la fusion"),
     r("cmp_positionnement", &["id"], "positionnement de compétence (socle 22 C2) : élève immuable (déclencheur de 2444), historique en ajout seul ; reste sur la fiche où il a été saisi, lisible via la fusion ; la synthèse par élève conservé est une suite du lot C3"),
     r("cmp_synthese", &["id"], "synthèse de période (socle 22 C3a) : élève immuable (déclencheur de 2446), historique en ajout seul ; reste sur la fiche où elle a été validée, lisible via la fusion"),
     r("cns_avis_professeur", &["id"], "avis et notes au président d'un conseil de classe (socle 23, B2) : l'élève et l'auteur ne changent pas (déclencheur), écriture fermée à l'ouverture de la séance ; reste sur la fiche concernée"),

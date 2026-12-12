@@ -93,6 +93,25 @@ struct Ligne: View {
 
 // MARK: - Aiguillage des modules
 
+/// Ce que reçoit l'écran d'un module.
+struct ContexteEcran {
+    let modele: AppModele
+    let me: Me
+    let espace: Espace
+    let ouvrir: (Module) -> Void
+}
+
+/// Écran d'un module, déclaré dans le fichier du module et enregistré dans `RegistreEcrans`.
+struct EcranDeclare {
+    let module: Module
+    let contenu: (ContexteEcran) -> AnyView
+
+    init<V: View>(_ module: Module, @ViewBuilder _ contenu: @escaping (ContexteEcran) -> V) {
+        self.module = module
+        self.contenu = { AnyView(contenu($0)) }
+    }
+}
+
 struct EcranModule: View {
     let module: Module
     let modele: AppModele
@@ -101,30 +120,35 @@ struct EcranModule: View {
     let ouvrir: (Module) -> Void
 
     var body: some View {
-        switch module {
-        case .accueil: Accueil(modele: modele, me: me, espace: espace, ouvrir: ouvrir)
-        case .appel: EcranAppel(modele: modele)
-        case .vieScolaire: EcranVieScolaire(modele: modele)
-        case .absences: AvecEnfants(modele: modele) { EcranAbsences(modele: modele, enfant: $0) }
-        case .notes: EcranNotes(modele: modele, me: me, espace: espace)
-        case .agenda: EcranAgenda(modele: modele, me: me, espace: espace)
-        case .saisieNotes: EcranSaisieNotes(modele: modele)
-        case .edt: EcranEdt(modele: modele, me: me, espace: espace)
-        case .messagerie: EcranMessagerie(modele: modele)
-        case .signaler: EcranSignaler(modele: modele)
-        case .materiel: EcranMateriel(modele: modele)
-        case .formulaires: EcranFormulaires(modele: modele)
-        case .autorisations: EcranAutorisations(modele: modele)
-        case .aesh: EcranMesAccompagnes(modele: modele)
-        case .mesAmenagements: EcranMesAmenagements(modele: modele, me: me, espace: espace)
-        case .elevesAmenages: EcranElevesAmenages(modele: modele)
-        case .mesConvocations: EcranMesConvocations(modele: modele)
-        case .eleves: EcranEleves(modele: modele)
-        case .mesClasses: EcranMesClasses(modele: modele)
-        case .profil: EcranProfil(modele: modele, me: me)
+        if let e = RegistreEcrans.pour(module) {
+            e.contenu(ContexteEcran(modele: modele, me: me, espace: espace, ouvrir: ouvrir))
         }
     }
 }
+
+/// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
+let ecransHistoriques: [EcranDeclare] = [
+    EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele) },
+    EcranDeclare(.vieScolaire) { EcranVieScolaire(modele: $0.modele) },
+    EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
+    EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.agenda) { EcranAgenda(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.saisieNotes) { EcranSaisieNotes(modele: $0.modele) },
+    EcranDeclare(.edt) { EcranEdt(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele) },
+    EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
+    EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
+    EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
+    EcranDeclare(.autorisations) { EcranAutorisations(modele: $0.modele) },
+    EcranDeclare(.aesh) { EcranMesAccompagnes(modele: $0.modele) },
+    EcranDeclare(.mesAmenagements) { EcranMesAmenagements(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.elevesAmenages) { EcranElevesAmenages(modele: $0.modele) },
+    EcranDeclare(.mesConvocations) { EcranMesConvocations(modele: $0.modele) },
+    EcranDeclare(.eleves) { EcranEleves(modele: $0.modele) },
+    EcranDeclare(.mesClasses) { EcranMesClasses(modele: $0.modele) },
+    EcranDeclare(.profil) { EcranProfil(modele: $0.modele, me: $0.me) },
+]
 
 // MARK: - Accueil
 

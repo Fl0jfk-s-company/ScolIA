@@ -1,0 +1,13 @@
+package fr.scolia.mobile.app.ecrans
+
+import fr.scolia.mobile.core.Module
+
+/**
+ * Registre des écrans par module. **Une ligne par déclaration d'écran, par ordre alphabétique** (`+ ecranXxx`) :
+ * un module neuf ajoute son écran dans son fichier et une ligne ici. Le module d'identifiant inconnu n'affiche rien.
+ */
+object RegistreEcrans {
+    private val declares: List<EcranDeclare> = ecransHistoriques
+
+    fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
+}
