@@ -20255,9 +20255,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
-        let (reponse, volume) = self
-            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
-            .await?;
+        // CH4c : une question qui lit des données passe par l'orchestrateur du cœur IA (tâche sans modèle restreinte à la capacité de
+        // l'intention) ; l'aide, l'inconnu et le refus des besoins particuliers ne lisent rien et se calculent directement.
+        let (reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
+            Some(capacite) => {
+                self.copilote_via_orchestrateur(etablissement_id, actor_user_id, role, question, jour, capacite)
+                    .await?
+            }
+            None => {
+                self.copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+                    .await?
+            }
+        };
         self.copilote_journaliser(
             etablissement_id,
             actor_user_id,
@@ -20313,7 +20322,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
-    async fn copilote_calculer(
+    pub(crate) async fn copilote_calculer(
         &self,
         etablissement_id: Uuid,
         actor_user_id: Uuid,

@@ -161,7 +161,7 @@ fn texte_deterministe(vues: &[VueCapacite]) -> Option<String> {
 /// `demande` est le texte saisi par la personne (peut être vide pour une tâche sans question).
 pub async fn executer_tache(
     reglages: &Limites,
-    tache: &'static Tache,
+    tache: &Tache,
     decision: &Decision,
     demande: &str,
     garde: &Garde<'_>,
