@@ -173,11 +173,10 @@ class ContratClesTest {
  */
 object ClesIgnorees {
     fun charger(dossier: File, plateforme: String = "android"): Map<String, String> {
-        val f = File(dossier, "cles_ignorees.txt")
-        assertTrue(f.isFile, "liste des clés ignorées introuvable : $f")
+        assertTrue(File(dossier, "cles_ignorees.txt").isFile, "liste des clés ignorées introuvable : $dossier")
         val sortie = mutableMapOf<String, String>()
         val toutes = mutableSetOf<String>()
-        for (ligne in f.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }) {
+        for (ligne in ContratListes.lignes(dossier, "cles_ignorees")) {
             val (tete, raison) = ligne.split(" — ", limit = 2).let { it[0].trim() to it.getOrElse(1) { "" }.trim() }
             val (qui, cle) = tete.split(Regex("\\s+"), limit = 2).let { it[0] to it.getOrElse(1) { "" } }
             assertTrue(qui in setOf("tous", "android", "ios"), "« $ligne » : plateforme inconnue « $qui »")
