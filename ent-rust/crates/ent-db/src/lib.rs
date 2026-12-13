@@ -77,6 +77,8 @@ pub mod examens_ex4;
 pub mod examens_ex5;
 pub mod examens_ex6;
 pub mod examens_ex7;
+pub mod examens_ex8;
+pub mod examens_ex12;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -1112,6 +1114,10 @@ mod tests_examens_ex5;
 mod tests_examens_ex6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
