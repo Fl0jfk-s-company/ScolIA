@@ -37,7 +37,7 @@ fn nettoyer_identifiant(brut: &str) -> String {
 }
 
 fn cle_isbn13(douze: &[u32]) -> u32 {
-    let somme: u32 = douze.iter().enumerate().map(|(i, d)| if i % 2 == 0 { *d } else { 3 * *d }).sum();
+    let somme: u32 = douze.iter().enumerate().map(|(i, d)| if i.is_multiple_of(2) { *d } else { 3 * *d }).sum();
     (10 - somme % 10) % 10
 }
 
@@ -68,7 +68,7 @@ pub fn isbn13_depuis(brut: &str) -> Option<String> {
             };
             let somme: u32 = corps.chars().enumerate().map(|(i, c)| (10 - i as u32) * c.to_digit(10).unwrap()).sum::<u32>()
                 + cle_v;
-            if somme % 11 != 0 {
+            if !somme.is_multiple_of(11) {
                 return None;
             }
             let mut douze: Vec<u32> = vec![9, 7, 8];
@@ -98,7 +98,7 @@ pub fn issn_depuis(brut: &str) -> Option<String> {
         _ => return None,
     };
     let somme: u32 = corps.chars().enumerate().map(|(i, c)| (8 - i as u32) * c.to_digit(10).unwrap()).sum::<u32>() + cle_v;
-    (somme % 11 == 0).then(|| format!("{}-{}", &s[..4], &s[4..]))
+    somme.is_multiple_of(11).then(|| format!("{}-{}", &s[..4], &s[4..]))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -287,7 +287,7 @@ fn cle_mod10(chiffres: &str) -> u32 {
         .enumerate()
         .map(|(i, c)| {
             let d = c.to_digit(10).unwrap_or(0);
-            if i % 2 == 0 { 3 * d } else { d }
+            if i.is_multiple_of(2) { 3 * d } else { d }
         })
         .sum();
     (10 - somme % 10) % 10
