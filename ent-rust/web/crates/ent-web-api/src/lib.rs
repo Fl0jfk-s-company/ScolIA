@@ -61,6 +61,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens_certifs_ceremonie;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
@@ -133,6 +134,10 @@ pub use ent_types::sante::{
     OuvrirDispositifBody, PaiARevoirDto, PaiBaseDto, PaiCompletDto, PassageSanteDto,
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
+};
+pub use examens_certifs_ceremonie::{
+    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
+    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
 pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{

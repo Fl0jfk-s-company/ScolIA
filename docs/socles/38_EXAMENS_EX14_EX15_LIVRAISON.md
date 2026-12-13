@@ -24,3 +24,15 @@ Conception : `38_EXAMENS.md` ; EXA-360 à 368 et EXA-440 à 452 ; R-EX29, R-EX30
 
 ## Vérifié en local
 `cargo clippy -D warnings` sur ent-db et ent-api ; migrations 2773 et 2774 rejouées deux fois sur PostgreSQL 16 (tables de référence simulées). Les tests `tests_examens_ex14` et `tests_examens_ex15` (feature `labo`) sont écrits mais **non exécutés en local** : leur compilation dépasse la mémoire du conteneur ; la CI est le premier verdict.
+
+## Écrans web (même PR)
+Module `ent-web-app/src/modules/examens_certifs/` (logique pure et testée dans `modele.rs`), client `ent-web-api/src/examens_certifs_ceremonie.rs` (types JSON repris du serveur) :
+- `/web/examens/certifications-passages` (personnel) : saisie d'un passage (certification du référentiel, élève par recherche, date, résultat, niveau), liste, **annulation avec motif obligatoire** ; aucun passage n'est supprimé.
+- `/web/examens/mes-certifications` (élève et responsables, choix de l'enfant) : résultats et date de l'attestation.
+- `/web/examens/ceremonies` (personnel) : création (jour et heure de Paris), invitation d'élèves, convocation, tenue, annulation, **liste imprimable** (seul le nombre d'élèves non listés est montré).
+- `/web/examens/mes-invitations` (élève et responsables) : présence, accord de publication d'un responsable (mineur), dépôt et levée de l'opposition au droit à l'image. Les boutons suivent la même règle d'âge que le serveur (`modele::actions_invitation`, testée) ; le serveur reste l'autorité.
+- **Pas d'entrée de menu** : le menu « Examens » arrive avec la PR 517 (écrans EX-W1 à EX-W3) ; ces quatre adresses y seront rattachées après son versement, pour éviter un conflit sur `navigation.rs`.
+- Non fait : dépôt du PDF d'attestation (socle 7 sans écran), invitation en masse par classe, parcours navigateur (Playwright).
+- **Mobile** : aucun écran d'examens n'existe dans les applis Android et iOS ; rien n'est ajouté ici.
+
+Vérifié en local : `cargo clippy -D warnings` (ent-web-app, ent-web-api), 1066 tests ent-web-app et 44 tests ent-web-api verts, dont 5 nouveaux. Non vérifié en local : compilation wasm32 (cible absente du conteneur), la CI s'en charge.
