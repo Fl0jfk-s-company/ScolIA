@@ -97,6 +97,14 @@ public struct AlerteMobile: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// `GET /apprentissage/mon-calendrier` : un jour du calendrier d'alternance de l'apprenti (`centre`, `entreprise` ou `conge`).
+public struct JourAlternance: Decodable, Equatable, Identifiable, Sendable {
+    public let jour: String
+    public let lieu: String
+    public var id: String { jour }
+    public init(jour: String, lieu: String) { self.jour = jour; self.lieu = lieu }
+}
+
 public extension Module {
     static let apprentissage = Module(id: "apprentissage", titre: "Apprentissage", ordre: 192, symbole: "list.bullet")
 }
@@ -105,12 +113,18 @@ public enum CheminsApprentissage {
     public static let mesContrats = "/apprentissage/mes-contrats"
     public static let contrats = "/apprentissage/contrats"
     public static let alertes = "/apprentissage/alertes"
+    public static func monCalendrier(du: String, au: String) -> String {
+        "/apprentissage/mon-calendrier?du=\(seg(du))&au=\(seg(au))"
+    }
     public static func monLivret(_ id: String) -> String { "/apprentissage/mon-livret/\(seg(id))" }
 }
 
 public extension ApiClient {
     func mesContratsApprentissage() async throws -> [MonContrat] { try await get(CheminsApprentissage.mesContrats) }
     func monLivret(_ contrat: String) async throws -> [LigneLivretMobile] { try await get(CheminsApprentissage.monLivret(contrat)) }
+    func monCalendrierAlternance(du: String, au: String) async throws -> [JourAlternance] {
+        try await get(CheminsApprentissage.monCalendrier(du: du, au: au))
+    }
     func contratsSuivis() async throws -> [ContratSuiviMobile] { try await get(CheminsApprentissage.contrats) }
     func alertesApprentissage() async throws -> [AlerteMobile] { try await get(CheminsApprentissage.alertes) }
 }
@@ -155,6 +169,15 @@ public enum Apprentissage {
         case "risque_rupture": return "Risque de rupture"
         case "difficulte": return "Difficulté"
         default: return "Autre"
+        }
+    }
+
+    public static func libelleLieu(_ lieu: String) -> String {
+        switch lieu {
+        case "centre": return "Au centre de formation"
+        case "entreprise": return "En entreprise"
+        case "conge": return "Congé"
+        default: return lieu
         }
     }
 
