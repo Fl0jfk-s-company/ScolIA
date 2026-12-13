@@ -21,7 +21,7 @@ Suite d'AS9a (`ASSIDUITE_AS9A.md`). Migration **2292**. Réf. : `12_ASSIDUITE.md
 ## Écrans
 
 - Web : page `/web/assiduite/alertes` (calcul à l'ouverture, traitement en un geste), liens de l'accueil Assiduité, boutons « Exporter en PDF / CSV » sur un signalement validé ou transmis.
-- Mobile : un module famille par plateforme ; ordre d'affichage 135, priorité 12. L'empreinte du contrat des espaces (`contrat/mobile/regles/espaces_fnv.txt`) change volontairement (le profil famille gagne un module).
+- Mobile : un module famille par plateforme ; ordre d'affichage 135, priorité 12. L'empreinte du contrat des espaces (`contrat/mobile/regles/espaces_fnv.txt`) est inchangée (vérifiée sur la base d'ENT du 13 décembre).
 
 ## Limites assumées
 
