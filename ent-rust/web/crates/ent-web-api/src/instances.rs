@@ -205,8 +205,7 @@ impl ApiClient {
         annee: Uuid,
         du: NaiveDate,
     ) -> Result<InstanceApi, ApiError> {
-        let corps =
-            serde_json::json!({ "type_code": type_code, "libelle": libelle, "annee_id": annee, "du": du });
+        let corps = serde_json::json!({ "type_code": type_code, "libelle": libelle, "annee_id": annee, "du": du });
         self.appel(Methode::Post, "/instances", Some(corps)).await
     }
 
@@ -245,8 +244,12 @@ impl ApiClient {
     }
 
     pub async fn campagne_delegues(&self, instance: Uuid) -> Result<Vec<LigneCampagne>, ApiError> {
-        self.appel(Methode::Get, &format!("/scrutins?instance={instance}"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/scrutins?instance={instance}"),
+            None,
+        )
+        .await
     }
 
     pub async fn scrutin_detail(&self, scrutin: Uuid) -> Result<ScrutinDetailApi, ApiError> {

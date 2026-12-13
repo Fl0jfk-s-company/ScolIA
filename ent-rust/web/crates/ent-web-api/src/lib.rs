@@ -158,12 +158,6 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
-pub use instances::{
-    libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
-    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
-    ScrutinDetailApi, SiegeInstance, TypeInstance,
-};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
@@ -229,6 +223,12 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use instances::{
+    libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
+    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
+    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

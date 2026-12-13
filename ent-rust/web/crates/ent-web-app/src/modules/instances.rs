@@ -5,8 +5,8 @@
 
 use chrono::NaiveDate;
 use ent_web_api::{
-    libelle_etat_scrutin, libelle_fondement, libelle_qualite, ApiError, CompositionApi, InstanceApi,
-    LigneCampagne, MandatApi, ScrutinDetailApi, TypeInstance,
+    libelle_etat_scrutin, libelle_fondement, libelle_qualite, ApiError, CompositionApi,
+    InstanceApi, LigneCampagne, MandatApi, ScrutinDetailApi, TypeInstance,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -145,7 +145,11 @@ fn LigneInstance(i: InstanceApi, types: Vec<TypeInstance>) -> impl IntoView {
         .and_then(|c| types.iter().find(|t| &t.code == c))
         .map(|t| t.libelle.clone())
         .unwrap_or_else(|| "Instance libre".to_string());
-    let ton = if i.etat == "ouverte" { TonEtat::Ok } else { TonEtat::Info };
+    let ton = if i.etat == "ouverte" {
+        TonEtat::Ok
+    } else {
+        TonEtat::Info
+    };
     view! {
         <li class="pile carte">
             <a href=format!("{ADRESSE_INSTANCES}/{}", i.id)>{i.libelle.clone()}</a>
@@ -171,7 +175,9 @@ fn FormInstance(annee: Uuid, types: Vec<TypeInstance>, ecriture: Ecriture) -> im
         };
         let (t, l) = (type_code.get_untracked(), libelle.get_untracked());
         if t.is_empty() && l.trim().is_empty() {
-            return erreur.set(Some("Une instance libre a besoin d'un libellé.".to_string()));
+            return erreur.set(Some(
+                "Une instance libre a besoin d'un libellé.".to_string(),
+            ));
         }
         erreur.set(None);
         ecriture.lancer(async move {
@@ -228,7 +234,11 @@ fn MesMandats() -> impl IntoView {
 #[component]
 pub fn PageInstance() -> impl IntoView {
     let params = use_params_map();
-    let id = Memo::new(move |_| params.with(|p| p.get("id")).and_then(|i| i.parse::<Uuid>().ok()));
+    let id = Memo::new(move |_| {
+        params
+            .with(|p| p.get("id"))
+            .and_then(|i| i.parse::<Uuid>().ok())
+    });
     let date = RwSignal::new(aujourdhui().to_string());
     let compo = LocalResource::new(move || {
         let (i, d) = (id.get(), date_saisie(&date.get()));
@@ -443,7 +453,11 @@ fn FormScrutin(instance: Uuid, ecriture: Ecriture) -> impl IntoView {
 #[component]
 pub fn PageScrutin() -> impl IntoView {
     let params = use_params_map();
-    let id = Memo::new(move |_| params.with(|p| p.get("id")).and_then(|i| i.parse::<Uuid>().ok()));
+    let id = Memo::new(move |_| {
+        params
+            .with(|p| p.get("id"))
+            .and_then(|i| i.parse::<Uuid>().ok())
+    });
     let detail = LocalResource::new(move || {
         let i = id.get();
         async move {
@@ -567,7 +581,11 @@ fn ActionsScrutin(
 }
 
 #[component]
-fn FormSaisie(scrutin: Uuid, candidats: Vec<ent_web_api::CandidatApi>, ecriture: Ecriture) -> impl IntoView {
+fn FormSaisie(
+    scrutin: Uuid,
+    candidats: Vec<ent_web_api::CandidatApi>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let no = RwSignal::new("1".to_string());
     let inscrits = RwSignal::new(String::new());
     let votants = RwSignal::new(String::new());
@@ -583,7 +601,15 @@ fn FormSaisie(scrutin: Uuid, candidats: Vec<ent_web_api::CandidatApi>, ecriture:
         ev.prevent_default();
         let n: i16 = if no.get_untracked() == "2" { 2 } else { 1 };
         let mut chiffres = [0i32; 4];
-        for (k, (s, nom)) in [(inscrits, "Inscrits"), (votants, "Votants"), (blancs, "Blancs"), (nuls, "Nuls")].into_iter().enumerate() {
+        for (k, (s, nom)) in [
+            (inscrits, "Inscrits"),
+            (votants, "Votants"),
+            (blancs, "Blancs"),
+            (nuls, "Nuls"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             match entier_saisi(&s.get_untracked(), nom) {
                 Ok(v) => chiffres[k] = v,
                 Err(m) => return erreur.set(Some(m)),
@@ -598,7 +624,9 @@ fn FormSaisie(scrutin: Uuid, candidats: Vec<ent_web_api::CandidatApi>, ecriture:
         }
         erreur.set(None);
         ecriture.lancer(async move {
-            session::client().scrutin_saisir(scrutin, n, chiffres, &v).await?;
+            session::client()
+                .scrutin_saisir(scrutin, n, chiffres, &v)
+                .await?;
             Ok(format!("Saisie {n} enregistrée."))
         });
     };
@@ -628,7 +656,9 @@ fn FormTirage(scrutin: Uuid, ecriture: Ecriture) -> impl IntoView {
         ev.prevent_default();
         let g = graine.get_untracked();
         if g.trim().len() < 4 {
-            return erreur.set(Some("Une graine d'au moins 4 caractères, annoncée en public.".to_string()));
+            return erreur.set(Some(
+                "Une graine d'au moins 4 caractères, annoncée en public.".to_string(),
+            ));
         }
         erreur.set(None);
         ecriture.lancer(async move {
