@@ -4,7 +4,7 @@
 use ent_web_api::{ApiError, DetailFil, MessageFil};
 use ent_web_ui::{
     use_notifications, Alerte, Avatar, Badge, Bouton, ChampTexte, Confirmation, Dialogue,
-    EnTetePage, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    EnTetePage, LienBouton, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -432,6 +432,11 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
             <form class="msg-reponse carte" on:submit=envoyer novalidate>
                 <h2 id="msg-reponse-titre" class="msg-reponse__titre">"Répondre"</h2>
+                {move || fil_id().map(|f| view! {
+                    <LienBouton href=format!("/web/assistant/message?fil={f}") variante=Variante::Secondaire>
+                        "Rédiger avec l'assistant"
+                    </LienBouton>
+                })}
                 <ZoneTexte
                     id="msg-reponse"
                     libelle="Votre réponse"

@@ -13,10 +13,12 @@
 
 pub mod brouillon;
 pub mod conversations;
+pub mod message;
 pub mod modele;
 
 pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
+pub use message::PageMessageIa;
 
 use ent_web_api::ia_types::{
     DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,

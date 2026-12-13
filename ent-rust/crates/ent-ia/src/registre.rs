@@ -53,6 +53,23 @@ pub const REGISTRE: &[Capacite] = &[
         ouverte_ia: false,
         description_modele: "Désactiver l'assistant de l'établissement immédiatement ; rien n'est effacé.",
     },
+    // CH7a : l'assistant rédige un message, la personne le relit, puis **la personne** confirme l'envoi (N3, irréversible). Le texte est un
+    // brouillon du socle 16 ; l'assistant n'envoie rien lui-même. Les mêmes règles que l'écran s'appliquent à l'envoi (plage calme, matrice).
+    Capacite {
+        id: "message.envoyer_brouillon",
+        genre: Genre::Commande,
+        socle: 16,
+        droits: &[Action::IaUtiliser],
+        portee: PorteeCible::Etablissement,
+        sensibilite: Sensibilite::C0,
+        donnees_non_fiables: false,
+        volume_max: 1,
+        confirmation: Some(NiveauConfirmation::N3),
+        reversibilite: Some(Reversibilite::Irreversible),
+        simulation: true,
+        ouverte_ia: true,
+        description_modele: "Envoyer un message rédigé par la personne avec l'assistant, après son aperçu et sa confirmation. Un message envoyé ne se reprend pas.",
+    },
 ];
 
 /// Cherche une capacité par son identifiant.

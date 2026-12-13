@@ -55,6 +55,7 @@ impl CommandeIa for Fausse {
         conn: &'a mut PgConnection,
         etab: Uuid,
         acteur: Uuid,
+        _role: &'a str,
         _p: &'a [Parametre],
         _r: &'a [(String, Uuid)],
         origine: &'a str,

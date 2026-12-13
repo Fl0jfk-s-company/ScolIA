@@ -292,3 +292,23 @@ pub struct IssueConfirmationIaDto {
 pub struct RetenirElementIaBody {
     pub retenu: bool,
 }
+
+/// Demande de rédaction d'un message (tâche `message.preparer`). La consigne est tapée par la personne ; **aucune donnée d'élève n'est
+/// jointe**. La cible est soit un fil (réponse), soit un élève (premier message), jamais les deux.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparerMessageIaBody {
+    pub consigne: String,
+    #[serde(default)]
+    pub fil_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub eleve_id: Option<uuid::Uuid>,
+}
+
+/// Résultat : la carte de confirmation à ouvrir (`/web/assistant/brouillons/<id>`). Rien n'est envoyé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagePrepareIaDto {
+    pub brouillon_id: uuid::Uuid,
+    pub apercu: String,
+    pub mention: String,
+}

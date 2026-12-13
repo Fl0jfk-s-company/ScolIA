@@ -63,6 +63,15 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /ia/messages/preparer` : l'assistant rédige un message ; rend la carte à confirmer (rien n'est envoyé).
+    pub async fn ia_preparer_message(
+        &self,
+        b: &PreparerMessageIaBody,
+    ) -> Result<MessagePrepareIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/messages/preparer", corps(b)?)
+            .await
+    }
+
     /// `GET /ia/conversations` : mes conversations.
     pub async fn ia_conversations(&self) -> Result<Vec<ConversationIaDto>, ApiError> {
         self.appel(Methode::Get, "/ia/conversations", None).await

@@ -8,6 +8,7 @@ pub const TACHE_REFORMULER: &str = "texte.reformuler";
 pub fn libelle_tache(code: &str) -> String {
     match code {
         "texte.reformuler" => "Reformuler un texte".to_string(),
+        "message.preparer" => "Préparer un message".to_string(),
         "assistant.etat" => "État de l'assistant".to_string(),
         "assistant.journal" => "Résumé du journal de l'assistant".to_string(),
         autre => autre.to_string(),
@@ -97,6 +98,18 @@ pub fn euros(centimes: u32) -> String {
     format!("{},{:02} €", centimes / 100, centimes % 100)
 }
 
+/// Consigne recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
+pub fn consigne_recevable(consigne: &str) -> Result<(), &'static str> {
+    let t = consigne.trim();
+    if t.is_empty() {
+        return Err("Dites à l'assistant ce que le message doit contenir.");
+    }
+    if t.chars().count() > TEXTE_IA_MAX {
+        return Err("La consigne est trop longue : 4 000 caractères au plus.");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +120,13 @@ mod tests {
         assert!(reformulation_recevable("Bonjour").is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX)).is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn consigne_vide_ou_trop_longue_refusee() {
+        assert!(consigne_recevable("  ").is_err());
+        assert!(consigne_recevable("Prévenir de la sortie de jeudi").is_ok());
+        assert!(consigne_recevable(&"a".repeat(TEXTE_IA_MAX + 1)).is_err());
     }
 
     #[test]

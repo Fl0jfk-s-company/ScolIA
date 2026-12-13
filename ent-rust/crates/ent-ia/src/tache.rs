@@ -60,6 +60,19 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 1500,
         version_consignes: 1,
     },
+    // CH7a : rédaction d'un message à partir de la consigne tapée par la personne (aucune donnée d'élève jointe : C0). Le résultat est un
+    // brouillon du socle 16 et une carte de confirmation ; rien ne part sans la confirmation de la personne.
+    Tache {
+        code: "message.preparer",
+        capacites: &["message.envoyer_brouillon"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1500,
+        version_consignes: 1,
+    },
 ];
 
 pub fn tache(code: &str) -> Option<&'static Tache> {
