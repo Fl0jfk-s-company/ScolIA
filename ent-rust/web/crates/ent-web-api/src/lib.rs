@@ -86,6 +86,7 @@ mod alertes_suivi;
 mod appel_hors_ligne;
 mod dispenses_presence;
 mod dossier_annuel;
+pub mod internat;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh6;
