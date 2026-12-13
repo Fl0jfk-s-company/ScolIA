@@ -16,10 +16,12 @@ pub use conservation::PageConservation;
 pub mod modele;
 mod preoccupations;
 mod psychologue;
+mod veille;
 pub use demandes::{PageDemandes, PageParler};
 pub use fonds_social::{PageFondsSocial, PageMesAides};
 pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};
 pub use psychologue::{PageCommunications, PagePsychologue};
+pub use veille::PageVeille;
 
 use ent_web_api::{DossierDetailDto, DossierProtectionDto, RetourSaisieDto};
 use ent_web_ui::{

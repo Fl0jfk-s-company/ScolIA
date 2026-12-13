@@ -406,6 +406,8 @@ pub enum Action {
     SuiviFondsDecider,
     SuiviFondsAppliquer,
     SuiviAideDemander,
+    SuiviVeilleInscrire,
+    SuiviVeilleLire,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -1012,7 +1014,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 424] = [
+    pub const TOUTES: [Action; 426] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1397,6 +1399,8 @@ impl Action {
         Action::SuiviFondsDecider,
         Action::SuiviFondsAppliquer,
         Action::SuiviAideDemander,
+        Action::SuiviVeilleInscrire,
+        Action::SuiviVeilleLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1666,6 +1670,8 @@ impl Action {
             Self::SuiviFondsDecider => "suivi.fonds_social.decider",
             Self::SuiviFondsAppliquer => "suivi.fonds_social.appliquer",
             Self::SuiviAideDemander => "suivi.aide.demander",
+            Self::SuiviVeilleInscrire => "suivi.veille.inscrire",
+            Self::SuiviVeilleLire => "suivi.veille.lire",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2096,6 +2102,8 @@ impl Action {
             Self::SuiviFondsDecider => "Fonds social : décider en commission (dossiers anonymes) ou, pour le chef, en urgence",
             Self::SuiviFondsAppliquer => "Fonds social : appliquer les décisions accordées (gestionnaire)",
             Self::SuiviAideDemander => "Fonds social : demander une aide pour son enfant (titulaire)",
+            Self::SuiviVeilleInscrire => "Cellule de veille : inscrire une situation, désigner le référent, ajouter des actions, tenir les réunions (membres du cercle)",
+            Self::SuiviVeilleLire => "Cellule de veille : lire le tableau des situations et le relevé des réunions (membres du cercle)",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2617,7 +2625,9 @@ impl Action {
             | Self::SuiviFondsGerer
             | Self::SuiviFondsDecider
             | Self::SuiviFondsAppliquer
-            | Self::SuiviAideDemander => &[Portee::Etablissement],
+            | Self::SuiviAideDemander
+            | Self::SuiviVeilleInscrire
+            | Self::SuiviVeilleLire => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -3617,6 +3627,11 @@ fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Compta {
         d.push((Action::SuiviFondsAppliquer, Portee::Etablissement));
+    }
+    // Cellule de veille : le droit seul ne suffit pas, l'appartenance au cercle « veille » est exigée côté serveur.
+    if matches!(role, Role::Direction | Role::Cpe | Role::Psy | Role::Infirmerie) {
+        d.push((Action::SuiviVeilleInscrire, Portee::Etablissement));
+        d.push((Action::SuiviVeilleLire, Portee::Etablissement));
     }
     if role == Role::Eleve {
         d.push((Action::SuiviAccesMajeurGerer, Portee::Etablissement));

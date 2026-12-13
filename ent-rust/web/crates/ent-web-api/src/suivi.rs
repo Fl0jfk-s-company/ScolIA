@@ -865,3 +865,50 @@ impl ApiClient {
             .await
     }
 }
+
+// ── SO7 : cellule de veille ────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SituationVeilleDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub motif_code: String,
+    pub ouverte_le: DateTime<Utc>,
+    pub referent_user_id: Option<Uuid>,
+    pub actions_ouvertes: i64,
+    pub actions_en_retard: i64,
+}
+
+impl ApiClient {
+    /// `GET /suivi/veille/situations` : le tableau des situations vivantes (membres de la cellule).
+    pub async fn suivi_veille_tableau(&self) -> Result<Vec<SituationVeilleDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/veille/situations", None)
+            .await
+    }
+
+    /// `POST /suivi/veille/situations` : inscrit un élève avec un motif codé.
+    pub async fn suivi_veille_inscrire(
+        &self,
+        eleve_id: Uuid,
+        motif_code: &str,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/veille/situations",
+                Some(serde_json::json!({ "eleve_id": eleve_id, "motif_code": motif_code })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `POST /suivi/veille/situations/{id}/cloture` (204).
+    pub async fn suivi_veille_clore(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/veille/situations/{id}/cloture"),
+            Some(serde_json::json!({ "motif_cloture_code": motif })),
+        )
+        .await
+    }
+}

@@ -527,9 +527,56 @@ pub fn montant_euros(centimes: i64) -> String {
     format!("{},{:02} €", centimes / 100, (centimes % 100).abs())
 }
 
+/// Motif codé d'une inscription à la cellule de veille (jamais clinique).
+pub fn libelle_motif_veille(code: &str) -> &'static str {
+    match code {
+        "assiduite" => "Assiduité",
+        "resultats" => "Résultats",
+        "comportement" => "Comportement",
+        "isolement_signale" => "Isolement signalé",
+        "situation_familiale" => "Situation familiale difficile",
+        "risque_decrochage" => "Risque de décrochage",
+        _ => "Autre",
+    }
+}
+
+pub fn options_motif_veille() -> Vec<(String, String)> {
+    options(
+        &[
+            "assiduite",
+            "resultats",
+            "comportement",
+            "isolement_signale",
+            "situation_familiale",
+            "risque_decrochage",
+            "autre",
+        ],
+        libelle_motif_veille,
+    )
+}
+
+/// Motif de clôture codé.
+pub fn libelle_cloture_veille(code: &str) -> &'static str {
+    match code {
+        "objectifs_atteints" => "Objectifs atteints",
+        "sortie_etablissement" => "Sortie de l'établissement",
+        "orientation" => "Orientation",
+        _ => "Autre",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn veille_motifs_codes() {
+        assert_eq!(options_motif_veille().len(), 7);
+        assert!(options_motif_veille()
+            .iter()
+            .all(|(_, l)| !l.contains("psych")));
+        assert_eq!(libelle_cloture_veille("orientation"), "Orientation");
+    }
 
     #[test]
     fn aides_libelles_et_montants() {

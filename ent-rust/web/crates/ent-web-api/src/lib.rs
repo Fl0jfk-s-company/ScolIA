@@ -235,8 +235,8 @@ pub use suivi::{
     DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
     DossierProtectionDto, DureeConservationDto, EcheanceDto, EntretienDto, LigneDemandeDto,
     LignePreoccupationDto, MaDemandeDto, MembreCercleDto, MonAideDto, NiveauSuiviDto, RdvAgendaDto,
-    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, StatutPreoccupationDto,
-    SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
+    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
+    StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
 
 /// Issue d'une connexion par mot de passe.

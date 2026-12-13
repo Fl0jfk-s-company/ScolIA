@@ -387,6 +387,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_sui_preoccupation_ajout", &["id"], "complément, élève corrigé ou regroupement d'une préoccupation (socle 36 SO3), en ajout seul : historique qui reste sur la fiche d'origine"),
     r("ent_sui_rdv", &["id"], "rendez-vous de suivi avec un professionnel (socle 36 SO4), états tenus par déclencheur, jamais supprimé : historique qui reste sur la fiche concernée"),
     r("ent_sui_suivi", &["id"], "suivi ouvert puis clos par un professionnel (socle 36 SO5) : historique qui reste sur la fiche concernée"),
+    r("ent_sui_veille_situation", &["id"], "situation suivie par la cellule de veille (socle 36 SO7), motif codé, en ajout seul : historique qui reste sur la fiche concernée"),
     d("ent_travail_eleve", &["travail_id", "eleve_id"]),
     d("ent_travail_remise", &["id"]),
     d("ent_voeu_inscription", &["id"]),

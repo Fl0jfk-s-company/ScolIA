@@ -445,6 +445,7 @@ pub mod suivi_so3;
 pub mod suivi_so4;
 pub mod suivi_so5;
 pub mod suivi_so6;
+pub mod suivi_so7;
 /// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
 pub mod suivi_so11;
 pub mod postbac_pba6;
@@ -1246,6 +1247,8 @@ mod tests_suivi_so4;
 mod tests_suivi_so5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so11;
 #[cfg(all(test, feature = "labo"))]

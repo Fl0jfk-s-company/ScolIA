@@ -105,7 +105,7 @@ pub struct MonAide {
 }
 
 impl PgEnt {
-    async fn fs_membre(
+    pub(crate) async fn fs_membre(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
         acteur: Uuid,
