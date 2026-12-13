@@ -15,6 +15,10 @@ object RegistreEcrans {
         ecranNotifications,
         ecranRencontres,
     )
+    private val declares: List<EcranDeclare> = ecransHistoriques +
+        ecranNotifications +
+        ecranRencontres +
+        ecranRetards
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
 }
