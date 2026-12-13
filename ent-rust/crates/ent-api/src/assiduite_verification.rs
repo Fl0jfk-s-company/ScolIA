@@ -50,6 +50,12 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/appels/{appel_id}/lot-hors-ligne", post(appel_lot_hors_ligne))
         .route("/assiduite/conflits-hors-ligne", get(conflits_hors_ligne))
         .route("/assiduite/conflits-hors-ligne/{operation_id}/decision", post(conflit_trancher))
+        .route("/assiduite/dispenses", get(dispenses).post(dispense_poser))
+        .route("/assiduite/dispenses/{id}/terminer", post(dispense_terminer))
+        .route("/assiduite/dispenses/famille", get(dispenses_famille))
+        .route("/assiduite/dispenses/cibles", get(dispense_cibles))
+        .route("/assiduite/demandes-dispense", get(demandes_dispense).post(dispense_demander))
+        .route("/assiduite/demandes-dispense/{id}/decision", post(dispense_decider))
         .route("/assiduite/alertes-suivi", get(alertes_suivi))
         .route("/assiduite/alertes-suivi/recalcul", post(alertes_suivi_recalcul))
         .route("/assiduite/alertes-suivi/{id}/traitement", post(alerte_suivi_traiter))
@@ -371,4 +377,46 @@ async fn conflits_hors_ligne(State(st): State<AppState>, s: EntSession) -> Res<J
 
 async fn conflit_trancher(State(st): State<AppState>, s: EntSession, Path(operation_id): Path<Uuid>, Json(t): Json<ent_db::assiduite_as10::TrancherConflit>) -> Res<StatusCode> {
     st.ent.appel_conflit_trancher_for_actor(s.etablissement_id, s.user_id, &s.role, operation_id, t).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+// ── Socle 12, lot AS8 : dispenses de présence et demandes de dispense ───────────────────────────────
+
+#[derive(Deserialize)]
+struct FiltreDispenses {
+    eleve_id: Option<Uuid>,
+    actives: Option<bool>,
+}
+
+async fn dispenses(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::DispenseVue>>> {
+    st.ent.dispenses_for_actor(s.etablissement_id, s.user_id, &s.role, f.eleve_id, f.actives.unwrap_or(false)).await.map(Json).map_err(map_db)
+}
+
+async fn dispenses_famille(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::DispenseVue>>> {
+    let Some(eleve) = f.eleve_id else { return Err(map_db(ent_db::EntDbError::SaisieInvalide("eleve_id obligatoire"))) };
+    st.ent.dispenses_famille_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await.map(Json).map_err(map_db)
+}
+
+async fn dispense_poser(State(st): State<AppState>, s: EntSession, Json(p): Json<ent_db::assiduite_as8::PoserDispense>) -> Res<(StatusCode, Json<ent_db::assiduite_as8::DispenseVue>)> {
+    st.ent.dispense_poser_for_actor(s.etablissement_id, s.user_id, &s.role, p).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn dispense_terminer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(t): Json<ent_db::assiduite_as8::TerminerDispense>) -> Res<Json<ent_db::assiduite_as8::DispenseVue>> {
+    st.ent.dispense_terminer_for_actor(s.etablissement_id, s.user_id, &s.role, id, t).await.map(Json).map_err(map_db)
+}
+
+async fn demandes_dispense(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::DemandeDispenseVue>>> {
+    st.ent.demandes_dispense_for_actor(s.etablissement_id, s.user_id, &s.role, f.eleve_id).await.map(Json).map_err(map_db)
+}
+
+async fn dispense_demander(State(st): State<AppState>, s: EntSession, Json(d): Json<ent_db::assiduite_as8::DemandeDispense>) -> Res<(StatusCode, Json<ent_db::assiduite_as8::DemandeDispenseVue>)> {
+    st.ent.dispense_demander_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn dispense_decider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<ent_db::assiduite_as8::DecisionDispense>) -> Res<Json<ent_db::assiduite_as8::DemandeDispenseVue>> {
+    st.ent.dispense_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, d).await.map(Json).map_err(map_db)
+}
+
+async fn dispense_cibles(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::CibleDispense>>> {
+    let Some(eleve) = f.eleve_id else { return Err(map_db(ent_db::EntDbError::SaisieInvalide("eleve_id obligatoire"))) };
+    st.ent.dispense_cibles_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await.map(Json).map_err(map_db)
 }

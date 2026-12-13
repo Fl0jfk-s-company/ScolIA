@@ -108,6 +108,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_asd_courrier", &["id"], "courrier postal préparé, décidé puis posté : champs d'origine figés (déclencheur), reste sur la fiche concernée"),
     d("ent_asd_demande", &["id"]),
     r("ent_asd_demi_journee", &["etablissement_id", "eleve_id", "jour", "periode"], "matérialisation recalculable du décompte : les épisodes suivent l'élève conservé, le recalcul reconstruit ses lignes"),
+    d("ent_asd_dispense", &["id"]),
     r("ent_asd_dossier", &["id"], "dossier annuel d'assiduité (socle 12, AS9a) : un par élève et par année, référent désigné ; reste sur la fiche d'origine, lisible via la fusion"),
     r("ent_asd_dossier_evenement", &["id"], "chronologie du dossier annuel : ajout seul (déclencheur), élève immuable ; reste sur la fiche d'origine"),
     r("ent_asd_mois_arrete", &["etablissement_id", "eleve_id", "mois"], "décompte figé d'un mois arrêté, en ajout seul : reste sur la fiche pour laquelle il a été arrêté"),

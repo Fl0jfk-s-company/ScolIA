@@ -77,6 +77,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod dispenses_presence;
 mod dossier_annuel;
 mod paie_rh;
 mod paie_rh6;
@@ -122,6 +123,9 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use dispenses_presence::{
+    CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
+};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,

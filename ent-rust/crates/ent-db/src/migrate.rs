@@ -1043,6 +1043,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2292_assiduite_as9b_alertes_suivi"),
     // Socle 12, lot AS10 (2293 : journal des opérations d'appel hors ligne ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2293_assiduite_as10_operations_hors_ligne"),
+    // Socle 12, lot AS8 (2294 : dispenses de présence et demandes de dispense ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2294_assiduite_as8_dispenses"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

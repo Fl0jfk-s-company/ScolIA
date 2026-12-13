@@ -525,6 +525,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_courrier", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_demande", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_demi_journee", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_dispense", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_dispense_version", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_dossier", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_dossier_evenement", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_justificatif", "assiduite", Portee::Etablissement).perso().sante().fichiers(Fichiers::Objet).export(),

@@ -16,6 +16,7 @@ object RegistreEcrans {
         ecranNotifications,
         ecranRencontres,
         ecranDossierAssiduite,
+        ecranDispensesPresence,
         ecranRetards,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
     )

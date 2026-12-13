@@ -14,6 +14,7 @@ object RegistreModules {
         declarationNotifications,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
+        DispensesPresenceModule.declaration,
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
     )
