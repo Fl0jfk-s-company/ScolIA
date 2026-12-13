@@ -70,6 +70,11 @@ ALTER TABLE public.ent_rh_journal ADD CONSTRAINT ent_rh_journal_action_check CHE
     'entretien_planifie', 'entretien_tenu', 'entretien_partie_ecrite', 'entretien_partie_signee', 'entretien_clos',
     'entretien_annule', 'formation_demandee', 'formation_decidee', 'formation_inscrite', 'formation_realisee',
     'formation_opco', 'formation_annulee', 'remunerations_comparees',
+    -- Gestes des lots RH3b et RH4 (2987 à 2989) : cette liste est la dernière à remplacer la contrainte, elle doit les contenir.
+    'regle_acquisition_definie', 'acquisition_mensuelle', 'conge_decompte', 'conge_recredite', 'heure_demandee', 'heure_validee',
+    'heure_refusee', 'heure_annulee', 'heure_attestee', 'regularisation_proposee', 'regularisation_appliquee', 'regularisation_refusee',
+    'periode_ouverte', 'variables_importees', 'variable_validee', 'variable_annulee', 'decision_prise', 'variable_posee',
+    'contestation_ouverte', 'contestation_repondue', 'anomalie_motivee', 'periode_arretee', 'periode_rouverte',
     -- Lot RH26.
     'habilitation_declaree', 'epi_remis', 'accident_service_declare', 'accident_service_transmis', 'export_collectivite_lu'));
 
