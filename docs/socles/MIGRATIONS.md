@@ -37,6 +37,10 @@ Chaque session qui écrit des migrations reçoit une plage réservée ici, pour 
 
 Les plages proposées dans `02_ELEVE.md` (140–149, 160–169) et `03_INSCRIPTIONS.md` (200–219) sont remplacées par ce registre.
 
+## Mise à jour du 2026-12-13 (socle 18, lot FO8)
+
+- **2371** `acc_campagne_renouvellement` : table `ent_acc_campagne` (une campagne de renouvellement de rentrée par établissement et par année, close une seule fois). Prise dans la réserve 2371–2377 du socle 18 ; ajoutée **en fin de tableau** de `migrate.rs` (règle 38), sous 6429 : `MIGRATION_TAG` inchangé.
+
 ## Mise à jour du 2026-11-07 (contradicteur du pilotage)
 | Plage | Attribution | Branche | État |
 |---|---|---|---|

@@ -13,9 +13,11 @@
 mod construction;
 mod desaccords;
 pub mod modele;
+mod renouvellement;
 mod reponse;
 
 pub use desaccords::PageDesaccords;
+pub use renouvellement::{PageCampagne, PageRenouvellement};
 pub use reponse::{PageFrmARepondre, PageFrmRepondre};
 
 use ent_types::frm::{FrmFormulaireDto, FrmModeleDto, ReglagesFrmBody};
@@ -62,6 +64,14 @@ pub fn PageFrm() -> impl IntoView {
             <LienBouton href=format!("{}/a-repondre", navigation::FORMULAIRES_FRM) variante=Variante::Secondaire>
                 "Formulaires à traiter"
             </LienBouton>
+            <LienBouton href=format!("{}/renouvellement", navigation::FORMULAIRES_FRM) variante=Variante::Secondaire>
+                "Renouvellement de rentrée"
+            </LienBouton>
+            {move || moteur.get().a("autorisations.gerer").then(|| view! {
+                <LienBouton href=format!("{}/campagne", navigation::FORMULAIRES_FRM) variante=Variante::Secondaire>
+                    "Campagne de rentrée"
+                </LienBouton>
+            })}
         </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
         {move || moteur.get().a("formulaires.creer").then(|| view! {
