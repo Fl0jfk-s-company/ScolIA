@@ -95,6 +95,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("personnels/annuaire") view=modules::personnels_annuaire::PageAnnuaire/>
                     <Route path=path!("personnels/agents/:id") view=modules::personnels_annuaire::PageFicheAgent/>
                     <Route path=path!("personnels/mon-espace") view=modules::personnels_moi::PageMonEspace/>
+                    <Route path=path!("paie/calculs") view=modules::paie_calculs::PageCalculsPaie/>
                     <Route path=path!("paie/campagne") view=modules::paie_campagne::PageCampagnePaie/>
                     <Route path=path!("suivi/protection") view=modules::suivi_protection::PageProtection/>
                     <Route path=path!("suivi/configuration") view=modules::suivi_protection::PageSuiviConfiguration/>
@@ -201,6 +202,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-factures") view=modules::finances::PageFinancesFamille/>
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
+                    <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
