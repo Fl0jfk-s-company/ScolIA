@@ -1,6 +1,5 @@
 //! Socle 36, lot SO9 (liaisons). Scénarios contre la base locale de test (feature `labo`).
 
-use super::*;
 use crate::suivi_so9::SuiviExiste;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::labo;
