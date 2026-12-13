@@ -201,6 +201,8 @@ pub fn verifier_positionnement(
             date,
             statut: statut.to_string(),
             niveau: (!niveau.is_empty()).then(|| niveau.to_string()),
+            // Le serveur exige un motif interne pour un « non évaluable » ; le choix du motif viendra avec l'écran dédié.
+            motif: (statut == "non_evaluable").then(|| "autre".to_string()),
         }),
         _ => Err(Box::new(e)),
     }
@@ -500,6 +502,8 @@ mod tests {
             statut: statut.into(),
             niveau_code: niveau.map(str::to_string),
             niveau_libelle: None,
+            echelle_code: None,
+            motif_non_evaluable: None,
             source: "observation".into(),
             version: 1,
             auteur_user_id: Some(id(7)),

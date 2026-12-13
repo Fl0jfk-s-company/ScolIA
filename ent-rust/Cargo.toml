@@ -5,6 +5,7 @@ members = [
     "crates/ent-pdf",
     "crates/ent-paie",
     "crates/ent-dsn",
+    "crates/ent-rh-echeances",
     "crates/ent-events",
     "crates/domain-eleve",
     "crates/ent-brain",
@@ -13,6 +14,7 @@ members = [
     "crates/ent-obs",
     "crates/ent-mail",
     "crates/ent-sms",
+    "crates/ent-demo",
     "crates/ent-push",
     "crates/ent-bank",
     "crates/ent-object",
@@ -23,12 +25,14 @@ members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-ia",
 ]
 default-members = [
     "crates/ent-types",
     "crates/ent-pdf",
     "crates/ent-paie",
     "crates/ent-dsn",
+    "crates/ent-rh-echeances",
     "crates/ent-events",
     "crates/domain-eleve",
     "crates/ent-brain",
@@ -37,6 +41,7 @@ default-members = [
     "crates/ent-obs",
     "crates/ent-mail",
     "crates/ent-sms",
+    "crates/ent-demo",
     "crates/ent-push",
     "crates/ent-bank",
     "crates/ent-object",
@@ -47,6 +52,7 @@ default-members = [
     "crates/ent-discipline",
     "crates/ent-echanges",
     "crates/ent-visio",
+    "crates/ent-ia",
 ]
 
 [workspace.package]

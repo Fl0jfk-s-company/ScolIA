@@ -233,6 +233,15 @@ async fn internat_api_aucune_route_sans_session() {
         ("POST", format!("/documents/courrier/{id}/suite")),
         ("POST", format!("/documents/courrier/{id}/scan")),
         ("POST", format!("/documents/courrier/{id}/avis-reception")),
+        // Socle 7, lots D4 et D12 : coffre de documents, accusés, mises à disposition.
+        ("GET", "/documents/coffre".into()),
+        ("GET", "/documents/coffre/export".into()),
+        ("GET", format!("/documents/coffre/{id}/fichier")),
+        ("GET", "/documents/non-ouverts?famille=inscriptions.".into()),
+        ("GET", format!("/documents/{id}/accuses")),
+        ("POST", format!("/documents/{id}/mises-a-disposition")),
+        ("POST", format!("/documents/mises-a-disposition/{id}/retrait")),
+        ("POST", format!("/documents/mises-a-disposition/{id}/rendre")),
         // Socle 14, lot AC0 : registre des visiteurs.
         ("POST", "/accueil/visites".into()),
         ("GET", "/accueil/visites?du=2026-01-01&au=2026-01-31".into()),
@@ -245,6 +254,11 @@ async fn internat_api_aucune_route_sans_session() {
         // Socle 33, lot VI1c : visio, salle d'un rendez-vous.
         ("POST", format!("/visio/rdv/{id}/rejoindre")),
         ("POST", format!("/visio/rdv/{id}/admettre")),
+        ("GET", "/accueil/alerte".into()),
+        ("POST", "/accueil/alerte".into()),
+        ("POST", format!("/accueil/alerte/{id}/lever")),
+        ("GET", "/accueil/alerte/presents".into()),
+        ("POST", "/accueil/alerte/pointages".into()),
         // Palier I8 : rentrée et installation.
         ("GET", format!("/internat/installation/campagnes?annee_id={id}")),
         ("PUT", "/internat/installation/campagnes".into()),
