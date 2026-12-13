@@ -427,6 +427,9 @@ pub mod types {
     pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
     pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
     pub const CONSEILS_TENU: &str = "conseils.tenu";
+    /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
+    pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
     pub const ACCUEIL_VISITE_DEPART: &str = "accueil.visite_depart";

@@ -548,6 +548,8 @@ pub fn router() -> Router<AppState> {
         .route("/exports/lsl", get(export_lsl))
         .route("/exports/lsun", get(export_lsun))
         .route("/exports/onde", get(export_onde))
+        .route("/exports/officiels/notanet-travail", get(export_notanet))
+        // Ancien chemin conservé (EX0 XD1) : même gestionnaire, même droit `exports.officiels`.
         .route("/exports/notanet", get(export_notanet))
         .route("/exports/parcoursup", get(export_parcoursup))
         .route(
@@ -997,6 +999,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
     let r = r.merge(crate::personnels_export::routes());
+    // Mandats SEPA électroniques et papier (socle 25, lot P2 : `paiements_mandats.rs`).
+    let r = r.merge(crate::paiements_mandats::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
@@ -7261,6 +7265,8 @@ async fn export_notanet(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe = q.classe.clone();
+    let periode_id = q.periode_id;
     let csv = state
         .ent
         .exporter_notanet_csv_for_actor(
@@ -7275,14 +7281,28 @@ async fn export_notanet(
         )
         .await
         .map_err(map_db)?;
-    tracer_acces(&state, &session, "export", "notanet", "Export Notanet").await?;
+    // EX0 XD4 : trace bloquante du périmètre et du nombre de lignes (qui et quand : journal).
+    let lignes = csv.lines().count().saturating_sub(1);
+    tracer_acces(
+        &state,
+        &session,
+        "export",
+        "notanet_travail",
+        &format!(
+            "Export de travail Notanet (non transmis) : classe {}, période {}, {} ligne(s)",
+            classe, periode_id, lignes
+        ),
+    )
+    .await?;
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
         .header(
             header::CONTENT_DISPOSITION,
-            "attachment; filename=\"export-notanet.csv\"",
+            "attachment; filename=\"export-notanet-travail.csv\"",
         )
+        // Rapport : un fichier de travail, jamais une transmission (R-EX22).
+        .header("X-Ent-Export", format!("travail-non-transmis; lignes={lignes}"))
         .body(Body::from(csv))
         .map_err(|e| erreur_interne(&e))
 }

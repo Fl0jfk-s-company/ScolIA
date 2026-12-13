@@ -69,6 +69,6 @@ suspend fun ApiClient.ouvrirDocument(miseADispositionId: String): ByteArray =
 // ---------- Module (registre) ----------
 
 /** Coffre de documents (socle 7) : bulletins, attestations, documents reçus de l'établissement, en lecture. Famille seulement. */
-val MODULE_DOCUMENTS = Module("DOCUMENTS", "Documents", 215, "liste")
+val MODULE_DOCUMENTS = Module("DOCUMENTS", "Documents", 205, "liste")
 
 val DECLARATION_DOCUMENTS = declarer(MODULE_DOCUMENTS) { it.profil == Profil.FAMILLE }
