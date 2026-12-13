@@ -171,7 +171,6 @@ public struct FrmRecu: Decodable, Equatable, Sendable {
         remplaceUneReponse = try c.decodeIfPresent(Bool.self, forKey: .remplaceUneReponse) ?? false
         anonyme = false
     }
-    public init(soumissionId: String, remplaceUneReponse: Bool = false) { self.soumissionId = soumissionId; self.remplaceUneReponse = remplaceUneReponse }
 }
 
 /// Ce que la personne a saisi pour une question : tout en texte.

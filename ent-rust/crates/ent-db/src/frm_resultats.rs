@@ -638,16 +638,13 @@ impl PgEnt {
             .filter(|q| direction || q.sensibilite != "C2")
             .collect();
         let mut sortie = String::new();
-        let nb: i32;
-        let colonnes: String;
-        if anonyme {
+        let (nb, colonnes): (i32, String) = if anonyme {
             let (rep, res) = agreger(&s, &soums, &vals, Some(SEUIL_ANONYMAT), true);
             if rep.is_none() {
                 return Err(conflit(
                     "moins de 5 répondants : aucun export d'un sondage anonyme sous le seuil",
                 ));
             }
-            colonnes = "question,reponse,nombre".into();
             sortie.push_str("question,reponse,nombre\r\n");
             let mut n = 0;
             for r in res
@@ -679,7 +676,7 @@ impl PgEnt {
                     n += 1;
                 }
             }
-            nb = n;
+            (n, "question,reponse,nombre".to_string())
         } else {
             acces_nominatif(&f, user)?;
             let mut entete = vec![
@@ -690,7 +687,7 @@ impl PgEnt {
                 "canal".into(),
             ];
             entete.extend(questions.iter().map(|q| q.libelle.clone()));
-            colonnes = format!("eleve,classe,date,canal,{}_questions", questions.len());
+            let colonnes = format!("eleve,classe,date,canal,{}_questions", questions.len());
             sortie.push_str(&ligne_csv(&entete));
             sortie.push_str("\r\n");
             let jour = self.aujourdhui_etablissement(etab).await?;
@@ -759,8 +756,8 @@ impl PgEnt {
                 sortie.push_str(&ligne_csv(&c));
                 sortie.push_str("\r\n");
             }
-            nb = rows.len() as i32;
-        }
+            (rows.len() as i32, colonnes)
+        };
         sqlx::query(
             "INSERT INTO ent_frm_export (id, etablissement_id, formulaire_id, par_user_id, colonnes, lignes) VALUES ($1,$2,$3,$4,$5,$6)",
         )
