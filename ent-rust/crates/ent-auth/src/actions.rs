@@ -678,6 +678,9 @@ pub enum Action {
     /// Socle 37, lot OR1 : catalogue des formations cibles (Affelnet, Parcoursup) ; aussi le calendrier daté et le référentiel
     /// de la fiche Avenir (secrétariat, direction).
     OrientationCatalogueGerer,
+    OrientationEntretienTenir,
+    OrientationParcoursLire,
+    OrientationFaitPsyPartager,
     // ── Socle N1 : demandes et flux de travail (`N1_DEMANDES.md` §24.1, D-017) ──
     /// Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel).
     DemandesDeposer,
@@ -939,7 +942,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 384] = [
+    pub const TOUTES: [Action; 387] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1111,6 +1114,9 @@ impl Action {
         Action::StagesPeriodesGerer,
         Action::OrientationPlanGerer,
         Action::OrientationCatalogueGerer,
+        Action::OrientationEntretienTenir,
+        Action::OrientationParcoursLire,
+        Action::OrientationFaitPsyPartager,
         Action::DemandesDeposer,
         Action::DemandesDeposerPourCompte,
         Action::DemandesTraiter,
@@ -1661,6 +1667,9 @@ impl Action {
             Self::StagesPeriodesGerer => "stages.periodes.gerer",
             Self::OrientationPlanGerer => "orientation.plan_gerer",
             Self::OrientationCatalogueGerer => "orientation.catalogue_gerer",
+            Self::OrientationEntretienTenir => "orientation.entretien_tenir",
+            Self::OrientationParcoursLire => "orientation.parcours_lire",
+            Self::OrientationFaitPsyPartager => "orientation.fait_psy_partager",
             Self::DemandesDeposer => "demandes.deposer",
             Self::DemandesDeposerPourCompte => "demandes.deposer_pour_compte",
             Self::DemandesTraiter => "demandes.traiter",
@@ -2053,6 +2062,9 @@ impl Action {
             Self::StagesPeriodesGerer => "Planifier, publier et fermer les périodes de stage",
             Self::OrientationPlanGerer => "Paramétrer l'orientation : année, types d'activités, calendrier, mode doublon",
             Self::OrientationCatalogueGerer => "Tenir le catalogue des formations cibles et le référentiel de la fiche Avenir",
+            Self::OrientationEntretienTenir => "Demander, fixer et tenir les entretiens d'orientation et suivre les rencontres obligatoires de ses élèves",
+            Self::OrientationParcoursLire => "Consulter le parcours d'orientation des élèves (faits, sans compte rendu)",
+            Self::OrientationFaitPsyPartager => "Partager un fait d'entretien de la psychologue avec l'équipe, sans son contenu",
             Self::DemandesDeposer => "Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel)",
             Self::DemandesDeposerPourCompte => "Déposer une demande au nom d'une autre personne (accueil, secrétariat, direction) : le déposant est tracé",
             Self::DemandesTraiter => "Traiter les demandes des files dont on est membre (membres calculés ; aucun modèle ne le donne à tout un rôle)",
@@ -2503,6 +2515,7 @@ impl Action {
             | Self::StagesPeriodesGerer
             | Self::OrientationPlanGerer
             | Self::OrientationCatalogueGerer
+            | Self::OrientationFaitPsyPartager
             | Self::DemandesDeposer
             | Self::DemandesDeposerPourCompte
             | Self::DemandesTraiter
@@ -2551,6 +2564,10 @@ impl Action {
             | Self::ViolationsGerer
             | Self::ViolationsDecider
             | Self::DroitsArbitrer => &[Portee::Etablissement],
+            // Socle 37, lot OR3 : entretiens et parcours, jugés élève par élève (le PP par sa mission, un professeur par ses classes).
+            Self::OrientationEntretienTenir | Self::OrientationParcoursLire => {
+                &[Portee::Etablissement, Portee::MesClasses, Portee::MesGroupes, Portee::Designes, Portee::MonPerimetre]
+            }
             // Socle 39 : stages ; « mes élèves suivis » = ses classes (le référent viendra avec la mission 6).
             Self::StagesLire | Self::StagesPreparer => {
                 &[Portee::Etablissement, Portee::MesClasses, Portee::Designes]
@@ -3402,6 +3419,18 @@ fn socle_39_stages(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
         d.push(etab(OrientationCatalogueGerer));
+    }
+    // Lot OR3 : entretiens = direction et vie scolaire (le professeur principal les reçoit par sa mission, D-017) ;
+    // parcours en lecture = ceux-là et le professeur pour ses classes ; fait de la psychologue = la psychologue.
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(OrientationEntretienTenir));
+        d.push(etab(OrientationParcoursLire));
+    }
+    if role == Role::Prof {
+        d.push((OrientationParcoursLire, Portee::MesClasses));
+    }
+    if role == Role::Psy {
+        d.push(etab(OrientationFaitPsyPartager));
     }
 }
 
@@ -5394,6 +5423,33 @@ mod f1_droits_fins {
         assert_eq!(Action::BudgetLire.accordee_par(), &[Action::BudgetPreparer, Action::BudgetVoter]);
         assert!(Action::BudgetPreparer.accordee_par().is_empty());
         assert!(Action::BudgetVoter.accordee_par().is_empty());
+    }
+
+    /// Socle 37, lot OR3 : entretiens, parcours et faits de la psychologue.
+    #[test]
+    fn or3_droits_orientation_par_defaut() {
+        use Action::*;
+        for a in [OrientationEntretienTenir, OrientationParcoursLire, OrientationFaitPsyPartager] {
+            assert_eq!(Action::parse(a.code()), Some(a));
+            assert!(!a.libelle().is_empty());
+        }
+        assert!(OrientationEntretienTenir.portees_admises().contains(&Portee::MonPerimetre));
+        assert!(OrientationParcoursLire.portees_admises().contains(&Portee::MesClasses));
+        assert_eq!(OrientationFaitPsyPartager.portees_admises(), &[Portee::Etablissement]);
+        for r in [
+            Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+            Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+        ] {
+            let m = modele_par_defaut(r);
+            let a = |x: Action| m.iter().any(|(y, _)| *y == x);
+            assert_eq!(a(OrientationEntretienTenir), matches!(r, Role::Admin | Role::Direction | Role::Cpe), "{r:?} entretien");
+            assert_eq!(a(OrientationParcoursLire), matches!(r, Role::Admin | Role::Direction | Role::Cpe | Role::Prof), "{r:?} parcours");
+            assert_eq!(a(OrientationFaitPsyPartager), r == Role::Psy, "{r:?} fait psy");
+        }
+        // Le professeur lit le parcours de ses classes seulement ; il ne tient pas d'entretien sans mission.
+        let prof = modele_par_defaut(Role::Prof);
+        assert!(prof.contains(&(OrientationParcoursLire, Portee::MesClasses)));
+        assert!(!prof.iter().any(|(y, _)| *y == OrientationEntretienTenir));
     }
 
     /// Socle 37, lot OR1 : droits d'orientation, établissement seulement ; plan = direction, catalogue = secrétariat et direction.

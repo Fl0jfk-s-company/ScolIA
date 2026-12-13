@@ -140,6 +140,7 @@ pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod orientation_or1;
 pub mod orientation_or2;
+pub mod orientation_or3;
 pub mod bourses_b2;
 pub mod brouillons;
 pub mod competences_c3;
@@ -195,6 +196,8 @@ mod tests_bourses_b1;
 mod tests_orientation_or1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_orientation_or2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_or3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b2;
 #[cfg(all(test, feature = "labo"))]

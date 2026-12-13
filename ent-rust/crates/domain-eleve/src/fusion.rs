@@ -369,6 +369,10 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("eva_v15_destinataire", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été destiné à chaque personne à la publication pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_duplicata", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été délivré en duplicata pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_transfert", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été transféré pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
+    r("ori_entretien", &["id"], "entretien d'orientation (socle 37, OR3) : fait daté et compte rendu d'une rencontre avec un élève précis, jamais réécrit au profit d'une autre fiche ; reste sur la fiche concernée"),
+    r("ori_fait_psy_partage", &["id"], "fait partagé par la psychologue (socle 37, OR3) : propre à la fiche où il a été partagé, retiré par elle seule ; jamais déplacé"),
+    r("ori_participation", &["id"], "participation à une activité d'orientation (socle 37, OR2) : unique par activité et par élève, pointage historique ; reste sur la fiche concernée"),
+    r("ori_rencontre_attendue", &["id"], "rencontre obligatoire de l'année (socle 37, OR3) : une ligne par élève et par année (garde d'unicité), état propre à la fiche"),
 ];
 
 /// Domaine métier d'une table, pour l'aperçu (libellé que le lecteur comprend, pas le nom
@@ -402,6 +406,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_bulletin", "Évaluations"),
         ("ent_bilan", "Évaluations"),
         ("ent_orientation", "Évaluations"),
+        ("ori_", "Évaluations"),
         ("ent_conseil", "Évaluations"),
         ("ent_travail", "Travail à faire"),
         ("ent_cdt_", "Travail à faire"),

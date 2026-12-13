@@ -981,6 +981,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 37, lot OR2 (2742 : plan, activités, public, encadrants ; 2743 : intervenants extérieurs, participations).
     m!("2742_orientation_or2_plan_activites"),
     m!("2743_orientation_or2_participations"),
+    // Socle 37, lot OR3 (2744 : entretiens, rencontres obligatoires, faits partagés par la psychologue).
+    m!("2744_orientation_or3_entretiens_rencontres"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

@@ -10,6 +10,7 @@ pub mod modele;
 mod parametres;
 mod plan;
 mod referentiel;
+mod rencontres;
 mod types;
 
 use ent_web_api::ApiError;
@@ -87,6 +88,7 @@ fn Sections(annee: RwSignal<String>, options: Vec<(String, String)>) -> impl Int
             match section.get().as_str() {
                 "plan" => view! { <plan::Plan annee=id autres=autres/> }.into_any(),
                 "activites" => view! { <activites::Activites annee=id/> }.into_any(),
+                "rencontres" => view! { <rencontres::Rencontres annee=id/> }.into_any(),
                 "intervenants" => view! { <intervenants::Intervenants/> }.into_any(),
                 "calendrier" => view! { <calendrier::Calendrier annee=id autres=autres/> }.into_any(),
                 "parametres" => view! { <parametres::Parametres annee=id/> }.into_any(),

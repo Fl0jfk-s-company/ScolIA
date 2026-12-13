@@ -2,9 +2,10 @@
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc, Weekday};
 
-pub const SECTIONS: [(&str, &str); 8] = [
+pub const SECTIONS: [(&str, &str); 9] = [
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
+    ("rencontres", "Rencontres et entretiens"),
     ("intervenants", "Intervenants"),
     ("calendrier", "Calendrier"),
     ("parametres", "Paramètres"),
@@ -121,6 +122,52 @@ pub fn plage_fr(debut: DateTime<Utc>, fin: DateTime<Utc>) -> String {
     }
 }
 
+pub const NATURES_ENTRETIEN: [(&str, &str); 4] = [
+    ("orientation", "Entretien d'orientation"),
+    ("rencontre_obligatoire", "Rencontre obligatoire"),
+    ("projet_motive", "Projet motivé"),
+    ("reorientation", "Réorientation"),
+];
+
+pub const ETATS_RENCONTRE: [(&str, &str); 5] = [
+    ("attendue", "À proposer"),
+    ("proposee", "Proposée"),
+    ("faite", "Faite"),
+    ("refusee", "Refusée"),
+    ("impossible", "Impossible"),
+];
+
+pub fn libelle_nature_entretien(c: &str) -> &'static str {
+    NATURES_ENTRETIEN
+        .iter()
+        .find(|(k, _)| *k == c)
+        .map_or("Entretien", |(_, l)| l)
+}
+
+pub fn libelle_etat_rencontre(c: &str) -> &'static str {
+    ETATS_RENCONTRE
+        .iter()
+        .find(|(k, _)| *k == c)
+        .map_or("Inconnu", |(_, l)| l)
+}
+
+pub fn libelle_etat_entretien(c: &str) -> &'static str {
+    match c {
+        "demande" => "Demandé",
+        "fixe" => "Rendez-vous fixé",
+        "tenu" => "Tenu",
+        "annule" => "Annulé",
+        _ => "Inconnu",
+    }
+}
+
+/// Jour (`AAAA-MM-JJ`) et heure (`HH:MM`) de Paris saisis à l'écran, vers l'instant UTC ; `None` si l'un est vide ou invalide.
+pub fn instant_depuis_saisie(jour: &str, heure: &str) -> Option<DateTime<Utc>> {
+    let j = NaiveDate::parse_from_str(jour.trim(), "%Y-%m-%d").ok()?;
+    let h = NaiveTime::parse_from_str(heure.trim(), "%H:%M").ok()?;
+    Some(paris_vers_utc(j, h))
+}
+
 pub fn libelle_etat_activite(etat: &str) -> &'static str {
     match etat {
         "brouillon" => "Brouillon",
@@ -194,6 +241,18 @@ pub fn code_depuis_libelle(libelle: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saisie_de_rendez_vous_et_libelles_or3() {
+        assert!(instant_depuis_saisie("", "10:00").is_none());
+        assert!(instant_depuis_saisie("2027-01-12", "bidon").is_none());
+        // Janvier : Paris = UTC+1.
+        let i = instant_depuis_saisie("2027-01-12", "10:00").unwrap();
+        assert_eq!(i.format("%H:%M").to_string(), "09:00");
+        assert_eq!(libelle_etat_rencontre("faite"), "Faite");
+        assert_eq!(libelle_etat_entretien("tenu"), "Tenu");
+        assert_eq!(libelle_nature_entretien("projet_motive"), "Projet motivé");
+    }
 
     #[test]
     fn le_code_se_deduit_du_libelle() {
