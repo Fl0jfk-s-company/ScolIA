@@ -11,6 +11,7 @@ object RegistreEcrans {
     private val declares: List<EcranDeclare> = ecransHistoriques + listOf(
         ecranDocuments,
         ecranEcrireFamille,
+        ecranExamens,
         ecranFinSeance,
         ecranPersonnesAutorisees,
         ecranNotifications,
