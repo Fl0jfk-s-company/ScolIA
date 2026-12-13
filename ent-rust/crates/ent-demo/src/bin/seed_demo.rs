@@ -1,0 +1,142 @@
+//! `seed_demo --verifier <dossier>` : contrôle hors ligne du jeu de démonstration (aucune base, aucun réseau).
+//! `seed_demo --base <url>` : vérifie seulement que la cible est autorisée (local ou labo) ; le chargement en base
+//! s'ajoute étape par étape (voir `docs/socles/28_DEMO_CHARGEUR_LIVRAISON.md`).
+
+use std::path::Path;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [o, dossier] if o == "--verifier" => {
+            let jeu = match ent_demo::Jeu::lire(Path::new(dossier)) {
+                Ok(j) => j,
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let a = ent_demo::controler(&jeu);
+            if a.is_empty() {
+                println!("OK : {} fichiers, jeu cohérent", jeu.tables.len());
+                ExitCode::SUCCESS
+            } else {
+                a.iter().for_each(|l| eprintln!("{l}"));
+                ExitCode::from(1)
+            }
+        }
+        [o, url] if o == "--base" => {
+            let (s, e) = (
+                std::env::var("SCOLA_ENV").ok(),
+                std::env::var("ENT_ENV").ok(),
+            );
+            match ent_demo::exiger_base_locale(url, s.as_deref(), e.as_deref()) {
+                Ok(()) => {
+                    println!("cible autorisée ; aucune étape de chargement en base n'est encore branchée");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(3)
+                }
+            }
+        }
+        [o, dossier, b, url] if o == "--charger" && b == "--base" => charger(dossier, url),
+        _ => {
+            eprintln!("usage : seed_demo --verifier <dossier> | --base <url> | --charger <dossier> --base <url>");
+            ExitCode::from(64)
+        }
+    }
+}
+
+/// Charge le socle en base, après la garde « local ou labo ». Le mot de passe du jeu est lu dans `00_hooks_demo.json`.
+fn charger(dossier: &str, url: &str) -> ExitCode {
+    let (s, e) = (
+        std::env::var("SCOLA_ENV").ok(),
+        std::env::var("ENT_ENV").ok(),
+    );
+    if let Err(err) = ent_demo::exiger_base_locale(url, s.as_deref(), e.as_deref()) {
+        eprintln!("{err}");
+        return ExitCode::from(3);
+    }
+    let rt = match tokio::runtime::Runtime::new() {
+        Ok(r) => r,
+        Err(_) => return ExitCode::from(2),
+    };
+    rt.block_on(async {
+        let jeu = match ent_demo::Jeu::lire(Path::new(dossier)) {
+            Ok(j) => j,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(2);
+            }
+        };
+        if !ent_demo::controler(&jeu).is_empty() {
+            eprintln!("jeu incohérent : lancer --verifier");
+            return ExitCode::from(1);
+        }
+        let mdp = std::fs::read_to_string(Path::new(dossier).join("00_hooks_demo.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["mot_de_passe_unique"].as_str().map(str::to_string));
+        let Some(mdp) = mdp else {
+            eprintln!("00_hooks_demo.json : mot de passe du jeu introuvable");
+            return ExitCode::from(2);
+        };
+        let ent = match ent_db::PgEnt::connect(url).await {
+            Ok(e) => e,
+            Err(_) => {
+                eprintln!("connexion impossible");
+                return ExitCode::from(2);
+            }
+        };
+        if ent.migrate().await.is_err() {
+            eprintln!("migrations impossibles");
+            return ExitCode::from(2);
+        }
+        match ent_demo::charger::charger_socle(&ent, &jeu, &mdp).await {
+            Ok(r) => {
+                println!("socle chargé : {r:?}");
+                if let Some(etab) = r.etablissement {
+                    match ent_demo::charger::charger_comptes_personnel(&ent, &jeu, etab).await {
+                        Ok(n) => println!("comptes du personnel créés : {n}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
+                if let (Some(etab), Some(admin)) = (r.etablissement, r.admin) {
+                    match ent_demo::charger::charger_eleves(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("élèves créés et inscrits en classe : {n}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_compta(&ent, &jeu, etab, admin).await {
+                        Ok((n, sans)) => println!("comptabilité : {n} élément(s) créé(s) ; comptes sans parent dans le plan livré : {sans:?}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
+                        Ok((f, c, l, e)) => println!(
+                            "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"
+                        ),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        }
+    })
+}
