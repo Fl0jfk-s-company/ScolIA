@@ -11,7 +11,6 @@ import {
   canViewAllConventions,
   canViewReferentConventions,
 } from "@/app/lib/stage-access";
-import { conventionForStaff } from "@/app/lib/stage-convention-access";
 import { ensureStageYearAutoPurge } from "@/app/lib/stage-auto-purge";
 import { conventionVisibleToUser } from "@/app/lib/stage-referent";
 import { conventionMatchesStageSecteurs, resolveStageViewerSecteurs } from "@/app/lib/stage-sector-scope";
@@ -58,9 +57,6 @@ export async function GET(req: Request) {
     const dossier = searchParams.get("dossier");
 
     if (dossier === "1" && searchParams.get("firstName") && searchParams.get("lastName") && searchParams.get("className")) {
-      if (!canBrowseStageConventions(roles)) {
-        return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
-      }
       const conventions = await listConventionsForDossier({
         firstName: searchParams.get("firstName")!,
         lastName: searchParams.get("lastName")!,
@@ -72,7 +68,7 @@ export async function GET(req: Request) {
           lastName: searchParams.get("lastName")!,
           className: searchParams.get("className")!,
         }),
-        conventions: conventions.map((c) => conventionForStaff(c, roles)),
+        conventions,
       });
     }
 
@@ -107,9 +103,7 @@ export async function GET(req: Request) {
         ),
       )
       .filter((c) => conventionMatchesStageSecteurs(c, viewerSecteurs));
-    return NextResponse.json({
-      conventions: conventions.map((c) => conventionForStaff(c, roles)),
-    });
+    return NextResponse.json({ conventions });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
@@ -122,9 +116,9 @@ export async function POST(req: Request) {
 
     const user = await safeCurrentUser();
     const roles = intranetRolesFromMetadata(user?.publicMetadata);
-    // Les familles passent par le lien public vérifié : créer ici donnerait à un parent le
-    // jeton de modification d'une convention au nom de n'importe quel élève.
-    if (!canCreateConventionAsStaff(roles)) {
+    const isParent = canCreateOffer(roles);
+    const isStaff = canCreateConventionAsStaff(roles);
+    if (!isParent && !isStaff) {
       return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
     }
 
@@ -156,7 +150,7 @@ export async function POST(req: Request) {
       createdAt: now,
       updatedAt: now,
       createdBy: {
-        role: "staff",
+        role: isParent ? "parent" : "staff",
         userId: gate.ctx.userId,
         name: displayName(user),
       },
@@ -205,8 +199,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      convention: conventionForStaff(convention, roles),
-      studentLink: canReviewPreconvention(roles) && convention.studentAccessToken
+      convention,
+      studentLink: convention.studentAccessToken
         ? `/stages/eleve?token=${encodeURIComponent(convention.studentAccessToken)}`
         : null,
     });

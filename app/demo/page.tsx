@@ -1,4 +1,4 @@
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   DEMO_PARENT,

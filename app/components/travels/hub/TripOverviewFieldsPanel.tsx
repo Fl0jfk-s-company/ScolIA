@@ -6,7 +6,7 @@ import TripAccompagnateursSelect, {
   accompagnateursToFormFields,
   formFieldsToAccompagnateurs,
 } from "@/app/components/travels/TripAccompagnateursSelect";
-import { countCuisineDays, emptyCuisineDetails, getTotalMeals } from "@/app/lib/travels-cuisine-form";
+import { emptyCuisineDetails, getTotalMeals } from "@/app/lib/travels-cuisine-form";
 import type { TravelsAccompagnateur } from "@/app/lib/travels-accompagnateurs";
 import type { TravelsTrip } from "@/app/lib/travels-types";
 import {
@@ -150,7 +150,7 @@ export function TripOverviewFieldsPanel(p: TripOverviewFieldsPanelProps) {
     ? getTotalMeals(trip.data.piqueNiqueDetails ?? emptyCuisineDetails())
     : 0;
   const cuisineDays = cuisineActive
-    ? countCuisineDays(trip.data.piqueNiqueDetails?.daysSelection as Record<string, boolean> | undefined)
+    ? Object.values(trip.data.piqueNiqueDetails?.daysSelection || {}).filter(Boolean).length
     : 0;
 
   const accompagnateursLabel = trip.data.nomsAccompagnateurs
@@ -375,22 +375,6 @@ export function TripOverviewFieldsPanel(p: TripOverviewFieldsPanelProps) {
             </span>
           )}
         </Tile>
-
-        {(trip.data.transportDriver?.name || trip.data.transportDriver?.phone) && (
-          <Tile icon="🚌" label="Chauffeur">
-            <span>
-              {trip.data.transportDriver?.name || "—"}
-              {trip.data.transportDriver?.phone ? (
-                <>
-                  {" · "}
-                  <a className="font-mono text-indigo-600" href={`tel:${trip.data.transportDriver.phone.replace(/[ .-]/g, "")}`}>
-                    {trip.data.transportDriver.phone}
-                  </a>
-                </>
-              ) : null}
-            </span>
-          </Tile>
-        )}
 
         <Tile
           icon="💶"

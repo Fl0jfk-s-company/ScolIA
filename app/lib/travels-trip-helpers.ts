@@ -5,7 +5,6 @@ import {
 } from "@/app/lib/travels-parent-calendar";
 import { formatCuisineDateFR } from "@/app/lib/travels-cuisine-shared";
 import { parseTravelDayStartMs } from "@/app/lib/travels-date-parse";
-import { isWorkflowV2 } from "@/app/lib/travels-v2";
 
 /** Motif affiché quand le dossier est en « Modifications demandées » (pas la dernière ligne d'historique). */
 export function getModificationRequestNote(trip: {
@@ -158,13 +157,13 @@ function todayStartMs(): number {
 }
 
 /** Timestamp (début de journée) du séjour pour tri / comparaison. */
-export function tripTravelStartMs(trip: { data?: TravelsTripData }): number | null {
+function tripTravelStartMs(trip: { data?: TravelsTripData }): number | null {
   const raw = trip.data?.startDate || trip.data?.date;
   return parseTravelDayStartMs(raw);
 }
 
 /** Dernier jour du séjour (fin pour les voyages, date unique pour les sorties). */
-export function tripTravelEndMs(trip: {
+function tripTravelEndMs(trip: {
   type?: string;
   data?: TravelsTripData;
 }): number | null {
@@ -205,25 +204,13 @@ export function filterTripsForModuleList<T extends TripListRow>(
   return sortTripsActiveBeforePast(list);
 }
 
-/**
- * Séjours en cours / à venir d'abord (du plus proche au plus lointain, sans date à la fin),
- * terminés ensuite (du plus récent au plus ancien, cartes grisées).
- */
+/** Séjours en cours / à venir d'abord, terminés ensuite (cartes grisées). */
 export function sortTripsActiveBeforePast<T extends TripListRow>(trips: T[]): T[] {
   return [...trips].sort((a, b) => {
     const aPast = isTripTravelDatePast(a);
     const bPast = isTripTravelDatePast(b);
     if (aPast !== bPast) return aPast ? 1 : -1;
-    if (aPast) {
-      return (tripTravelEndMs(b) ?? 0) - (tripTravelEndMs(a) ?? 0);
-    }
-    const aStart = tripTravelStartMs(a);
-    const bStart = tripTravelStartMs(b);
-    if (aStart == null || bStart == null) {
-      if (aStart == null && bStart == null) return 0;
-      return aStart == null ? 1 : -1;
-    }
-    return aStart - bStart;
+    return 0;
   });
 }
 
@@ -520,7 +507,6 @@ export type TravelsListPipeline = {
  * Frise de progression pour la liste `/travels` (points), adaptée SIMPLE vs COMPLEX+bus.
  */
 export function travelsListPipeline(trip: TravelsTrip): TravelsListPipeline {
-  if (isWorkflowV2(trip)) return travelsListPipelineV2(trip);
   const withBus = complexNeedsBus(trip);
   const steps: TravelsListPipelineStep[] = withBus
     ? [
@@ -586,67 +572,6 @@ export function travelsListPipeline(trip: TravelsTrip): TravelsListPipeline {
       ? "Liste élèves"
       : status === "BESOIN_MODIFICATION"
         ? "Modifications demandées"
-        : steps[Math.min(currentIndex, steps.length - 1)]?.label || "En cours";
-
-  return { steps, currentIndex, currentLabel, done, blocked };
-}
-
-/**
- * Frise du circuit v2 : la rédaction de la page des familles se fait en parallèle du transport
- * (ou comme étape propre quand il n'y a pas de bus), puis finances, validation finale, inscriptions.
- */
-function travelsListPipelineV2(trip: TravelsTrip): TravelsListPipeline {
-  const withBus = complexNeedsBus(trip);
-  const steps: TravelsListPipelineStep[] = [
-    { id: "pedago", shortLabel: "Pédago", label: "Validation pédagogique" },
-    withBus
-      ? { id: "transport", shortLabel: "Bus", label: "Transport / devis · Page familles (en parallèle)" }
-      : { id: "famille", shortLabel: "Page", label: "Page des familles" },
-    { id: "finances", shortLabel: "Compta", label: "Validation finances" },
-    { id: "direction", shortLabel: "Final", label: "Validation finale" },
-    { id: "inscriptions", shortLabel: "Inscr.", label: "Inscriptions des familles" },
-    { id: "eleves", shortLabel: "OK", label: "Dossier finalisé" },
-  ];
-  const status = String(trip.status || "");
-  const blocked =
-    status === "BESOIN_MODIFICATION" ||
-    status === "REJETE" ||
-    status === "ANNULE" ||
-    status === "SEANCE_ANNULEE";
-
-  let currentIndex = 0;
-  switch (status) {
-    case "PROF_LOGISTICS":
-    case "EN_ATTENTE_BUS_SIGNATURE":
-      currentIndex = 1;
-      break;
-    case "EN_ATTENTE_COMPTA":
-      currentIndex = 2;
-      break;
-    case "EN_ATTENTE_DIR_FINAL":
-      currentIndex = 3;
-      break;
-    case "INSCRIPTIONS_OUVERTES":
-      currentIndex = 4;
-      break;
-    case "FINALISE_DIR_ATTENTE_ELEVES":
-      currentIndex = 5;
-      break;
-    case "VALIDE":
-      currentIndex = steps.length;
-      break;
-    default:
-      currentIndex = 0;
-      break;
-  }
-
-  const done = status === "VALIDE" || currentIndex >= steps.length;
-  const currentLabel = done
-    ? "Finalisé"
-    : status === "BESOIN_MODIFICATION"
-      ? "Modifications demandées"
-      : status === "INSCRIPTIONS_OUVERTES"
-        ? "Inscriptions des familles"
         : steps[Math.min(currentIndex, steps.length - 1)]?.label || "En cours";
 
   return { steps, currentIndex, currentLabel, done, blocked };

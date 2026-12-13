@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import type { InternatDashboardStats } from "@/app/lib/internat-stats";
 import { studentInternLink } from "@/app/lib/internat-room-insights";
 

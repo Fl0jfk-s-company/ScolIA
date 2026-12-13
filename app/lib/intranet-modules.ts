@@ -70,8 +70,6 @@ export type IntranetModule = {
   orgAdminOnly?: boolean;
   /** Routes page + API. Omis pour les liens externes (tuile seulement). */
   pathPrefixes?: string[];
-  /** Pages ouvertes à l'adresse exacte seulement : ni leurs sous-pages, ni leurs API. */
-  exactPaths?: string[];
   excludePrefixes?: string[];
   /** Tuile sur le dashboard. Omis si module API-only (ex. règle complémentaire). */
   dashboard?: Omit<DashboardCategory, "allowedRoles" | "orgAdminOnly" | "moduleId">;
@@ -99,31 +97,10 @@ const INTRANET_ALWAYS_ALLOWED_PREFIXES = [
   "/api/weather",
   "/api/dashboard",
   /**
-   * Fenêtre « Anniversaires du jour » (layout admin) — hors matrice « Droits modules ».
-   * La route vérifie elle-même session, rôle interne, établissement et supervision.
-   */
-  "/api/anniversaires",
-  /**
-   * Remplacements de surveillants — hors matrice « Droits modules » : la gestionnaire est désignée dans les
-   * réglages du module. Chaque route vérifie elle-même session, établissement, gestionnaire ou admin.
-   */
-  "/api/remplacements",
-  "/remplacements",
-  /**
    * OneDrive partagé (stages, OCR, pilotage) — auth session dans la route.
    * Sans ça : 403 MODULE_FORBIDDEN car aucun module ne déclare /api/onedrive.
    */
   "/api/onedrive",
-  /**
-   * Notifications navigateur de la messagerie (config, préférences, abonnement).
-   * Sans ça : 403 MODULE_FORBIDDEN car aucun module ne déclare /api/push.
-   * Chaque route vérifie elle-même session, personnel, établissement et supervision.
-   */
-  "/api/push",
-  /** Photos de profil du personnel — la route vérifie session, personnel, établissement et droits. */
-  "/api/avatars",
-  /** « Qui appeler ? » (barre de gauche) — la route vérifie session, rôle (pas prof seul), établissement. */
-  "/api/annuaire-appel",
   /** Retour OAuth MSAL (popup / redirect) — doit rester accessible hors module OCR. */
   "/agentIAOCR/msal-callback",
   "/onboarding",
@@ -299,7 +276,7 @@ export const INTRANET_MODULES: IntranetModule[] = [
   },
   {
     id: "domain-planning",
-    pathPrefixes: ["/domain-planning", "/api/domain-planning", "/api/spe-choix"],
+    pathPrefixes: ["/domain-planning", "/api/domain-planning"],
     allowedRoles: [
       ...DIRECTIONS,
       "administratif",
@@ -357,8 +334,7 @@ export const INTRANET_MODULES: IntranetModule[] = [
   {
     id: "channels",
     pathPrefixes: ["/channels", "/api/channels"],
-    // Salons du personnel : pas les élèves (comme la messagerie).
-    allowedRoles: [...ROLES_EXCEPT_PARENT].filter((r) => r !== "eleve"),
+    allowedRoles: [...ROLES_EXCEPT_PARENT],
     dashboard: {
       id: 11,
       name: "Salons",
@@ -507,56 +483,11 @@ export const INTRANET_MODULES: IntranetModule[] = [
     },
   },
   {
-    id: "sorties-classe",
-    pathPrefixes: ["/autorisations-sortie", "/api/sorties-classe"],
-    // Onglet de la page Internat : les professeurs ouvrent la page, jamais les données de l'internat (/api/internat).
-    exactPaths: ["/gestion-internat"],
-    allowedRoles: [...DIRECTIONS, "professeur"],
-    dashboard: {
-      id: 503,
-      name: "Internat",
-      img: "",
-      link: "/gestion-internat?tab=sorties",
-      external: false,
-      variant: "internat",
-      description: "Sorties de classe avec des internes : accord des parents et de la direction.",
-    },
-  },
-  {
-    id: "secret-santa",
-    pathPrefixes: ["/secret-santa", "/api/secret-santa"],
-    // Tout le personnel : chacun organise le sien ; les routes limitent chaque Secret Santa à ses membres.
-    allowedRoles: [...ROLES_EXCEPT_PARENT].filter((r) => r !== "eleve"),
-    dashboard: {
-      id: 504,
-      name: "Secret Santa",
-      img: "",
-      link: "/secret-santa",
-      external: false,
-      description: "Organiser un tirage entre collègues et découvrir ensemble à qui offrir.",
-    },
-  },
-  {
-    id: "masques-telephones",
-    pathPrefixes: ["/masques"],
-    // Tout le personnel. La liste d’élèves est traitée dans le navigateur, sans API.
-    allowedRoles: [...ROLES_EXCEPT_PARENT].filter((r) => r !== "eleve"),
-    dashboard: {
-      id: 505,
-      name: "Masques téléphones",
-      img: "",
-      link: "/masques",
-      external: false,
-      description: "Imprimer les masques nominatifs des boîtes à téléphones.",
-    },
-  },
-  {
     id: "demandes-hse",
     pathPrefixes: ["/demandes-hse", "/api/demandes-hse"],
-    // administratif / comptabilité : dépôt « pour le compte d'un enseignant » (voir demandes-hse-access).
-    allowedRoles: [...DIRECTIONS, "professeur", "administratif", "comptabilite"],
+    allowedRoles: [...DIRECTIONS, "professeur"],
     // Tuile dashboard retirée : module absorbé dans RH (`/rh?tab=hse`).
-    // Visibilité métier : soi (prof) + déposant + direction établissement uniquement.
+    // Visibilité métier : soi (prof) + direction établissement uniquement.
   },
   {
     id: "conformite-rgpd",
@@ -936,21 +867,6 @@ export const INTRANET_MODULES: IntranetModule[] = [
     },
   },
   {
-    id: "remplacements",
-    // Tuile seulement : /remplacements et ses API restent ouverts au proxy et sont gardés côté
-    // serveur (gestionnaire désignée ou admin). La gestionnaire reçoit la tuile via /api/me/module-access.
-    allowedRoles: [],
-    orgAdminOnly: true,
-    dashboard: {
-      id: 506,
-      name: "Remplacements",
-      img: "",
-      link: "/remplacements",
-      external: false,
-      description: "Trouver un surveillant pour remplacer un absent, par e-mail ou SMS.",
-    },
-  },
-  {
     id: "groupes-pedagogiques",
     pathPrefixes: ["/groupes-pedagogiques", "/api/groupes-pedagogiques"],
     allowedRoles: [...DIRECTIONS, "professeur", "administratif", "cpe", "surveillant", "admin"],
@@ -1105,11 +1021,7 @@ export const INTRANET_MODULES: IntranetModule[] = [
   },
   {
     id: "scolia-ai",
-    // `/api/chatbot` = la route des questions elle-même : sans elle, le proxy (fail-closed)
-    // refusait tous les messages, admin compris (« Accès refusé à ce module »).
-    // L'alimentation de la base de connaissances reste réservée à chatbot-knowledge.
-    pathPrefixes: ["/scolia-ai", "/api/chatbot"],
-    excludePrefixes: ["/api/chatbot/ingest"],
+    pathPrefixes: ["/scolia-ai", "/api/chatbot/conversations", "/api/chatbot/upload"],
     allowedRoles: [...ROLES_EXCEPT_PARENT],
   },
   {
@@ -1193,7 +1105,6 @@ function isExcluded(pathname: string, excludePrefixes?: string[]): boolean {
 }
 
 function moduleMatchesPath(module: IntranetModule, pathname: string): boolean {
-  if (module.exactPaths?.includes(pathname)) return true;
   if (!module.pathPrefixes?.length) return false;
   if (isExcluded(pathname, module.excludePrefixes)) return false;
   return module.pathPrefixes.some(
@@ -1212,10 +1123,6 @@ function findMatchingModules(pathname: string): IntranetModule[] {
  * (sinon météo / hubs legacy passent en 403 dès qu’on personnalise les cases).
  */
 const MODULES_IGNORE_ACCESS_OVERRIDES = new Set([
-  // Nouveau module absent des matrices déjà enregistrées : le rôle métier (prof, direction) fait foi.
-  "sorties-classe",
-  "secret-santa",
-  "masques-telephones",
   "dashboard-week-sheet",
   "legacy-hub-redirects",
   "scolia-ai",
@@ -1375,21 +1282,17 @@ const PILLAR_HUB_CHILD_MODULES: Record<string, string[]> = {
   ],
   "pillar-services": [
     "travels",
-    "secret-santa",
     "prof-room",
     "requests-staff",
     "domain-planning",
     "documents",
     "qrcreator",
-    "masques-telephones",
     "assistance",
     "photocopies-couleur",
   ],
   "pillar-vie-scolaire": [
     "internat",
-    "sorties-classe",
     "vs-calendrier",
-    "remplacements",
     "vs-appels",
     "vs-sanctions",
     "vs-carnet",

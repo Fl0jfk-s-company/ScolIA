@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import Link from "@/app/components/ui/AppLink";
-import FamilleFoyerCard from "@/app/(admin)/eleves/dossier/[id]/FamilleFoyerCard";
-import FoyerRattachementSuggestions from "@/app/(admin)/eleves/dossier/[id]/FoyerRattachementSuggestions";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import ModulePageHeader from "@/app/components/module-chrome/ModulePageHeader";
 import ModulePageShell from "@/app/components/module-chrome/ModulePageShell";
@@ -28,7 +26,11 @@ import EleveFinancesPanel from "@/app/components/eleves/EleveFinancesPanel";
 import EleveDossierSidebar from "@/app/components/eleves/EleveDossierSidebar";
 import ElevePhotoLazy from "@/app/components/eleves/ElevePhotoLazy";
 import { scolariteStatutLabel } from "@/app/lib/eleve-dossier-labels";
-import { parisDateKey } from "@/app/lib/paris-time";
+import {
+  formatFoyerFacturationLabel,
+  formatFoyerPayeurDetail,
+  responsableRoleTags,
+} from "@/app/lib/foyer-display";
 import {
   grilleFromMealDays,
   toggleGrilleCell,
@@ -112,8 +114,6 @@ type DossierPayload = {
     dateNaissance: string | null;
     lieuNaissance: string | null;
     status: string;
-    /** AAAA-MM-JJ si l’élève est sorti de l’établissement. */
-    dateSortie?: string | null;
     secteur: string | null;
     ine?: string | null;
     mef?: string | null;
@@ -143,7 +143,6 @@ type DossierPayload = {
     ville: string | null;
     payeurEstFoyer: boolean;
     relation: string;
-    enfants?: Array<{ id: string; nom: string; prenom: string; classe: string | null; photoUrl?: string | null }>;
     responsables: Array<{
       id: string;
       nom: string;
@@ -154,9 +153,6 @@ type DossierPayload = {
       contactUrgence: boolean;
       payeur: boolean;
       rang: number;
-      compteFamille?: boolean;
-      peutRecuperer?: boolean;
-      lien?: string | null;
     }>;
   }>;
   documents: Array<{
@@ -377,7 +373,6 @@ export default function EleveDossierClient({
     responsable: { ...emptyResp },
   });
   const [addRespFoyerId, setAddRespFoyerId] = useState<string | null>(null);
-  const [editRespId, setEditRespId] = useState<string | null>(null);
   const [addResp, setAddResp] = useState({ ...emptyResp });
 
   const [uploadMeta, setUploadMeta] = useState({
@@ -396,8 +391,6 @@ export default function EleveDossierClient({
   } | null>(null);
   const [dobDraft, setDobDraft] = useState("");
   const [lieuDraft, setLieuDraft] = useState("");
-  /** Formulaire « Sortie de l’établissement » : null = fermé, sinon date AAAA-MM-JJ. */
-  const [sortieDraft, setSortieDraft] = useState<string | null>(null);
   const [nomDraft, setNomDraft] = useState("");
   const [prenomDraft, setPrenomDraft] = useState("");
   const [regimeDraft, setRegimeDraft] = useState<"externe" | "demi_pension" | "interne">(
@@ -690,36 +683,6 @@ export default function EleveDossierClient({
       action: "delete_eleve_permanent",
       confirmation: deleteEleveConfirm.trim(),
     });
-  }
-
-  async function revertToPreinscrit() {
-    const ok = window.confirm(
-      "Repasser cet élève en préinscription ?\n\n" +
-        "Il ne sera plus considéré comme scolarisé cette année : il disparaît des classes " +
-        "(sorties, listes, appel). Sa classe est gardée comme classe prévue pour la rentrée prochaine.",
-    );
-    if (!ok) return;
-    await postAction({ action: "revert_to_preinscrit" });
-  }
-
-  async function confirmSortieEtablissement() {
-    if (!sortieDraft) return;
-    const ok = window.confirm(
-      `Sortir cet élève de l’établissement au ${formatDateNaissanceFr(sortieDraft)} ?\n\n` +
-        "Il disparaît des classes, de l’appel et de l’internat. Son dossier reste consultable " +
-        "(liste des dossiers, filtre « Ancien »). La sortie peut être annulée.",
-    );
-    if (!ok) return;
-    const done = await postAction({ action: "sortie_etablissement", dateSortie: sortieDraft });
-    if (done) setSortieDraft(null);
-  }
-
-  async function annulerSortie() {
-    const ok = window.confirm(
-      "Annuler la sortie de cet élève ?\n\nIl redevient inscrit dans sa classe et revient dans les listes.",
-    );
-    if (!ok) return;
-    await postAction({ action: "annuler_sortie" });
   }
 
   async function ensureFoyerFromContacts() {
@@ -1335,75 +1298,7 @@ export default function EleveDossierClient({
                   ) : null}
                   <div className="flex justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
                     <dt className="text-slate-500">Statut</dt>
-                    <dd className="flex flex-col items-end gap-1 text-right">
-                      <span className="font-semibold text-slate-900">{statusLabel}</span>
-                      {e.dateSortie ? (
-                        <span className="text-xs font-semibold text-amber-700">
-                          Sorti(e) de l’établissement le {formatDateNaissanceFr(e.dateSortie)}
-                        </span>
-                      ) : null}
-                      {canEdit && e.status === "inscrit" && sortieDraft === null ? (
-                        <div className="flex flex-wrap justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setSortieDraft(parisDateKey(new Date()))}
-                            className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-40"
-                          >
-                            Sortie de l’établissement
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void revertToPreinscrit()}
-                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                          >
-                            Repasser en préinscription
-                          </button>
-                        </div>
-                      ) : null}
-                      {canEdit && e.status === "inscrit" && sortieDraft !== null ? (
-                        <div className="flex flex-wrap items-end justify-end gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2">
-                          <label className="flex flex-col items-start gap-1 text-[11px] font-semibold text-slate-600">
-                            Date de sortie
-                            <input
-                              type="date"
-                              value={sortieDraft}
-                              max={parisDateKey(new Date())}
-                              disabled={busy}
-                              onChange={(ev) => setSortieDraft(ev.target.value)}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900 disabled:opacity-50"
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            disabled={busy || !sortieDraft}
-                            onClick={() => void confirmSortieEtablissement()}
-                            className="rounded-lg bg-amber-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800 disabled:opacity-40"
-                          >
-                            Confirmer la sortie
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setSortieDraft(null)}
-                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                          >
-                            Annuler
-                          </button>
-                        </div>
-                      ) : null}
-                      {canEdit && e.status === "ancien" ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void annulerSortie()}
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                        >
-                          Annuler la sortie
-                        </button>
-                      ) : null}
-                    </dd>
+                    <dd className="font-semibold text-slate-900">{statusLabel}</dd>
                   </div>
                   <div className="flex flex-col gap-2 rounded-xl bg-slate-50 px-3 py-2 sm:col-span-2">
                     <div className="flex justify-between gap-3">
@@ -1972,13 +1867,6 @@ export default function EleveDossierClient({
 
       {tab === "famille" ? (
         <section className="space-y-4">
-          {canEdit && !data.meta.profRestrictedView ? (
-            <FoyerRattachementSuggestions
-              eleveId={e.id}
-              elevePrenom={e.prenom}
-              onLinked={() => void load({ silent: true })}
-            />
-          ) : null}
           {!data.meta.profRestrictedView &&
           data.foyers.length === 0 &&
           (e.parent1Email ||
@@ -2032,31 +1920,71 @@ export default function EleveDossierClient({
                 : ""}
             </p>
           ) : (
-            <>
-              <p className="text-sm font-semibold text-slate-700">
-                {data.foyers.length > 1 ? `Vit dans ${data.foyers.length} foyers` : "Vit dans 1 foyer"}
-              </p>
-              {data.foyers.map((f) => (
-                <FamilleFoyerCard
-                  key={f.id}
-                  foyer={f}
-                  eleve={{ id: e.id, prenom: e.prenom, nom: e.nom }}
-                  canEdit={canEdit}
-                  showFinances={data.sections.includes("facturation")}
-                  onOpenFinances={() => openFoyerFinances(f.id)}
-                  editRespId={editRespId}
-                  onEditResp={setEditRespId}
-                  onRespSaved={() => {
-                    setEditRespId(null);
-                    void load({ silent: true });
-                  }}
-                  onAddResp={() => {
-                    setAddRespFoyerId(f.id);
-                    setAddResp({ ...emptyResp });
-                  }}
-                />
-              ))}
-            </>
+            data.foyers.map((f) => (
+              <div key={f.id} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900">{formatFoyerFacturationLabel(f)}</h3>
+                    {f.relation !== "principal" ? (
+                      <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                        {f.relation}
+                      </span>
+                    ) : null}
+                  </div>
+                  {data.sections.includes("facturation") ? (
+                    <button
+                      type="button"
+                      onClick={() => openFoyerFinances(f.id)}
+                      className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      IBAN · facturation →
+                    </button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-slate-600 mb-2">{formatFoyerPayeurDetail(f)}</p>
+                {(f.adresse || f.ville) && (
+                  <p className="text-xs text-slate-500 mb-3">
+                    {[f.adresse, f.codePostal, f.ville].filter(Boolean).join(", ")}
+                  </p>
+                )}
+                <p className="text-xs font-semibold text-slate-500 mb-2">Responsables</p>
+                <ul className="space-y-2">
+                  {f.responsables.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        onClick={() => openFoyerFinances(f.id)}
+                        className="w-full rounded-xl bg-slate-50 px-3 py-2 text-left text-sm transition hover:bg-indigo-50 hover:ring-1 hover:ring-indigo-100"
+                      >
+                        <span className="font-semibold text-slate-900">
+                          {r.prenom} {r.nom}
+                        </span>
+                        <span className="text-slate-500">
+                          {" "}
+                          ·{" "}
+                          {responsableRoleTags(r, f.payeurEstFoyer).join(", ") || "contact"}
+                        </span>
+                        <div className="text-slate-600 text-xs mt-1">
+                          {r.email || "—"} · {r.telephone || "—"}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {canEdit && f.responsables.length < 4 ? (
+                  <button
+                    type="button"
+                    className="mt-3 text-xs font-bold text-indigo-600"
+                    onClick={() => {
+                      setAddRespFoyerId(f.id);
+                      setAddResp({ ...emptyResp });
+                    }}
+                  >
+                    + Ajouter un responsable
+                  </button>
+                ) : null}
+              </div>
+            ))
           )}
 
           {canEdit && addRespFoyerId ? (

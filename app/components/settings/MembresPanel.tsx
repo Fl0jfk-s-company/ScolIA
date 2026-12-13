@@ -10,12 +10,9 @@ import {
 } from "@/app/components/settings/SettingsChrome";
 import { dash } from "@/app/lib/dashboard-brand";
 import { invitationRecentlySent } from "@/app/lib/invitation-window";
-import { MEMBER_NAME_MAX } from "@/app/lib/member-name";
 import { roleRequiresTwoFactor } from "@/app/lib/two-factor-policy";
 import { useHasTenantAdminRole } from "@/app/hooks/useHasTenantAdminRole";
 import SessionsManager from "@/app/components/account/SessionsManager";
-import StaffPhotosPanel from "@/app/components/settings/StaffPhotosPanel";
-import RhBirthdatesImportModal from "@/app/components/personnel/RhBirthdatesImportModal";
 
 type RoleOption = { slug: string; label: string };
 
@@ -30,18 +27,9 @@ type RegistryUserRow = {
   pending?: boolean;
   mfaEnabled?: boolean;
   invitationSentAt?: string | null;
-  dateNaissance?: string | null;
   createdAt: string;
   updatedAt: string;
 };
-
-const isInternalAccount = (roles: string[]) => roles.some((r) => r !== "parent" && r !== "eleve");
-
-/** « 1985-03-12 » → « 12/03/1985 » (sans passer par Date, pour éviter tout décalage de fuseau). */
-function formatDateNaissance(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
-}
 
 type SortKey = "name" | "email" | "role";
 
@@ -107,20 +95,14 @@ export default function MembresPanel() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [users, setUsers] = useState<RegistryUserRow[]>([]);
-  const missingBirthCount = users.filter((u) => isInternalAccount(u.roles) && !u.dateNaissance).length;
   const [roleOptions, setRoleOptions] = useState<RoleOption[]>([]);
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [inviteRoles, setInviteRoles] = useState<string[]>([]);
-  const [dateNaissance, setDateNaissance] = useState("");
-  const [editDateNaissance, setEditDateNaissance] = useState("");
-  const [showBirthImport, setShowBirthImport] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editRoles, setEditRoles] = useState<string[]>([]);
   const [editEmail, setEditEmail] = useState("");
-  const [editFirstName, setEditFirstName] = useState("");
-  const [editLastName, setEditLastName] = useState("");
   const [sessionsFor, setSessionsFor] = useState<RegistryUserRow | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [invitingEmail, setInvitingEmail] = useState<string | null>(null);
@@ -181,16 +163,10 @@ export default function MembresPanel() {
     return list;
   }, [users, search, roleFilter, sortBy, roleLabels]);
 
-  const inviteIsInternal = inviteRoles.some((r) => r !== "parent" && r !== "eleve");
-
   const sendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (inviteRoles.length === 0) {
       setError("Choisissez au moins un rôle.");
-      return;
-    }
-    if (inviteIsInternal && !dateNaissance) {
-      setError("La date de naissance est obligatoire pour un compte interne.");
       return;
     }
     setSending(true);
@@ -199,13 +175,7 @@ export default function MembresPanel() {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          firstName,
-          lastName,
-          intranetRoles: inviteRoles,
-          dateNaissance: dateNaissance || undefined,
-        }),
+        body: JSON.stringify({ email, firstName, lastName, intranetRoles: inviteRoles }),
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Échec");
@@ -213,7 +183,6 @@ export default function MembresPanel() {
       setFirstName("");
       setLastName("");
       setInviteRoles([]);
-      setDateNaissance("");
       setShowAddForm(false);
       alert(j.message || "Enregistré.");
       await load();
@@ -228,9 +197,6 @@ export default function MembresPanel() {
     setEditingKey(u.externalUserId || u.email);
     setEditRoles([...u.roles]);
     setEditEmail(u.email);
-    setEditFirstName(u.firstName ?? "");
-    setEditLastName(u.lastName ?? "");
-    setEditDateNaissance(u.dateNaissance ?? "");
   };
 
   const saveEdit = async (u: RegistryUserRow) => {
@@ -241,13 +207,6 @@ export default function MembresPanel() {
     }
     if (editRoles.length === 0) {
       setError("Sélectionnez au moins un rôle.");
-      return;
-    }
-    // Le nom n'est envoyé que s'il a été touché : certains comptes anciens n'ont pas les deux champs.
-    const nameChanged =
-      editFirstName.trim() !== (u.firstName ?? "").trim() || editLastName.trim() !== (u.lastName ?? "").trim();
-    if (nameChanged && (!editFirstName.trim() || !editLastName.trim())) {
-      setError("Indiquez le prénom et le nom.");
       return;
     }
     setSavingEdit(true);
@@ -261,8 +220,6 @@ export default function MembresPanel() {
           externalUserId: u.externalUserId || undefined,
           email: nextEmail,
           intranetRoles: editRoles,
-          dateNaissance: editDateNaissance || undefined,
-          ...(nameChanged ? { firstName: editFirstName.trim(), lastName: editLastName.trim() } : {}),
         }),
       });
       const j = (await res.json()) as {
@@ -450,19 +407,6 @@ export default function MembresPanel() {
         </p>
         <button
           type="button"
-          disabled={!canManageRoles}
-          onClick={() => setShowBirthImport(true)}
-          className="mt-3 mr-3 rounded-2xl border border-[var(--dash-primary)] bg-white/70 px-4 py-2.5 text-sm font-semibold text-[var(--dash-primary)] shadow-sm disabled:opacity-50"
-        >
-          Importer les dates de naissance
-        </button>
-        {missingBirthCount > 0 && (
-          <span className="mt-3 mr-3 inline-block text-xs font-semibold text-amber-700">
-            {missingBirthCount} compte{missingBirthCount > 1 ? "s" : ""} du personnel sans date de naissance
-          </span>
-        )}
-        <button
-          type="button"
           disabled={!canManageRoles || bulkSending || pendingInviteTargets.length === 0}
           onClick={() => void sendBulkPendingInvites()}
           className="mt-3 rounded-2xl bg-[var(--dash-primary)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm disabled:opacity-50"
@@ -475,8 +419,6 @@ export default function MembresPanel() {
 
       {error ? <SettingsNotice tone="error">{error}</SettingsNotice> : null}
       {success ? <SettingsNotice tone="ok">{success}</SettingsNotice> : null}
-
-      {canManageRoles ? <StaffPhotosPanel /> : null}
 
       <SettingsSection className="sticky top-2 z-10">
         <div className="flex flex-wrap gap-3 items-end">
@@ -578,19 +520,6 @@ export default function MembresPanel() {
             <span className="text-sm font-bold text-slate-600 block mb-2">Rôles *</span>
             <RoleCheckboxes options={roleOptions} selected={inviteRoles} onChange={setInviteRoles} />
           </div>
-          <label className="block">
-            <span className="text-sm font-bold text-slate-600">
-              Date de naissance{inviteIsInternal ? " *" : " (facultative)"}
-            </span>
-            <input
-              type="date"
-              required={inviteIsInternal}
-              value={dateNaissance}
-              onChange={(e) => setDateNaissance(e.target.value)}
-              max={new Date().toISOString().slice(0, 10)}
-              className={settingsInputClass}
-            />
-          </label>
           <button
             type="submit"
             disabled={sending}
@@ -634,12 +563,6 @@ export default function MembresPanel() {
                     )}
                     {editingKey !== key && (
                       <p className={`mt-1 text-xs font-medium ${dash.textPrimary}`}>{roleLabels(u.roles)}</p>
-                    )}
-                    {editingKey !== key && u.dateNaissance && (
-                      <p className="mt-0.5 text-xs text-slate-600">Né(e) le {formatDateNaissance(u.dateNaissance)}</p>
-                    )}
-                    {editingKey !== key && !u.dateNaissance && isInternalAccount(u.roles) && (
-                      <p className="mt-0.5 text-xs font-semibold text-amber-600">Date de naissance non renseignée</p>
                     )}
                     {u.pending && !u.mfaEnabled && !recentInvite && (
                       <span className="text-xs text-amber-600 font-bold">Invitation / activation en attente</span>
@@ -724,28 +647,6 @@ export default function MembresPanel() {
                 </div>
                 {canManageRoles && editingKey === key && (
                   <div className="mt-4 pt-4 border-t space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block space-y-1">
-                        <span className="text-xs font-bold text-slate-500">Prénom</span>
-                        <input
-                          className={settingsInputClass}
-                          value={editFirstName}
-                          onChange={(e) => setEditFirstName(e.target.value)}
-                          maxLength={MEMBER_NAME_MAX}
-                          autoComplete="off"
-                        />
-                      </label>
-                      <label className="block space-y-1">
-                        <span className="text-xs font-bold text-slate-500">Nom</span>
-                        <input
-                          className={settingsInputClass}
-                          value={editLastName}
-                          onChange={(e) => setEditLastName(e.target.value)}
-                          maxLength={MEMBER_NAME_MAX}
-                          autoComplete="off"
-                        />
-                      </label>
-                    </div>
                     <label className="block space-y-1">
                       <span className="text-xs font-bold text-slate-500">E-mail de connexion</span>
                       <input
@@ -755,18 +656,6 @@ export default function MembresPanel() {
                         onChange={(e) => setEditEmail(e.target.value)}
                         autoComplete="off"
                         required
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-slate-500">
-                        Date de naissance
-                      </span>
-                      <input
-                        type="date"
-                        className={settingsInputClass}
-                        value={editDateNaissance}
-                        onChange={(e) => setEditDateNaissance(e.target.value)}
-                        max={new Date().toISOString().slice(0, 10)}
                       />
                     </label>
                     <RoleCheckboxes options={roleOptions} selected={editRoles} onChange={setEditRoles} />
@@ -797,12 +686,6 @@ export default function MembresPanel() {
           })}
         </ul>
       )}
-
-      <RhBirthdatesImportModal
-        open={showBirthImport}
-        onClose={() => setShowBirthImport(false)}
-        onDone={() => void load()}
-      />
 
       {sessionsFor ? (
         <SessionsManager

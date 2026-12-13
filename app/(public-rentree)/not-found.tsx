@@ -1,4 +1,4 @@
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import RentreePublicHeader from "@/app/components/RentreePublicHeader";
 
 export default function PublicRentreeNotFound() {

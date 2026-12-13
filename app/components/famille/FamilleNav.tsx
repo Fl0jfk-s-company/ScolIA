@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   QUOTIDIEN_BASE,

@@ -1,5 +1,4 @@
 import { safeCurrentUser } from "@/app/lib/intranet-session";
-import { STAGE_SIGNER_ROLE_LABELS } from "@/app/lib/stage-types";
 import { NextResponse } from "next/server";
 
 import { intranetRolesFromMetadata } from "@/app/lib/intranet-roles";
@@ -93,10 +92,8 @@ function depositKindForConvention(c: {
   status: string;
   tutorEmailChangeRequest?: unknown;
   scheduleChangeRequest?: unknown;
-  companyChangeRequest?: unknown;
 }): string {
   if (c.scheduleChangeRequest) return "Avenant";
-  if (c.companyChangeRequest) return "Correction entreprise";
   if (c.tutorEmailChangeRequest) return "E-mail tuteur";
   if (c.status === "convention_deposited") return "Convention";
   return "Stage";
@@ -244,14 +241,9 @@ export async function GET() {
         c.status === "preconvention_submitted" ||
         c.status === "convention_deposited" ||
         Boolean(c.tutorEmailChangeRequest) ||
-        Boolean(c.scheduleChangeRequest) ||
-        Boolean(c.companyChangeRequest),
+        Boolean(c.scheduleChangeRequest),
     );
-    // Toutes les signatures en cours, les plus récentes d'abord (plus de coupure à 30 :
-    // un dossier pouvait disparaître de l'accueil sans aucun signal).
-    const signaturesPending = boardConventions
-      .filter((c) => c.status === "signatures_pending")
-      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+    const signaturesPending = boardConventions.filter((c) => c.status === "signatures_pending");
     const signaturesPendingCount = visibleIndex.filter(
       (e) => e.status === "signatures_pending",
     ).length;
@@ -265,7 +257,10 @@ export async function GET() {
       watcherAssignments.length > 0;
     const canSeeAdminDepositQueue = roles.includes("administratif");
 
-    const boardSlice = [...adminQueue, ...signaturesPending];
+    const boardSlice = [
+      ...adminQueue.slice(0, 30),
+      ...signaturesPending.slice(0, 30),
+    ];
 
     const [myPendingSignatures, eleves] = await Promise.all([
       listPendingSignaturesForUser(
@@ -357,7 +352,6 @@ export async function GET() {
         depositKind: depositKindForConvention(c),
         tutorEmailChangePending: Boolean(c.tutorEmailChangeRequest),
         scheduleChangePending: Boolean(c.scheduleChangeRequest),
-        companyChangePending: Boolean(c.companyChangeRequest),
         periodStart,
         periodEnd,
         periodLabel,
@@ -423,7 +417,7 @@ export async function GET() {
     perf.mark("photos");
 
     // Périodes officielles par classe (file dépôts uniquement) — pour alerte hors période.
-    const adminQueueSlice = adminQueue;
+    const adminQueueSlice = adminQueue.slice(0, 30);
     const classNamesForAlignment = [
       ...new Set(
         adminQueueSlice
@@ -513,33 +507,9 @@ export async function GET() {
           periodsByClass,
         }),
       ),
-      signaturesPending: signaturesPending.map((c) => mapBoardCard(c, photoByConventionId, secteurByConventionId)),
-      paperReviews: canReviewPreconvention(roles)
-        ? signaturesPending.flatMap((c) =>
-            c.signatures.flatMap((s) =>
-              s.paperSubmission && s.status !== "signe"
-                ? [
-                    {
-                      conventionId: c.id,
-                      signatureId: s.id,
-                      submissionId: s.paperSubmission.id,
-                      studentName: `${c.student.firstName} ${c.student.lastName}`.trim(),
-                      className: c.student.className,
-                      companyName: c.company.name,
-                      roleLabel: STAGE_SIGNER_ROLE_LABELS[s.role],
-                      signerName:
-                        s.role === "tuteur_entreprise" ? c.company.tutorName : s.paperSubmission.signerName,
-                      expectedEmail: s.signEmail,
-                      fromEmail: s.paperSubmission.fromEmail,
-                      channel: s.paperSubmission.channel,
-                      receivedAt: s.paperSubmission.receivedAt,
-                      versionCode: s.paperSubmission.versionCode,
-                    },
-                  ]
-                : [],
-            ),
-          )
-        : [],
+      signaturesPending: signaturesPending
+        .slice(0, 30)
+        .map((c) => mapBoardCard(c, photoByConventionId, secteurByConventionId)),
       conventions: visibleIndex.slice(0, 100).map((e) => ({
         id: e.id,
         studentName: e.studentName,

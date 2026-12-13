@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { getAccountIdentity } from "@/app/lib/app-session";
+import { getAppSession } from "@/app/lib/app-session";
 import { isBetterAuthConfigured } from "@/app/lib/auth-config";
 import { isLocalDevHostname } from "@/app/lib/local-host-keys";
 import { LOCAL_DEV_TENANT_QUERY } from "@/app/lib/local-dev";
@@ -38,20 +38,19 @@ export async function GET() {
   }
 
   try {
-    // La liste sert justement à rediriger un compte arrivé sur le mauvais établissement.
-    const account = await getAccountIdentity();
-    if (!account) {
+    const session = await getAppSession();
+    if (!session?.user) {
       return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
     }
 
-    const userId = account.id;
-    const platformAdmin = account.platformAdmin;
+    const userId = session.user.id;
+    const platformAdmin = session.user.platformAdmin;
 
     // Auto-heal : membership manquant alors que user.etablissement_id est posé
-    if (account.etablissementId) {
+    if (session.user.etablissementId) {
       await ensureUserMembership({
         userId,
-        etablissementId: account.etablissementId,
+        etablissementId: session.user.etablissementId,
         context: "staff",
       });
     } else {

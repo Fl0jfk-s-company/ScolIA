@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 
 type CountRow = { type: string; n: number };
 type LogRow = {

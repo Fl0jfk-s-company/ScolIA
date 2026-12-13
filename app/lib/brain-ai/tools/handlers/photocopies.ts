@@ -1,4 +1,3 @@
-import { chatUploadPrefix } from "@/app/lib/brain-ai/chat-attachments";
 import { getJson, putJson, getObjectBytes } from "@/app/lib/s3-storage";
 import {
   createTenantTransporter,
@@ -34,17 +33,14 @@ import { resolvePhotocopiesOpsEmailsWithHandlers } from "@/app/lib/photocopies-c
 
 const INDEX_KEY = "photocopies-couleur/index.json";
 
-/** PDF accepté : dépôt du module photocopies, ou dépôt ScolIA de l'utilisateur lui-même. */
-function isValidDocumentKey(key: string, userId: string | null | undefined): boolean {
-  if (key.includes("..") || key.includes("\0")) return false;
-  if (key.startsWith("photocopies-couleur/uploads/")) return true;
-  return Boolean(userId) && key.startsWith(`${chatUploadPrefix(String(userId))}/`);
+function isValidDocumentKey(key: string): boolean {
+  return (
+    (key.startsWith("photocopies-couleur/uploads/") || key.startsWith("brain-ai/uploads/")) &&
+    !key.includes("..")
+  );
 }
 
-function parseDocumentsFromArgs(
-  args: Record<string, unknown>,
-  userId: string | null | undefined,
-): {
+function parseDocumentsFromArgs(args: Record<string, unknown>): {
   ok: true;
   docs: PhotoCopieDocument[];
 } | { ok: false; error: string } {
@@ -62,7 +58,7 @@ function parseDocumentsFromArgs(
       const fileName = String(row.fileName || row.documentFileName || "").trim();
       const contentType = String(row.contentType || row.documentContentType || "application/pdf").trim();
       if (!key && !fileName) continue;
-      if (!key || !isValidDocumentKey(key, userId)) {
+      if (!key || !isValidDocumentKey(key)) {
         return { ok: false, error: "Document joint invalide." };
       }
       if (!fileName) {
@@ -75,7 +71,7 @@ function parseDocumentsFromArgs(
     const documentFileName = String(args.documentFileName || "").trim();
     const documentContentType = String(args.documentContentType || "application/pdf").trim();
     if (documentKey) {
-      if (!isValidDocumentKey(documentKey, userId)) {
+      if (!isValidDocumentKey(documentKey)) {
         return { ok: false, error: "Document joint invalide." };
       }
       if (!documentFileName) {
@@ -189,7 +185,7 @@ export async function handleCreatePhotocopie(
     : null;
   const nbRaw = args.nombrePhotocopies;
   const nb = Number(nbRaw);
-  const parsedDocs = parseDocumentsFromArgs(args, ctx.userId);
+  const parsedDocs = parseDocumentsFromArgs(args);
   if (!parsedDocs.ok) {
     return { ok: false, error: parsedDocs.error };
   }

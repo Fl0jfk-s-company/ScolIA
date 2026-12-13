@@ -6,8 +6,6 @@ const TRAVELS_STATUSES = [
   "EN_ATTENTE_BUS_SIGNATURE",
   "EN_ATTENTE_COMPTA",
   "EN_ATTENTE_DIR_FINAL",
-  /** Circuit v2 uniquement : validation finale faite, la page des familles est ouverte aux inscriptions. */
-  "INSCRIPTIONS_OUVERTES",
   /** Direction a validé ; liste nominative élèves encore à confirmer (bloque la commande cuisine). */
   "FINALISE_DIR_ATTENTE_ELEVES",
   "VALIDE",
@@ -25,7 +23,6 @@ export const TRAVELS_STATUS_LABELS: Record<string, string> = {
   EN_ATTENTE_BUS_SIGNATURE: "Signature devis bus",
   EN_ATTENTE_COMPTA: "Validation finances",
   EN_ATTENTE_DIR_FINAL: "Validation finale",
-  INSCRIPTIONS_OUVERTES: "Inscriptions des familles",
   FINALISE_DIR_ATTENTE_ELEVES: "Finalisé direction — liste élèves",
   VALIDE: "Finalisé",
   BESOIN_MODIFICATION: "Modifications demandées",
@@ -139,99 +136,7 @@ export type TravelsParentCalendar = {
   points: TravelsCalendarPoint[];
 };
 
-/** Type de pièce demandée aux familles (circuit v2). */
-export type TravelsFamilyDocKind = "avant_signature" | "facultative" | "avant_depart";
-
-/** Pièce demandée aux familles. Jamais de document lié à la santé (voir travels-v2). */
-export type TravelsFamilyDocRequest = {
-  id: string;
-  label: string;
-  kind: TravelsFamilyDocKind;
-  /** YYYY-MM-DD — uniquement pour `avant_depart`. */
-  dueDate?: string;
-  /** Modèle vierge facultatif à télécharger par la famille. */
-  template?: { name: string; url: string; s3Key?: string };
-};
-
-/**
- * Page des familles (circuit v2) : trame fixe (travels-family-page-template.ts) + champs structurés.
- * Rendez-vous aller / retour : réutilisent `parentCalendar` (points « depot » et « recuperation »).
- * Aucun prix ici (voir `priceBlock`).
- */
-export type TravelsFamilyPage = {
-  /** Équipements à mettre dans la valise. */
-  equipment?: string[];
-  /** Somme en liquide à prévoir (facultatif) — non comprise dans le prix. */
-  cash?: { amount: number; reason: string };
-  /** Programme en quelques lignes (facultatif, 600 caractères maximum). */
-  program?: string;
-  authorName?: string;
-  authorId?: string;
-  updatedAt?: string;
-  /** YYYY-MM-DD — date limite de réponse des familles. */
-  deadline?: string;
-  documents: TravelsFamilyDocRequest[];
-  /** Renseigné à la validation finale : la page est alors verrouillée en écriture. */
-  openedAt?: string;
-  openedBy?: string;
-};
-
-/** Bloc prix de la page des familles — saisi par la compta uniquement. */
-export type TravelsPriceBlock = {
-  pricePerStudent: number;
-  /** Premier mois facturé (YYYY-MM), saisi par la compta — le prix est lissé sur les factures mensuelles. */
-  firstMonth?: string;
-  /** Dernier mois facturé (YYYY-MM) ; proposé à juillet de l'année scolaire, modifiable. */
-  lastMonth?: string;
-  /** Précision de paiement facultative. (L'ancien champ `installments`, échéances manuelles, est ignoré.) */
-  paymentText?: string;
-  authorName?: string;
-  authorId?: string;
-  updatedAt?: string;
-};
-
-/** Clôture des inscriptions d'un voyage v2 (étapes à effets de bord tracées pour être rejouables sans doublon). */
-export type TravelsV2Closure = {
-  closedAt: string;
-  mode: "auto" | "manuel";
-  closedBy?: string;
-  /** Effectif de la liste officielle à la clôture. */
-  officialCount: number;
-  /** Repas adultes saisis par l'organisateur (clé = jour ISO). */
-  adultMeals?: Record<string, number>;
-  /** Total de repas par jour calculé à partir des réponses des familles (élèves seulement). */
-  mealsPerDay?: Record<string, { total: number; classique: number; sansPorc: number; vegetarien: number }>;
-  transportListSentAt?: string;
-  comptaMailSentAt?: string;
-  comptaZip?: { key: string; generatedAt: string; count: number };
-  /** Devis rectifié : proposé seulement si écart > 10 % ET ≥ 14 jours avant le départ. */
-  rectifiedQuote?: { proposed: boolean; quoteNbEleves: number | null; officialCount: number; deviationPct: number | null; reason: string };
-  cuisineAdultsConfirmedAt?: string;
-  organizerNotifiedAt?: string;
-  /**
-   * Confirmation HUMAINE de l'envoi (liste au transporteur + e-mail compta) : clic sur « Confirmer et envoyer »
-   * (organisateur, direction, administratif ou admin), ou clôture manuelle (le clic de clôture vaut confirmation).
-   * Une clôture automatique fige la liste et prévient l'organisateur, sans rien envoyer à l'extérieur.
-   */
-  sendConfirmedAt?: string;
-  sendConfirmedBy?: string;
-};
-
 export type TravelsTripData = {
-  /** 2 = circuit « engagement des familles ». Absent = circuit historique (v1). */
-  workflowVersion?: 2;
-  /** v2 : page des familles (texte, pièces, date limite, ouverture). */
-  familyPage?: TravelsFamilyPage;
-  /** v2 : prix total par élève et premier / dernier mois facturés — réservé à la compta. */
-  priceBlock?: TravelsPriceBlock;
-  /** v2 : élèves invités (provisoire) ; la liste officielle = familles ayant signé. */
-  preListeEleves?: TravelsParticipantEleve[];
-  /** v2 : clôture des inscriptions (liste officielle, bon cuisine, compta, devis rectifié) — posé une seule fois. */
-  v2Closure?: TravelsV2Closure;
-  /** v2 : purge du lendemain du retour faite (seuls les engagements sont conservés). */
-  v2Purge?: { at: string; invitationsRemoved: number; filesRemoved: number; engagementsKept: number; reason?: "retour" | "annulation" };
-  /** v2 : envoi automatique des demandes de devis (une seule fois). */
-  transportRequestSentAt?: string;
   title?: string;
   destination?: string;
   etablissement?: string;
@@ -309,14 +214,6 @@ export type TravelsTripData = {
     s3KeyIncoming?: string | null;
     originalFilename?: string | null;
     gmailMessageId?: string;
-  };
-  /** Chauffeur communiqué par le transporteur (extrait de sa réponse e-mail). */
-  transportDriver?: {
-    name?: string | null;
-    phone?: string | null;
-    receivedAt: string;
-    fromEmail?: string;
-    providerName?: string | null;
   };
   pendingAmendedQuote?: boolean;
   /** Direction : passage aux finances sans devis transport signé. */
@@ -439,8 +336,7 @@ export type TravelsHubTab =
   | "journal"
   | "messages"
   | "actions"
-  | "compta"
-  | "familypage";
+  | "compta";
 
 export const TRAVELS_HUB_TABS: { id: TravelsHubTab; label: string; icon: string }[] = [
   { id: "overview", label: "Vue d'ensemble", icon: "🏠" },
@@ -453,6 +349,4 @@ export const TRAVELS_HUB_TABS: { id: TravelsHubTab; label: string; icon: string 
   { id: "messages", label: "Messagerie", icon: "💬" },
   { id: "actions", label: "Actions", icon: "⚡" },
   { id: "compta", label: "Compta", icon: "📊" },
-  /** Visible uniquement pour les séjours v2. */
-  { id: "familypage", label: "Page familles", icon: "📄" },
 ];

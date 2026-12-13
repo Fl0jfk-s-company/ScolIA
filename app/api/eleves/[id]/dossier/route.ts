@@ -12,7 +12,6 @@ import {
   etablissementSite,
   foyer,
   foyerResponsable,
-  foyerResponsableLien,
 } from "@/db/schema";
 import { getAppSession, requireAppUser } from "@/app/lib/intranet-session";
 import {
@@ -80,8 +79,7 @@ import {
   type EleveSyntheseSnapshot,
 } from "@/app/lib/eleve-dossier-synthese";
 import { eleveStatusLabel } from "@/app/lib/eleve-dossier-labels";
-import { elevePhotoProxyPath, getElevePhotoUrl } from "@/app/lib/eleve-photos";
-import { isMissingRelationError } from "@/app/lib/foyers-import/lien-parente";
+import { elevePhotoProxyPath } from "@/app/lib/eleve-photos";
 import { lookupMefLabel } from "@/app/lib/nomenclature-import/enrich-eleves-mef";
 import {
   countMidiFromGrille,
@@ -389,15 +387,6 @@ export async function GET(req: Request, ctx: Ctx) {
     ville: string | null;
     payeurEstFoyer: boolean;
     relation: string;
-    /** Tous les enfants du foyer (personnel habilité uniquement, lecture seule). */
-    enfants?: Array<{
-      id: string;
-      nom: string;
-      prenom: string;
-      classe: string | null;
-      /** URL pré-signée courte (photo élève), jamais une URL publique permanente. */
-      photoUrl?: string | null;
-    }>;
     responsables: Array<{
       id: string;
       nom: string;
@@ -408,10 +397,6 @@ export async function GET(req: Request, ctx: Ctx) {
       contactUrgence: boolean;
       payeur: boolean;
       rang: number;
-      compteFamille?: boolean;
-      peutRecuperer?: boolean;
-      /** Lien de parenté avec CET élève (personnel habilité uniquement). */
-      lien?: string | null;
     }>;
   }> = [];
   if (links.length) {
@@ -439,69 +424,6 @@ export async function GET(req: Request, ctx: Ctx) {
       respRows.push(...batchResps);
     }
     const foyerById = new Map(foyerRows.map((f) => [f.id, f]));
-    // Fratrie / rapprochement par famille : réservé au personnel qui gère la structure (pas aux profs).
-    const enfantsByFoyer = new Map<
-      string,
-      Array<{ id: string; nom: string; prenom: string; classe: string | null; photoUrl?: string | null }>
-    >();
-    const structureView = canEditStructure(roles, { orgAdmin, platformAdmin }) && !profRestrictedView;
-    // Liens de parenté avec cet élève (table absente tant que la migration 0074 n'est pas appliquée).
-    const lienByResp = new Map<string, string>();
-    if (structureView && respRows.length) {
-      try {
-        for (const batch of chunkArray(respRows.map((r) => r.id))) {
-          const rows = await db
-            .select({ responsableId: foyerResponsableLien.responsableId, lien: foyerResponsableLien.lien })
-            .from(foyerResponsableLien)
-            .where(
-              and(
-                eq(foyerResponsableLien.etablissementId, etabId),
-                eq(foyerResponsableLien.eleveId, id),
-                inArray(foyerResponsableLien.responsableId, batch),
-              ),
-            );
-          for (const r of rows) lienByResp.set(r.responsableId, r.lien);
-        }
-      } catch (e) {
-        if (!isMissingRelationError(e)) console.warn("[eleves/dossier] liens de parenté", e);
-      }
-    }
-    if (structureView) {
-      for (const batch of chunkArray(foyerIds)) {
-        const kids = await db
-          .select({
-            foyerId: eleveFoyerLink.foyerId,
-            id: eleve.id,
-            nom: eleve.nom,
-            prenom: eleve.prenom,
-            classe: eleve.classe,
-            ine: eleve.ine,
-            photoKey: eleve.photoKey,
-            folderName: eleve.folderName,
-          })
-          .from(eleveFoyerLink)
-          .innerJoin(eleve, eq(eleve.id, eleveFoyerLink.eleveId))
-          .where(and(eq(eleveFoyerLink.etablissementId, etabId), inArray(eleveFoyerLink.foyerId, batch)))
-          .orderBy(asc(eleve.nom), asc(eleve.prenom));
-        // Photos : URL pré-signées courtes générées ici, en lot (le cache d'index est partagé).
-        const photos = await Promise.all(
-          kids.map((k) =>
-            getElevePhotoUrl({
-              nom: k.nom,
-              prenom: k.prenom,
-              ine: k.ine || "",
-              photoKey: k.photoKey ?? undefined,
-              folderName: k.folderName || "",
-            }).catch(() => null),
-          ),
-        );
-        kids.forEach((k, i) => {
-          const l = enfantsByFoyer.get(k.foyerId) ?? [];
-          l.push({ id: k.id, nom: k.nom, prenom: k.prenom, classe: k.classe, photoUrl: photos[i] ?? null });
-          enfantsByFoyer.set(k.foyerId, l);
-        });
-      }
-    }
     const respByFoyer = new Map<string, typeof respRows>();
     for (const r of respRows) {
       const list = respByFoyer.get(r.foyerId) || [];
@@ -520,7 +442,6 @@ export async function GET(req: Request, ctx: Ctx) {
         ville: f.ville,
         payeurEstFoyer: f.payeurEstFoyer,
         relation: link.relation,
-        ...(enfantsByFoyer.has(f.id) ? { enfants: enfantsByFoyer.get(f.id) } : {}),
         responsables: responsables.map((r) => ({
           id: r.id,
           nom: r.nom,
@@ -531,9 +452,6 @@ export async function GET(req: Request, ctx: Ctx) {
           contactUrgence: r.contactUrgence,
           payeur: r.payeur,
           rang: r.rang,
-          ...(structureView
-            ? { compteFamille: !!r.userId, peutRecuperer: r.peutRecuperer, lien: lienByResp.get(r.id) ?? null }
-            : {}),
         })),
       });
     }
@@ -792,22 +710,6 @@ export async function GET(req: Request, ctx: Ctx) {
     }
   }
 
-  // Régime en vigueur aujourd'hui (périodes), à défaut celui de la fiche.
-  let regimeEnVigueur: string | null = row.regime ?? null;
-  if (!inscriptionFocus) {
-    try {
-      const { getRegimeAtDate } = await import("@/app/lib/eleve-core/port");
-      regimeEnVigueur =
-        (await getRegimeAtDate({
-          etablissementId: etabId,
-          eleveId: id,
-          on: parisDateKey(new Date()),
-        })) ?? regimeEnVigueur;
-    } catch (regimeErr) {
-      console.warn("[eleves/dossier] régime en vigueur", regimeErr);
-    }
-  }
-
   let synthese: EleveSyntheseSnapshot;
   if (inscriptionFocus) {
     synthese = minimalDossierSynthese(row.id, row);
@@ -838,7 +740,6 @@ export async function GET(req: Request, ctx: Ctx) {
         absences: absencesSynthese,
         finances: financesSynthese,
         groupes: groupesEleve,
-        regime: regimeEnVigueur,
         includeHeavyExtras: false,
       });
     } catch (syntheseErr) {
@@ -932,8 +833,6 @@ export async function GET(req: Request, ctx: Ctx) {
 
 type DossierBody = {
   action?: string;
-  /** Sortie de l’établissement : AAAA-MM-JJ. */
-  dateSortie?: string;
   title?: string;
   anneeLabel?: string;
   label?: string;
@@ -1284,22 +1183,6 @@ export async function POST(req: Request, ctx: Ctx) {
         },
         { actorUserId: authUserId },
       );
-      if (result.noop) {
-        // Régime déjà enregistré : aucun événement, donc pas de synchro internat.
-        // On la relance pour remettre l'élève dans la liste de l'internat (appel).
-        try {
-          const { invalidateElevesRegistryCache } = await import("@/app/lib/eleves-registry");
-          await invalidateElevesRegistryCache(etabId);
-          const { listElevesFromDb } = await import("@/app/lib/ent-core-db");
-          const one = (await listElevesFromDb(etabId)).find((e) => e.id === id);
-          if (one) {
-            const { syncOneEleveInternatRegime } = await import("@/app/lib/internat-import");
-            await syncOneEleveInternatRegime(one, "dossier:update_regime");
-          }
-        } catch (syncErr) {
-          console.error("[eleves/dossier] resync internat régime", syncErr);
-        }
-      }
       await recordEleveAccessAudit({
         etablissementId: etabId,
         actorUserId: authUserId,
@@ -1934,75 +1817,6 @@ export async function POST(req: Request, ctx: Ctx) {
         lieuNaissance: updated?.lieuNaissance ?? null,
       },
     });
-  }
-
-  if (action === "revert_to_preinscrit") {
-    if (!sections.has("scolarite") || !canEditStructure(roles, { orgAdmin, platformAdmin })) {
-      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
-    }
-    const { revertEleveToPreinscrit } = await import("@/app/lib/eleve-core/port");
-    const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
-    try {
-      const result = await revertEleveToPreinscrit(
-        { etablissementId: etabId, eleveId: id },
-        { actorUserId: authUserId },
-      );
-      await recordEleveAccessAudit({
-        etablissementId: etabId,
-        actorUserId: authUserId,
-        resourceType: "fiche_eleve",
-        resourceId: id,
-        eleveId: id,
-        action: "revert_to_preinscrit",
-        metadata: { statusAvant: row.status, ...result },
-      });
-      return NextResponse.json({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof EleveCoreError) {
-        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
-      }
-      throw error;
-    }
-  }
-
-  if (action === "sortie_etablissement" || action === "annuler_sortie") {
-    if (!sections.has("scolarite") || !canEditStructure(roles, { orgAdmin, platformAdmin })) {
-      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
-    }
-    const { sortirEleveEtablissement, annulerSortieEleve } = await import(
-      "@/app/lib/eleve-core/port"
-    );
-    const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
-    const { parisDateKey } = await import("@/app/lib/paris-time");
-    try {
-      const result =
-        action === "sortie_etablissement"
-          ? await sortirEleveEtablissement(
-              {
-                etablissementId: etabId,
-                eleveId: id,
-                dateSortie: String(body.dateSortie ?? ""),
-                today: parisDateKey(new Date()),
-              },
-              { actorUserId: authUserId },
-            )
-          : await annulerSortieEleve({ etablissementId: etabId, eleveId: id }, { actorUserId: authUserId });
-      await recordEleveAccessAudit({
-        etablissementId: etabId,
-        actorUserId: authUserId,
-        resourceType: "fiche_eleve",
-        resourceId: id,
-        eleveId: id,
-        action,
-        metadata: { statusAvant: row.status, dateSortieAvant: row.dateSortie ?? null, ...result },
-      });
-      return NextResponse.json({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof EleveCoreError) {
-        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
-      }
-      throw error;
-    }
   }
 
   if (action === "delete_eleve_permanent") {

@@ -145,78 +145,9 @@ export const portesOuvertesSlotStaff = pgTable(
   ],
 );
 
-/** Archive d'une session terminée : inscrits, équipes et créneaux figés (lecture seule). */
-export const portesOuvertesArchive = pgTable(
-  "portes_ouvertes_archive",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    etablissementId: uuid("etablissement_id")
-      .notNull()
-      .references(() => etablissement.id, { onDelete: "cascade" }),
-    title: text("title").notNull().default(""),
-    sessionStartAt: timestamp("session_start_at", { withTimezone: true }),
-    sessionEndAt: timestamp("session_end_at", { withTimezone: true }),
-    registrationsCount: integer("registrations_count").notNull().default(0),
-    staffCount: integer("staff_count").notNull().default(0),
-    slots: jsonb("slots").$type<Array<Record<string, unknown>>>().notNull().default([]),
-    registrations: jsonb("registrations")
-      .$type<Array<Record<string, unknown>>>()
-      .notNull()
-      .default([]),
-    staff: jsonb("staff").$type<Array<Record<string, unknown>>>().notNull().default([]),
-    archivedByUserId: text("archived_by_user_id"),
-    archivedByName: text("archived_by_name"),
-    archivedAt: timestamp("archived_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("portes_ouvertes_archive_etab_idx").on(t.etablissementId, t.archivedAt)],
-);
-
-/**
- * Mail de suivi envoyé à la main depuis une session archivée : une ligne par famille (e-mail) et par archive.
- * Le lien de la famille porte un jeton dont seule l'empreinte (sha256) est stockée.
- */
-export const portesOuvertesAvis = pgTable(
-  "portes_ouvertes_avis",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    etablissementId: uuid("etablissement_id")
-      .notNull()
-      .references(() => etablissement.id, { onDelete: "cascade" }),
-    archiveId: uuid("archive_id")
-      .notNull()
-      .references(() => portesOuvertesArchive.id, { onDelete: "cascade" }),
-    /** Identifiant de l'inscription dans l'archive (jsonb). */
-    registrationId: text("registration_id").notNull(),
-    email: text("email").notNull(),
-    firstName: text("first_name").notNull().default(""),
-    lastName: text("last_name").notNull().default(""),
-    childLabel: text("child_label"),
-    cycle: text("cycle"),
-    /** Famille cochée « venue » au moment de l'archivage. */
-    visited: boolean("visited").notNull().default(false),
-    tokenHash: text("token_hash"),
-    /** Envoi en cours (évite deux envois si on clique deux fois). */
-    sendingAt: timestamp("sending_at", { withTimezone: true }),
-    sentAt: timestamp("sent_at", { withTimezone: true }),
-    sentByName: text("sent_by_name"),
-    /** Note de 0 à 10. */
-    score: integer("score"),
-    comment: text("comment"),
-    answeredAt: timestamp("answered_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("portes_ouvertes_avis_archive_email_uidx").on(t.archiveId, t.email),
-    uniqueIndex("portes_ouvertes_avis_token_uidx").on(t.tokenHash),
-    index("portes_ouvertes_avis_etab_idx").on(t.etablissementId, t.archiveId),
-  ],
-);
-
 export const portesOuvertesSchema = {
   portesOuvertesConfig,
   portesOuvertesSlot,
   portesOuvertesRegistration,
   portesOuvertesSlotStaff,
-  portesOuvertesArchive,
-  portesOuvertesAvis,
 };

@@ -37,8 +37,6 @@ export type StagesHubBoardCard = {
   depositKind?: string | null;
   tutorEmailChangePending?: boolean;
   scheduleChangePending?: boolean;
-  /** Correction entreprise à valider (se traite dans la fiche, pas en validation rapide). */
-  companyChangePending?: boolean;
   /** Dates du stage (ISO). */
   periodStart?: string | null;
   periodEnd?: string | null;
@@ -57,25 +55,7 @@ export type StagesHubBoardCard = {
   requestedPeriodLabel?: string | null;
 };
 
-export type StagePaperReviewItem = {
-  conventionId: string;
-  signatureId: string;
-  submissionId: string;
-  studentName: string;
-  className: string;
-  companyName: string;
-  roleLabel: string;
-  signerName?: string;
-  expectedEmail?: string;
-  fromEmail?: string;
-  channel: "web" | "email";
-  receivedAt: string;
-  versionCode: string;
-};
-
 export type StagesHubBoard = {
-  /** Documents signés sur papier à vérifier (secrétariat / direction). */
-  paperReviews?: StagePaperReviewItem[];
   viewer: string;
   viewerSecteurLabel?: string | null;
   permissions: StagesHubPermissions;

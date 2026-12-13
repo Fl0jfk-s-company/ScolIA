@@ -35,10 +35,7 @@ import {
   PHOTOCOPIES_MAX_DOCUMENTS,
   getPhotocopieDocuments,
   isPhotoCopieNoirBlanc,
-  normalizePhotoCopieFaces,
-  normalizePhotoCopieFinitions,
   normalizePhotoCopieTypeImpression,
-  photoCopieOptionsLabel,
   photoCopieTypeImpressionLabel,
   photocopieDocumentFields,
   photocopiePersonLabel,
@@ -72,10 +69,8 @@ async function saveIndex(rows: PhotoCopieRecord[]) {
   await putJson(INDEX_KEY, rows);
 }
 
-/** NJ-78 : la clé de dépôt contient l'identifiant du déposant ; on ne rattache que ses propres PDF. */
-function isValidDocumentKey(key: string, userId: string): boolean {
-  const seg = String(userId).replace(/[^a-zA-Z0-9_-]/g, "_");
-  return key.startsWith(`photocopies-couleur/uploads/${seg}/`) && !key.includes("..");
+function isValidDocumentKey(key: string): boolean {
+  return key.startsWith("photocopies-couleur/uploads/") && !key.includes("..");
 }
 
 async function loadDocumentAttachments(record: PhotoCopieRecord) {
@@ -104,7 +99,7 @@ async function loadDocumentAttachments(record: PhotoCopieRecord) {
   return out;
 }
 
-function parseDocumentsFromBody(body: Record<string, unknown>, userId: string): {
+function parseDocumentsFromBody(body: Record<string, unknown>): {
   ok: true;
   docs: PhotoCopieDocument[];
 } | { ok: false; error: string } {
@@ -125,7 +120,7 @@ function parseDocumentsFromBody(body: Record<string, unknown>, userId: string): 
       const fileName = String(row.fileName || row.documentFileName || "").trim();
       const contentType = String(row.contentType || row.documentContentType || "application/pdf").trim();
       if (!key && !fileName) continue;
-      if (!key || !isValidDocumentKey(key, userId)) {
+      if (!key || !isValidDocumentKey(key)) {
         return { ok: false, error: "Document joint invalide." };
       }
       if (!fileName) {
@@ -138,7 +133,7 @@ function parseDocumentsFromBody(body: Record<string, unknown>, userId: string): 
     const documentFileName = String(body.documentFileName || "").trim();
     const documentContentType = String(body.documentContentType || "application/pdf").trim();
     if (documentKey) {
-      if (!isValidDocumentKey(documentKey, userId)) {
+      if (!isValidDocumentKey(documentKey)) {
         return { ok: false, error: "Document joint invalide." };
       }
       if (!documentFileName) {
@@ -186,7 +181,6 @@ async function notifyOpsPrintQueue(opts: {
   const opsAttachments = await loadDocumentAttachments(record);
   const opsDocs = getPhotocopieDocuments(record);
   const opsLink = `${baseUrl}#file-impression`;
-  const optionsLabel = photoCopieOptionsLabel(record);
   const attachmentLabel =
     opsAttachments.length === 1
       ? `Le document à imprimer est joint à cet e-mail (${opsDocs[0]?.fileName || "PDF"}).`
@@ -221,7 +215,6 @@ async function notifyOpsPrintQueue(opts: {
         ? `Décision par : ${record.decidedBy.name}`
         : "",
       `Nombre : ${record.nombrePhotocopies}`,
-      optionsLabel ? `Options : ${optionsLabel}` : "",
       `Motif : ${record.motif}`,
       `Classes / matière : ${record.classesOuMatiere}`,
       directionNote ? `Note direction : ${directionNote}` : "",
@@ -242,7 +235,6 @@ async function notifyOpsPrintQueue(opts: {
 ${record.submittedBy ? `<li>Déposée par : ${record.submittedBy.name}</li>` : ""}
 <li>Établissement : ${record.etablissement}</li>
 <li>Nombre : ${record.nombrePhotocopies}</li>
-${optionsLabel ? `<li>Options : <strong>${optionsLabel}</strong></li>` : ""}
 <li>Classes / matière : ${record.classesOuMatiere}</li>
 ${opsDocs.length > 0 ? `<li>PDF : ${opsDocs.map((d) => d.fileName).join(", ")}</li>` : ""}
 </ul>
@@ -435,7 +427,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Le champ classes / matière est requis." }, { status: 400 });
   }
 
-  const parsedDocs = parseDocumentsFromBody(body, userId);
+  const parsedDocs = parseDocumentsFromBody(body);
   if (!parsedDocs.ok) {
     return NextResponse.json({ error: parsedDocs.error }, { status: 400 });
   }
@@ -445,8 +437,6 @@ export async function POST(req: Request) {
     body.typeImpression ?? body.type ?? body.modeImpression,
   );
   const isNoirBlanc = typeImpression === "NOIR_BLANC";
-  const faces = normalizePhotoCopieFaces(body.faces);
-  const finitions = normalizePhotoCopieFinitions(body.finitions);
   const nowIso = new Date().toISOString();
 
   const record: PhotoCopieRecord = {
@@ -465,11 +455,8 @@ export async function POST(req: Request) {
     motif,
     classesOuMatiere: classeField,
     nombrePhotocopies: nb,
-    faces,
-    ...(finitions.length > 0 ? { finitions } : {}),
     ...documentFields,
   };
-  const optionsLabel = photoCopieOptionsLabel(record);
 
   try {
     const all = await getIndex();
@@ -513,7 +500,6 @@ export async function POST(req: Request) {
                 ``,
                 `Établissement : ${etablissement}`,
                 `Nombre : ${nb}`,
-                `Options : ${optionsLabel}`,
                 `Classes / matière : ${classeField}`,
                 `Motif : ${motif}`,
                 ``,
@@ -559,7 +545,6 @@ export async function POST(req: Request) {
             `Motif : ${motif}`,
             `Classes / matière : ${classeField}`,
             `Nombre de photocopies : ${nb}`,
-            `Options : ${optionsLabel}`,
             docAttachments.length === 1
               ? `Document à imprimer : joint à cet e-mail.`
               : docAttachments.length > 1

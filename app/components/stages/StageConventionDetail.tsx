@@ -1,18 +1,13 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import type { StageCompanyDetails, StageConvention, StageSchedule } from "@/app/lib/stage-types";
-import { describeCompanyDetailsChanges } from "@/app/lib/stage-company-details";
-import StageCompanyDetailsForm from "@/app/components/stages/StageCompanyDetailsForm";
+import type { StageConvention, StageSchedule } from "@/app/lib/stage-types";
 import {
   STAGE_CANCEL_CONFIRM_WORD,
   STAGE_CONVENTION_STATUS_LABELS,
   STAGE_OFFER_KIND_LABELS,
-  STAGE_REFUSAL_DUPLICATE_REASON,
-  STAGE_REFUSAL_REASON_MAX,
   formatCompanyAddress,
   isOfflinePaperConvention,
-  isStageConventionCancelled,
   stageCompanyRhDisplayName,
 } from "@/app/lib/stage-types";
 import StagePreconventionForm from "@/app/components/stages/StagePreconventionForm";
@@ -69,7 +64,6 @@ export default function StageConventionDetail({
   onAdminEditing,
   onConventionChange,
   onAdminReview,
-  onAdminRefuse,
   onAdminSave,
   onResendSignatures,
   onResendSignature,
@@ -83,9 +77,6 @@ export default function StageConventionDetail({
   onReviewScheduleChange,
   onProposeAmendment,
   onUpdateCompanyContacts,
-  onUpdateCompanySiret,
-  onUpdateCompanyDetails,
-  onReviewCompanyChange,
   onDeleteStage,
 }: {
   detail: StageConventionDetailData;
@@ -101,8 +92,6 @@ export default function StageConventionDetail({
   onAdminEditing: (v: boolean) => void;
   onConventionChange: (next: StageConvention) => void;
   onAdminReview: (approved: boolean) => void;
-  /** Refus définitif avec motif (doublon…) : le dossier est clos. */
-  onAdminRefuse?: (reason: string) => void;
   onAdminSave: () => void;
   onResendSignatures: () => void;
   onResendSignature: (signatureId: string) => void;
@@ -129,11 +118,6 @@ export default function StageConventionDetail({
     rhLastName?: string;
     rhEmail?: string;
   }) => void | Promise<void>;
-  /** Ajout / correction du SIRET après coup (admin / direction). Rejette en cas d'erreur. */
-  onUpdateCompanySiret?: (siret: string) => Promise<void>;
-  /** Correction des informations entreprise (admin / direction). Rejette en cas d'erreur. */
-  onUpdateCompanyDetails?: (details: StageCompanyDetails) => Promise<void>;
-  onReviewCompanyChange?: (approved: boolean) => void;
   onDeleteStage?: (confirmWord: string) => void;
 }) {
   const c = detail.convention;
@@ -212,21 +196,6 @@ export default function StageConventionDetail({
           canEditCompanyContacts={canEditCompanyContacts}
           busy={busy}
           onSaveCompanyContacts={onUpdateCompanyContacts}
-          onSaveCompanyDetails={
-            permissions?.canReviewPreconvention &&
-            !c.companyChangeRequest &&
-            !c.scheduleChangeRequest &&
-            (c.status === "admin_review" ||
-              c.status === "signatures_pending" ||
-              c.status === "signed")
-              ? onUpdateCompanyDetails
-              : undefined
-          }
-          onSaveSiret={
-            permissions?.canReviewPreconvention && !isStageConventionCancelled(c)
-              ? onUpdateCompanySiret
-              : undefined
-          }
         />
       )}
 
@@ -285,7 +254,7 @@ export default function StageConventionDetail({
               <label className="block text-xs font-semibold text-indigo-950">
                 Motif (envoyé aux parties)
                 <textarea
-                  className="mt-1 w-full rounded-lg border border-indigo-300 px-3 py-2 text-base sm:text-sm min-h-[72px] bg-white"
+                  className="mt-1 w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm min-h-[72px] bg-white"
                   value={amendNote}
                   onChange={(e) => setAmendNote(e.target.value)}
                 />
@@ -359,50 +328,6 @@ export default function StageConventionDetail({
               type="button"
               disabled={busy}
               onClick={() => onReviewTutorEmailChange(false)}
-              className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 disabled:opacity-50"
-            >
-              Refuser
-            </button>
-          </div>
-        </div>
-      )}
-
-      {permissions?.canReviewPreconvention && c.companyChangeRequest && onReviewCompanyChange && (
-        <div className="rounded-xl border-2 border-orange-400 bg-orange-50 px-4 py-3 space-y-3">
-          <p className="text-sm font-black text-orange-950">
-            Correction des informations entreprise à valider
-          </p>
-          <p className="text-xs text-orange-900 leading-relaxed">
-            Demandée par <strong>{c.companyChangeRequest.requestedByLabel}</strong> (via lien)
-            <br />
-            {describeCompanyDetailsChanges(
-              c.companyChangeRequest.previous,
-              c.companyChangeRequest.requested,
-            )}
-            {c.companyChangeRequest.note ? (
-              <>
-                <br />
-                Motif : {c.companyChangeRequest.note}
-              </>
-            ) : null}
-          </p>
-          <p className="text-[11px] text-orange-800">
-            Les signatures sont suspendues. Si vous validez, elles repartent toutes à zéro et chaque
-            signataire reçoit un nouveau lien.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onReviewCompanyChange(true)}
-              className="rounded-lg bg-[#2F6B4A] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
-            >
-              Valider et relancer les signatures
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onReviewCompanyChange(false)}
               className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 disabled:opacity-50"
             >
               Refuser
@@ -647,7 +572,7 @@ export default function StageConventionDetail({
       )}
 
       {permissions?.canReviewPreconvention && c.status === "convention_deposited" && (
-        <div className="flex flex-wrap gap-2 [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:py-2.5 [&>button]:text-sm sm:[&>button]:flex-none sm:[&>button]:whitespace-normal sm:[&>button]:py-1.5 sm:[&>button]:text-xs">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => onAdminReview(true)}
@@ -686,24 +611,14 @@ export default function StageConventionDetail({
             />
           )}
           <label className="block text-xs max-w-xl">
-            Motif (demande de modification : facultatif · refus : obligatoire)
+            Motif (si renvoi)
             <textarea
-              className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm min-h-[64px]"
+              className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm min-h-[64px]"
               value={adminReviewNote}
-              maxLength={STAGE_REFUSAL_REASON_MAX}
               onChange={(e) => onAdminReviewNote(e.target.value)}
             />
           </label>
-          {onAdminRefuse ? (
-            <button
-              type="button"
-              onClick={() => onAdminReviewNote(STAGE_REFUSAL_DUPLICATE_REASON)}
-              className="rounded-full border border-rose-300 bg-white px-3 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-50"
-            >
-              Motif : doublon — ce stage existe déjà
-            </button>
-          ) : null}
-          <div className="flex flex-wrap gap-2 [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:py-2.5 [&>button]:text-sm sm:[&>button]:flex-none sm:[&>button]:whitespace-normal sm:[&>button]:py-1.5 sm:[&>button]:text-xs">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => onAdminReview(true)}
@@ -715,33 +630,9 @@ export default function StageConventionDetail({
               type="button"
               onClick={() => onAdminReview(false)}
               className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white"
-              title="Renvoie le dossier à la famille pour qu'elle le corrige"
             >
-              Demander une modification
+              Renvoyer pour correction
             </button>
-            {onAdminRefuse ? (
-              <button
-                type="button"
-                disabled={busy || !adminReviewNote.trim()}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Refuser définitivement cette demande ?\n\nLe dossier sera clos (rien à corriger) et la famille recevra le motif par e-mail.",
-                    )
-                  ) {
-                    onAdminRefuse(adminReviewNote);
-                  }
-                }}
-                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                title={
-                  adminReviewNote.trim()
-                    ? "Refus définitif : le dossier est clos"
-                    : "Indiquez d'abord un motif"
-                }
-              >
-                Refuser définitivement
-              </button>
-            ) : null}
           </div>
         </div>
       )}
@@ -908,14 +799,10 @@ function ConventionInfoSummary({
   canEditCompanyContacts,
   busy,
   onSaveCompanyContacts,
-  onSaveSiret,
-  onSaveCompanyDetails,
 }: {
   convention: StageConvention;
-  onSaveCompanyDetails?: (details: StageCompanyDetails) => Promise<void>;
   canEditCompanyContacts?: boolean;
   busy?: boolean;
-  onSaveSiret?: (siret: string) => Promise<void>;
   onSaveCompanyContacts?: (contacts: {
     tutorName: string;
     tutorEmail: string;
@@ -935,25 +822,6 @@ function ConventionInfoSummary({
   const kindLabel = STAGE_OFFER_KIND_LABELS[convention.internshipKind] ?? convention.internshipKind;
   const periodLabel = formatPeriodRangeFr(schedule.periodStart, schedule.periodEnd);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [companyOpen, setCompanyOpen] = useState(false);
-
-  async function submitCompanyDetails(details: StageCompanyDetails) {
-    if (!onSaveCompanyDetails) return;
-    if (
-      convention.status !== "admin_review" &&
-      !window.confirm(
-        "Toutes les signatures vont repartir à zéro, même celles déjà déposées, et chaque signataire recevra un nouveau lien. Continuer ?",
-      )
-    ) {
-      return;
-    }
-    try {
-      await onSaveCompanyDetails(details);
-      setCompanyOpen(false);
-    } catch {
-      /* L’erreur est affichée par le parent. */
-    }
-  }
   const [tutorName, setTutorName] = useState(company.tutorName || "");
   const [tutorEmail, setTutorEmail] = useState(company.tutorEmail || "");
   const [tutorPhone, setTutorPhone] = useState(company.tutorPhone || "");
@@ -1028,16 +896,6 @@ function ConventionInfoSummary({
         <h3 className="text-xs font-bold uppercase tracking-wide text-stone-600">
           Informations de la préconvention
         </h3>
-        {onSaveCompanyDetails && !companyOpen ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setCompanyOpen(true)}
-            className="rounded-lg border border-[#2F6B4A] px-2.5 py-1 text-xs font-semibold text-[#2F6B4A] disabled:opacity-50"
-          >
-            Modifier l&apos;entreprise
-          </button>
-        ) : null}
         {canEditCompanyContacts && !contactsOpen ? (
           <button
             type="button"
@@ -1049,23 +907,6 @@ function ConventionInfoSummary({
           </button>
         ) : null}
       </div>
-
-      {companyOpen && onSaveCompanyDetails ? (
-        <div className="rounded-xl border border-[#2F6B4A]/30 bg-[#f7faf8] p-3 space-y-3">
-          <p className="text-xs text-stone-600 leading-relaxed">
-            {convention.status === "admin_review"
-              ? "Correction avant validation : aucune signature n'est encore lancée."
-              : "Toute modification annule toutes les signatures, refait le PDF et relance chaque signataire. L'ancien PDF signé est conservé en archive."}
-          </p>
-          <StageCompanyDetailsForm
-            initial={company}
-            busy={busy}
-            submitLabel="Enregistrer l'entreprise"
-            onCancel={() => setCompanyOpen(false)}
-            onSubmit={(details) => submitCompanyDetails(details)}
-          />
-        </div>
-      ) : null}
 
       {contactsOpen && canEditCompanyContacts ? (
         <div className="rounded-xl border border-[#2F6B4A]/30 bg-[#f7faf8] p-3 space-y-3">
@@ -1190,13 +1031,7 @@ function ConventionInfoSummary({
         {convention.stageLabel ? <InfoRow label="Période / libellé">{convention.stageLabel}</InfoRow> : null}
         <InfoRow label="Entreprise">{company.name || "—"}</InfoRow>
         <InfoRow label="Adresse">{formatCompanyAddress(company) || "—"}</InfoRow>
-        {onSaveSiret ? (
-          <InfoRow label="SIRET">
-            <SiretEditor convention={convention} busy={busy} onSave={onSaveSiret} />
-          </InfoRow>
-        ) : company.siret ? (
-          <InfoRow label="SIRET">{company.siret}</InfoRow>
-        ) : null}
+        {company.siret ? <InfoRow label="SIRET">{company.siret}</InfoRow> : null}
         {company.activity ? <InfoRow label="Activité">{company.activity}</InfoRow> : null}
         <InfoRow label="Tuteur">
           {company.tutorName || "—"}
@@ -1269,101 +1104,6 @@ function ConventionInfoSummary({
         mode={schedule.mode}
       />
     </div>
-  );
-}
-
-/** SIRET : affichage + ajout (toujours) / correction (tant que personne n'a signé). */
-function SiretEditor({
-  convention,
-  busy,
-  onSave,
-}: {
-  convention: StageConvention;
-  busy?: boolean;
-  onSave: (siret: string) => Promise<void>;
-}) {
-  const current = convention.company.siret || "";
-  const anySigned = convention.signatures.some((s) => s.status === "signe");
-  const canModify = !current || !anySigned;
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(current);
-  const [error, setError] = useState<string | null>(null);
-  const digits = value.replace(/\D/g, "");
-
-  async function submit() {
-    if (digits.length !== 14) {
-      setError("14 chiffres attendus.");
-      return;
-    }
-    setError(null);
-    try {
-      await onSave(digits);
-      setOpen(false);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Erreur");
-    }
-  }
-
-  if (!open) {
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        {current ? <span>{current}</span> : <span className="text-amber-800">Non renseigné</span>}
-        {canModify ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setValue(current);
-              setError(null);
-              setOpen(true);
-            }}
-            className="rounded-lg border border-[#2F6B4A] px-2 py-0.5 text-xs font-semibold text-[#2F6B4A] disabled:opacity-50"
-          >
-            {current ? "Modifier" : "Ajouter le SIRET"}
-          </button>
-        ) : null}
-      </span>
-    );
-  }
-
-  return (
-    <span className="block space-y-1">
-      <span className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          inputMode="numeric"
-          autoFocus
-          value={value}
-          maxLength={20}
-          placeholder="14 chiffres"
-          aria-label="SIRET"
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void submit();
-            if (e.key === "Escape") setOpen(false);
-          }}
-          className="w-44 rounded-lg border border-stone-300 px-2 py-1 text-sm"
-        />
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void submit()}
-          className="rounded-lg bg-[#2F6B4A] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
-        >
-          {busy ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setOpen(false)}
-          className="rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-semibold text-stone-700 disabled:opacity-50"
-        >
-          Annuler
-        </button>
-      </span>
-      <span className="block text-xs text-stone-500">{digits.length}/14 chiffres</span>
-      {error ? <span className="block text-xs font-semibold text-rose-700">{error}</span> : null}
-    </span>
   );
 }
 

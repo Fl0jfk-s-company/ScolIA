@@ -8,8 +8,7 @@ export type DataAccessAction =
   | "read"
   | "export"
   | "download"
-  | "search"
-  | "import";
+  | "search";
 
 export type DataAccessResourceType =
   | "eleves_registry"

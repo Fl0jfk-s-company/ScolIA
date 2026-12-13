@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { useMemo } from "react";
 import DashboardThemeRoot from "@/app/components/Dashboard/DashboardThemeRoot";
 import HomeSignalBento from "@/app/components/Dashboard/HomeSignalBento";
 import {
   DASHBOARD_PILLARS,
-  categoriesForPillar, sansDoublonInternat,
+  categoriesForPillar,
   type DashboardPillarId,
 } from "@/app/lib/dashboard-pillars";
 import type { DashboardCategory } from "@/app/lib/intranet-modules";
@@ -251,10 +251,8 @@ export default function PillarModuleDashboard({
   });
 
   const modules = useMemo(() => {
-    return sansDoublonInternat(
-      categoriesForPillar(pillar, categories, roles, { orgAdmin }).filter((c) =>
-        accessibleModuleIds.has(c.moduleId),
-      ),
+    return categoriesForPillar(pillar, categories, roles, { orgAdmin }).filter((c) =>
+      accessibleModuleIds.has(c.moduleId),
     );
   }, [pillar, categories, accessibleModuleIds, roles, orgAdmin]);
 

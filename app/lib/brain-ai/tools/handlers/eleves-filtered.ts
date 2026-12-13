@@ -95,15 +95,13 @@ export async function handleListElevesFiltered(
   if (!etabId) return { ok: false, error: "Établissement introuvable." };
 
   const classe = String(args.classe || args.className || args.pole || "").trim();
-  /** Catalogue PDF seulement si on demande les documents eux-mêmes. */
-  const wantsDocuments = args.avecDocuments === true || args.avecDocuments === "true";
   const kindRaw = String(args.accompagnement || args.kind || args.has || "").trim();
   const kind = kindRaw ? parseAccompKind(kindRaw) : "any";
   if (kindRaw && kind === null) {
     return {
       ok: false,
       needsChoices: true,
-      tool: wantsDocuments ? "show_documents" : "list_eleves_filtered",
+      tool: "list_eleves_filtered",
       field: "accompagnement",
       promptFr: "Quel type d’accompagnement ?",
       options: [
@@ -118,19 +116,11 @@ export async function handleListElevesFiltered(
     };
   }
 
-  /** Élèves précis (ids issus d'une liste précédente) : ex. « montre les PAP de ces 3 élèves ». */
-  const eleveIdsFilter = new Set(
-    (Array.isArray(args.eleveIds) ? args.eleveIds : [])
-      .map((v) => String(v || "").trim())
-      .filter((v) => /^[A-Za-z0-9_-]{1,80}$/.test(v))
-      .slice(0, 500),
-  );
-
-  if (!classe && kind === "any" && eleveIdsFilter.size === 0) {
+  if (!classe && kind === "any") {
     return {
       ok: false,
       needsChoices: true,
-      tool: wantsDocuments ? "show_documents" : "list_eleves_filtered",
+      tool: "list_eleves_filtered",
       field: "classe",
       promptFr: "Pour quelle classe ou quel pôle ? (ex. 6ème A, Collège)",
       options: [],
@@ -143,9 +133,6 @@ export async function handleListElevesFiltered(
   let eleves = await listElevesDossierFromDb(etabId, {
     status: "inscrit",
   });
-  if (eleveIdsFilter.size > 0) {
-    eleves = eleves.filter((e) => eleveIdsFilter.has(e.id));
-  }
 
   let resolvedClasse = classe;
   let resolvedPole = detectSchoolPoleQuery(classe);
@@ -335,27 +322,6 @@ export async function handleListElevesFiltered(
         ]
           .filter(Boolean)
           .join("\n");
-
-  // Sans demande de documents : données brutes pour le modèle, qui met en forme selon la
-  // demande (tableau nom / prénom / classe, comptage, export…). Pas de catalogue PDF imposé.
-  if (!wantsDocuments) {
-    return {
-      ok: true,
-      data: {
-        total: rows.length,
-        filtre: filterScopeLabel || null,
-        accompagnement: focusCode || null,
-        eleves: rows.map((r) => ({
-          id: r.id,
-          nom: r.nom,
-          prenom: r.prenom,
-          classe: r.classe,
-          accompagnements: r.accompagnementKinds.map((k) => accompagnementKindDef(k).code),
-        })),
-      },
-      summaryFr: `${rows.length} élève(s)${filterScopeLabel ? ` — ${filterScopeLabel}` : ""}${focusCode ? ` avec ${focusCode}` : ""}.`,
-    };
-  }
 
   return {
     ok: true,

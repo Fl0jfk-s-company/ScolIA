@@ -1,5 +1,4 @@
-import { getJson, putJson } from "@/app/lib/s3-storage";
-import { listJsonRecordIdsInDir } from "@/app/lib/ent-json-postgres";
+import { getJson, putJson, listPrefix } from "@/app/lib/s3-storage";
 import { INTERNAT_ROSTER_KEY, type InternatRosterFile } from "@/app/lib/internat-import";
 import {
   INTERNAT_S3,
@@ -23,7 +22,7 @@ import {
 import { outingIndexEntry } from "@/app/lib/internat-outing";
 import { resolveCurrentEtablissementId } from "@/app/lib/ent-core-db";
 import { valkeyCached, valkeyDel } from "@/app/lib/valkey";
-import { VALKEY_TTL, valkeyKeyInternatIncidents, valkeyKeyInternatStudents } from "@/app/lib/valkey-keys";
+import { VALKEY_TTL, valkeyKeyInternatStudents } from "@/app/lib/valkey-keys";
 
 function rollCallKey(date: string, period: InternatRollCallPeriod = "soir") {
   const suffix = period === "matin" ? "-matin" : "";
@@ -180,14 +179,12 @@ export async function getInternatRollCall(
       completedBy: raw.boys?.completedBy,
       completedAt: raw.boys?.completedAt,
       marks: raw.boys?.marks && typeof raw.boys.marks === "object" ? raw.boys.marks : {},
-      markMeta: raw.boys?.markMeta,
     },
     girls: {
       completed: !!raw.girls?.completed,
       completedBy: raw.girls?.completedBy,
       completedAt: raw.girls?.completedAt,
       marks: raw.girls?.marks && typeof raw.girls.marks === "object" ? raw.girls.marks : {},
-      markMeta: raw.girls?.markMeta,
     },
   };
 }
@@ -198,30 +195,14 @@ export async function saveInternatRollCall(rollCall: InternatRollCall) {
 }
 
 async function listInternatRollCallDates(): Promise<Array<{ date: string; period: InternatRollCallPeriod }>> {
-  // Les appels sont écrits en Postgres par putJson : les lister là, pas dans S3 (vide).
-  const names = await listJsonRecordIdsInDir(INTERNAT_S3.rollCallPrefix);
-  return names
-    .map((name) => parseRollCallKey(name))
+  const keys = await listPrefix(INTERNAT_S3.rollCallPrefix);
+  return keys
+    .map((k) => {
+      const name = k.split("/").pop() || "";
+      return parseRollCallKey(name);
+    })
     .filter((x): x is { date: string; period: InternatRollCallPeriod } => !!x)
     .sort((a, b) => b.date.localeCompare(a.date) || (a.period === "matin" ? 1 : 0) - (b.period === "matin" ? 1 : 0));
-}
-
-/**
- * Lit les appels dans l'ordre donné, par petits paquets en parallèle
- * (auparavant un par un : jusqu'à 60 lectures en série pour les statistiques).
- * Paquet limité pour ne pas accaparer le pool de connexions.
- */
-async function* readRollCallsInOrder(
-  entries: Array<{ date: string; period: InternatRollCallPeriod }>,
-  chunkSize = 4,
-): AsyncGenerator<{ date: string; period: InternatRollCallPeriod; rc: InternatRollCall }> {
-  for (let i = 0; i < entries.length; i += chunkSize) {
-    const chunk = entries.slice(i, i + chunkSize);
-    const rcs = await Promise.all(chunk.map((e) => getInternatRollCall(e.date, e.period)));
-    for (let j = 0; j < chunk.length; j++) {
-      yield { date: chunk[j].date, period: chunk[j].period, rc: rcs[j] };
-    }
-  }
 }
 
 export async function listValidatedRollCalls(limit = 30, period?: InternatRollCallPeriod): Promise<InternatRollCall[]> {
@@ -229,7 +210,8 @@ export async function listValidatedRollCalls(limit = 30, period?: InternatRollCa
     .filter((e) => !period || e.period === period)
     .slice(0, limit * 2);
   const out: InternatRollCall[] = [];
-  for await (const { rc } of readRollCallsInOrder(entries)) {
+  for (const { date, period: p } of entries) {
+    const rc = await getInternatRollCall(date, p);
     if (rc.status === "validee") out.push(rc);
     if (out.length >= limit) break;
   }
@@ -242,8 +224,6 @@ export async function listRollCallHistory(params: {
   studentId?: string;
   period?: InternatRollCallPeriod;
   limit?: number;
-  /** Inclut aussi les appels pointés mais pas encore validés (fiche d'un interne). */
-  includePending?: boolean;
 }) {
   const limit = params.limit ?? 60;
   const entries = await listInternatRollCallDates();
@@ -260,21 +240,23 @@ export async function listRollCallHistory(params: {
     status: InternatRollCall["status"];
     validatedAt?: string;
     validatedBy?: string;
-    marks: Array<{ studentId: string; mark: string; note?: string }>;
+    marks: Array<{ studentId: string; mark: string }>;
   }> = [];
 
-  for await (const { date, period, rc } of readRollCallsInOrder(filtered)) {
+  for (const { date, period } of filtered) {
     if (out.length >= limit) break;
-    if (rc.status !== "validee" && !params.includePending) continue;
-    const marks: Array<{ studentId: string; mark: string; note?: string }> = [];
-    for (const section of [rc.boys, rc.girls]) {
-      for (const [studentId, mark] of Object.entries(section.marks)) {
-        marks.push({ studentId, mark, note: section.markMeta?.[studentId]?.note });
-      }
+    const rc = await getInternatRollCall(date, period);
+    if (rc.status !== "validee") continue;
+    const marks: Array<{ studentId: string; mark: string }> = [];
+    for (const [studentId, mark] of Object.entries(rc.boys.marks)) {
+      marks.push({ studentId, mark });
+    }
+    for (const [studentId, mark] of Object.entries(rc.girls.marks)) {
+      marks.push({ studentId, mark });
     }
     const scoped =
       params.studentId ? marks.filter((m) => m.studentId === params.studentId) : marks;
-    if (scoped.length === 0 && (params.studentId || rc.status !== "validee")) continue;
+    if (params.studentId && scoped.length === 0) continue;
     out.push({
       date,
       period,
@@ -292,14 +274,15 @@ export async function saveInternatAlert(alert: InternatAlert) {
 }
 
 export async function listInternatAlerts(limit = 50): Promise<InternatAlert[]> {
-  // Alertes écrites en Postgres par putJson : les lister là, pas dans S3.
-  const names = (await listJsonRecordIdsInDir(INTERNAT_S3.alertsPrefix))
+  const keys = (await listPrefix(INTERNAT_S3.alertsPrefix))
+    .filter((k) => k.endsWith(".json"))
     .sort()
     .reverse()
     .slice(0, limit);
   const out: InternatAlert[] = [];
-  for (const name of names) {
-    const hit = await getJson<InternatAlert>(`${INTERNAT_S3.alertsPrefix}${name}.json`);
+  for (const key of keys) {
+    const file = key.split("/").pop() || "";
+    const hit = await getJson<InternatAlert>(`${INTERNAT_S3.alertsPrefix}${file}`);
     if (hit?.data) out.push(hit.data);
   }
   return out;
@@ -353,19 +336,10 @@ export async function listInternatOutings(limit = 100): Promise<InternatOuting[]
   return out;
 }
 
-/** NJ-22 : un lien de décision n'est plus valable le lendemain de la date de sortie. */
-export function isOutingTokenExpired(outingDate: string, now: Date = new Date()): boolean {
-  const d = new Date(`${String(outingDate).slice(0, 10)}T23:59:59Z`);
-  if (Number.isNaN(d.getTime())) return false; // date illisible : on ne bloque pas
-  return now.getTime() > d.getTime() + 24 * 60 * 60 * 1000;
-}
-
 export async function findOutingByToken(token: string): Promise<InternatOuting | null> {
-  if (!token) return null;
   const outings = await listInternatOutings(200);
   for (const outing of outings) {
     if (outing.status === "cancelled") continue;
-    if (isOutingTokenExpired(outing.outingDate)) continue;
     if (outing.directionDecisions.some((d) => d.token === token)) return outing;
     if (outing.participants.some((p) => p.parentToken === token)) return outing;
   }
@@ -410,31 +384,13 @@ export async function saveInternatSupervisorShifts(shifts: InternatSupervisorShi
   await putJson(INTERNAT_S3.supervisorShifts, shifts);
 }
 
-async function loadInternatIncidentsFromDb(): Promise<InternatIncident[]> {
+export async function getInternatIncidents(): Promise<InternatIncident[]> {
   const hit = await getJson<InternatIncident[]>(INTERNAT_S3.incidents);
   return Array.isArray(hit?.data) ? hit.data : [];
 }
 
-/**
- * Incidents internat — mis en cache Valkey (partagé entre instances, ~0,85 s
- * de lecture en base : liste stockée attribut par attribut). Cache vidé à
- * chaque écriture. `fresh` : lecture directe en base, pour les écritures
- * (lecture-modification-écriture) afin de ne jamais repartir d'une copie périmée.
- */
-export async function getInternatIncidents(opts?: { fresh?: boolean }): Promise<InternatIncident[]> {
-  const etabId = await resolveCurrentEtablissementId().catch(() => null);
-  if (!etabId || opts?.fresh) return loadInternatIncidentsFromDb();
-  return valkeyCached({
-    key: valkeyKeyInternatIncidents(etabId),
-    ttlSeconds: VALKEY_TTL.internatIncidents,
-    loader: loadInternatIncidentsFromDb,
-  });
-}
-
 export async function saveInternatIncidents(incidents: InternatIncident[]) {
   await putJson(INTERNAT_S3.incidents, incidents);
-  const etabId = await resolveCurrentEtablissementId().catch(() => null);
-  if (etabId) await valkeyDel(valkeyKeyInternatIncidents(etabId));
 }
 
 export async function getInternatMessages(): Promise<InternatMessage[]> {

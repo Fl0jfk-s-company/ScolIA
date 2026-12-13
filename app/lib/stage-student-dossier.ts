@@ -10,15 +10,11 @@ import {
   toConventionCard,
   type StageConventionCard,
 } from "@/app/lib/stage-signature-summary";
-import { firstFreeRangeInPeriod } from "@/app/lib/stage-period-coverage";
 import { currentStageSchoolYear, type StageConvention } from "@/app/lib/stage-types";
 
 export type StagePeriodAvailability = StageClassPeriod & {
-  /** Vrai seulement si tous les jours ouvrés de la période sont pris. */
   used: boolean;
   conventionId?: string;
-  /** Dates encore libres quand un stage n'occupe qu'une partie de la période. */
-  remaining?: { periodStart: string; periodEnd: string };
 };
 
 export type StudentStageDossier = {
@@ -46,19 +42,16 @@ export async function buildStudentStageDossier(params: {
   const active = yearConventions.filter((c) => isActiveConventionStatus(c.status));
   const configuredPeriods = await getStagePeriodsForClass(params.className, schoolYear);
 
-  const booked = active.map((c) => ({
-    periodStart: c.schedule.periodStart,
-    periodEnd: c.schedule.periodEnd,
-  }));
+  const usedPeriodIds = new Set(
+    active.map((c) => c.stagePeriodId).filter((id): id is string => Boolean(id)),
+  );
+
   const availablePeriods: StagePeriodAvailability[] = configuredPeriods.map((p) => {
     const linked = active.find((c) => c.stagePeriodId === p.id);
-    if (!linked) return { ...p, used: false };
-    const free = firstFreeRangeInPeriod(p, booked);
     return {
       ...p,
-      used: !free,
-      conventionId: linked.id,
-      ...(free ? { remaining: free } : {}),
+      used: usedPeriodIds.has(p.id),
+      conventionId: linked?.id,
     };
   });
 

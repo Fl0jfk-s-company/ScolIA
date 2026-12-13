@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "@/app/components/ui/AppLink";
-import { rankEleveSearch } from "@/app/components/shell/rankEleveSearch";
+import Link from "next/link";
 
 type Classmate = { id: string; nom: string; prenom: string };
 
@@ -57,11 +56,15 @@ export default function EleveDossierSidebar({
     if (needle.length >= 2) void loadSearchPool();
   }, [q, loadSearchPool]);
 
-  // Priorité au nom de l'élève sur le nom de classe (voir rankEleveSearch).
-  const searchResults = useMemo(
-    () => rankEleveSearch((searchPool ?? []).filter((e) => e.id !== currentEleveId), q),
-    [q, searchPool, currentEleveId],
-  );
+  const searchResults = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (needle.length < 2) return [];
+    const pool = searchPool ?? [];
+    return pool.filter((e) => {
+      if (e.id === currentEleveId) return false;
+      return `${e.prenom} ${e.nom} ${e.classe || ""}`.toLowerCase().includes(needle);
+    });
+  }, [q, searchPool, currentEleveId]);
 
   const sortedClassmates = useMemo(
     () =>

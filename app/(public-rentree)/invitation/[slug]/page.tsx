@@ -57,6 +57,14 @@ export default async function InvitationPublicPage({ params }: Props) {
   };
 
   return (
-    <InvitationPublicClient page={publicPage} />
+    <>
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Figtree:wght@400;500;600;700&display=swap"
+      />
+      <InvitationPublicClient page={publicPage} />
+    </>
   );
 }

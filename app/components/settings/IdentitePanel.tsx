@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 
 type Orphan = {
   id: string;

@@ -1,4 +1,4 @@
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import ModulePageHeader from "@/app/components/module-chrome/ModulePageHeader";
 import ModulePageShell from "@/app/components/module-chrome/ModulePageShell";
 

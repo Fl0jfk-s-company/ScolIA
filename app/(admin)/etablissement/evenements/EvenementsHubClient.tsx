@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import RequireModuleAccess from "@/app/components/RequireModuleAccess";
 import ModuleButton from "@/app/components/module-chrome/ModuleButton";
 import ModulePageHeader from "@/app/components/module-chrome/ModulePageHeader";
@@ -30,7 +30,8 @@ import {
 } from "@/app/lib/portes-ouvertes-slots";
 import {
   PORTES_OUVERTES_CYCLE_LABELS,
-  PORTES_OUVERTES_MAX_PAR_ROLE,
+  PORTES_OUVERTES_MAX_AMBASSADEURS,
+  PORTES_OUVERTES_MAX_ENCADRANTS,
   type PortesOuvertesCycle,
   type PortesOuvertesStaffRole,
   type PortesOuvertesStaffRow,
@@ -281,7 +282,7 @@ export default function EvenementsHubClient() {
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "portes-ouvertes" || t === "rentree") {
+    if (t === "portes-ouvertes" || t === "rentree" || t === "secret-santa") {
       setTab(t);
     }
   }, []);
@@ -635,6 +636,7 @@ export default function EvenementsHubClient() {
             { id: "overview", label: "Vue d’ensemble" },
             { id: "portes-ouvertes", label: "Portes ouvertes" },
             { id: "rentree", label: "Rentrée" },
+            { id: "secret-santa", label: "Secret Santa" },
           ]}
           active={tab}
           onChange={(id) => {
@@ -668,21 +670,17 @@ export default function EvenementsHubClient() {
                     </span>
                   </div>
                   <p className="text-sm opacity-90 flex-1">{ev.description}</p>
-                  {ev.id !== "secret-santa" ? (
-                    <p className="text-[11px] font-bold opacity-70">
-                      {enabled ? "Activé" : "Désactivé"}
-                    </p>
-                  ) : null}
+                  <p className="text-[11px] font-bold opacity-70">
+                    {enabled ? "Activé" : "Désactivé"}
+                  </p>
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {ev.id !== "secret-santa" ? (
-                      <button
-                        type="button"
-                        onClick={() => setTab(ev.id)}
-                        className="inline-flex rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
-                      >
-                        Configurer
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setTab(ev.id)}
+                      className="inline-flex rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                    >
+                      Configurer
+                    </button>
                     {ev.publicHref && enabled ? (
                       <Link
                         href={ev.publicHref}
@@ -691,12 +689,12 @@ export default function EvenementsHubClient() {
                         Page publique
                       </Link>
                     ) : null}
-                    {ev.id === "secret-santa" ? (
+                    {ev.id === "secret-santa" && enabled ? (
                       <Link
-                        href="/secret-santa"
-                        className="inline-flex rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                        href="/etablissement/evenements/secret-santa"
+                        className="inline-flex rounded-xl border border-current/20 bg-white/70 px-3 py-2 text-xs font-bold hover:bg-white"
                       >
-                        Ouvrir
+                        Lancer le tirage
                       </Link>
                     ) : null}
                   </div>
@@ -938,21 +936,36 @@ export default function EvenementsHubClient() {
                     onChange={(e) => patchPoLocal({ mapsUrl: e.target.value })}
                   />
                 </label>
-                <label className="block">
-                  <span className="text-xs font-bold text-slate-500 uppercase">
-                    Lien préinscription (mail de suivi)
-                  </span>
-                  <input
-                    className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
-                    value={po.preinscriptionUrl || ""}
-                    onChange={(e) => patchPoLocal({ preinscriptionUrl: e.target.value })}
-                    placeholder="https://…"
-                  />
-                  <span className="mt-1 block text-xs text-slate-500">
-                    Le mail de suivi (note de 0 à 10) s’envoie à la main depuis une session archivée,
-                    plus bas.
-                  </span>
-                </label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-xs font-bold text-slate-500 uppercase">
+                      Lien préinscription (mail de suivi)
+                    </span>
+                    <input
+                      className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                      value={po.preinscriptionUrl || ""}
+                      onChange={(e) => patchPoLocal({ preinscriptionUrl: e.target.value })}
+                      placeholder="https://…"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-bold text-slate-500 uppercase">
+                      Délai mail de suivi (min)
+                    </span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={1440}
+                      className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                      value={po.followUpDelayMinutes}
+                      onChange={(e) =>
+                        patchPoLocal({
+                          followUpDelayMinutes: Math.max(5, Number(e.target.value) || 60),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
 
                 <div className="rounded-xl border border-violet-100 bg-violet-50/60 p-4 space-y-2">
                   <p className="text-sm text-violet-950">
@@ -966,8 +979,6 @@ export default function EvenementsHubClient() {
                     Planning Accueil (tableur du jour) →
                   </a>
                 </div>
-
-                <PoArchivePanel onDone={loadPo} />
 
                 {activeCycles.map((cycle) => {
                   const g = gridFor(cycle);
@@ -1143,6 +1154,55 @@ export default function EvenementsHubClient() {
           </section>
         ) : null}
 
+        {tab === "secret-santa" ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+            <Toggle
+              checked={config.tools["secret-santa"].enabled}
+              onChange={(v) => patchTool("secret-santa", { enabled: v })}
+              label="Activer Secret Santa"
+            />
+            <label className="block">
+              <span className="text-xs font-bold text-slate-500 uppercase">Titre</span>
+              <input
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                value={config.tools["secret-santa"].title}
+                onChange={(e) => patchTool("secret-santa", { title: e.target.value })}
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-bold text-slate-500 uppercase">Budget indicatif</span>
+              <input
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+                value={config.tools["secret-santa"].budgetHint}
+                onChange={(e) => patchTool("secret-santa", { budgetHint: e.target.value })}
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-bold text-slate-500 uppercase">
+                Participants (un nom par ligne)
+              </span>
+              <textarea
+                className="mt-1 w-full rounded-xl border px-3 py-2 text-sm min-h-[140px] font-mono"
+                value={config.tools["secret-santa"].participantNames.join("\n")}
+                onChange={(e) =>
+                  patchTool("secret-santa", {
+                    participantNames: e.target.value
+                      .split(/\r?\n/)
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+            </label>
+            <Link
+              href="/etablissement/evenements/secret-santa"
+              className="inline-block rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white"
+            >
+              Lancer le tirage →
+            </Link>
+          </section>
+        ) : null}
+
         <p className="text-xs text-slate-500">
           QR code et répartition de classes restent dans la{" "}
           <Link href="/toolbox" className="font-semibold text-slate-700 underline-offset-2 hover:underline">
@@ -1159,473 +1219,6 @@ export default function EvenementsHubClient() {
         </p>
       </ModulePageShell>
     </RequireModuleAccess>
-  );
-}
-
-type PoArchiveSummary = {
-  id: string;
-  sessionStartAt: string | null;
-  sessionEndAt: string | null;
-  registrationsCount: number;
-  staffCount: number;
-  archivedAt: string;
-  archivedByName: string | null;
-};
-
-type ArchRow = Record<string, unknown>;
-
-/** Relecture (lecture seule) d'une session archivée : inscrits par créneau + équipes. */
-function PoArchiveDetail({ id }: { id: string }) {
-  const [data, setData] = useState<{
-    slots: ArchRow[];
-    registrations: ArchRow[];
-    staff: ArchRow[];
-  } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/toolbox/portes-ouvertes/archive?id=${encodeURIComponent(id)}`,
-          { cache: "no-store" },
-        );
-        const j = (await res.json()) as { error?: string; archive?: typeof data };
-        if (!res.ok || !j.archive) throw new Error(j.error || "Archive introuvable.");
-        if (alive) setData(j.archive);
-      } catch (e) {
-        if (alive) setErr(e instanceof Error ? e.message : "Erreur.");
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [id]);
-
-  if (err) return <p className="mt-2 text-red-700">{err}</p>;
-  if (!data) return <p className="mt-2">Chargement…</p>;
-
-  const s = (v: unknown) => (typeof v === "string" ? v : "");
-  const when = (v: unknown) =>
-    s(v)
-      ? new Date(s(v)).toLocaleString("fr-FR", {
-          timeZone: "Europe/Paris",
-          day: "2-digit",
-          month: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "";
-  const slots = [...data.slots].sort((a, b) => s(a.startAt).localeCompare(s(b.startAt)));
-  const known = new Set(slots.map((x) => s(x.id)));
-  const orphanRegs = data.registrations.filter((r) => !known.has(s(r.slotId)));
-
-  return (
-    <div className="mt-2 space-y-3 rounded-lg border border-amber-200 bg-white p-3 text-xs text-slate-800">
-      {slots.map((sl) => {
-        const regs = data.registrations.filter((r) => s(r.slotId) === s(sl.id));
-        const team = data.staff.filter((m) => s(m.slotId) === s(sl.id));
-        if (regs.length === 0 && team.length === 0) return null;
-        return (
-          <div key={s(sl.id)}>
-            <p className="font-bold">
-              {when(sl.startAt)} — {s(sl.label)} ({s(sl.cycle)})
-            </p>
-            {team.length > 0 ? (
-              <p className="text-slate-600">
-                Équipe :{" "}
-                {team.map((m) => `${s(m.displayName)} (${s(m.role)})`).join(", ")}
-              </p>
-            ) : null}
-            <ul className="list-disc pl-5">
-              {regs.map((r) => (
-                <li key={s(r.id)}>
-                  {s(r.lastName)} {s(r.firstName)} — {s(r.email)}
-                  {s(r.phone) ? ` — ${s(r.phone)}` : ""}
-                  {s(r.classeSouhaitee) ? ` — ${s(r.classeSouhaitee)}` : ""}
-                  {r.visitedAt ? " — venu" : ""}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-      {orphanRegs.length > 0 ? (
-        <div>
-          <p className="font-bold">Autres inscrits</p>
-          <ul className="list-disc pl-5">
-            {orphanRegs.map((r) => (
-              <li key={s(r.id)}>
-                {s(r.lastName)} {s(r.firstName)} — {s(r.email)} ({s(r.slotLabel)})
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-type PoAvisAudience = "venus" | "tous" | "absents";
-
-type PoAvisOverview = {
-  title: string;
-  families: Record<PoAvisAudience, number>;
-  toSend: Record<PoAvisAudience, number>;
-  sent: number;
-  answers: {
-    firstName: string;
-    lastName: string;
-    childLabel: string | null;
-    cycle: string | null;
-    score: number;
-    comment: string | null;
-    answeredAt: string;
-  }[];
-  average: number | null;
-  preinscriptionUrl: string | null;
-};
-
-const PO_AVIS_AUDIENCES: { id: PoAvisAudience; label: string; help: string }[] = [
-  { id: "venus", label: "Familles venues", help: "cochées « venues » à l’Accueil — mail avec note de 0 à 10" },
-  { id: "tous", label: "Toutes les familles inscrites", help: "mail avec note de 0 à 10" },
-  {
-    id: "absents",
-    label: "Familles non venues",
-    help: "mail « Vous n’avez pas pu venir ? », sans note",
-  },
-];
-
-/** Mail de suivi (note 0–10 + préinscription) envoyé à la main sur une session archivée, et avis reçus. */
-function PoArchiveAvis({ id }: { id: string }) {
-  const [data, setData] = useState<PoAvisOverview | null>(null);
-  const [audience, setAudience] = useState<PoAvisAudience>("venus");
-  const [preview, setPreview] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(
-        `/api/toolbox/portes-ouvertes/archive/avis?id=${encodeURIComponent(id)}`,
-        { cache: "no-store" },
-      );
-      const j = (await res.json()) as { overview?: PoAvisOverview; error?: string };
-      if (!res.ok || !j.overview) throw new Error(j.error || "Lecture impossible.");
-      setData(j.overview);
-      setAudience((cur) =>
-        cur === "venus" && j.overview!.families.venus === 0 ? "tous" : cur,
-      );
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Lecture impossible.");
-    }
-  }, [id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function showPreview() {
-    setErr(null);
-    try {
-      const kind = audience === "absents" ? "absent" : "note";
-      const res = await fetch(
-        `/api/toolbox/portes-ouvertes/archive/avis?id=${encodeURIComponent(id)}&preview=${kind}`,
-        { cache: "no-store" },
-      );
-      const j = (await res.json()) as { html?: string; error?: string };
-      if (!res.ok || !j.html) throw new Error(j.error || "Aperçu impossible.");
-      setPreview(j.html);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Aperçu impossible.");
-    }
-  }
-
-  async function send() {
-    if (!data) return;
-    const count = data.toSend[audience];
-    const label = PO_AVIS_AUDIENCES.find((a) => a.id === audience)?.label ?? "";
-    if (count === 0) {
-      setErr("Toutes ces familles ont déjà reçu le mail.");
-      return;
-    }
-    if (
-      !window.confirm(
-        `Envoyer le mail de suivi à ${count} famille(s) (${label.toLowerCase()}) ?\n\n` +
-          "Une famille ne le reçoit jamais deux fois.",
-      )
-    ) {
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    setNote(null);
-    try {
-      const res = await fetch("/api/toolbox/portes-ouvertes/archive/avis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archiveId: id, audience, confirm: true }),
-      });
-      const j = (await res.json()) as { sending?: number; error?: string };
-      if (!res.ok) throw new Error(j.error || "Envoi impossible.");
-      setNote(
-        j.sending
-          ? `Envoi lancé pour ${j.sending} famille(s). Les mails partent en arrière-plan (quelques minutes).`
-          : "Aucune famille à contacter (déjà envoyé ou envoi en cours).",
-      );
-      setTimeout(() => void load(), 20_000);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Envoi impossible.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!data) {
-    return err ? (
-      <p className="mt-2 text-red-700">{err}</p>
-    ) : (
-      <p className="mt-2">Chargement…</p>
-    );
-  }
-
-  const dist = Array.from({ length: 11 }, (_, n) => data.answers.filter((a) => a.score === n).length);
-  const maxDist = Math.max(1, ...dist);
-
-  return (
-    <div className="mt-2 space-y-4 rounded-lg border border-violet-200 bg-white p-3 text-sm text-slate-800">
-      <div className="space-y-2">
-        <p className="font-bold text-violet-950">Envoyer le mail de suivi</p>
-        {!data.preinscriptionUrl ? (
-          <p className="text-xs font-semibold text-amber-800">
-            Aucun lien de préinscription renseigné : le mail partira sans bouton « Faire ma
-            préinscription » (champ « Lien préinscription » plus haut).
-          </p>
-        ) : null}
-        <div className="space-y-1">
-          {PO_AVIS_AUDIENCES.map((a) => (
-            <label key={a.id} className="flex items-start gap-2">
-              <input
-                type="radio"
-                name={`po-avis-${id}`}
-                className="mt-1"
-                checked={audience === a.id}
-                onChange={() => {
-                  setAudience(a.id);
-                  setPreview(null);
-                }}
-              />
-              <span>
-                <span className="font-semibold">{a.label}</span> — {data.families[a.id]} famille(s),{" "}
-                <strong>{data.toSend[a.id]}</strong> pas encore contactée(s)
-                <span className="block text-xs text-slate-500">{a.help}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="rounded-xl border border-violet-300 px-3 py-1.5 text-xs font-bold text-violet-800"
-            onClick={() => (preview ? setPreview(null) : void showPreview())}
-          >
-            {preview ? "Masquer l’aperçu" : "Voir l’aperçu du mail"}
-          </button>
-          <ModuleButton onClick={() => void send()} disabled={busy || data.toSend[audience] === 0}>
-            {busy ? "Envoi…" : `Envoyer à ${data.toSend[audience]} famille(s)`}
-          </ModuleButton>
-        </div>
-        {preview ? (
-          <iframe
-            title="Aperçu du mail de suivi"
-            sandbox=""
-            srcDoc={preview}
-            className="h-[560px] w-full rounded-lg border border-slate-200"
-          />
-        ) : null}
-        {note ? <p className="text-xs font-semibold text-emerald-800">{note}</p> : null}
-        {err ? <p className="text-xs font-semibold text-red-700">{err}</p> : null}
-        <p className="text-xs text-slate-500">{data.sent} famille(s) déjà contactée(s) pour cette session.</p>
-      </div>
-
-      <div className="space-y-2 border-t border-slate-100 pt-3">
-        <p className="font-bold text-violet-950">
-          Avis reçus : {data.answers.length}
-          {data.average !== null ? ` — moyenne ${data.average.toLocaleString("fr-FR")}/10` : ""}
-        </p>
-        {data.answers.length > 0 ? (
-          <>
-            <div className="flex h-20 items-end gap-1">
-              {dist.map((c, n) => (
-                <div key={n} className="flex flex-1 flex-col items-center justify-end gap-0.5">
-                  {c > 0 ? <span className="text-[10px] text-slate-500">{c}</span> : null}
-                  <div
-                    className="w-full rounded-t bg-violet-500"
-                    style={{ height: `${(c / maxDist) * 52}px` }}
-                  />
-                  <span className="text-[10px] text-slate-500">{n}</span>
-                </div>
-              ))}
-            </div>
-            <ul className="space-y-1.5">
-              {data.answers.map((a, i) => (
-                <li key={i} className="rounded-lg bg-slate-50 px-2 py-1.5">
-                  <span className="font-bold">{a.score}/10</span> — {a.lastName} {a.firstName}
-                  {a.childLabel ? ` (${a.childLabel})` : ""}
-                  {a.comment ? (
-                    <span className="mt-0.5 block whitespace-pre-wrap text-slate-600">
-                      « {a.comment} »
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-xs text-slate-500">Aucun avis pour l’instant.</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Archive la session terminée (inscrits + équipes) et décale les créneaux sur une nouvelle date. */
-function PoArchivePanel({ onDone }: { onDone: () => Promise<void> }) {
-  const [archives, setArchives] = useState<PoArchiveSummary[]>([]);
-  const [newDay, setNewDay] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [avisId, setAvisId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  const loadArchives = useCallback(async () => {
-    try {
-      const res = await fetch("/api/toolbox/portes-ouvertes/archive", { cache: "no-store" });
-      const j = (await res.json()) as { archives?: PoArchiveSummary[] };
-      if (res.ok) setArchives(j.archives ?? []);
-    } catch {
-      /* liste facultative */
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadArchives();
-  }, [loadArchives]);
-
-  async function archiveAndReset() {
-    setErr(null);
-    setNote(null);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDay)) {
-      setErr("Choisissez la date du premier jour de la prochaine session.");
-      return;
-    }
-    const ok = window.confirm(
-      "Archiver la session en cours ?\n\n" +
-        "• Les inscrits et les équipes (profs, ambassadeurs, personnel) sont retirés de la session active et conservés dans l’archive.\n" +
-        "• Les créneaux (horaires, cycles, places max) sont gardés et décalés sur la nouvelle date.\n\n" +
-        "Les visiteurs ne reçoivent aucun e-mail.",
-    );
-    if (!ok) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/toolbox/portes-ouvertes/archive", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newFirstDay: newDay, confirm: true }),
-      });
-      const j = (await res.json()) as {
-        error?: string;
-        registrationsArchived?: number;
-        staffArchived?: number;
-        slotsShifted?: number;
-      };
-      if (!res.ok) throw new Error(j.error || "Archivage impossible.");
-      setNote(
-        `Session archivée : ${j.registrationsArchived ?? 0} inscrit(s) et ${j.staffArchived ?? 0} membre(s) d’équipe conservés ; ${j.slotsShifted ?? 0} créneau(x) décalé(s).`,
-      );
-      setNewDay("");
-      await Promise.all([onDone(), loadArchives()]);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Archivage impossible.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const fmt = (iso: string | null) =>
-    iso
-      ? new Date(iso).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })
-      : "—";
-
-  return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-      <h3 className="font-bold text-amber-950">Session terminée ? Archiver et préparer la suivante</h3>
-      <p className="text-sm text-amber-950">
-        Les inscrits et les équipes partent dans l’archive. Les créneaux (heures, cycles, places
-        max) restent tels quels, décalés sur la nouvelle date.
-      </p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs font-semibold text-amber-900">
-          Date du premier jour de la prochaine session
-          <input
-            type="date"
-            className="mt-1 block rounded-xl border px-3 py-2 text-sm"
-            value={newDay}
-            onChange={(e) => setNewDay(e.target.value)}
-          />
-        </label>
-        <ModuleButton onClick={() => void archiveAndReset()} disabled={busy}>
-          {busy ? "Archivage…" : "Archiver et décaler"}
-        </ModuleButton>
-      </div>
-      {note ? <p className="text-sm font-semibold text-emerald-800">{note}</p> : null}
-      {err ? <p className="text-sm font-semibold text-red-700">{err}</p> : null}
-      {archives.length > 0 ? (
-        <div className="text-xs text-amber-950">
-          <p className="font-bold">Sessions archivées</p>
-          <ul className="mt-1 space-y-1">
-            {archives.map((a) => (
-              <li key={a.id}>
-                {fmt(a.sessionStartAt)}
-                {a.sessionEndAt && fmt(a.sessionEndAt) !== fmt(a.sessionStartAt)
-                  ? ` → ${fmt(a.sessionEndAt)}`
-                  : ""}{" "}
-                — {a.registrationsCount} inscrit(s), {a.staffCount} membre(s) d’équipe, archivée le{" "}
-                {fmt(a.archivedAt)}
-                {a.archivedByName ? ` par ${a.archivedByName}` : ""}{" "}
-                <button
-                  type="button"
-                  className="font-bold text-violet-800 underline"
-                  onClick={() => setOpenId(openId === a.id ? null : a.id)}
-                >
-                  {openId === a.id ? "Masquer" : "Voir le détail"}
-                </button>{" "}
-                ·{" "}
-                <a
-                  className="font-bold text-violet-800 underline"
-                  href={`/api/toolbox/portes-ouvertes/archive/export?id=${encodeURIComponent(a.id)}`}
-                >
-                  Excel
-                </a>{" "}
-                ·{" "}
-                <button
-                  type="button"
-                  className="font-bold text-violet-800 underline"
-                  onClick={() => setAvisId(avisId === a.id ? null : a.id)}
-                >
-                  {avisId === a.id ? "Fermer le suivi" : "Mail de suivi et avis"}
-                </button>
-                {openId === a.id ? <PoArchiveDetail id={a.id} /> : null}
-                {avisId === a.id ? <PoArchiveAvis id={a.id} /> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -1671,8 +1264,8 @@ function SlotEditorRow({
     setEndLocal(toDatetimeLocalValue(slot.endAt));
   }, [slot.id, slot.label, slot.maxPlaces, slot.startAt, slot.endAt]);
 
-  const countRole = (role: PortesOuvertesStaffRole) =>
-    staff.filter((s) => s.role === role).length;
+  const ambassadeurs = staff.filter((s) => s.role === "ambassadeur");
+  const encadrants = staff.filter((s) => s.role === "enseignant" || s.role === "personnel");
 
   return (
     <div className="rounded-xl border border-slate-100 bg-white p-4 space-y-3">
@@ -1719,8 +1312,9 @@ function SlotEditorRow({
           Inscrits : {registered}
           {maxPlaces > 0 ? ` — plafond ${maxPlaces}` : ""}
           {" · "}
-          Profs {countRole("enseignant")} · OGEC {countRole("personnel")} · Ambassadeurs{" "}
-          {countRole("ambassadeur")}
+          Encadrants {encadrants.length}/{PORTES_OUVERTES_MAX_ENCADRANTS}
+          {" · "}
+          Ambassadeurs {ambassadeurs.length}/{PORTES_OUVERTES_MAX_AMBASSADEURS}
         </p>
         <div className="flex flex-wrap gap-2">
           <button
@@ -1759,64 +1353,86 @@ function SlotEditorRow({
       {staffOpen ? (
         <div className="rounded-lg border border-violet-100 bg-violet-50/50 p-3 space-y-3">
           <p className="text-xs text-violet-900">
-            Ajoutez autant de professeurs, personnels OGEC et élèves ambassadeurs que nécessaire :
-            recherchez une personne, cliquez sur son nom, puis recommencez pour la suivante.
+            Typiquement 1–2 encadrants (professeur ou personnel OGEC) et 2 élèves ambassadeurs.
           </p>
           <div className="grid gap-3 lg:grid-cols-3">
-            {STAFF_GROUPS.map((group) => {
-              const rows = staff.filter((s) => s.role === group.role);
-              const full = rows.length >= PORTES_OUVERTES_MAX_PAR_ROLE;
-              return (
-                <div
-                  key={group.role}
-                  className="space-y-2 rounded-lg border border-violet-100 bg-white p-2.5"
-                >
-                  <AdminStaffSearchPicker
-                    kind={group.kind}
-                    label={`${group.label} (${rows.length})`}
-                    disabled={saving || full}
-                    excludeRefIds={rows.map((r) => r.refId)}
-                    onPick={(hit) =>
-                      onAddStaff({
-                        slotId: slot.id,
-                        role: group.role,
-                        refId: hit.refId,
-                        displayName: hit.displayName,
-                        meta: hit.meta,
-                      })
-                    }
-                  />
-                  {rows.length === 0 ? (
-                    <p className="text-xs text-slate-400">Personne pour l’instant.</p>
-                  ) : (
-                    <ul className="divide-y divide-violet-50">
-                      {rows.map((row) => (
-                        <li
-                          key={row.id}
-                          className="flex items-center justify-between gap-2 py-1.5 text-sm"
-                        >
-                          <span className="min-w-0">
-                            <span className="font-semibold text-slate-900">{row.displayName}</span>
-                            {row.meta?.classe ? (
-                              <span className="ml-2 text-xs text-slate-500">{row.meta.classe}</span>
-                            ) : null}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            className="shrink-0 text-xs font-bold text-rose-600 disabled:opacity-50"
-                            onClick={() => onRemoveStaff(row.id)}
-                          >
-                            Retirer
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
+            <AdminStaffSearchPicker
+              kind="enseignant"
+              label="Professeur"
+              disabled={saving || encadrants.length >= PORTES_OUVERTES_MAX_ENCADRANTS}
+              onPick={(hit) =>
+                onAddStaff({
+                  slotId: slot.id,
+                  role: "enseignant",
+                  refId: hit.refId,
+                  displayName: hit.displayName,
+                  meta: hit.meta,
+                })
+              }
+            />
+            <AdminStaffSearchPicker
+              kind="personnel"
+              label="Personnel OGEC"
+              disabled={saving || encadrants.length >= PORTES_OUVERTES_MAX_ENCADRANTS}
+              onPick={(hit) =>
+                onAddStaff({
+                  slotId: slot.id,
+                  role: "personnel",
+                  refId: hit.refId,
+                  displayName: hit.displayName,
+                  meta: hit.meta,
+                })
+              }
+            />
+            <AdminStaffSearchPicker
+              kind="eleve"
+              label="Élève ambassadeur"
+              disabled={saving || ambassadeurs.length >= PORTES_OUVERTES_MAX_AMBASSADEURS}
+              onPick={(hit) =>
+                onAddStaff({
+                  slotId: slot.id,
+                  role: "ambassadeur",
+                  refId: hit.refId,
+                  displayName: hit.displayName,
+                  meta: hit.meta,
+                })
+              }
+            />
           </div>
+          {staff.length === 0 ? (
+            <p className="text-sm text-slate-500">Personne assignée pour l’instant.</p>
+          ) : (
+            <ul className="divide-y divide-violet-100 rounded-lg border border-violet-100 bg-white">
+              {staff.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                >
+                  <div>
+                    <span className="font-semibold text-slate-900">{row.displayName}</span>
+                    <span className="ml-2 text-xs font-semibold text-violet-700">
+                      {row.role === "ambassadeur"
+                        ? "Ambassadeur"
+                        : row.role === "enseignant"
+                          ? "Professeur"
+                          : "Personnel OGEC"}
+                    </span>
+                    {row.meta?.classe ? (
+                      <span className="ml-2 text-xs text-slate-500">{row.meta.classe}</span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className="text-xs font-bold text-rose-600 disabled:opacity-50"
+                    onClick={() => onRemoveStaff(row.id)}
+                  >
+                    Retirer
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
     </div>
@@ -1829,28 +1445,15 @@ type StaffSearchHit = {
   meta?: Record<string, string>;
 };
 
-const STAFF_GROUPS: {
-  role: PortesOuvertesStaffRole;
-  kind: "eleve" | "enseignant" | "personnel";
-  label: string;
-}[] = [
-  { role: "enseignant", kind: "enseignant", label: "Professeurs" },
-  { role: "personnel", kind: "personnel", label: "Personnels OGEC" },
-  { role: "ambassadeur", kind: "eleve", label: "Élèves ambassadeurs" },
-];
-
 function AdminStaffSearchPicker({
   kind,
   label,
   disabled,
-  excludeRefIds = [],
   onPick,
 }: {
   kind: "eleve" | "enseignant" | "personnel";
   label: string;
   disabled: boolean;
-  /** Personnes déjà dans l’équipe, masquées des résultats. */
-  excludeRefIds?: string[];
   onPick: (hit: StaffSearchHit) => void;
 }) {
   const [q, setQ] = useState("");
@@ -1888,23 +1491,21 @@ function AdminStaffSearchPicker({
     };
   }, [q, kind, disabled]);
 
-  const visible = results.filter((hit) => !excludeRefIds.includes(hit.refId));
-
   return (
     <div className="space-y-1.5">
       <label className="block text-[11px] font-bold uppercase text-violet-800">{label}</label>
       <input
         type="search"
         disabled={disabled}
-        placeholder="Ajouter : rechercher (2 lettres min.)"
+        placeholder={disabled ? "Plafond atteint" : "Rechercher (2 lettres min.)"}
         className="w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm disabled:opacity-50"
         value={q}
         onChange={(e) => setQ(e.target.value)}
       />
       {searching ? <p className="text-[11px] text-slate-500">Recherche…</p> : null}
-      {visible.length > 0 ? (
+      {results.length > 0 ? (
         <ul className="max-h-36 overflow-auto rounded-lg border border-violet-100 bg-white text-sm">
-          {visible.map((hit) => (
+          {results.map((hit) => (
             <li key={`${hit.refId}-${hit.displayName}`}>
               <button
                 type="button"

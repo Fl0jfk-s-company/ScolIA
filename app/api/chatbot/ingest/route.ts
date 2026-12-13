@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireModule } from "@/app/lib/intranet-auth";
+import { resolveSession } from "@/app/lib/intranet-session";
 
 import { appendEntryToKnowledgeFile, readKnowledgeIndex, selectDomainByMessage } from "@/app/lib/knowledge";
 import { getMistralApiKey } from "@/app/lib/tenant-config";
@@ -20,9 +20,10 @@ type LlmUpdate = {
 
 export async function POST(req: Request) {
   try {
-    // NJ-46 : réservé au module « chatbot-knowledge » (administratif / admin), pas à toute session.
-    const gate = await requireModule("chatbot-knowledge");
-    if (!gate.ok) return gate.response;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const session = await resolveSession();
+    const userId = session?.userId;
+    if (!userId) {  return NextResponse.json({ error: "Non autorisé" }, { status: 401 })}
     const body = (await req.json()) as IngestRequest;
     const text = (body.text ?? "").trim();
     if (!text) { return NextResponse.json({ error: "text requis" }, { status: 400 })}
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
           "Authorization": `Bearer ${mistralKey}`,
         },
         body: JSON.stringify({
-          model: "mistral-small-2603",
+          model: "mistral-small-latest",
           temperature: 0,
           response_format: { type: "json_object" },
           messages: [{ role: "user", content: prompt }],

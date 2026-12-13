@@ -40,9 +40,6 @@ import {
   handleCreateAccueilAbsence,
 } from "@/app/lib/brain-ai/tools/handlers/accueil-absences";
 import { handleListElevesFiltered } from "@/app/lib/brain-ai/tools/handlers/eleves-filtered";
-import { handleShowDocuments } from "@/app/lib/brain-ai/tools/handlers/show-documents";
-import { handleWebSearch } from "@/app/lib/brain-ai/tools/handlers/web-search";
-import { WEB_SEARCH_TOOL_SCHEMA } from "@/app/lib/brain-ai/web-search";
 import { handleUpdateEleveGrilleRepas } from "@/app/lib/brain-ai/tools/handlers/eleve-grille-repas";
 import { handleCreateElevePreinscrit } from "@/app/lib/brain-ai/tools/handlers/eleve-create";
 import { handleOpenTrip } from "@/app/lib/brain-ai/tools/handlers/open-trip";
@@ -61,16 +58,6 @@ import {
   handleOpenAppel,
   handleSaveAppelLignes,
 } from "@/app/lib/brain-ai/tools/handlers/vs-appels";
-
-import { handleCreateFile } from "@/app/lib/brain-ai/tools/handlers/create-file";
-import { handleSendInternalMessage } from "@/app/lib/brain-ai/tools/handlers/messagerie";
-import {
-  handleGetCahierTexte,
-  handleGetEleveCarnet,
-  handleGetEleveSanctions,
-  handleGetMonPlanning,
-  handleListEvenements,
-} from "@/app/lib/brain-ai/tools/handlers/consultation";
 
 const BRAIN_TOOLS: BrainToolDefinition[] = [
   {
@@ -235,7 +222,7 @@ const BRAIN_TOOLS: BrainToolDefinition[] = [
   {
     name: "list_eleves_filtered",
     description:
-      "CONNAISSANCE — liste les élèves filtrés par classe/pôle et/ou accompagnement (PAP, PAI, PPS, GEVASCO) : renvoie id, nom, prénom, classe et accompagnements. Tu en fais ce que la demande exige (tableau, comptage, fichier, documents…). Ex. « tous les PAP du collège », « PAP de 6ème B ». « 6ème A » / « sixième A » = classe 6A (pas 6E).",
+      "Liste les élèves filtrés par classe/pôle et/ou accompagnement (PAP, PAI, PPS, GEVASCO). Ex. « tous les PAP du collège », « PAP de 6ème B ». « 6ème A » / « sixième A » = classe 6A (pas 6E). Affiche un catalogue groupé par classe avec aperçu PDF cliquable pour chaque document — ne pas inventer de liens.",
     parameters: {
       type: "object",
       properties: {
@@ -256,25 +243,6 @@ const BRAIN_TOOLS: BrainToolDefinition[] = [
     requiresAuth: true,
     mutates: false,
     handler: handleListElevesFiltered,
-  },
-  {
-    name: "show_documents",
-    description:
-      "RENDU — affiche un panneau des documents d’accompagnement (PDF PAP, PAI, PPS, GEVASCO) avec aperçu, groupés par classe. À utiliser quand l’utilisateur veut VOIR / ouvrir les documents. Filtrer par classe/pôle, accompagnement, ou eleveIds (ids obtenus avec list_eleves_filtered).",
-    parameters: {
-      type: "object",
-      properties: {
-        classe: { type: "string", description: "Classe (6A…) ou pôle (Collège, Lycée, École)." },
-        accompagnement: { type: "string", description: "pap | pai | pps | gevasco | any" },
-        eleveIds: { type: "array", items: { type: "string" }, description: "Élèves précis." },
-      },
-      additionalProperties: false,
-    },
-    pathPrefix: "/eleves/dossiers",
-    moduleId: "eleve-dossier",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleShowDocuments,
   },
   {
     name: "create_accueil_absence",
@@ -915,7 +883,7 @@ const BRAIN_TOOLS: BrainToolDefinition[] = [
     description:
       "Statut live internat : effectifs, occupation, appel du soir, incidents 30j (agrégats, pas de dossiers nominatifs sensibles).",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    pathPrefix: "/api/internat",
+    pathPrefix: "/gestion-internat",
     moduleId: "internat",
     requiresAuth: true,
     mutates: false,
@@ -925,7 +893,7 @@ const BRAIN_TOOLS: BrainToolDefinition[] = [
     name: "open_internat_appel",
     description: "Ouvre l’écran d’appel du soir internat.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
-    pathPrefix: "/api/internat",
+    pathPrefix: "/gestion-internat",
     moduleId: "internat",
     requiresAuth: true,
     mutates: false,
@@ -945,165 +913,11 @@ const BRAIN_TOOLS: BrainToolDefinition[] = [
       },
       additionalProperties: false,
     },
-    pathPrefix: "/api/internat",
+    pathPrefix: "/gestion-internat",
     moduleId: "internat",
     requiresAuth: true,
     mutates: true,
     handler: handleAssignInternatRoom,
-  },
-  {
-    name: "send_internal_message",
-    description:
-      "Envoie un message dans la messagerie interne de l’ENT à un ou plusieurs membres du PERSONNEL (pas aux familles ni aux élèves). Passer les noms dans recipients, un objet (subject) et le texte (body). Un récapitulatif est toujours présenté et l’envoi n’a lieu qu’après confirmation de l’utilisateur.",
-    parameters: {
-      type: "object",
-      properties: {
-        recipients: {
-          type: "array",
-          items: { type: "string" },
-          description: "Noms des destinataires (ex. « Mme Martin », « Jean Dupont »)",
-        },
-        subject: { type: "string", description: "Objet du message (court)" },
-        body: { type: "string", description: "Texte complet du message à envoyer" },
-      },
-      required: ["recipients", "body"],
-      additionalProperties: false,
-    },
-    pathPrefix: "/messagerie",
-    moduleId: "messagerie",
-    requiresAuth: true,
-    mutates: true,
-    handler: handleSendInternalMessage,
-  },
-  {
-    name: "get_cahier_texte",
-    description:
-      "Consulte le cahier de textes : contenu des séances et travail à faire, par classe et/ou période. Lecture seule.",
-    parameters: {
-      type: "object",
-      properties: {
-        classe: { type: "string", description: "Classe (ex. 4B). Facultatif." },
-        from: { type: "string", description: "Date de début AAAA-MM-JJ. Facultatif." },
-        to: { type: "string", description: "Date de fin AAAA-MM-JJ. Facultatif." },
-        limit: { type: "number", description: "Nombre maximum d’entrées (12 par défaut, 30 max)" },
-      },
-      additionalProperties: false,
-    },
-    pathPrefix: "/cahier-texte",
-    moduleId: "cahier-texte",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleGetCahierTexte,
-  },
-  {
-    name: "get_mon_planning",
-    description:
-      "Emploi du temps / planning de l’utilisateur connecté (semaines A/B pour un professeur, horaires ou missions pour le personnel). Uniquement SON planning. Lecture seule.",
-    parameters: {
-      type: "object",
-      properties: {
-        semaine: { type: "string", enum: ["A", "B"], description: "Semaine type A ou B (les deux par défaut)" },
-      },
-      additionalProperties: false,
-    },
-    pathPrefix: "/mon-planning",
-    moduleId: "mon-planning",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleGetMonPlanning,
-  },
-  {
-    name: "get_eleve_sanctions",
-    description:
-      "Sanctions actives d’un élève (type, date, motif). Recherche par nom. Lecture seule, réservé à la vie scolaire / direction.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Nom et/ou prénom de l’élève" },
-        eleveId: { type: "string", description: "Id de l’élève (choix ou élève ouvert à l’écran) — query ou eleveId" },
-      },
-      additionalProperties: false,
-    },
-    pathPrefix: "/vie-scolaire/sanctions",
-    moduleId: "vs-sanctions",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleGetEleveSanctions,
-  },
-  {
-    name: "get_eleve_carnet",
-    description:
-      "Entrées récentes du carnet de liaison d’un élève (messages établissement vers famille, accusé de lecture). Recherche par nom. Lecture seule ; un professeur ne voit que ses classes.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Nom et/ou prénom de l’élève" },
-        eleveId: { type: "string", description: "Id de l’élève (choix ou élève ouvert à l’écran) — query ou eleveId" },
-      },
-      additionalProperties: false,
-    },
-    pathPrefix: "/vie-scolaire/carnet",
-    moduleId: "vs-carnet",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleGetEleveCarnet,
-  },
-  {
-    name: "list_evenements",
-    description:
-      "Événements de l’établissement : créneaux de portes ouvertes à venir (inscrits, places, équipe). Lecture seule. Pour la semaine en cours, préférer les outils de feuille de semaine.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
-    pathPrefix: "/etablissement/evenements",
-    moduleId: "evenements",
-    requiresAuth: true,
-    mutates: false,
-    handler: handleListEvenements,
-  },
-  {
-    name: "create_file",
-    description:
-      "RENDU — crée un document téléchargeable (Word .docx, PDF ou Excel .xlsx) : courrier, liste mise en page, affiche simple, compte rendu, tableau Excel. À utiliser quand l’utilisateur demande un fichier, un export, un document à imprimer ou à envoyer. Le contenu doit venir de ce que les autres outils ont déjà renvoyé ou de ce que tu as rédigé à sa demande : n’invente JAMAIS de données d’élèves, de notes ou de noms. Excel : une feuille par bloc table (les autres blocs vont dans une feuille Notes s’il n’y a aucun tableau). Un bouton de téléchargement s’affiche ensuite sous ta réponse (lien valable 15 minutes) : dis simplement que le fichier est prêt, sans recopier de lien. Limites : 200 blocs, 2000 lignes de tableau.",
-    parameters: {
-      type: "object",
-      properties: {
-        format: { type: "string", enum: ["docx", "pdf", "xlsx"], description: "Type de fichier." },
-        fileName: { type: "string", description: "Nom du fichier sans extension (ex. liste-pap-6A)." },
-        title: { type: "string", description: "Titre affiché en haut du document." },
-        blocks: {
-          type: "array",
-          description: "Contenu dans l’ordre d’affichage.",
-          items: {
-            type: "object",
-            properties: {
-              type: { type: "string", enum: ["heading", "paragraph", "bullets", "table"] },
-              text: { type: "string", description: "heading / paragraph : le texte." },
-              level: { type: "number", description: "heading : 1 ou 2." },
-              items: { type: "array", items: { type: "string" }, description: "bullets : les puces." },
-              headers: { type: "array", items: { type: "string" }, description: "table : en-têtes de colonnes." },
-              rows: {
-                type: "array",
-                items: { type: "array", items: { type: "string" } },
-                description: "table : lignes, mêmes colonnes que headers.",
-              },
-            },
-            required: ["type"],
-          },
-        },
-      },
-      required: ["format", "fileName", "title", "blocks"],
-      additionalProperties: false,
-    },
-    requiresAuth: true,
-    mutates: false,
-    handler: handleCreateFile,
-  },
-  {
-    name: WEB_SEARCH_TOOL_SCHEMA.function.name,
-    description: WEB_SEARCH_TOOL_SCHEMA.function.description,
-    parameters: WEB_SEARCH_TOOL_SCHEMA.function.parameters,
-    requiresAuth: true,
-    mutates: false,
-    handler: handleWebSearch,
   },
 ];
 
@@ -1112,30 +926,8 @@ export function getBrainTool(name: string): BrainToolDefinition | undefined {
 }
 
 /**
- * Actions que les droits de l’utilisateur interdisent. Le prompt les liste pour que
- * le modèle ne confonde pas « refus de droits » et « action que ScolIA ne sait pas faire ».
- */
-export function deniedBrainToolsForUser(
-  ctx: Pick<BrainToolCtx, "userId" | "roles" | "isOrgAdmin" | "audience" | "etablissementId">,
-): Array<{ name: string; summary: string }> {
-  const gateCtx: BrainToolCtx = {
-    userId: ctx.userId,
-    roles: ctx.roles,
-    isOrgAdmin: ctx.isOrgAdmin,
-    audience: ctx.audience,
-    etablissementId: ctx.etablissementId ?? null,
-    confirmed: false,
-  };
-  return BRAIN_TOOLS.filter((t) => !assertToolPermissions(gateCtx, t).ok).map((t) => ({
-    name: t.name,
-    summary: t.description.split(/[.\n]/)[0]?.trim() || t.name,
-  }));
-}
-
-/**
  * Outils exposés au modèle : filtrés par auth + droits module intranet.
- * Un outil absent de la liste = soit l’utilisateur n’y a pas droit
- * (voir deniedBrainToolsForUser), soit l’action n’existe pas encore dans ScolIA.
+ * Un outil absent de la liste = l’utilisateur n’y a pas accès (le prompt l’indique).
  */
 export function mistralToolsForUser(
   signedIn: boolean,

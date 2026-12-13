@@ -7,7 +7,6 @@ import {
   getHomeEtablissementForRdv,
   listChildrenForVerifiedParentEmail,
 } from "@/app/lib/rdv-inscription-eleve";
-import { maskParentEmails } from "@/app/lib/mask-email";
 
 type Ctx = { params: Promise<{ direction: string }> };
 
@@ -32,10 +31,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     return NextResponse.json({
       verified: true,
       email: session.email,
-      candidates: candidates.map((c) => ({
-        ...c,
-        parents: maskParentEmails(c.parents || [], session.email),
-      })),
+      candidates,
       homeEtablissement,
     });
   } catch (e) {

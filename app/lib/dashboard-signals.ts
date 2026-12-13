@@ -21,7 +21,7 @@ import { isTripTravelDatePast } from "@/app/lib/travels-trip-helpers";
 import { moduleHref } from "@/app/lib/pillar-module-routes";
 import { canEnterTravelsDetail } from "@/app/lib/accueil-access";
 import { pickExactCurrentWeekSheet } from "@/app/lib/dashboard-week-sheet-active";
-import { compareStartTimes, parseTimeToMinutes } from "@/app/lib/dashboard-week-sheet-time";
+import { parseTimeToMinutes } from "@/app/lib/dashboard-week-sheet-time";
 import type { WeekSheetData, WeekSheetEvent } from "@/app/lib/dashboard-week-sheet-types";
 import { WEEK_DAYS, type WeekDayKey } from "@/app/lib/dashboard-week-sheet-types";
 import { canAccessHseModule, canCreateHseDemand, getHseRoleFlags, type HseRecordLike } from "@/app/lib/demandes-hse-access";
@@ -450,7 +450,7 @@ function buildTodayNewsFromWeekSheet(
 
   const dayEvents = exact.events
     .filter((ev) => ev.day === dayKey)
-    .sort((a, b) => compareStartTimes(a.startTime, b.startTime));
+    .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
 
   return {
     hasCurrentWeek: true,
@@ -511,8 +511,7 @@ export function getDashboardSignals(input: DashboardSignalsInput): DashboardSign
   const pushNotif = (
     n: Omit<DashboardNotification, "signalSourceId"> & { signalSourceId?: DashboardSignalSourceId },
   ) => {
-    // Même signal atteint par plusieurs rôles / modules : ne le compter qu'une fois.
-    if (n.count > 0 && !notifications.some((x) => x.id === n.id)) {
+    if (n.count > 0) {
       notifications.push({
         ...n,
         signalSourceId: n.signalSourceId ?? resolveDashboardSignalSource(n),
@@ -1625,11 +1624,6 @@ export function getDashboardSignals(input: DashboardSignalsInput): DashboardSign
       label: "QR Code",
       detail: "Créer un QR code avec le logo de l'établissement",
     },
-    {
-      moduleId: "masques-telephones",
-      label: "Masques téléphones",
-      detail: "Masques nominatifs des boîtes à téléphones",
-    },
     { moduleId: "channels", label: "Salons", detail: "Via la messagerie" },
     { moduleId: "assistance", label: "Assistance" },
   ];
@@ -1724,24 +1718,24 @@ export function getDashboardSignals(input: DashboardSignalsInput): DashboardSign
         detail: "Créneaux commencés sans appel clôturé",
       });
     }
-    // Un seul signal : les justificatifs famille sont un sous-ensemble des absences à traiter
-    // (statut a_traiter + motif saisi). Deux notifs séparées comptaient les mêmes absences
-    // deux fois dans la barre de gauche (ex. 11 absences → 22), alors que la tuile affiche 11.
-    const vsAbsencesCount = Math.max(vsATraiterCount, vsJustifCount);
-    if (ENABLE_VS_ABSENCE_DASHBOARD_NOTIFS && has("vs-absences") && vsAbsencesCount > 0) {
+    if (ENABLE_VS_ABSENCE_DASHBOARD_NOTIFS && has("vs-absences") && vsATraiterCount > 0) {
       pushNotif({
         id: "vs-absences-a-traiter",
         moduleId: "accueil-absences",
         label: "Absences à traiter",
-        count: vsAbsencesCount,
-        href:
-          vsJustifCount > 0
-            ? `${moduleHref("vs-absences")}&filtre=justif_famille`
-            : moduleHref("vs-absences"),
-        detail:
-          vsJustifCount > 0
-            ? `dont ${vsJustifCount} justificatif(s) famille à valider`
-            : "Justificatifs et relances familles",
+        count: vsATraiterCount,
+        href: `${moduleHref("vs-absences")}`,
+        detail: "Justificatifs et relances familles",
+      });
+    }
+    if (ENABLE_VS_ABSENCE_DASHBOARD_NOTIFS && has("vs-absences") && vsJustifCount > 0) {
+      pushNotif({
+        id: "vs-absences-justif-famille",
+        moduleId: "accueil-absences",
+        label: "Justificatifs famille",
+        count: vsJustifCount,
+        href: `${moduleHref("vs-absences")}&filtre=justif_famille`,
+        detail: "Motifs parents à valider côté CPE",
       });
     }
   }

@@ -12,15 +12,8 @@ import {
   newId,
   studentDisplayName,
   type InternatIncident,
-  type InternatIncidentKind,
   type InternatIncidentWitnessStaff,
 } from "@/app/lib/internat-types";
-
-const INCIDENT_KINDS: InternatIncidentKind[] = ["incident", "remarque", "sanction", "valorisation"];
-
-function parseIncidentKind(raw: unknown): InternatIncidentKind {
-  return INCIDENT_KINDS.find((k) => k === raw) ?? "incident";
-}
 
 function isWitnessStaffRole(roles: string[]) {
   return hasRole(roles, "surveillant") || hasRole(roles, "internat");
@@ -132,7 +125,7 @@ export async function POST(req: Request) {
     studentName: studentDisplayName(primary),
     studentIds: involved.map((s) => s.id),
     studentNames: involved.map((s) => studentDisplayName(s)),
-    kind: parseIncidentKind(body.kind),
+    kind: "incident",
     title,
     description: String(body.description || "").trim() || undefined,
     location: String(body.location || "").trim() || undefined,
@@ -151,7 +144,7 @@ export async function POST(req: Request) {
   const mail = await notifyInternatIncident({ incident, students: involved });
   if (mail.sent) incident.notifySentAt = now;
 
-  const incidents = await getInternatIncidents({ fresh: true });
+  const incidents = await getInternatIncidents();
   incidents.push(incident);
   await saveInternatIncidents(incidents);
   return NextResponse.json({ incident, incidents, mail });
@@ -162,7 +155,7 @@ export async function DELETE(req: Request) {
   if (!access.ok) return access.response;
   const { searchParams } = new URL(req.url);
   const id = String(searchParams.get("id") || "");
-  const incidents = (await getInternatIncidents({ fresh: true })).filter((i) => i.id !== id);
+  const incidents = (await getInternatIncidents()).filter((i) => i.id !== id);
   await saveInternatIncidents(incidents);
   return NextResponse.json({ ok: true, incidents });
 }

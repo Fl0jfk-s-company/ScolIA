@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 
 export function ClassAllocationShell({
   title,

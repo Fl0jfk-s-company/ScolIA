@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { formatEncoursMontant, formatFoyerPayeurDetail } from "@/app/lib/foyer-display";
 
 type FoyerFinance = {

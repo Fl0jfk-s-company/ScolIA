@@ -217,6 +217,8 @@ export type NotificationsConfig = {
   stagesDirectionEmail?: string;
   /** Override signature direction stages, par cycle. */
   stagesDirectionEmailByKind?: Partial<Record<"ecole" | "college" | "lycee", string>>;
+  /** PDF vierge remplissable — lien de téléchargement sur /stages/deposer */
+  stagesConventionTemplateUrl?: string;
   /**
    * Référence assurance RC établissement affichée dans la convention de stage (art. 9).
    * Ex. « Mutuelles Saint-Christophe — Police n° … ».
@@ -251,11 +253,6 @@ export type TravelsModuleConfig = {
   assistanceCardS3Key?: string;
   /** Nom affiché / téléchargement. */
   assistanceCardFileName?: string;
-  /**
-   * Circuit voyages v2 (« engagement des familles ») pour les nouveaux séjours (hors séries récurrentes).
-   * Absent = false : circuit historique. Interrupteur dans Paramètres › Sorties (réservé aux admins), via PUT /api/settings/travels.
-   */
-  workflowV2Enabled?: boolean;
 };
 
 export type ProfRoomModuleConfig = {
@@ -633,6 +630,10 @@ export function parseNotifications(raw: unknown): NotificationsConfig {
       }
       return Object.keys(out).length ? out : undefined;
     })(),
+    stagesConventionTemplateUrl: (() => {
+      const u = str(o.stagesConventionTemplateUrl).trim();
+      return u.startsWith("http") ? u : undefined;
+    })(),
     stagesInsuranceText: (() => {
       const t = str(o.stagesInsuranceText).trim();
       return t || undefined;
@@ -695,7 +696,6 @@ export function parseTravelsModule(raw: unknown): TravelsModuleConfig {
     signatureImageUrls: Object.keys(sigUrls).length ? sigUrls : undefined,
     assistanceCardS3Key,
     assistanceCardFileName: assistanceCardS3Key ? assistanceCardFileName : undefined,
-    ...(o.workflowV2Enabled === true ? { workflowV2Enabled: true } : {}),
   };
 }
 

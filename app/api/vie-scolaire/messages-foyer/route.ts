@@ -6,7 +6,6 @@ import { resolveCurrentEtablissementId } from "@/app/lib/ent-core-db";
 import {
   broadcastFamilleMessage,
   createFamilleThreadWithMessage,
-  getFamilleThread,
   getFamilleMessagingSettings,
   listFoyersLight,
   listStaffFamilleThreads,
@@ -18,12 +17,11 @@ import {
   canInitiateFromMatrix,
   filterFoyersForProfClasses,
   isProfesseurOnly,
-  searchPaginateFoyers,
 } from "@/app/lib/famille-messaging-matrix";
 import { listClassesForTeacherUser } from "@/app/lib/class-allocation-teachers";
 import { isOrgAdminFromPublicMetadata } from "@/app/lib/intranet-auth-metadata";
 
-export async function GET(req: Request) {
+export async function GET() {
   const gate = await requireAuth();
   if (!gate.ok) return gate.response;
   const { userId } = gate.ctx;
@@ -46,23 +44,10 @@ export async function GET(req: Request) {
     foyers = filterFoyersForProfClasses(foyers, assignedClasses);
   }
 
-  let threads = await listStaffFamilleThreads(etabId);
-  if (isProfesseurOnly(roles) && settings.profOwnClassesOnly) {
-    // NJ-37 : un professeur ne voit que les fils des foyers de ses classes.
-    const allowed = new Set(foyers.map((f) => f.id));
-    threads = threads.filter((t) => allowed.has(t.foyerId));
-  }
-  // Liste affichée : recherche + pagination côté serveur (les droits ci-dessus portent sur TOUS les foyers).
-  const url = new URL(req.url);
-  const page = searchPaginateFoyers(foyers, {
-    q: url.searchParams.get("q") ?? "",
-    limit: Number(url.searchParams.get("limit") ?? 100),
-    offset: Number(url.searchParams.get("offset") ?? 0),
-  });
+  const threads = await listStaffFamilleThreads(etabId);
   return NextResponse.json({
     threads,
-    foyers: page.items,
-    foyersTotal: page.total,
+    foyers,
     settings,
     canBroadcast: canBroadcastFromMatrix(roles, settings, { orgAdmin }),
     assignedClasses,
@@ -105,23 +90,8 @@ export async function POST(req: Request) {
 
   const attachments = Array.isArray(body.attachments) ? body.attachments : [];
 
-  // NJ-37 : professeur limité à ses classes = contrôle côté serveur sur foyerId / foyerIds / threadId.
-  let allowedFoyerIds: Set<string> | null = null;
-  if (isProfesseurOnly(roles) && settings.profOwnClassesOnly) {
-    const classes = await listClassesForTeacherUser(userId);
-    allowedFoyerIds = new Set(
-      filterFoyersForProfClasses(await listFoyersLight(etabId), classes).map((f) => f.id),
-    );
-  }
-  const forbidden = () =>
-    NextResponse.json({ error: "Ce foyer n'est pas dans vos classes." }, { status: 403 });
-
   try {
     if (body.action === "reply") {
-      if (allowedFoyerIds) {
-        const thread = await getFamilleThread(etabId, String(body.threadId || ""));
-        if (!thread || !allowedFoyerIds.has(thread.foyerId)) return forbidden();
-      }
       const result = await replyFamilleThreadMessage(etabId, {
         threadId: String(body.threadId || ""),
         auteurCote: "staff",
@@ -143,7 +113,6 @@ export async function POST(req: Request) {
       let foyerIds = Array.isArray(body.foyerIds)
         ? body.foyerIds.map(String)
         : [];
-      const requestedIds = foyerIds.length > 0;
       if (!foyerIds.length) {
         let foyers = await listFoyersLight(etabId);
         if (isProfesseurOnly(roles) && settings.profOwnClassesOnly) {
@@ -151,10 +120,6 @@ export async function POST(req: Request) {
           foyers = filterFoyersForProfClasses(foyers, classes);
         }
         foyerIds = foyers.map((f) => f.id);
-      }
-      if (allowedFoyerIds && requestedIds) {
-        foyerIds = foyerIds.filter((id) => allowedFoyerIds.has(id));
-        if (!foyerIds.length) return forbidden();
       }
       const created = await broadcastFamilleMessage(etabId, {
         foyerIds,
@@ -172,7 +137,6 @@ export async function POST(req: Request) {
       });
     }
 
-    if (allowedFoyerIds && !allowedFoyerIds.has(String(body.foyerId || ""))) return forbidden();
     const result = await createFamilleThreadWithMessage(etabId, {
       foyerId: String(body.foyerId || ""),
       eleveId: body.eleveId || null,

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { useSessionUser } from "@/app/hooks/useAppUser";
 import PlanningWeekCalendar from "@/app/components/personnel/PlanningWeekCalendar";
 import ModuleCard from "@/app/components/module-chrome/ModuleCard";

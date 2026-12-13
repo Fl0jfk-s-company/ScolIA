@@ -10,22 +10,14 @@ import {
 import { normalizeEleveDateNaissance } from "@/app/lib/eleves-config";
 import { sanitizeElevePersonalEmail } from "@/app/lib/eleve-direction-email";
 import { findEleveByIne } from "@/app/lib/eleves-registry";
-import { generateAndStoreConventionPdf, isPaperBasedConventionPdf, isScoliaGeneratedConventionPdf, rewriteStoredPaperCopies } from "@/app/lib/stage-pdf-store";
-import { paperSubmissionBlocker, submitPaperSignature } from "@/app/lib/stage-paper-submission";
+import { generateAndStoreConventionPdf, isPaperBasedConventionPdf, isScoliaGeneratedConventionPdf } from "@/app/lib/stage-pdf-store";
 import {
   stampSignatureOnConventionPdf,
   annotateSignatureStatusOnConventionPdf,
   adoptPaperSignedPdfAsConventionBase,
-  backupConventionPdf,
   syncElectronicSignaturesOntoConventionPdf,
   roleStampsPdf,
 } from "@/app/lib/stage-pdf-sign";
-import {
-  canRequestCompanyDetailsChange,
-  describeCompanyDetailsChanges,
-  parseCompanyDetails,
-  pickCompanyDetails,
-} from "@/app/lib/stage-company-details";
 import { generateStageSecureCode, normalizeSignEmail } from "@/app/lib/stage-secure-code";
 import {
   saveExternalSignaturePng,
@@ -39,7 +31,6 @@ import {
   STAGE_SIGNER_ROLE_LABELS,
   STAGE_CANCEL_CONFIRM_WORD,
   STAGE_CANCELLED_PUBLIC_MESSAGE,
-  STAGE_REFUSAL_REASON_MAX,
   canStageSignerUsePaperUpload,
   conventionAllSignaturesValidated,
   currentStageSchoolYear,
@@ -51,7 +42,6 @@ import {
   STAGE_DISCUSSION_LINK_ROLES,
   stageCompanyWantsRhSigner,
   stageUid,
-  type StageCompanyDetails,
   type StageConvention,
   type StageDiscussionMessage,
   type StageInternshipKind,
@@ -65,10 +55,8 @@ import {
   notifyAllStageSignatureRequests,
   notifyParentEmailVerification,
   notifyParentTutorEmailFailed,
-  notifyStageAdminRefused,
   notifyStageAdminRejected,
   notifyStageAmendmentProposed,
-  notifyStageCompanyChangeRequested,
   notifyStageDiscussionMessage,
   notifyStageFullySigned,
   notifyStagePreconventionSubmitted,
@@ -576,7 +564,6 @@ export async function updateTutorEmailAndResend(params: {
                 ...s,
                 signEmail: email,
                 signToken: token,
-                paperSubmission: undefined,
                 signSecureCode: undefined,
                 signConfirmCode: undefined,
                 signConfirmCodeSentAt: undefined,
@@ -603,9 +590,6 @@ export async function updateTutorEmailAndResend(params: {
   await saveStageConvention(next);
   return { ok: true, convention: next };
 }
-
-const COMPANY_CHANGE_PENDING_ERROR =
-  "Une correction des informations de l'entreprise attend la validation de l'établissement. La signature est suspendue jusqu'à décision.";
 
 const COMPANY_CONTACTS_EDITABLE_STATUSES = [
   "signatures_pending",
@@ -648,8 +632,6 @@ async function clearSignatureDepositFields(sig: StageSignature): Promise<StageSi
     signaturePngS3Key: undefined,
     paperUploadS3Key: undefined,
     paperUploadFileName: undefined,
-    paperSubmission: undefined,
-    paperAppended: undefined,
     reviewStatus: undefined,
     reviewNote: undefined,
     reviewedAt: undefined,
@@ -660,260 +642,6 @@ async function clearSignatureDepositFields(sig: StageSignature): Promise<StageSi
     signSecureCode: undefined,
     signSentAt: undefined,
   };
-}
-
-/**
- * Admin / direction : renseigner le SIRET de l'entreprise après coup (famille qui ne
- * l'avait pas saisi). Ajout possible à toute étape ; modification d'un SIRET existant
- * seulement tant que personne n'a signé (le document signé ne doit pas changer en douce).
- */
-export async function updateConventionCompanySiret(params: {
-  conventionId: string;
-  siret: string;
-  byName: string;
-}): Promise<{ ok: true; convention: StageConvention } | { ok: false; error: string }> {
-  const convention = await getStageConvention(params.conventionId);
-  if (!convention) return { ok: false, error: "Convention introuvable." };
-  if (isStageConventionCancelled(convention)) {
-    return { ok: false, error: "Ce stage a été supprimé." };
-  }
-
-  const siret = normalizeSiret(params.siret);
-  if (siret.length !== 14) {
-    return { ok: false, error: "SIRET invalide : 14 chiffres attendus." };
-  }
-  const previous = normalizeSiret(convention.company.siret);
-  if (previous === siret) return { ok: false, error: "Aucune modification détectée." };
-  if (previous && convention.signatures.some((s) => s.status === "signe")) {
-    return {
-      ok: false,
-      error:
-        "Le SIRET figure déjà sur un document signé : il ne peut plus être modifié ici. Faites un avenant si besoin.",
-    };
-  }
-
-  let next: StageConvention = {
-    ...convention,
-    company: { ...convention.company, siret },
-    updatedAt: new Date().toISOString(),
-  };
-  next = pushHistory(
-    next,
-    params.byName,
-    previous ? "SIRET_MODIFIE" : "SIRET_AJOUTE",
-    previous ? `${previous} → ${siret}` : siret,
-  );
-  // Document généré par ScolIA : on le régénère pour que le SIRET y figure.
-  // Document papier / déposé : il reste tel quel, le SIRET est conservé dans le dossier.
-  if (isScoliaGeneratedConventionPdf(next)) {
-    next = await generateAndStoreConventionPdf(next);
-  }
-  await saveStageConvention(next);
-  return { ok: true, convention: next };
-}
-
-type CompanyDetailsResult =
-  | { ok: true; convention: StageConvention; message: string }
-  | { ok: false; error: string };
-
-/**
- * La convention peut-elle être refaite avec de nouvelles informations entreprise ?
- * Renvoie le motif de blocage, ou null.
- */
-function companyDetailsEditBlocker(convention: StageConvention): string | null {
-  if (isStageConventionCancelled(convention)) return "Ce stage a été supprimé.";
-  if (convention.status === "admin_review") return null;
-  if (convention.status !== "signatures_pending" && convention.status !== "signed") {
-    return "Modification possible uniquement en validation, pendant les signatures ou après signature.";
-  }
-  // Après validation, on ne sait refaire que le document généré par ScolIA.
-  if (!convention.history.some((h) => h.action === "ADMIN_VALIDE")) {
-    return "Cette convention est un document déposé : ScolIA ne peut pas le réécrire. Il faut déposer une nouvelle version.";
-  }
-  return null;
-}
-
-/**
- * Applique la correction : si les signatures étaient lancées, elles repartent toutes
- * à zéro, le PDF est refait (l'ancien est copié à côté) et chacun est relancé.
- */
-async function applyCompanyDetails(
-  convention: StageConvention,
-  details: StageCompanyDetails,
-  byName: string,
-  note?: string,
-): Promise<CompanyDetailsResult> {
-  const previous = pickCompanyDetails(convention.company);
-  let next: StageConvention = {
-    ...convention,
-    company: { ...convention.company, ...details },
-    companyChangeRequest: undefined,
-    updatedAt: new Date().toISOString(),
-  };
-  next = pushHistory(
-    next,
-    byName,
-    "ENTREPRISE_MODIFIEE",
-    [describeCompanyDetailsChanges(previous, details), note?.trim()].filter(Boolean).join(" · "),
-  );
-
-  const needsResign =
-    convention.status === "signatures_pending" || convention.status === "signed";
-  if (!needsResign) {
-    if (isScoliaGeneratedConventionPdf(next)) next = await generateAndStoreConventionPdf(next);
-    await saveStageConvention(next);
-    return { ok: true, convention: next, message: "Informations de l'entreprise mises à jour." };
-  }
-
-  const hadSignature = convention.signatures.some((s) => s.status === "signe");
-  if (hadSignature) {
-    const backupKey = await backupConventionPdf(convention, "avant-modification");
-    if (backupKey) {
-      next = pushHistory(next, "Système", "PDF_ARCHIVE_AVANT_MODIFICATION", backupKey);
-    }
-  }
-  next = await resetAllSignaturesForResign(next);
-  next = pushHistory(
-    next,
-    "Système",
-    "SIGNATURES_REINITIALISEES",
-    "Informations entreprise modifiées — tous les signataires doivent re-signer.",
-  );
-  // Un scan papier adopté contient les anciennes informations : on repart du PDF ScolIA.
-  next = await generateAndStoreConventionPdf(next);
-  await saveStageConvention(next);
-
-  const mails = await notifyAllStageSignatureRequests(next, {
-    notice:
-      "Les informations de l'entreprise ont été corrigées sur la convention. Les signatures précédentes sont annulées et les anciens liens ne fonctionnent plus : merci de signer cette nouvelle version.",
-  });
-  const failed = mails.total - mails.sentCount;
-  return {
-    ok: true,
-    convention: next,
-    message: [
-      "Informations mises à jour. Toutes les signatures repartent à zéro.",
-      `${mails.sentCount} demande(s) de signature envoyée(s).`,
-      failed > 0 ? `Attention : ${failed} envoi(s) en échec.` : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  };
-}
-
-/** Admin / direction : correction immédiate des informations de l'entreprise. */
-export async function updateConventionCompanyDetails(params: {
-  convention: StageConvention;
-  details: unknown;
-  byName: string;
-}): Promise<CompanyDetailsResult> {
-  const { convention } = params;
-  const blocker = companyDetailsEditBlocker(convention);
-  if (blocker) return { ok: false, error: blocker };
-  if (convention.companyChangeRequest) {
-    return {
-      ok: false,
-      error: "Une correction demandée par l'entreprise attend votre décision : traitez-la d'abord.",
-    };
-  }
-  if (convention.scheduleChangeRequest) {
-    return { ok: false, error: "Une demande d'avenant est en attente : traitez-la d'abord." };
-  }
-  const parsed = parseCompanyDetails(params.details, convention.company);
-  if (!parsed.ok) return parsed;
-  return applyCompanyDetails(convention, parsed.details, params.byName);
-}
-
-/** Tuteur / RH : demande de correction via le lien de signature (sans application immédiate). */
-export async function requestCompanyDetailsChange(params: {
-  token: string;
-  details: unknown;
-  note?: string;
-}): Promise<{ ok: true; convention: StageConvention } | { ok: false; error: string }> {
-  const ref = await getSignTokenRef(params.token);
-  if (!ref) return { ok: false, error: "Lien invalide." };
-  const convention = await getStageConvention(ref.conventionId);
-  if (!convention) return { ok: false, error: "Convention introuvable." };
-  const signature = convention.signatures.find((s) => s.id === ref.signatureId);
-  if (!signature || signature.signToken !== params.token) {
-    return { ok: false, error: "Signature introuvable." };
-  }
-  if (!canRequestCompanyDetailsChange(convention, signature.role)) {
-    return {
-      ok: false,
-      error: "Seuls le tuteur et le RH peuvent corriger l'entreprise, pendant ou après les signatures.",
-    };
-  }
-  const blocker = companyDetailsEditBlocker(convention);
-  if (blocker) return { ok: false, error: blocker };
-  if (convention.companyChangeRequest || convention.scheduleChangeRequest) {
-    return { ok: false, error: "Une demande est déjà en attente de validation par l'établissement." };
-  }
-  const parsed = parseCompanyDetails(params.details, convention.company);
-  if (!parsed.ok) return parsed;
-
-  const now = new Date().toISOString();
-  const byLabel = signature.label || STAGE_SIGNER_ROLE_LABELS[signature.role];
-  const previous = pickCompanyDetails(convention.company);
-  let next: StageConvention = {
-    ...convention,
-    companyChangeRequest: {
-      requested: parsed.details,
-      previous,
-      requestedAt: now,
-      requestedByRole: signature.role,
-      requestedByLabel: byLabel,
-      note: params.note?.trim().slice(0, 1000) || undefined,
-    },
-    updatedAt: now,
-  };
-  next = pushHistory(
-    next,
-    byLabel,
-    "ENTREPRISE_MODIF_DEMANDEE",
-    describeCompanyDetailsChanges(previous, parsed.details),
-  );
-  await saveStageConvention(next);
-  void notifyStageCompanyChangeRequested(next).catch((e) =>
-    console.error("[stages] notify company change request:", e),
-  );
-  return { ok: true, convention: next };
-}
-
-/** Validation / refus administratif d'une correction demandée par l'entreprise. */
-export async function reviewCompanyDetailsChange(params: {
-  convention: StageConvention;
-  approved: boolean;
-  byName: string;
-  note?: string;
-}): Promise<CompanyDetailsResult> {
-  const { convention } = params;
-  const req = convention.companyChangeRequest;
-  if (!req?.requested) return { ok: false, error: "Aucune correction en attente." };
-
-  if (!params.approved) {
-    let next: StageConvention = {
-      ...convention,
-      companyChangeRequest: undefined,
-      updatedAt: new Date().toISOString(),
-    };
-    next = pushHistory(next, params.byName, "ENTREPRISE_MODIF_REFUSEE", params.note?.trim());
-    await saveStageConvention(next);
-    const requester = next.signatures.find(
-      (s) => s.role === req.requestedByRole && s.status === "en_attente",
-    );
-    if (requester) {
-      void notifyStageSignatureRequest(next, requester, {
-        notice:
-          "Votre demande de correction des informations de l'entreprise n'a pas été retenue par l'établissement. La convention reste inchangée.",
-      }).catch((e) => console.error("[stages] notify company change refused:", e));
-    }
-    return { ok: true, convention: next, message: "Correction refusée : la convention est inchangée." };
-  }
-
-  const blocker = companyDetailsEditBlocker(convention);
-  if (blocker) return { ok: false, error: blocker };
-  return applyCompanyDetails(convention, req.requested, params.byName, params.note);
 }
 
 /**
@@ -1314,9 +1042,6 @@ export async function requestScheduleChange(params: {
         "Vous ne pouvez pas demander un avenant pour cette convention (rôle ou statut non autorisé).",
     };
   }
-  if (convention.companyChangeRequest) {
-    return { ok: false, error: COMPANY_CHANGE_PENDING_ERROR };
-  }
   if (convention.scheduleChangeRequest) {
     return {
       ok: false,
@@ -1520,8 +1245,6 @@ async function resetAllSignaturesForResign(
       signaturePngS3Key: undefined,
       paperUploadS3Key: undefined,
       paperUploadFileName: undefined,
-      paperSubmission: undefined,
-      paperAppended: undefined,
       reviewStatus: undefined,
       reviewNote: undefined,
       reviewedAt: undefined,
@@ -1803,12 +1526,6 @@ export async function applyConventionSignature(params: {
 
   const sig = convention.signatures.find((s) => s.id === ref.signatureId);
   if (!sig) return { ok: false, error: "Signature introuvable." };
-  if (sig.signToken !== params.token) {
-    return { ok: false, error: "Ce lien n'est plus valable. Utilisez le dernier e-mail reçu." };
-  }
-  if (convention.companyChangeRequest) {
-    return { ok: false, error: COMPANY_CHANGE_PENDING_ERROR };
-  }
   if (convention.scheduleChangeRequest) {
     return {
       ok: false,
@@ -1823,10 +1540,6 @@ export async function applyConventionSignature(params: {
   const signMethod: StageSignMethod =
     params.signMethod ??
     (params.paperPdfBase64 ? "paper_upload" : params.signaturePngBase64 ? "touch" : "code_confirm");
-  // La valeur vient du navigateur : un mode inconnu sauterait toutes les vérifications.
-  if (!["code_confirm", "touch", "paper_upload"].includes(signMethod)) {
-    return { ok: false, error: "Mode de signature invalide." };
-  }
 
   if (signMethod === "paper_upload" && !canStageSignerUsePaperUpload(sig.role)) {
     return {
@@ -1863,27 +1576,34 @@ export async function applyConventionSignature(params: {
     }
   }
 
-  // Document papier : ne compte qu'après vérification par l'établissement.
-  if (signMethod === "paper_upload") {
-    const blocker = paperSubmissionBlocker(convention, sig);
-    if (blocker) return { ok: false, error: blocker };
-    const raw = parsePaperUploadBase64(params.paperPdfBase64 ?? "");
-    if (!raw) return { ok: false, error: "Fichier PDF ou image invalide." };
-    return submitPaperSignature({
-      conventionId: convention.id,
-      signatureId: sig.id,
-      files: [{ name: params.paperFileName?.trim() || "convention-signee.pdf", bytes: raw }],
-      channel: "web",
-      signerName: params.signerName?.trim() || sig.label,
-    });
-  }
-
   let signaturePngS3Key = sig.signaturePngS3Key;
+  let paperUploadS3Key = sig.paperUploadS3Key;
+  let paperUploadFileName = sig.paperUploadFileName;
+  let paperPdfNormalized: Uint8Array | null = null;
 
   if (signMethod === "touch" && params.signaturePngBase64) {
     const png = parseExternalSignaturePng(params.signaturePngBase64);
     if (!png) return { ok: false, error: "Image de signature invalide." };
     signaturePngS3Key = await saveExternalSignaturePng(convention.id, sig.id, png);
+  }
+
+  if (signMethod === "paper_upload" && params.paperPdfBase64) {
+    const raw = parsePaperUploadBase64(params.paperPdfBase64);
+    if (!raw) return { ok: false, error: "Fichier PDF ou image invalide." };
+    paperPdfNormalized = await normalizePaperUploadToPdf(raw);
+    if (!paperPdfNormalized) {
+      return {
+        ok: false,
+        error: "Fichier non accepté : PDF, JPG ou PNG uniquement.",
+      };
+    }
+    paperUploadS3Key = await savePaperSignedPdf(
+      convention.id,
+      sig.id,
+      params.paperFileName?.trim() || "convention-signee.pdf",
+      Buffer.from(paperPdfNormalized),
+    );
+    paperUploadFileName = params.paperFileName?.trim() || "convention-signee.pdf";
   }
 
   // Signature déposée = acceptée d'office (pas de validation admin).
@@ -1897,11 +1617,8 @@ export async function applyConventionSignature(params: {
     signedBy: params.signerName?.trim() || sig.label,
     signMethod,
     signaturePngS3Key,
-    // Un document resté en attente est abandonné si la personne signe autrement.
-    paperSubmission: undefined,
-    paperAppended: undefined,
-    paperUploadS3Key: undefined,
-    paperUploadFileName: undefined,
+    paperUploadS3Key,
+    paperUploadFileName,
     reviewStatus,
     reviewNote: undefined,
     reviewedAt: now,
@@ -1920,7 +1637,21 @@ export async function applyConventionSignature(params: {
   };
   next = pushHistory(next, params.signerName || sig.label, "SIGNATURE", `${sig.role}:${signMethod}`);
 
-  if (isScoliaGeneratedConventionPdf(next)) {
+  if (signMethod === "paper_upload" && paperPdfNormalized) {
+    const adopted = await adoptPaperSignedPdfAsConventionBase({
+      convention: next,
+      paperPdfBytes: paperPdfNormalized,
+      fileName: params.paperFileName?.trim() || "convention-signee.pdf",
+    });
+    if (!adopted.ok) return { ok: false, error: adopted.error };
+    next = pushHistory(
+      adopted.convention,
+      params.signerName || sig.label,
+      "PDF_PAPIER_ADOPTE",
+      "Document principal = scan papier + annexe signatures",
+    );
+    await syncElectronicSignaturesOntoConventionPdf(next);
+  } else if (isScoliaGeneratedConventionPdf(next)) {
     // Préconvention en ligne : régénère les cases (preuve code e-mail, plus d'« En attente » figé).
     next = await generateAndStoreConventionPdf(next);
   } else if (roleStampsPdf(sig.role) && signMethod === "touch") {
@@ -2002,12 +1733,6 @@ export async function requestSignConfirmCode(
 
   const sig = convention.signatures.find((s) => s.id === ref.signatureId);
   if (!sig) return { ok: false, error: "Signature introuvable." };
-  if (sig.signToken !== token) {
-    return { ok: false, error: "Ce lien n'est plus valable. Utilisez le dernier e-mail reçu." };
-  }
-  if (convention.companyChangeRequest) {
-    return { ok: false, error: COMPANY_CHANGE_PENDING_ERROR };
-  }
   if (convention.scheduleChangeRequest) {
     return {
       ok: false,
@@ -2267,24 +1992,14 @@ export async function removeConventionSignatory(params: {
 }
 
 /** Validation manuelle (ex. papier hors plateforme) — invalide le lien. */
-const MANUAL_PAPER_MAX_BYTES = 15 * 1024 * 1024;
-
 export async function markConventionSignatureManual(params: {
   conventionId: string;
   signatureId: string;
   byName: string;
   note?: string;
-  /** Document rendu (PDF, JPG ou PNG) — devient le document principal de la convention. */
-  paperPdfBase64?: string;
-  paperFileName?: string;
-  /** Autres signataires dont la signature figure déjà sur ce document. */
-  presentOnPaperSignatureIds?: string[];
 }): Promise<{ ok: true; convention: StageConvention } | { ok: false; error: string }> {
   const convention = await getStageConvention(params.conventionId);
   if (!convention) return { ok: false, error: "Convention introuvable." };
-  if (isStageConventionCancelled(convention)) {
-    return { ok: false, error: "Ce stage a été supprimé." };
-  }
 
   const sig = convention.signatures.find((s) => s.id === params.signatureId);
   if (!sig) return { ok: false, error: "Signature introuvable." };
@@ -2292,103 +2007,27 @@ export async function markConventionSignatureManual(params: {
     return { ok: false, error: "Déjà signée et validée." };
   }
 
-  // Document rendu à la main (facultatif).
-  let paperPdf: Uint8Array | null = null;
-  const paperFileName = params.paperFileName?.trim() || "convention-signee.pdf";
-  if (params.paperPdfBase64?.trim()) {
-    const raw = parsePaperUploadBase64(params.paperPdfBase64);
-    if (!raw) return { ok: false, error: "Fichier PDF ou image invalide." };
-    if (raw.length > MANUAL_PAPER_MAX_BYTES) {
-      return { ok: false, error: "Fichier trop lourd (15 Mo maximum)." };
-    }
-    paperPdf = await normalizePaperUploadToPdf(raw);
-    if (!paperPdf) {
-      return { ok: false, error: "Fichier non accepté : PDF, JPG ou PNG uniquement." };
-    }
-    // Vérifie que le PDF s'ouvre (chiffré / abîmé) AVANT tout effet de bord.
-    try {
-      const { PDFDocument } = await import("pdf-lib");
-      await PDFDocument.load(paperPdf);
-    } catch {
-      return {
-        ok: false,
-        error: "Ce PDF ne peut pas être ouvert (protégé ou abîmé). Enregistrez-le à nouveau ou envoyez une photo.",
-      };
-    }
-  }
-
-  // Signatures déjà présentes sur le papier : seulement avec un document, jamais la ligne elle-même.
-  const knownIds = new Set(convention.signatures.map((s) => s.id));
-  const presentIds = new Set(
-    paperPdf
-      ? (params.presentOnPaperSignatureIds ?? []).filter((id) => id !== sig.id && knownIds.has(id))
-      : [],
-  );
+  if (sig.signToken) await deleteSignTokenRef(sig.signToken);
 
   const now = new Date().toISOString();
-  let paperUploadS3Key: string | undefined;
-  if (paperPdf) {
-    paperUploadS3Key = await savePaperSignedPdf(
-      convention.id,
-      sig.id,
-      paperFileName,
-      Buffer.from(paperPdf),
-    );
-  }
-
-  const othersMarked: StageSignature[] = [];
-  const alreadySignedAlsoOnPaper: StageSignature[] = [];
-  const tokensToDelete: string[] = [];
-  for (const s of convention.signatures) {
-    const markOther = presentIds.has(s.id) && !isStageSignatureFullyValidated(s);
-    if ((s.id === sig.id || markOther) && s.signToken) tokensToDelete.push(s.signToken);
-    if (markOther) othersMarked.push(s);
-    else if (presentIds.has(s.id)) alreadySignedAlsoOnPaper.push(s);
-  }
-
-  const signatures = convention.signatures.map((s): StageSignature => {
-    if (s.id === sig.id) {
-      return {
-        ...s,
-        status: "signe",
-        signedAt: now,
-        signedBy: params.byName,
-        signMethod: "paper_upload",
-        paperUploadS3Key: paperUploadS3Key ?? s.paperUploadS3Key,
-        paperUploadFileName: paperPdf ? paperFileName : s.paperUploadFileName,
-        paperSubmission: undefined,
-        paperAppended: undefined,
-        reviewStatus: "accepted",
-        reviewNote: params.note?.trim() || "Validée manuellement (papier / hors plateforme)",
-        reviewedAt: now,
-        reviewedBy: params.byName,
-        signToken: undefined,
-        signConfirmCode: undefined,
-        signConfirmCodeSentAt: undefined,
-      };
-    }
-    if (othersMarked.some((o) => o.id === s.id)) {
-      return {
-        ...s,
-        status: "signe",
-        signedAt: now,
-        signedBy: s.label,
-        signMethod: "paper_upload",
-        paperUploadS3Key,
-        paperUploadFileName: paperFileName,
-        paperSubmission: undefined,
-        paperAppended: undefined,
-        reviewStatus: "accepted",
-        reviewNote: `Signature présente sur le document papier déposé par ${params.byName}`,
-        reviewedAt: now,
-        reviewedBy: params.byName,
-        signToken: undefined,
-        signConfirmCode: undefined,
-        signConfirmCodeSentAt: undefined,
-      };
-    }
-    return s;
-  });
+  const signatures = convention.signatures.map((s) =>
+    s.id === sig.id
+      ? {
+          ...s,
+          status: "signe" as const,
+          signedAt: now,
+          signedBy: params.byName,
+          signMethod: "paper_upload" as const,
+          reviewStatus: "accepted" as const,
+          reviewNote: params.note?.trim() || "Validée manuellement (papier / hors plateforme)",
+          reviewedAt: now,
+          reviewedBy: params.byName,
+          signToken: undefined,
+          signConfirmCode: undefined,
+          signConfirmCodeSentAt: undefined,
+        }
+      : s,
+  );
 
   const allValidated = conventionAllSignaturesValidated(signatures);
   let next: StageConvention = {
@@ -2398,45 +2037,7 @@ export async function markConventionSignatureManual(params: {
     updatedAt: now,
   };
   next = pushHistory(next, params.byName, "SIGNATURE_MANUELLE", sig.role);
-  for (const o of othersMarked) {
-    next = pushHistory(next, params.byName, "SIGNATURE_SUR_PAPIER", o.role);
-  }
-  for (const o of alreadySignedAlsoOnPaper) {
-    next = pushHistory(next, params.byName, "SIGNATURE_AUSSI_SUR_PAPIER", o.role);
-  }
-
-  if (paperPdf) {
-    // Page « Validation et signatures » seulement s'il reste des signatures hors de ce papier.
-    const covered = new Set([sig.id, ...presentIds]);
-    const needsAnnex =
-      !allValidated || signatures.some((s) => s.status === "signe" && !covered.has(s.id));
-    // Copie de secours du document actuel avant remplacement (mauvais fichier déposé…).
-    const backupKey = await backupConventionPdf(next).catch((e) => {
-      console.warn("[stages] copie de secours PDF:", e);
-      return null;
-    });
-    if (backupKey) {
-      next = pushHistory(next, params.byName, "PDF_COPIE_SECOURS", backupKey);
-    }
-    const adopted = await adoptPaperSignedPdfAsConventionBase({
-      convention: next,
-      paperPdfBytes: paperPdf,
-      fileName: paperFileName,
-      withAnnex: needsAnnex,
-    });
-    if (!adopted.ok) return { ok: false, error: adopted.error };
-    next = pushHistory(
-      adopted.convention,
-      params.byName,
-      "PDF_PAPIER_ADOPTE",
-      needsAnnex
-        ? "Document principal = papier rendu + annexe signatures"
-        : "Document principal = papier rendu (toutes les signatures présentes)",
-    );
-    if (needsAnnex) await syncElectronicSignaturesOntoConventionPdf(next);
-    // Exemplaires déjà validés avant ce remplacement : ils restent à la suite.
-    await rewriteStoredPaperCopies(next);
-  } else if (isScoliaGeneratedConventionPdf(next)) {
+  if (isScoliaGeneratedConventionPdf(next)) {
     next = await generateAndStoreConventionPdf(next);
   } else {
     const updated = signatures.find((s) => s.id === sig.id);
@@ -2448,7 +2049,6 @@ export async function markConventionSignatureManual(params: {
       if (!ann.ok) console.warn("[stages] annotate preuve manuelle:", ann.error);
     }
   }
-  for (const t of tokensToDelete) await deleteSignTokenRef(t);
   await saveStageConvention(next);
   if (allValidated) {
     void import("@/app/lib/stage-eleve-dossier-filing").then((m) =>
@@ -2586,8 +2186,6 @@ export async function revokeConventionSignature(params: {
     signaturePngS3Key: undefined,
     paperUploadS3Key: undefined,
     paperUploadFileName: undefined,
-    paperSubmission: undefined,
-    paperAppended: undefined,
     reviewStatus: undefined,
     reviewNote: undefined,
     reviewedAt: undefined,
@@ -2628,7 +2226,6 @@ async function rebuildConventionPdfAfterSignatureRevoke(
     (s) =>
       s.status === "signe" &&
       s.signMethod === "paper_upload" &&
-      !s.paperAppended &&
       Boolean(s.paperUploadS3Key),
   );
 
@@ -2655,7 +2252,6 @@ async function rebuildConventionPdfAfterSignatureRevoke(
           });
           if (adopted.ok) {
             await syncElectronicSignaturesOntoConventionPdf(adopted.convention);
-            await rewriteStoredPaperCopies(adopted.convention);
             return adopted.convention;
           }
         }
@@ -2679,8 +2275,6 @@ async function rebuildConventionPdfAfterSignatureRevoke(
     }
   }
 
-  // Document déposé : on retire l'exemplaire révoqué en refaisant les pages ajoutées.
-  if (revoked.paperAppended) await rewriteStoredPaperCopies(convention);
   return convention;
 }
 
@@ -3301,12 +2895,33 @@ export async function cancelStageConvention(params: {
   }
 
   const now = new Date().toISOString();
+  // Les jetons restent consultables pour afficher « stage annulé » sur les anciens liens,
+  // mais les signatures sont neutralisées (plus de signToken côté convention).
+  const signatures = convention.signatures.map((sig) => ({
+    ...sig,
+    status: "en_attente" as const,
+    signedAt: undefined,
+    signedBy: undefined,
+    signMethod: undefined,
+    signaturePngS3Key: undefined,
+    paperUploadS3Key: undefined,
+    paperUploadFileName: undefined,
+    reviewStatus: undefined,
+    reviewNote: undefined,
+    reviewedAt: undefined,
+    reviewedBy: undefined,
+    signConfirmCode: undefined,
+    signConfirmCodeSentAt: undefined,
+    signToken: undefined,
+    signSecureCode: undefined,
+    signSentAt: undefined,
+  }));
+
   let next: StageConvention = {
     ...convention,
     status: "cancelled",
-    signatures: neutralizeSignaturesForCancel(convention.signatures),
+    signatures,
     scheduleChangeRequest: undefined,
-    companyChangeRequest: undefined,
     tutorEmailChangeRequest: undefined,
     updatedAt: now,
   };
@@ -3318,103 +2933,6 @@ export async function cancelStageConvention(params: {
   );
   await saveStageConvention(next);
   return { ok: true, convention: next };
-}
-
-/** Statuts d'un dépôt encore en attente de décision de l'administration. */
-const STAGE_REFUSABLE_STATUSES: StageConvention["status"][] = [
-  "preconvention_submitted",
-  "admin_review",
-  "admin_rejected",
-  "convention_deposited",
-];
-
-/**
- * Refus définitif d'un dépôt (doublon, stage non recevable…) avec motif obligatoire.
- * Contrairement à « Demander une modification », le dossier est clos : rien n'est
- * renvoyé à corriger, les liens sont invalidés et la famille reçoit le motif.
- */
-export async function refuseStageConvention(params: {
-  conventionId: string;
-  by: string;
-  byName: string;
-  reason: string;
-}): Promise<{ ok: true; convention: StageConvention } | { ok: false; error: string }> {
-  const reason = params.reason.trim();
-  if (!reason) return { ok: false, error: "Le motif du refus est obligatoire." };
-  if (reason.length > STAGE_REFUSAL_REASON_MAX) {
-    return { ok: false, error: `Motif trop long (${STAGE_REFUSAL_REASON_MAX} caractères maximum).` };
-  }
-
-  const convention = await getStageConvention(params.conventionId);
-  if (!convention) return { ok: false, error: "Convention introuvable." };
-  if (!STAGE_REFUSABLE_STATUSES.includes(convention.status)) {
-    return {
-      ok: false,
-      error:
-        "Seul un dépôt en attente de validation peut être refusé. Pour un stage déjà lancé, utilisez « Supprimer le stage ».",
-    };
-  }
-
-  const now = new Date().toISOString();
-  let next: StageConvention = {
-    ...convention,
-    status: "cancelled",
-    signatures: neutralizeSignaturesForCancel(convention.signatures),
-    scheduleChangeRequest: undefined,
-    companyChangeRequest: undefined,
-    tutorEmailChangeRequest: undefined,
-    updatedAt: now,
-    adminReview: {
-      at: now,
-      by: params.by,
-      byName: params.byName,
-      approved: false,
-      note: reason,
-      refused: true,
-    },
-  };
-  next = pushHistory(next, params.byName, "ADMIN_REFUS", reason);
-  await saveStageConvention(next);
-  void notifyStageAdminRefused(next, reason).catch((e) =>
-    console.error("[stages] notify refus:", e),
-  );
-  return { ok: true, convention: next };
-}
-
-/** Message des anciens liens publics : motif du refus s'il y en a un. */
-export function stageCancelledPublicMessage(convention: StageConvention): string {
-  if (convention.status === "cancelled" && convention.adminReview?.refused && convention.adminReview.note) {
-    return `Cette demande de stage a été refusée par l'établissement. Motif : ${convention.adminReview.note}`;
-  }
-  return STAGE_CANCELLED_PUBLIC_MESSAGE;
-}
-
-/**
- * Les jetons restent consultables pour afficher « stage annulé » sur les anciens liens,
- * mais les signatures sont neutralisées (plus de signToken côté convention).
- */
-function neutralizeSignaturesForCancel(list: StageConvention["signatures"]): StageConvention["signatures"] {
-  return list.map((sig) => ({
-    ...sig,
-    status: "en_attente" as const,
-    signedAt: undefined,
-    signedBy: undefined,
-    signMethod: undefined,
-    signaturePngS3Key: undefined,
-    paperUploadS3Key: undefined,
-    paperUploadFileName: undefined,
-    paperSubmission: undefined,
-    paperAppended: undefined,
-    reviewStatus: undefined,
-    reviewNote: undefined,
-    reviewedAt: undefined,
-    reviewedBy: undefined,
-    signConfirmCode: undefined,
-    signConfirmCodeSentAt: undefined,
-    signToken: undefined,
-    signSecureCode: undefined,
-    signSentAt: undefined,
-  }));
 }
 
 export function normalizeConventionInput(raw: unknown, base?: StageConvention): StageConvention {
@@ -3514,7 +3032,6 @@ export function normalizeConventionInput(raw: unknown, base?: StageConvention): 
     })(),
     tutorEmailChangeRequest: base?.tutorEmailChangeRequest,
     scheduleChangeRequest: base?.scheduleChangeRequest,
-    companyChangeRequest: base?.companyChangeRequest,
     discussion: base?.discussion,
     adminReview: base?.adminReview,
     signatures: base?.signatures ?? [],

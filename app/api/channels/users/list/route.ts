@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { listDirectoryMembers } from "@/app/lib/directory-members";
-import { requireChannelsViewer } from "@/app/lib/channels-gate";
+import { requireAuth } from "@/app/lib/intranet-auth";
 
 export async function GET() {
-  const gate = await requireChannelsViewer();
+  const gate = await requireAuth();
   if (!gate.ok) return gate.response;
   try {
     const members = await listDirectoryMembers();

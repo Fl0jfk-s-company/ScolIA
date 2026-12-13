@@ -1,26 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import RequireModuleAccess from "@/app/components/RequireModuleAccess";
 import ModuleButton from "@/app/components/module-chrome/ModuleButton";
 import ModulePageHeader from "@/app/components/module-chrome/ModulePageHeader";
 import ModulePageShell from "@/app/components/module-chrome/ModulePageShell";
-import PartenariatFormBuilder from "@/app/components/partenariats/PartenariatFormBuilder";
-import PartenariatStaffFill from "@/app/components/partenariats/PartenariatStaffFill";
-import PartenariatNotifyPicker from "@/app/components/partenariats/PartenariatNotifyPicker";
-import PartenariatParcoursAdminPanel from "@/app/components/partenariats/PartenariatParcoursAdminPanel";
 import {
   PARTENARIAT_CYCLES,
   PARTENARIAT_CYCLE_LABELS,
-  PARTENARIAT_INSCRIPTION_STATUS_LABELS,
   PARTENARIAT_NIVEAUX_BY_CYCLE,
-  isoToDateTimeLocal,
   type PartenariatCtaLink,
   type PartenariatCycle,
   type PartenariatEvenementRecord,
-  type PartenariatFormDocument,
-  type PartenariatFormQuestion,
   type PartenariatInscriptionRecord,
   type PartenariatInscriptionStatus,
   type PartenariatKind,
@@ -67,8 +59,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
   const [ctaLinks, setCtaLinks] = useState<PartenariatCtaLink[]>([]);
   const [tarifs, setTarifs] = useState<PartenariatTarif[]>([]);
   const [demarche, setDemarche] = useState("");
-  const [formQuestions, setFormQuestions] = useState<PartenariatFormQuestion[]>([]);
-  const [formDocuments, setFormDocuments] = useState<PartenariatFormDocument[]>([]);
   const [engagementText, setEngagementText] = useState("");
   const [requireSignature, setRequireSignature] = useState(true);
   const [notifyEmail, setNotifyEmail] = useState("");
@@ -78,10 +68,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
   const [enabled, setEnabled] = useState(false);
   const [sortOrder, setSortOrder] = useState("0");
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  const [creneauxEnabled, setCreneauxEnabled] = useState(false);
-  const [creneauxLabel, setCreneauxLabel] = useState("Créneau");
-  const [deadlineDays, setDeadlineDays] = useState("7");
-  const [partnerLabel, setPartnerLabel] = useState("");
 
   const [evTitle, setEvTitle] = useState("Réunion d’information");
   const [evStarts, setEvStarts] = useState("");
@@ -115,27 +101,19 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
     setCtaLinks(o.ctaLinks.length ? o.ctaLinks : []);
     setTarifs(o.tarifs.length ? o.tarifs : []);
     setDemarche(o.demarche);
-    setFormQuestions(o.formQuestions);
-    setFormDocuments(o.formDocuments);
     setEngagementText(o.engagementText);
     setRequireSignature(o.requireSignature);
     setNotifyEmail(o.notifyEmail || "");
     setMaxPlaces(o.maxPlaces != null ? String(o.maxPlaces) : "");
-    setInscriptionOpensAt(isoToDateTimeLocal(o.inscriptionOpensAt));
-    setInscriptionClosesAt(isoToDateTimeLocal(o.inscriptionClosesAt));
+    setInscriptionOpensAt(o.inscriptionOpensAt ? o.inscriptionOpensAt.slice(0, 16) : "");
+    setInscriptionClosesAt(o.inscriptionClosesAt ? o.inscriptionClosesAt.slice(0, 16) : "");
     setEnabled(o.enabled);
     setSortOrder(String(o.sortOrder));
-    setCreneauxEnabled(o.creneauxEnabled);
-    setCreneauxLabel(o.creneauxLabel);
-    setDeadlineDays(String(Math.round((o.creneauxChangeDeadlineHours / 24) * 10) / 10));
-    setPartnerLabel(o.partnerLabel);
     setLogoUrl(o.logoUrl);
   }
 
-  // `silent` : rafraîchit sans remplacer la page par « Chargement… » (sinon le panneau
-  // parcours est démonté et perd le lien partenaire affiché une seule fois).
-  const load = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setLoading(true);
+  const load = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/partenariats/offres/${offreId}`, { cache: "no-store" });
@@ -197,8 +175,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
           ctaLinks: ctaLinks.filter((l) => l.label.trim() && l.url.trim()),
           tarifs: tarifs.filter((t) => t.label.trim()),
           demarche,
-          formQuestions,
-          formDocuments,
           engagementText,
           requireSignature,
           notifyEmail: notifyEmail.trim() || null,
@@ -211,10 +187,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
             : null,
           enabled,
           sortOrder: Number(sortOrder) || 0,
-          creneauxEnabled,
-          creneauxLabel,
-          creneauxChangeDeadlineHours: Math.max(0, Math.round(Number(deadlineDays) * 24) || 0),
-          partnerLabel,
         }),
       });
       const data = (await res.json()) as { offre?: PartenariatOffreRecord; error?: string };
@@ -303,12 +275,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
     inscriptionId: string,
     status: PartenariatInscriptionStatus,
   ) {
-    if (
-      status === "annulee" &&
-      !window.confirm("Annuler cette inscription ? Elle reste visible avec le statut « Annulée ».")
-    ) {
-      return;
-    }
     setError(null);
     try {
       const res = await fetch(`/api/partenariats/offres/${offreId}/inscriptions`, {
@@ -322,9 +288,13 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
       };
       if (!res.ok) throw new Error(data.error || "Mise à jour impossible.");
       if (data.inscription) {
-        setInscriptions((prev) =>
-          prev.map((i) => (i.id === inscriptionId ? data.inscription! : i)),
-        );
+        if (status === "annulee") {
+          setInscriptions((prev) => prev.filter((i) => i.id !== inscriptionId));
+        } else {
+          setInscriptions((prev) =>
+            prev.map((i) => (i.id === inscriptionId ? data.inscription! : i)),
+          );
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -556,12 +526,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
               <h3 className="text-xs font-black uppercase tracking-wide text-slate-500">
                 Côté établissement
               </h3>
-              <PartenariatStaffFill
-                onPick={(p) => {
-                  setContactName(p.name);
-                  setContactEmail(p.email);
-                }}
-              />
               <label className={labelClass()}>
                 Nom
                 <input className={fieldClass()} value={contactName} onChange={(e) => setContactName(e.target.value)} />
@@ -581,7 +545,7 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
             </div>
             <div className="space-y-3 rounded-xl bg-slate-50 p-4">
               <h3 className="text-xs font-black uppercase tracking-wide text-slate-500">
-                Côté partenaire (personne à joindre chez le partenaire)
+                Côté partenaire (optionnel)
               </h3>
               <label className={labelClass()}>
                 Nom
@@ -672,22 +636,17 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
         {kind === "inscription" ? (
           <>
             <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-black text-slate-900">Inscription en ligne</h2>
-                <p className="mt-1 text-xs text-slate-600">
-                  Réservée aux familles de l’établissement : le parent tape son e-mail, reçoit un code, puis
-                  choisit son ou ses enfants parmi ceux rattachés à son foyer (élèves inscrits ou préinscrits).
-                  Seuls les niveaux cochés dans « Ciblage » peuvent être inscrits.
-                </p>
-              </div>
+              <h2 className="text-sm font-black text-slate-900">Inscription (coupon numérique)</h2>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className={`${labelClass()} sm:col-span-2`}>
-                  <span>Personnes prévenues à chaque nouvelle inscription</span>
-                  <span className="text-[11px] font-medium text-slate-500">
-                    Elles reçoivent un e-mail avec le nom de l’élève et du parent. Les familles ne voient pas ces adresses.
-                  </span>
-                  <PartenariatNotifyPicker value={notifyEmail} onChange={setNotifyEmail} />
-                </div>
+                <label className={labelClass()}>
+                  E-mail de notification
+                  <input
+                    className={fieldClass()}
+                    value={notifyEmail}
+                    onChange={(e) => setNotifyEmail(e.target.value)}
+                    placeholder="referent@etablissement.fr"
+                  />
+                </label>
                 <label className={labelClass()}>
                   Places max (vide = illimité)
                   <input
@@ -697,7 +656,7 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                   />
                 </label>
                 <label className={labelClass()}>
-                  Ouverture des inscriptions (vide = dès la publication)
+                  Ouverture inscriptions
                   <input
                     type="datetime-local"
                     className={fieldClass()}
@@ -706,7 +665,7 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                   />
                 </label>
                 <label className={labelClass()}>
-                  Fermeture des inscriptions (vide = jamais) — le formulaire se coupe tout seul
+                  Fermeture inscriptions
                   <input
                     type="datetime-local"
                     className={fieldClass()}
@@ -738,61 +697,8 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                     checked={requireSignature}
                     onChange={(e) => setRequireSignature(e.target.checked)}
                   />
-                  Signature du responsable légal (confirmée par le code reçu par e-mail)
+                  Exiger une signature manuscrite (pad)
                 </label>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 p-4">
-                <PartenariatFormBuilder
-                  questions={formQuestions}
-                  documents={formDocuments}
-                  onQuestions={setFormQuestions}
-                  onDocuments={setFormDocuments}
-                />
-              </div>
-
-              <div className="space-y-3 rounded-xl bg-slate-50 p-3">
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={creneauxEnabled}
-                    onChange={(e) => setCreneauxEnabled(e.target.checked)}
-                  />
-                  Créneaux proposés par le partenaire (ex. vols), choisis par les familles
-                </label>
-                {creneauxEnabled ? (
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <label className={labelClass()}>
-                      Nom d’un créneau
-                      <input
-                        className={fieldClass()}
-                        value={creneauxLabel}
-                        onChange={(e) => setCreneauxLabel(e.target.value)}
-                        placeholder="Vol"
-                      />
-                    </label>
-                    <label className={labelClass()}>
-                      Changement possible jusqu’à (jours avant)
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        className={fieldClass()}
-                        value={deadlineDays}
-                        onChange={(e) => setDeadlineDays(e.target.value)}
-                      />
-                    </label>
-                    <label className={labelClass()}>
-                      Nom du partenaire
-                      <input
-                        className={fieldClass()}
-                        value={partnerLabel}
-                        onChange={(e) => setPartnerLabel(e.target.value)}
-                        placeholder="Aéro-Club de Rouen Normandie"
-                      />
-                    </label>
-                  </div>
-                ) : null}
               </div>
 
               <div className="space-y-2">
@@ -921,7 +827,7 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-slate-900">
-                  Inscriptions ({inscriptions.filter((i) => i.status !== "annulee").length})
+                  Inscriptions ({inscriptions.length})
                 </h2>
                 <a
                   href={`/api/partenariats/offres/${offreId}/export`}
@@ -953,40 +859,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                             <p className="text-slate-500">
                               {ins.eleveNiveau || "—"} {ins.eleveClasse}
                             </p>
-                            {formQuestions.some((q) => ins.answers[q.id]) ? (
-                              <ul className="mt-1 space-y-0.5 text-slate-600">
-                                {formQuestions
-                                  .filter((q) => ins.answers[q.id])
-                                  .map((q) => (
-                                    <li key={q.id}>
-                                      <span className="text-slate-500">{q.label} : </span>
-                                      <span className="font-semibold">
-                                        {q.type === "oui_non"
-                                          ? ins.answers[q.id] === "oui"
-                                            ? "Oui"
-                                            : "Non"
-                                          : ins.answers[q.id]}
-                                      </span>
-                                    </li>
-                                  ))}
-                              </ul>
-                            ) : null}
-                            {ins.documents.length ? (
-                              <ul className="mt-1 space-y-0.5">
-                                {ins.documents.map((d) => (
-                                  <li key={d.docId}>
-                                    <a
-                                      href={`/api/partenariats/offres/${offreId}/inscriptions/${ins.id}/document?doc=${encodeURIComponent(d.docId)}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="font-bold text-sky-700 hover:underline"
-                                    >
-                                      📎 {d.label}
-                                    </a>
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : null}
                           </td>
                           <td className="px-2 py-2 align-top">
                             <p className="font-semibold text-slate-900">
@@ -994,29 +866,8 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                             </p>
                             <p className="text-slate-500">{ins.parentEmail}</p>
                             <p className="text-slate-500">{ins.parentPhone}</p>
-                            {ins.signatureS3Key ? (
-                              <a
-                                href={`/api/partenariats/offres/${offreId}/inscriptions/${ins.id}/signature`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-bold text-sky-700 hover:underline"
-                              >
-                                Voir la signature
-                              </a>
-                            ) : null}
-                            {ins.emailVerifiedAt ? (
-                              <p className="text-emerald-700">
-                                ✓ E-mail vérifié par code le{" "}
-                                {new Date(ins.emailVerifiedAt).toLocaleString("fr-FR", {
-                                  dateStyle: "short",
-                                  timeStyle: "short",
-                                })}
-                              </p>
-                            ) : null}
                           </td>
-                          <td className="px-2 py-2 align-top">
-                            {PARTENARIAT_INSCRIPTION_STATUS_LABELS[ins.status]}
-                          </td>
+                          <td className="px-2 py-2 align-top capitalize">{ins.status}</td>
                           <td className="px-2 py-2 align-top space-x-2 whitespace-nowrap">
                             {ins.status !== "validee" ? (
                               <button
@@ -1036,15 +887,13 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
                                 Refuser
                               </button>
                             ) : null}
-                            {ins.status !== "annulee" ? (
-                              <button
-                                type="button"
-                                className="font-bold text-rose-600"
-                                onClick={() => void setInscriptionStatus(ins.id, "annulee")}
-                              >
-                                Annuler
-                              </button>
-                            ) : null}
+                            <button
+                              type="button"
+                              className="font-bold text-rose-600"
+                              onClick={() => void setInscriptionStatus(ins.id, "annulee")}
+                            >
+                              Annuler
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -1054,15 +903,6 @@ export default function PartenariatOffreAdminClient({ offreId }: Props) {
               )}
             </section>
           </>
-        ) : null}
-
-        {offre && kind === "inscription" ? (
-          <PartenariatParcoursAdminPanel
-            offreId={offreId}
-            offre={offre}
-            inscriptions={inscriptions}
-            onChanged={() => void load({ silent: true })}
-          />
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

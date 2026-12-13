@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+/** Ancienne URL toolbox — redirige vers le hub Événements. */
 export default function LegacySecretSantaRedirect() {
-  redirect("/secret-santa");
+  redirect("/etablissement/evenements/secret-santa");
 }

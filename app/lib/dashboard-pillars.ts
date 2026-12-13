@@ -114,9 +114,7 @@ export const DASHBOARD_PILLARS: DashboardPillarDef[] = [
       "domain-planning",
       "documents",
       "qrcreator",
-      "masques-telephones",
       "photocopies-couleur",
-      "secret-santa",
       "assistance",
     ],
   },
@@ -137,9 +135,7 @@ export const DASHBOARD_PILLARS: DashboardPillarDef[] = [
     ],
     moduleIds: [
       "internat",
-      "sorties-classe",
       "vs-calendrier",
-      "remplacements",
       "accueil-absences",
       "groupes-pedagogiques",
     ],
@@ -203,17 +199,13 @@ const PRIMARY_PILLAR_BY_MODULE: Record<string, DashboardPillarId> = {
   documents: "services",
   office: "services",
   qrcreator: "services",
-  "masques-telephones": "services",
   channels: "services",
   assistance: "services",
   "photocopies-couleur": "services",
-  "sorties-classe": "vie_scolaire",
-  "secret-santa": "services",
   covoiturage: "services",
   "repartition-classes": "administratif",
   internat: "vie_scolaire",
   "vs-calendrier": "vie_scolaire",
-  remplacements: "vie_scolaire",
   "accueil-absences": "vie_scolaire",
   "absences-accueil-consultation": "vie_scolaire",
   "vs-appels": "vie_scolaire",
@@ -247,13 +239,6 @@ export function moduleIdsForPillarViewer(
     return [...ADMINISTRATIF_PROF_MODULE_IDS];
   }
   return pillar.moduleIds;
-}
-
-/** La tuile « Internat » des professeurs (autorisations de sortie) disparaît si l'on a déjà le vrai Internat. */
-export function sansDoublonInternat<T extends { moduleId: string }>(tuiles: T[]): T[] {
-  return tuiles.some((t) => t.moduleId === "internat")
-    ? tuiles.filter((t) => t.moduleId !== "sorties-classe")
-    : tuiles;
 }
 
 export function categoriesForPillar(

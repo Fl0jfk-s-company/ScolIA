@@ -62,9 +62,8 @@ export async function listFoyersLight(etablissementId: string) {
       ),
     )
     .where(eq(foyer.etablissementId, etablissementId))
-    // Pas de plafond : les droits d'un prof et la diffusion doivent voir TOUS les foyers
-    // (la liste affichée est paginée / filtrée côté route, voir searchPaginateFoyers).
-    .orderBy(asc(foyer.label), asc(eleve.nom));
+    .orderBy(asc(foyer.label), asc(eleve.nom))
+    .limit(300);
 
   type FoyerLight = {
     id: string;
@@ -260,14 +259,6 @@ async function insertAttachments(
   const db = getDb();
   const rows: FamilleAttachmentRow[] = [];
   for (const att of attachments) {
-    // NJ-29 : la clé S3 vient du navigateur ; seule une clé issue de notre dépôt (même établissement) est admise.
-    if (att.s3Key) {
-      const marker = `famille-messaging/${etablissementId}/`;
-      const k = String(att.s3Key);
-      if (k.includes("..") || !(k.startsWith(marker) || k.includes(`/${marker}`))) {
-        throw new Error("Pièce jointe invalide.");
-      }
-    }
     const [row] = await db
       .insert(familleThreadAttachment)
       .values({
@@ -584,25 +575,4 @@ export async function getAttachmentById(
     )
     .limit(1);
   return row ?? null;
-}
-
-/** Foyer du fil auquel appartient une pièce jointe (NJ-36 : contrôle d'appartenance). */
-export async function getAttachmentFoyerId(
-  etablissementId: string,
-  attachmentId: string,
-): Promise<string | null> {
-  const db = getDb();
-  const [row] = await db
-    .select({ foyerId: familleThread.foyerId })
-    .from(familleThreadAttachment)
-    .innerJoin(familleThreadMessage, eq(familleThreadMessage.id, familleThreadAttachment.messageId))
-    .innerJoin(familleThread, eq(familleThread.id, familleThreadMessage.threadId))
-    .where(
-      and(
-        eq(familleThreadAttachment.etablissementId, etablissementId),
-        eq(familleThreadAttachment.id, attachmentId),
-      ),
-    )
-    .limit(1);
-  return row?.foyerId ?? null;
 }

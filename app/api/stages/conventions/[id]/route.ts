@@ -19,9 +19,6 @@ import {
   reviewTutorEmailChangeRequest,
   submitPreconvention,
   updateCompanyContactsAfterValidation,
-  updateConventionCompanyDetails,
-  reviewCompanyDetailsChange,
-  updateConventionCompanySiret,
 } from "@/app/lib/stage-workflow";
 import { getStageConvention, saveStageConvention } from "@/app/lib/stage-storage";
 import { ensureConventionReferent, listPrincipalClassesForUser, userCanAssignStageReferentForClass } from "@/app/lib/stage-referents-config";
@@ -41,13 +38,6 @@ import {
 import { resolveOneDriveProfileForUserServer } from "@/app/lib/onedrive-user-profiles.server";
 import { assessConventionPeriodAlignment } from "@/app/lib/stage-period-alignment-server";
 
-import { reviewPaperSubmission } from "@/app/lib/stage-paper-submission";
-import {
-  conventionForStaff,
-  redactConventionForParent,
-  stageSignLinksForViewer,
-} from "@/app/lib/stage-convention-access";
-import { isParentOfConventionStudent } from "@/app/lib/stage-parent-children";
 import { stageActorFirstName } from "@/app/lib/stage-actor-name";
 
 function displayName(user: Awaited<ReturnType<typeof safeCurrentUser>>) {
@@ -71,35 +61,28 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       : [];
     const watchers = await getStageWatchersConfig(convention.schoolYear || currentStageSchoolYear());
     const watcherAssignments = listWatcherAssignmentsForUser(watchers, gate.ctx.userId);
-    const staffView = conventionVisibleToUser(
-      convention,
-      roles,
-      userEmail,
-      gate.ctx.userId,
-      principalClassNames,
-      watcherAssignments,
-    );
-    if (!staffView) {
-      if (
-        !roles.includes("parent") ||
-        !(await isParentOfConventionStudent(convention, gate.ctx.userId, userEmail))
-      ) {
-        return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
-      }
-      // Le fil de discussion passe par le lien de signature, pas par cette route.
-      if (new URL(_req.url).searchParams.get("discussion") === "1") {
-        return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
-      }
-      return NextResponse.json({
-        convention: redactConventionForParent(convention),
-        periodAlignment: await assessConventionPeriodAlignment(convention),
-        studentLink: null,
-        signLinks: [],
-        eleveMatch: null,
-      });
+    if (
+      !conventionVisibleToUser(
+        convention,
+        roles,
+        userEmail,
+        gate.ctx.userId,
+        principalClassNames,
+        watcherAssignments,
+      ) &&
+      !roles.includes("parent")
+    ) {
+      return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
     }
 
-    const signLinks = stageSignLinksForViewer(convention, roles, userEmail);
+    const signLinks = convention.signatures
+      .filter((s) => s.signToken && s.status === "en_attente")
+      .map((s) => ({
+        role: s.role,
+        label: s.label,
+        email: s.signEmail,
+        link: `/stages/signer?token=${encodeURIComponent(s.signToken!)}`,
+      }));
 
     const directoryProfile = user ? await resolveOneDriveProfileForUserServer(user) : null;
     const targetProfile = await resolveOneDriveProfileForConvention(convention, directoryProfile);
@@ -114,9 +97,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     return NextResponse.json({
-      convention: conventionForStaff(convention, roles),
+      convention,
       periodAlignment,
-      studentLink: canReviewPreconvention(roles) && convention.studentAccessToken
+      studentLink: convention.studentAccessToken
         ? `/stages/eleve?token=${encodeURIComponent(convention.studentAccessToken)}`
         : null,
       signLinks,
@@ -155,10 +138,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const action = String(body.action ?? "save");
 
     if (action === "save") {
-      if (!canReviewPreconvention(roles)) {
+      convention = normalizeConventionInput(body.convention ?? body, convention);
+      if (convention.status === "admin_review" && !canReviewPreconvention(roles)) {
         return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
       }
-      convention = normalizeConventionInput(body.convention ?? body, convention);
       convention = await ensureConventionReferent(convention);
       const now = new Date().toISOString();
       if (canReviewPreconvention(roles) && convention.status === "admin_review") {
@@ -228,13 +211,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
           },
         ],
       }).catch((err) => console.warn("[stages] map élève référent:", err));
-      return NextResponse.json({ success: true, convention: conventionForStaff(convention, roles) });
+      return NextResponse.json({ success: true, convention });
     }
 
     if (action === "submit") {
-      if (!canReviewPreconvention(roles)) {
-        return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
-      }
       convention = normalizeConventionInput(body.convention ?? body, convention);
       const result = await submitPreconvention(convention, displayName(user));
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
@@ -410,68 +390,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       });
     }
 
-    if (action === "update_company_siret") {
-      if (!canReviewPreconvention(roles)) {
-        return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
-      }
-      const result = await updateConventionCompanySiret({
-        conventionId: convention.id,
-        siret: String(body.siret ?? "").slice(0, 40),
-        byName: displayName(user),
-      });
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-      return NextResponse.json({ success: true, convention: result.convention });
-    }
-
-    if (action === "review_paper_submission") {
-      if (!canReviewPreconvention(roles)) {
-        return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
-      }
-      const result = await reviewPaperSubmission({
-        conventionId: convention.id,
-        signatureId: String(body.signatureId ?? ""),
-        submissionId: String(body.submissionId ?? ""),
-        approved: body.approved === true,
-        reason: String(body.reason ?? ""),
-        byName: displayName(user),
-      });
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-      return NextResponse.json({ success: true, message: result.message });
-    }
-
-    if (action === "update_company_details" || action === "review_company_change") {
-      if (!canReviewPreconvention(roles)) {
-        return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
-      }
-      const result =
-        action === "update_company_details"
-          ? await updateConventionCompanyDetails({
-              convention,
-              details: body.details,
-              byName: displayName(user),
-            })
-          : await reviewCompanyDetailsChange({
-              convention,
-              approved: body.approved === true,
-              note: String(body.note ?? "").slice(0, 1000),
-              byName: displayName(user),
-            });
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-      return NextResponse.json({
-        success: true,
-        convention: result.convention,
-        message: result.message,
-        signLinks: result.convention.signatures
-          .filter((s) => s.signToken && s.status === "en_attente")
-          .map((s) => ({
-            role: s.role,
-            label: s.label,
-            email: s.signEmail,
-            link: `/stages/signer?token=${encodeURIComponent(s.signToken!)}`,
-          })),
-      });
-    }
-
     if (action === "update_company_contacts") {
       if (!canReviewPreconvention(roles)) {
         return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
@@ -594,19 +512,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         canReviewPreconvention(roles) ||
         canViewAllConventions(roles) ||
         canViewReferentConventions(roles);
-      const posterEmail = user?.primaryEmailAddress?.emailAddress?.trim().toLowerCase() || "";
-      if (
-        !canPost ||
-        !conventionVisibleToUser(
-          convention,
-          roles,
-          posterEmail,
-          gate.ctx.userId,
-          canViewReferentConventions(roles)
-            ? await listPrincipalClassesForUser(gate.ctx.userId)
-            : [],
-        )
-      ) {
+      if (!canPost) {
         return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
       }
       const result = await postStageDiscussionMessage({
@@ -620,7 +526,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         success: true,
         message: result.message,
         discussionMessages: result.convention.discussion?.messages ?? [],
-        convention: conventionForStaff(result.convention, roles),
+        convention: result.convention,
       });
     }
 
@@ -704,11 +610,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         signatureId,
         byName: displayName(user),
         note: String(body.note ?? "").trim() || undefined,
-        paperPdfBase64: String(body.paperPdfBase64 ?? "").trim() || undefined,
-        paperFileName: String(body.paperFileName ?? "").trim().slice(0, 200) || undefined,
-        presentOnPaperSignatureIds: Array.isArray(body.presentOnPaperSignatureIds)
-          ? body.presentOnPaperSignatureIds.map((v: unknown) => String(v)).slice(0, 20)
-          : undefined,
       });
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
       return NextResponse.json({ success: true, convention: result.convention });
@@ -734,21 +635,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
           dossierUrl: `/eleves/dossier/${result.eleveId}`,
         },
       });
-    }
-
-    if (action === "admin_refuse") {
-      if (!canReviewPreconvention(roles)) {
-        return NextResponse.json({ error: "Réservé à l'administratif / direction." }, { status: 403 });
-      }
-      const { refuseStageConvention } = await import("@/app/lib/stage-workflow");
-      const result = await refuseStageConvention({
-        conventionId: id,
-        by: gate.ctx.userId,
-        byName: displayName(user),
-        reason: String(body.reason ?? ""),
-      });
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-      return NextResponse.json({ success: true, convention: result.convention });
     }
 
     if (action === "cancel") {

@@ -36,22 +36,6 @@ function parseParents(body: Record<string, unknown>): PreinscritParentContact[] 
   ];
 }
 
-/** Nouvelle famille : parent 1 complet (prénom, nom, téléphone) ; tout parent avec e-mail a prénom + nom. */
-function nouvelleFamilleChampsManquants(parents: PreinscritParentContact[]): string | null {
-  const t = (v: string | null | undefined) => String(v || "").trim();
-  const p1 = parents[0];
-  if (!p1 || !t(p1.firstName) || !t(p1.lastName) || !t(p1.phone)) {
-    return "Famille non reconnue : prénom, nom et téléphone du parent 1 requis.";
-  }
-  for (let i = 1; i < parents.length; i++) {
-    const p = parents[i]!;
-    if (t(p.email) && (!t(p.firstName) || !t(p.lastName))) {
-      return `Parent ${i + 1} : prénom et nom requis avec l’e-mail.`;
-    }
-  }
-  return null;
-}
-
 /**
  * Création manuelle d’un dossier élève `preinscrit`
  * (identité élève + jusqu’à 4 contacts foyer pour matching RDV inscription).
@@ -91,28 +75,6 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Record<string, unknown>;
   try {
     const parents = parseParents(body);
-    const existingFoyerId = String(body.foyerId || "").trim() || null;
-    if (!existingFoyerId) {
-      // Famille inconnue : on crée le foyer, il faut savoir qui sont les parents.
-      const manque = nouvelleFamilleChampsManquants(parents);
-      if (manque) return NextResponse.json({ error: manque }, { status: 400 });
-    }
-    if (existingFoyerId) {
-      const { foyerMatchesParentEmails } = await import("@/app/lib/foyer-fratrie");
-      const ok =
-        /^[0-9a-f-]{36}$/i.test(existingFoyerId) &&
-        (await foyerMatchesParentEmails({
-          etablissementId: etabId,
-          foyerId: existingFoyerId,
-          emails: parents.map((p) => p.email),
-        }));
-      if (!ok) {
-        return NextResponse.json(
-          { error: "Ce foyer ne partage aucun e-mail avec les parents saisis." },
-          { status: 400 },
-        );
-      }
-    }
     const created = await createElevePreinscrit({
       etablissementId: etabId,
       nom: String(body.nom || ""),
@@ -121,7 +83,6 @@ export async function POST(req: Request) {
       classe: body.classe ? String(body.classe) : null,
       siteId: body.siteId ? String(body.siteId) : null,
       sourcePrefix: "manuel",
-      existingFoyerId,
     });
 
     await recordEleveAccessAudit({
@@ -134,7 +95,6 @@ export async function POST(req: Request) {
       metadata: {
         source: "manuel",
         status: "preinscrit",
-        foyerExistant: Boolean(existingFoyerId),
         parentCount: parents.filter(
           (p) =>
             String(p.email || "").trim() ||

@@ -55,7 +55,7 @@ Contraintes :
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "mistral-small-2603",
+        model: "mistral-small-latest",
         temperature: 0.4,
         response_format: { type: "json_object" },
         messages: [{ role: "user", content: prompt }],

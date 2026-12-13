@@ -6,8 +6,6 @@ import TravelsAssistanceCardSettingsPanel from "@/app/components/travels/Travels
 type TravelsCfg = {
   transportProviders: { name: string; email: string }[];
   pdfFooterText?: string;
-  /** Nouveau circuit « engagement des familles » (désactivé par défaut). */
-  workflowV2Enabled?: boolean;
 };
 
 /** Paramétrage transporteurs — réservé admin global, dans le module Sorties. */

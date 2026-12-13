@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db/index";
 import {
   partenariatEvenement,
@@ -15,9 +15,6 @@ import {
   isInscriptionWindowOpen,
   isPartenariatInscriptionStatus,
   isPartenariatKind,
-  isPaymentStatus,
-  isRefundStatus,
-  partenariatCsv,
   sanitizeCtaLinks,
   sanitizeCycles,
   sanitizeNiveaux,
@@ -32,20 +29,16 @@ import {
   type PartenariatOffrePublicDetail,
   type PartenariatOffreRecord,
   type PartenariatTarif,
-  joinNotifyEmails,
-  parseNotifyEmails,
-  sanitizeFormDocuments,
-  sanitizeFormQuestions,
 } from "@/app/lib/partenariats-types";
 import { loadAppConfig } from "@/app/lib/app-config";
 
-export async function requireEtabId(explicit?: string): Promise<string> {
+async function requireEtabId(explicit?: string): Promise<string> {
   const id = explicit || (await resolveCurrentEtablissementId());
   if (!id) throw new Error("Établissement introuvable (tenant).");
   return id;
 }
 
-export function toIso(d: Date | null | undefined): string | null {
+function toIso(d: Date | null | undefined): string | null {
   if (!d) return null;
   return d.toISOString();
 }
@@ -57,7 +50,7 @@ function parseOptionalDate(raw: string | null | undefined): Date | null {
   return new Date(t);
 }
 
-export async function logoUrlForKey(key: string | null | undefined): Promise<string | null> {
+async function logoUrlForKey(key: string | null | undefined): Promise<string | null> {
   if (!key?.trim()) return null;
   try {
     return (await getSignedReadUrl(key, 3600)) || null;
@@ -66,7 +59,7 @@ export async function logoUrlForKey(key: string | null | undefined): Promise<str
   }
 }
 
-export function mapOffre(
+function mapOffre(
   row: typeof partenariatOffre.$inferSelect,
   logoUrl: string | null = null,
 ): PartenariatOffreRecord {
@@ -95,8 +88,6 @@ export function mapOffre(
     ctaLinks: sanitizeCtaLinks(row.ctaLinks),
     tarifs: sanitizeTarifs(row.tarifs),
     demarche: row.demarche || "",
-    formQuestions: sanitizeFormQuestions(row.formQuestions),
-    formDocuments: sanitizeFormDocuments(row.formDocuments),
     engagementText: row.engagementText || DEFAULT_ENGAGEMENT_TEXT,
     requireSignature: row.requireSignature === 1,
     notifyEmail: row.notifyEmail?.trim() || null,
@@ -105,13 +96,6 @@ export function mapOffre(
     inscriptionClosesAt: toIso(row.inscriptionClosesAt),
     enabled: row.enabled === 1,
     sortOrder: row.sortOrder,
-    creneauxEnabled: row.creneauxEnabled === 1,
-    creneauxLabel: row.creneauxLabel || "Créneau",
-    creneauxChangeDeadlineHours: row.creneauxChangeDeadlineHours ?? 168,
-    partnerLabel: row.partnerLabel || "",
-    partnerLinkActive: Boolean(row.partnerTokenHash),
-    partnerLinkCreatedAt: toIso(row.partnerTokenCreatedAt),
-    currentEtapeId: row.currentEtapeId || null,
     publishedAt: toIso(row.publishedAt),
     createdAt: toIso(row.createdAt) || new Date().toISOString(),
     updatedAt: toIso(row.updatedAt) || new Date().toISOString(),
@@ -135,7 +119,7 @@ function mapEvenement(
   };
 }
 
-export function mapInscription(
+function mapInscription(
   row: typeof partenariatInscription.$inferSelect,
 ): PartenariatInscriptionRecord {
   const status: PartenariatInscriptionStatus = isPartenariatInscriptionStatus(row.status)
@@ -156,28 +140,8 @@ export function mapInscription(
     parentPhone: row.parentPhone || "",
     engagementAcceptedAt: toIso(row.engagementAcceptedAt) || new Date().toISOString(),
     signatureS3Key: row.signatureS3Key || null,
-    eleveId: row.eleveId || null,
-    answers: row.answers && typeof row.answers === "object" ? (row.answers as Record<string, string>) : {},
-    documents: (Array.isArray(row.documents) ? row.documents : []).map((d) => ({
-      docId: d.docId,
-      label: d.label,
-      fileName: d.fileName,
-      size: d.size,
-    })),
-    emailVerifiedAt: toIso(row.emailVerifiedAt),
     status,
     adminNote: row.adminNote || "",
-    paymentStatus: isPaymentStatus(row.paymentStatus) ? row.paymentStatus : "en_attente",
-    refundStatus: isRefundStatus(row.refundStatus) ? row.refundStatus : "",
-    refundLabel: row.refundLabel || "",
-    creneauId: row.creneauId || null,
-    creneauSetBy:
-      row.creneauSetBy === "famille" ||
-      row.creneauSetBy === "partenaire" ||
-      row.creneauSetBy === "etablissement"
-        ? row.creneauSetBy
-        : null,
-    creneauSetAt: toIso(row.creneauSetAt),
     createdAt: toIso(row.createdAt) || new Date().toISOString(),
     updatedAt: toIso(row.updatedAt) || new Date().toISOString(),
   };
@@ -395,17 +359,11 @@ export type UpdatePartenariatOffreInput = {
   engagementText?: string;
   requireSignature?: boolean;
   notifyEmail?: string | null;
-  formQuestions?: unknown;
-  formDocuments?: unknown;
   maxPlaces?: number | null;
   inscriptionOpensAt?: string | null;
   inscriptionClosesAt?: string | null;
   enabled?: boolean;
   sortOrder?: number;
-  creneauxEnabled?: boolean;
-  creneauxLabel?: string;
-  creneauxChangeDeadlineHours?: number;
-  partnerLabel?: string;
 };
 
 export async function updatePartenariatOffre(
@@ -460,8 +418,6 @@ export async function updatePartenariatOffre(
   if (input.ctaLinks !== undefined) patch.ctaLinks = sanitizeCtaLinks(input.ctaLinks);
   if (input.tarifs !== undefined) patch.tarifs = sanitizeTarifs(input.tarifs);
   if (input.demarche !== undefined) patch.demarche = input.demarche.trim().slice(0, 8000);
-  if (input.formQuestions !== undefined) patch.formQuestions = sanitizeFormQuestions(input.formQuestions);
-  if (input.formDocuments !== undefined) patch.formDocuments = sanitizeFormDocuments(input.formDocuments);
   if (input.engagementText !== undefined) {
     patch.engagementText =
       input.engagementText.trim().slice(0, 2000) || DEFAULT_ENGAGEMENT_TEXT;
@@ -470,7 +426,7 @@ export async function updatePartenariatOffre(
     patch.requireSignature = input.requireSignature ? 1 : 0;
   }
   if (input.notifyEmail !== undefined) {
-    patch.notifyEmail = joinNotifyEmails(parseNotifyEmails(input.notifyEmail));
+    patch.notifyEmail = input.notifyEmail?.trim().slice(0, 200) || null;
   }
   if (input.maxPlaces !== undefined) {
     patch.maxPlaces =
@@ -482,20 +438,6 @@ export async function updatePartenariatOffre(
   if (input.inscriptionClosesAt !== undefined) {
     patch.inscriptionClosesAt = parseOptionalDate(input.inscriptionClosesAt);
   }
-  if (input.creneauxEnabled !== undefined) patch.creneauxEnabled = input.creneauxEnabled ? 1 : 0;
-  if (input.creneauxLabel !== undefined) {
-    patch.creneauxLabel = input.creneauxLabel.trim().slice(0, 60) || "Créneau";
-  }
-  if (
-    input.creneauxChangeDeadlineHours !== undefined &&
-    Number.isFinite(input.creneauxChangeDeadlineHours)
-  ) {
-    patch.creneauxChangeDeadlineHours = Math.min(
-      24 * 90,
-      Math.max(0, Math.round(input.creneauxChangeDeadlineHours)),
-    );
-  }
-  if (input.partnerLabel !== undefined) patch.partnerLabel = input.partnerLabel.trim().slice(0, 160);
   if (input.sortOrder !== undefined && Number.isFinite(input.sortOrder)) {
     patch.sortOrder = Math.round(input.sortOrder);
   }
@@ -655,6 +597,7 @@ export async function listPartenariatInscriptions(
       and(
         eq(partenariatInscription.etablissementId, etabId),
         eq(partenariatInscription.offreId, offreId),
+        ne(partenariatInscription.status, "annulee"),
       ),
     )
     .orderBy(desc(partenariatInscription.createdAt));
@@ -675,12 +618,6 @@ export async function updatePartenariatInscriptionStatus(
     updatedAt: new Date(),
   };
   if (adminNote !== undefined) patch.adminNote = adminNote.trim().slice(0, 2000);
-  // Une inscription refusée ou annulée libère sa place sur le créneau.
-  if (status === "refusee" || status === "annulee") {
-    patch.creneauId = null;
-    patch.creneauSetBy = null;
-    patch.creneauSetAt = null;
-  }
 
   const [row] = await db
     .update(partenariatInscription)
@@ -694,53 +631,6 @@ export async function updatePartenariatInscriptionStatus(
     .returning();
   if (!row) throw new Error("Inscription introuvable.");
   return mapInscription(row);
-}
-
-/** Lien court vers la signature d'une inscription de cet établissement et de cette offre. */
-export async function getPartenariatSignatureUrl(
-  offreId: string,
-  inscriptionId: string,
-): Promise<string | null> {
-  if (!isDatabaseConfigured()) return null;
-  const etabId = await requireEtabId();
-  const db = getDb();
-  const rows = await db
-    .select({ key: partenariatInscription.signatureS3Key })
-    .from(partenariatInscription)
-    .where(
-      and(
-        eq(partenariatInscription.id, inscriptionId),
-        eq(partenariatInscription.offreId, offreId),
-        eq(partenariatInscription.etablissementId, etabId),
-      ),
-    )
-    .limit(1);
-  const key = rows[0]?.key;
-  return key ? await getSignedReadUrl(key, 120) : null;
-}
-
-/** Lien court vers un document déposé par une famille (contrôle établissement + offre). */
-export async function getPartenariatDocumentUrl(
-  offreId: string,
-  inscriptionId: string,
-  docId: string,
-): Promise<string | null> {
-  if (!isDatabaseConfigured()) return null;
-  const etabId = await requireEtabId();
-  const db = getDb();
-  const rows = await db
-    .select({ documents: partenariatInscription.documents })
-    .from(partenariatInscription)
-    .where(
-      and(
-        eq(partenariatInscription.id, inscriptionId),
-        eq(partenariatInscription.offreId, offreId),
-        eq(partenariatInscription.etablissementId, etabId),
-      ),
-    )
-    .limit(1);
-  const doc = (rows[0]?.documents || []).find((d) => d.docId === docId);
-  return doc?.s3Key ? await getSignedReadUrl(doc.s3Key, 120) : null;
 }
 
 export async function savePartenariatLogo(
@@ -774,6 +664,94 @@ export async function savePartenariatSignature(
   const key = `partenariats/signatures/${offreId}/${inscriptionId}.${ext}`;
   await putObject(key, buffer, contentType);
   return key;
+}
+
+export type SubmitPartenariatInscriptionInput = {
+  eleveFirstName: string;
+  eleveLastName: string;
+  eleveNiveau?: string;
+  eleveClasse?: string;
+  eleveBirthDate?: string | null;
+  parentFirstName: string;
+  parentLastName: string;
+  parentEmail: string;
+  parentPhone?: string;
+  engagementAccepted: boolean;
+  signatureDataUrl?: string | null;
+};
+
+export async function submitPartenariatInscription(
+  slug: string,
+  input: SubmitPartenariatInscriptionInput,
+): Promise<PartenariatInscriptionRecord> {
+  if (!isDatabaseConfigured()) throw new Error("Base de données non configurée.");
+  const etabId = await requireEtabId();
+  const offre = await getPartenariatOffreBySlug(slug, etabId);
+  if (!offre || !offre.enabled) throw new Error("Offre introuvable.");
+  if (offre.kind !== "inscription") {
+    throw new Error("Cette offre n’accepte pas d’inscription en ligne.");
+  }
+  if (!isInscriptionWindowOpen(offre)) {
+    throw new Error("Les inscriptions sont fermées pour cette offre.");
+  }
+  if (!input.engagementAccepted) {
+    throw new Error("Vous devez accepter l’engagement.");
+  }
+  if (offre.requireSignature && !input.signatureDataUrl?.trim()) {
+    throw new Error("La signature est obligatoire.");
+  }
+
+  const eleveFirstName = input.eleveFirstName.trim().slice(0, 80);
+  const eleveLastName = input.eleveLastName.trim().slice(0, 80);
+  const parentFirstName = input.parentFirstName.trim().slice(0, 80);
+  const parentLastName = input.parentLastName.trim().slice(0, 80);
+  const parentEmail = input.parentEmail.trim().toLowerCase().slice(0, 200);
+  if (!eleveFirstName || !eleveLastName || !parentFirstName || !parentLastName || !parentEmail) {
+    throw new Error("Champs obligatoires manquants.");
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
+    throw new Error("E-mail parent invalide.");
+  }
+
+  const db = getDb();
+  const [row] = await db
+    .insert(partenariatInscription)
+    .values({
+      etablissementId: etabId,
+      offreId: offre.id,
+      eleveFirstName,
+      eleveLastName,
+      eleveNiveau: (input.eleveNiveau || "").trim().slice(0, 40),
+      eleveClasse: (input.eleveClasse || "").trim().slice(0, 40),
+      eleveBirthDate: input.eleveBirthDate?.trim().slice(0, 10) || null,
+      parentFirstName,
+      parentLastName,
+      parentEmail,
+      parentPhone: (input.parentPhone || "").trim().slice(0, 40),
+      engagementAcceptedAt: new Date(),
+      status: "soumise",
+      updatedAt: new Date(),
+    })
+    .returning();
+
+  let signatureKey: string | null = null;
+  if (input.signatureDataUrl?.trim()) {
+    try {
+      signatureKey = await savePartenariatSignature(offre.id, row.id, input.signatureDataUrl);
+      await db
+        .update(partenariatInscription)
+        .set({ signatureS3Key: signatureKey, updatedAt: new Date() })
+        .where(eq(partenariatInscription.id, row.id));
+    } catch (e) {
+      await db
+        .update(partenariatInscription)
+        .set({ status: "annulee", updatedAt: new Date() })
+        .where(eq(partenariatInscription.id, row.id));
+      throw e;
+    }
+  }
+
+  return mapInscription({ ...row, signatureS3Key: signatureKey });
 }
 
 export async function listPublicPartenariatCards(): Promise<{
@@ -858,8 +836,6 @@ export async function getPublicPartenariatDetail(
       ctaLinks: offre.ctaLinks,
       tarifs: offre.tarifs,
       demarche: offre.demarche,
-      formQuestions: offre.formQuestions,
-      formDocuments: offre.formDocuments,
       engagementText: offre.engagementText,
       requireSignature: offre.requireSignature,
       maxPlaces: offre.maxPlaces,
@@ -900,7 +876,8 @@ export function inscriptionsToCsv(rows: PartenariatInscriptionRecord[]): string 
     "created_at",
     "note_admin",
   ];
-  const lines: string[][] = [header];
+  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const lines = [header.join(";")];
   for (const r of rows) {
     lines.push(
       [
@@ -918,8 +895,10 @@ export function inscriptionsToCsv(rows: PartenariatInscriptionRecord[]): string 
         r.engagementAcceptedAt,
         r.createdAt,
         r.adminNote,
-      ].map((c) => String(c)),
+      ]
+        .map((c) => escape(String(c)))
+        .join(";"),
     );
   }
-  return partenariatCsv(lines);
+  return lines.join("\n");
 }

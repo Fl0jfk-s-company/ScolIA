@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Image from "next/image";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppUser, useSessionUser } from "@/app/hooks/useAppUser";
 import { useAdminBootstrap } from "@/app/contexts/admin-bootstrap";
@@ -13,8 +13,6 @@ import AccountSecurityDialog from "@/app/components/Header/AccountSecurityDialog
 import GlobalEleveSearch from "@/app/components/shell/GlobalEleveSearch";
 import GlobalDocsDropZone from "@/app/components/shell/GlobalDocsDropZone";
 import SidebarScoliaBlock from "@/app/components/shell/SidebarScoliaBlock";
-import AnnuaireAppel from "@/app/components/shell/AnnuaireAppel";
-import { peutUtiliserAnnuaireAppel } from "@/app/lib/annuaire-appel-acces";
 import { useEleveDossierModal } from "@/app/components/shell/EleveDossierModalProvider";
 import { QuickLinkIcon } from "@/app/components/Dashboard/ExternalQuickLinks";
 import DashboardWeather from "@/app/components/Dashboard/DashboardWeather";
@@ -108,10 +106,6 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
   const showMessagerie = !supervisionActive && canSeeModule("messagerie");
   const showChannels = !supervisionActive && canSeeModule("channels");
   const showOcr = canSeeModule("agent-ia-ocr");
-  // « Qui appeler ? » : personnel sauf professeurs (la route revérifie).
-  const showAnnuaireAppel = Boolean(
-    isLoaded && isSignedIn && !supervisionActive && peutUtiliserAnnuaireAppel(userRoles),
-  );
 
   const messagingEnabled = Boolean(
     isLoaded && isSignedIn && user && !supervisionActive && (showMessagerie || showChannels),
@@ -234,7 +228,7 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
           />
         </div>
 
-        <div className="space-y-2.5 px-2.5 pb-2">
+        <div className="space-y-2.5 px-2.5 pb-2.5">
           <GlobalEleveSearch
             onSelect={(id) => {
               openEleveModal(id);
@@ -245,7 +239,7 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
         </div>
 
         <nav className="flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-2">
-          <p className="px-3 pb-0.5 pt-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--dash-mid)]">
+          <p className="px-3 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--dash-mid)]">
             Espaces
           </p>
           <Link
@@ -326,7 +320,7 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
             </Link>
           ) : null}
 
-          {(quickLinks.length > 0 || isOrgAdmin || showAnnuaireAppel) && (
+          {(quickLinks.length > 0 || isOrgAdmin) && (
             <div className="pt-3">
               <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--dash-mid)]">
@@ -343,10 +337,9 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
                   </Link>
                 ) : null}
               </div>
-              <div className="flex items-center gap-1">
               {quickLinks.length > 0 ? (
                 <div
-                  className="grid min-w-0 flex-1 gap-0"
+                  className="grid w-full gap-0"
                   style={{
                     gridTemplateColumns: `repeat(${quickLinks.length}, minmax(0, 1fr))`,
                   }}
@@ -379,13 +372,6 @@ export default function IntranetSidebar({ mobileOpen, onCloseMobile }: Props) {
                   Ajouter…
                 </Link>
               ) : null}
-              {/* « Qui contacter ? » : annuaire vocal (personnel sauf professeurs). */}
-              {showAnnuaireAppel ? (
-                <div className="ml-auto border-l border-black/10 pl-1">
-                  <AnnuaireAppel />
-                </div>
-              ) : null}
-              </div>
             </div>
           )}
         </nav>

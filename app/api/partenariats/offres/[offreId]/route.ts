@@ -8,8 +8,7 @@ import {
   listPartenariatInscriptions,
   updatePartenariatOffre,
 } from "@/app/lib/partenariats-db";
-import { PARTENARIAT_KINDS, parseNotifyEmails } from "@/app/lib/partenariats-types";
-import { keepStaffNotifyEmails } from "@/app/lib/partenariats-staff";
+import { PARTENARIAT_KINDS } from "@/app/lib/partenariats-types";
 
 const CtaSchema = z.object({
   label: z.string().min(1).max(120),
@@ -44,20 +43,14 @@ const PatchSchema = z.object({
   ctaLinks: z.array(CtaSchema).optional(),
   tarifs: z.array(TarifSchema).optional(),
   demarche: z.string().max(8000).optional(),
-  formQuestions: z.array(z.unknown()).max(30).optional(),
-  formDocuments: z.array(z.unknown()).max(15).optional(),
   engagementText: z.string().max(2000).optional(),
   requireSignature: z.boolean().optional(),
-  notifyEmail: z.string().max(4000).nullable().optional(),
+  notifyEmail: z.string().max(200).nullable().optional(),
   maxPlaces: z.number().int().nullable().optional(),
   inscriptionOpensAt: z.string().nullable().optional(),
   inscriptionClosesAt: z.string().nullable().optional(),
   enabled: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
-  creneauxEnabled: z.boolean().optional(),
-  creneauxLabel: z.string().max(60).optional(),
-  creneauxChangeDeadlineHours: z.number().int().min(0).max(24 * 90).optional(),
-  partnerLabel: z.string().max(160).optional(),
 });
 
 type Ctx = { params: Promise<{ offreId: string }> };
@@ -85,17 +78,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
   try {
     const { offreId } = await ctx.params;
     const body = PatchSchema.parse(await req.json());
-    if (body.notifyEmail !== undefined) {
-      const wanted = parseNotifyEmails(body.notifyEmail);
-      const kept = await keepStaffNotifyEmails(body.notifyEmail);
-      if (kept.length < wanted.length) {
-        return NextResponse.json(
-          { error: "Seules les personnes de l’établissement ayant un compte ScolIA peuvent être prévenues." },
-          { status: 400 },
-        );
-      }
-      body.notifyEmail = kept.join(", ") || null;
-    }
     const offre = await updatePartenariatOffre(offreId, body);
     return NextResponse.json({ offre });
   } catch (e) {

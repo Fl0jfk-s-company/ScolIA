@@ -350,7 +350,7 @@ async function extractQuoteAmountWithMistral(
         Authorization: `Bearer ${mistralKey}`,
       },
       body: JSON.stringify({
-        model: "mistral-small-2603",
+        model: "mistral-small-latest",
         temperature: 0.1,
         response_format: { type: "json_object" },
         messages: [
@@ -637,14 +637,12 @@ async function extractComptaSheetWithAi(
   try {
     const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
       method: "POST",
-      // Sans délai maximal, un Mistral lent bloquait la fiche compta ~20 s : au-delà, repli sur le préremplissage dossier.
-      signal: AbortSignal.timeout(15_000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${mistralKey}`,
       },
       body: JSON.stringify({
-        model: "mistral-small-2603",
+        model: "mistral-small-latest",
         temperature: 0.1,
         response_format: { type: "json_object" },
         messages: [

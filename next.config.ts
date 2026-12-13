@@ -100,28 +100,10 @@ const nextConfig: NextConfig = {
     ];
     return [
       {
-        // Service worker des notifications : toujours revalidé, portée racine.
-        source: "/sw.js",
-        headers: [
-          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Service-Worker-Allowed", value: "/" },
-        ],
-      },
-      {
         // CSP + COOP + X-Frame-Options : uniquement pages HTML via proxy.ts.
         // Sur les fetch RSC (?_rsc=) Safari bloque sinon (« access control checks »).
         source: "/((?!api/)(?!documents/rentree/).*)",
         headers: securityHeaders,
-      },
-      {
-        // Fil privé des voyages (lien personnel) : jamais indexé, jamais mis en cache, aucun « referrer » transmis.
-        // Déclaré APRÈS la règle générale pour la remplacer sur ce seul chemin.
-        source: "/voyages/famille/fil/:path*",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-          { key: "Cache-Control", value: "no-store" },
-        ],
       },
     ];
   },

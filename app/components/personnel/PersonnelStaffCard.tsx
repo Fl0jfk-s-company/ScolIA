@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "@/app/components/ui/AppLink";
+import Link from "next/link";
 import {
   PERSONNEL_CATEGORY_LABELS,
   type PersonnelIndexEntry,

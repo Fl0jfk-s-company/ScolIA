@@ -1,5 +1,4 @@
 import "server-only";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { TENANT_SLUG_HEADER, type TenantConfig } from "@/app/lib/tenant-types";
@@ -13,24 +12,12 @@ import {
   resolveTenantBySlug,
 } from "@/app/lib/tenant-registry";
 import { isLocalDevHostname } from "@/app/lib/local-host-keys";
-import { tenantCanonicalOrigin, tenantOrigin } from "@/app/lib/tenant-auth-urls";
+import { tenantOrigin } from "@/app/lib/tenant-auth-urls";
 import { isPlatformHostname } from "@/app/lib/platform-hostname";
 import { platformTenantFromEnv } from "@/app/lib/platform-tenant";
 
 /** Tenant courant (une requête serveur). */
-const tenantOverride = new AsyncLocalStorage<TenantConfig>();
-
-/** Exécute `fn` avec un tenant explicite (jobs serveur hors requête HTTP). */
-export function runWithTenant<T>(tenant: TenantConfig, fn: () => Promise<T>): Promise<T> {
-  return tenantOverride.run(tenant, fn);
-}
-
-/** Tenant courant : override explicite (job) sinon celui de la requête (comportement inchangé). */
-export async function getTenant(): Promise<TenantConfig> {
-  return tenantOverride.getStore() ?? getRequestTenant();
-}
-
-const getRequestTenant = cache(async (): Promise<TenantConfig> => {
+export const getTenant = cache(async (): Promise<TenantConfig> => {
   const h = await headers();
   const slug = h.get(TENANT_SLUG_HEADER)?.trim();
   if (slug) {
@@ -58,20 +45,9 @@ const getRequestTenant = cache(async (): Promise<TenantConfig> => {
   }
 });
 
-/**
- * Adresse du tenant courant. Dans une requête : d'après son hôte. Dans une tâche serveur (`runWithTenant`, sans requête,
- * `headers()` lève) : adresse officielle de l'établissement, jamais `NEXT_PUBLIC_APP_URL` (multi-établissements).
- */
 export async function getTenantAppUrl(): Promise<string> {
   const tenant = await getTenant();
-  let h: Awaited<ReturnType<typeof headers>>;
-  try {
-    h = await headers();
-  } catch (err) {
-    const explicit = tenantOverride.getStore();
-    if (!explicit) throw err;
-    return tenantCanonicalOrigin(explicit).replace(/\/$/, "");
-  }
+  const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "";
   if (host) {
     return tenantOrigin(tenant, host).replace(/\/$/, "");
