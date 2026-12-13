@@ -26,6 +26,8 @@ pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
 /// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
+/// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
+pub const CALCULS_PAIE: &str = "/web/paie/calculs";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
@@ -170,6 +172,9 @@ pub const RESTAURATION: &str = "/web/restauration";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
 pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 pub const MES_FACTURES: &str = "/web/mes-factures";
+/// Socle 37 : orientation (droit `orientation.gerer`).
+pub const ORIENTATION: &str = "/web/orientation";
+
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
@@ -500,6 +505,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
     }
+    if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
+        v.push(entree("Calculs de paie", CALCULS_PAIE, NomIcone::Agenda));
+    }
     if droits.personnel && moteur.peut_parametrer_paie() {
         v.push(entree("Campagne de paie", CAMPAGNE_PAIE, NomIcone::Agenda));
     }
@@ -653,6 +661,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("orientation.gerer") {
+        v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
     }
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));

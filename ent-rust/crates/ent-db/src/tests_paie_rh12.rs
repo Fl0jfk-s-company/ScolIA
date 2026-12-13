@@ -525,11 +525,32 @@ async fn calcul_validation_cumuls() {
         ent.paie_valider_a(c.etab, c.gest, SEC, k_oct.id, t(10, 12))
             .await,
     );
-    let v = ent
-        .paie_valider_a(c.etab, c.valid, COMPTA, k_oct.id, t(10, 12))
+    // RH16b : la validation dépose aussitôt les bulletins au coffre des salariés (un par bulletin, rejouable).
+    donner(&ent, c.etab, c.valid, &["paie.valider", "documents.emettre"]).await;
+    let rendu = crate::documents_pdf::RenduPdfDocuments;
+    let cachet = CachetDepot;
+    let moteur = crate::documents_repo::Moteur {
+        rendu: &rendu,
+        cachet: &cachet,
+        url_verification: "https://test.scolia.fr/verifier",
+    };
+    let acteur = crate::Acteur {
+        etablissement_id: c.etab,
+        user_id: c.valid,
+        role: COMPTA,
+    };
+    let (v, depot) = ent
+        .paie_valider_et_deposer_a(&acteur, k_oct.id, t(10, 12), &moteur)
         .await
         .unwrap();
     assert_eq!(v.etat, "valide");
+    let depot = depot.unwrap();
+    assert_eq!((depot.deposes, depot.deja_deposes), (2, 0));
+    let rejeu = ent
+        .rh_deposer_bulletins_a(&acteur, k_oct.id, &moteur)
+        .await
+        .unwrap();
+    assert_eq!((rejeu.deposes, rejeu.deja_deposes), (0, 2));
     // Annuler après validation : refus.
     en_conflit(
         ent.paie_annuler_a(c.etab, c.gest, SEC, k_oct.id, "erreur de saisie", t(10, 13))
@@ -728,4 +749,19 @@ fn invalide_ou_conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) {
         matches!(&r, Err(EntDbError::Refus(..))),
         "attendu un refus métier : {r:?}"
     );
+}
+
+struct CachetDepot;
+
+impl crate::documents::CachetEtablissement for CachetDepot {
+    fn sceller(
+        &self,
+        _: Uuid,
+        pdf: &[u8],
+    ) -> Result<crate::documents::Scelle, crate::documents::ErreurCachet> {
+        Ok(crate::documents::Scelle {
+            octets: pdf.to_vec(),
+            cle_ref: "cle-test".into(),
+        })
+    }
 }
