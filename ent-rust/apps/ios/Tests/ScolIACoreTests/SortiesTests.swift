@@ -57,4 +57,27 @@ final class SortiesTests: XCTestCase {
         XCTAssertEqual(Sorties.libelleEtatSortie("en_cours"), "En cours")
         XCTAssertEqual(Sorties.libelleDestination("frontalier"), "Pays frontalier")
     }
+
+    func testDetailFamilleLimiteAuxChampsFamille() async throws {
+        let s = FauxServeur(["GET /voyages/famille/s2": (200, """
+        {"sortie_id":"s2","titre":"Séjour à Londres","objectifs":"Pratiquer l'anglais","nature":"facultative","forme":"voyage","destination":"etranger","pays":"Royaume-Uni","destination_libelle":"Londres","programme_libelle":"Visites et cours","debut":"2026-06-20T05:00:00Z","fin":"2026-06-23T16:00:00Z","point_rendez_vous":"Parking du lycée","consignes_transport":"Car à 6 h","etat":"ouverte","prix_centimes":45050,"cheques_vacances":true,"places_restantes":3,"documents_demandes":["autorisation_participation","autorisation_soins","droit_image"],"etapes":[{"type":"depart","debut":"2026-06-20T05:00:00Z","fin":null,"lieu":"Lycée"},{"type":"visite","debut":"2026-06-21T08:00:00Z","fin":null,"lieu":null}]}
+        """)])
+        let d = try await client(s).detailSortieFamille("s2")
+        XCTAssertEqual(Sorties.lignesDetail(d), [
+            "Du 20/06/2026 à 07:00 au 23/06/2026 à 18:00", "Londres (Royaume-Uni)", "Sortie facultative",
+            "Objectifs : Pratiquer l'anglais", "Programme : Visites et cours", "Rendez-vous : Parking du lycée",
+            "Transport : Car à 6 h", "Coût : 450,50 € (chèques-vacances acceptés)", "3 places restantes",
+            "Documents demandés : Autorisation de participation, Autorisation de soins, Droit à l'image",
+        ])
+        XCTAssertEqual(d.etapes.map(Sorties.ligneEtape), ["20/06/2026 à 07:00 · Départ · Lycée", "21/06/2026 à 10:00 · Visite"])
+    }
+
+    func testPrixEtPlaces() {
+        XCTAssertEqual(Sorties.prix(nil), "Prix non annoncé")
+        XCTAssertEqual(Sorties.prix(5), "0,05 €")
+        XCTAssertEqual(Sorties.prix(1200), "12,00 €")
+        XCTAssertEqual(Sorties.placesRestantes(0), "Complet")
+        XCTAssertEqual(Sorties.placesRestantes(1), "1 place restante")
+        XCTAssertNil(Sorties.placesRestantes(nil))
+    }
 }

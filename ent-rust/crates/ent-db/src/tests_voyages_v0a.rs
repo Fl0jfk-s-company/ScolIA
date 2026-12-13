@@ -1142,6 +1142,46 @@ async fn famille_ne_voit_que_son_enfant() {
     assert!(c.ent.voyages_famille(&parent).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn famille_detail_limite_au_lien_parent_enfant() {
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
+    let s = c.creer("Sortie au musée", "sans_nuitee").await;
+    c.jusqu_a_ouverte(s.id).await;
+    c.ent
+        .voyage_participants_ajouter(&c.a(c.prof, Role::Prof), s.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let parent = c.a(c.parent, Role::Parent);
+    // Le parent de l'enfant inscrit lit le détail famille (titre, dates, documents demandés).
+    let d = c.ent.voyage_famille_detail(&parent, s.id).await.unwrap();
+    assert_eq!(d.titre, "Sortie au musée");
+    assert_eq!(d.sortie_id, s.id);
+    // Un autre compte (le professeur n'a aucun lien parent-enfant) ne reçoit rien : « introuvable ».
+    let e = c
+        .ent
+        .voyage_famille_detail(&c.a(c.prof, Role::Prof), s.id)
+        .await
+        .unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+    // Un brouillon, même avec un participant, reste invisible d'une famille.
+    let b = c.creer("Futur projet", "sans_nuitee").await;
+    c.ent
+        .voyage_participants_ajouter(&c.a(c.prof, Role::Prof), b.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let e = c.ent.voyage_famille_detail(&parent, b.id).await.unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+    // Identifiant inconnu : même réponse.
+    let e = c
+        .ent
+        .voyage_famille_detail(&parent, Uuid::new_v4())
+        .await
+        .unwrap_err();
+    assert!(est_introuvable(&e), "{e:?}");
+}
+
 // ─────────────────────────── Participants et encadrants ───────────────────────────
 
 #[tokio::test]

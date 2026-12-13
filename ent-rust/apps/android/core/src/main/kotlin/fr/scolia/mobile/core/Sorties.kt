@@ -8,7 +8,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 // ---------- Sorties et voyages, côté famille et élève (socle 42 : voyages) ----------
-// Source : `ent-db/src/voyages_repo.rs` (`VoyageFamille`), `GET /voyages/famille` : les sorties ouvertes, prêtes, en cours
+// Sources : `ent-db/src/voyages_repo.rs` (`VoyageFamille`, `VoyageFamilleDetail`), `GET /voyages/famille` et `GET /voyages/famille/{id}` : les sorties ouvertes, prêtes, en cours
 // ou rentrées où un enfant du compte est inscrit (les propositions, désistements et retraits ne sont pas rendus).
 // **Lecture seule** : l'inscription, les autorisations signées et les paiements se font sur le web (D-003). Le serveur
 // juge qui peut lire. Aucune lecture ne passe par le cache hors ligne.
@@ -27,6 +27,42 @@ data class SortieFamille(
     val etat: String,
     @SerialName("enfant_prenom") val enfantPrenom: String,
     @SerialName("etat_participant") val etatParticipant: String,
+)
+
+/** Une étape du programme (type : depart, depot, reprise, visite, hebergement, retour, reunion, autre). */
+@Serializable
+data class EtapeSortie(
+    val type: String,
+    val debut: String,
+    val fin: String? = null,
+    val lieu: String? = null,
+)
+
+/**
+ * Détail d'une sortie pour la famille (`GET /voyages/famille/{id}`) : jamais la liste des participants, les coordonnées
+ * des accompagnateurs ni les données d'autres élèves.
+ */
+@Serializable
+data class DetailSortieFamille(
+    @SerialName("sortie_id") val sortieId: String,
+    val titre: String,
+    val objectifs: String? = null,
+    val nature: String = "facultative",
+    val forme: String = "sans_nuitee",
+    val destination: String = "proximite",
+    val pays: String? = null,
+    @SerialName("destination_libelle") val destinationLibelle: String? = null,
+    @SerialName("programme_libelle") val programmeLibelle: String? = null,
+    val debut: String,
+    val fin: String,
+    @SerialName("point_rendez_vous") val pointRendezVous: String? = null,
+    @SerialName("consignes_transport") val consignesTransport: String? = null,
+    val etat: String,
+    @SerialName("prix_centimes") val prixCentimes: Long? = null,
+    @SerialName("cheques_vacances") val chequesVacances: Boolean = false,
+    @SerialName("places_restantes") val placesRestantes: Long? = null,
+    @SerialName("documents_demandes") val documentsDemandes: List<String> = emptyList(),
+    val etapes: List<EtapeSortie> = emptyList(),
 )
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
@@ -89,6 +125,59 @@ object Sorties {
         else -> e
     }
 
+    /** « 45,00 € » (centimes) ; « Prix non annoncé » sans prix. */
+    fun prix(centimes: Long?): String {
+        if (centimes == null) return "Prix non annoncé"
+        val euros = centimes / 100
+        val reste = (centimes % 100).toInt()
+        return "$euros,${"%02d".format(reste)} €"
+    }
+
+    fun libelleDocument(code: String) = when (code) {
+        "autorisation_participation" -> "Autorisation de participation"
+        "autorisation_soins" -> "Autorisation de soins"
+        "droit_image" -> "Droit à l'image"
+        else -> code
+    }
+
+    fun libelleEtape(t: String) = when (t) {
+        "depart" -> "Départ"
+        "depot" -> "Dépose"
+        "reprise" -> "Reprise"
+        "visite" -> "Visite"
+        "hebergement" -> "Hébergement"
+        "retour" -> "Retour"
+        "reunion" -> "Réunion"
+        else -> "Étape"
+    }
+
+    fun ligneEtape(e: EtapeSortie): String {
+        val lieu = e.lieu?.trim()?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+        return "${dateHeure(e.debut)} · ${libelleEtape(e.type)}$lieu"
+    }
+
+    fun placesRestantes(n: Long?): String? = when {
+        n == null -> null
+        n <= 0 -> "Complet"
+        n == 1L -> "1 place restante"
+        else -> "$n places restantes"
+    }
+
+    /** Lignes du détail, dans l'ordre d'affichage (les parties absentes sont omises). */
+    fun lignesDetail(d: DetailSortieFamille): List<String> = buildList {
+        add(periode(d.debut, d.fin))
+        val lieu = d.destinationLibelle?.trim()?.takeIf { it.isNotEmpty() } ?: libelleDestination(d.destination)
+        add(lieu + d.pays?.trim()?.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty())
+        add(if (d.nature == "obligatoire") "Sortie obligatoire" else "Sortie facultative")
+        d.objectifs?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Objectifs : $it") }
+        d.programmeLibelle?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Programme : $it") }
+        d.pointRendezVous?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Rendez-vous : $it") }
+        d.consignesTransport?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Transport : $it") }
+        add("Coût : ${prix(d.prixCentimes)}" + if (d.chequesVacances) " (chèques-vacances acceptés)" else "")
+        placesRestantes(d.placesRestantes)?.let { add(it) }
+        if (d.documentsDemandes.isNotEmpty()) add("Documents demandés : " + d.documentsDemandes.joinToString(", ") { libelleDocument(it) })
+    }
+
     /** Par date de départ, puis par prénom (ordre stable à égalité). */
     fun ordonner(l: List<SortieFamille>): List<SortieFamille> =
         l.sortedWith(compareBy<SortieFamille> { instant(it.debut) ?: Instant.EPOCH }.thenBy { it.enfantPrenom })
@@ -115,6 +204,10 @@ object Sorties {
 /** `GET /voyages/famille` : les sorties des enfants du compte (ou de l'élève lui-même). */
 suspend fun ApiClient.sortiesFamille(): List<SortieFamille> =
     get("/voyages/famille", ListSerializer(SortieFamille.serializer()))
+
+/** `GET /voyages/famille/{id}` : le détail limité aux champs famille ; « introuvable » hors lien parent-enfant. */
+suspend fun ApiClient.detailSortieFamille(sortieId: String): DetailSortieFamille =
+    get("/voyages/famille/${ApiClient.seg(sortieId)}", DetailSortieFamille.serializer())
 
 // ---------- Module (registre) ----------
 

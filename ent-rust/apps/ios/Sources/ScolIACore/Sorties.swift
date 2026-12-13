@@ -43,6 +43,65 @@ extension SortieFamille: Identifiable {
     public var id: String { "\(sortieId)-\(enfantPrenom)" }
 }
 
+/// Une étape du programme (type : depart, depot, reprise, visite, hebergement, retour, reunion, autre).
+public struct EtapeSortie: Decodable, Equatable, Sendable {
+    public let type: String
+    public let debut: String
+    public let fin: String?
+    public let lieu: String?
+    public init(type: String, debut: String, fin: String? = nil, lieu: String? = nil) {
+        self.type = type; self.debut = debut; self.fin = fin; self.lieu = lieu
+    }
+}
+
+/// Détail d'une sortie pour la famille (`GET /voyages/famille/{id}`) : jamais la liste des participants, les coordonnées
+/// des accompagnateurs ni les données d'autres élèves.
+public struct DetailSortieFamille: Decodable, Equatable, Sendable {
+    public let sortieId: String
+    public let titre: String
+    public let objectifs: String?
+    public let nature: String
+    public let destination: String
+    public let pays: String?
+    public let destinationLibelle: String?
+    public let programmeLibelle: String?
+    public let debut: String
+    public let fin: String
+    public let pointRendezVous: String?
+    public let consignesTransport: String?
+    public let etat: String
+    public let prixCentimes: Int64?
+    public let chequesVacances: Bool
+    public let placesRestantes: Int64?
+    public let documentsDemandes: [String]
+    public let etapes: [EtapeSortie]
+    enum CodingKeys: String, CodingKey {
+        case sortieId, titre, objectifs, nature, destination, pays, destinationLibelle, programmeLibelle, debut, fin
+        case pointRendezVous, consignesTransport, etat, prixCentimes, chequesVacances, placesRestantes, documentsDemandes, etapes
+    }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        sortieId = try c.decode(String.self, forKey: .sortieId)
+        titre = try c.decode(String.self, forKey: .titre)
+        objectifs = try c.decodeIfPresent(String.self, forKey: .objectifs)
+        nature = try c.decodeIfPresent(String.self, forKey: .nature) ?? "facultative"
+        destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? "proximite"
+        pays = try c.decodeIfPresent(String.self, forKey: .pays)
+        destinationLibelle = try c.decodeIfPresent(String.self, forKey: .destinationLibelle)
+        programmeLibelle = try c.decodeIfPresent(String.self, forKey: .programmeLibelle)
+        debut = try c.decode(String.self, forKey: .debut)
+        fin = try c.decode(String.self, forKey: .fin)
+        pointRendezVous = try c.decodeIfPresent(String.self, forKey: .pointRendezVous)
+        consignesTransport = try c.decodeIfPresent(String.self, forKey: .consignesTransport)
+        etat = try c.decode(String.self, forKey: .etat)
+        prixCentimes = try c.decodeIfPresent(Int64.self, forKey: .prixCentimes)
+        chequesVacances = try c.decodeIfPresent(Bool.self, forKey: .chequesVacances) ?? false
+        placesRestantes = try c.decodeIfPresent(Int64.self, forKey: .placesRestantes)
+        documentsDemandes = try c.decodeIfPresent([String].self, forKey: .documentsDemandes) ?? []
+        etapes = try c.decodeIfPresent([EtapeSortie].self, forKey: .etapes) ?? []
+    }
+}
+
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur décide.
 public enum Sorties {
     public static let prefixeChemins = "/voyages/"
@@ -119,6 +178,64 @@ public enum Sorties {
         }
     }
 
+    /// « 45,00 € » (centimes) ; « Prix non annoncé » sans prix.
+    public static func prix(_ centimes: Int64?) -> String {
+        guard let c = centimes else { return "Prix non annoncé" }
+        return "\(c / 100),\(String(format: "%02d", Int(c % 100))) €"
+    }
+
+    public static func libelleDocument(_ code: String) -> String {
+        switch code {
+        case "autorisation_participation": return "Autorisation de participation"
+        case "autorisation_soins": return "Autorisation de soins"
+        case "droit_image": return "Droit à l'image"
+        default: return code
+        }
+    }
+
+    public static func libelleEtape(_ t: String) -> String {
+        switch t {
+        case "depart": return "Départ"
+        case "depot": return "Dépose"
+        case "reprise": return "Reprise"
+        case "visite": return "Visite"
+        case "hebergement": return "Hébergement"
+        case "retour": return "Retour"
+        case "reunion": return "Réunion"
+        default: return "Étape"
+        }
+    }
+
+    public static func ligneEtape(_ e: EtapeSortie) -> String {
+        let lieu = (e.lieu?.trimmingCharacters(in: .whitespaces)).flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""
+        return "\(dateHeure(e.debut)) · \(libelleEtape(e.type))\(lieu)"
+    }
+
+    public static func placesRestantes(_ n: Int64?) -> String? {
+        guard let n else { return nil }
+        if n <= 0 { return "Complet" }
+        return n == 1 ? "1 place restante" : "\(n) places restantes"
+    }
+
+    /// Lignes du détail, dans l'ordre d'affichage (les parties absentes sont omises).
+    public static func lignesDetail(_ d: DetailSortieFamille) -> [String] {
+        func net(_ s: String?) -> String? {
+            guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            return t
+        }
+        var r = [periode(d.debut, d.fin)]
+        r.append((net(d.destinationLibelle) ?? libelleDestination(d.destination)) + (net(d.pays).map { " (\($0))" } ?? ""))
+        r.append(d.nature == "obligatoire" ? "Sortie obligatoire" : "Sortie facultative")
+        if let o = net(d.objectifs) { r.append("Objectifs : \(o)") }
+        if let p = net(d.programmeLibelle) { r.append("Programme : \(p)") }
+        if let p = net(d.pointRendezVous) { r.append("Rendez-vous : \(p)") }
+        if let t = net(d.consignesTransport) { r.append("Transport : \(t)") }
+        r.append("Coût : \(prix(d.prixCentimes))" + (d.chequesVacances ? " (chèques-vacances acceptés)" : ""))
+        if let p = placesRestantes(d.placesRestantes) { r.append(p) }
+        if !d.documentsDemandes.isEmpty { r.append("Documents demandés : " + d.documentsDemandes.map(libelleDocument).joined(separator: ", ")) }
+        return r
+    }
+
     /// Par date de départ, puis par prénom (ordre stable à égalité).
     public static func ordonner(_ l: [SortieFamille]) -> [SortieFamille] {
         l.enumerated().sorted { a, b in
@@ -153,6 +270,8 @@ public enum Sorties {
 public extension ApiClient {
     /// `GET /voyages/famille` : les sorties des enfants du compte (ou de l'élève lui-même).
     func sortiesFamille() async throws -> [SortieFamille] { try await get("/voyages/famille") }
+    /// `GET /voyages/famille/{id}` : le détail limité aux champs famille ; « introuvable » hors lien parent-enfant.
+    func detailSortieFamille(_ sortieId: String) async throws -> DetailSortieFamille { try await get("/voyages/famille/\(seg(sortieId))") }
 }
 
 // MARK: - Module (registre)

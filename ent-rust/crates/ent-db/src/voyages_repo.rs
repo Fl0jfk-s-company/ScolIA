@@ -454,6 +454,66 @@ pub struct TableauDirection {
     pub bloquees_proches: Vec<SortieResume>,
 }
 
+/// Une étape du programme vue par la famille : ni note interne ni exigence d'appel.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct EtapeFamille {
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    pub type_etape: String,
+    pub debut: DateTime<Utc>,
+    pub fin: Option<DateTime<Utc>>,
+    pub lieu: Option<String>,
+}
+
+/// Ce qu'une famille voit d'une sortie de son enfant : destination, dates, programme, prix, places restantes et
+/// documents demandés. **Jamais** la liste des participants, les coordonnées des accompagnateurs, ni les données
+/// d'autres élèves (décision du 2026-12-13).
+#[derive(Debug, Clone, Serialize)]
+pub struct VoyageFamilleDetail {
+    pub sortie_id: Uuid,
+    pub titre: String,
+    pub objectifs: Option<String>,
+    pub nature: String,
+    pub forme: String,
+    pub destination: String,
+    pub pays: Option<String>,
+    pub destination_libelle: Option<String>,
+    pub programme_libelle: Option<String>,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub point_rendez_vous: Option<String>,
+    pub consignes_transport: Option<String>,
+    pub etat: String,
+    /// Prix annoncé courant, en centimes (rang le plus élevé du prix figé) ; absent tant qu'il n'est pas annoncé.
+    pub prix_centimes: Option<i64>,
+    /// Chèques-vacances acceptés (réglage de l'établissement).
+    pub cheques_vacances: bool,
+    /// Places restantes ; absent si la sortie n'a pas de plafond.
+    pub places_restantes: Option<i64>,
+    /// Documents et autorisations demandés (`autorisation_participation`, `autorisation_soins`, `droit_image`).
+    pub documents_demandes: Vec<String>,
+    pub etapes: Vec<EtapeFamille>,
+}
+
+#[derive(Debug, FromRow)]
+struct LigneDetailFamille {
+    id: Uuid,
+    titre: String,
+    objectifs: Option<String>,
+    nature: String,
+    forme: String,
+    destination: String,
+    pays: Option<String>,
+    destination_libelle: Option<String>,
+    programme_libelle: Option<String>,
+    debut: DateTime<Utc>,
+    fin: DateTime<Utc>,
+    point_rendez_vous: Option<String>,
+    consignes_transport: Option<String>,
+    etat: String,
+    places: Option<i32>,
+}
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct VoyageFamille {
     pub sortie_id: Uuid,
@@ -3275,6 +3335,116 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    /// Détail d'une sortie pour la famille (ou l'élève lui-même) : réservé aux comptes liés à un enfant dont la
+    /// participation n'est ni désistée ni retirée. Tout autre cas : « introuvable » (aucun indice d'existence).
+    pub async fn voyage_famille_detail(
+        &self,
+        a: &Acteur<'_>,
+        sortie_id: Uuid,
+    ) -> Result<VoyageFamilleDetail, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let l = sqlx::query_as::<_, LigneDetailFamille>(
+            "SELECT s.id, s.titre, s.objectifs, s.nature, s.forme, s.destination, s.pays, s.destination_libelle,
+                    s.programme_libelle, s.debut, s.fin, s.point_rendez_vous, s.consignes_transport, s.etat, s.places
+               FROM ent_sortie s
+              WHERE s.etablissement_id = $1 AND s.id = $3
+                AND s.etat IN ('ouverte','prete','en_cours','rentree')
+                AND EXISTS (
+                    SELECT 1 FROM ent_sortie_participant sp
+                     WHERE sp.etablissement_id = $1 AND sp.sortie_id = s.id
+                       AND sp.etat NOT IN ('desiste','retire')
+                       AND (EXISTS (SELECT 1 FROM ent_eleve_lien l
+                                     WHERE l.etablissement_id = $1 AND l.eleve_id = sp.eleve_id AND l.user_id = $2
+                                       AND l.suspendu_le IS NULL
+                                       AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
+                                       AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1)))
+                         OR EXISTS (SELECT 1 FROM ent_eleve_compte c
+                                     WHERE c.etablissement_id = $1 AND c.eleve_id = sp.eleve_id AND c.user_id = $2)))",
+        )
+        .bind(a.etablissement_id)
+        .bind(a.user_id)
+        .bind(sortie_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let prix_centimes: Option<i64> = sqlx::query_scalar(
+            "SELECT montant_centimes FROM ent_sortie_prix_fige
+              WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY rang DESC LIMIT 1",
+        )
+        .bind(a.etablissement_id)
+        .bind(l.id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        let cheques_vacances: bool = sqlx::query_scalar(
+            "SELECT cheques_vacances FROM ent_sortie_argent_reglage WHERE etablissement_id = $1",
+        )
+        .bind(a.etablissement_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .unwrap_or(false);
+        let inscrits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_sortie_participant
+              WHERE etablissement_id = $1 AND sortie_id = $2 AND etat IN ('inscrit','pret','bloque')",
+        )
+        .bind(a.etablissement_id)
+        .bind(l.id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let campagne: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT avec_image, avec_soins FROM ent_sortie_campagne WHERE etablissement_id = $1 AND sortie_id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(l.id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        let etapes = sqlx::query_as::<_, EtapeFamille>(
+            "SELECT type, debut, fin, lieu FROM ent_sortie_etape
+              WHERE etablissement_id = $1 AND sortie_id = $2 ORDER BY ordre",
+        )
+        .bind(a.etablissement_id)
+        .bind(l.id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        let mut documents_demandes = Vec::new();
+        if let Some((image, soins)) = campagne {
+            documents_demandes.push("autorisation_participation".to_string());
+            if soins {
+                documents_demandes.push("autorisation_soins".to_string());
+            }
+            if image {
+                documents_demandes.push("droit_image".to_string());
+            }
+        }
+        Ok(VoyageFamilleDetail {
+            sortie_id: l.id,
+            titre: l.titre,
+            objectifs: l.objectifs,
+            nature: l.nature,
+            forme: l.forme,
+            destination: l.destination,
+            pays: l.pays,
+            destination_libelle: l.destination_libelle,
+            programme_libelle: l.programme_libelle,
+            debut: l.debut,
+            fin: l.fin,
+            point_rendez_vous: l.point_rendez_vous,
+            consignes_transport: l.consignes_transport,
+            etat: l.etat,
+            prix_centimes,
+            cheques_vacances,
+            places_restantes: l.places.map(|p| (i64::from(p) - inscrits).max(0)),
+            documents_demandes,
+            etapes,
+        })
     }
 
     /// VOY-170 (NX-59), version V0a **sans fichier** : le texte de la circulaire aux familles, généré
