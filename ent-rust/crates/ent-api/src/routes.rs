@@ -1025,6 +1025,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh12::routes());
     // Socle 49 (paie), module temps et variables (RH3b, RH4a, RH4b, RH4c) : `paie_rh_temps.rs`.
     let r = r.merge(crate::paie_rh_temps::routes());
+    // Socle 49 (paie), recette parallèle (RH5, RH22) : `paie_rh22.rs`.
+    let r = r.merge(crate::paie_rh22::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))

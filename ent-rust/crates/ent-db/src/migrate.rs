@@ -917,6 +917,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2987_paie_rh3b_acquisition_heures"),
     m!("2988_paie_rh4a_periode_variables"),
     m!("2989_paie_rh4bc_decisions_arret"),
+    // Socle 49 (paie), lots RH5 et RH22 (2998 : comparaison avec le résultat officiel, écarts expliqués, import en ajout seul).
+    m!("2998_paie_rh22_recette_parallele"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

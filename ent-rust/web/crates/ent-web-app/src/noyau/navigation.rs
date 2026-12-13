@@ -28,6 +28,8 @@ pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
+pub const RECETTE_PAIE: &str = "/web/paie/recette";
 /// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
 pub const VARIABLES_PAIE: &str = "/web/paie/variables";
 /// Mes variables de paie (socle 49, RH4b) : le salarié voit les siennes et les conteste.
@@ -512,6 +514,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MES_VARIABLES_PAIE,
             NomIcone::Agenda,
         ));
+    }
+    if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
+        v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && (moteur.peut_gerer_variables_paie() || moteur.peut_arreter_paie()) {
         v.push(entree(

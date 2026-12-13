@@ -86,6 +86,7 @@ pub mod paie_moi;
 pub mod paie_rh;
 pub mod paie_rh16;
 pub mod paie_rh21;
+pub mod paie_rh22;
 pub mod paie_rh6;
 pub mod paie_rh7;
 pub mod paiements_mandats;
