@@ -1239,6 +1239,8 @@ mod tests_ia_plans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_commandes;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ia_copilote;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ia_incidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_confirmation;

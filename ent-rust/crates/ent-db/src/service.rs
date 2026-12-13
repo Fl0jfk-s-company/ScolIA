@@ -20268,6 +20268,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .await;
         self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
             .await?;
+        // CH4c : une question fréquente est une tâche **sans modèle** du registre ; le journal de l'IA la trace à chaque question
+        // (acteur, tâche, mode, issue : jamais le texte). Elle ne dépend ni de l'activation de l'assistant ni du modèle (R-CH25).
+        if let Err(e) = self
+            .ia_tracer_demande(
+                etablissement_id,
+                actor_user_id,
+                crate::copilote_garde::TACHE_QUESTION_FREQUENTE,
+                false,
+                !reponse.refusee,
+                crate::ia_repo::MesureIa::default(),
+            )
+            .await
+        {
+            // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
+            tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");
+        }
         Ok(reponse)
     }
 
@@ -20329,9 +20345,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // DI-01 : moteur D-017 ; DI-02 : l'effectif d'une classe n'est donné que si tous ses élèves
                 // sont dans la portée de la personne ; sinon réponse identique à « classe inconnue ».
                 let portee = self
-                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::ElevesLire)
+                    .eleves_autorises(etablissement_id, actor_user_id, role, crate::copilote_garde::droit_de(crate::copilote_garde::CAP_EFFECTIF).ok_or(EntDbError::Forbidden)?)
                     .await?;
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await?
+                if !self.copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_EFFECTIF, false).await?
                     || matches!(&portee, Some(ids) if ids.is_empty())
                 {
                     ReponseCopilote::refus("effectif", question)
@@ -20393,9 +20409,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
                 let portee = self
-                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
+                    .eleves_autorises(etablissement_id, actor_user_id, role, crate::copilote_garde::droit_de(crate::copilote_garde::CAP_ABSENCES).ok_or(EntDbError::Forbidden)?)
                     .await?;
-                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await?
+                if !self.copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_ABSENCES, true).await?
                     || matches!(&portee, Some(ids) if ids.is_empty())
                 {
                     ReponseCopilote::refus("absences_non_justifiees", question)
@@ -20496,7 +20512,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // DI-01 (D-017) ; DI-06 : un compteur et un montant, aucun nom de famille tant que le port de
                 // lecture du socle 24 (confidentialité de foyer) n'existe pas.
                 if !self
-                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire)
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_IMPAYES, false)
                     .await?
                 {
                     ReponseCopilote::refus("impayes", question)
@@ -20526,7 +20542,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             copilote::Intention::SansCompte => {
                 if !self
-                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_SANS_COMPTE, false)
                     .await?
                 {
                     ReponseCopilote::refus("sans_compte", question)
@@ -20547,6 +20563,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // Socle 13, lot D14 : les anciennes alertes CPE sont retirées ; la question lit les alertes de vigilance
             // non closes (lot D10, `discipline.alertes.lire`), avec les droits de l'acteur.
             copilote::Intention::AlertesCpe => {
+                if !self
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_ALERTES_CPE, true)
+                    .await?
+                {
+                    ReponseCopilote::refus("alertes_cpe", question)
+                } else {
                 match self
                     .discipline_alertes_for_actor(etablissement_id, actor_user_id, role, false, None)
                     .await
@@ -20563,6 +20585,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             json!({ "alertes_cpe": n }),
                         )
                     }
+                }
                 }
             }
         };

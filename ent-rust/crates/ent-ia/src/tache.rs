@@ -73,6 +73,25 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 1500,
         version_consignes: 1,
     },
+    // CH4c : les questions fréquentes du copilote, **sans modèle** (déterministes, classe locale, servies même si le modèle est coupé, R-CH25).
+    // `POST /copilote/ask` reste la façade ; ses droits sont ceux de ces capacités.
+    Tache {
+        code: "question.frequente",
+        capacites: &[
+            "copilote.effectif.lire",
+            "copilote.absences_a_traiter.lire",
+            "copilote.impayes.compter",
+            "copilote.sans_compte.compter",
+            "copilote.alertes_cpe.compter",
+        ],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
 ];
 
 pub fn tache(code: &str) -> Option<&'static Tache> {

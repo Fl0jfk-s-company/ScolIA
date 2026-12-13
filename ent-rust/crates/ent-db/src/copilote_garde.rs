@@ -19,6 +19,21 @@ pub const DOMAINE_JOURNAL_COPILOTE: &str = "copilote";
 /// Plafond d'une liste nominative servie par le copilote (DI-05).
 pub const COPILOTE_PLAFOND_LISTE: usize = 50;
 
+/// CH4c : identifiants des capacités du registre qui portent les questions fréquentes. Le copilote n'a **aucun contrôle de droits
+/// propre** : les droits exigés sont ceux déclarés par ces capacités (`ent_ia::registre`).
+pub const CAP_EFFECTIF: &str = "copilote.effectif.lire";
+pub const CAP_ABSENCES: &str = "copilote.absences_a_traiter.lire";
+pub const CAP_IMPAYES: &str = "copilote.impayes.compter";
+pub const CAP_SANS_COMPTE: &str = "copilote.sans_compte.compter";
+pub const CAP_ALERTES_CPE: &str = "copilote.alertes_cpe.compter";
+/// Tâche sans modèle qui regroupe ces capacités (journal IA).
+pub const TACHE_QUESTION_FREQUENTE: &str = "question.frequente";
+
+/// Le droit (le premier et seul) que déclare la capacité du registre.
+pub fn droit_de(capacite_id: &str) -> Option<ent_auth::Action> {
+    ent_ia::capacite(capacite_id).and_then(|c| c.droits.first().copied())
+}
+
 /// Issue de la résolution d'une classe citée dans une question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClasseResolue {
@@ -44,6 +59,32 @@ pub fn cle_classe(texte: &str) -> String {
 }
 
 impl PgEnt {
+    /// CH4c : la personne détient-elle **tous** les droits que la capacité du registre déclare ? (`quelconque` : à n'importe quelle portée,
+    /// la portée fine étant ensuite appliquée par `eleves_autorises`.) Une capacité inconnue refuse.
+    pub(crate) async fn copilote_capacite_autorisee(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        capacite_id: &str,
+        quelconque: bool,
+    ) -> Result<bool, EntDbError> {
+        let Some(c) = ent_ia::capacite(capacite_id) else {
+            return Ok(false);
+        };
+        for d in c.droits {
+            let ok = if quelconque {
+                self.a_action_quelconque(etab, user, role, *d).await?
+            } else {
+                self.a_action_etablissement(etab, user, role, *d).await?
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// DI-07 : classe de l'année contenant `jour`, retrouvée par son **code** exact (ou son libellé complet),
     /// jamais par fragment. Une classe archivée est ignorée. Plusieurs correspondances → choix.
     pub(crate) async fn copilote_resoudre_classe(
