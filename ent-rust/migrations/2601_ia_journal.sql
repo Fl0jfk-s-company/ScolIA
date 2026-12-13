@@ -63,7 +63,7 @@ CREATE OR REPLACE FUNCTION ent_ia_journal_ajout_seul() RETURNS trigger AS $$
 BEGIN
     RAISE EXCEPTION '% est en ajout seul (% interdit)', TG_TABLE_NAME, TG_OP USING ERRCODE = '42501';
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
 
 CREATE OR REPLACE TRIGGER ent_ia_journal_ajout_seul_trg BEFORE UPDATE OR DELETE ON public.ent_ia_journal
     FOR EACH ROW EXECUTE FUNCTION ent_ia_journal_ajout_seul();
