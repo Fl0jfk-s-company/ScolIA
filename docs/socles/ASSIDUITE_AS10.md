@@ -20,10 +20,11 @@ Le téléphone note chaque geste comme une **opération** (`operation_id` UUID g
 
 - Web : `/web/assiduite/conflits` (lien depuis l'accueil Assiduité) : liste des conflits, appliquer avec motif ou écarter.
 - Mobile (Android et iOS) : cœur du journal local `JournalAppelHorsLigne` (notation des gestes, lot, bilan, export et import pour la persistance, effacement), appel d'API, textes d'écran ; tests Kotlin et Swift.
+- Mobile, écran d'appel (Android Compose et iOS SwiftUI) : un geste qui échoue faute de réseau est noté dans le journal (« enregistré sur le téléphone, non envoyé », compteur et bouton « Envoyer maintenant ») ; tant que des gestes attendent, les suivants s'ajoutent au journal dans l'ordre et tout part en un lot ; « Valider l'appel » avec des gestes en attente valide dans le même lot. Journal relu au démarrage, stocké dans le cache chiffré de l'appli, expirant à minuit, effacé à la déconnexion, à la perte de session et à l'oubli de l'établissement (R-AS32).
 
 ## Limites assumées
 
-- **Écrans mobiles** : le journal et l'envoi sont dans le cœur partagé ; le branchement dans l'écran d'appel (saisie sans réseau, indicateur « non envoyé », stockage chiffré effacé à minuit) reste à faire dans un lot suivant.
+- **Écrans mobiles** : l'appel doit être ouvert avec du réseau (l'ouverture n'est pas différable) ; la version de base de la ligne n'est pas encore transmise par l'écran (le serveur compare alors à son propre suivi) ; Compose et SwiftUI ne sont compilés que par la CI.
 - Pas de lien avec la session d'appareil du socle 11 (appareil révoqué) ; l'avis aux familles d'un appel reçu après la demi-journée ne précise pas encore l'heure de la séance ; purge à trois mois non programmée ; la feuille d'appel web n'envoie pas encore un seul lot (fin de DA-22 côté web).
 - Pas de tâche de vérification à la vie scolaire pour un lot refusé.
 
