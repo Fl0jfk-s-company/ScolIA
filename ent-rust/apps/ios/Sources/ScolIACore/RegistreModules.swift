@@ -7,6 +7,7 @@ public enum RegistreModules {
         ModulesHistoriques.declarations + [
             .documents,
             .ecrireFamille,
+            .examens,
             .finSeance,
             .personnesAutorisees,
             declarationNotifications,

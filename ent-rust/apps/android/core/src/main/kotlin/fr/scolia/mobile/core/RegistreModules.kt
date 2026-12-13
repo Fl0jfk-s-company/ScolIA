@@ -9,6 +9,7 @@ object RegistreModules {
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
         DECLARATION_DOCUMENTS,
         DECLARATION_ECRIRE_FAMILLE,
+        DECLARATION_EXAMENS,
         DECLARATION_FIN_SEANCE,
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,
