@@ -14,9 +14,13 @@ mod construction;
 mod desaccords;
 pub mod modele;
 mod reponse;
+mod resultats;
 
 pub use desaccords::PageDesaccords;
 pub use reponse::{PageFrmARepondre, PageFrmRepondre};
+pub use resultats::{
+    PageFrmRepondreAnonyme, PageFrmResultats, PageFrmResultatsPublie, PageFrmResultatsPublies,
+};
 
 use ent_types::frm::{FrmFormulaireDto, FrmModeleDto, ReglagesFrmBody};
 use ent_web_api::ApiError;
@@ -189,6 +193,7 @@ fn CreerFormulaire(
                     options=vec![
                         ("nominatif".to_string(), "Nominatif".to_string()),
                         ("confidentiel".to_string(), "Confidentiel (réservé à un destinataire)".to_string()),
+                        ("anonyme".to_string(), "Sondage anonyme (collecte ; une réponse par personne ou par élève)".to_string()),
                     ]
                 />
                 <ChampTexte id="frm-ouverture" libelle="Ouverture" valeur=ouverture genre="date"/>
@@ -331,6 +336,7 @@ fn FicheFormulaire(
     let g = gestes(&f, peut_valider);
     let id = f.id;
     let statut = f.statut.clone();
+    let avec_resultats = f.version_publiee.is_some();
     view! {
         <EnTetePage
             surtitre="Formulaire".to_string()
@@ -352,6 +358,11 @@ fn FicheFormulaire(
         <Structure id=id modifiable=g.modifier structure=structure ecriture=ecriture/>
         <Audience id=id modifiable=g.modifier apercu=apercu ecriture=ecriture/>
         <CycleDeVie f=f g=g ecriture=ecriture apercu=apercu/>
+        {avec_resultats.then(|| view! {
+            <p>
+                <a href=format!("{}/{}/resultats", navigation::FORMULAIRES_FRM, id)>"Voir les résultats"</a>
+            </p>
+        })}
     }
 }
 

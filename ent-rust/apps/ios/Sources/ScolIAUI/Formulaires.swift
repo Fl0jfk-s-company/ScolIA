@@ -87,16 +87,17 @@ private struct RemplirFormulaire: View {
             }
         }
         Section {
+            if a.anonyme { Text(Formulaires.noticeAnonyme).font(.footnote).foregroundStyle(.secondary) }
             if !web.isEmpty {
                 Text("À terminer sur le web : " + web.map(\.libelle).joined(separator: " ; ") + ". Ouvrez ScolIA sur un ordinateur pour envoyer ce formulaire.")
                     .foregroundStyle(.red)
             }
             if let e = erreur { MessageErreur(texte: e) }
-            Button(a.dejaRepondu ? "Remplacer ma réponse" : "Envoyer") {
+            Button(a.anonyme ? "Envoyer ma participation" : (a.dejaRepondu ? "Remplacer ma réponse" : "Envoyer")) {
                 tente = true
                 if erreurs.isEmpty && web.isEmpty { confirmer = true }
             }
-            .disabled(envoi || !web.isEmpty)
+            .disabled(envoi || !web.isEmpty || (a.anonyme && a.dejaRepondu))
         }
         .confirmationDialog(a.dejaRepondu ? "Remplacer votre réponse ?" : "Envoyer votre réponse ?", isPresented: $confirmer, titleVisibility: .visible) {
             Button("Envoyer") {
@@ -106,8 +107,12 @@ private struct RemplirFormulaire: View {
                 Task { @MainActor in
                     defer { envoi = false }
                     do {
-                        recu = try await modele.cles.executer(Formulaires.intention(formulaireId: a.formulaireId, corps)) { k in
-                            try await modele.client!.repondreFormulaire(a.formulaireId, corps, cle: k)
+                        if a.anonyme {
+                            recu = try await modele.client!.repondreFormulaireAnonyme(a.formulaireId, Formulaires.corpsAnonyme(corps))
+                        } else {
+                            recu = try await modele.cles.executer(Formulaires.intention(formulaireId: a.formulaireId, corps)) { k in
+                                try await modele.client!.repondreFormulaire(a.formulaireId, corps, cle: k)
+                            }
                         }
                         fini()
                     } catch ErreurApi.nonAuthentifie {
