@@ -100,7 +100,7 @@ pub struct AccesMajeurLigne {
 
 impl PgEnt {
     /// Entre dans une opération du lot : droit, niveau 1 actif, transaction ouverte.
-    async fn psy_ouvrir(
+    pub(crate) async fn psy_ouvrir(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -132,7 +132,7 @@ impl PgEnt {
     }
 
     /// Vrai si l'utilisateur est un titulaire à autorité parentale active de l'élève.
-    async fn psy_titulaire(
+    pub(crate) async fn psy_titulaire(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
         eleve: Uuid,

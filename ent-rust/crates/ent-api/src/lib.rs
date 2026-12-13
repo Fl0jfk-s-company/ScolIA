@@ -140,6 +140,7 @@ mod suivi_so2;
 mod suivi_so3;
 mod suivi_so4;
 mod suivi_so5;
+mod suivi_so6;
 mod suivi_so11;
 mod orientation_or1;
 mod orientation_or2;

@@ -803,3 +803,65 @@ impl ApiClient {
         .await
     }
 }
+
+// ── SO6 : fonds social ─────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BudgetFondsDto {
+    pub exercice_id: Uuid,
+    pub annee: i32,
+    pub credit_cantine_centimes: i64,
+    pub credit_general_centimes: i64,
+    pub engage_cantine_centimes: i64,
+    pub engage_general_centimes: i64,
+    pub applique_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AAppliquerDto {
+    pub decision_id: Uuid,
+    pub numero_anonyme: String,
+    pub eleve_id: Uuid,
+    pub nature_code: String,
+    pub montant_accorde_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonAideDto {
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_demande_centimes: i64,
+    pub deposee_le: DateTime<Utc>,
+    pub etat: String,
+    pub montant_accorde_centimes: Option<i64>,
+}
+
+impl ApiClient {
+    /// `GET /suivi/fonds-social/exercices` : crédits, engagés et appliqués (agrégats).
+    pub async fn suivi_fonds_budget(&self) -> Result<Vec<BudgetFondsDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/fonds-social/exercices", None)
+            .await
+    }
+
+    /// `GET /suivi/fonds-social/a-appliquer` : décisions accordées à appliquer (gestionnaire).
+    pub async fn suivi_fonds_a_appliquer(&self) -> Result<Vec<AAppliquerDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/fonds-social/a-appliquer", None)
+            .await
+    }
+
+    /// `POST /suivi/fonds-social/decisions/{id}/application` (204).
+    pub async fn suivi_fonds_appliquer(&self, decision: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/fonds-social/decisions/{decision}/application"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /suivi/fonds-social/mes-aides` : les demandes d'aide de la famille.
+    pub async fn suivi_fonds_mes_aides(&self) -> Result<Vec<MonAideDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/fonds-social/mes-aides", None)
+            .await
+    }
+}

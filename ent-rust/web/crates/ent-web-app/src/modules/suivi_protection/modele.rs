@@ -499,9 +499,45 @@ pub fn controle_duree_entretien(saisie: &str) -> Result<i32, String> {
     }
 }
 
+/// Nature d'une aide du fonds social.
+pub fn libelle_nature_aide(code: &str) -> &'static str {
+    match code {
+        "cantine" => "Cantine",
+        "internat" => "Internat",
+        "voyage" => "Voyage",
+        "fournitures" => "Fournitures",
+        "transport" => "Transport",
+        _ => "Aide",
+    }
+}
+
+/// État d'une demande d'aide, tel que la famille le lit.
+pub fn etat_aide_libelle(code: &str) -> &'static str {
+    match code {
+        "deposee" => "Demande déposée",
+        "en_commission" => "Dossier instruit, en attente de la commission",
+        "decidee" => "Décision prise",
+        "appliquee" => "Aide appliquée",
+        _ => "En cours",
+    }
+}
+
+/// Montant en centimes, affiché en euros (« 12,50 € »).
+pub fn montant_euros(centimes: i64) -> String {
+    format!("{},{:02} €", centimes / 100, (centimes % 100).abs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aides_libelles_et_montants() {
+        assert_eq!(montant_euros(1250), "12,50 €");
+        assert_eq!(montant_euros(5), "0,05 €");
+        assert_eq!(libelle_nature_aide("voyage"), "Voyage");
+        assert_eq!(etat_aide_libelle("appliquee"), "Aide appliquée");
+    }
 
     #[test]
     fn entretien_nature_et_duree() {

@@ -401,6 +401,11 @@ pub enum Action {
     SuiviPsySaisir,
     SuiviAccesMajeurGerer,
     SuiviCommunicationLire,
+    SuiviFondsInstruire,
+    SuiviFondsGerer,
+    SuiviFondsDecider,
+    SuiviFondsAppliquer,
+    SuiviAideDemander,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -1007,7 +1012,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 419] = [
+    pub const TOUTES: [Action; 424] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1387,6 +1392,11 @@ impl Action {
         Action::SuiviPsySaisir,
         Action::SuiviAccesMajeurGerer,
         Action::SuiviCommunicationLire,
+        Action::SuiviFondsInstruire,
+        Action::SuiviFondsGerer,
+        Action::SuiviFondsDecider,
+        Action::SuiviFondsAppliquer,
+        Action::SuiviAideDemander,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1651,6 +1661,11 @@ impl Action {
             Self::SuiviPsySaisir => "suivi.psy.saisir",
             Self::SuiviAccesMajeurGerer => "suivi.acces_majeur.gerer",
             Self::SuiviCommunicationLire => "suivi.communication.lire",
+            Self::SuiviFondsInstruire => "suivi.fonds_social.instruire",
+            Self::SuiviFondsGerer => "suivi.fonds_social.gerer",
+            Self::SuiviFondsDecider => "suivi.fonds_social.decider",
+            Self::SuiviFondsAppliquer => "suivi.fonds_social.appliquer",
+            Self::SuiviAideDemander => "suivi.aide.demander",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2076,6 +2091,11 @@ impl Action {
             Self::SuiviPsySaisir => "Suivi psychologique : entretiens, suivis, consentements et communications (sans note clinique)",
             Self::SuiviAccesMajeurGerer => "Suivi social : élève majeur, ouvrir ou retirer l'accès d'un titulaire à ses communications",
             Self::SuiviCommunicationLire => "Suivi social : lire les communications du psychologue adressées au titulaire",
+            Self::SuiviFondsInstruire => "Fonds social : instruire les demandes d'aide (assistante sociale du cercle social)",
+            Self::SuiviFondsGerer => "Fonds social : ouvrir les exercices, composer les séances et suivre le budget",
+            Self::SuiviFondsDecider => "Fonds social : décider en commission (dossiers anonymes) ou, pour le chef, en urgence",
+            Self::SuiviFondsAppliquer => "Fonds social : appliquer les décisions accordées (gestionnaire)",
+            Self::SuiviAideDemander => "Fonds social : demander une aide pour son enfant (titulaire)",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2592,7 +2612,12 @@ impl Action {
             | Self::SuiviConservationGerer
             | Self::SuiviPsySaisir
             | Self::SuiviAccesMajeurGerer
-            | Self::SuiviCommunicationLire => &[Portee::Etablissement],
+            | Self::SuiviCommunicationLire
+            | Self::SuiviFondsInstruire
+            | Self::SuiviFondsGerer
+            | Self::SuiviFondsDecider
+            | Self::SuiviFondsAppliquer
+            | Self::SuiviAideDemander => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -3582,6 +3607,16 @@ fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Communications du psychologue : le titulaire les lit ; l'élève (majeur) ouvre ou retire l'accès d'un titulaire.
     if role == Role::Parent {
         d.push((Action::SuiviCommunicationLire, Portee::Etablissement));
+        d.push((Action::SuiviAideDemander, Portee::Etablissement));
+    }
+    // Fonds social : la direction ouvre les exercices et décide en urgence ; le gestionnaire applique ; l'instruction revient à
+    // l'assistante sociale (rôle paramétrable, membre du cercle social).
+    if role == Role::Direction {
+        d.push((Action::SuiviFondsGerer, Portee::Etablissement));
+        d.push((Action::SuiviFondsDecider, Portee::Etablissement));
+    }
+    if role == Role::Compta {
+        d.push((Action::SuiviFondsAppliquer, Portee::Etablissement));
     }
     if role == Role::Eleve {
         d.push((Action::SuiviAccesMajeurGerer, Portee::Etablissement));

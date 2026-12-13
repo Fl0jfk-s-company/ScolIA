@@ -11,11 +11,13 @@
 
 mod conservation;
 mod demandes;
+mod fonds_social;
 pub use conservation::PageConservation;
 pub mod modele;
 mod preoccupations;
 mod psychologue;
 pub use demandes::{PageDemandes, PageParler};
+pub use fonds_social::{PageFondsSocial, PageMesAides};
 pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};
 pub use psychologue::{PageCommunications, PagePsychologue};
 

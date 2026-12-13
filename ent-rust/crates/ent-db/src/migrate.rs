@@ -1055,6 +1055,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2729_suivi_so11_conservation"),
     // Socle 36, lot SO5 (2726 : psychologue, coordination ; derrière l'attestation du DPO ; **fin de tableau**, règle 38).
     m!("2726_suivi_so5_psychologue"),
+    // Socle 36, lot SO6 (2727 : fonds social ; **fin de tableau**, règle 38).
+    m!("2727_suivi_so6_fonds_social"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
