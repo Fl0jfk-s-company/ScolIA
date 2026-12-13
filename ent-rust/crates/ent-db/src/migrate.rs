@@ -1000,6 +1000,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 25, lot P1d (5503) : contre-passation des encaissements, reçus et quittances stockés, annulation des règlements (**fin de
     // tableau**, règle 38). Ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
     m!("5503_paiements_p1d_reglements"),
+    // Socle 25, lots P9 (5512) et P10 (5513) : porte-monnaie de cantine, attestations (**fin de tableau**, règle 38).
+    // Fonctions à `search_path` fixé. `MIGRATION_TAG` inchangé.
+    m!("5512_paiements_p9_porte_monnaie"),
+    m!("5513_paiements_p10_attestations"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

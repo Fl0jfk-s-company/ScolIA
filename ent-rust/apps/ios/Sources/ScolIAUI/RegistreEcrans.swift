@@ -7,6 +7,7 @@ enum RegistreEcrans {
     private static let declares: [EcranDeclare] =
         ecransHistoriques + [
             ecranNotifications,
+            ecranPorteMonnaie,
             ecranRecus,
             ecranRencontres,
         ]

@@ -194,6 +194,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("reglements") view=modules::reglements::PageReglements/>
                     <Route path=path!("mes-recus") view=modules::reglements::PageMesRecus/>
+                    <Route path=path!("porte-monnaie") view=modules::porte_monnaie::PagePorteMonnaie/>
+                    <Route path=path!("mon-porte-monnaie") view=modules::porte_monnaie::PageMonPorteMonnaie/>
+                    <Route path=path!("attestations") view=modules::attestations::PageAttestations/>
+                    <Route path=path!("mes-attestations") view=modules::attestations::PageMesAttestations/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>

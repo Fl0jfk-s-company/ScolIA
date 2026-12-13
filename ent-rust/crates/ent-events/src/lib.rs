@@ -250,6 +250,12 @@ pub mod types {
     pub const PAIEMENTS_REMISE_CHEQUES: &str = "paiements.remise_cheques";
     /// Socle 25, lot P1d : annulation d'un règlement (agrégat `Bank`, identifiant = règlement ; aucun montant).
     pub const PAIEMENTS_REGLEMENT_ANNULE: &str = "paiements.reglement_annule";
+    /// Socle 25, lot P9 : porte-monnaie de cantine (agrégat `Bank`, identifiant = porte-monnaie ; aucun montant).
+    pub const PAIEMENTS_PORTE_MONNAIE_RECHARGE: &str = "paiements.porte_monnaie_recharge";
+    pub const PAIEMENTS_PORTE_MONNAIE_DEBIT: &str = "paiements.porte_monnaie_debit";
+    pub const PAIEMENTS_PORTE_MONNAIE_SOLDE_BAS: &str = "paiements.porte_monnaie_solde_bas";
+    /// Socle 25, lot P10 : attestation délivrée (agrégat `Bank`, identifiant = attestation ; aucun montant).
+    pub const PAIEMENTS_ATTESTATION_DELIVREE: &str = "paiements.attestation_delivree";
     pub const PAIEMENTS_ENVELOPPE_RECUE: &str = "paiements.enveloppe_recue";
     pub const PAIEMENTS_ENVELOPPE_RECEPTIONNEE: &str = "paiements.enveloppe_receptionnee";
     pub const FAC_RELANCE_PROPOSEE: &str = "fac.relance_proposee";

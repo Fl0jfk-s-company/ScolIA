@@ -905,3 +905,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 
 **5503** `paiements_p1d_reglements` (socle 25, lot P1d) : trois tables avec RLS, `ent_fin_recu` (reçus, quittances et pièces d'annulation numérotés, scellés par une empreinte SHA-256), `ent_fin_recu_ligne` (leurs lignes) et `ent_fin_reglement_annulation` (une annulation motivée par règlement) ; ajout seul ; `ent_fac_encaissement` gagne `contre_passe_id` et accepte une ligne négative qui reprend à l'opposé un encaissement (déclencheur de cohérence). Fin de tableau (règle 38) ; fonctions à `search_path` fixé ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
+
+**5512** `paiements_p9_porte_monnaie` (socle 25, lot P9) : trois tables avec RLS, `ent_fin_porte_monnaie` (un par élève et par catégorie, solde jamais stocké), `ent_fin_porte_monnaie_mouvement` (recharge, débit au passage, contre-passation ; ajout seul ; un débit par passage) et `ent_fin_porte_monnaie_tarif` ; le plancher n'est qu'un seuil d'alerte (R-F20). Fin de tableau (règle 38) ; fonction à `search_path` fixé ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.
+
+**5513** `paiements_p10_attestations` (socle 25, lot P10) : deux tables avec RLS, `ent_fin_attestation` (numérotée, scellée par empreinte SHA-256, ajout seul) et `ent_fin_attestation_ligne` (montants seulement). Fin de tableau (règle 38) ; `MIGRATION_TAG` inchangé. Aucune colonne JSON.

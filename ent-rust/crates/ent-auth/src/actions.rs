@@ -352,6 +352,8 @@ pub enum Action {
     PaiementsAnnuler,
     /// Paiements (P1d) : consulter les règlements, reçus et quittances.
     PaiementsLire,
+    PaiementsParametrer,
+    PaiementsAttestation,
     /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
     /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
     /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
@@ -952,7 +954,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 391] = [
+    pub const TOUTES: [Action; 393] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1310,6 +1312,8 @@ impl Action {
         Action::PaiementsEncaisser,
         Action::PaiementsAnnuler,
         Action::PaiementsLire,
+        Action::PaiementsParametrer,
+        Action::PaiementsAttestation,
         Action::VisioEntrer,
         Action::VisioAnimer,
         Action::VisioParametrer,
@@ -1545,6 +1549,8 @@ impl Action {
             Self::PaiementsEncaisser => "paiements.encaisser",
             Self::PaiementsAnnuler => "paiements.annuler",
             Self::PaiementsLire => "paiements.lire",
+            Self::PaiementsParametrer => "paiements.parametrer",
+            Self::PaiementsAttestation => "paiements.attestation",
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
@@ -1942,6 +1948,8 @@ impl Action {
             Self::PaiementsEncaisser => "Paiements : enregistrer un règlement, l'imputer, émettre reçus et quittances",
             Self::PaiementsAnnuler => "Paiements : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé)",
             Self::PaiementsLire => "Paiements : consulter les règlements, reçus et quittances",
+            Self::PaiementsParametrer => "Paiements : régler le porte-monnaie de cantine (tarifs, seuil, plancher)",
+            Self::PaiementsAttestation => "Paiements : délivrer une attestation de paiement, de frais de garde, de situation ou un relevé pour un compte",
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
@@ -2203,6 +2211,8 @@ impl Action {
             Self::PaiementsEncaisser => &[Self::FacturationGerer, Self::FacturationGuichet],
             Self::PaiementsAnnuler => &[Self::FacturationGerer],
             Self::PaiementsLire => &[Self::FacturationLire, Self::FacturationGerer, Self::FacturationGuichet],
+            Self::PaiementsParametrer => &[Self::FacturationGerer],
+            Self::PaiementsAttestation => &[Self::FacturationGerer, Self::FacturationGuichet],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
             // Socle 12 : faire l'appel de tout l'établissement inclut faire celui de ses séances.
@@ -2426,7 +2436,9 @@ impl Action {
             | Self::ApprentissageContrats
             | Self::PaiementsEncaisser
             | Self::PaiementsAnnuler
-            | Self::PaiementsLire => &[Portee::Etablissement],
+            | Self::PaiementsLire
+            | Self::PaiementsParametrer
+            | Self::PaiementsAttestation => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).

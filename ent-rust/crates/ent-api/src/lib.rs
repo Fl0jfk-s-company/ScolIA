@@ -13,6 +13,8 @@ mod dossier;
 mod personnels;
 mod personnels_delegations;
 mod paiements_caisse;
+mod paiements_attestation;
+mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
 mod personnels_export;

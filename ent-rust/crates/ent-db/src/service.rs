@@ -10973,6 +10973,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             deja,
         )?;
         self.repas.insert_passage(&passage, Some(actor_user_id)).await?;
+        // Socle 25, P9 : débit du porte-monnaie, **au mieux** : un échec ne bloque jamais le repas (R-F20).
+        if let Err(e) = self.porte_monnaie_debiter_passage(etablissement_id, eleve.id, passage.id, kind.as_str(), jour).await {
+            tracing::warn!(error = %e, "débit du porte-monnaie impossible : le repas est servi quand même");
+        }
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,

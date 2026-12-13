@@ -171,6 +171,8 @@ pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
 pub const JOURNAL_FINANCIER: &str = "/web/journal-financier";
 /// Socle 25 (P1d) : règlements, reçus et quittances (droit `paiements.lire`) ; l'espace famille est `/web/mes-recus`.
 pub const REGLEMENTS: &str = "/web/reglements";
+pub const PORTE_MONNAIE: &str = "/web/porte-monnaie";
+pub const ATTESTATIONS: &str = "/web/attestations";
 pub const REPARTITION_PAYEURS: &str = "/web/repartition-payeurs";
 /// Élèves : liste `/web/eleves` (E9a), fiche hub `/web/eleves/{id}` (E9b), dossier 360° `/web/eleves/{id}/dossier` (S2-1).
 pub const ELEVES: &str = "/web/eleves";
@@ -652,6 +654,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("paiements.lire") || moteur.a_etablissement("paiements.encaisser") {
         v.push(entree("Règlements et reçus", REGLEMENTS, NomIcone::Salle));
+        v.push(entree(
+            "Porte-monnaie de cantine",
+            PORTE_MONNAIE,
+            NomIcone::Salle,
+        ));
+    }
+    if moteur.a_etablissement("paiements.lire") || moteur.a_etablissement("paiements.attestation") {
+        v.push(entree(
+            "Attestations de paiement",
+            ATTESTATIONS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_lire_facturation() || moteur.a_etablissement("facturation.engagements") {
         v.push(entree("Payeurs d'un élève", PAYEURS_ELEVE, NomIcone::Salle));
