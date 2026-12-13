@@ -8,6 +8,7 @@
 //! - `consommateur` : `notifications.avis`.
 //! - `expedition` : planificateur et remise des avis échus (ENT, ancien moteur, personnes sans compte).
 //! - `liens` : liens nominatifs (jeton haché, expirant, à ouvertures limitées).
+//! - `preuves` : états ouvert / lu / accusé, « lu partout », escalade, corrections, « pourquoi » et « ce que j'ai reçu » (lot N8).
 
 pub mod assemblage;
 pub mod catalogue;
@@ -16,6 +17,7 @@ pub mod contrat;
 pub mod destinataires;
 pub mod expedition;
 pub mod liens;
+pub mod preuves;
 pub mod reglages;
 pub mod temps;
 pub mod service;

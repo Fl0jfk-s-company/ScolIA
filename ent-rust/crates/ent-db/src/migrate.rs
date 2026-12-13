@@ -964,6 +964,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3900_echanges_parametres"),
     m!("3901_echanges_reception_lot"),
     m!("3902_echanges_enregistrements"),
+    // Socle 8, lot N8 (3809 : trace en ajout seul des preuves d'un avis, corrections d'avis remis, vue publiée de l'état des
+    // destinataires ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("3809_ntf_preuves"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
