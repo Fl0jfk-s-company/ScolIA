@@ -11,8 +11,14 @@
 * **Accès** : la cellule (membre actif, `suivi.ip.lire`) voit tout ; un rédacteur voit **son** dossier et son statut, **jamais les suites** (R-SOC12) ; tout autre reçoit « introuvable ». Un membre empêché comme **auteur présumé** n'a plus aucun accès (CSOC-02) et la cellule décide sans lui. Chaque lecture et chaque geste est tracé dans `ent_sui_acces`, dans la même transaction, sans contenu.
 * **Droits** (sans rôle par défaut) : `suivi.ip.rediger|valider|transmettre|lire`, `suivi.signalement.rediger|transmettre`. Routes `/suivi/protection/...` (sans cache).
 
+## Écrans web (SO1 et SO2)
+* `/web/suivi/protection` : **les numéros d'urgence (17, 15, 119) s'affichent avant tout formulaire** (R-SOC8) ; ouverture d'un dossier (démarche, élève), liste, détail avec versions (texte déchiffré par le serveur), nouvelle version, validation (session passkey), décision sur l'information des titulaires, transmission (moyen, copie CRIP pour un signalement), retours, clôture. Les gestes proposés suivent l'état (`modele::gestes`, testé) ; le serveur refuse tout geste hors droit, hors rôle ou sans passkey.
+* `/web/suivi/configuration` : niveaux d'activation (lecture) et cellule protection, déclaration d'un empêchement.
+* Pas d'entrée de menu (point chaud `navigation.rs`) : elle viendra avec le lot de navigation, après le versement des examens. Pas de mobile : la conception place le mobile du suivi en SO10 (préoccupation hors ligne chiffrée, écran sécurisé), après SO4.
+* Complément après transmission : une nouvelle version se valide puis repart, le dossier reste « transmis » (corrigé pendant l'écriture des écrans).
+
 ## Vérifié, non vérifié
-Vérifié : clippy `-D warnings` (ent-db, ent-api), tests `migrat` (10), `registre_donnees` (15) et `ent-auth` (70), migrations rejouées deux fois sur PostgreSQL 16. **Non exécuté localement** : les quatre scénarios labo de `tests_suivi_so2.rs` (mémoire du conteneur) ; ils tournent dans la CI de grappe.
+Vérifié : clippy `-D warnings` (ent-db, ent-api), tests `migrat` (10), `registre_donnees` (15) et `ent-auth` (70), migrations rejouées deux fois sur PostgreSQL 16 ; web : clippy `-D warnings` (ent-web-app, ent-web-api), tests de logique (3). La compilation wasm32 n'est pas vérifiée localement (cible absente) : première vérification en CI. **Non exécuté localement** : les quatre scénarios labo de `tests_suivi_so2.rs` (mémoire du conteneur) ; ils tournent dans la CI de grappe.
 
 ## Hors du lot
 Génération du PDF signé et de l'impression filigranée (SOC-145, avec le coffre C4), modèles départementaux d'IP (`ent_sui_modele_ip`), événements muets, aide à la rédaction et rappel des textes, écrans web et mobile (lot suivant), préoccupations entrantes (SO3).

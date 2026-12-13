@@ -88,6 +88,7 @@ pub mod sante_consignes;
 pub mod sante_famille;
 pub mod sante_inaptitudes;
 pub mod securite;
+pub mod suivi_protection;
 pub mod semaines_structure;
 pub mod vie_scolaire;
 pub mod voyages;

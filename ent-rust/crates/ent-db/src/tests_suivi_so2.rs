@@ -117,6 +117,10 @@ async fn circuit_complet_ip_validation_passkey_information_transmission_retour_c
     let d = ent.ip_dossier_lire(etab, dir, "direction", id).await.unwrap();
     assert_eq!(d.dossier.etat, "transmise");
     assert!(!d.dossier.derniere_validee);
+    // Le complément se valide, puis part à son tour ; le dossier reste transmis.
+    ent.ip_valider(etab, del, "administratif", id, Uuid::new_v4(), true).await.unwrap();
+    assert_eq!(ent.ip_transmettre(etab, dir, "direction", id, "courrier", false, false).await.unwrap().len(), 1);
+    assert_eq!(ent.ip_dossier_lire(etab, dir, "direction", id).await.unwrap().dossier.etat, "transmise");
     ent.ip_cloturer(etab, dir, "direction", id, "suite_donnee").await.unwrap();
     assert!(ent.ip_version_ajouter(etab, cpe, "cpe", id, "Trop tard.").await.is_err());
     // Les gestes sont tracés dans le journal, sans contenu.

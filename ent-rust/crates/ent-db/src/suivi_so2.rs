@@ -389,8 +389,8 @@ impl PgEnt {
         if !pos.decideur {
             return Err(EntDbError::Forbidden);
         }
-        if etat != "redaction" && etat != "validee" {
-            return Err(conflit("le dossier n'est plus en rédaction"));
+        if etat == "close" {
+            return Err(conflit("dossier clos"));
         }
         let derniere: Option<(Uuid, bool)> = sqlx::query_as(
             "SELECT v.id, EXISTS (SELECT 1 FROM ent_ip_validation w WHERE w.etablissement_id = v.etablissement_id AND w.version_id = v.id) \
@@ -415,7 +415,11 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?;
-        sqlx::query("UPDATE ent_ip_dossier SET etat = 'validee', modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+        // Un complément validé après transmission laisse le dossier « transmis » (l'état ne recule pas).
+        sqlx::query(
+            "UPDATE ent_ip_dossier SET etat = CASE WHEN etat = 'redaction' THEN 'validee' ELSE etat END, modifie_le = now() \
+             WHERE etablissement_id = $1 AND id = $2",
+        )
             .bind(etab)
             .bind(dossier)
             .execute(&mut *tx)

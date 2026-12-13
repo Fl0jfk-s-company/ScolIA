@@ -1,0 +1,210 @@
+//! Suivi social et protection de l'enfance (socle 36), lots SO1 et SO2 : niveaux, cellule protection, informations préoccupantes.
+//! Routes d'`ent-api/src/suivi_so1.rs` et `suivi_so2.rs`, inchangées ; les types JSON reprennent ceux du serveur
+//! (`ent-db::suivi_so1` et `suivi_so2`). Le serveur décide de tout (droits, états, passkey, accès de chaque personne).
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CreeSuiviDto {
+    pub id: Uuid,
+}
+
+/// Un niveau d'activation (`n0` toujours actif, `n1`, `n2`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NiveauSuiviDto {
+    pub niveau: String,
+    pub actif: bool,
+    pub depuis: Option<DateTime<Utc>>,
+    pub attestation_dpo: bool,
+    pub hebergement_hds_ref: Option<String>,
+}
+
+/// Un membre actif d'un cercle ; `empeche` : empêchement en cours aujourd'hui.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MembreCercleDto {
+    pub id: Uuid,
+    pub cercle: String,
+    pub agent_id: Uuid,
+    pub role_cercle: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub empeche: bool,
+}
+
+/// Un dossier de protection tel que le voit un rédacteur : son statut, jamais les suites.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DossierProtectionDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nature: String,
+    pub etat: String,
+    pub ouvert_le: DateTime<Utc>,
+    pub versions: i64,
+    pub derniere_validee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct VersionIpDto {
+    pub id: Uuid,
+    pub numero: i32,
+    pub texte: String,
+    pub empreinte: String,
+    pub complement: bool,
+    pub cree_le: DateTime<Utc>,
+    pub validee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TransmissionIpDto {
+    pub id: Uuid,
+    pub destinataire: String,
+    pub canal: String,
+    pub transmis_le: DateTime<Utc>,
+    pub accuse_objet_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RetourIpDto {
+    pub id: Uuid,
+    pub nature_code: String,
+    pub recu_le: NaiveDate,
+}
+
+/// Les suites d'un dossier : rendues à la cellule seulement.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SuitesIpDto {
+    pub information_titulaires: Option<String>,
+    pub motif_non_information: Option<String>,
+    pub transmissions: Vec<TransmissionIpDto>,
+    pub retours: Vec<RetourIpDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DossierDetailDto {
+    pub dossier: DossierProtectionDto,
+    pub suites: Option<SuitesIpDto>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RetourSaisieDto {
+    pub nature_code: String,
+    pub recu_le: NaiveDate,
+}
+
+fn corps<T: Serialize>(v: &T) -> Result<Option<serde_json::Value>, ApiError> {
+    serde_json::to_value(v).map(Some).map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
+impl ApiClient {
+    /// `GET /suivi/niveaux`.
+    pub async fn suivi_niveaux(&self) -> Result<Vec<NiveauSuiviDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/niveaux", None).await
+    }
+
+    /// `GET /suivi/cercles/{cercle}/membres` : membres actifs (la lecture est tracée côté serveur).
+    pub async fn suivi_membres(&self, cercle: &str) -> Result<Vec<MembreCercleDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/suivi/cercles/{cercle}/membres"), None).await
+    }
+
+    /// `POST /suivi/cellule-protection/empechements` (201).
+    pub async fn suivi_empechement_declarer(&self, agent_id: Uuid, motif_code: &str) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/cellule-protection/empechements",
+                Some(serde_json::json!({ "agent_id": agent_id, "motif_code": motif_code })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/protection/dossiers`, éventuellement pour un élève.
+    pub async fn protection_dossiers(&self, eleve: Option<Uuid>) -> Result<Vec<DossierProtectionDto>, ApiError> {
+        let q = eleve.map(|e| format!("?eleve_id={e}")).unwrap_or_default();
+        self.appel(Methode::Get, &format!("/suivi/protection/dossiers{q}"), None).await
+    }
+
+    /// `POST /suivi/protection/dossiers` (201).
+    pub async fn protection_ouvrir(&self, eleve_id: Uuid, nature: &str) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/protection/dossiers",
+                Some(serde_json::json!({ "eleve_id": eleve_id, "nature": nature })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/protection/dossiers/{id}`.
+    pub async fn protection_dossier(&self, id: Uuid) -> Result<DossierDetailDto, ApiError> {
+        self.appel(Methode::Get, &format!("/suivi/protection/dossiers/{id}"), None).await
+    }
+
+    /// `GET /suivi/protection/dossiers/{id}/versions` (texte déchiffré, lecture tracée).
+    pub async fn protection_versions(&self, id: Uuid) -> Result<Vec<VersionIpDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/suivi/protection/dossiers/{id}/versions"), None).await
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/versions` (201).
+    pub async fn protection_version_ajouter(&self, id: Uuid, texte: &str) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                &format!("/suivi/protection/dossiers/{id}/versions"),
+                Some(serde_json::json!({ "texte": texte })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/validation` (201) : exige une session ouverte avec une passkey.
+    pub async fn protection_valider(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: CreeSuiviDto = self
+            .appel(Methode::Post, &format!("/suivi/protection/dossiers/{id}/validation"), Some(serde_json::json!({})))
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/information-titulaires` (204).
+    pub async fn protection_titulaires(&self, id: Uuid, informes: bool, motif: Option<&str>, moyen: Option<&str>) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/protection/dossiers/{id}/information-titulaires"),
+            Some(serde_json::json!({ "informes": informes, "motif_code": motif, "moyen": moyen })),
+        )
+        .await
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/transmission` (201) : rend les identifiants des transmissions.
+    pub async fn protection_transmettre(&self, id: Uuid, canal: &str, copie_crip: bool) -> Result<Vec<Uuid>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/protection/dossiers/{id}/transmission"),
+            Some(serde_json::json!({ "canal": canal, "copie_crip": copie_crip })),
+        )
+        .await
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/retours` (201).
+    pub async fn protection_retour(&self, id: Uuid, r: &RetourSaisieDto) -> Result<Uuid, ApiError> {
+        let c: CreeSuiviDto = self
+            .appel(Methode::Post, &format!("/suivi/protection/dossiers/{id}/retours"), corps(r)?)
+            .await?;
+        Ok(c.id)
+    }
+
+    /// `POST /suivi/protection/dossiers/{id}/cloture` (204).
+    pub async fn protection_cloturer(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/protection/dossiers/{id}/cloture"),
+            Some(serde_json::json!({ "motif_code": motif })),
+        )
+        .await
+    }
+}

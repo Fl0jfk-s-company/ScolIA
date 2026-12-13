@@ -17,6 +17,7 @@ mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).
 mod absences_personnels;
+mod suivi;
 mod absences_personnels_hrcd;
 mod acces_traces;
 mod afaire;
@@ -222,6 +223,10 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use suivi::{
+    DossierDetailDto, DossierProtectionDto, MembreCercleDto, NiveauSuiviDto, RetourIpDto, RetourSaisieDto, SuitesIpDto,
+    TransmissionIpDto, VersionIpDto,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]
