@@ -11,10 +11,13 @@ object RegistreEcrans {
     private val declares: List<EcranDeclare> = ecransHistoriques + listOf(
         ecranDocuments,
         ecranEcrireFamille,
+        ecranExamens,
         ecranFinSeance,
         ecranPersonnesAutorisees,
         ecranNotifications,
         ecranRencontres,
+        ecranDossierAssiduite,
+        ecranDispensesPresence,
         ecranRetards,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
     )

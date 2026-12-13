@@ -113,6 +113,14 @@ async fn calendrier_alternance_versions_exceptions_et_lieu_attendu() {
     assert_eq!(ent.alternance_lieu_a(etab, e, lundi).await.unwrap(), LieuAttendu::Entreprise);
     let (c2, j2) = ent.alternance_lire(etab, coo, "direction", v2).await.unwrap();
     assert_eq!((c2.version, c2.publie, j2.len()), (2, true, 20));
+    // Calendrier de l'apprenti connecté : son compte est rattaché à l'élève ; un autre compte ne voit rien.
+    let compte = cast.cpe.user_id;
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
+        .bind(etab).bind(e).bind(compte).execute(ent.pool_verif()).await.unwrap();
+    let mien = ent.mon_calendrier_alternance(etab, compte, lundi, lundi + Duration::days(6)).await.unwrap();
+    assert!(mien.contains(&(lundi, "entreprise".to_string())), "{mien:?}");
+    assert!(ent.mon_calendrier_alternance(etab, Uuid::new_v4(), lundi, lundi + Duration::days(6)).await.unwrap().is_empty());
+    assert!(ent.mon_calendrier_alternance(etab, compte, lundi, lundi + Duration::days(200)).await.is_err(), "période trop longue");
     // Un statut devenu « apprenti sans contrat » ne suit plus le calendrier.
     ent.statut_changer(admin, "administratif", ChangementStatut {
         etablissement_id: etab, eleve_id: e, statut: StatutApprenant::ApprentiSansContrat, date_effet: aujourdhui() + Duration::days(1),

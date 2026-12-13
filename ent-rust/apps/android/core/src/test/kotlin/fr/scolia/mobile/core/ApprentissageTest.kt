@@ -46,6 +46,15 @@ class ApprentissageTest {
     }
 
     @Test
+    fun calendrier_de_l_apprenti_decode_et_se_libelle() = runTest {
+        val s = FauxServeur(mapOf("GET /apprentissage/mon-calendrier?du=2026-12-14&au=2027-01-13" to ReponseHttp(200, fixture("mon_calendrier"))))
+        val jours = client(s).monCalendrierAlternance("2026-12-14", "2027-01-13")
+        assertEquals(2, jours.size)
+        assertEquals("Au centre de formation", Apprentissage.libelleLieu(jours[0].lieu))
+        assertEquals("En entreprise", Apprentissage.libelleLieu(jours[1].lieu))
+    }
+
+    @Test
     fun visible_de_l_apprenti_et_du_personnel_qui_suit() {
         val d = Apprentissage.DECLARATION
         fun ctx(p: Profil, vararg actions: String) =
