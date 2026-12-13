@@ -96,7 +96,9 @@ pub struct RetourSaisieDto {
 }
 
 fn corps<T: Serialize>(v: &T) -> Result<Option<serde_json::Value>, ApiError> {
-    serde_json::to_value(v).map(Some).map_err(|e| ApiError::Decodage(e.to_string()))
+    serde_json::to_value(v)
+        .map(Some)
+        .map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
 impl ApiClient {
@@ -107,11 +109,20 @@ impl ApiClient {
 
     /// `GET /suivi/cercles/{cercle}/membres` : membres actifs (la lecture est tracée côté serveur).
     pub async fn suivi_membres(&self, cercle: &str) -> Result<Vec<MembreCercleDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/cercles/{cercle}/membres"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/cercles/{cercle}/membres"),
+            None,
+        )
+        .await
     }
 
     /// `POST /suivi/cellule-protection/empechements` (201).
-    pub async fn suivi_empechement_declarer(&self, agent_id: Uuid, motif_code: &str) -> Result<Uuid, ApiError> {
+    pub async fn suivi_empechement_declarer(
+        &self,
+        agent_id: Uuid,
+        motif_code: &str,
+    ) -> Result<Uuid, ApiError> {
         let r: CreeSuiviDto = self
             .appel(
                 Methode::Post,
@@ -123,9 +134,17 @@ impl ApiClient {
     }
 
     /// `GET /suivi/protection/dossiers`, éventuellement pour un élève.
-    pub async fn protection_dossiers(&self, eleve: Option<Uuid>) -> Result<Vec<DossierProtectionDto>, ApiError> {
+    pub async fn protection_dossiers(
+        &self,
+        eleve: Option<Uuid>,
+    ) -> Result<Vec<DossierProtectionDto>, ApiError> {
         let q = eleve.map(|e| format!("?eleve_id={e}")).unwrap_or_default();
-        self.appel(Methode::Get, &format!("/suivi/protection/dossiers{q}"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/protection/dossiers{q}"),
+            None,
+        )
+        .await
     }
 
     /// `POST /suivi/protection/dossiers` (201).
@@ -142,16 +161,30 @@ impl ApiClient {
 
     /// `GET /suivi/protection/dossiers/{id}`.
     pub async fn protection_dossier(&self, id: Uuid) -> Result<DossierDetailDto, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/protection/dossiers/{id}"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/protection/dossiers/{id}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /suivi/protection/dossiers/{id}/versions` (texte déchiffré, lecture tracée).
     pub async fn protection_versions(&self, id: Uuid) -> Result<Vec<VersionIpDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/suivi/protection/dossiers/{id}/versions"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/protection/dossiers/{id}/versions"),
+            None,
+        )
+        .await
     }
 
     /// `POST /suivi/protection/dossiers/{id}/versions` (201).
-    pub async fn protection_version_ajouter(&self, id: Uuid, texte: &str) -> Result<Uuid, ApiError> {
+    pub async fn protection_version_ajouter(
+        &self,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<Uuid, ApiError> {
         let r: CreeSuiviDto = self
             .appel(
                 Methode::Post,
@@ -165,13 +198,23 @@ impl ApiClient {
     /// `POST /suivi/protection/dossiers/{id}/validation` (201) : exige une session ouverte avec une passkey.
     pub async fn protection_valider(&self, id: Uuid) -> Result<(), ApiError> {
         let _: CreeSuiviDto = self
-            .appel(Methode::Post, &format!("/suivi/protection/dossiers/{id}/validation"), Some(serde_json::json!({})))
+            .appel(
+                Methode::Post,
+                &format!("/suivi/protection/dossiers/{id}/validation"),
+                Some(serde_json::json!({})),
+            )
             .await?;
         Ok(())
     }
 
     /// `POST /suivi/protection/dossiers/{id}/information-titulaires` (204).
-    pub async fn protection_titulaires(&self, id: Uuid, informes: bool, motif: Option<&str>, moyen: Option<&str>) -> Result<(), ApiError> {
+    pub async fn protection_titulaires(
+        &self,
+        id: Uuid,
+        informes: bool,
+        motif: Option<&str>,
+        moyen: Option<&str>,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/suivi/protection/dossiers/{id}/information-titulaires"),
@@ -181,7 +224,12 @@ impl ApiClient {
     }
 
     /// `POST /suivi/protection/dossiers/{id}/transmission` (201) : rend les identifiants des transmissions.
-    pub async fn protection_transmettre(&self, id: Uuid, canal: &str, copie_crip: bool) -> Result<Vec<Uuid>, ApiError> {
+    pub async fn protection_transmettre(
+        &self,
+        id: Uuid,
+        canal: &str,
+        copie_crip: bool,
+    ) -> Result<Vec<Uuid>, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/suivi/protection/dossiers/{id}/transmission"),
@@ -193,7 +241,11 @@ impl ApiClient {
     /// `POST /suivi/protection/dossiers/{id}/retours` (201).
     pub async fn protection_retour(&self, id: Uuid, r: &RetourSaisieDto) -> Result<Uuid, ApiError> {
         let c: CreeSuiviDto = self
-            .appel(Methode::Post, &format!("/suivi/protection/dossiers/{id}/retours"), corps(r)?)
+            .appel(
+                Methode::Post,
+                &format!("/suivi/protection/dossiers/{id}/retours"),
+                corps(r)?,
+            )
             .await?;
         Ok(c.id)
     }
@@ -206,5 +258,141 @@ impl ApiClient {
             Some(serde_json::json!({ "motif_code": motif })),
         )
         .await
+    }
+}
+
+// ── SO3 : préoccupations entrantes ────────────────────────────────────────────────────────────
+
+/// Ce que voit l'émetteur : le fait d'avoir transmis, puis la prise en compte (jamais la suite).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StatutPreoccupationDto {
+    pub id: Uuid,
+    pub transmis_le: DateTime<Utc>,
+    pub prise_en_compte_le: Option<DateTime<Utc>>,
+}
+
+/// Une ligne de la file du destinataire (sans le texte).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LignePreoccupationDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub origine: String,
+    pub destinataire_cercle: String,
+    pub danger_immediat: bool,
+    pub le: DateTime<Utc>,
+    pub prise_le: Option<DateTime<Utc>>,
+    pub orientation_code: Option<String>,
+    pub escalade: Option<String>,
+}
+
+/// Une préoccupation ouverte par un destinataire : texte déchiffré par le serveur (lecture tracée).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DetailPreoccupationDto {
+    pub ligne: LignePreoccupationDto,
+    pub texte: String,
+    pub complements: Vec<String>,
+    pub regroupee_avec: Vec<Uuid>,
+    pub dossier_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct OrienteeDto {
+    dossier_id: Option<Uuid>,
+}
+
+impl ApiClient {
+    /// `POST /suivi/preoccupations` (201). Aucun envoi à quiconque : le destinataire la trouve dans sa file.
+    pub async fn preoccupation_signaler(
+        &self,
+        eleve_id: Uuid,
+        origine: &str,
+        destinataire_cercle: &str,
+        danger_immediat: bool,
+        texte: &str,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/preoccupations",
+                Some(serde_json::json!({
+                    "eleve_id": eleve_id,
+                    "origine": origine,
+                    "destinataire_cercle": destinataire_cercle,
+                    "danger_immediat": danger_immediat,
+                    "texte": texte,
+                })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/preoccupations/mes-statuts`.
+    pub async fn preoccupations_mes_statuts(
+        &self,
+    ) -> Result<Vec<StatutPreoccupationDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/preoccupations/mes-statuts", None)
+            .await
+    }
+
+    /// `GET /suivi/preoccupations/file`.
+    pub async fn preoccupations_file(
+        &self,
+        ouvertes: bool,
+    ) -> Result<Vec<LignePreoccupationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/preoccupations/file?ouvertes={ouvertes}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /suivi/preoccupations/{id}`.
+    pub async fn preoccupation(&self, id: Uuid) -> Result<DetailPreoccupationDto, ApiError> {
+        self.appel(Methode::Get, &format!("/suivi/preoccupations/{id}"), None)
+            .await
+    }
+
+    /// `POST /suivi/preoccupations/{id}/prise` (204).
+    pub async fn preoccupation_prendre(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/preoccupations/{id}/prise"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /suivi/preoccupations/{id}/orientation` : renvoie le dossier ouvert pour une IP ou un signalement.
+    pub async fn preoccupation_orienter(
+        &self,
+        id: Uuid,
+        orientation: &str,
+        motif: Option<&str>,
+    ) -> Result<Option<Uuid>, ApiError> {
+        let r: OrienteeDto = self
+            .appel(
+                Methode::Post,
+                &format!("/suivi/preoccupations/{id}/orientation"),
+                Some(serde_json::json!({ "orientation": orientation, "motif_code": motif })),
+            )
+            .await?;
+        Ok(r.dossier_id)
+    }
+
+    /// `POST /suivi/preoccupations/{id}/ajouts` (201) : un complément de texte.
+    pub async fn preoccupation_completer(
+        &self,
+        id: Uuid,
+        complement: &str,
+    ) -> Result<(), ApiError> {
+        let _: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                &format!("/suivi/preoccupations/{id}/ajouts"),
+                Some(serde_json::json!({ "complement": complement })),
+            )
+            .await?;
+        Ok(())
     }
 }

@@ -10,11 +10,13 @@
 //! `navigation.rs`) : elle viendra avec le lot de navigation, une fois la PR des examens versée.
 
 pub mod modele;
+mod preoccupations;
+pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};
 
 use ent_web_api::{DossierDetailDto, DossierProtectionDto, RetourSaisieDto};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
-    ZoneTexte,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -27,15 +29,20 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
 use modele::{
-    controle_information, gestes, libelle_canal, libelle_destinataire, libelle_etat, libelle_motif_empechement,
-    libelle_motif_non_information, libelle_nature, libelle_nature_retour, libelle_niveau, libelle_role_cercle,
-    options_canal, options_motif_empechement, options_motif_non_information, options_nature, options_nature_retour,
-    ton_etat, valider_date_retour, valider_texte, NUMEROS_URGENCE,
+    controle_information, gestes, libelle_canal, libelle_destinataire, libelle_etat,
+    libelle_motif_empechement, libelle_motif_non_information, libelle_nature,
+    libelle_nature_retour, libelle_niveau, libelle_role_cercle, options_canal,
+    options_motif_empechement, options_motif_non_information, options_nature,
+    options_nature_retour, ton_etat, valider_date_retour, valider_texte, NUMEROS_URGENCE,
 };
 
 /// Garde « personnel » : le serveur décide du droit ; un refus est dit à l'écran.
 #[component]
-fn GardePersonnel(titre: &'static str, sous_titre: &'static str, children: ChildrenFn) -> impl IntoView {
+fn GardePersonnel(
+    titre: &'static str,
+    sous_titre: &'static str,
+    children: ChildrenFn,
+) -> impl IntoView {
     let droits = use_droits();
     let ctx = session::use_session();
     view! {
@@ -148,7 +155,10 @@ fn FormulaireOuverture(ecriture: Ecriture, ouvert: RwSignal<Option<Uuid>>) -> im
 }
 
 #[component]
-fn ListeDossiers(dossiers: Vec<DossierProtectionDto>, ouvert: RwSignal<Option<Uuid>>) -> impl IntoView {
+fn ListeDossiers(
+    dossiers: Vec<DossierProtectionDto>,
+    ouvert: RwSignal<Option<Uuid>>,
+) -> impl IntoView {
     view! {
         <section aria-labelledby="prot-liste-titre">
             <h2 id="prot-liste-titre">"Dossiers"</h2>
@@ -185,10 +195,17 @@ fn DetailDossier(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl I
 }
 
 #[component]
-fn CorpsDossier(detail: DossierDetailDto, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+fn CorpsDossier(
+    detail: DossierDetailDto,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let d = detail.dossier;
     let id = d.id;
-    let information_faite = detail.suites.as_ref().is_some_and(|s| s.information_titulaires.is_some());
+    let information_faite = detail
+        .suites
+        .as_ref()
+        .is_some_and(|s| s.information_titulaires.is_some());
     let g = gestes(&d.nature, &d.etat, d.derniere_validee, information_faite);
     let versions = LocalResource::new(move || {
         version.get();

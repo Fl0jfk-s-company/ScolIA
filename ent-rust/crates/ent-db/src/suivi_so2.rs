@@ -111,12 +111,12 @@ pub struct DossierDetail {
 
 /// Rôle de l'acteur vis-à-vis de la cellule protection.
 #[derive(Debug, Clone, Copy, Default)]
-struct PositionCellule {
-    membre: bool,
+pub(crate) struct PositionCellule {
+    pub(crate) membre: bool,
     /// Chef ou délégué (peut valider, informer, transmettre un signalement), non empêché.
-    decideur: bool,
+    pub(crate) decideur: bool,
     /// Auteur présumé : plus aucun accès (CSOC-02).
-    bloque: bool,
+    pub(crate) bloque: bool,
 }
 
 impl PgEnt {
@@ -128,7 +128,7 @@ impl PgEnt {
         }
     }
 
-    async fn ip_position(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveDate) -> Result<PositionCellule, EntDbError> {
+    pub(crate) async fn ip_position(conn: &mut sqlx::PgConnection, etab: Uuid, acteur: Uuid, jour: NaiveDate) -> Result<PositionCellule, EntDbError> {
         let Some(agent) = Self::suivi_agent_de(&mut *conn, etab, acteur).await? else {
             return Ok(PositionCellule::default());
         };

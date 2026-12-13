@@ -439,6 +439,8 @@ pub mod postbac_pba2;
 pub mod suivi_so1;
 /// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
 pub mod suivi_so2;
+/// Socle 36, lot SO3 : préoccupations entrantes, prise en charge, orientation, escalade.
+pub mod suivi_so3;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -1226,6 +1228,8 @@ mod tests_postbac_pba2;
 mod tests_suivi_so1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]

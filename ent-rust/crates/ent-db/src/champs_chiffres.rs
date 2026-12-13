@@ -60,6 +60,9 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ("ent_inc_besoin_signale", &["texte"]),
     // Socle 36, lot SO2 : texte d'une version d'information préoccupante ou de signalement (toujours scellé ; clé de l'usage).
     ("ent_ip_version", &["texte"]),
+    // Socle 36, lot SO3 : texte d'une préoccupation et de ses compléments (toujours scellé).
+    ("ent_sui_preoccupation", &["texte"]),
+    ("ent_sui_preoccupation_ajout", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),

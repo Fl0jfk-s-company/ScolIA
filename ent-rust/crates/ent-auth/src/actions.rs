@@ -386,6 +386,10 @@ pub enum Action {
     SuiviSignalementRediger,
     /// Socle 36, lot SO2 : suivi social : transmettre un signalement au procureur (passkey). AUCUN rôle par défaut (R-SOC1).
     SuiviSignalementTransmettre,
+    /// Socle 36, lot SO3 : suivi social : signaler une préoccupation sur un élève (tout le personnel).
+    SuiviPreoccupationSignaler,
+    /// Socle 36, lot SO3 : suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées.
+    SuiviPreoccupationTraiter,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -992,7 +996,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 410] = [
+    pub const TOUTES: [Action; 412] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1363,6 +1367,8 @@ impl Action {
         Action::SuiviIpLire,
         Action::SuiviSignalementRediger,
         Action::SuiviSignalementTransmettre,
+        Action::SuiviPreoccupationSignaler,
+        Action::SuiviPreoccupationTraiter,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1618,6 +1624,8 @@ impl Action {
             Self::SuiviIpLire => "suivi.ip.lire",
             Self::SuiviSignalementRediger => "suivi.signalement.rediger",
             Self::SuiviSignalementTransmettre => "suivi.signalement.transmettre",
+            Self::SuiviPreoccupationSignaler => "suivi.preoccupation.signaler",
+            Self::SuiviPreoccupationTraiter => "suivi.preoccupation.traiter",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2034,6 +2042,8 @@ impl Action {
             Self::SuiviIpLire => "Suivi social : lire les informations préoccupantes et signalements de l'établissement (cellule protection)",
             Self::SuiviSignalementRediger => "Suivi social : ouvrir et rédiger un signalement au procureur",
             Self::SuiviSignalementTransmettre => "Suivi social : transmettre un signalement au procureur (passkey)",
+            Self::SuiviPreoccupationSignaler => "Suivi social : signaler une préoccupation sur un élève (tout le personnel)",
+            Self::SuiviPreoccupationTraiter => "Suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2541,7 +2551,9 @@ impl Action {
             | Self::SuiviIpTransmettre
             | Self::SuiviIpLire
             | Self::SuiviSignalementRediger
-            | Self::SuiviSignalementTransmettre => &[Portee::Etablissement],
+            | Self::SuiviSignalementTransmettre
+            | Self::SuiviPreoccupationSignaler
+            | Self::SuiviPreoccupationTraiter => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -2858,6 +2870,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
     socle_38_examens(role, &mut d);
+    socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
@@ -3508,6 +3521,16 @@ fn socle_16_messagerie(role: Role, d: &mut Vec<(Action, Portee)>) {
 }
 
 /// Socle 19 (agenda, réservation de lieux), lots AG1 et AG3. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
+/// Socle 36 (suivi social, protection de l'enfance), lot SO3 : tout le personnel peut **signaler** une préoccupation (R-SOC10,
+/// SOC-120) ; la psychologue et l'infirmière **traitent** celles qui leur sont adressées. Tous les autres droits du socle 36 n'ont
+/// aucun rôle par défaut (R-SOC1) : la cellule protection et les cercles s'obtiennent par désignation.
+fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
+    d.push((Action::SuiviPreoccupationSignaler, Portee::Etablissement));
+    if matches!(role, Role::Psy | Role::Infirmerie) {
+        d.push((Action::SuiviPreoccupationTraiter, Portee::Etablissement));
+    }
+}
+
 fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);

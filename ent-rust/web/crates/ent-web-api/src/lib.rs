@@ -17,7 +17,6 @@ mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).
 mod absences_personnels;
-mod suivi;
 mod absences_personnels_hrcd;
 mod acces_traces;
 mod afaire;
@@ -74,6 +73,7 @@ mod materiel;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod suivi;
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;
 mod paie_rh6;
@@ -224,8 +224,9 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use suivi::{
-    DossierDetailDto, DossierProtectionDto, MembreCercleDto, NiveauSuiviDto, RetourIpDto, RetourSaisieDto, SuitesIpDto,
-    TransmissionIpDto, VersionIpDto,
+    DetailPreoccupationDto, DossierDetailDto, DossierProtectionDto, LignePreoccupationDto,
+    MembreCercleDto, NiveauSuiviDto, RetourIpDto, RetourSaisieDto, StatutPreoccupationDto,
+    SuitesIpDto, TransmissionIpDto, VersionIpDto,
 };
 
 /// Issue d'une connexion par mot de passe.
