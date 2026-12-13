@@ -59,7 +59,7 @@ pub mod regles {
     /// Un mandat est en cours à `jour` : commencé, non clos avant ce jour, non échu (bornes `[du, fin)`).
     pub fn en_cours(du: NaiveDate, au_prevu: Option<NaiveDate>, clos_le: Option<NaiveDate>, jour: NaiveDate) -> bool {
         let fin = clos_le.or(au_prevu);
-        du <= jour && fin.map_or(true, |f| jour < f)
+        du <= jour && fin.is_none_or(|f| jour < f)
     }
 
     pub fn fondement_valide(f: &str) -> bool {
