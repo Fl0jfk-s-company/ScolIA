@@ -1037,6 +1037,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2771_examens_ex12_inscriptions"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
     m!("3022_postbac_pba2_unites"),
+    // Socle 38 examens, lot EX14 (2773, certifications : passages et attestations ; **fin de tableau**, règle 38).
+    m!("2773_examens_ex14_certifications"),
+    // Socle 38 examens, lot EX15 (2774, cérémonie de remise : invités, accord, opposition ; **fin de tableau**, règle 38).
+    m!("2774_examens_ex15_ceremonie"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
