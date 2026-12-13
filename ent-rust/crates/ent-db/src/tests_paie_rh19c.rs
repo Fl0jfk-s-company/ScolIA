@@ -5,10 +5,15 @@
 //! |---|---|
 //! | schéma : lecture avec `paie.bulletins.lire`, choix avec `comptabilite.parametrer`, rôle et numéro bornés, valeurs par défaut | `schema_comptable` |
 //! | écritures : droits, objet inconnu = introuvable | `ecritures_refus` |
+//! | plan : comptes de paie présents à la création de l'entité ; tiers agrégé réutilisé sur 421, absent sur 641 | `plan_et_tiers_agrege` |
 
 use super::*;
+use crate::comptabilite::entite_id;
+use crate::paie_rh19c::tiers_agrege;
+use crate::tenant_tx::TenantTx;
 use crate::tests_agenda_ag0::labo;
 use crate::tests_paie_rh1::*;
+use ent_paie as paie;
 use ent_types::paie_rh19c::*;
 use uuid::Uuid;
 
@@ -106,4 +111,47 @@ async fn ecritures_refus() {
         ent.paie_ecriture_provision_transmettre_a(c.etab, c.gest, SEC, Uuid::new_v4(), t(7, 9))
             .await,
     );
+}
+
+#[tokio::test]
+async fn plan_et_tiers_agrege() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    donner(&ent, c.etab, c.gest, &["comptabilite.parametrer"]).await;
+    let corps = ent_types::comptabilite::CreerEntiteBody {
+        raison_sociale: "OGEC".into(),
+        siren: None,
+        regime: None,
+        seuil_double_validation_centimes: None,
+    };
+    ent.cg_creer_entite_a(c.etab, c.gest, SEC, &corps, t(7, 9))
+        .await
+        .unwrap();
+    let mut tx = TenantTx::begin(ent.pool(), c.etab).await.unwrap();
+    let entite = entite_id(&mut tx, c.etab).await.unwrap();
+    for (_, compte, _) in paie::ecritures::ROLES {
+        let (_, actif, _) = crate::comptabilite::compte_par_numero(&mut tx, c.etab, entite, compte)
+            .await
+            .unwrap_or_else(|_| panic!("compte {compte} absent du plan"));
+        assert!(actif);
+    }
+    let a = tiers_agrege(&mut tx, c.etab, entite, "421000", t(7, 9))
+        .await
+        .unwrap();
+    assert!(a.is_some());
+    assert_eq!(
+        a,
+        tiers_agrege(&mut tx, c.etab, entite, "421000", t(7, 9))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        tiers_agrege(&mut tx, c.etab, entite, "641000", t(7, 9))
+            .await
+            .unwrap(),
+        None
+    );
+    tx.commit().await.unwrap();
 }

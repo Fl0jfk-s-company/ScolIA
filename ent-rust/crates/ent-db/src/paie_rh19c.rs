@@ -109,6 +109,52 @@ async fn deja_transmise(
     .map_err(db)
 }
 
+/// Tiers « personnel » agrégé d'un compte collectif (421, 425…) : l'écriture de paie est globale, sans ventilation par salarié
+/// (R-RH41) ; une ligne sur un compte collectif porte pourtant un tiers du même compte (socle 48). Réutilise le premier tiers
+/// « personnel » du compte, sinon en crée un. `None` pour un compte qui n'est pas collectif.
+pub(crate) async fn tiers_agrege(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    compte_numero: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Option<Uuid>, EntDbError> {
+    let (compte, _, nature) =
+        crate::comptabilite::compte_par_numero(conn, etab, entite, compte_numero).await?;
+    if nature != "tiers_collectif" {
+        return Ok(None);
+    }
+    let existant: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ent_cg_tiers WHERE etablissement_id = $1 AND entite_id = $2 AND type = 'personnel' \
+         AND compte_collectif_id = $3 ORDER BY numero LIMIT 1",
+    )
+    .bind(etab)
+    .bind(entite)
+    .bind(compte)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(id) = existant {
+        return Ok(Some(id));
+    }
+    let n = crate::comptabilite::compteur_suivant(conn, etab, entite, "tiers:S").await?;
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_cg_tiers (id, etablissement_id, entite_id, numero, type, compte_collectif_id, fin_compte_id, cree_le) \
+         VALUES ($1, $2, $3, $4, 'personnel', $5, NULL, $6)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(entite)
+    .bind(format!("S{n:06}"))
+    .bind(compte)
+    .bind(maintenant)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(Some(id))
+}
+
 /// Lignes de l'écriture du journal d'un calcul validé : (lignes, écart, date de l'écriture, pièce, libellé).
 type Preparee = (
     Vec<paie::ecritures::LigneEcriture>,
@@ -294,7 +340,18 @@ impl PgEnt {
         libelle: String,
         maintenant: DateTime<Utc>,
     ) -> Result<EcriturePaieDto, EntDbError> {
+        // Droit côté comptabilité vérifié ici : le corps de la saisie s'exécute dans NOTRE transaction (R-CG1).
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
+            .await?;
+        // Une seule transaction : brouillard + marqueur de transmission + geste sont validés ensemble ou pas du tout
+        // (aucun brouillard orphelin, aucune double transmission, même en cas de panne ou de rejeu).
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Verrou de transmission par objet : sérialise deux transmissions simultanées du même élément.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("paie19c:{etab}:{objet}:{objet_id}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         if deja_transmise(&mut tx, etab, objet, objet_id)
             .await?
             .is_some()
@@ -302,7 +359,6 @@ impl PgEnt {
             return Err(conflit("l'écriture de cet élément est déjà transmise"));
         }
         let d = apercu(&mut tx, etab, lignes, ecart, None).await?;
-        tx.commit().await.map_err(db)?;
         if d.lignes.is_empty() {
             return Err(conflit("aucune écriture à transmettre (montants nuls)"));
         }
@@ -316,30 +372,35 @@ impl PgEnt {
                 "comptes du schéma absents du plan de l'entité comptable : à créer ou à remplacer dans le schéma",
             ));
         }
+        let entite = entite_id(&mut tx, etab).await?;
+        let mut tiers_par_compte: BTreeMap<String, Option<Uuid>> = BTreeMap::new();
+        let mut lignes_od: Vec<LigneOdBody> = Vec::with_capacity(d.lignes.len());
+        for l in &d.lignes {
+            if !tiers_par_compte.contains_key(&l.compte_numero) {
+                let t = tiers_agrege(&mut tx, etab, entite, &l.compte_numero, maintenant).await?;
+                tiers_par_compte.insert(l.compte_numero.clone(), t);
+            }
+            lignes_od.push(LigneOdBody {
+                compte_numero: l.compte_numero.clone(),
+                section_activite_id: None,
+                tiers_id: tiers_par_compte[&l.compte_numero],
+                libelle: Some(l.libelle.clone()),
+                debit_centimes: l.debit_centimes,
+                credit_centimes: l.credit_centimes,
+                echeance: None,
+            });
+        }
         let body = SaisirOdBody {
             journal_code: None,
             date_ecriture: date,
             date_piece: Some(date),
             piece_ref: Some(piece),
             libelle,
-            lignes: d
-                .lignes
-                .iter()
-                .map(|l| LigneOdBody {
-                    compte_numero: l.compte_numero.clone(),
-                    section_activite_id: None,
-                    tiers_id: None,
-                    libelle: Some(l.libelle.clone()),
-                    debit_centimes: l.debit_centimes,
-                    credit_centimes: l.credit_centimes,
-                    echeance: None,
-                })
-                .collect(),
+            lignes: lignes_od,
         };
         let e = self
-            .cg_saisir_od_a(etab, actor, role, &body, maintenant)
+            .cg_saisir_od_tx(&mut tx, etab, actor, &body, maintenant)
             .await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_paie_ecriture_transmise (id, etablissement_id, objet, objet_id, ecriture_id, transmise_par, transmise_le) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
