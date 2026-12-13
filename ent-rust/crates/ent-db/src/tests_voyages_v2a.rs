@@ -862,7 +862,7 @@ async fn m1_concurrence_double_pointage_double_annulation_sans_interblocage() {
     // Double pointage de 300 € sur une part de 500 € : un seul passe.
     let (a, b) = tokio::join!(x.verser(x.p1, x.compte_c, "cheque", "300"), x.verser(x.p1, x.compte_c, "virement", "300"));
     assert!(a.is_ok() ^ b.is_ok(), "un seul des deux pointages passe : {a:?} / {b:?}");
-    let refuse = if a.is_err() { a.unwrap_err() } else { b.unwrap_err() };
+    let refuse = a.err().or_else(|| b.err()).expect("un des deux pointages est refusé");
     assert!(est_refus(&refuse), "{refuse:?}");
     let net: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(montant_centimes), 0)::bigint FROM ent_sortie_versement WHERE participant_id = $1 AND sens = 'versement'").bind(x.p1).fetch_one(x.c.ent.pool()).await.unwrap();
     assert_eq!(net, 30_000);
@@ -874,7 +874,7 @@ async fn m1_concurrence_double_pointage_double_annulation_sans_interblocage() {
         x.c.ent.voyage_versement_annuler(&comp, x.s.id, v.id, "doublon B")
     );
     assert!(c1.is_ok() ^ c2.is_ok(), "{c1:?} / {c2:?}");
-    let e = if c1.is_err() { c1.unwrap_err() } else { c2.unwrap_err() };
+    let e = c1.err().or_else(|| c2.err()).expect("une des deux annulations est refusée");
     assert!(matches!(e, EntDbError::Domain(domain_eleve::DomainError::Conflit)), "{e:?}");
     // Désistement, pointage et synchronisation en même temps : aucun interblocage, aucune erreur de base.
     let prof_a = x.c.a(x.c.prof, Role::Prof);
