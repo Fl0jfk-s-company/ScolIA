@@ -1,0 +1,156 @@
+//! Les tâches typées (IA_COEUR §4.5) : liste fixe, comme les capacités. Une tâche définit les capacités qu'elle peut appeler (sous-ensemble
+//! du registre), sa classe de traitement, son budget et le profil qui peut la lancer. L'IA ne reçoit jamais une « question libre ».
+
+use crate::capacite::Capacite;
+use crate::registre::capacite;
+use crate::vocab::{ClasseTraitement, Genre, Profil, Sensibilite};
+use ent_auth::Action;
+use std::collections::HashSet;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Tache {
+    pub code: &'static str,
+    /// Identifiants du registre que la tâche peut appeler, et rien d'autre.
+    pub capacites: &'static [&'static str],
+    pub classe: ClasseTraitement,
+    /// La tâche appelle-t-elle un modèle de langage ? Non = entièrement déterministe, servie même coupe-circuit du modèle.
+    pub avec_modele: bool,
+    /// Si le modèle est coupé (plafond, quota, panne), la tâche se replie-t-elle sur sa version déterministe ? Sans repli : refus.
+    pub degradable: bool,
+    /// Profils pour lesquels la tâche existe (l'établissement l'ouvre ensuite, ou non, profil par profil).
+    pub profils: &'static [Profil],
+    pub budget_appels_capacites: u8,
+    pub budget_jetons: u32,
+    pub version_consignes: u16,
+}
+
+pub const TACHES: &[Tache] = &[
+    Tache {
+        code: "assistant.etat",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
+    Tache {
+        code: "assistant.journal",
+        capacites: &["assistant.journal.resumer"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
+];
+
+pub fn tache(code: &str) -> Option<&'static Tache> {
+    TACHES.iter().find(|t| t.code == code)
+}
+
+/// Règle de garde d'une tâche enfreinte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViolationTache {
+    CodeEnDouble(&'static str),
+    SansProfil(&'static str),
+    SansCapacite(&'static str),
+    CapaciteInconnue(&'static str, &'static str),
+    /// Une tâche n'appelle une commande que si elle est ouverte à l'IA (les autres restent à l'écran).
+    CommandeFermeeAppelee(&'static str, &'static str),
+    /// La sensibilité d'une capacité dépasse ce que la classe de traitement admet.
+    SensibiliteHorsClasse(&'static str, &'static str),
+    /// Sans modèle, la classe est « local » (aucun envoi externe).
+    SansModeleHorsLocal(&'static str),
+    /// Un repli déterministe n'a de sens que pour une tâche qui appelle un modèle.
+    RepliSansModele(&'static str),
+    BudgetIncoherent(&'static str),
+    /// Du C3 : classe « sensible » obligatoire.
+    SensibleHorsClasseSensible(&'static str),
+}
+
+impl Tache {
+    /// Capacités résolues (celles qui existent au registre).
+    pub fn capacites_resolues(&self) -> impl Iterator<Item = &'static Capacite> + '_ {
+        self.capacites.iter().filter_map(|id| capacite(id))
+    }
+
+    /// Union, sans doublon, des droits D-017 de toutes ses capacités : la personne doit **tous** les détenir.
+    pub fn droits_requis(&self) -> Vec<Action> {
+        let mut vus = Vec::new();
+        for c in self.capacites_resolues() {
+            for d in c.droits {
+                if !vus.contains(d) {
+                    vus.push(*d);
+                }
+            }
+        }
+        vus
+    }
+
+    /// Sensibilité la plus haute des capacités appelées (C0 si aucune).
+    pub fn sensibilite_max(&self) -> Sensibilite {
+        self.capacites_resolues()
+            .map(|c| c.sensibilite)
+            .max()
+            .unwrap_or(Sensibilite::C0)
+    }
+
+    pub fn viole(&self) -> Vec<ViolationTache> {
+        let code = self.code;
+        let mut v = Vec::new();
+        if self.profils.is_empty() {
+            v.push(ViolationTache::SansProfil(code));
+        }
+        if self.capacites.is_empty() {
+            v.push(ViolationTache::SansCapacite(code));
+        }
+        for id in self.capacites {
+            match capacite(id) {
+                None => v.push(ViolationTache::CapaciteInconnue(code, id)),
+                Some(c) => {
+                    if c.genre == Genre::Commande && !c.ouverte_ia {
+                        v.push(ViolationTache::CommandeFermeeAppelee(code, id));
+                    }
+                    if !self.classe.admet(c.sensibilite) {
+                        v.push(ViolationTache::SensibiliteHorsClasse(code, id));
+                    }
+                }
+            }
+        }
+        if !self.avec_modele && self.classe != ClasseTraitement::Local {
+            v.push(ViolationTache::SansModeleHorsLocal(code));
+        }
+        if self.degradable && !self.avec_modele {
+            v.push(ViolationTache::RepliSansModele(code));
+        }
+        if self.avec_modele != (self.budget_jetons > 0) || self.budget_appels_capacites == 0 {
+            v.push(ViolationTache::BudgetIncoherent(code));
+        }
+        if self.sensibilite_max() >= Sensibilite::C3 && self.classe != ClasseTraitement::Sensible {
+            v.push(ViolationTache::SensibleHorsClasseSensible(code));
+        }
+        v
+    }
+}
+
+/// Contrôle un jeu de tâches (unicité des codes et règles de chacune) contre le registre compilé.
+pub fn valider_taches(taches: &[Tache]) -> Result<(), Vec<ViolationTache>> {
+    let mut v = Vec::new();
+    let mut vus = HashSet::new();
+    for t in taches {
+        if !vus.insert(t.code) {
+            v.push(ViolationTache::CodeEnDouble(t.code));
+        }
+        v.extend(t.viole());
+    }
+    if v.is_empty() {
+        Ok(())
+    } else {
+        Err(v)
+    }
+}

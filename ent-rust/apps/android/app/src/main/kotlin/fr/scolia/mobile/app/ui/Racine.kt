@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -272,34 +273,56 @@ fun EcranEnrolement(modele: AppModele) {
     }
 }
 
-fun icone(m: Module): ImageVector = when (m) {
-    Module.ACCUEIL -> Icons.Filled.Home
-    Module.APPEL -> Icons.Filled.CheckCircle
-    Module.VIE_SCOLAIRE -> Icons.Filled.Warning
-    Module.ABSENCES -> Icons.Filled.Info
-    Module.NOTES -> Icons.Filled.Star
-    Module.SAISIE_NOTES -> Icons.Filled.Edit
-    Module.AGENDA -> Icons.Filled.List
-    Module.EDT -> Icons.Filled.DateRange
-    Module.MESSAGERIE -> Icons.Filled.Email
-    Module.SIGNALER -> Icons.Filled.Lock
-    Module.MATERIEL -> Icons.Filled.Build
-    Module.FORMULAIRES -> Icons.Filled.Edit
-    Module.AESH -> Icons.Filled.Person
-    Module.MES_AMENAGEMENTS -> Icons.Filled.CheckCircle
-    Module.ELEVES_AMENAGES -> Icons.Filled.Person
-    Module.MES_CONVOCATIONS -> Icons.Filled.DateRange
-    Module.ELEVES -> Icons.Filled.Search
-    Module.MES_CLASSES -> Icons.Filled.List
-    Module.PROFIL -> Icons.Filled.AccountCircle
-}
+/**
+ * Icône d'un module d'après le nom neutre de sa déclaration. Un module neuf réutilise un nom existant
+ * (`liste`, `personne`, `calendrier`, `modifier`…) : aucune ligne à ajouter pour lui ici.
+ */
+private val ICONES: Map<String, ImageVector> = mapOf(
+    "accueil" to Icons.Filled.Home,
+    "appel" to Icons.Filled.CheckCircle,
+    "vie_scolaire" to Icons.Filled.Warning,
+    "absences" to Icons.Filled.Info,
+    "notes" to Icons.Filled.Star,
+    "saisie_notes" to Icons.Filled.Edit,
+    "agenda" to Icons.Filled.List,
+    "edt" to Icons.Filled.DateRange,
+    "messagerie" to Icons.Filled.Email,
+    "signaler" to Icons.Filled.Lock,
+    "materiel" to Icons.Filled.Build,
+    "formulaires" to Icons.Filled.Edit,
+    "aesh" to Icons.Filled.Person,
+    "mes_amenagements" to Icons.Filled.CheckCircle,
+    "eleves_amenages" to Icons.Filled.Person,
+    "mes_convocations" to Icons.Filled.DateRange,
+    "eleves" to Icons.Filled.Search,
+    "mes_classes" to Icons.Filled.List,
+    "profil" to Icons.Filled.AccountCircle,
+    // Noms génériques pour les modules suivants.
+    "calendrier" to Icons.Filled.DateRange,
+    "notification" to Icons.Filled.Notifications,
+    "liste" to Icons.Filled.List,
+    "message" to Icons.Filled.Email,
+    "modifier" to Icons.Filled.Edit,
+    "personne" to Icons.Filled.Person,
+    "recherche" to Icons.Filled.Search,
+    "valide" to Icons.Filled.CheckCircle,
+)
+
+fun icone(m: Module): ImageVector = ICONES[m.icone] ?: Icons.Filled.List
 
 /** Coquille : barre du bas (4 onglets) + menu « Plus » pour les autres modules. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
     val espace = connecte.espace
-    var courant by rememberSaveable { mutableStateOf(espace.modules.first()) }
+    // Module n'est plus une enum : on sauvegarde son identifiant et on le retrouve dans l'espace courant.
+    val saverModule = remember(espace) {
+        androidx.compose.runtime.saveable.Saver<Module, String>(
+            save = { it.name },
+            restore = { nom -> espace.modules.firstOrNull { it.name == nom } ?: espace.modules.first() },
+        )
+    }
+    var courant by rememberSaveable(stateSaver = saverModule) { mutableStateOf(espace.modules.first()) }
     var menu by remember { mutableStateOf(false) }
     BackHandler(enabled = courant != espace.modules.first()) { courant = espace.modules.first() }
     Scaffold(

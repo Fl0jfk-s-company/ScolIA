@@ -14,6 +14,7 @@ mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
 mod personnels_export;
+mod paiements_mandats;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_equipes;
@@ -74,6 +75,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod paie_rh;
 mod materiel;
 mod messagerie_m2_m4;
 mod messagerie_m3;
@@ -181,6 +183,10 @@ mod competences_c2;
 mod competences_c7;
 mod competences_c3;
 mod bourses_b0;
+mod paie_rh6;
+mod paie_moi;
+mod paie_rh7;
+mod paie_rh21;
 pub mod tenant;
 mod ui;
 
@@ -516,6 +522,8 @@ mod tests_sante_module;
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]
