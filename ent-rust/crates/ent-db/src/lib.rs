@@ -91,6 +91,7 @@ pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod examens_ex16;
+pub mod examens_ex13;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -1237,6 +1238,7 @@ mod tests_examens_ex14;
 mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex16;
+mod tests_examens_ex13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]

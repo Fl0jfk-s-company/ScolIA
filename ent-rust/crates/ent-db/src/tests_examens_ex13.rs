@@ -1,0 +1,126 @@
+//! Socle 38 examens, lot EX13 : résultats officiels, publication à la date nationale, diplômes, éprouvés contre PostgreSQL.
+
+use super::tests_sante_s3::{interdit, labo, refus};
+use crate::examens_ex1::NouvelleDate;
+use crate::examens_ex13::{LigneResultat, LotResultats, RemiseDiplome};
+use crate::service::{EntDbError, RefusMetier};
+use chrono::{Duration, NaiveDate};
+use uuid::Uuid;
+
+fn conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
+    matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _)))
+}
+
+fn ligne(ine: &str, decision: &str, mention: Option<&str>, moyenne: Option<f64>) -> LigneResultat {
+    LigneResultat { ine: Some(ine.into()), eleve_id: None, decision: decision.into(), mention: mention.map(Into::into), moyenne }
+}
+
+#[tokio::test]
+async fn ex13_resultats_publication_diplomes() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (dir, adm, cpe, par) = (cast.direction.user_id, cast.administratif.user_id, cast.cpe.user_id, cast.parent_lea.user_id);
+    let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    let sfx = Uuid::new_v4().simple().to_string()[..8].to_string();
+    let ine_de = |e: Uuid| {
+        let sfx = sfx.clone();
+        async move {
+            // L'INE de `ent_eleve` est une projection de `ent_eleve_identifiant` : on enregistre l'identifiant si l'élève n'en a pas.
+            let actuel: Option<String> = sqlx::query_scalar("SELECT ine FROM ent_eleve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(e).fetch_one(pool).await.unwrap();
+            if let Some(i) = actuel.filter(|i| !i.trim().is_empty()) {
+                return i;
+            }
+            let valeur = format!("X{}{}", sfx, &e.simple().to_string()[..6]).to_uppercase();
+            sqlx::query("INSERT INTO ent_eleve_identifiant (id, etablissement_id, eleve_id, systeme, valeur, statut, provenance, valide_du) VALUES ($1, $2, $3, 'INE', $4, 'confirme', 'saisie', ent_aujourdhui_etab($2))")
+                .bind(Uuid::new_v4()).bind(etab).bind(e).bind(&valeur).execute(pool).await.unwrap();
+            sqlx::query_scalar("SELECT ine FROM ent_eleve WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(e).fetch_one(pool).await.unwrap()
+        }
+    };
+    let (ine_lea, ine_tom) = (ine_de(lea).await, ine_de(tom).await);
+    let session = format!("S-{sfx}");
+    let lot = |lignes: Vec<LigneResultat>| LotResultats { examen_code: "brevet".into(), session_libelle: session.clone(), date_resultat: jour, tableur: true, lignes };
+
+    // Droits : seuls les gestionnaires.
+    for (u, r) in [(cpe, "cpe"), (par, "parent")] {
+        assert!(interdit(ent.examens_resultats_importer_for_actor(etab, u, r, lot(vec![ligne(&ine_lea, "admis", None, None)])).await), "{r}");
+        assert!(interdit(ent.examens_resultats_publier_for_actor(etab, u, r, "brevet", &session).await), "{r}");
+        assert!(interdit(ent.examens_resultats_for_actor(etab, u, r, "brevet", &session).await), "{r}");
+        assert!(interdit(ent.examens_diplomes_recevoir_for_actor(etab, u, r, "brevet", &session).await), "{r}");
+    }
+    assert!(interdit(ent.examens_mes_resultats_for_actor(etab, cpe, "cpe").await));
+    // Lot invalide en bloc, puis lignes rejetées une à une (CEX-41).
+    assert!(refus(ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot(vec![])).await));
+    let b = ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot(vec![
+        ligne("INE-INCONNU", "admis", None, None),
+        ligne(&ine_lea, "dormeur", None, None),
+        ligne(&ine_lea, "ajourne", Some("bien"), None),
+        ligne(&ine_lea, "admis", None, Some(25.0)),
+        ligne(&ine_lea, "admis", Some("bien"), Some(14.5)),
+        ligne(&ine_lea, "admis", None, None),
+        ligne(&ine_tom, "second_groupe", None, None),
+    ])).await.unwrap();
+    assert_eq!((b.crees, b.mis_a_jour), (2, 0), "{:?}", b.rejetes);
+    assert_eq!(b.rejetes.iter().map(|r| r.ligne).collect::<Vec<_>>(), vec![1, 2, 3, 4, 6], "INE inconnu, décision, mention sans admis, moyenne, doublon");
+    // Rejouable avant publication : correction.
+    let b = ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot(vec![ligne(&ine_lea, "admis", Some("tres_bien"), Some(16.0))])).await.unwrap();
+    assert_eq!((b.crees, b.mis_a_jour, b.rejetes.len()), (0, 1, 0));
+    let l = ent.examens_resultats_for_actor(etab, dir, "direction", "brevet", &session).await.unwrap();
+    assert_eq!(l.len(), 2);
+    assert!(l.iter().any(|r| r.eleve_id == lea && r.mention.as_deref() == Some("tres_bien") && r.publie_le.is_none()));
+
+    // R-EX25 : rien n'est visible, et la publication est refusée tant que la date nationale n'est pas atteinte.
+    assert!(ent.examens_mes_resultats_for_actor(etab, par, "parent").await.unwrap().iter().all(|r| r.session_libelle != session));
+    assert!(refus(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "bts", &session).await), "pas de date nationale pour ce diplôme");
+    assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await), "aucune date paramétrée");
+    let date = |le: NaiveDate| NouvelleDate { annee_id: None, nature: "resultats_dnb".into(), le, heure: None, libelle: "Résultats du brevet".into(), source: "Calendrier national (test)".into(), remplace: None };
+    let futur = ent.examens_date_ajouter_for_actor(etab, adm, "administratif", date(jour + Duration::days(20))).await.unwrap();
+    assert!(conflit(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await), "date nationale dans le futur (CEX-42)");
+    ent.examens_date_ajouter_for_actor(etab, adm, "administratif", NouvelleDate { remplace: Some(futur), ..date(jour) }).await.unwrap();
+    assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 2);
+    assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 0, "rejouable");
+
+    // La famille voit le résultat de son enfant, jamais celui d'un autre élève.
+    let mes: Vec<_> = ent.examens_mes_resultats_for_actor(etab, par, "parent").await.unwrap().into_iter().filter(|r| r.session_libelle == session).collect();
+    assert!(mes.iter().all(|r| r.eleve_id == lea) && mes.iter().any(|r| r.decision == "admis" && r.mention.as_deref() == Some("tres_bien")));
+
+    // Après publication : plus de correction, sauf le second groupe.
+    let b = ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot(vec![
+        ligne(&ine_lea, "ajourne", None, None),
+        ligne(&ine_tom, "admis_apres_second_groupe", Some("assez_bien"), Some(10.5)),
+    ])).await.unwrap();
+    assert_eq!((b.mis_a_jour, b.rejetes.iter().map(|r| r.ligne).collect::<Vec<_>>()), (1, vec![1]));
+    assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET decision = 'ajourne' WHERE eleve_id = $1 AND session_libelle = $2").bind(lea).bind(&session).execute(pool).await.is_err());
+    assert!(sqlx::query("UPDATE ent_exa_resultat_officiel SET publie_le = NULL, publie_par = NULL WHERE eleve_id = $1 AND session_libelle = $2").bind(lea).bind(&session).execute(pool).await.is_err(), "la publication ne se défait pas");
+    assert!(sqlx::query("DELETE FROM ent_exa_resultat_officiel WHERE eleve_id = $1").bind(lea).execute(pool).await.is_err());
+
+    // Diplômes : réception des admis publiés, remise une fois, mandataire nommé (CEX-44), non retirés.
+    assert!(interdit(ent.examens_diplomes_for_actor(etab, cpe, "cpe", "brevet", &session, false).await));
+    assert_eq!(ent.examens_diplomes_recevoir_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 2);
+    assert_eq!(ent.examens_diplomes_recevoir_for_actor(etab, adm, "administratif", "brevet", &session).await.unwrap(), 0, "rejouable");
+    let d = ent.examens_diplomes_for_actor(etab, adm, "administratif", "brevet", &session, true).await.unwrap();
+    assert_eq!(d.len(), 2);
+    let id = d.iter().find(|x| x.eleve_id == lea).unwrap().id;
+    let remise = |mode: &str, t: Option<&str>| RemiseDiplome { mode: mode.into(), tiers_nom: t.map(Into::into) };
+    assert!(refus(ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", id, remise("pigeon", None)).await));
+    assert!(refus(ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", id, remise("mandataire", None)).await), "un mandataire est nommé");
+    assert!(refus(ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", id, remise("courrier", Some("M. X"))).await));
+    assert!(interdit(ent.examens_diplome_remettre_for_actor(etab, cpe, "cpe", id, remise("courrier", None)).await));
+    ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", id, remise("mandataire", Some("Mme Y, tante"))).await.unwrap();
+    assert!(conflit(ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", id, remise("courrier", None)).await), "remis une seule fois");
+    assert!(matches!(ent.examens_diplome_remettre_for_actor(etab, adm, "administratif", Uuid::new_v4(), remise("courrier", None)).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+    assert_eq!(ent.examens_diplomes_for_actor(etab, adm, "administratif", "brevet", &session, true).await.unwrap().len(), 1);
+    assert!(sqlx::query("DELETE FROM ent_exa_diplome WHERE id = $1").bind(id).execute(pool).await.is_err());
+    // Un ajourné n'a pas de diplôme, même par accès direct.
+    let tiers = cast.eleves.iter().find(|e| e.id != lea && e.id != tom).expect("un troisième élève").id;
+    let session2 = format!("{session}-b");
+    let ine3 = ine_de(tiers).await;
+    let lot2 = LotResultats { examen_code: "brevet".into(), session_libelle: session2.clone(), date_resultat: jour, tableur: false, lignes: vec![ligne(&ine3, "ajourne", None, Some(7.0))] };
+    assert_eq!(ent.examens_resultats_importer_for_actor(etab, adm, "administratif", lot2).await.unwrap().crees, 1);
+    assert_eq!(ent.examens_resultats_publier_for_actor(etab, adm, "administratif", "brevet", &session2).await.unwrap(), 1);
+    assert_eq!(ent.examens_diplomes_recevoir_for_actor(etab, adm, "administratif", "brevet", &session2).await.unwrap(), 0);
+    assert!(sqlx::query("INSERT INTO ent_exa_diplome (id, etablissement_id, resultat_id, recu_le, recu_par) SELECT gen_random_uuid(), etablissement_id, id, ent_aujourdhui_etab(etablissement_id), $2 FROM ent_exa_resultat_officiel WHERE eleve_id = $1 AND session_libelle = $3")
+        .bind(tiers).bind(adm).bind(&session2).execute(pool).await.is_err(), "l'ajourné n'a pas de diplôme");
+}

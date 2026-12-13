@@ -1,0 +1,27 @@
+# Socle 38, lots EX0 et EX13 (version allégée) : export Notanet corrigé, résultats officiels et diplômes — livraison
+
+Conception : `38_EXAMENS.md` §2.2 (XD1 à XD4), §13.5 ; EXA-340, 341, 344 à 346 ; R-EX25, CEX-41, CEX-42, CEX-44.
+
+## EX0 : l'export « Notanet »
+Côté serveur, EX0 était déjà acquis (lot X0 du socle 9 : route `/exports/officiels/notanet-travail`, fichier `export-notanet-travail.csv`, en-tête `X-Ent-Export: travail-non-transmis`, notes publiées seulement et sans recalcul sur 20, accès tracé). Ce lot corrige ce qui restait : l'**ancienne interface JavaScript** affichait encore « Notanet » et « Notes brevet » sur ses boutons et ses compteurs. Les libellés disent maintenant « Notes de travail (non officiel) », sans toucher à la logique.
+
+## EX13 : ce qui est fait
+**Migration 2772** : `ent_exa_resultat_officiel`, `ent_exa_diplome` (RLS, gardes SQL, aucune colonne JSON).
+- **Rapatriement** (EXA-340) : saisie ou tableur, par lot de 1 à 1000 lignes ; un élève se désigne par son **INE** (identifiant actif du socle 2) ou son identifiant. Décision (admis, ajourné, second groupe, admis après second groupe, absent), mention (réservée aux admis), moyenne sur 20 si communiquée. Les lignes invalides sont **rejetées une à une** avec leur rang et leur motif ; un INE inconnu n'est jamais un élève créé (CEX-41). Rejouable tant que le résultat n'est pas publié.
+- **Publication** (EXA-341, R-EX25) : à l'élève et à ses titulaires **à partir de la date nationale** du calendrier (`resultats_dnb` pour le brevet, `resultats_bac` pour le baccalauréat) ; avant, refusée (CEX-42). Rejouable. Une fois publié, un résultat ne se corrige plus (garde SQL), **sauf le second groupe** (décision finale) ; la publication ne se défait pas ; rien ne se supprime.
+- **Diplômes** (EXA-344 à 346) : réception en lot des diplômes des admis **publiés** (un ajourné n'en a pas, même par accès direct), remise **une seule fois** (main propre, cérémonie, courrier, mandataire **nommé**, CEX-44), liste des non retirés.
+- **Mes résultats** : l'élève et ses titulaires ne lisent que les résultats **publiés** de leur(s) enfant(s).
+- Événements `examens.resultat_officiel`, `resultats.publies`, `diplomes.remis`.
+
+**Routes** : 7 (`/examens/resultats` GET, `/examens/resultats/lot`, `/examens/resultats/publication`, `/examens/mes-resultats`, `/examens/diplomes` GET, `/examens/diplomes/reception`, `/examens/diplomes/{id}/remise`). **Droits** : `examens.session_gerer` (direction, secrétariat) ; « mes résultats » pour l'élève et le parent.
+
+## Choix par défaut (D-069)
+1. Seuls le brevet (`brevet`, `dnb`) et le baccalauréat (`bac`, `bac_*`) ont une date nationale ; tout autre code est refusé à la publication.
+2. Le jour de la date nationale suffit : son **heure n'est pas contrôlée**.
+3. Les titulaires voient les résultats de leur enfant sans distinguer l'option « peut voir les notes » du lien.
+4. Non fait : signature de la remise et mandat signé (socle 7), report vers le dossier (2), le socle 37 et le 47, import dans un format officiel (D-2, bloqué), liste des invités à la cérémonie et opposition des familles (EX15, R-EX29).
+5. **Écrans web et mobile** : non livrés ici. Le module web des examens est dans la PR 517 (non versée), et y ajouter mes écrans maintenant créerait des conflits ; ils suivent après son versement.
+6. **EX8 complet** : la PR 365 porte les copies, l'anonymat et la répartition (sans notes). Reste, avec le socle 21, l'évaluation commune, les statistiques et l'écart contrôle continu / épreuve.
+
+## Vérifications locales
+Test `ent-db` EX13 (droits, lot invalide, rejets ligne à ligne, correction avant publication, refus avant la date nationale et sans date, publication rejouable, famille limitée à son enfant, second groupe, gardes SQL, diplômes, mandataire, ajourné sans diplôme), registre des données, conservation, extrait personne, RLS, couverture des migrations, garde « aucun jour UTC » verts sur PostgreSQL 16 ; clippy `-D warnings` propre sur `ent-db` et `ent-api`. Le test de séparation d'`ent-api` n'est pas compilé en local (mémoire) : la CI le rejoue.
