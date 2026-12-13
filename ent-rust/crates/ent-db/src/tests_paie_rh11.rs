@@ -535,3 +535,42 @@ async fn valeurs_legales_deposees_en_attente_de_validation() {
     assert_eq!(v("heures_temps_plein_mensuelles", ""), Some(15_167));
     assert_eq!(v("contingent_heures_sup", ""), Some(22_000));
 }
+
+/// Migration 3066 : valeurs publiques 2026 (SMIC, plafond, taux), sourcées, cohérentes avec le catalogue, jamais validées par la migration.
+#[tokio::test]
+async fn valeurs_publiques_2026_deposees_en_attente_de_validation() {
+    let Some((ent, _cast)) = labo().await else {
+        return;
+    };
+    let l: Vec<(String, String, i64, String, String, String)> = sqlx::query_as(
+        "SELECT code, cle, valeur, unite, etat, source_texte FROM ent_paie_parametre \
+         WHERE saisi_par = 'ScolIA - reprise des valeurs publiques 2026' ORDER BY code, cle",
+    )
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    assert!(l.len() >= 42, "les 42 valeurs publiques sont déposées");
+    for (code, cle, valeur, unite, etat, source) in &l {
+        let Some(&(_, u, ccn, cle_requise)) = crate::paie_rh11::CATALOGUE_NATIONAL
+            .iter()
+            .find(|k| k.0 == code)
+        else {
+            panic!("{code} absent du catalogue");
+        };
+        assert_eq!(u, unite, "unité de {code}");
+        assert!(!ccn, "{code} est national");
+        assert_eq!(cle_requise, !cle.is_empty(), "dimension de {code}");
+        assert!(*valeur > 0, "valeur de {code}");
+        assert!(source.chars().count() >= 5, "source de {code}");
+        assert_ne!(
+            etat, "valide",
+            "{code} ne doit pas être validé par la migration"
+        );
+    }
+    let v = |code: &str, cle: &str| l.iter().find(|x| x.0 == code && x.1 == cle).map(|x| x.2);
+    assert_eq!(v("plafond_ss_mensuel", ""), Some(400_500));
+    assert_eq!(v("plafond_ss_annuel", ""), Some(4_806_000));
+    assert_eq!(v("smic_horaire", ""), Some(1_202));
+    assert_eq!(v("taux_vieillesse_plafonnee_sal", ""), Some(69_000));
+    assert_eq!(v("taux_retraite_compl_pat", "t2"), Some(129_500));
+}
