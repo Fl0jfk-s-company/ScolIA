@@ -72,6 +72,7 @@ mod journee_vs;
 mod materiel;
 mod orientation;
 mod orientation_devenir;
+mod orientation_param;
 mod orientation_parcoursup;
 mod paiements_mandats;
 mod personnels_annuaire;
@@ -84,6 +85,7 @@ pub use orientation::{
 pub use orientation_devenir::{
     AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
 };
+pub use orientation_param::{ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ParametresOri};
 pub use orientation_parcoursup::{
     AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
     ValeurFicheOri, VoeuPsupOri,

@@ -2,10 +2,12 @@
 //! Les droits (`orientation.gerer`, portée par élève) sont jugés par le serveur ; l'écran affiche.
 
 mod activites;
+mod admissions;
 mod choix;
 mod devenir;
 mod entretiens;
 pub mod modele;
+mod parametrage;
 mod parcoursup;
 mod plan;
 mod rencontres;
@@ -21,7 +23,7 @@ use crate::noyau::session;
 
 pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
 
-const SECTIONS: [(&str, &str); 8] = [
+const SECTIONS: [(&str, &str); 10] = [
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
     ("rencontres", "Rencontres obligatoires"),
@@ -29,7 +31,9 @@ const SECTIONS: [(&str, &str); 8] = [
     ("suivi", "Suivi des élèves"),
     ("parcours", "Parcours d'un élève"),
     ("parcoursup", "Parcoursup"),
+    ("admissions", "Admissions"),
     ("devenir", "Devenir des anciens"),
+    ("parametrage", "Paramétrage"),
 ];
 
 #[component]
@@ -67,6 +71,8 @@ fn Sections() -> impl IntoView {
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
             "suivi" => view! { <suivi::Suivi/> }.into_any(),
             "parcoursup" => view! { <parcoursup::Parcoursup/> }.into_any(),
+            "admissions" => view! { <admissions::Admissions/> }.into_any(),
+            "parametrage" => view! { <parametrage::Parametrage/> }.into_any(),
             "devenir" => view! { <devenir::Devenir/> }.into_any(),
             "parcours" => view! { <suivi::Parcours/> }.into_any(),
             _ => view! { <plan::Plan/> }.into_any(),
