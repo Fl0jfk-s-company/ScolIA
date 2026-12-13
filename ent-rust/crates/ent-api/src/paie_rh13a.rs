@@ -24,6 +24,8 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/salaries/{id}/ijss", get(ijss).post(saisir_ijss))
         .route("/rh/ijss/{id}/percue", post(ijss_percue))
         .route("/paie/maintien/simulation", post(simuler))
+        .route("/rh/salaries/{id}/arrets", get(arrets).post(declarer_arret))
+        .route("/rh/arrets/{id}/annuler", post(annuler_arret))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -114,6 +116,46 @@ async fn simuler(
 ) -> Res<Json<MaintienDto>> {
     st.ent
         .paie_maintien_simuler_a(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/salaries/{id}/arrets` (`paie.bulletins.lire`).
+async fn arrets(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ArretDto>>> {
+    st.ent
+        .paie_arrets_a(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /rh/salaries/{id}/arrets` (`paie.calculer`) : déclare un arrêt (dates et origine, aucune donnée médicale).
+async fn declarer_arret(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DeclarerArretBody>,
+) -> Res<Json<ArretDto>> {
+    st.ent
+        .paie_arret_declarer_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /rh/arrets/{id}/annuler` (`paie.calculer`).
+async fn annuler_arret(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ArretDto>> {
+    st.ent
+        .paie_arret_annuler_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)

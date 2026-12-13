@@ -23,6 +23,20 @@ use uuid::Uuid;
 const METHODES: [&str; 3] = ["heures_reelles", "jours_ouvres", "jours_calendaires"];
 const MAINTIENS: [&str; 2] = ["aucun", "legal"];
 
+/// Les valeurs du maintien légal lues au référentiel validé ; `None` si l'une n'est pas validée (R-RH53).
+pub(crate) fn regle_maintien(r: &paie::Referentiel) -> Option<paie::absences::RegleMaintien> {
+    let v = |code: &str| r.get(code, "").map(|x| x.valeur);
+    Some(paie::absences::RegleMaintien {
+        taux_1_pm: v("maintien_legal_taux_1")?,
+        taux_2_pm: v("maintien_legal_taux_2")?,
+        jours_base: v("maintien_legal_jours_base")?,
+        carence_jours: v("maintien_legal_carence_jours")?,
+        anciennete_min_annees: v("maintien_legal_anciennete_min")?,
+        jours_par_5_ans: v("maintien_legal_jours_par_5_ans")?,
+        jours_max: v("maintien_legal_jours_max")?,
+    })
+}
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -394,28 +408,10 @@ impl PgEnt {
         };
         let r = referentiel_a(&mut tx, etab, employeur, fin).await?;
         tx.commit().await.map_err(db)?;
-        let v = |code: &str| r.get(code, "").map(|x| x.valeur);
-        let (Some(t1), Some(t2), Some(base), Some(car), Some(anc), Some(p5), Some(max)) = (
-            v("maintien_legal_taux_1"),
-            v("maintien_legal_taux_2"),
-            v("maintien_legal_jours_base"),
-            v("maintien_legal_carence_jours"),
-            v("maintien_legal_anciennete_min"),
-            v("maintien_legal_jours_par_5_ans"),
-            v("maintien_legal_jours_max"),
-        ) else {
+        let Some(regle) = regle_maintien(&r) else {
             return Err(conflit(
                 "valeurs du maintien légal non validées au référentiel (maintien_legal_*)",
             ));
-        };
-        let regle = paie::absences::RegleMaintien {
-            taux_1_pm: t1,
-            taux_2_pm: t2,
-            jours_base: base,
-            carence_jours: car,
-            anciennete_min_annees: anc,
-            jours_par_5_ans: p5,
-            jours_max: max,
         };
         let anciennete = i64::from(charge.entrees.anciennete_annees);
         let salaire_jour = paie::montant::rapport(charge.entrees.salaire_base_centimes, 1, 30);
@@ -438,6 +434,189 @@ impl PgEnt {
             garanti_centimes: m.garanti_centimes,
             ijss_deduites_centimes: m.ijss_deduites_centimes,
             complement_centimes: m.complement_centimes,
+        })
+    }
+}
+
+type LigneArret = (Uuid, Uuid, NaiveDate, NaiveDate, bool, bool);
+
+fn arret_dto(l: LigneArret) -> ArretDto {
+    ArretDto {
+        id: l.0,
+        salarie_id: l.1,
+        du: l.2,
+        au: l.3,
+        professionnel: l.4,
+        annule: l.5,
+    }
+}
+
+const COLONNES_ARRET: &str =
+    "id, salarie_id, du, au, professionnel, (annule_le IS NOT NULL) AS annule";
+
+impl PgEnt {
+    /// Les arrêts déclarés d'un salarié (`paie.bulletins.lire`), le plus récent d'abord ; jamais pour soi.
+    pub async fn paie_arrets_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+    ) -> Result<Vec<ArretDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if est_moi(&mut tx, etab, actor, salarie).await? {
+            return Err(introuvable());
+        }
+        let l: Vec<LigneArret> = sqlx::query_as(&format!(
+            "SELECT {COLONNES_ARRET} FROM ent_paie_arret WHERE etablissement_id = $1 AND salarie_id = $2 ORDER BY du DESC, id"
+        ))
+        .bind(etab)
+        .bind(salarie)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(arret_dto).collect())
+    }
+
+    /// Déclare un arrêt (`paie.calculer`) : dates et origine seulement ; pas de chevauchement avec un arrêt non annulé ; jamais pour soi.
+    pub async fn paie_arret_declarer_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+        s: &DeclarerArretBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<ArretDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await?;
+        if s.au < s.du || (s.au - s.du).num_days() > 1100 {
+            return Err(refus("période d'arrêt invalide (1 100 jours au plus)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if existe.is_none() {
+            return Err(introuvable());
+        }
+        if est_moi(&mut tx, etab, actor, salarie).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let chevauche: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_paie_arret WHERE etablissement_id = $1 AND salarie_id = $2 AND annule_le IS NULL AND du <= $4 AND au >= $3)",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .bind(s.du)
+        .bind(s.au)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if chevauche {
+            return Err(conflit(
+                "un arrêt couvre déjà une partie de cette période (annulez-le ou prolongez-le)",
+            ));
+        }
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_paie_arret (id, etablissement_id, salarie_id, du, au, professionnel, declare_par, declare_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(salarie)
+        .bind(s.du)
+        .bind(s.au)
+        .bind(s.professionnel)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "arret_declare",
+            Some(salarie),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ArretDto {
+            id,
+            salarie_id: salarie,
+            du: s.du,
+            au: s.au,
+            professionnel: s.professionnel,
+            annule: false,
+        })
+    }
+
+    /// Annule un arrêt déclaré par erreur (`paie.calculer`) ; refusé si une paie validée en dépend n'est pas contrôlé ici : le calcul
+    /// suivant n'en tient simplement plus compte. Jamais pour soi.
+    pub async fn paie_arret_annuler_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<ArretDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let a: Option<LigneArret> = sqlx::query_as(&format!(
+            "SELECT {COLONNES_ARRET} FROM ent_paie_arret WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+        ))
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let a = a.ok_or_else(introuvable)?;
+        if est_moi(&mut tx, etab, actor, a.1).await? {
+            return Err(introuvable());
+        }
+        if a.5 {
+            return Err(conflit("cet arrêt est déjà annulé"));
+        }
+        sqlx::query(
+            "UPDATE ent_paie_arret SET annule_par = $3, annule_le = $4 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "arret_annule",
+            Some(a.1),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ArretDto {
+            annule: true,
+            ..arret_dto(a)
         })
     }
 }

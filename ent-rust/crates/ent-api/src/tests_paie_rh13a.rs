@@ -56,6 +56,13 @@ async fn absences_ijss_maintien_http_sans_session_et_sans_droit() {
             "/paie/regles-absences/maladie".into(),
             Some(json!({ "methode_retenue": "jours_ouvres", "maintien": "aucun" })),
         ),
+        ("GET", format!("/rh/salaries/{id}/arrets"), None),
+        (
+            "POST",
+            format!("/rh/salaries/{id}/arrets"),
+            Some(json!({ "du": "2026-12-01", "au": "2026-12-04", "professionnel": false })),
+        ),
+        ("POST", format!("/rh/arrets/{id}/annuler"), Some(json!({}))),
         ("GET", format!("/rh/salaries/{id}/ijss"), None),
         (
             "POST",

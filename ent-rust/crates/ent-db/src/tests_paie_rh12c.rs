@@ -278,7 +278,7 @@ async fn apercu_et_blocages_du_mois_arrete() {
     assert!(!texte.contains("à lier"), "{texte}");
     assert!(texte.contains("méthode de retenue"), "{texte}");
     assert_eq!(a.blocages.len(), 2, "{texte}");
-    // Une règle « jours ouvrés » fixe la méthode ; un maintien légal non branché bloque, jamais ignoré.
+    // Une règle « jours ouvrés » fixe la méthode ; un maintien légal sans arrêt déclaré (ou sans valeurs validées) bloque, jamais ignoré.
     let regle = |m: &str, t_: &str| DefinirRegleBody {
         methode_retenue: m.into(),
         maintien: t_.into(),

@@ -98,6 +98,8 @@ struct Cumul {
     primes: Vec<PrimeVariable>,
     acomptes: i64,
     transport: i64,
+    /// Une absence d'une nature à maintien légal : le maintien du mois se calcule d'après les arrêts déclarés.
+    maintien: bool,
 }
 
 type LigneVariable = (Uuid, String, String, String, i64, String, Option<Uuid>);
@@ -354,10 +356,7 @@ impl PgEnt {
                         .unwrap_or(code);
                     let regle = regles.get(nature);
                     if regle.is_some_and(|r| r.1 == "legal") {
-                        blocages.push(format!(
-                            "nature « {nature} » : le maintien légal n'est pas encore branché au bulletin (simulation seulement) ; passer le maintien à « aucun » ou attendre le branchement"
-                        ));
-                        continue;
+                        c.maintien = true;
                     }
                     let Some(traitement) = liaisons.get(nature) else {
                         a_lier.insert(nature.to_string());
@@ -438,7 +437,25 @@ impl PgEnt {
             if !c.absences.is_empty() {
                 let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
                 let contrat = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
-                    Ok(Some(ch)) => ch.entrees.contrat_heures_centiemes,
+                    Ok(Some(ch)) => {
+                        if c.maintien {
+                            match maintien_du_mois(&mut tx, etab, salarie, debut, fin, &ch, &r)
+                                .await?
+                            {
+                                Ok(0) => {}
+                                Ok(montant) => v.primes.push(PrimeVariable {
+                                    code: "maintien_legal".into(),
+                                    montant_centimes: montant,
+                                    soumise: true,
+                                }),
+                                Err(motif) => {
+                                    blocages.push(motif);
+                                    continue;
+                                }
+                            }
+                        }
+                        ch.entrees.contrat_heures_centiemes
+                    }
                     Ok(None) => {
                         blocages.push("absence d'un salarié sans contrat ce mois-là".to_string());
                         continue;
@@ -517,4 +534,90 @@ struct Assemble {
     mois: NaiveDate,
     corps: Vec<VariablesSalarie>,
     blocages: Vec<String>,
+}
+
+/// Maintien légal d'un mois pour un salarié : somme, sur les arrêts déclarés non annulés qui touchent le mois, du complément dû
+/// par l'employeur (garanti moins les IJSS du mois). `Err(motif)` : de quoi débloquer le calcul (arrêt ou relevé d'IJSS manquant,
+/// valeurs non validées, subrogation). **Subrogation : bloque** (traitement du bulletin À CONFIRMER par l'expert paie).
+async fn maintien_du_mois(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    debut: NaiveDate,
+    fin: NaiveDate,
+    charge: &crate::paie_rh12::Charge,
+    r: &paie::Referentiel,
+) -> Result<Result<i64, String>, EntDbError> {
+    let matricule = &charge.matricule;
+    let Some(regle) = crate::paie_rh13a::regle_maintien(r) else {
+        return Ok(Err(format!(
+            "salarié {matricule} : valeurs du maintien légal non validées au référentiel (maintien_legal_*)"
+        )));
+    };
+    let arrets: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
+        "SELECT du, au, professionnel FROM ent_paie_arret WHERE etablissement_id = $1 AND salarie_id = $2 \
+            AND annule_le IS NULL AND du <= $4 AND au >= $3 ORDER BY du",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    if arrets.is_empty() {
+        return Ok(Err(format!(
+            "salarié {matricule} : absence à maintien légal sans arrêt déclaré ce mois-là"
+        )));
+    }
+    let ijss: Vec<(NaiveDate, NaiveDate, i64, bool)> = sqlx::query_as(
+        "SELECT du, au, montant_centimes, subrogation FROM ent_paie_ijss WHERE etablissement_id = $1 AND salarie_id = $2 \
+            AND du <= $4 AND au >= $3 ORDER BY du",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    if ijss.is_empty() {
+        return Ok(Err(format!(
+            "salarié {matricule} : relevé d'IJSS à saisir pour ce mois d'arrêt (sinon le complément serait surévalué)"
+        )));
+    }
+    if ijss.iter().any(|l| l.3) {
+        return Ok(Err(format!(
+            "salarié {matricule} : IJSS avec subrogation, traitement au bulletin À CONFIRMER par l'expert paie (pas encore calculé)"
+        )));
+    }
+    let salaire_jour = paie::montant::rapport(charge.entrees.salaire_base_centimes, 1, 30);
+    let mut total = 0i64;
+    for (du, au, professionnel) in arrets {
+        let (a, b) = (du.max(debut), au.min(fin));
+        let jours_mois = (b - a).num_days() + 1;
+        let jours_deja = (debut - du).num_days().max(0);
+        let mut ijss_mois = 0i64;
+        for (idu, iau, montant, _) in &ijss {
+            let (c, d) = (a.max(*idu), b.min(*iau));
+            if d >= c {
+                ijss_mois += paie::montant::rapport(
+                    *montant,
+                    (d - c).num_days() + 1,
+                    (*iau - *idu).num_days() + 1,
+                );
+            }
+        }
+        let m = paie::absences::maintien_legal(
+            &regle,
+            i64::from(charge.entrees.anciennete_annees),
+            !professionnel,
+            jours_deja,
+            jours_mois,
+            salaire_jour,
+            ijss_mois,
+        );
+        total += m.complement_centimes;
+    }
+    Ok(Ok(total))
 }

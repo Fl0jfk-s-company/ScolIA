@@ -3,6 +3,7 @@
 //!
 //! | Règle | Test |
 //! |---|---|
+//! | arrêt déclaré : droit, bornes, pas de chevauchement, annulation une seule fois, libre ensuite | `arrets_declares` |
 //! | relevé d'IJSS : droit, bornes, pas de chevauchement, rapprochement une seule fois, subrogation seulement | `releves_d_ijss` |
 
 use super::*;
@@ -182,5 +183,115 @@ async fn releves_d_ijss() {
             t(7, 12),
         )
         .await,
+    );
+}
+
+#[tokio::test]
+async fn arrets_declares() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &["paie.calculer", "paie.bulletins.lire"],
+    )
+    .await;
+    let s = salarie(&ent, &c, agent_de(&ent, c.etab, cast.prof.user_id).await).await;
+    let corps = |du: NaiveDate, au: NaiveDate| DeclarerArretBody {
+        du,
+        au,
+        professionnel: false,
+    };
+    interdit(
+        ent.paie_arret_declarer_a(
+            c.etab,
+            c.valid,
+            COMPTA,
+            s.id,
+            &corps(jour(12, 1), jour(12, 9)),
+            t(7, 9),
+        )
+        .await,
+    );
+    invalide(
+        ent.paie_arret_declarer_a(
+            c.etab,
+            c.gest,
+            SEC,
+            s.id,
+            &corps(jour(12, 9), jour(12, 1)),
+            t(7, 9),
+        )
+        .await,
+    );
+    assert!(matches!(
+        ent.paie_arret_declarer_a(
+            c.etab,
+            c.gest,
+            SEC,
+            Uuid::new_v4(),
+            &corps(jour(12, 1), jour(12, 9)),
+            t(7, 9)
+        )
+        .await,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    ));
+    let a = ent
+        .paie_arret_declarer_a(
+            c.etab,
+            c.gest,
+            SEC,
+            s.id,
+            &corps(jour(12, 1), jour(12, 9)),
+            t(7, 9),
+        )
+        .await
+        .unwrap();
+    assert!(!a.annule);
+    en_conflit(
+        ent.paie_arret_declarer_a(
+            c.etab,
+            c.gest,
+            SEC,
+            s.id,
+            &corps(jour(12, 9), jour(12, 12)),
+            t(7, 9),
+        )
+        .await,
+    );
+    interdit(
+        ent.paie_arret_annuler_a(c.etab, c.valid, COMPTA, a.id, t(7, 10))
+            .await,
+    );
+    assert!(
+        ent.paie_arret_annuler_a(c.etab, c.gest, SEC, a.id, t(7, 10))
+            .await
+            .unwrap()
+            .annule
+    );
+    en_conflit(
+        ent.paie_arret_annuler_a(c.etab, c.gest, SEC, a.id, t(7, 11))
+            .await,
+    );
+    // L'arrêt annulé ne bloque plus une nouvelle déclaration sur la même période.
+    ent.paie_arret_declarer_a(
+        c.etab,
+        c.gest,
+        SEC,
+        s.id,
+        &corps(jour(12, 5), jour(12, 12)),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ent.paie_arrets_a(c.etab, c.gest, SEC, s.id)
+            .await
+            .unwrap()
+            .len(),
+        2
     );
 }

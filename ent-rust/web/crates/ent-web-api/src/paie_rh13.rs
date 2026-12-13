@@ -1,7 +1,7 @@
 //! Socle 49 (paie), RH13 : les routes IJSS, indemnité de congés payés et provision d'`ent-api`, inchangées.
 
 use chrono::NaiveDate;
-use ent_types::paie_rh13a::{IjssDto, MaintienDto, SimulerMaintienBody};
+use ent_types::paie_rh13a::{ArretDto, IjssDto, MaintienDto, SimulerMaintienBody};
 use ent_types::paie_rh13b::{IndemniteCongesDto, ProvisionCongesDto};
 use serde_json::json;
 use uuid::Uuid;
@@ -109,6 +109,42 @@ impl ApiClient {
             Methode::Post,
             &format!("/paie/employeurs/{employeur}/provision-conges"),
             Some(json!({ "au": au, "taux_charges_pm": taux_charges_pm })),
+        )
+        .await
+    }
+
+    /// `GET /rh/salaries/{id}/arrets` : les arrêts déclarés (dates et origine, aucune donnée médicale).
+    pub async fn paie_arrets(&self, salarie: Uuid) -> Result<Vec<ArretDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/salaries/{salarie}/arrets"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/salaries/{id}/arrets` : déclare un arrêt, base du maintien légal au bulletin.
+    pub async fn paie_declarer_arret(
+        &self,
+        salarie: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+        professionnel: bool,
+    ) -> Result<ArretDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/arrets"),
+            Some(json!({ "du": du, "au": au, "professionnel": professionnel })),
+        )
+        .await
+    }
+
+    /// `POST /rh/arrets/{id}/annuler` : annule un arrêt déclaré par erreur.
+    pub async fn paie_annuler_arret(&self, id: Uuid) -> Result<ArretDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/arrets/{id}/annuler"),
+            Some(json!({})),
         )
         .await
     }

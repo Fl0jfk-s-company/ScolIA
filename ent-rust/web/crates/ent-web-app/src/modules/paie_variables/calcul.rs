@@ -12,7 +12,10 @@ use crate::noyau::session;
 /// Traitements permis : (code, libellé).
 pub const TRAITEMENTS: [(&str, &str); 3] = [
     ("non_remuneree", "Absence non rémunérée (retenue)"),
-    ("arret", "Arrêt (retenue, maintien et IJSS à venir)"),
+    (
+        "arret",
+        "Arrêt (retenue, maintien légal si la règle le prévoit)",
+    ),
     ("conge", "Congé"),
 ];
 
@@ -26,7 +29,7 @@ pub const METHODES: [(&str, &str); 3] = [
 /// Maintien de salaire : (code, libellé).
 pub const MAINTIENS: [(&str, &str); 2] = [
     ("aucun", "Aucun maintien"),
-    ("legal", "Maintien légal (pas encore branché au bulletin)"),
+    ("legal", "Maintien légal (d'après les arrêts déclarés)"),
 ];
 
 pub fn libelle_methode(code: &str) -> &'static str {

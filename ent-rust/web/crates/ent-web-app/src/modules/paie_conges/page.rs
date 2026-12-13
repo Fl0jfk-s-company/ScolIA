@@ -47,6 +47,36 @@ fn Contenu() -> impl IntoView {
     let salarie = RwSignal::new(String::new());
     let employeur = RwSignal::new(String::new());
 
+    // Arrêts
+    let arrets = LocalResource::new(move || {
+        let _ = version.get();
+        let s = salarie.get();
+        async move {
+            match s.parse::<Uuid>() {
+                Ok(id) => session::client().paie_arrets(id).await,
+                Err(_) => Ok(Vec::new()),
+            }
+        }
+    });
+    let a_du = RwSignal::new(String::new());
+    let a_au = RwSignal::new(String::new());
+    let a_pro = RwSignal::new(false);
+    let declarer = Callback::new(move |_| {
+        let (s, d, a, p) = (
+            salarie.get_untracked(),
+            a_du.get_untracked(),
+            a_au.get_untracked(),
+            a_pro.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            let s: Uuid = s.parse().map_err(|_| invalide("Choisissez un salarié."))?;
+            let d = lire_date(&d).ok_or_else(|| invalide("Début invalide (AAAA-MM-JJ)."))?;
+            let a = lire_date(&a).ok_or_else(|| invalide("Fin invalide (AAAA-MM-JJ)."))?;
+            session::client().paie_declarer_arret(s, d, a, p).await?;
+            Ok("Arrêt déclaré.".to_string())
+        });
+    });
+
     // IJSS
     let ijss = LocalResource::new(move || {
         let _ = version.get();
@@ -165,6 +195,44 @@ fn Contenu() -> impl IntoView {
                 };
                 view! { <Selection id="cg-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }
             }}
+        </section>
+        <section class="rh-section" aria-labelledby="cg-arrets">
+            <h3 id="cg-arrets" class="vs-section-titre">"Arrêts déclarés"</h3>
+            <p class="texte-attenue">"Dates et origine seulement, aucune donnée médicale. Ils servent au maintien de salaire légal sur le bulletin (nature d'absence réglée sur « Maintien légal »). Sans arrêt déclaré ni relevé d'IJSS du mois, le calcul se bloque. Avec subrogation, le calcul se bloque aussi : traitement à confirmer par l'expert paie."</p>
+            {move || match arrets.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des arrêts…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| arrets.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun arrêt" message="Aucun arrêt déclaré pour ce salarié."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="rh-liste">
+                        {l.into_iter().map(|x| {
+                            let id = x.id;
+                            let annuler = Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    session::client().paie_annuler_arret(id).await?;
+                                    Ok("Arrêt annulé.".to_string())
+                                });
+                            });
+                            view! {
+                                <li class="rh-carte">
+                                    {format!("Du {} au {}{}{}", x.du.format("%d/%m/%Y"), x.au.format("%d/%m/%Y"),
+                                        if x.professionnel { " · origine professionnelle" } else { "" },
+                                        if x.annule { " · annulé" } else { "" })}
+                                    {(!x.annule).then(|| view! {
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=annuler>"Annuler cet arrêt"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <ChampTexte id="cg-a-du" libelle="Premier jour d'arrêt (AAAA-MM-JJ)" valeur=a_du requis=true/>
+            <ChampTexte id="cg-a-au" libelle="Dernier jour d'arrêt (AAAA-MM-JJ)" valeur=a_au requis=true/>
+            <Case id="cg-a-pro" libelle="Accident du travail ou maladie professionnelle (pas de carence)" coche=a_pro/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=declarer>"Déclarer l'arrêt"</Bouton>
+            </div>
         </section>
         <section class="rh-section" aria-labelledby="cg-ijss">
             <h3 id="cg-ijss" class="vs-section-titre">"Indemnités journalières de la Sécurité sociale"</h3>

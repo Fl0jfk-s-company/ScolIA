@@ -934,6 +934,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3068_paie_rh13a_absences_maintien"),
     // Socle 49 (paie), RH13b : indemnité de congés payés et provision (3069).
     m!("3069_paie_rh13b_conges_provision"),
+    // Socle 49 (paie), RH13c : arrêts déclarés, base du maintien légal au bulletin (3070).
+    m!("3070_paie_rh13c_arrets"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

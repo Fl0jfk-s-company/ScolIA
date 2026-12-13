@@ -26,5 +26,13 @@ Une absence en jours est calculée selon la méthode de sa nature ; sans règle,
 
 - **Implémenté** : moteur pur, règles, relevés d'IJSS, simulation, branchement des retenues.
 - **Testé** : moteur pur (5 tests), écran (web) ; tests `ent-db` et HTTP écrits, exécutés par la CI.
-- **Non fait** : versement du maintien et des IJSS au bulletin (suivi des jours d'arrêt d'un mois à l'autre, subrogation dans la paie) ; convention collective EPNL chapitre 7 (règles non connues, à saisir quand sourcées) ; prévoyance ; temps partiel thérapeutique.
+- **Non fait** : subrogation dans la paie (bloquante) ; convention collective EPNL chapitre 7 (règles non connues, à saisir quand sourcées) ; prévoyance ; temps partiel thérapeutique.
 - **À faire valider par l'expert paie** : méthode de retenue de chaque nature, salaire d'un jour = mensuel sur 30, jours fériés, base de calcul du maintien (brut de référence).
+
+## RH13c : maintien légal au bulletin (migration 3070)
+
+- **Arrêts déclarés** (`ent_paie_arret`) : dates et origine professionnelle ou non, aucune donnée médicale ; annulables ; pas de chevauchement ; jamais pour sa propre paie. Routes `GET` et `POST /rh/salaries/{id}/arrets`, `POST /rh/arrets/{id}/annuler`. Gestes de journal `arret_declare`, `arret_annule`. Compteurs : +1 table avec RLS, registre +1.
+- **Branchement** : une absence dont la nature a la règle « maintien légal » ajoute au bulletin une prime « maintien_legal » (soumise à cotisations), égale au complément dû par l'employeur : garanti (90 % puis deux tiers) moins les IJSS du mois, par arrêt, d'après les jours d'arrêt du mois et ceux déjà écoulés. La retenue de l'absence reste calculée par la méthode de sa nature.
+- **Le calcul se bloque** (liste des blocages de l'aperçu) si : aucun arrêt déclaré ce mois-là, aucun relevé d'IJSS du mois (le complément serait surévalué), IJSS avec subrogation (traitement au bulletin À CONFIRMER par l'expert paie), valeurs du maintien non validées au référentiel.
+- **Hypothèses À CONFIRMER par l'expert paie** : salaire d'un jour = mensuel sur 30 ; IJSS réparties au prorata des jours du relevé ; maintien soumis à cotisations ; convention EPNL non codée.
+- **Écran web** : section « Arrêts déclarés » de `/web/paie/conges-arrets`.

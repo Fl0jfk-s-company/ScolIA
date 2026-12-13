@@ -82,3 +82,23 @@ pub struct MaintienDto {
     pub ijss_deduites_centimes: i64,
     pub complement_centimes: i64,
 }
+
+/// Un arrêt déclaré (RH13c) : dates et origine professionnelle ou non, seules données utiles au maintien légal. Aucune donnée médicale.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArretDto {
+    pub id: Uuid,
+    pub salarie_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub professionnel: bool,
+    pub annule: bool,
+}
+
+/// Corps de `POST /rh/salaries/{id}/arrets` (`paie.calculer`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclarerArretBody {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub professionnel: bool,
+}
