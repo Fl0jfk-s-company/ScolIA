@@ -1,0 +1,7 @@
+# Liste blanche des routes de « Mon espace RH » (socle 49, lot RH-S1) appelées par les applis : lecture seule.
+# Même format que `contrat/mobile/routes.txt` ; dossier à part le temps que les branches qui modifient `routes.txt`
+# soient fusionnées. Les formes des réponses sont vérifiées par `ent-types` (test `paie_moi`) et décodées par
+# `PaieMoiTest` (Kotlin) et `PaieMoiTests` (Swift). Jamais l'avis d'une visite ; jamais un bulletin ici : ils viendront du coffre.
+
+GET /rh/moi/echeances
+GET /rh/moi/visites

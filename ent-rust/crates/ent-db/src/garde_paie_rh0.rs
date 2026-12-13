@@ -73,6 +73,21 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "mandat de prélèvement d'un payeur (famille)",
     ),
     (
+        "ent_fac_sepa_mandat",
+        "iban_empreinte",
+        "empreinte HMAC de l'IBAN d'un mandat de prélèvement (famille), jamais l'IBAN",
+    ),
+    (
+        "ent_fin_mandat_version",
+        "iban",
+        "version (avenant) d'un mandat de prélèvement d'un payeur (famille), chiffrée",
+    ),
+    (
+        "ent_fin_mandat_version",
+        "iban_empreinte",
+        "empreinte HMAC de l'IBAN d'une version de mandat (famille), jamais l'IBAN",
+    ),
+    (
         "ent_mandat_sepa_demande",
         "iban",
         "demande de mandat de prélèvement d'un payeur (famille)",

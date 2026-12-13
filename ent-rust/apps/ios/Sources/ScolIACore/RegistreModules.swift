@@ -1,0 +1,21 @@
+import Foundation
+
+/// Registre des modules de l'appli. **Une ligne par déclaration, par ordre alphabétique** : ajouter un module = un fichier
+/// neuf (sa `DeclarationModule`) + une ligne ici. `RegistreModulesTests` vérifie les identifiants et les ordres uniques.
+public enum RegistreModules {
+    public static let declarations: [DeclarationModule] =
+        ModulesHistoriques.declarations + [
+            .documents,
+            .ecrireFamille,
+            .finSeance,
+            .personnesAutorisees,
+            declarationNotifications,
+            declarationRencontres,
+            RetardsModule.declaration,
+            Apprentissage.declaration,
+        ]
+
+    public static func priorite(_ m: Module) -> Int? {
+        declarations.first { $0.module == m }?.priorite
+    }
+}

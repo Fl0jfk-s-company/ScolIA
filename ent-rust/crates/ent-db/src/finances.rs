@@ -1684,7 +1684,19 @@ pub(crate) async fn lignes_annuelles(
                     AND br.annee_scolaire = $3
               WHERE b.etablissement_id = $1 AND b.eleve_id = $2 AND b.status = 'acceptee'
                 AND b.avec_procuration
-                AND b.date_debut <= $5 AND (b.date_fin IS NULL OR b.date_fin >= $4)",
+                AND b.date_debut <= $5 AND (b.date_fin IS NULL OR b.date_fin >= $4)
+                -- Socle 26, lot B3 : dès qu'un dossier du socle 26 existe pour l'élève et l'année, l'ancienne source se
+                -- tait (pas de double déduction) ; l'accord du dossier fait seul foi.
+                AND NOT EXISTS (
+                    SELECT 1 FROM brs_dossier d JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
+                     WHERE d.etablissement_id = b.etablissement_id AND d.eleve_id = b.eleve_id
+                       AND c.annee_scolaire = $3 AND d.statut <> 'annulee')
+             UNION ALL
+             SELECT d.id, 'nationale, échelon ' || d.echelon::text, d.montant_annuel_centimes
+               FROM brs_dossier d JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND c.annee_scolaire = $3
+                AND d.statut = 'accordee' AND d.mode_versement = 'deduction'
+                AND $4::date IS NOT NULL AND $5::date IS NOT NULL",
         )
         .bind(etab)
         .bind(eleve_id)
