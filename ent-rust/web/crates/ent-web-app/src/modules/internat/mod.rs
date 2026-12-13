@@ -140,7 +140,7 @@ fn ListeAppels(appels: Vec<AppelDto>) -> impl IntoView {
             {appels.into_iter().map(|a| {
                 let href = adresse_appel(a.id);
                 let ecarts = a.nb_ecarts.map(|n| format!(" · {n} écart(s)")).unwrap_or_default();
-                let complement = (a.complement > 0).then(|| format!(" (complément {})", a.complement)).unwrap_or_default();
+                let complement = if a.complement > 0 { format!(" (complément {})", a.complement) } else { String::new() };
                 view! {
                     <li class="ui-liste__element">
                         <div class="ui-liste__principal">
