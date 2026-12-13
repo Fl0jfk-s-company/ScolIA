@@ -3051,6 +3051,35 @@ async fn copilote_ch0_portee_classe_et_journal() {
     };
     let etab = cast.etablissement_id;
 
+    // D-017 : le profil « professeur » n'a pas `eleves.lire` par défaut (refus de l'effectif) ; un rôle paramétré le lui
+    // ouvre sur « mes classes » seulement.
+    let sans_droit = ent
+        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 4B ?")
+        .await
+        .expect("prof sans droit");
+    assert!(sans_droit.refusee, "sans `eleves.lire`, l'effectif est refusé");
+    let role = ent
+        .creer_role_for_actor(
+            etab,
+            cast.admin.user_id,
+            "admin",
+            crate::droits_repo::RoleSaisie {
+                nom: format!("Effectif de mes classes {}", uuid::Uuid::new_v4().simple()),
+                description: None,
+                modele: None,
+                droits: vec![crate::droits_repo::Droit {
+                    action: ent_auth::Action::ElevesLire,
+                    portee: ent_auth::Portee::MesClasses,
+                    cibles: vec![],
+                }],
+            },
+        )
+        .await
+        .expect("rôle effectif de mes classes");
+    ent.attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, cast.prof.user_id, None)
+        .await
+        .expect("attribution au professeur");
+
     // DI-02 : le professeur de 4B ne voit pas l'effectif de la 5A ; la réponse ne se distingue pas d'une classe inconnue.
     let hors = ent
         .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 5A ?")
