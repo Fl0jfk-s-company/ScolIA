@@ -1110,7 +1110,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
-    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "compteur journalier par établissement, jour, personne et tâche : le jour est la date du compteur, pas d'horodatage de création"),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
