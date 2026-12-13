@@ -1,0 +1,566 @@
+//! Palier 2 : écriture en base du socle « établissement » (établissement, administrateur, année, matières, salles,
+//! classes), par les services métier. Idempotent sur l'identifiant de l'établissement : un second passage ne recrée rien.
+//!
+//! Hors de ce palier (paliers suivants) : périodes et ouverture de l'année, personnels, élèves, EDT, notes…
+
+use chrono::NaiveDate;
+use domain_eleve::CreerSalle;
+use ent_db::{Acteur, CreateMatiere, PeriodeSaisie, PgEnt};
+use uuid::Uuid;
+
+use crate::{ErreurDemo, Jeu};
+
+/// Compte administrateur de la démo, un par établissement (domaine réservé `.invalid` : ne peut pas exister).
+pub fn email_admin(etab: Uuid) -> String {
+    format!(
+        "admin-{}@demo.scolia.invalid",
+        &etab.simple().to_string()[..8]
+    )
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Rapport {
+    pub etablissement: Option<Uuid>,
+    pub admin: Option<Uuid>,
+    pub matieres: usize,
+    pub salles: usize,
+    pub classes: usize,
+    pub periodes: usize,
+    pub annee_ouverte: bool,
+}
+
+fn champ<'a>(jeu: &'a Jeu, fichier: &str, col: &str) -> Vec<&'a str> {
+    jeu.tables
+        .get(fichier)
+        .map(|t| t.colonne(col))
+        .unwrap_or_default()
+}
+
+fn refus<E: std::fmt::Display>(e: E) -> ErreurDemo {
+    ErreurDemo::Ecriture(e.to_string())
+}
+
+fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
+    move |e| ErreurDemo::Ecriture(format!("{nom} : {e}"))
+}
+
+/// Charge le socle établissement. `mot_de_passe` est celui du jeu (`00_hooks_demo.json`), haché par `ent-auth`.
+pub async fn charger_socle(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    mot_de_passe: &str,
+) -> Result<Rapport, ErreurDemo> {
+    let etab_t = jeu
+        .tables
+        .get("01_etablissement")
+        .ok_or(ErreurDemo::Lecture("01_etablissement".into()))?;
+    let ligne = etab_t
+        .lignes
+        .first()
+        .ok_or(ErreurDemo::Lecture("01_etablissement".into()))?;
+    let etab: Uuid = ligne[0].parse().map_err(refus)?;
+    let nom = ligne[etab_t.colonnes.iter().position(|c| c == "nom").unwrap_or(1)].as_str();
+    ent.declarer_etablissement_plateforme(
+        etab,
+        &format!("demo-{}", &etab.simple().to_string()[..8]),
+        nom,
+    )
+    .await
+    .map_err(etape("établissement"))?;
+
+    let email = email_admin(etab);
+    let admin = match ent
+        .register_user(
+            &email,
+            mot_de_passe,
+            Some("Administrateur démo"),
+            etab,
+            "admin",
+        )
+        .await
+    {
+        Ok(u) => u.id,
+        Err(_) => {
+            ent.login(&email, mot_de_passe, etab)
+                .await
+                .map_err(refus)?
+                .user_id
+        }
+    };
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let mut r = Rapport {
+        etablissement: Some(etab),
+        admin: Some(admin),
+        ..Rapport::default()
+    };
+
+    // Année scolaire : « en préparation » (l'ouverture exige les périodes, palier suivant).
+    let libelle = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
+    let annees = ent.ref_annees(&acteur).await.map_err(refus)?;
+    let annee = match annees.into_iter().find(|a| a.libelle == libelle) {
+        Some(a) => a.id,
+        None => {
+            let debut = champ(jeu, "02_annees_periodes", "debut")
+                .into_iter()
+                .min()
+                .ok_or(ErreurDemo::Lecture("02".into()))?;
+            let fin = champ(jeu, "02_annees_periodes", "fin")
+                .into_iter()
+                .max()
+                .ok_or(ErreurDemo::Lecture("02".into()))?;
+            let d = NaiveDate::parse_from_str(debut, "%Y-%m-%d").map_err(refus)?;
+            let f = NaiveDate::parse_from_str(fin, "%Y-%m-%d").map_err(refus)?;
+            ent.ref_creer_annee(&acteur, &libelle, d, f)
+                .await
+                .map_err(etape("année"))?
+                .id
+        }
+    };
+
+    let existantes: Vec<String> = ent
+        .list_matieres(etab)
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|m| m.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("05_matieres") {
+        let (c, l) = (t.colonne("code"), t.colonne("libelle"));
+        for (code, lib) in c.into_iter().zip(l) {
+            if existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            let cmd = CreateMatiere {
+                etablissement_id: etab,
+                code: code.into(),
+                libelle: lib.into(),
+                source_nomenclature: None,
+            };
+            ent.create_matiere(cmd, Some(admin.to_string()))
+                .await
+                .map_err(etape("matière"))?;
+            r.matieres += 1;
+        }
+    }
+
+    // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    const SITE: &str = "principal";
+    if !ent
+        .ref_sites(&acteur)
+        .await
+        .map_err(etape("sites"))?
+        .iter()
+        .any(|x| x.code == SITE)
+    {
+        ent.ref_creer_site(&acteur, SITE, "Site principal", None, None)
+            .await
+            .map_err(etape("site"))?;
+    }
+    let salles_existantes: Vec<String> = ent
+        .list_salles_for_actor(etab, "admin")
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|s| s.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("04_salles") {
+        for (code, lib) in t.colonne("code").into_iter().zip(t.colonne("libelle")) {
+            if salles_existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            let cmd = CreerSalle {
+                etablissement_id: etab,
+                code: code.into(),
+                libelle: lib.into(),
+                capacite: None,
+                site: Some(SITE.into()),
+                actor_user_id: admin,
+            };
+            ent.creer_salle_for_actor("admin", cmd)
+                .await
+                .map_err(etape("salle"))?;
+            r.salles += 1;
+        }
+    }
+
+    let classes_existantes: Vec<String> = ent
+        .referentiel_classes("admin", etab, Some(annee), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?
+        .into_iter()
+        .map(|c| c.code)
+        .collect();
+    if let Some(t) = jeu.tables.get("03_classes") {
+        for (code, niveau) in t.colonne("code").into_iter().zip(t.colonne("niveau")) {
+            if classes_existantes.iter().any(|e| e == code) {
+                continue;
+            }
+            ent.referentiel_creer_classe("admin", etab, Some(annee), code, None, Some(niveau))
+                .await
+                .map_err(etape("classe"))?;
+            r.classes += 1;
+        }
+    }
+
+    // Périodes (trimestres du jeu, rendus contigus : le week-end entre deux trimestres est absorbé par le premier),
+    // puis ouverture de l'année — qui exige au moins une classe et des périodes sans trou.
+    let deja = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    if deja.iter().any(|a| a.id == annee && !a.courante) {
+        if ent
+            .ref_periodes(&acteur, annee, None)
+            .await
+            .map_err(etape("périodes"))?
+            .is_empty()
+        {
+            let mut saisies = periodes_du_jeu(jeu)?;
+            saisies.sort_by_key(|p| p.date_debut);
+            for i in 0..saisies.len().saturating_sub(1) {
+                saisies[i].date_fin = saisies[i + 1].date_debut - chrono::Duration::days(1);
+            }
+            ent.ref_definir_periodes(&acteur, annee, None, &saisies)
+                .await
+                .map_err(etape("périodes"))?;
+            r.periodes = saisies.len();
+        }
+        ent.ref_ouvrir_annee(&acteur, annee)
+            .await
+            .map_err(etape("ouverture de l'année"))?;
+        r.annee_ouverte = true;
+    }
+    Ok(r)
+}
+
+fn periodes_du_jeu(jeu: &Jeu) -> Result<Vec<PeriodeSaisie>, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("02_annees_periodes")
+        .ok_or(ErreurDemo::Lecture("02_annees_periodes".into()))?;
+    let date = |v: &str| NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(refus);
+    let (c, l, d, f) = (
+        t.colonne("code"),
+        t.colonne("libelle"),
+        t.colonne("debut"),
+        t.colonne("fin"),
+    );
+    (0..c.len())
+        .map(|i| {
+            Ok(PeriodeSaisie {
+                code: c[i].into(),
+                libelle: l[i].into(),
+                kind: "trimestre".into(),
+                date_debut: date(d[i])?,
+                date_fin: date(f[i])?,
+            })
+        })
+        .collect()
+}
+
+/// Palier 4 : comptes de connexion du **personnel** (fichier 14, `type_sujet = personnel`). Les comptes élèves et familles
+/// attendent leurs fiches (élèves, responsables). Le profil du fichier devient le rôle `ent-auth` (`agent` → `personnel`).
+/// Rejouable : un courriel déjà inscrit est laissé tel quel. Retourne le nombre de comptes créés.
+pub async fn charger_comptes_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let perso = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let noms: std::collections::BTreeMap<&str, String> = perso
+        .colonne("id")
+        .into_iter()
+        .zip(
+            perso
+                .colonne("prenom")
+                .into_iter()
+                .zip(perso.colonne("nom")),
+        )
+        .map(|(id, (p, n))| (id, format!("{p} {n}")))
+        .collect();
+    let (mail, profil, type_s, sujet, mdp) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("type_sujet"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let mut crees = 0;
+    for i in 0..mail.len() {
+        if type_s[i] != "personnel" || !mail[i].ends_with("@demo.scolia.invalid") {
+            continue;
+        }
+        let role = if profil[i] == "agent" {
+            "personnel"
+        } else {
+            profil[i]
+        };
+        let nom = noms.get(sujet[i]).map(String::as_str);
+        match ent.register_user(mail[i], mdp[i], nom, etab, role).await {
+            Ok(_) => crees += 1,
+            Err(e)
+                if e.to_string().to_lowercase().contains("e-mail")
+                    && ent.login(mail[i], mdp[i], etab).await.is_ok() => {}
+            Err(e) => return Err(ErreurDemo::Ecriture(format!("compte {} : {e}", mail[i]))),
+        }
+    }
+    Ok(crees)
+}
+
+/// Palier 5 : les élèves (fichier 11), puis **leur inscription dans la classe du référentiel** à la date d'entrée (sans
+/// elle, l'effectif des classes reste à zéro). Le numéro interne du jeu (`DEMO00001`) devient le numéro de badge : il sert
+/// de clé de rejeu (un élève déjà présent n'est pas recréé). Retourne le nombre d'élèves créés.
+///
+/// Les foyers, responsables, liens et comptes élèves/familles sont des paliers à part (ils passent par les services
+/// `individu`).
+pub async fn charger_eleves(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let col = |n: &str| t.colonne(n);
+    let (prenoms, noms, sexes, naissances) = (
+        col("prenom"),
+        col("nom"),
+        col("sexe"),
+        col("date_naissance"),
+    );
+    let (classes, regimes, entrees, sorties) = (
+        col("classe"),
+        col("regime"),
+        col("date_entree"),
+        col("date_sortie"),
+    );
+    let badges = col("numero_interne");
+    let date = |v: &str| -> Result<Option<NaiveDate>, ErreurDemo> {
+        if v.is_empty() {
+            Ok(None)
+        } else {
+            NaiveDate::parse_from_str(v, "%Y-%m-%d")
+                .map(Some)
+                .map_err(refus)
+        }
+    };
+    let mut crees = 0;
+    for i in 0..prenoms.len() {
+        let deja = ent
+            .search_eleves(etab, badges[i], 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'élève"))?;
+        if deja
+            .iter()
+            .any(|e| e.numero_badge.as_deref() == Some(badges[i]))
+        {
+            continue;
+        }
+        let entree = date(entrees[i])?;
+        let cmd = domain_eleve::CreateEleve {
+            etablissement_id: etab,
+            nom: noms[i].into(),
+            prenom: prenoms[i].into(),
+            ine: None,
+            sexe: Some(sexes[i].into()).filter(|s: &String| !s.is_empty()),
+            date_naissance: date(naissances[i])?,
+            numero_badge: Some(badges[i].into()),
+            redoublant: false,
+            classe: Some(classes[i].into()),
+            regime: Some(regimes[i].into()).filter(|s: &String| !s.is_empty()),
+            mef: None,
+            site: None,
+            date_entree: entree,
+            date_sortie: date(sorties[i])?,
+            motif_sortie: None,
+            actor_user_id: Some(admin.to_string()),
+        };
+        let eleve = ent.create_eleve(cmd).await.map_err(etape("élève"))?;
+        if let Some(d) = entree {
+            ent.sync_affectation_classe(etab, eleve.id, classes[i], d)
+                .await
+                .map_err(etape("inscription en classe"))?;
+        }
+        crees += 1;
+    }
+    Ok(crees)
+}
+
+/// Palier 6 : foyers, responsables (avec compte famille), liens responsable ↔ élève, comptes élèves rattachés à leur
+/// fiche. Les identifiants du jeu ne sont pas conservés par les services : on retrouve les élèves par leur numéro interne
+/// (badge) et on tient une table de correspondance le temps du chargement.
+///
+/// Rejeu : si le premier compte famille existe déjà, tout le palier est considéré comme chargé (rien n'est recréé).
+/// Retourne `(foyers, comptes famille, liens, comptes élèves)` créés.
+pub async fn charger_familles(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<(usize, usize, usize, usize), ErreurDemo> {
+    use std::collections::BTreeMap;
+    let table = |n: &str| jeu.tables.get(n).ok_or(ErreurDemo::Lecture(n.into()));
+    let (foyers, resp, liens, eleves, comptes) = (
+        table("09_foyers")?,
+        table("10_responsables")?,
+        table("12_liens_responsables")?,
+        table("11_eleves")?,
+        table("14_comptes")?,
+    );
+
+    // Rejeu : premier compte famille déjà inscrit ?
+    let (cm, cp, ct, cs, cw) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("type_sujet"),
+        comptes.colonne("sujet_id"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    if let Some(i) = (0..cm.len()).find(|&i| ct[i] == "responsable") {
+        if ent.login(cm[i], cw[i], etab).await.is_ok() {
+            return Ok((0, 0, 0, 0));
+        }
+    }
+
+    // Élèves du jeu → élèves créés (par numéro interne).
+    let mut eleve_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    for (id, badge) in eleves
+        .colonne("id")
+        .into_iter()
+        .zip(eleves.colonne("numero_interne"))
+    {
+        let trouves = ent
+            .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'élève"))?;
+        let e = trouves
+            .into_iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badge))
+            .ok_or_else(|| {
+                ErreurDemo::Ecriture(format!("élève {badge} absent : charger les élèves d'abord"))
+            })?;
+        eleve_reel.insert(id, e.id);
+    }
+    let foyer_de_eleve: BTreeMap<&str, &str> = eleves
+        .colonne("id")
+        .into_iter()
+        .zip(eleves.colonne("foyer_id"))
+        .collect();
+
+    let mut r = (0, 0, 0, 0);
+    let mut foyer_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    for (id, nom) in foyers.colonne("id").into_iter().zip(foyers.colonne("nom")) {
+        foyer_reel.insert(
+            id,
+            ent.create_foyer(etab, Some(nom))
+                .await
+                .map_err(etape("foyer"))?,
+        );
+        r.0 += 1;
+    }
+
+    // Comptes : personne (responsable ou élève) → (courriel, mot de passe).
+    let compte_de: BTreeMap<&str, usize> = (0..cm.len()).map(|i| (cs[i], i)).collect();
+    let mut user_resp: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let (rid, rpr, rnom) = (
+        resp.colonne("id"),
+        resp.colonne("prenom"),
+        resp.colonne("nom"),
+    );
+    for i in 0..rid.len() {
+        let Some(&c) = compte_de.get(rid[i]) else {
+            continue;
+        };
+        let u = ent
+            .register_user(
+                cm[c],
+                cw[c],
+                Some(&format!("{} {}", rpr[i], rnom[i])),
+                etab,
+                "parent",
+            )
+            .await
+            .map_err(etape("compte famille"))?;
+        user_resp.insert(rid[i], u.id);
+        r.1 += 1;
+    }
+
+    let (l_resp, l_el, l_lien, l_auto, l_legal, l_payeur) = (
+        liens.colonne("responsable_id"),
+        liens.colonne("eleve_id"),
+        liens.colonne("lien"),
+        liens.colonne("autorite_parentale"),
+        liens.colonne("responsable_legal"),
+        liens.colonne("payeur"),
+    );
+    for i in 0..l_resp.len() {
+        let (Some(&user), Some(&eleve)) = (user_resp.get(l_resp[i]), eleve_reel.get(l_el[i]))
+        else {
+            continue;
+        };
+        let foyer = foyer_de_eleve
+            .get(l_el[i])
+            .and_then(|f| foyer_reel.get(f))
+            .copied();
+        let autorite = l_auto[i] == "1";
+        let payeur = l_payeur[i] == "1";
+        ent.link_parent(ent_db::CreateLien {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            user_id: user,
+            foyer_id: foyer,
+            lien: if l_lien[i] == "mere" {
+                "mère".into()
+            } else {
+                "père".into()
+            },
+            peut_voir_notes: l_legal[i] == "1",
+            peut_voir_vs: l_legal[i] == "1",
+            peut_justifier_absence: autorite,
+            peut_autoriser_sorties: autorite,
+            est_payeur: payeur,
+            part_paiement: if payeur { Some(100) } else { None },
+        })
+        .await
+        .map_err(etape("lien famille"))?;
+        r.2 += 1;
+    }
+
+    for (id, &eleve) in &eleve_reel {
+        let Some(&c) = compte_de.get(id) else {
+            continue;
+        };
+        if cp[c] != "eleve" {
+            continue;
+        }
+        let nom = eleves.colonne("id").iter().position(|x| x == id).map(|k| {
+            format!(
+                "{} {}",
+                eleves.colonne("prenom")[k],
+                eleves.colonne("nom")[k]
+            )
+        });
+        let u = ent
+            .register_user(cm[c], cw[c], nom.as_deref(), etab, "eleve")
+            .await
+            .map_err(etape("compte élève"))?;
+        ent.link_eleve_compte(etab, eleve, u.id)
+            .await
+            .map_err(etape("rattachement du compte élève"))?;
+        r.3 += 1;
+    }
+    Ok(r)
+}
