@@ -1,7 +1,6 @@
 //! Socle 36, lot SO1 (niveaux, cercles, cellule protection, journal). Scénarios contre la base locale de test (feature `labo`).
 
 use super::*;
-use crate::suivi_so1::*;
 use crate::tests_paie_rh1::donner;
 use uuid::Uuid;
 
