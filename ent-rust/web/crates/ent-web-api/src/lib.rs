@@ -160,12 +160,13 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
-pub use registre_statistiques::{
-    adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
-    StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use registre_statistiques::{
+    adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
+    StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
 };
 pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{
