@@ -396,3 +396,210 @@ impl ApiClient {
         Ok(())
     }
 }
+
+// ── SO4 : demandes « parler à quelqu'un » et rendez-vous ───────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReponseDemandeDto {
+    pub le: DateTime<Utc>,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RdvEleveDto {
+    pub id: Uuid,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub etat: String,
+}
+
+/// Une demande vue par l'élève : statut, réponses, rendez-vous.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaDemandeDto {
+    pub id: Uuid,
+    pub destinataire_type: String,
+    pub pour_camarade: bool,
+    pub le: DateTime<Utc>,
+    pub prise_le: Option<DateTime<Utc>>,
+    pub cloturee_le: Option<DateTime<Utc>>,
+    pub reponses: Vec<ReponseDemandeDto>,
+    pub rendez_vous: Vec<RdvEleveDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AdulteProposableDto {
+    pub agent_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneDemandeDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub type_actuel: String,
+    pub pour_camarade: bool,
+    pub le: DateTime<Utc>,
+    pub prise_le: Option<DateTime<Utc>>,
+    pub cloturee_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DetailDemandeDto {
+    pub ligne: LigneDemandeDto,
+    pub message: Option<String>,
+    pub reponses: Vec<ReponseDemandeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RdvAgendaDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub demande_id: Option<Uuid>,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub etat: String,
+}
+
+impl ApiClient {
+    /// `POST /suivi/demandes` (201) : sans motif ; le message est facultatif.
+    pub async fn suivi_demande_emettre(
+        &self,
+        destinataire_type: &str,
+        destinataire_agent_id: Option<Uuid>,
+        pour_camarade: bool,
+        message: Option<&str>,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/demandes",
+                Some(serde_json::json!({
+                    "destinataire_type": destinataire_type,
+                    "destinataire_agent_id": destinataire_agent_id,
+                    "pour_camarade": pour_camarade,
+                    "message": message,
+                })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/demandes/mes-demandes`.
+    pub async fn suivi_demandes_mes(&self) -> Result<Vec<MaDemandeDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/demandes/mes-demandes", None)
+            .await
+    }
+
+    /// `GET /suivi/demandes/adultes` : adultes de confiance proposés à l'élève.
+    pub async fn suivi_demandes_adultes(&self) -> Result<Vec<AdulteProposableDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/demandes/adultes", None)
+            .await
+    }
+
+    /// `GET /suivi/demandes/file`.
+    pub async fn suivi_demandes_file(
+        &self,
+        ouvertes: bool,
+    ) -> Result<Vec<LigneDemandeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/demandes/file?ouvertes={ouvertes}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /suivi/demandes/{id}`.
+    pub async fn suivi_demande(&self, id: Uuid) -> Result<DetailDemandeDto, ApiError> {
+        self.appel(Methode::Get, &format!("/suivi/demandes/{id}"), None)
+            .await
+    }
+
+    /// `POST /suivi/demandes/{id}/prise` (204).
+    pub async fn suivi_demande_prendre(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/demandes/{id}/prise"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /suivi/demandes/{id}/reponse` (204) : texte lu par l'élève seul.
+    pub async fn suivi_demande_repondre(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/demandes/{id}/reponse"),
+            Some(serde_json::json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    /// `POST /suivi/demandes/{id}/redirection` (204).
+    pub async fn suivi_demande_rediriger(&self, id: Uuid, vers_type: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/demandes/{id}/redirection"),
+            Some(serde_json::json!({ "vers_type": vers_type })),
+        )
+        .await
+    }
+
+    /// `POST /suivi/demandes/{id}/cloture` (204).
+    pub async fn suivi_demande_cloturer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/demandes/{id}/cloture"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /suivi/rdv` (201) : propose un créneau (niveau 1).
+    pub async fn suivi_rdv_proposer(
+        &self,
+        eleve_id: Uuid,
+        demande_id: Option<Uuid>,
+        debut: DateTime<Utc>,
+        fin: DateTime<Utc>,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/rdv",
+                Some(serde_json::json!({
+                    "eleve_id": eleve_id,
+                    "demande_id": demande_id,
+                    "debut": debut,
+                    "fin": fin,
+                })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/rdv/agenda`.
+    pub async fn suivi_rdv_agenda(&self) -> Result<Vec<RdvAgendaDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/rdv/agenda", None).await
+    }
+
+    /// `POST /suivi/rdv/{id}/reponse` (204) : l'élève confirme ou refuse.
+    pub async fn suivi_rdv_repondre(&self, id: Uuid, accepter: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/rdv/{id}/reponse"),
+            Some(serde_json::json!({ "accepter": accepter })),
+        )
+        .await
+    }
+
+    /// `POST /suivi/rdv/{id}/etat` (204) : annule, note l'absence ou la tenue.
+    pub async fn suivi_rdv_etat(&self, id: Uuid, etat: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/rdv/{id}/etat"),
+            Some(serde_json::json!({ "etat": etat })),
+        )
+        .await
+    }
+}

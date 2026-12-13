@@ -441,6 +441,8 @@ pub mod suivi_so1;
 pub mod suivi_so2;
 /// Socle 36, lot SO3 : préoccupations entrantes, prise en charge, orientation, escalade.
 pub mod suivi_so3;
+/// Socle 36, lot SO4 : demandes « parler à quelqu'un » et rendez-vous.
+pub mod suivi_so4;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -1230,6 +1232,8 @@ mod tests_suivi_so1;
 mod tests_suivi_so2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]

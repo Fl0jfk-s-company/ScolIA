@@ -390,6 +390,12 @@ pub enum Action {
     SuiviPreoccupationSignaler,
     /// Socle 36, lot SO3 : suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées.
     SuiviPreoccupationTraiter,
+    /// Demander à parler à quelqu'un, pour soi ou pour un camarade (élève ; SOC-150, SOC-152).
+    SuiviDemandeEmettre,
+    /// Recevoir et répondre aux demandes d'élèves qui vous sont adressées (SOC-153).
+    SuiviDemandeTraiter,
+    /// Proposer et tenir des rendez-vous avec des élèves (SOC-154, SOC-156).
+    SuiviRdvGerer,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -996,7 +1002,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 412] = [
+    pub const TOUTES: [Action; 415] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1369,6 +1375,9 @@ impl Action {
         Action::SuiviSignalementTransmettre,
         Action::SuiviPreoccupationSignaler,
         Action::SuiviPreoccupationTraiter,
+        Action::SuiviDemandeEmettre,
+        Action::SuiviDemandeTraiter,
+        Action::SuiviRdvGerer,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1626,6 +1635,9 @@ impl Action {
             Self::SuiviSignalementTransmettre => "suivi.signalement.transmettre",
             Self::SuiviPreoccupationSignaler => "suivi.preoccupation.signaler",
             Self::SuiviPreoccupationTraiter => "suivi.preoccupation.traiter",
+            Self::SuiviDemandeEmettre => "suivi.demande.emettre",
+            Self::SuiviDemandeTraiter => "suivi.demande.traiter",
+            Self::SuiviRdvGerer => "suivi.rdv.gerer",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2044,6 +2056,9 @@ impl Action {
             Self::SuiviSignalementTransmettre => "Suivi social : transmettre un signalement au procureur (passkey)",
             Self::SuiviPreoccupationSignaler => "Suivi social : signaler une préoccupation sur un élève (tout le personnel)",
             Self::SuiviPreoccupationTraiter => "Suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées",
+            Self::SuiviDemandeEmettre => "Suivi social : demander à parler à quelqu'un (élève)",
+            Self::SuiviDemandeTraiter => "Suivi social : recevoir et répondre aux demandes des élèves qui vous sont adressées",
+            Self::SuiviRdvGerer => "Suivi social : proposer et tenir des rendez-vous avec des élèves",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2553,7 +2568,10 @@ impl Action {
             | Self::SuiviSignalementRediger
             | Self::SuiviSignalementTransmettre
             | Self::SuiviPreoccupationSignaler
-            | Self::SuiviPreoccupationTraiter => &[Portee::Etablissement],
+            | Self::SuiviPreoccupationTraiter
+            | Self::SuiviDemandeEmettre
+            | Self::SuiviDemandeTraiter
+            | Self::SuiviRdvGerer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -3528,6 +3546,16 @@ fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
     d.push((Action::SuiviPreoccupationSignaler, Portee::Etablissement));
     if matches!(role, Role::Psy | Role::Infirmerie) {
         d.push((Action::SuiviPreoccupationTraiter, Portee::Etablissement));
+    }
+    // Demandes « parler à quelqu'un » : l'élève demande ; psychologue, infirmerie et vie scolaire répondent ; la psychologue tient ses rendez-vous.
+    if role == Role::Eleve {
+        d.push((Action::SuiviDemandeEmettre, Portee::Etablissement));
+    }
+    if matches!(role, Role::Psy | Role::Infirmerie | Role::Cpe) {
+        d.push((Action::SuiviDemandeTraiter, Portee::Etablissement));
+    }
+    if role == Role::Psy {
+        d.push((Action::SuiviRdvGerer, Portee::Etablissement));
     }
 }
 

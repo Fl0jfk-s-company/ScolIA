@@ -1049,6 +1049,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 36, lot SO3 (2724 : préoccupations entrantes, prises, orientations, ajouts ; 2732 : escalade ; **fin de tableau**, règle 38).
     m!("2724_suivi_so3_preoccupations"),
     m!("2732_suivi_so3_escalade"),
+    m!("2725_suivi_so4_demandes_rdv"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

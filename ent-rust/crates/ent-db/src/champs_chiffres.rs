@@ -63,6 +63,9 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 36, lot SO3 : texte d'une préoccupation et de ses compléments (toujours scellé).
     ("ent_sui_preoccupation", &["texte"]),
     ("ent_sui_preoccupation_ajout", &["texte"]),
+    // Socle 36, lot SO4 : message facultatif d'une demande d'élève et réponses du destinataire (toujours scellés).
+    ("ent_sui_demande", &["message"]),
+    ("ent_sui_demande_suite", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),

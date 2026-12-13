@@ -345,6 +345,95 @@ pub fn controle_orientation(orientation: &str, motif: &str) -> Result<Option<Str
     }
 }
 
+// ── SO4 : demandes « parler à quelqu'un » et rendez-vous ─────────────────────────────────────────
+
+/// Numéros affichés à l'élève avant d'écrire, notamment hors des horaires de réponse (CSOC-28) : réponse humaine préécrite.
+pub const URGENCE_ELEVE: [(&str, &str); 3] = [
+    ("15", "SAMU, si tu es en danger maintenant"),
+    ("3114", "Prévention du suicide (gratuit, 24 h sur 24)"),
+    ("3018", "Cyberharcèlement et violences numériques (gratuit)"),
+];
+
+pub fn libelle_type_demande(t: &str) -> &'static str {
+    match t {
+        "psy" => "La psychologue",
+        "social" => "L'assistant social",
+        "infirmerie" => "L'infirmerie",
+        "cpe" => "La vie scolaire (CPE)",
+        "adulte_confiance" => "Un adulte de confiance",
+        _ => "Destinataire inconnu",
+    }
+}
+
+pub fn options_type_demande(avec_adulte: bool) -> Vec<(String, String)> {
+    let mut codes = vec!["psy", "social", "infirmerie", "cpe"];
+    if avec_adulte {
+        codes.push("adulte_confiance");
+    }
+    options(&codes, libelle_type_demande)
+}
+
+pub fn options_redirection() -> Vec<(String, String)> {
+    options(
+        &["psy", "social", "infirmerie", "cpe"],
+        libelle_type_demande,
+    )
+}
+
+pub fn libelle_etat_rdv(e: &str) -> &'static str {
+    match e {
+        "propose" => "Proposé : à confirmer",
+        "confirme" => "Confirmé",
+        "annule" => "Annulé",
+        "absent" => "Absence notée",
+        "tenu" => "Tenu",
+        _ => "État inconnu",
+    }
+}
+
+pub fn ton_etat_rdv(e: &str) -> TonEtat {
+    match e {
+        "propose" => TonEtat::Avertissement,
+        "confirme" => TonEtat::Ok,
+        "tenu" => TonEtat::Info,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// Contrôle de la demande avant envoi : aucun motif n'est exigé ; un adulte de confiance se choisit dans la liste.
+pub fn controle_demande(
+    type_dest: &str,
+    adulte_choisi: bool,
+    message: &str,
+) -> Result<Option<String>, String> {
+    if type_dest == "adulte_confiance" && !adulte_choisi {
+        return Err("Choisis l'adulte de confiance dans la liste.".to_string());
+    }
+    let m = message.trim();
+    if m.chars().count() > 5_000 {
+        return Err("Le message dépasse 5 000 caractères.".to_string());
+    }
+    Ok((!m.is_empty()).then(|| m.to_string()))
+}
+
+/// Créneau saisi en heure de l'établissement : début dans le futur, fin après le début, au plus 4 heures.
+pub fn controle_creneau(
+    debut: chrono::NaiveDateTime,
+    fin: chrono::NaiveDateTime,
+    maintenant: chrono::NaiveDateTime,
+) -> Result<(), String> {
+    if debut <= maintenant {
+        return Err("Le créneau doit être dans le futur.".to_string());
+    }
+    if fin <= debut {
+        return Err("La fin doit suivre le début.".to_string());
+    }
+    if fin - debut > chrono::Duration::hours(4) {
+        return Err("Un rendez-vous dure 4 heures au plus.".to_string());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +519,31 @@ mod tests {
             libelle_escalade("chef"),
             "Non prise : portée au chef d'établissement"
         );
+    }
+
+    #[test]
+    fn demande_sans_motif_et_creneau() {
+        assert_eq!(controle_demande("psy", false, "  "), Ok(None));
+        assert_eq!(
+            controle_demande("cpe", false, " Je voudrais parler. "),
+            Ok(Some("Je voudrais parler.".to_string()))
+        );
+        assert!(controle_demande("adulte_confiance", false, "").is_err());
+        assert!(controle_demande("psy", false, &"a".repeat(5_001)).is_err());
+        assert!(!options_type_demande(false)
+            .iter()
+            .any(|(c, _)| c == "adulte_confiance"));
+        assert!(options_type_demande(true)
+            .iter()
+            .any(|(c, _)| c == "adulte_confiance"));
+        assert_eq!(URGENCE_ELEVE[1].0, "3114");
+        let j = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        let t = |h| j.and_hms_opt(h, 0, 0).unwrap();
+        assert!(controle_creneau(t(9), t(10), t(8)).is_ok());
+        assert!(controle_creneau(t(9), t(10), t(9)).is_err());
+        assert!(controle_creneau(t(10), t(10), t(8)).is_err());
+        assert!(controle_creneau(t(9), t(14), t(8)).is_err());
+        assert_eq!(libelle_etat_rdv("confirme"), "Confirmé");
+        assert_eq!(ton_etat_rdv("tenu"), TonEtat::Info);
     }
 }

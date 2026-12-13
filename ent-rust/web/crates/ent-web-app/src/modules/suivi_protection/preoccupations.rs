@@ -28,7 +28,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
 
-async fn libelles(ids: Vec<Uuid>) -> HashMap<Uuid, String> {
+pub(super) async fn libelles(ids: Vec<Uuid>) -> HashMap<Uuid, String> {
     if ids.is_empty() {
         return HashMap::new();
     }
