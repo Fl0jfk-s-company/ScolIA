@@ -461,7 +461,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         periode: Uuid,
-    ) -> Result<Vec<AnomaliePaieDto>, EntDbError> {
+    ) -> Result<Vec<AnomaliePeriodeDto>, EntDbError> {
         self.rh_gerer_ou_arreter_pub(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = anomalies_de(&mut tx, etab, periode).await?;
@@ -750,7 +750,7 @@ async fn anomalies_de(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     periode: Uuid,
-) -> Result<Vec<AnomaliePaieDto>, EntDbError> {
+) -> Result<Vec<AnomaliePeriodeDto>, EntDbError> {
     let (employeur, mois): (Uuid, NaiveDate) = sqlx::query_as(
         "SELECT employeur_id, mois FROM ent_rh_periode WHERE etablissement_id = $1 AND id = $2",
     )
@@ -842,7 +842,7 @@ async fn anomalies_de(
     .map_err(db)?;
     Ok(anomalies
         .into_iter()
-        .map(|a| AnomaliePaieDto {
+        .map(|a| AnomaliePeriodeDto {
             motivee: motivees.iter().any(|(s, c)| *s == a.salarie && c == a.code),
             code: a.code.to_string(),
             gravite: a.gravite.to_string(),

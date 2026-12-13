@@ -66,6 +66,7 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("paie_rh11", ".execute(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh11", ".fetch_optional(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh11", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
+    ("paie_rh21", ".fetch_all(self.pool())", "ent_paie_parametre : lecture des codes validés du référentiel de plateforme sans établissement ni RLS (socle 49, RH21), après contrôle du droit `rh.parametrer`"),
     ("structure_calendrier", "self.pool().begin()", "ref_calendrier_officiel : référentiel global sans établissement (fonction de plateforme)"),
 ];
 
