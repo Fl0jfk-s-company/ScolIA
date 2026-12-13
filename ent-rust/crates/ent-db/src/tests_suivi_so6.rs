@@ -1,6 +1,5 @@
 //! Socle 36, lot SO6 (fonds social). Scénarios contre la base locale de test (feature `labo`).
 
-use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::{agent, labo};
 use chrono::{Datelike, Utc};
