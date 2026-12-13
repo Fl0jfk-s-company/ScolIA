@@ -17,6 +17,7 @@ pub mod annualisation;
 pub mod calcul;
 pub mod catalogue;
 pub mod conges;
+pub mod ecritures;
 pub mod taxes;
 pub mod codes;
 pub mod controles;

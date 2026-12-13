@@ -1020,3 +1020,5 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3072** `paie_rh13d_maintien_conventionnel` (RH13d : la règle d'une nature d'absence accepte le maintien « conventionnel » ; aucune valeur déposée). Compteurs : aucune table ; aucune action nouvelle.
 
 **3073** `paie_rh13e_annualisation` (RH13e : `ent_paie_annualisation` périodes d'annualisation annulables, `ent_paie_regularisation` propositions de régularisation en ajout seul ; gestes de journal `annualisation_declaree`, `annualisation_annulee`, `regularisation_calculee` ; durée annuelle de travail déposée au référentiel à l'état « saisi »). Compteurs : **+2 tables avec RLS** ; registre des données +2 ; aucune action nouvelle.
+
+**3074** `paie_rh19c_ecritures` (RH19c : `ent_paie_compte_schema` compte comptable de chaque rôle du schéma de paie, `ent_paie_ecriture_transmise` trace en ajout seul des écritures créées en brouillard dans la comptabilité ; gestes de journal `schema_comptable_defini`, `ecriture_paie_transmise`). Compteurs : **+2 tables avec RLS** ; registre des données +2 ; aucune action nouvelle.

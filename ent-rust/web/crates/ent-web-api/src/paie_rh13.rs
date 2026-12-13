@@ -262,3 +262,79 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// `GET /paie/schema-comptable` : le compte de chaque rôle du schéma de paie.
+    pub async fn paie_schema_comptable(
+        &self,
+    ) -> Result<Vec<ent_types::paie_rh19c::CompteSchemaDto>, ApiError> {
+        self.appel(Methode::Get, "/paie/schema-comptable", None)
+            .await
+    }
+
+    /// `PUT /paie/schema-comptable/{role}` : choisit le compte d'un rôle.
+    pub async fn paie_definir_compte(
+        &self,
+        role: &str,
+        compte_numero: &str,
+    ) -> Result<ent_types::paie_rh19c::CompteSchemaDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/paie/schema-comptable/{role}"),
+            Some(json!({ "compte_numero": compte_numero })),
+        )
+        .await
+    }
+
+    /// `GET /paie/calculs/{id}/ecritures` : aperçu de l'écriture du journal de paie.
+    pub async fn paie_ecriture_journal(
+        &self,
+        calcul: Uuid,
+    ) -> Result<ent_types::paie_rh19c::EcriturePaieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/calculs/{calcul}/ecritures"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paie/calculs/{id}/ecritures` : crée l'écriture en brouillard dans la comptabilité (jamais validée).
+    pub async fn paie_transmettre_journal(
+        &self,
+        calcul: Uuid,
+    ) -> Result<ent_types::paie_rh19c::EcriturePaieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paie/calculs/{calcul}/ecritures"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /paie/provisions/{id}/ecritures`.
+    pub async fn paie_ecriture_provision(
+        &self,
+        provision: Uuid,
+    ) -> Result<ent_types::paie_rh19c::EcriturePaieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/provisions/{provision}/ecritures"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paie/provisions/{id}/ecritures`.
+    pub async fn paie_transmettre_provision(
+        &self,
+        provision: Uuid,
+    ) -> Result<ent_types::paie_rh19c::EcriturePaieDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paie/provisions/{provision}/ecritures"),
+            Some(json!({})),
+        )
+        .await
+    }
+}

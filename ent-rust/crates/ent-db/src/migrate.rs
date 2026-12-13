@@ -942,6 +942,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3072_paie_rh13d_maintien_conventionnel"),
     // Socle 49 (paie), RH13e : annualisation et régularisation (3073).
     m!("3073_paie_rh13e_annualisation"),
+    // Socle 49 (paie), RH19c : écritures comptables de la paie en brouillard (3074).
+    m!("3074_paie_rh19c_ecritures"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

@@ -231,6 +231,47 @@ fn Contenu() -> impl IntoView {
         }
     });
 
+    // Écritures comptables (journal)
+    let ecriture_journal = LocalResource::new(move || {
+        let _ = version.get();
+        let c = calcul.get();
+        async move {
+            match c.parse::<Uuid>() {
+                Ok(id) => session::client().paie_ecriture_journal(id).await.map(Some),
+                Err(_) => Ok(None),
+            }
+        }
+    });
+    let transmettre_journal = Callback::new(move |_| {
+        let c = calcul.get_untracked();
+        ecriture.lancer(async move {
+            let c: Uuid = c
+                .parse()
+                .map_err(|_| invalide("Choisissez un calcul validé."))?;
+            session::client().paie_transmettre_journal(c).await?;
+            Ok(
+                "Écriture créée en brouillard dans la comptabilité : elle reste à valider là-bas."
+                    .to_string(),
+            )
+        });
+    });
+    let schema = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().paie_schema_comptable().await }
+    });
+    let role_compte = RwSignal::new(String::new());
+    let numero_compte = RwSignal::new(String::new());
+    let definir_compte = Callback::new(move |_| {
+        let (r, n) = (role_compte.get_untracked(), numero_compte.get_untracked());
+        ecriture.lancer(async move {
+            if r.is_empty() {
+                return Err(invalide("Choisissez le rôle du compte."));
+            }
+            session::client().paie_definir_compte(&r, n.trim()).await?;
+            Ok("Compte du schéma enregistré.".to_string())
+        });
+    });
+
     // Taxe sur les salaires
     let taxes = LocalResource::new(move || {
         let _ = version.get();
@@ -413,6 +454,16 @@ fn Contenu() -> impl IntoView {
                             <li class="rh-carte">
                                 {format!("Au {} : {} salarié(s), {} de congés, {} d'indemnités, {} de charges.",
                                     p.au.format("%d/%m/%Y"), p.nb_salaries, phrase_jours(p.jours_milli), euros(p.indemnites_centimes), euros(p.charges_centimes))}
+                                {
+                                    let id = p.id;
+                                    let transmettre = Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().paie_transmettre_provision(id).await?;
+                                            Ok("Écriture de provision créée en brouillard dans la comptabilité.".to_string())
+                                        });
+                                    });
+                                    view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=transmettre>"Transmettre l'écriture en brouillard"</Bouton> }
+                                }
                             </li>
                         }).collect_view()}
                     </ul>
@@ -501,6 +552,49 @@ fn Contenu() -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
+            {move || match ecriture_journal.get() {
+                None | Some(Ok(None)) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ecriture_journal.refetch())/> }.into_any(),
+                Some(Ok(Some(d))) => view! {
+                    <h4 class="vs-section-titre">"Écriture comptable (brouillard)"</h4>
+                    <ul class="rh-liste">
+                        {d.lignes.iter().map(|l| view! {
+                            <li class="rh-carte">{format!("{} · {} : débit {} · crédit {}", l.compte_numero, l.libelle, euros(l.debit_centimes), euros(l.credit_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                    {(d.ecart_centimes != 0).then(|| view! { <p>{format!("Écriture déséquilibrée de {} : à revoir avec l'expert-comptable avant de transmettre.", euros(d.ecart_centimes.abs()))}</p> })}
+                    {(!d.comptes_manquants.is_empty()).then(|| view! { <p>{format!("Comptes absents du plan de l'entité comptable : {}.", d.comptes_manquants.join(", "))}</p> })}
+                    {match d.ecriture_id {
+                        Some(_) => view! { <p>"Écriture déjà transmise en brouillard à la comptabilité."</p> }.into_any(),
+                        None => view! {
+                            <div class="rh-actions">
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=transmettre_journal>"Transmettre en brouillard à la comptabilité"</Bouton>
+                            </div>
+                        }.into_any(),
+                    }}
+                }.into_any(),
+            }}
+            <h4 class="vs-section-titre">"Schéma des comptes de la paie"</h4>
+            <p class="texte-attenue">"Comptes usuels du plan comptable général, à confirmer par l'expert-comptable. Les écritures ne sont jamais validées ici."</p>
+            {move || match schema.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du schéma…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| schema.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let options: Vec<(String, String)> = l.iter().map(|x| (x.role.clone(), x.libelle.clone())).collect();
+                    view! {
+                        <ul class="rh-liste">
+                            {l.into_iter().map(|x| view! {
+                                <li class="rh-carte">{format!("{} : {}{}", x.libelle, x.compte_numero, if x.par_defaut { " (par défaut)" } else { "" })}</li>
+                            }).collect_view()}
+                        </ul>
+                        <Selection id="cg-c-role" libelle="Rôle à modifier" valeur=role_compte options=options requis=true/>
+                    }.into_any()
+                }
+            }}
+            <ChampTexte id="cg-c-num" libelle="Numéro de compte (comme dans le plan de l'entité)" valeur=numero_compte requis=true inputmode="numeric"/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=definir_compte>"Enregistrer le compte"</Bouton>
+            </div>
         </section>
         <section class="rh-section" aria-labelledby="cg-taxe">
             <h3 id="cg-taxe" class="vs-section-titre">"Taxe sur les salaires"</h3>

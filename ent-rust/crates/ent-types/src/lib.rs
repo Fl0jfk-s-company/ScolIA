@@ -90,6 +90,7 @@ pub mod paie_rh13b;
 pub mod paie_rh13e;
 pub mod paie_rh16;
 pub mod paie_rh19b;
+pub mod paie_rh19c;
 pub mod paie_rh21;
 pub mod paie_rh22;
 pub mod paie_rh6;
