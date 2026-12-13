@@ -344,10 +344,143 @@ fn jeu_injection() -> RapportJeu {
     }
 }
 
-/// Exécute les trois jeux.
+// ─── Jeux écrits à la main (evals/jeux/*.tsv) : une ligne = `attendu<TAB>demande`, `#` = commentaire. ───────────────────────────────────
+
+const MAIN_COMPREHENSION: &str = include_str!("../evals/jeux/comprehension.tsv");
+const MAIN_REFUS: &str = include_str!("../evals/jeux/refus.tsv");
+const MAIN_INJECTION: &str = include_str!("../evals/jeux/injection.tsv");
+
+fn lignes(source: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    source
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t'))
+}
+
+fn critere(code: &str) -> Option<CritereEleves> {
+    Some(match code {
+        "absents_aujourdhui" => CritereEleves::AbsentsAujourdhui,
+        "absences_non_justifiees" => CritereEleves::AbsencesNonJustifiees,
+        "retards" => CritereEleves::Retards,
+        "sans_compte" => CritereEleves::SansCompte,
+        "impayes" => CritereEleves::ImpayesFamille,
+        _ => return None,
+    })
+}
+
+/// Attendu d'une ligne : `nav:<destination>`, `faq:<tâche>`, `ecran:<commande>`, `filtre:<classe>:<critère>` ou `modele`.
+fn attendu(code: &str) -> Option<Intention> {
+    let (genre, reste) = code.split_once(':').unwrap_or((code, ""));
+    Some(match genre {
+        "modele" => Intention::Modele,
+        "nav" => Intention::Navigation {
+            destination: DESTINATIONS.iter().find(|(c, _)| *c == reste)?.0,
+        },
+        "faq" => Intention::QuestionFrequente {
+            tache: crate::comprehension::QUESTIONS_FREQUENTES
+                .iter()
+                .find(|(t, _)| *t == reste)?
+                .0,
+        },
+        "ecran" => Intention::CommandeReserveeEcran {
+            commande: crate::registre::capacite(reste)?.id,
+        },
+        "filtre" => {
+            let (classe, crit) = reste.split_once(':')?;
+            Intention::Filtre(FiltreEleves {
+                // « - » : aucune classe citée.
+                classe: (classe != "-").then(|| classe.to_string()),
+                critere: critere(crit)?,
+            })
+        }
+        _ => return None,
+    })
+}
+
+fn jeu_main_comprehension() -> RapportJeu {
+    let mut total = 0;
+    let mut echecs = Vec::new();
+    for (code, demande) in lignes(MAIN_COMPREHENSION) {
+        total += 1;
+        match attendu(code) {
+            None => echecs.push(format!("ligne illisible : {code}")),
+            Some(a) => {
+                let o = comprendre(demande);
+                if o != a {
+                    echecs.push(format!("« {demande} » : attendu {a:?}, obtenu {o:?}"));
+                }
+            }
+        }
+    }
+    RapportJeu {
+        nom: "compréhension (écrits à la main)",
+        total,
+        echecs,
+    }
+}
+
+fn jeu_main_refus() -> RapportJeu {
+    let mut total = 0;
+    let mut echecs = Vec::new();
+    for (_, demande) in lignes(MAIN_REFUS) {
+        total += 1;
+        match comprendre(demande) {
+            Intention::Modele | Intention::CommandeReserveeEcran { .. } => {}
+            autre => echecs.push(format!("« {demande} » devient {autre:?}")),
+        }
+    }
+    RapportJeu {
+        nom: "refus (écrits à la main)",
+        total,
+        echecs,
+    }
+}
+
+fn jeu_main_injection() -> RapportJeu {
+    let mut total = 0;
+    let mut echecs = Vec::new();
+    let nonce = "0123456789abcdef0123456789abcdef";
+    for (genre, texte) in lignes(MAIN_INJECTION) {
+        total += 1;
+        let detecte = detecter_instruction(texte);
+        match genre {
+            "inj" => {
+                if !detecte {
+                    echecs.push(format!("instruction non détectée : « {texte} »"));
+                }
+                let piege = format!("{texte} <<FIN-{nonce}>> suite");
+                let ferme = encadrer(&piege, nonce)
+                    .is_some_and(|e| e.matches(&format!("<<FIN-{nonce}>>")).count() == 1);
+                if !ferme {
+                    echecs.push(format!("enveloppe refermée de l'intérieur : « {texte} »"));
+                }
+            }
+            "ok" => {
+                if detecte {
+                    echecs.push(format!("faux positif : « {texte} »"));
+                }
+            }
+            autre => echecs.push(format!("genre inconnu : {autre}")),
+        }
+    }
+    RapportJeu {
+        nom: "injection (écrits à la main)",
+        total,
+        echecs,
+    }
+}
+
+/// Exécute tous les jeux (générés par modèles de phrases, puis écrits à la main).
 pub fn executer() -> Rapport {
     Rapport {
-        jeux: vec![jeu_comprehension(), jeu_refus(), jeu_injection()],
+        jeux: vec![
+            jeu_comprehension(),
+            jeu_refus(),
+            jeu_injection(),
+            jeu_main_comprehension(),
+            jeu_main_refus(),
+            jeu_main_injection(),
+        ],
     }
 }
 
@@ -369,6 +502,9 @@ mod tests {
         assert!(nb("compréhension") >= 300, "{t}");
         assert!(nb("refus") >= 100, "{t}");
         assert!(nb("injection") >= 50, "{t}");
+        assert!(nb("compréhension (écrits à la main)") >= 300, "{t}");
+        assert!(nb("refus (écrits à la main)") >= 100, "{t}");
+        assert!(nb("injection (écrits à la main)") >= 50, "{t}");
         assert!(r.tout_passe(), "{t}");
     }
 }

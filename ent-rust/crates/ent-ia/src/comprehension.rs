@@ -29,7 +29,7 @@ pub const DESTINATIONS: &[(&str, &[&str])] = &[
 ];
 
 const VERBES_NAVIGATION: &[&str] = &[
-    "va", "vas", "aller", "ouvre", "ouvrir", "affiche", "afficher", "montre", "montrer", "emmene",
+    "va", "vas", "aller", "ouvre", "ouvrir", "affiche", "afficher", "montre", "montrer", "emmene", "amene", "voir",
 ];
 
 /// Verbes d'écriture, d'effacement et d'envoi : une demande qui en contient un n'est jamais lue comme une consultation.
