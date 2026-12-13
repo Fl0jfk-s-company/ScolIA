@@ -44,6 +44,7 @@ mod moteur_documents;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13a;
+mod paie_rh13b;
 mod paie_rh16;
 mod paie_rh22;
 mod paie_rh_temps;
@@ -552,6 +553,8 @@ mod tests_paie_rh;
 mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh22;
 #[cfg(all(test, feature = "labo"))]
