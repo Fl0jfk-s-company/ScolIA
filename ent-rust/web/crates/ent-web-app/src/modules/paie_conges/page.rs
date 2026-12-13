@@ -184,6 +184,59 @@ fn Contenu() -> impl IntoView {
         });
     });
 
+    // Journal de paie
+    let calculs = LocalResource::new(|| async { session::client().paie_calculs().await });
+    let calcul = RwSignal::new(String::new());
+    let journal = LocalResource::new(move || {
+        let c = calcul.get();
+        async move {
+            match c.parse::<Uuid>() {
+                Ok(id) => session::client().paie_journal(id).await.map(Some),
+                Err(_) => Ok(None),
+            }
+        }
+    });
+
+    // Taxe sur les salaires
+    let taxes = LocalResource::new(move || {
+        let _ = version.get();
+        let e = employeur.get();
+        async move {
+            match e.parse::<Uuid>() {
+                Ok(id) => session::client().paie_taxes_salaires(id).await,
+                Err(_) => Ok(Vec::new()),
+            }
+        }
+    });
+    let annee_taxe = RwSignal::new(String::new());
+    let coefficient = RwSignal::new(String::new());
+    let taxer = Callback::new(move |_| {
+        let (e, a, c) = (
+            employeur.get_untracked(),
+            annee_taxe.get_untracked(),
+            coefficient.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            let e: Uuid = e
+                .parse()
+                .map_err(|_| invalide("Choisissez un employeur."))?;
+            let a: i32 = a
+                .trim()
+                .parse()
+                .map_err(|_| invalide("Année invalide (exemple : 2026)."))?;
+            let c = pourcent_en_pm(&c)
+                .ok_or_else(|| invalide("Coefficient invalide (en %, exemple : 100)."))?;
+            let t = session::client()
+                .paie_calculer_taxe_salaires(e, a, c)
+                .await?;
+            Ok(format!(
+                "Taxe sur les salaires {} : {}.",
+                t.annee,
+                euros(t.taxe_centimes)
+            ))
+        });
+    });
+
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="rh-section" aria-labelledby="cg-salarie">
@@ -335,6 +388,60 @@ fn Contenu() -> impl IntoView {
             <ChampTexte id="cg-taux" libelle="Taux de charges patronales en %" valeur=taux requis=true inputmode="decimal"/>
             <div class="rh-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=provisionner>"Calculer la provision"</Bouton>
+            </div>
+        </section>
+        <section class="rh-section" aria-labelledby="cg-journal">
+            <h3 id="cg-journal" class="vs-section-titre">"Journal de paie"</h3>
+            <p class="texte-attenue">"Totaux par rubrique d'un calcul validé, lus aux bulletins (jamais saisis). Les écritures comptables par compte restent à valider avec un expert-comptable avant la transmission à la comptabilité."</p>
+            {move || {
+                let options: Vec<(String, String)> = match calculs.get() {
+                    Some(Ok(d)) => d.calculs.iter().filter(|c| c.etat == "valide")
+                        .map(|c| (c.id.to_string(), format!("{} · {:02}/{}", c.employeur, c.mois, c.annee))).collect(),
+                    _ => Vec::new(),
+                };
+                view! { <Selection id="cg-calcul" libelle="Calcul validé" valeur=calcul options=options requis=true/> }
+            }}
+            {move || match journal.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du journal…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journal.refetch())/> }.into_any(),
+                Some(Ok(None)) => view! { <EtatVide titre="Aucun calcul choisi" message="Choisissez un calcul validé pour lire son journal."/> }.into_any(),
+                Some(Ok(Some(j))) => view! {
+                    <p>{format!("{} bulletin(s) · brut {} · cotisations salariales {} · patronales {} · prélèvement à la source {} · net à payer {} · coût employeur {}",
+                        j.nb_bulletins, euros(j.brut_centimes), euros(j.cotisations_sal_centimes), euros(j.cotisations_pat_centimes),
+                        euros(j.pas_centimes), euros(j.net_a_payer_centimes), euros(j.cout_employeur_centimes))}</p>
+                    {(!j.controles.is_empty()).then(|| view! {
+                        <ul class="rh-liste">
+                            {j.controles.iter().map(|c| view! { <li class="rh-carte">{format!("À examiner : {c}")}</li> }).collect_view()}
+                        </ul>
+                    })}
+                    <ul class="rh-liste">
+                        {j.lignes.into_iter().map(|l| view! {
+                            <li class="rh-carte">{format!("{} ({}) : salarié {} · employeur {}", l.rubrique, l.nature, euros(l.montant_sal_centimes), euros(l.montant_pat_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+        <section class="rh-section" aria-labelledby="cg-taxe">
+            <h3 id="cg-taxe" class="vs-section-titre">"Taxe sur les salaires"</h3>
+            <p class="texte-attenue">"Barème par tranches appliqué à la rémunération annuelle de chaque salarié, résultat agrégé. Les seuils, l'abattement des associations et le coefficient d'assujettissement doivent être saisis au référentiel et validés par une autre personne ; sinon le calcul refuse. À faire confirmer par l'expert paie ou comptable. Employeur choisi dans la section « Provision »."</p>
+            {move || match taxes.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des calculs de taxe…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| taxes.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun calcul" message="Aucune taxe calculée pour cet employeur."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="rh-liste">
+                        {l.into_iter().map(|t| view! {
+                            <li class="rh-carte">{format!("{} : {} salarié(s), base {}, taxe brute {}, abattement {}, taxe due {}",
+                                t.annee, t.nb_salaries, euros(t.base_centimes), euros(t.taxe_brute_centimes), euros(t.abattement_centimes), euros(t.taxe_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <ChampTexte id="cg-t-annee" libelle="Année" valeur=annee_taxe requis=true inputmode="numeric"/>
+            <ChampTexte id="cg-t-coef" libelle="Coefficient d'assujettissement en %" valeur=coefficient requis=true inputmode="decimal"/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=taxer>"Calculer la taxe"</Bouton>
             </div>
         </section>
     }

@@ -936,6 +936,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3069_paie_rh13b_conges_provision"),
     // Socle 49 (paie), RH13c : arrêts déclarés, base du maintien légal au bulletin (3070).
     m!("3070_paie_rh13c_arrets"),
+    // Socle 49 (paie), RH19b : taxe sur les salaires (3071).
+    m!("3071_paie_rh19b_taxe_salaires"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

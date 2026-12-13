@@ -138,6 +138,12 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("ccn_majoration_dimanche", "millioniemes", true, false),
     ("ccn_majoration_ferie", "millioniemes", true, false),
     ("ccn_prime_anciennete", "millioniemes", true, true),
+    ("taxe_salaires_taux_1", "millioniemes", false, false),
+    ("taxe_salaires_taux_2", "millioniemes", false, false),
+    ("taxe_salaires_taux_3", "millioniemes", false, false),
+    ("taxe_salaires_seuil_1", "centimes", false, false),
+    ("taxe_salaires_seuil_2", "centimes", false, false),
+    ("taxe_salaires_abattement", "centimes", false, false),
 ];
 
 /// Paramètre de l'employeur connu : (code, unité).

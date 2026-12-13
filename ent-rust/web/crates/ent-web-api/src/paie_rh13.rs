@@ -149,3 +149,46 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// `GET /paie/calculs/{id}/journal` : le journal de paie d'un calcul validé.
+    pub async fn paie_journal(
+        &self,
+        calcul: Uuid,
+    ) -> Result<ent_types::paie_rh19b::JournalPaieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/calculs/{calcul}/journal"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /paie/employeurs/{id}/taxe-salaires`.
+    pub async fn paie_taxes_salaires(
+        &self,
+        employeur: Uuid,
+    ) -> Result<Vec<ent_types::paie_rh19b::TaxeSalairesDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/employeurs/{employeur}/taxe-salaires"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paie/employeurs/{id}/taxe-salaires` : calcule la taxe sur les salaires d'une année (agrégée).
+    pub async fn paie_calculer_taxe_salaires(
+        &self,
+        employeur: Uuid,
+        annee: i32,
+        coefficient_pm: i64,
+    ) -> Result<ent_types::paie_rh19b::TaxeSalairesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paie/employeurs/{employeur}/taxe-salaires"),
+            Some(json!({ "annee": annee, "coefficient_pm": coefficient_pm })),
+        )
+        .await
+    }
+}

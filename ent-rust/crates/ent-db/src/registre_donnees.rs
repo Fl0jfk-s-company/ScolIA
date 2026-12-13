@@ -1507,6 +1507,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_paie_parametre", "paie_rh", Portee::ReferentielGlobal),
     t("ent_paie_profil", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_provision_cp", "paie_rh", Portee::Etablissement),
+    t("ent_paie_taxe_salaires", "paie_rh", Portee::Etablissement),
     t("ent_param_eleve_champ", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_fuseau", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_numero", "structure_scolaire", Portee::Etablissement),

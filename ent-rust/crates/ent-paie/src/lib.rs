@@ -16,6 +16,7 @@ pub mod absences;
 pub mod calcul;
 pub mod catalogue;
 pub mod conges;
+pub mod taxes;
 pub mod codes;
 pub mod controles;
 pub mod empreinte;
