@@ -902,6 +902,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::suivi_so2::routes());
     let r = r.merge(crate::suivi_so3::routes());
     let r = r.merge(crate::suivi_so4::routes());
+    let r = r.merge(crate::suivi_so11::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());

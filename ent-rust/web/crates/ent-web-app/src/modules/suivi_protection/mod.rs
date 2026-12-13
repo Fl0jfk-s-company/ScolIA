@@ -9,7 +9,9 @@
 //! Routes serveur : `ent-api/src/suivi_so1.rs` et `suivi_so2.rs`. Aucune entrée de menu n'est ajoutée ici (point chaud
 //! `navigation.rs`) : elle viendra avec le lot de navigation, une fois la PR des examens versée.
 
+mod conservation;
 mod demandes;
+pub use conservation::PageConservation;
 pub mod modele;
 mod preoccupations;
 pub use demandes::{PageDemandes, PageParler};

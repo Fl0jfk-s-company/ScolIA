@@ -396,6 +396,8 @@ pub enum Action {
     SuiviDemandeTraiter,
     /// Proposer et tenir des rendez-vous avec des élèves (SOC-154, SOC-156).
     SuiviRdvGerer,
+    /// Conservation : durées, revue des échéances et destruction décidée par un humain (SOC-242).
+    SuiviConservationGerer,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -1002,7 +1004,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 415] = [
+    pub const TOUTES: [Action; 416] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1378,6 +1380,7 @@ impl Action {
         Action::SuiviDemandeEmettre,
         Action::SuiviDemandeTraiter,
         Action::SuiviRdvGerer,
+        Action::SuiviConservationGerer,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1638,6 +1641,7 @@ impl Action {
             Self::SuiviDemandeEmettre => "suivi.demande.emettre",
             Self::SuiviDemandeTraiter => "suivi.demande.traiter",
             Self::SuiviRdvGerer => "suivi.rdv.gerer",
+            Self::SuiviConservationGerer => "suivi.conservation.gerer",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2059,6 +2063,7 @@ impl Action {
             Self::SuiviDemandeEmettre => "Suivi social : demander à parler à quelqu'un (élève)",
             Self::SuiviDemandeTraiter => "Suivi social : recevoir et répondre aux demandes des élèves qui vous sont adressées",
             Self::SuiviRdvGerer => "Suivi social : proposer et tenir des rendez-vous avec des élèves",
+            Self::SuiviConservationGerer => "Suivi social : fixer les durées de conservation et détruire à l'échéance",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2571,7 +2576,8 @@ impl Action {
             | Self::SuiviPreoccupationTraiter
             | Self::SuiviDemandeEmettre
             | Self::SuiviDemandeTraiter
-            | Self::SuiviRdvGerer => &[Portee::Etablissement],
+            | Self::SuiviRdvGerer
+            | Self::SuiviConservationGerer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],

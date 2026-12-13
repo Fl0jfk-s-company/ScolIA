@@ -603,3 +603,84 @@ impl ApiClient {
         .await
     }
 }
+
+// ── SO11 : conservation ────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DureeConservationDto {
+    pub categorie: String,
+    pub mois: i32,
+    pub proposee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceDto {
+    pub categorie: String,
+    pub objet_id: Option<Uuid>,
+    pub echeance: DateTime<Utc>,
+    pub nombre: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DestructionDto {
+    pub id: Uuid,
+    pub categorie: String,
+    pub objet_id: Option<Uuid>,
+    pub echeance: DateTime<Utc>,
+    pub le: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct DetruitDto {
+    supprimes: u64,
+}
+
+impl ApiClient {
+    /// `GET /suivi/conservation/durees`.
+    pub async fn suivi_conservation_durees(&self) -> Result<Vec<DureeConservationDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/conservation/durees", None)
+            .await
+    }
+
+    /// `POST /suivi/conservation/durees` (204).
+    pub async fn suivi_conservation_fixer(
+        &self,
+        categorie: &str,
+        mois: i32,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/suivi/conservation/durees",
+            Some(serde_json::json!({ "categorie": categorie, "mois": mois })),
+        )
+        .await
+    }
+
+    /// `GET /suivi/conservation/echeances`.
+    pub async fn suivi_conservation_echeances(&self) -> Result<Vec<EcheanceDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/conservation/echeances", None)
+            .await
+    }
+
+    /// `POST /suivi/conservation/destruction` : détruit un objet échu ; renvoie le nombre d'objets supprimés.
+    pub async fn suivi_conservation_detruire(
+        &self,
+        categorie: &str,
+        objet_id: Option<Uuid>,
+    ) -> Result<u64, ApiError> {
+        let r: DetruitDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/conservation/destruction",
+                Some(serde_json::json!({ "categorie": categorie, "objet_id": objet_id })),
+            )
+            .await?;
+        Ok(r.supprimes)
+    }
+
+    /// `GET /suivi/conservation/journal`.
+    pub async fn suivi_conservation_journal(&self) -> Result<Vec<DestructionDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/conservation/journal", None)
+            .await
+    }
+}

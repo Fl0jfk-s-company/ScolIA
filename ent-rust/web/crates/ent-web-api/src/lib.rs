@@ -231,10 +231,11 @@ pub use finances_comptes::{
 };
 pub use inscriptions::ClientPreinscription;
 pub use suivi::{
-    AdulteProposableDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
-    DossierProtectionDto, LigneDemandeDto, LignePreoccupationDto, MaDemandeDto, MembreCercleDto,
-    NiveauSuiviDto, RdvAgendaDto, RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto,
-    StatutPreoccupationDto, SuitesIpDto, TransmissionIpDto, VersionIpDto,
+    AdulteProposableDto, DestructionDto, DetailDemandeDto, DetailPreoccupationDto,
+    DossierDetailDto, DossierProtectionDto, DureeConservationDto, EcheanceDto, LigneDemandeDto,
+    LignePreoccupationDto, MaDemandeDto, MembreCercleDto, NiveauSuiviDto, RdvAgendaDto,
+    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, StatutPreoccupationDto,
+    SuitesIpDto, TransmissionIpDto, VersionIpDto,
 };
 
 /// Issue d'une connexion par mot de passe.

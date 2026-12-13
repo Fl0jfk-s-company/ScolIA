@@ -434,6 +434,38 @@ pub fn controle_creneau(
     Ok(())
 }
 
+// ── SO11 : conservation ───────────────────────────────────────────────────────────────────────
+
+pub fn libelle_categorie_conservation(c: &str) -> &'static str {
+    match c {
+        "preoccupation_sans_suite" => "Préoccupations sans suite",
+        "demande" => "Demandes d'élèves closes",
+        "rdv" => "Rendez-vous soldés",
+        "journal_acces" => "Journal des accès",
+        _ => "Catégorie inconnue",
+    }
+}
+
+pub fn options_categorie_conservation() -> Vec<(String, String)> {
+    options(
+        &[
+            "preoccupation_sans_suite",
+            "demande",
+            "rdv",
+            "journal_acces",
+        ],
+        libelle_categorie_conservation,
+    )
+}
+
+/// Durée saisie en mois : entier de 1 à 240.
+pub fn controle_duree(saisie: &str) -> Result<i32, String> {
+    match saisie.trim().parse::<i32>() {
+        Ok(m) if (1..=240).contains(&m) => Ok(m),
+        _ => Err("Saisissez un nombre de mois entre 1 et 240.".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +577,15 @@ mod tests {
         assert!(controle_creneau(t(9), t(14), t(8)).is_err());
         assert_eq!(libelle_etat_rdv("confirme"), "Confirmé");
         assert_eq!(ton_etat_rdv("tenu"), TonEtat::Info);
+    }
+
+    #[test]
+    fn conservation_controles() {
+        assert_eq!(controle_duree(" 12 "), Ok(12));
+        assert!(controle_duree("0").is_err());
+        assert!(controle_duree("241").is_err());
+        assert!(controle_duree("abc").is_err());
+        assert_eq!(options_categorie_conservation().len(), 4);
+        assert_eq!(libelle_categorie_conservation("rdv"), "Rendez-vous soldés");
     }
 }
