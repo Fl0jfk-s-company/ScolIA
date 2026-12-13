@@ -3,6 +3,7 @@
 
 #[macro_use]
 mod masque;
+pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
 mod auth;
@@ -14,6 +15,7 @@ mod personnels_delegations;
 mod paiements_caisse;
 mod personnels_depart;
 mod personnels_export;
+mod paiements_mandats;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_equipes;
@@ -35,6 +37,7 @@ pub mod enveloppe;
 pub mod idempotence;
 #[cfg(feature = "labo")]
 mod mobile_labo;
+pub mod mobile_domaines;
 mod ical;
 mod finances;
 mod finances_comptes;
@@ -42,9 +45,14 @@ mod finances_grilles;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod documents_coffre;
+mod documents_courrier;
 mod documents_verif;
 mod internat;
 mod internat_nuit;
+mod accueil;
+mod visio;
+mod visio_transport;
 mod internat_securite;
 mod internat_rentree;
 mod internat_sorties;
@@ -67,6 +75,11 @@ mod structure_cours;
 mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
+mod comptabilite;
+mod paie_rh;
+mod materiel;
+mod messagerie_m2_m4;
+mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
@@ -150,6 +163,9 @@ mod inclusion_in8d;
 mod inclusion_in9;
 mod competences_c1;
 mod competences_c2;
+mod competences_c7;
+mod competences_c3;
+mod bourses_b0;
 pub mod tenant;
 mod ui;
 
@@ -428,6 +444,10 @@ mod tests_l3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_flux_m12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m3_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m2_m4_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
@@ -479,6 +499,10 @@ mod tests_edt_s2;
 mod tests_sante_module;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]

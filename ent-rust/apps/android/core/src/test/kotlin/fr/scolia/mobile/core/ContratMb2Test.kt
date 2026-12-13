@@ -88,6 +88,9 @@ class ContratMb2Test {
         "eva_evaluations_publication" to { c -> c.publierEvaluation("ev1", "maintenant") },
         "rgpd_violations_declarer" to { c -> c.declarerIncident(Signalement.corps("Clé USB perdue", "", false)) },
         "rgpd_violations_mes_declarations" to { c -> c.mesDeclarations() },
+        "materiel_bien_scan" to { c -> c.bienParEtiquette("INF-014") },
+        "materiel_signaler" to { c -> c.signalerMateriel(Materiel.corpsBien("b1", "panne", "haute", "Écran noir")) },
+        "materiel_mes_demandes" to { c -> c.mesDemandesMateriel() },
     )
 
     /** Méthodes publiques d'[ApiClient] qui ne consomment pas une fixture, avec la raison. */
@@ -107,7 +110,7 @@ class ContratMb2Test {
     }
 
     private fun routes(): List<Regex> =
-        File(dossier, "routes.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { Regex(gabaritVersRegex(it)) }
+        ContratListes.lignes(dossier, "routes").map { Regex(gabaritVersRegex(it)) }
 
     private fun dansLaListe(r: RequeteHttp, liste: List<Regex>): Boolean {
         val ligne = "${r.methode} ${r.url.removePrefix(FauxServeur.BASE)}"

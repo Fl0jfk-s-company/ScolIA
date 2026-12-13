@@ -95,6 +95,7 @@ pub mod documents;
 pub mod documents_natures;
 /// Socle 7, lot D4 : coffre (responsable, élève, agent), accusés, export, bascule à la majorité, retrait sur suspension.
 pub mod documents_coffre;
+pub mod documents_courrier;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
@@ -134,6 +135,14 @@ pub mod inclusion_in8d;
 pub mod inclusion_in9;
 pub mod competences_c1;
 pub mod competences_c2;
+pub mod competences_c7;
+pub mod bourses_b0;
+pub mod bourses_b1;
+pub mod bourses_b2;
+pub mod bourses_b6;
+pub mod brouillons;
+pub mod bourses_b4;
+pub mod competences_c3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
@@ -177,7 +186,31 @@ mod tests_competences_c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_brouillons;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3;
+#[cfg(test)]
+mod tests_competences_suivi_parite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
 pub mod campagnes;
@@ -354,6 +387,9 @@ mod tests_messagerie_p5;
 mod tests_champs_chiffres;
 mod repas_repo;
 mod restauration_r0;
+mod restauration_r1;
+mod restauration_r5;
+mod restauration_r5_menus;
 mod tenant_tx;
 mod sortie_repo;
 mod internat_cas;
@@ -362,6 +398,39 @@ mod internat_nuit;
 mod internat_reactions;
 mod internat_rentree;
 mod internat_repo;
+mod accueil_ac0;
+mod visio_rdv;
+mod visio_vi1;
+pub use visio_rdv::EntreeVisio;
+mod conseils_b1;
+mod conseils_b2;
+mod paie_rh1;
+mod paie_rh1b;
+/// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
+pub mod postbac_pba5;
+/// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
+pub mod ia_repo;
+pub mod pilotage_pi1;
+pub mod pilotage_pi3;
+pub mod postbac_pba1;
+/// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
+pub mod postbac_pba6;
+pub mod postbac_pba7;
+mod paie_rh2;
+pub mod comptabilite;
+mod comptabilite_analytique;
+mod comptabilite_budget;
+mod comptabilite_faits;
+mod comptabilite_fec;
+mod comptabilite_plan;
+mod paie_rh3;
+mod paie_rh11;
+mod paie_rh12;
+mod conseils_b3;
+mod conseils_b4;
+mod accueil_ac1;
+mod accueil_ac2;
+mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
 mod dispense_vs_repo;
@@ -412,6 +481,7 @@ mod email_change_repo;
 mod recuperation_repo;
 mod perimetre;
 pub mod acces;
+pub mod paiements_mandats;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -603,6 +673,10 @@ pub mod voyages_courrier_repo;
 pub mod voyages_journal_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
+pub mod materiel_m1;
+pub mod materiel_m3;
+pub mod materiel_m4;
+pub mod materiel_m5;
 pub mod voyages_repercussions;
 pub mod voyages_reprise;
 pub mod voyages_reprise_repo;
@@ -702,6 +776,9 @@ pub use referentiel_repo::{
 };
 pub use controle_demarrage::DroitAnnulation;
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
+pub use restauration_r5::{PlatSaisi, PlatVue};
+pub use restauration_r5_menus::{LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue};
+pub use restauration_r1::{FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
 pub use migrate::{apply_socle_migrations, MigrateError, MIGRATION_TAG};
 /// Corps de modification des paramètres financiers (réexporté pour le labo : F0, FD-11).
 pub use ent_types::finances::ParametresFinancesBody;
@@ -882,6 +959,7 @@ mod tests_paiements_p1a;
 mod tests_paiements_p1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p1c;
+mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
@@ -912,6 +990,8 @@ mod tests_espaces_et0;
 mod tests_espaces_et1;
 #[cfg(test)]
 mod garde_espaces;
+#[cfg(test)]
+mod garde_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
@@ -988,6 +1068,8 @@ mod tests_inclusion_in8a;
 mod tests_inclusion_in12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in8d;
+#[cfg(test)]
+mod tests_inclusion_w2_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
@@ -1025,6 +1107,8 @@ mod tests_documents_d5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_documents_d10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i2;
@@ -1032,6 +1116,54 @@ mod tests_internat_i2;
 mod tests_internat_i3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_ch1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]
@@ -1090,6 +1222,14 @@ mod tests_voyages_v1;
 mod tests_voyages_v2a;
 #[cfg(test)]
 mod tests_voyages_v3;
+#[cfg(test)]
+mod tests_materiel_m1;
+#[cfg(test)]
+mod tests_materiel_m3;
+#[cfg(test)]
+mod tests_materiel_m4;
+#[cfg(test)]
+mod tests_materiel_m5;
 #[cfg(test)]
 mod tests_voyages_v7;
 #[cfg(test)]

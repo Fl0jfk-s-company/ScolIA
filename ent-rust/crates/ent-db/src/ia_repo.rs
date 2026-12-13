@@ -1,0 +1,429 @@
+//! Socle 30 (assistant IA), lot CH1 : dépôt des réglages de l'IA de l'établissement (migration 2600) et porte de décision.
+//!
+//! - **Désactivée par défaut** : sans ligne, `ent_ia_reglage` vaut `ent_ia::Reglage::default()` (`actif = false`).
+//! - **Coupe-circuit** (AST-221) : `ia_desactiver` est instantané, ne demande que `ia.parametrer` et n'efface rien ; chaque changement
+//!   laisse une trace dans `ent_journal_modif` (domaine `ia`, identifiants seulement, jamais de contenu).
+//! - **Décision** : `ia_decider` charge l'état et les droits **de la personne à cet instant** (moteur D-017) et appelle la politique pure de
+//!   `ent-ia`. L'assistant n'a jamais plus de droits que la personne. Aucune tâche n'appelle de modèle avant le lot CH8 : seuls les
+//!   plafonds et quotas (CH11) restent à brancher, ils valent « non atteints ».
+
+use crate::internat_nuit::{db, refus};
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use ent_auth::Action;
+use ent_ia::{decider, Acteur, Decision, Etat, Ouverture, Profil, Refus, Reglage};
+use serde_json::json;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+/// Les compteurs de consommation (plafond, quotas) arrivent avec le lot CH11. Tant qu'ils ne sont pas branchés, toute tâche **avec modèle**
+/// est tenue pour « plafond atteint » : on échoue fermé, jamais ouvert.
+const COMPTEURS_BRANCHES: bool = false;
+
+/// Domaine du journal métier pour les changements de réglage de l'IA.
+pub const DOMAINE_JOURNAL_IA: &str = "ia";
+
+/// Changement demandé : seuls les champs renseignés sont modifiés.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IaReglageModif {
+    pub actif: Option<bool>,
+    pub conservation_jours: Option<u8>,
+    pub mention_retirable: Option<bool>,
+    pub formation_obligatoire: Option<bool>,
+    pub plafond_mensuel_centimes: Option<u32>,
+    pub quota_personnel_jour: Option<u16>,
+    pub quota_famille_jour: Option<u16>,
+    pub quota_eleve_jour: Option<u16>,
+}
+
+#[derive(sqlx::FromRow)]
+struct LigneReglage {
+    actif: bool,
+    conservation_jours: i16,
+    mention_retirable: bool,
+    formation_obligatoire: bool,
+    plafond_mensuel_centimes: i32,
+    quota_personnel_jour: i16,
+    quota_famille_jour: i16,
+    quota_eleve_jour: i16,
+}
+
+impl LigneReglage {
+    fn en_reglage(self) -> Reglage {
+        Reglage {
+            actif: self.actif,
+            conservation_jours: self.conservation_jours as u8,
+            mention_retirable: self.mention_retirable,
+            formation_obligatoire: self.formation_obligatoire,
+            plafond_mensuel_centimes: self.plafond_mensuel_centimes as u32,
+            quota_personnel_jour: self.quota_personnel_jour as u16,
+            quota_famille_jour: self.quota_famille_jour as u16,
+            quota_eleve_jour: self.quota_eleve_jour as u16,
+        }
+    }
+}
+
+const COLONNES: &str = "actif, conservation_jours, mention_retirable, formation_obligatoire, plafond_mensuel_centimes, \
+                        quota_personnel_jour, quota_famille_jour, quota_eleve_jour";
+
+async fn lire_reglage(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    verrou: bool,
+) -> Result<Reglage, EntDbError> {
+    let sql = format!(
+        "SELECT {COLONNES} FROM ent_ia_reglage WHERE etablissement_id = $1{}",
+        if verrou { " FOR UPDATE" } else { "" }
+    );
+    let l: Option<LigneReglage> = sqlx::query_as(&sql)
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(l.map(LigneReglage::en_reglage).unwrap_or_default())
+}
+
+async fn journaliser(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    action: &str,
+    libelle: &str,
+    acteur: Uuid,
+    payload: serde_json::Value,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+         VALUES ($1,$2,NULL,$3,$4,$5,$6,false,$7, now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(DOMAINE_JOURNAL_IA)
+    .bind(action)
+    .bind(libelle)
+    .bind(payload)
+    .bind(acteur)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+fn controler(m: &IaReglageModif) -> Result<(), EntDbError> {
+    if m.conservation_jours.is_some_and(|j| j > 30) {
+        return Err(refus("la durée de conservation est de 0 à 30 jours"));
+    }
+    if m.plafond_mensuel_centimes.is_some_and(|p| p > 10_000_000) {
+        return Err(refus("plafond mensuel hors limites"));
+    }
+    for q in [
+        m.quota_personnel_jour,
+        m.quota_famille_jour,
+        m.quota_eleve_jour,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if q > 1000 {
+            return Err(refus("quota journalier hors limites (0 à 1000)"));
+        }
+    }
+    Ok(())
+}
+
+impl PgEnt {
+    async fn ia_exiger(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        action: Action,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, action)
+            .await?
+        {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// Réglage de l'établissement, pour qui peut utiliser ou paramétrer l'IA. Sans ligne : valeurs par défaut (IA coupée).
+    pub async fn ia_reglage(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Reglage, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
+            .await?
+        {
+            self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r = lire_reglage(&mut tx, etab, false).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// Modifie le réglage (`ia.parametrer`). Journalisé ; effective immédiatement. L'activation par ce chemin n'ouvre que le déterministe :
+    /// aucun fournisseur n'existe avant le lot CH8, qui y ajoutera les conditions (contrat, AIPD, notice).
+    pub async fn ia_parametrer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        m: &IaReglageModif,
+    ) -> Result<Reglage, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        controler(m)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Assure la ligne (valeurs par défaut) puis la verrouille : deux changements simultanés se suivent.
+        sqlx::query("INSERT INTO ent_ia_reglage (etablissement_id) VALUES ($1) ON CONFLICT (etablissement_id) DO NOTHING")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let avant = lire_reglage(&mut tx, etab, true).await?;
+        let apres = Reglage {
+            actif: m.actif.unwrap_or(avant.actif),
+            conservation_jours: m.conservation_jours.unwrap_or(avant.conservation_jours),
+            mention_retirable: m.mention_retirable.unwrap_or(avant.mention_retirable),
+            formation_obligatoire: m
+                .formation_obligatoire
+                .unwrap_or(avant.formation_obligatoire),
+            plafond_mensuel_centimes: m
+                .plafond_mensuel_centimes
+                .unwrap_or(avant.plafond_mensuel_centimes),
+            quota_personnel_jour: m.quota_personnel_jour.unwrap_or(avant.quota_personnel_jour),
+            quota_famille_jour: m.quota_famille_jour.unwrap_or(avant.quota_famille_jour),
+            quota_eleve_jour: m.quota_eleve_jour.unwrap_or(avant.quota_eleve_jour),
+        };
+        if apres == avant {
+            tx.commit().await.map_err(db)?;
+            return Ok(apres);
+        }
+        sqlx::query(
+            "UPDATE ent_ia_reglage SET actif = $2, conservation_jours = $3, mention_retirable = $4, formation_obligatoire = $5, \
+                plafond_mensuel_centimes = $6, quota_personnel_jour = $7, quota_famille_jour = $8, quota_eleve_jour = $9, \
+                modifie_par = $10, updated_at = now() WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .bind(apres.actif)
+        .bind(i16::from(apres.conservation_jours))
+        .bind(apres.mention_retirable)
+        .bind(apres.formation_obligatoire)
+        .bind(apres.plafond_mensuel_centimes as i32)
+        .bind(apres.quota_personnel_jour as i16)
+        .bind(apres.quota_famille_jour as i16)
+        .bind(apres.quota_eleve_jour as i16)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (action, libelle) = match (avant.actif, apres.actif) {
+            (false, true) => ("ia.active", "Assistant IA activé"),
+            (true, false) => ("ia.desactive", "Assistant IA désactivé (coupe-circuit)"),
+            _ => ("ia.parametre", "Réglages de l'assistant IA modifiés"),
+        };
+        let champs = [
+            ("actif", avant.actif != apres.actif),
+            (
+                "conservation_jours",
+                avant.conservation_jours != apres.conservation_jours,
+            ),
+            (
+                "mention_retirable",
+                avant.mention_retirable != apres.mention_retirable,
+            ),
+            (
+                "formation_obligatoire",
+                avant.formation_obligatoire != apres.formation_obligatoire,
+            ),
+            (
+                "plafond_mensuel_centimes",
+                avant.plafond_mensuel_centimes != apres.plafond_mensuel_centimes,
+            ),
+            (
+                "quota_personnel_jour",
+                avant.quota_personnel_jour != apres.quota_personnel_jour,
+            ),
+            (
+                "quota_famille_jour",
+                avant.quota_famille_jour != apres.quota_famille_jour,
+            ),
+            (
+                "quota_eleve_jour",
+                avant.quota_eleve_jour != apres.quota_eleve_jour,
+            ),
+        ];
+        let changes: Vec<&str> = champs.iter().filter(|(_, c)| *c).map(|(n, _)| *n).collect();
+        journaliser(
+            &mut tx,
+            etab,
+            action,
+            libelle,
+            acteur,
+            json!({ "champs": changes }),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(apres)
+    }
+
+    /// Coupe-circuit (AST-221) : coupe l'assistant tout de suite, sans rien effacer. Redemander est sans effet.
+    pub async fn ia_desactiver(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Reglage, EntDbError> {
+        self.ia_parametrer(
+            etab,
+            acteur,
+            role,
+            &IaReglageModif {
+                actif: Some(false),
+                ..IaReglageModif::default()
+            },
+        )
+        .await
+    }
+
+    /// Ouvre ou ferme une tâche pour un profil (`ia.parametrer`). Le niveau de confirmation ne fait que monter (N1 → N3).
+    /// Une tâche inconnue du registre compilé est refusée.
+    pub async fn ia_tache_ouvrir(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        tache_code: &str,
+        profil: Profil,
+        ouverte: bool,
+        niveau_minimal: Option<ent_ia::NiveauConfirmation>,
+    ) -> Result<(), EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let tache = ent_ia::tache(tache_code).ok_or_else(|| refus("tâche inconnue"))?;
+        // L'ouverture aux familles et aux élèves dépend de `ent_ia_ouverture` (conditions §15.1) : lots CH12 et CH13.
+        if !tache.profils.contains(&profil) || profil != Profil::Personnel {
+            return Err(refus("cette tâche n'existe pas pour ce profil"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_ia_tache_ouverte (id, etablissement_id, tache_code, profil, ouverte, niveau_minimal) VALUES ($1,$2,$3,$4,$5,$6) \
+             ON CONFLICT (etablissement_id, tache_code, profil) DO UPDATE SET ouverte = EXCLUDED.ouverte, \
+                niveau_minimal = GREATEST(ent_ia_tache_ouverte.niveau_minimal, EXCLUDED.niveau_minimal), updated_at = now()",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(tache.code)
+        .bind(profil.code())
+        .bind(ouverte)
+        .bind(niveau_minimal.map(|n| n.code()))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (action, libelle) = if ouverte {
+            ("ia.tache_ouverte", "Tâche de l'assistant ouverte")
+        } else {
+            ("ia.tache_fermee", "Tâche de l'assistant fermée")
+        };
+        journaliser(
+            &mut tx,
+            etab,
+            action,
+            libelle,
+            acteur,
+            json!({ "tache_code": tache.code, "profil": profil.code(), "ouverte": ouverte }),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    async fn ia_ouvertures(
+        conn: &mut PgConnection,
+        etab: Uuid,
+    ) -> Result<Vec<Ouverture>, EntDbError> {
+        let lignes: Vec<(String, String, bool, Option<String>)> =
+            sqlx::query_as("SELECT tache_code, profil, ouverte, niveau_minimal FROM ent_ia_tache_ouverte WHERE etablissement_id = $1")
+                .bind(etab)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter_map(|(tache_code, profil, ouverte, niveau)| {
+                Some(Ouverture {
+                    tache_code,
+                    profil: Profil::depuis(&profil)?,
+                    ouverte,
+                    niveau_minimal: niveau
+                        .as_deref()
+                        .and_then(ent_ia::NiveauConfirmation::depuis),
+                })
+            })
+            .collect())
+    }
+
+    /// Porte unique de décision : cette personne, avec ce profil, peut-elle lancer cette tâche, et avec ou sans modèle ?
+    /// Les droits sont relus **maintenant** auprès du moteur D-017 (aucune mémoire de droits). `Ok(Err(refus))` = refus métier.
+    pub async fn ia_decider(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: Profil,
+        tache_code: &str,
+    ) -> Result<Result<Decision, Refus>, EntDbError> {
+        let Some(tache) = ent_ia::tache(tache_code) else {
+            return Err(refus("tâche inconnue"));
+        };
+        // Le profil doit correspondre au rôle : un rôle famille ou élève n'est jamais « personnel ».
+        if profil == Profil::Personnel && matches!(role, "parent" | "eleve") {
+            return Ok(Err(Refus::ProfilNonPrevu));
+        }
+        let mut droits = Vec::new();
+        for a in std::iter::once(Action::IaUtiliser).chain(tache.droits_requis()) {
+            if !droits.contains(&a) && self.a_action_etablissement(etab, acteur, role, a).await? {
+                droits.push(a);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let reglage = lire_reglage(&mut tx, etab, false).await?;
+        let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
+        let fournisseur_disponible: bool = if tache.avec_modele {
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = $2 \
+                 AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()))",
+            )
+            .bind(etab)
+            .bind(tache.classe.code())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            true
+        };
+        tx.commit().await.map_err(db)?;
+        let etat = Etat {
+            reglage: &reglage,
+            ouvertures: &ouvertures,
+            plafond_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
+            quota_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
+            fournisseur_disponible,
+        };
+        Ok(decider(
+            &etat,
+            &Acteur {
+                profil,
+                droits: &droits,
+            },
+            tache,
+        ))
+    }
+}

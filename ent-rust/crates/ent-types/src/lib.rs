@@ -15,6 +15,7 @@
 
 pub mod absences_personnels;
 pub mod acces_traces;
+pub mod accueil;
 pub mod afaire;
 pub mod agenda;
 pub mod appel;
@@ -31,10 +32,17 @@ pub mod cahier_c7;
 pub mod cahier_c8;
 pub mod cahier_c9;
 pub mod communication;
+pub mod competences;
+pub mod competences_suivi;
+pub mod comptabilite;
+pub mod conseils;
 pub mod demandes;
 pub mod discipline;
 pub mod discipline_d1;
 pub mod discipline_d2;
+pub mod discipline_d3;
+pub mod documents_coffre;
+pub mod documents_courrier;
 pub mod dossier;
 pub mod edt;
 pub mod edt_s2;
@@ -58,6 +66,7 @@ pub mod evaluations_v8;
 pub mod finances;
 pub mod finances_comptes;
 pub mod finances_grilles;
+pub mod frm;
 pub mod fusion;
 pub mod identifiants;
 pub mod identite;
@@ -72,7 +81,13 @@ pub mod internat_rentree;
 pub mod internat_securite;
 pub mod internat_sorties;
 pub mod internat_vie;
+<<<<<<< HEAD
 pub mod paiements_caisse;
+=======
+pub mod materiel;
+pub mod paie_rh;
+pub mod paiements_mandats;
+>>>>>>> origin/ENT
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;
@@ -93,6 +108,12 @@ pub mod rgpd_violations;
 pub mod sante;
 pub mod scolarite;
 pub mod stages;
+pub mod structure_calendrier;
+pub mod structure_cours;
+pub mod structure_enseignements;
+pub mod structure_groupes;
+pub mod structure_offre;
+pub mod structure_periodes;
 pub mod vie_scolaire;
 pub mod voyages;
 

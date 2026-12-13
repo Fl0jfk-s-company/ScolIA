@@ -361,6 +361,10 @@ class ApiClient(
         cle: String? = null,
     ): T = decoder(envoyer("POST", chemin, corps, authentifie, cle), ser)
 
+    /** PUT idempotent par nature (remplacement d'un réglage) ; `internal` : réservé aux modules du cœur. */
+    internal suspend fun <T> put(chemin: String, corps: String, ser: KSerializer<T>, cle: String? = null): T =
+        decoder(envoyer("PUT", chemin, corps, true, cle), ser)
+
     fun <T> decoder(texte: String, ser: KSerializer<T>): T =
         try {
             json.decodeFromString(ser, texte)

@@ -784,10 +784,117 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 40, lot R0 (2026-12-04)
 **2800** `resto_r0_integrite` (clé `(etablissement_id, id)` sur les services de repas, clés composites passage, grille et dispense vers l'élève et le service, posées `NOT VALID` puis validées ; résorption des grilles qui se chevauchent puis contrainte d'exclusion), **2801** `resto_r0_dispense_cause` (cause codée des dispenses, motif libre gelé par déclencheur, auteur et instant d'annulation), **2802** `resto_r0_passages` (`badge_lu` renommé `badge_empreinte` et converti en `h1:` + SHA-256, `actor_user_id` en UUID, saisie a posteriori et annulation motivée, passage figé par déclencheur, journal en ajout seul des lectures de consignes `ent_repas_consigne_lecture`, RLS). Plage 2800–2819 du socle 40 ; 2803 à 2818 restent réservées (lots R1 à R12), 2819 au retrait des colonnes héritées. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
 
+### Socle 40, lot R1 (2026-12-05)
+**2803** `resto_r1_services_formules` (horaires et jours d'ouverture sur les services de repas, points de service `ent_repas_point_service`, formules `ent_repas_formule` : forfait / réservation / ticket, RLS), **2804** `resto_r1_non_repas` (non-repas `ent_repas_non_repas` à cause codée, idempotents, annulables et jamais supprimés par déclencheur ; vue `ent_repas_non_repas_v` qui unit ces faits et les dispenses de R0, RLS). Socle 40, lot R1 ; 2805 à 2818 restent réservées (lots R2 à R12), 2819 au retrait des colonnes héritées. Fin de tableau (règle 38), numéros sous 6434 : `MIGRATION_TAG` inchangé. Les fonctions portent leur `search_path`.
+
+### Socle 40, lot R5, première et deuxième tranches (2026-12-05)
+**2808** `resto_r5_plats_allergenes` (référentiels globaux `ent_repas_allergene` : 14 allergènes réglementaires, `ent_repas_label` ; `ent_repas_plat`, `ent_repas_plat_allergene` : 14 lignes par plat, « non renseigné » par défaut, `ent_repas_plat_label`, RLS), **2809** `resto_r5_menus` (`ent_repas_menu`, `ent_repas_menu_version` brouillon / publié / remplacé, un brouillon et une version publiée au plus par menu, `ent_repas_menu_option`, `ent_repas_menu_ligne`, version publiée figée par déclencheur, RLS). 2810 à 2818 restent réservées, 2819 au retrait des colonnes héritées. Fin de tableau (règle 38), `MIGRATION_TAG` inchangé.
+
 ### Socle 22, lot C1 (2026-12-04)
 **2441** `competences_c1_national` (référentiel national en lecture seule : versions, 8 composantes, échelles et niveaux, types d'attestation ; semis idempotent), **2442** `competences_c1_parametres` (paramètres de l'année par niveau, journal ; clé composée `ent_niveau (etablissement_id, id)` ajoutée), **2443** `competences_c1_referentiels` (référentiels, versions, éléments, niveaux concernés, journal ; gardes de version publiée). Fin de tableau (règle 38), numéros sous 6429 : `MIGRATION_TAG` inchangé. 7 tables d'établissement avec RLS (+7 au compteur du test RLS).
 
 **2444** `competences_c2_positionnements` (socle 22, lot C2a : positionnements d'observation, historique des valeurs remplacées par déclencheur, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
+
+**2446** `competences_c3_syntheses` (socle 22, lot C3a : synthèses de période et historique des valeurs remplacées, suppression refusée, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 2 tables d'établissement avec RLS (+2 au compteur du test RLS).
+
+### Socle 14, lot AC0 (2026-12-05)
+**2280** `accueil_ac0_visiteurs` (registre des visiteurs : `ent_accueil_visite` avec déclencheur d'ajout seul, départ unique et anonymisation définitive ; `ent_accueil_lecture` journal d'ajout seul ; RLS, `BEFORE TRUNCATE`). Plage du socle 14 : 2280–2299 ; 2281–2299 libres. **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé (6434).
+### Socle 23, lot B1 (2026-12-06)
+**2461** `conseils_b1_modele` (conseils de classe : `cns_mention_type` (CHECK contre « avertissement » et « blâme »), `cns_serie`, `cns_conseil` avec machine d'états et verrou en base (déclencheur), `cns_conseil_transition` journal d'ajout seul écrit par le déclencheur, `cns_delegation` d'ajout seul, `cns_participant` ; RLS). Plage du socle 23 : 2460–2479 ; 2460 (B0) en PR 271 ; 2462–2479 libres. **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +6 tables avec RLS au compteur du test RLS.
+
+
+### Socle 7, lot D10 (2026-12-06)
+**3708** `documents_courrier` (registre du courrier : `ent_doc_courrier_compteur` rang par établissement, sens et année, monte d'un en un ; `ent_doc_courrier` ajout seul, gestes uniques et ordonnés (affectation, suite, scan, avis de réception) gardés par déclencheur ; `ent_doc_courrier_suivi` journal d'ajout seul ; RLS, `BEFORE TRUNCATE`). Fin de tableau de `migrate.rs` (règle 38), numéro sous 3808 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS).
+
+### Socle 23, lot B2 (2026-12-07)
+**2462** `conseils_b2_preparation` (préparation du conseil : `cns_avis_professeur` (avis et notes au président, un par auteur, élève et nature) et `cns_marquage` (élèves à discuter, motifs d'une liste fermée) ; déclencheur `cns_preparation_garde` : écriture seulement tant que le conseil est « planifie » ou « prepare », suppression permise une fois clos ou annulé (purge) ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +2 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2460 (B0) en PR 271 ; 2463–2479 libres.
+
+### Socle 14, lot AC2 (2026-12-07)
+**2281** `accueil_ac2_remises` (lot AC2 : `ent_accueil_remise`, ajout seul, RLS). Fin de tableau de `migrate.rs`, après 2280. 2282–2299 libres.
+
+### Socle 23, lot B3 (2026-12-07)
+**2463** `conseils_b3_seance` (la séance : `cns_examen` (appréciation, avis pour l'examen, proposition de passage, de redoublement avec son motif, d'orientation, versionné), `cns_examen_mention`, `cns_examen_historique` et `cns_examen_historique_mention` en ajout seul, `cns_delegues_sortie` en ajout seul ; déclencheur `cns_seance_garde` : écriture seulement pendant la séance ou une réouverture, suppression après clôture ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +5 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2464–2479 libres (B4 : avis sur vœux et spécialités, procès-verbal, synthèse des délégués).
+
+### Socle 23, lot B4 (2026-12-07)
+
+**2464** `conseils_b4_pv` (`cns_pv` : procès-verbal d'un conseil, brouillon puis validé par le président, figé ensuite ; `cns_synthese_delegues` : compte rendu anonyme pour les délégués des parents ; déclencheur `cns_pv_garde` : écriture pendant ou après la séance seulement, rien ne se modifie une fois validé, rien ne se supprime ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +2 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2465–2479 libres (B6 : bulletins).
+### Socle 49 (paie), lot RH1a (2026-12-07)
+**2981** `paie_rh1_salaries` (`ent_rh_employeur`, `ent_rh_salarie` à NIR et IBAN scellés, `ent_rh_salarie_iban_demande` validée par une autre personne, `ent_rh_journal` en ajout seul ; RLS posée dans la migration). Fin de tableau de `migrate.rs`, plage 2980–2999 : 2980 et 2982–2999 libres (2982 pièces du dossier au lot RH1b, 2994 RLS et registre des tables RH suivantes). `MIGRATION_TAG` inchangé. Compte RLS de `tests_rls.rs` : +4.
+
+**2982** `paie_rh1b_dossier` (`ent_rh_piece_attendue` par type de contrat, `ent_rh_dossier_piece` liée à un document du socle 7 ; actions du journal RH étendues ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +2.
+
+**2984** `paie_rh2a_contrats` (`ent_rh_contrat` immuable une fois signé, un seul contrat vivant par salarié ; `ent_rh_avenant` ; `ent_rh_remuneration` en centimes sans chevauchement ; colonne `detail` et gestes du journal RH ; RLS posée dans la migration). 2983 (postes, candidats) reste libre. Compte RLS de `tests_rls.rs` : +3.
+
+**2985** `paie_rh2b_essai_ruptures` (renouvellement de l'essai, motif de fin, immuabilité du contrat signé avec terme modifiable par le seul avenant de durée signé, suppression d'un contrat ou avenant signé interdite ; gestes du journal RH étendus). Aucune table nouvelle : compte RLS inchangé.
+
+**2986** `paie_rh3a_compteurs_regime` (types de compteurs, mouvements en ajout seul en millièmes entiers, régime de temps d'un contrat ; gestes du journal RH étendus avec garde de rejeu). +3 tables RLS.
+
+**3026** `postbac_pba5_crous` (socle 51, lot PBA5 : `ent_postbac_boursier` sans échelon, `ent_postbac_dispense_assiduite`, `ent_postbac_justificatif_demande` (conclusion non modifiable), `ent_postbac_liste_crous` et ses lignes figées à la signature ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5. Droits `postbac.crous` et `postbac.crous.signer` (sans rôle par défaut).
+**3020** `postbac_pba1_statut_date` (socle 51, lot PBA1 : `ent_eleve_statut` en périodes sans chevauchement et immuables, `ent_eleve_statut_journal` en ajout seul ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +2.
+
+**3021** `postbac_pba0_statut_inscription` (socle 51, lot PBA0 : six statuts admis sur `ent_eleve_inscription`, colonne annuelle réduite à une projection, réécriture refusée sur une année commencée avec faits). Aucune table nouvelle. 3022–3039 restent réservées au socle 51.
+
+**2940** `pil_consultation` (socle 47, lot PI0 : journal en ajout seul des lectures du copilote ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +1.
+
+**2941** `pil_catalogue` (socle 47, lot PI1 : catalogue des indicateurs en référence globale, sans RLS : domaines, axes, indicateurs, versions, axes autorisés, croisements interdits ; amorçage des 29 indicateurs d'effectifs, de structure, d'inscriptions et d'assiduité).
+
+**2942** `pil_parametres_periodes` (socle 47, lot PI1 : paramètres d'indicateur, périodes, modalités ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +3. Droits `pilotage.lire` et `pilotage.parametrer`.
+
+**2945** `pil_parametre_journal` (socle 47, lot PI1, réserve de contre-revue : journal en ajout seul des changements de paramètre d'indicateur, alimenté par déclencheur ; RLS posée dans la migration). Compte RLS : +1.
+
+**3027** `postbac_pba6_alternance` (socle 51, lot PBA6 : calendriers d'alternance versionnés et figés à la publication, jours, exceptions individuelles ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +3. Droit `apprentissage.calendrier`.
+
+**3029** `postbac_pba6_exception_trace` (socle 51, correctif PBA6 : journal en ajout seul des exceptions individuelles d'alternance, alimenté par déclencheur ; RLS posée dans la migration).
+
+**3030** `postbac_pba7_contrats` (socle 51, lot PBA7 : contrats d'apprentissage en copie de lecture, faits en ajout seul, maîtres d'apprentissage, liens nominatifs par jeton haché et leur journal d'accès ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +6 pour 3029 et 3030. Droit `apprentissage.contrats`.
+
+**2943** `pil_calcul_valeurs` (socle 47, lot PI3 : calculs, valeurs de cellules avec état de diffusion stocké, file à recalculer ; reconstructibles, purgées à la restauration ; RLS posée dans la migration).
+
+**2944** `pil_instantane` (socle 47, lot PI3 : instantanés figés et leurs lignes, jamais modifiés ni supprimés ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5 pour 2943 et 2944.
+
+### Socle 44, lot M1 (2026-12-05)
+
+**4400** `materiel_m1` : inventaire, prêts et retours, demandes d'intervention (`ent_materiel_bien`, `ent_materiel_pret`, `ent_materiel_journal` et `ent_materiel_intervention_suivi` en ajout seul, `ent_materiel_intervention`) ; RLS posée ; additive. Plage du socle 44 : 4400–4499 (règle « 4000 + 100 × socle − 0 » du registre : 3000 + 100 × socle ; renumérotée de 743 lors du versement).
+
+**4401** `materiel_m3` (socle 44, lot M3 : `ent_materiel_bien.reservable`, `ent_materiel_pret.classe_id` et `responsable_user_id` avec contraintes, `ent_materiel_reservation` à contrainte d'exclusion `gist` sur le bien et la plage ; RLS posée). +1 table RLS.
+
+**4402** `materiel_m4` (socle 44, lot M4 : `ent_materiel_inventaire` à un seul inventaire ouvert par établissement, `ent_materiel_pointage` en ajout seul ; actions `importe` et `pointe` ajoutées au journal du bien ; RLS posée). +2 tables RLS. Plage du socle 44 : 4400–4499.
+
+### Socle 48, lot CG0 (2026-12-07)
+**2960** `cg0_export_comptable` (plage du socle 48 : 2960–2979 ; correctifs de l'export comptable du socle 24 : contenu conservé et figé de `ent_fin_export`, annulation tracée, pièces à identifiant avec index unique partiel sur les pièces actives, `RESTRICT` ; `ent_fin_export_compteur` numérotation continue persistée ; `ent_fin_tiers` tiers lisibles ; comptes par moyen d'encaissement dans `ent_fin_parametres` ; deux fonctions de déclencheur avec leur `search_path`). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé (6434). Compteurs (règle 28) : **+2 tables avec RLS** (`tests_rls.rs`), registre des données **+2** (domaine `finances`). 2961–2979 libres.
+
+### Socle 48, lot CG1 (2026-12-09)
+**2961** `cg1_entite_exercices` (entité comptable, exercices, périodes ; gardes de clôture). **2962** `cg1_plan_journaux_tiers` (plan, journaux, tiers, compteurs monotones, journal des gestes en ajout seul). **2963** `cg1_schemas` (schémas versionnés et figés). **2964** `cg1_ecritures` (écritures, lignes, gardes d'immuabilité et d'équilibre). **Fin de tableau** de `migrate.rs` (règle 38). Compteurs (règle 28) : **+12 tables avec RLS** (`tests_rls.rs`), registre des données **+12** (domaine `comptabilite`). 2965–2979 libres.
+
+### Socle 48, lot CG1 (suite, 2026-12-09)
+**2965** `cg1_analytique` (axes fixes, sections, répartition analytique des lignes de charge et de produit ; unicité `(etablissement_id, id)` ajoutée aux lignes d'écriture). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteurs (règle 28) : **+3 tables avec RLS** (`tests_rls.rs`), registre des données **+3** (domaine `comptabilite`). 2966–2979 libres.
+
+### Socle 48, lot CG2 (2026-12-10)
+**2966** `cg2_budget` (budgets en versions : brouillon, proposé, voté avec date, instance et référence de la délibération ; une seule version en cours par exercice ; lignes par compte de charge ou de produit, immuables hors brouillon ; gestes budgétaires ajoutés à la liste fermée du journal). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +2 (`ent_cg_budget`, `ent_cg_budget_ligne`). Additive et rejouable.
+
+**2980** `paie_rh11_referentiels` (paramètres de plateforme datés, sourcés et à double validation ; paramètres de l'employeur ; garde `ent_trg_paie_parametre_garde` avec `search_path` posé : valeur validée immuable, fermeture ou remplacement seulement). Ajoutée **à la fin** de `migrate.rs` (règle 38). +1 table RLS (`ent_paie_param_employeur`) ; registre des données +2.
+
+## Mise à jour du 2026-12-10 (paie, lot RH12b, `claude/project-thread-1vbhod`)
+**2996** `paie_rh12b_calculs` (profils de cotisation datés `ent_paie_profil`, calculs mensuels `ent_paie_calcul` à machine d'états gardée par déclencheur, bulletins `ent_paie_bulletin`, `_ligne`, `_variable`, `_reference` en ajout seul, cumuls `ent_paie_cumul`). Ajoutée **à la fin** de `migrate.rs` après 2980 (règle 38). Plage 2980–2999 : 2980, 2981 et 2996 consommées. Compteurs (règle 28) : **+7 tables avec RLS** (`tests_rls.rs` +7) ; registre des données +7 (domaine `paie_rh`) ; **+2 actions** (`paie.calculer`, `paie.valider` ; `Action::TOUTES` 379 → 381). `MIGRATION_TAG` inchangé.
+### Socle 26, lot B0 (2026-12-06)
+**2610** `bourses_b0_campagnes_dossiers` (campagnes par année scolaire, dossiers de bourse avec statuts `demande` / `instruction` / `accordee` / `refusee` / `annulee`, un seul dossier actif par élève et par campagne, historique en ajout seul ; gardes : jamais de suppression, élève et campagne figés, refusé et annulé définitifs, accordé seulement annulable, version +1). Plage 2600–2619 du socle 26. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `brs_dossier` est classée `Reste` au registre de fusion des élèves.
+
+### Socle 26, lot B1 (2026-12-10)
+**2611** `bourses_b1_motif_code` (colonne `motif_code` sur `brs_dossier` et `brs_dossier_historique`, ensemble fermé de huit motifs ; aucune nouvelle table, aucune nouvelle action). Ajoutée **à la fin** de `migrate.rs` (règle 38), après 2610 ; `MIGRATION_TAG` inchangé. Compteurs (règle 28) : `tests_rls.rs` inchangé, registre des données inchangé, sources de routes inchangées (la route `GET /moi/bourses` est dans `bourses_b0.rs`). Le texte libre du motif ne sort jamais du personnel : la famille lit le libellé du motif codé, ou un libellé générique.
+
+### Socle 22, lot C7a (2026-12-11)
+**2451** `competences_c7a_echelles_motifs` (échelle propre à un élément : CECRL, LSL ou acquis, `cmp_element_echelle` ; motif interne codé d'un positionnement « non évaluable », contrainte posée sans validation des lignes existantes). Fin de tableau (règle 38), numéro sous 6434 : `MIGRATION_TAG` inchangé. 1 table d'établissement avec RLS (+1 au compteur du test RLS).
+
+### Socle 26, lot B2 (2026-12-10)
+**2612** `bourses_b2_pieces` (table `brs_piece` : lien en ajout seul entre un dossier et un document de l'élève, retrait daté, jamais de suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38), après 2611 ; `MIGRATION_TAG` inchangé. Compteurs (règle 28) : `tests_rls.rs` **+1**, registre des données **+1** (`brs_piece`, personnelle et exportée), `Action::TOUTES` inchangé, sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
+
+### Socle 30, lot CH3a (2026-12-12)
+**2602** `brouillons_action` (`ent_brouillon_action` : brouillon d'action de l'assistant, de la palette, d'une règle ou d'un contrôle, état `propose` / `confirme` / `execute` / `abandonne` / `expire` / `refuse_reverification` / `echec`, empreinte SHA-256 en hexadécimal, destinataire personne ou file d'un type de mission, jamais les deux ; `ent_brouillon_parametre` : une seule colonne de valeur remplie selon le type ; `ent_brouillon_element` : 50 éléments au plus ; `ent_brouillon_evenement` : ajout seul). Gardes par déclencheur : un brouillon ne se modifie pas (seul l'état change, selon la table du domaine), le journal est en ajout seul. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 4 tables d'établissement avec RLS ; neutralisées à la restauration (brouillons ouverts → `expire`).
+
+### Socle 26, lot B4 (2026-12-12)
+**2613** `bourses_b4_echeances` (table `brs_echeance` : trois échéances trimestrielles d'un accord en mode `famille`, `prevue` → `versee` (date, référence) ou `annulee`, définitif ensuite ; aucune suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6429 : `MIGRATION_TAG` inchangé. RLS posée.
+### Socle 26, lots B6, B7, B7b et B9 (2026-12-12)
+**2521** `bourses_b6_aides_locales_quotient` (tables `brs_aide_dispositif`, `brs_aide_attribution`, `brs_quotient` : dispositifs locaux avec plafond par élève et budget tenus par la base, règlement publié une seule fois, quotient familial en ajout seul) et **2522** `bourses_b7_primes_recours` (tables `brs_prime`, `brs_recours` ; l'index d'unicité du dossier actif cesse de compter les dossiers refusés, le service continue d'interdire un second dossier sans recours accepté ; cumul bourse et primes sous 4 000 € tenu par la base). Plage 2520–2539 du socle 26 ; ajoutées **à la fin** de `migrate.rs` (règle 38), `MIGRATION_TAG` inchangé. Compteurs (règle 28) : registre des données **+5**, `TABLES_ELEVE` **+4** (`brs_aide_attribution`, `brs_prime`, `brs_quotient`, `brs_recours`), `Action::TOUTES` inchangé (droit `bourses.gerer`), sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
 
 ### Socle 25, lot P1a (2026-12-04)
 **5500** `paiements_p1a_caisses` (plage 5500–5599 du socle 25, règle « 3000 + 100 × socle ») : caisses, sessions, mouvements en ajout seul, comptages par coupures (4 tables avec RLS, aucun JSON, aucun `CASCADE`), gardes SQL (une seule transition de session, ajout seul, contre-passation cohérente) et index d'appui `(etablissement_id, id)` sur `ent_fin_reglement`. Fin de tableau (règle 38) ; ses fonctions portent leur `search_path`. Numéro sous 6434 : `MIGRATION_TAG` inchangé.

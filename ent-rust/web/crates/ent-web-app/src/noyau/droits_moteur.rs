@@ -105,6 +105,11 @@ impl DroitsMoteur {
         self.a("missions.gerer")
     }
 
+    /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
+    pub fn peut_gerer_courrier(&self) -> bool {
+        self.a("documents.courrier.gerer")
+    }
+
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
     pub fn peut_gerer_personnels(&self) -> bool {
         self.a("personnels.gerer")
@@ -133,6 +138,16 @@ impl DroitsMoteur {
     /// Consulter la comptabilité (la gestion implique la lecture, comme côté serveur).
     pub fn peut_lire_facturation(&self) -> bool {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
+    }
+
+    /// Scanner les passages au self (socle 40, R0).
+    pub fn peut_scanner_repas(&self) -> bool {
+        self.a_etablissement("repas.scanner") || self.a_etablissement("repas.gerer")
+    }
+
+    /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
+    pub fn peut_gerer_repas(&self) -> bool {
+        self.a_etablissement("repas.gerer")
     }
 
     /// Générer, émettre, prélever, relancer, exporter (S2-9).
