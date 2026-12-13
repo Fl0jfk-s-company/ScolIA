@@ -959,6 +959,7 @@ mod tests_paiements_p1a;
 mod tests_paiements_p1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p1c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;

@@ -81,13 +81,10 @@ pub mod internat_rentree;
 pub mod internat_securite;
 pub mod internat_sorties;
 pub mod internat_vie;
-<<<<<<< HEAD
 pub mod paiements_caisse;
-=======
 pub mod materiel;
 pub mod paie_rh;
 pub mod paiements_mandats;
->>>>>>> origin/ENT
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;
