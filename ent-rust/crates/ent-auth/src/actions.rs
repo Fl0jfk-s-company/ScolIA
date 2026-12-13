@@ -360,6 +360,20 @@ pub enum Action {
     PilotageLire,
     /// Socle 47, lot PI1 : paramétrer le pilotage (masquer un indicateur, relever le seuil k, périodes).
     PilotageParametrer,
+    /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauLire,
+    /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauGerer,
+    /// Socle 36, lot SO1 : suivi social : attester l'avis du DPO avant l'activation d'un niveau. AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauAttester,
+    /// Socle 36, lot SO1 : suivi social : destinataires (CRIP, parquet), délais, adultes de confiance. AUCUN rôle par défaut (R-SOC1).
+    SuiviParametrer,
+    /// Socle 36, lot SO1 : suivi social : composer la cellule protection, déclarer un empêchement. AUCUN rôle par défaut (R-SOC1).
+    SuiviCelluleProtectionGerer,
+    /// Socle 36, lot SO1 : suivi social : composer les cercles psy, social, veille et commission. AUCUN rôle par défaut (R-SOC1).
+    SuiviCerclesGerer,
+    /// Socle 36, lot SO1 : suivi social : lire le journal des accès d'un cercle (titulaire, DPO). AUCUN rôle par défaut (R-SOC1).
+    SuiviJournalLire,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -966,7 +980,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 397] = [
+    pub const TOUTES: [Action; 404] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1323,6 +1337,14 @@ impl Action {
         Action::ApprentissageCalendrier,
         Action::PilotageLire,
         Action::PilotageParametrer,
+        // Socle 36, lot SO1 (sans rôle par défaut).
+        Action::SuiviNiveauLire,
+        Action::SuiviNiveauGerer,
+        Action::SuiviNiveauAttester,
+        Action::SuiviParametrer,
+        Action::SuiviCelluleProtectionGerer,
+        Action::SuiviCerclesGerer,
+        Action::SuiviJournalLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1565,6 +1587,13 @@ impl Action {
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
+            Self::SuiviNiveauLire => "suivi.niveau.lire",
+            Self::SuiviNiveauGerer => "suivi.niveau.gerer",
+            Self::SuiviNiveauAttester => "suivi.niveau.attester",
+            Self::SuiviParametrer => "suivi.parametrer",
+            Self::SuiviCelluleProtectionGerer => "suivi.cellule_protection.gerer",
+            Self::SuiviCerclesGerer => "suivi.cercles.gerer",
+            Self::SuiviJournalLire => "suivi.journal.lire",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -1968,6 +1997,13 @@ impl Action {
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::SuiviNiveauLire => "Suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement",
+            Self::SuiviNiveauGerer => "Suivi social : activer ou désactiver un niveau (attestation du DPO exigée)",
+            Self::SuiviNiveauAttester => "Suivi social : attester l'avis du DPO avant l'activation d'un niveau",
+            Self::SuiviParametrer => "Suivi social : destinataires (CRIP, parquet), délais, adultes de confiance",
+            Self::SuiviCelluleProtectionGerer => "Suivi social : composer la cellule protection, déclarer un empêchement",
+            Self::SuiviCerclesGerer => "Suivi social : composer les cercles psy, social, veille et commission",
+            Self::SuiviJournalLire => "Suivi social : lire le journal des accès d'un cercle (titulaire, DPO)",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2463,6 +2499,13 @@ impl Action {
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
+            Self::SuiviNiveauLire
+            | Self::SuiviNiveauGerer
+            | Self::SuiviNiveauAttester
+            | Self::SuiviParametrer
+            | Self::SuiviCelluleProtectionGerer
+            | Self::SuiviCerclesGerer
+            | Self::SuiviJournalLire => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -5422,7 +5465,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [

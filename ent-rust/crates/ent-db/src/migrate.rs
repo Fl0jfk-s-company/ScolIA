@@ -1041,6 +1041,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // familles, gel des notes cliniques, instantanés du dossier psychologue, clés composites. **Fin de tableau**,
     // règle 38. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2720_suivi_so0_correctifs"),
+    // Socle 36, lot SO1 (2721 : niveaux, cercles, cellule protection, empêchements, paramètres, journal des accès ; **fin de tableau**, règle 38).
+    m!("2721_suivi_so1_niveaux_cercles"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

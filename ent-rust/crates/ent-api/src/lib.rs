@@ -132,6 +132,7 @@ mod examens_ex6;
 mod examens_ex7;
 mod examens_ex8;
 mod examens_ex12;
+mod suivi_so1;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;
