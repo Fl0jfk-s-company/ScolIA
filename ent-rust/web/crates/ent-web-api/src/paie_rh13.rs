@@ -1,0 +1,115 @@
+//! Socle 49 (paie), RH13 : les routes IJSS, indemnité de congés payés et provision d'`ent-api`, inchangées.
+
+use chrono::NaiveDate;
+use ent_types::paie_rh13a::{IjssDto, MaintienDto, SimulerMaintienBody};
+use ent_types::paie_rh13b::{IndemniteCongesDto, ProvisionCongesDto};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+impl ApiClient {
+    /// `GET /rh/salaries/{id}/ijss` : les relevés d'IJSS d'un salarié.
+    pub async fn paie_ijss(&self, salarie: Uuid) -> Result<Vec<IjssDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/salaries/{salarie}/ijss"), None)
+            .await
+    }
+
+    /// `POST /rh/salaries/{id}/ijss` : saisit un relevé d'IJSS.
+    pub async fn paie_saisir_ijss(
+        &self,
+        salarie: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+        montant_centimes: i64,
+        subrogation: bool,
+    ) -> Result<IjssDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/ijss"),
+            Some(json!({ "du": du, "au": au, "montant_centimes": montant_centimes, "subrogation": subrogation })),
+        )
+        .await
+    }
+
+    /// `POST /rh/ijss/{id}/percue` : note la réception des IJSS d'un relevé subrogé.
+    pub async fn paie_ijss_percue(&self, id: Uuid, le: NaiveDate) -> Result<IjssDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/ijss/{id}/percue"),
+            Some(json!({ "le": le })),
+        )
+        .await
+    }
+
+    /// `POST /paie/maintien/simulation` : maintien légal d'un mois d'arrêt, sans effet.
+    pub async fn paie_simuler_maintien(
+        &self,
+        corps: &SimulerMaintienBody,
+    ) -> Result<MaintienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/paie/maintien/simulation",
+            Some(serde_json::to_value(corps).unwrap_or_default()),
+        )
+        .await
+    }
+
+    /// `GET /rh/salaries/{id}/indemnite-conges`.
+    pub async fn paie_indemnites_conges(
+        &self,
+        salarie: Uuid,
+    ) -> Result<Vec<IndemniteCongesDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/salaries/{salarie}/indemnite-conges"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/salaries/{id}/indemnite-conges` : calcule l'indemnité (maintien ou dixième, le plus favorable).
+    pub async fn paie_calculer_indemnite_conges(
+        &self,
+        salarie: Uuid,
+        annee_reference: i32,
+        jours_pris_milli: i64,
+    ) -> Result<IndemniteCongesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/indemnite-conges"),
+            Some(
+                json!({ "annee_reference": annee_reference, "jours_pris_milli": jours_pris_milli }),
+            ),
+        )
+        .await
+    }
+
+    /// `GET /paie/employeurs/{id}/provision-conges`.
+    pub async fn paie_provisions_conges(
+        &self,
+        employeur: Uuid,
+    ) -> Result<Vec<ProvisionCongesDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paie/employeurs/{employeur}/provision-conges"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paie/employeurs/{id}/provision-conges` : calcule la provision (agrégée).
+    pub async fn paie_calculer_provision_conges(
+        &self,
+        employeur: Uuid,
+        au: NaiveDate,
+        taux_charges_pm: i64,
+    ) -> Result<ProvisionCongesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paie/employeurs/{employeur}/provision-conges"),
+            Some(json!({ "au": au, "taux_charges_pm": taux_charges_pm })),
+        )
+        .await
+    }
+}

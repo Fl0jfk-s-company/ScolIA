@@ -66,6 +66,7 @@ pub mod offre_gestion;
 pub mod orientation;
 pub mod paie_calculs;
 pub mod paie_campagne;
+pub mod paie_conges;
 pub mod paie_echeances;
 pub mod paie_mon_espace;
 pub mod paie_recette;

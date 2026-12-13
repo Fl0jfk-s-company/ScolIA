@@ -24,3 +24,7 @@ Migration 3069, moteur pur `ent-paie::conges`, fonctions `ent-db`, routes. Pas d
 - **Testé** : moteur pur (2 tests) ; tests `ent-db` (droits, bornes, refus, valeurs non validées) et HTTP (401, 403) écrits, exécutés par la CI.
 - **Non fait** : versement de l'indemnité au bulletin, écrans web et mobile, suivi des jours de congés pris mois par mois, règles de la convention EPNL, congés de fractionnement et jours supplémentaires.
 - **À faire valider par l'expert paie** : période de référence (1er juin au 31 mai), brut de référence = somme des bruts validés, diviseur de 26, taux de charges de la provision, jours ouvrables ou ouvrés.
+
+## Écran web (ajouté)
+
+Page `/web/paie/conges-arrets` (entrée « Arrêts et congés payés (paie) », droits de lecture ou de calcul de la paie) : relevés d'IJSS (saisie, rapprochement de la réception), indemnité de congés payés (calcul et historique), provision par employeur. Mobile : voir plus bas si livré.
