@@ -40,6 +40,8 @@ pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 pub const INCLUSION: &str = "/web/inclusion";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
+/// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
+pub const APPRENTISSAGE: &str = "/web/apprentissage";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -677,6 +679,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Transverse « individu » : relier les fiches d'une même personne (direction, secrétariat ; le serveur reste juge).
     if moteur.a_etablissement("personnes.individu.relier") {
         v.push(entree("Fiches reliées", FICHES_RELIEES, NomIcone::Personne));
+    }
+    if moteur.a_etablissement("apprentissage.livret")
+        || moteur.a_etablissement("apprentissage.derogations")
+    {
+        v.push(entree("Apprentis", APPRENTISSAGE, NomIcone::Ecole));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {

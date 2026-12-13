@@ -22,6 +22,7 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
 mod auth;
@@ -156,6 +157,10 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_suivi::{
+    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
+    ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
+};
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
     DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,

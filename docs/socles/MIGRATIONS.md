@@ -924,6 +924,16 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2993** `paie_rh7_sst` (socle 49, lot RH7, santé et sécurité au travail sans donnée médicale : `ent_rh_visite` avec avis en code, `ent_rh_amenagement` décrit de façon fonctionnelle, `ent_rh_accident` sans description médicale, `ent_rh_duerp_version` en ajout seul conservé 40 ans, `ent_rh_prevention_action`, `ent_rh_epi_remise`, `ent_rh_affichage_controle` en ajout seul ; RLS posée dans la migration). Ajoutée avant 2995 dans `migrate.rs`. Registre des données **+7** (tables personnelles), `tests_rls.rs` inchangé (compté depuis le registre), `Action::TOUTES` inchangé (droit `rh.sst.gerer` existant), gestes du journal RH inchangés.
 
 **2994** `paie_rh21_campagne` (socle 49, lot RH21, veille annuelle : `ent_paie_campagne_etape` en ajout seul, `ent_paie_note_version` à signature par une autre personne et texte figé ; RLS posée dans la migration). Ajoutée après 2993 dans `migrate.rs`. Registre des données **+2** (tables non personnelles), `tests_rls.rs` inchangé (compté depuis le registre), `Action::TOUTES` inchangé (droit `rh.parametrer` existant).
+**3031** `postbac_pba9_suivi_livret` (socle 51, lot PBA9 : visites en entreprise, livret en ajout seul, entretiens tripartites signés par trois, alertes de risque de rupture ; objets consultables du journal des liens élargis ; RLS posée dans la migration). Compte RLS : +4 (calculé au registre). Droit `apprentissage.livret`.
+
+**3032** `postbac_pba10_mineurs_referents` (socle 51, lot PBA10 : déclarations de dérogation de travaux réglementés, codes de travaux, avis d'aptitude sans contenu médical, référents handicap et mobilité ; RLS posée dans la migration). Compte RLS : +4 (calculé au registre). Droit `apprentissage.derogations`.
+
+**3037** `postbac_pba8_echanges_cfa` (socle 51, lot PBA8 : déclaration de l'échange avec le CFA, exports figés de l'assiduité en centre avec empreinte, imports en proposition, lignes importées à contenu immuable ; RLS posée dans la migration). Compte RLS : +6 (calculé au registre). Droit `interop.cfa`. Numéro arbitré : 3036 reste réservé à PBA13/PBA14.
+
+**3036** `postbac_pba14_reprise` (socle 51, lot PBA14 : zone de reprise transitoire d'un logiciel de CFA, lots et lignes colonne/valeur détruits à 60 jours ; RLS posée dans la migration). Compte RLS : +2 (calculé au registre). Droit `interop.cfa`.
+
+**3038** `postbac_pba13_indicateurs` (socle 51, lot PBA13 : indicateurs officiels publiés tels quels, en ajout seul ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre). Le retrait de `statut_apprenant` (3039) attend la décision E8 et n'est pas écrit.
+
 
 ### Socle 26, lot B4 (2026-12-12)
 **2613** `bourses_b4_echeances` (table `brs_echeance` : trois échéances trimestrielles d'un accord en mode `famille`, `prevue` → `versee` (date, référence) ou `annulee`, définitif ensuite ; aucune suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6429 : `MIGRATION_TAG` inchangé. RLS posée.
@@ -932,3 +942,5 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 12, lot AS7a (2026-12-12)
 **2290** `assiduite_as7_retards` (`ent_asd_compteur` : compteur de billets d'entrée par établissement et année scolaire (rentrée au 1er août), incrément atomique ; `ent_asd_retard_lot` : retard collectif (cause libre) ; `ent_asd_retard` : un retard par élève et par arrivée, billet numéroté `AAAA-AAAA/NNNN` seulement s'il est compté, retards de lot hors compteur et sans billet, annulation motivée par déclencheur de garde (la trace reste, aucune suppression)). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS ; `ent_asd_retard` suit l'élève à la fusion (Reste).
+
+**3039** `postbac_pba8_evaluations` (socle 51, lot PBA8, PBA-212 : nature « evaluations » des exports figés et table `ent_apprentissage_export_evaluation`, moyenne par matière sur la période figée à l'arrêt ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre).

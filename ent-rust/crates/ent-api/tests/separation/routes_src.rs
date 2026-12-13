@@ -186,6 +186,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/rgpd_extrait.rs"),
     include_str!("../../src/acces_traces.rs"),
     include_str!("../../src/rgpd_violations.rs"),
+    include_str!("../../src/apprentissage_suivi.rs"),
+    include_str!("../../src/apprentissage_maitre.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
@@ -352,6 +354,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "rgpd_extrait.rs",
     "acces_traces.rs",
     "rgpd_violations.rs",
+    "apprentissage_suivi.rs",
+    "apprentissage_maitre.rs",
     "materiel.rs",
     "messagerie_m3.rs",
     "messagerie_m2_m4.rs",

@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import fr.scolia.mobile.core.Apprentissage
 import fr.scolia.mobile.core.Module
 
 /**
@@ -19,6 +20,7 @@ object RegistreEcrans {
         ecranNotifications +
         ecranRencontres +
         ecranRetards
+        EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
 }
