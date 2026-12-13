@@ -61,6 +61,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod fiche_rentree;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
