@@ -10,11 +10,13 @@ Le serveur OR1 à OR10 est dans ENT (migrations 2740 à 2752). Cette livraison a
 | Entretiens | entretiens à traiter, demande pour un élève (recherche), planification avec choix du responsable, compte rendu minimal, partage des suites, annulation | `/orientation/entretiens/…` |
 | Suivi des élèves | élèves du périmètre à relancer (rencontre, Affelnet, admission, fiche Avenir, sans solution), vue de direction par niveau | `/orientation/tableau/…` |
 | Parcours d'un élève | fil de parcours et entrées partagées du carnet | `/orientation/fil`, `/orientation/carnet` |
+| Parcoursup (OR7) | avancement des fiches Avenir et figeage ; dossier d'un élève : vœux (retrait), fiche (saisie par champ, alertes de termes à reprendre, validation, report, correction motivée), avis du chef d'établissement (proposition, validation avec relecture, validation en lot) | `/orientation/parcoursup/…`, `/orientation/avis-chef/valeurs` |
+| Devenir des anciens (OR9) | indicateurs par situation (effectifs inférieurs à 5 masqués), déduction depuis affectations et admissions, déclaration par le secrétariat, liste des consentants par nature | `/orientation/devenir…`, `/orientation/anciens/consentants` |
 
 ## Limites connues
 - Copie du plan d'une année à l'autre, retrait d'un encadrant ou d'un public : routes serveur prêtes, écrans à venir.
 - Écriture du carnet (réservée à l'élève et sa famille) : sera sur le portail élève et famille.
-- Sans écran : OR5 (Affelnet, résultats, inscription effective), OR7 (Parcoursup, fiche Avenir, avis), OR8 (admission, sans solution, réorientation), OR9 (devenir, anciens).
+- Sans écran dans cette PR : OR5 (Affelnet) et OR8 (sans solution, réorientation) sont dans la PR dédiée ; admission (OR8) reste à faire. Consentements et effacement du devenir : réservés à l'ancien élève (portail), non faits ici.
 - **Mobile** : aucun écran Orientation dans ENT ; non fait ici car Gradle et Xcode sont indisponibles dans cet environnement et le code mobile ne peut pas y être vérifié. À traiter dans un lot dédié.
 
 ## Vérifications

@@ -71,6 +71,8 @@ mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod orientation;
+mod orientation_devenir;
+mod orientation_parcoursup;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
@@ -78,6 +80,13 @@ pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
     TypeActiviteOri,
+};
+pub use orientation_devenir::{
+    AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
+};
+pub use orientation_parcoursup::{
+    AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
+    ValeurFicheOri, VoeuPsupOri,
 };
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;

@@ -3,8 +3,10 @@
 
 mod activites;
 mod choix;
+mod devenir;
 mod entretiens;
 pub mod modele;
+mod parcoursup;
 mod plan;
 mod rencontres;
 mod suivi;
@@ -19,13 +21,15 @@ use crate::noyau::session;
 
 pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
 
-const SECTIONS: [(&str, &str); 6] = [
+const SECTIONS: [(&str, &str); 8] = [
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
     ("rencontres", "Rencontres obligatoires"),
     ("entretiens", "Entretiens"),
     ("suivi", "Suivi des élèves"),
     ("parcours", "Parcours d'un élève"),
+    ("parcoursup", "Parcoursup"),
+    ("devenir", "Devenir des anciens"),
 ];
 
 #[component]
@@ -62,6 +66,8 @@ fn Sections() -> impl IntoView {
             "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
             "suivi" => view! { <suivi::Suivi/> }.into_any(),
+            "parcoursup" => view! { <parcoursup::Parcoursup/> }.into_any(),
+            "devenir" => view! { <devenir::Devenir/> }.into_any(),
             "parcours" => view! { <suivi::Parcours/> }.into_any(),
             _ => view! { <plan::Plan/> }.into_any(),
         }}
