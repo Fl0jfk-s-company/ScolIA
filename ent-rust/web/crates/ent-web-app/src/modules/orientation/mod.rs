@@ -1,0 +1,63 @@
+//! Orientation (socle 37) : plan par niveau, activités et pointage, rencontres obligatoires, entretiens. `/web/orientation`.
+//! Les droits (`orientation.gerer`, portée par élève) sont jugés par le serveur ; l'écran affiche.
+
+mod activites;
+mod entretiens;
+pub mod modele;
+mod plan;
+mod rencontres;
+
+use ent_web_ui::{AccesRefuse, EnTetePage, OptionSegment, Segmente, Squelette};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::noyau::coquille::use_droits;
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
+
+const SECTIONS: [(&str, &str); 4] = [
+    ("plan", "Plan de l'année"),
+    ("activites", "Activités"),
+    ("rencontres", "Rencontres obligatoires"),
+    ("entretiens", "Entretiens"),
+];
+
+#[component]
+pub fn PageOrientation() -> impl IntoView {
+    let droits = use_droits();
+    let ctx = session::use_session();
+    view! {
+        <Title text="Orientation"/>
+        <EnTetePage
+            surtitre="Vie scolaire".to_string()
+            titre="Orientation".to_string()
+            sous_titre="Plan d'orientation par niveau, activités, rencontres obligatoires (3e, 2de) et entretiens.".to_string()
+        />
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
+            Some(Ok(_)) => view! { <Sections/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Sections() -> impl IntoView {
+    let section = RwSignal::new("plan".to_string());
+    let onglets = SECTIONS
+        .iter()
+        .map(|(c, l)| OptionSegment::new(*c, *l))
+        .collect::<Vec<_>>();
+    view! {
+        <Segmente nom="ori-section" legende="Section" options=onglets valeur=section/>
+        {move || match section.get().as_str() {
+            "activites" => view! { <activites::Activites/> }.into_any(),
+            "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
+            "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
+            _ => view! { <plan::Plan/> }.into_any(),
+        }}
+    }
+}
