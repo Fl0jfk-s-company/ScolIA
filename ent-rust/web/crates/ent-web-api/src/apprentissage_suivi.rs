@@ -100,7 +100,128 @@ pub struct IndicateurPublieApi {
     pub releve_le: NaiveDate,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EssaiApprentissage {
+    pub jours_comptes: i64,
+    pub jours_restants: i64,
+    pub fin_estimee: Option<NaiveDate>,
+    pub terminee: bool,
+    pub alerte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TauxCentreApi {
+    pub jours_centre: i64,
+    pub jours_total: i64,
+    pub pourcent: f64,
+    pub sous_le_seuil: bool,
+}
+
+/// Lien ouvert pour un maître d'apprentissage : le jeton n'est rendu qu'une fois.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LienOuvert {
+    pub id: Uuid,
+    pub jeton: String,
+}
+
 impl ApiClient {
+    pub async fn apprentissage_avancer_contrat(
+        &self,
+        contrat: Uuid,
+        etape: &str,
+        numero: Option<&str>,
+        date_effet: NaiveDate,
+        piece: Option<Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "etape": etape, "numero": numero, "date_effet": date_effet, "piece_objet_id": piece });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/etapes"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_avenant(
+        &self,
+        contrat: Uuid,
+        date_effet: NaiveDate,
+        nouvelle_fin: Option<NaiveDate>,
+        detail: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "date_effet": date_effet, "nouvelle_fin": nouvelle_fin, "detail": detail, "piece_objet_id": null });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/avenants"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_terminer_contrat(
+        &self,
+        contrat: Uuid,
+        date_effet: NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/fin"),
+            Some(serde_json::json!({ "date_effet": date_effet })),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_essai(
+        &self,
+        contrat: Uuid,
+        a: NaiveDate,
+    ) -> Result<EssaiApprentissage, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/essai?a={a}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_ouvrir_lien(
+        &self,
+        contrat: Uuid,
+        personne: Uuid,
+        jours: i64,
+    ) -> Result<LienOuvert, ApiError> {
+        let corps = serde_json::json!({ "personne_id": personne, "valide_jours": jours });
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/liens"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_publier_calendrier(&self, calendrier: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/alternances/{calendrier}/publier"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_taux_centre(
+        &self,
+        calendrier: Uuid,
+        seuil: Option<f64>,
+    ) -> Result<TauxCentreApi, ApiError> {
+        let q = seuil.map_or_else(String::new, |s| format!("?seuil={s}"));
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/alternances/{calendrier}/taux{q}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn apprentissage_echanges_cfa(&self) -> Result<Vec<EchangeCfa>, ApiError> {
         self.appel(Methode::Get, "/apprentissage/echanges-cfa", None)
             .await

@@ -166,6 +166,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/examens_ex7.rs"),
     include_str!("../../src/examens_ex8.rs"),
     include_str!("../../src/examens_ex12.rs"),
+    include_str!("../../src/examens_ex14.rs"),
+    include_str!("../../src/examens_ex15.rs"),
     include_str!("../../src/orientation_or1.rs"),
     include_str!("../../src/orientation_or2.rs"),
     include_str!("../../src/orientation_or3.rs"),
@@ -192,6 +194,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/acces_traces.rs"),
     include_str!("../../src/rgpd_violations.rs"),
     include_str!("../../src/apprentissage_suivi.rs"),
+    include_str!("../../src/apprentissage_contrats.rs"),
     include_str!("../../src/apprentissage_maitre.rs"),
 ];
 
@@ -339,6 +342,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "examens_ex7.rs",
     "examens_ex8.rs",
     "examens_ex12.rs",
+    "examens_ex14.rs",
+    "examens_ex15.rs",
     "orientation_or1.rs",
     "orientation_or2.rs",
     "orientation_or3.rs",
@@ -365,6 +370,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "acces_traces.rs",
     "rgpd_violations.rs",
     "apprentissage_suivi.rs",
+    "apprentissage_contrats.rs",
     "apprentissage_maitre.rs",
     "materiel.rs",
     "messagerie_m3.rs",

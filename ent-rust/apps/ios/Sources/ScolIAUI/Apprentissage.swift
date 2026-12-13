@@ -4,6 +4,16 @@ import SwiftUI
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
+/// Jour (fuseau de l'appareil) au format `AAAA-MM-JJ`, décalé de `plusJours`.
+private func jourISO(plusJours: Int = 0) -> String {
+    let calendrier = Calendar(identifier: .gregorian)
+    let f = DateFormatter()
+    f.calendar = calendrier
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: calendrier.date(byAdding: .day, value: plusJours, to: Date()) ?? Date())
+}
+
 /// Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le personnel qui
 /// suit les apprentis voit les contrats et les alertes. Aucune saisie : tout ce qui écrit reste sur le web (D-003). 403 et 404 sans oracle.
 struct EcranApprentissage: View {
@@ -18,6 +28,16 @@ struct EcranApprentissage: View {
     }
 
     @ViewBuilder private var mesContrats: some View {
+        Section("Mon calendrier d'alternance (30 jours)") {
+            Chargeur(modele: modele, cle: "apprentissage-calendrier-\(jourISO())", charger: {
+                do { return direct(try await modele.client!.monCalendrierAlternance(du: jourISO(), au: jourISO(plusJours: 30))) }
+                catch ErreurApi.interdit { return direct([JourAlternance]()) }
+                catch ErreurApi.introuvable { return direct([JourAlternance]()) }
+            }) { jours, _ in
+                if jours.isEmpty { Text("Aucun calendrier publié pour le moment.") }
+                ForEach(jours) { j in Ligne(titre: dateFr(j.jour), droite: Apprentissage.libelleLieu(j.lieu)) }
+            }
+        }
         Chargeur(modele: modele, cle: "apprentissage-mes-contrats", charger: {
             do { return direct(try await modele.client!.mesContratsApprentissage()) }
             catch ErreurApi.interdit { return direct([MonContrat]()) }

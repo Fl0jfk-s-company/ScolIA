@@ -10,11 +10,18 @@
 //! personne, avec la version lue (conflit si l'épisode a changé).
 
 pub mod accueil;
+pub mod alertes;
+pub mod boursiers;
+pub mod conflits;
+pub mod dispenses;
 pub mod dossier;
+pub mod dossier_annuel;
 pub mod dossier_modele;
 pub mod modele;
+pub mod registre;
 pub mod retards;
 pub mod signalements;
+pub mod statistiques;
 
 use chrono::NaiveDate;
 use ent_types::assiduite::{
@@ -68,6 +75,16 @@ pub fn PageAssiduite() -> impl IntoView {
             titre="Assiduité".to_string()
             sous_titre="Absences à qualifier, justificatifs, relances et avis aux familles.".to_string()
         />
+        <p>
+            <a href="/web/assiduite/alertes">"Alertes de suivi"</a>
+            " · " <a href="/web/assiduite/conflits">"Appels hors ligne"</a>
+            " · " <a href="/web/assiduite/registre">"Registre d'appel"</a>
+            " · " <a href="/web/assiduite/statistiques">"Statistiques"</a>
+            " · " <a href="/web/assiduite/dispenses">"Dispenses de présence"</a>
+            " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
+            " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
+            " · " <a href="/web/signalements">"Signalements"</a>
+        </p>
         <div class="asd-onglets">
             <Segmente nom="asd-vue" legende="Vue" options=options valeur=vue/>
         </div>
