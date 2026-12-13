@@ -809,3 +809,74 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
 fn ent_demo_jour() -> NaiveDate {
     chrono::Utc::now().date_naive()
 }
+
+/// Palier 9 : enseignements (fichier 08) : un cours par couple (classe, matière) et le professeur qui le tient, avec le
+/// professeur principal. Rejouable (un cours déjà ouvert pour la classe et la matière est conservé, son service aussi).
+/// Retourne `(cours créés, services posés)`.
+pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+    use ent_db::structure_cours::CoursSaisie;
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let t = jeu.tables.get("08_enseignements").ok_or(ErreurDemo::Lecture("08_enseignements".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?.id;
+    let classes = ent
+        .referentiel_classes("admin", etab, Some(annee), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
+    let matieres = ent.list_matieres(etab).await.map_err(refus)?;
+    let existants = ent
+        .structure_cours_liste(&acteur, Some(annee), None, None, false, false)
+        .await
+        .map_err(etape("cours existants"))?;
+
+    let mut profs: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    let (mut cours_crees, mut services) = (0, 0);
+    let (c_classe, c_mat, c_ens, c_h, c_pp) = (
+        t.colonne("classe"),
+        t.colonne("matiere"),
+        t.colonne("enseignant_id"),
+        t.colonne("heures_hebdo"),
+        t.colonne("professeur_principal"),
+    );
+    for i in 0..c_classe.len() {
+        let classe = classes.iter().find(|c| c.code == c_classe[i]).ok_or(ErreurDemo::Manifeste)?;
+        let matiere = matieres.iter().find(|m| m.code == c_mat[i]).ok_or(ErreurDemo::Manifeste)?;
+        let prof = match profs.get(c_ens[i]) {
+            Some(u) => *u,
+            None => {
+                let j = cs.iter().position(|s| *s == c_ens[i]).ok_or(ErreurDemo::Manifeste)?;
+                let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?.user_id;
+                profs.insert(c_ens[i].to_string(), u);
+                u
+            }
+        };
+        let cours = match existants.iter().find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id)) {
+            Some(c) => c.clone(),
+            None => {
+                let s = CoursSaisie {
+                    classe_id: Some(classe.id),
+                    groupe_id: None,
+                    matiere_id: Some(matiere.id),
+                    libelle: None,
+                    offre_id: None,
+                    heures_hebdo: c_h[i].replace(',', ".").parse().ok(),
+                    semaines: None,
+                    ouvert_le: None,
+                };
+                cours_crees += 1;
+                ent.structure_cours_creer(&acteur, s).await.map_err(etape("cours"))?
+            }
+        };
+        if cours.nb_services == 0 {
+            ent.structure_cours_pourvoir(&acteur, cours.id, prof, c_pp[i] == "1")
+                .await
+                .map_err(etape("service du professeur"))?;
+            services += 1;
+        }
+    }
+    Ok((cours_crees, services))
+}
