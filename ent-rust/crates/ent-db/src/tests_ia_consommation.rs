@@ -86,7 +86,7 @@ async fn compteurs_avec_modele_seulement() {
     assert_eq!(c.appels_aujourdhui, avant.appels_aujourdhui + 2);
     assert_eq!(c.jetons_entree_mois, avant.jetons_entree_mois + 6_000);
     assert_eq!(c.jetons_sortie_mois, avant.jetons_sortie_mois + 4_001);
-    assert!(c.cout_estime_mois_centimes >= avant.cout_estime_mois_centimes + 1);
+    assert!(c.cout_estime_mois_centimes > avant.cout_estime_mois_centimes);
     // Les compteurs de la personne ne sont pas ceux d'un autre.
     assert_eq!(
         ent.ia_consommation(etab, adm, "admin")
