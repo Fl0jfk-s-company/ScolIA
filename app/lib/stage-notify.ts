@@ -7,8 +7,11 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import {
   STAGE_SIGNER_ROLE_LABELS,
   type StageConvention,
+  type StagePaperSubmission,
   type StageSignature,
 } from "@/app/lib/stage-types";
+import { prepareStageSignMailReply } from "@/app/lib/stage-mail-reply";
+import { describeCompanyDetailsChanges } from "@/app/lib/stage-company-details";
 import { tenantAbsolutePath } from "@/app/lib/tenant-context";
 import { loadAppConfig } from "@/app/lib/app-config";
 
@@ -20,11 +23,42 @@ async function studentLink(token: string) {
   return tenantAbsolutePath(`/stages/eleve?token=${encodeURIComponent(token)}`);
 }
 
-async function mailer() {
+const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+
+/**
+ * Adresse(s) de réponse des e-mails Stages : le secrétariat stages de l'établissement
+ * (celui qui reçoit déjà les alertes), selon le cycle de l'élève si on le connaît.
+ * Sans ça, les réponses (ex. convention signée renvoyée par un tuteur) tombent dans
+ * la boîte plateforme et personne ne les traite. Voir docs/COURRIER_ENTRANT.md (étape 0).
+ */
+async function stageReplyTo(convention?: StageConvention): Promise<string | undefined> {
+  try {
+    const emails = await resolveStagesAdminEmails(
+      convention?.student.level,
+      convention?.student.className,
+    );
+    const valid = [
+      ...new Set(emails.map((e) => String(e || "").trim().toLowerCase()).filter((e) => EMAIL_RE.test(e))),
+    ].slice(0, 5);
+    return valid.length ? valid.join(", ") : undefined;
+  } catch (err) {
+    console.warn("[stages] adresse de réponse:", err);
+    return undefined;
+  }
+}
+
+async function mailer(convention?: StageConvention) {
   const smtp = await getTenantSmtpConfig();
   if (!smtp) return null;
-  const transporter = await createTenantTransporter();
-  if (!transporter) return null;
+  const base = await createTenantTransporter();
+  if (!base) return null;
+  const replyTo = await stageReplyTo(convention);
+  type SendOptions = Parameters<typeof base.sendMail>[0];
+  // Ajoute le Reply-To sauf si l'appelant en fixe déjà un.
+  const transporter = {
+    sendMail: (options: SendOptions) =>
+      base.sendMail(replyTo && !options.replyTo ? { ...options, replyTo } : options),
+  };
   return { smtp, transporter };
 }
 
@@ -33,7 +67,7 @@ function studentLabel(c: StageConvention) {
 }
 
 export async function notifyStagePreconventionSubmitted(convention: StageConvention) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const recipients = await resolveStagesAdminEmails(
@@ -72,7 +106,7 @@ export async function notifyStagePreconventionSubmitted(convention: StageConvent
 
 /** Alerte secrétariat : une demande d'avenant (dates / horaires) est en attente. */
 export async function notifyStageScheduleChangeRequested(convention: StageConvention) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const recipients = await resolveStagesAdminEmails(
@@ -125,12 +159,57 @@ export async function notifyStageScheduleChangeRequested(convention: StageConven
   return { sent: true, recipients };
 }
 
+/** Alerte secrétariat : l'entreprise demande une correction de ses informations. */
+export async function notifyStageCompanyChangeRequested(convention: StageConvention) {
+  const m = await mailer(convention);
+  if (!m) return { sent: false, reason: "smtp" as const };
+
+  const req = convention.companyChangeRequest;
+  if (!req) return { sent: false, reason: "no_request" as const };
+  const recipients = await resolveStagesAdminEmails(
+    convention.student.level,
+    convention.student.className,
+  );
+  if (!recipients.length) return { sent: false, reason: "no_recipients" as const };
+
+  const bundle = await loadAppConfig();
+  const school = bundle.identity.shortName || bundle.identity.name;
+  const text = [
+    "Bonjour,",
+    "",
+    "L'entreprise demande une correction de ses informations sur une convention de stage.",
+    "",
+    `Élève : ${studentLabel(convention)} (${convention.student.className})`,
+    `Demandé par : ${req.requestedByLabel}`,
+    `Correction : ${describeCompanyDetailsChanges(req.previous, req.requested)}`,
+    req.note ? `Motif : ${req.note}` : null,
+    "",
+    "Les signatures sont suspendues jusqu'à votre décision. Si vous validez, elles repartent toutes à zéro.",
+    "Connectez-vous à l'intranet → module Stages & conventions pour traiter la demande.",
+    "",
+    "Cordialement,",
+    school,
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+
+  for (const to of recipients) {
+    await m.transporter.sendMail({
+      from: `"Stages ${school}" <${m.smtp.user}>`,
+      to,
+      subject: `[Stages] Correction entreprise à valider — ${studentLabel(convention)}`,
+      text,
+    });
+  }
+  return { sent: true, recipients };
+}
+
 /**
  * Informe les parties (via leurs liens de signature) qu'un avenant est proposé
  * et qu'elles peuvent discuter / répondre sur le lien.
  */
 export async function notifyStageAmendmentProposed(convention: StageConvention) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const req = convention.scheduleChangeRequest;
@@ -189,7 +268,7 @@ export async function notifyStageDiscussionMessage(
   convention: StageConvention,
   message: { authorLabel: string; body: string; authorRole: string },
 ) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const bundle = await loadAppConfig();
@@ -238,95 +317,9 @@ export async function notifyStageDiscussionMessage(
   return { sent: sentCount > 0, sentCount };
 }
 
-export async function notifyStageConventionDeposited(convention: StageConvention) {
-  const m = await mailer();
-  if (!m) return { sent: false, reason: "smtp" as const };
-
-  const recipients = await resolveStagesAdminEmails(
-    convention.student.level,
-    convention.student.className,
-  );
-  if (!recipients.length) return { sent: false, reason: "no_recipients" as const };
-
-  const bundle = await loadAppConfig();
-  const school = bundle.identity.shortName || bundle.identity.name;
-  const text = [
-    "Bonjour,",
-    "",
-    `Une convention de stage (PDF) a été déposée par un élève.`,
-    "",
-    `Élève : ${studentLabel(convention)} (${convention.student.className || "classe à vérifier"})`,
-    `Entreprise : ${convention.company.name}`,
-    convention.company.siret ? `SIRET : ${convention.company.siret}` : null,
-    `Période : ${convention.schedule.periodStart} → ${convention.schedule.periodEnd}`,
-    "",
-    `Connectez-vous à l'intranet → module Stages & conventions pour valider le dépôt.`,
-    "",
-    "Cordialement,",
-    school,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  for (const to of recipients) {
-    await m.transporter.sendMail({
-      from: `"Stages ${school}" <${m.smtp.user}>`,
-      to,
-      subject: `[Stages] Convention PDF déposée — ${studentLabel(convention)}`,
-      text,
-    });
-  }
-  return { sent: true, recipients };
-}
-
-/** Refus automatique à l'upload (signatures papier manquantes). */
-export async function notifyStageDepositPaperRejected(params: {
-  studentLabel: string;
-  missingSignatures: string[];
-  missingFields?: string[];
-  notifyEmails: string[];
-}) {
-  const m = await mailer();
-  if (!m) return { sent: false, reason: "smtp" as const };
-  if (!params.notifyEmails.length) return { sent: false, reason: "no_recipients" as const };
-
-  const bundle = await loadAppConfig();
-  const school = bundle.identity.shortName || bundle.identity.name;
-  const details: string[] = [];
-  if (params.missingSignatures.length) {
-    details.push(`Signatures manquantes : ${params.missingSignatures.join(", ")}.`);
-  }
-  if (params.missingFields?.length) {
-    details.push(`Champs incomplets : ${params.missingFields.join(", ")}.`);
-  }
-  const text = [
-    "Bonjour,",
-    "",
-    `La convention de stage de ${params.studentLabel} n'a pas pu être acceptée.`,
-    "",
-    ...details,
-    "",
-    "Veuillez compléter le document (champs + signatures élève, responsable légal et organisme d'accueil),",
-    "puis déposer à nouveau le PDF sur la page de dépôt des conventions.",
-    "",
-    "Cordialement,",
-    school,
-  ].join("\n");
-
-  for (const to of params.notifyEmails) {
-    await m.transporter.sendMail({
-      from: `"Stages ${school}" <${m.smtp.user}>`,
-      to,
-      subject: `[Stages] Convention refusée — signature manquante (${params.studentLabel})`,
-      text,
-    });
-  }
-  return { sent: true, recipients: params.notifyEmails };
-}
-
 /** Refus par l'administration d'un dépôt PDF. */
 export async function notifyStageDepositAdminRejected(convention: StageConvention, note?: string) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const recipients = await resolveDepositFinalRecipients(convention);
@@ -359,8 +352,59 @@ export async function notifyStageDepositAdminRejected(convention: StageConventio
   return { sent: true, recipients };
 }
 
+/** Refus définitif d'un dépôt (doublon, non recevable…) : rien à corriger, motif communiqué. */
+export async function notifyStageAdminRefused(convention: StageConvention, reason: string) {
+  const m = await mailer(convention);
+  if (!m) return { sent: false, reason: "smtp" as const };
+
+  // Famille uniquement (fiche élève comprise pour les dépôts PDF) : l'entreprise n'est pas prévenue.
+  const companyEmails = new Set(
+    uniqueContactEmails(convention.company?.tutorEmail, convention.company?.rhEmail),
+  );
+  const depositRecipients = (
+    await resolveDepositFinalRecipients(convention).catch(() => [] as string[])
+  ).filter((e) => !companyEmails.has(e.trim().toLowerCase()));
+  const recipients = uniqueContactEmails(
+    convention.student.email,
+    convention.parentSignerEmail,
+    convention.parent2SignerEmail,
+    convention.student.parent1Email,
+    convention.student.parent2Email,
+    convention.student.parentEmail,
+    ...depositRecipients,
+  );
+  if (!recipients.length) return { sent: false, reason: "no_recipients" as const };
+
+  const bundle = await loadAppConfig();
+  const school = bundle.identity.shortName || bundle.identity.name;
+  const company = convention.company?.name?.trim();
+
+  const text = [
+    "Bonjour,",
+    "",
+    `La demande de stage de ${studentLabel(convention)}${company ? ` (${company})` : ""} a été refusée par l'établissement.`,
+    `Motif : ${reason}`,
+    "",
+    "Cette demande est close : vous n'avez rien à corriger ni à renvoyer pour celle-ci.",
+    "En cas de question, contactez le secrétariat de l'établissement.",
+    "",
+    "Cordialement,",
+    school,
+  ].join("\n");
+
+  for (const to of recipients) {
+    await m.transporter.sendMail({
+      from: `"Stages ${school}" <${m.smtp.user}>`,
+      to,
+      subject: `[Stages] Demande de stage refusée — ${studentLabel(convention)}`,
+      text,
+    });
+  }
+  return { sent: true, recipients };
+}
+
 export async function notifyStageAdminRejected(convention: StageConvention, note?: string) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const recipients = uniqueContactEmails(
@@ -380,7 +424,7 @@ export async function notifyStageAdminRejected(convention: StageConvention, note
   const text = [
     "Bonjour,",
     "",
-    `La préconvention de stage de ${studentLabel(convention)} doit être corrigée.`,
+    `Une modification est demandée sur la préconvention de stage de ${studentLabel(convention)}.`,
     note ? `Motif : ${note}` : null,
     link ? `Lien pour modifier : ${link}` : null,
     "",
@@ -394,7 +438,7 @@ export async function notifyStageAdminRejected(convention: StageConvention, note
     await m.transporter.sendMail({
       from: `"Stages ${school}" <${m.smtp.user}>`,
       to,
-      subject: `[Stages] Préconvention à corriger — ${studentLabel(convention)}`,
+      subject: `[Stages] Modification demandée — ${studentLabel(convention)}`,
       text,
     });
   }
@@ -413,8 +457,9 @@ function uniqueContactEmails(...lists: Array<string | undefined | null>): string
 async function notifyStageSignatureRequest(
   convention: StageConvention,
   signature: StageSignature,
+  options?: { notice?: string },
 ): Promise<{ sent: boolean; reason?: string; error?: string }> {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" };
 
   const to = signature.signEmail?.trim();
@@ -430,9 +475,13 @@ async function notifyStageSignatureRequest(
       : null;
   const signerName = signature.label?.trim() || roleLabel;
 
-  const text = [
+  let reply = await prepareStageSignMailReply(convention, signature);
+
+  const buildText = () => [
     `Bonjour ${signerName},`,
     "",
+    options?.notice || null,
+    options?.notice ? "" : null,
     `La convention de stage de ${studentLabel(convention)} (classe ${convention.student.className}) a bien été validée par l'administration.`,
     `Votre signature est requise en tant que ${roleLabel}.`,
     period ? `Période du stage : ${period}.` : null,
@@ -443,19 +492,33 @@ async function notifyStageSignatureRequest(
     "Sur ce même lien, vous pouvez aussi demander un avenant (changement de dates ou d'horaires)",
     "et échanger avec la direction, le responsable légal, le tuteur et le professeur référent.",
     "",
+    ...(reply ? [...reply.instructions, ""] : []),
     "Cordialement,",
     school,
   ]
-    .filter(Boolean)
+    .filter((line) => line !== null)
     .join("\n");
 
-  try {
-    await m.transporter.sendMail({
+  const send = () =>
+    m.transporter.sendMail({
       from: `"Stages ${school}" <${m.smtp.user}>`,
       to,
-      subject: `[Stages] Convention validée — signature requise (${roleLabel}) — ${studentLabel(convention)}`,
-      text,
+      subject: `[Stages] Convention validée — signature requise (${roleLabel}) — ${studentLabel(convention)}${reply ? ` ${reply.subjectTag}` : ""}`,
+      text: buildText(),
+      ...(reply
+        ? { replyTo: reply.replyTo, messageId: reply.messageId, attachments: reply.attachments }
+        : {}),
     });
+
+  try {
+    try {
+      await send();
+    } catch (err) {
+      if (!reply) throw err;
+      console.warn("[stages] envoi avec convention jointe refusé, nouvel essai avec le seul lien:", err);
+      reply = null;
+      await send();
+    }
     return { sent: true };
   } catch (err) {
     console.error("[stages] send signature mail failed:", to, err);
@@ -468,6 +531,142 @@ async function notifyStageSignatureRequest(
 }
 
 export { notifyStageSignatureRequest };
+
+/** Alerte secrétariat : un document signé sur papier attend vérification. */
+export async function notifyStagePaperToReview(
+  convention: StageConvention,
+  signature: StageSignature,
+  submission: StagePaperSubmission,
+) {
+  const m = await mailer(convention);
+  if (!m) return { sent: false };
+  const recipients = await resolveStagesAdminEmails(
+    convention.student.level,
+    convention.student.className,
+  );
+  if (!recipients.length) return { sent: false };
+  const bundle = await loadAppConfig();
+  const school = bundle.identity.shortName || bundle.identity.name;
+  const text = [
+    "Bonjour,",
+    "",
+    "Un document signé sur papier attend votre vérification. La signature ne compte pas avant votre validation.",
+    "",
+    `Élève : ${studentLabel(convention)} (${convention.student.className})`,
+    `Entreprise : ${convention.company.name}`,
+    `Signataire : ${STAGE_SIGNER_ROLE_LABELS[signature.role]} (${signature.signEmail || "—"})`,
+    submission.channel === "email"
+      ? `Reçu par e-mail de : ${submission.fromEmail || "—"}`
+      : "Déposé sur la page de signature.",
+    "",
+    "Intranet → Stages & conventions → « Signatures du tuteur à vérifier ».",
+    "",
+    "Cordialement,",
+    school,
+  ].join("\n");
+  for (const to of recipients) {
+    await m.transporter.sendMail({
+      from: `"Stages ${school}" <${m.smtp.user}>`,
+      to,
+      subject: `[Stages] Signature à vérifier — ${studentLabel(convention)}`,
+      text,
+    });
+  }
+  return { sent: true };
+}
+
+/** Le document est refusé : on redemande la signature, avec le motif. */
+export async function notifyStagePaperRefused(
+  convention: StageConvention,
+  signature: StageSignature,
+  reason: string,
+) {
+  return notifyStageSignatureRequest(convention, signature, {
+    notice: `Le document signé que vous avez envoyé n'a pas pu être accepté.\nMotif : ${reason}\nMerci de le renvoyer ou de signer en ligne.`,
+  });
+}
+
+/** Accusé de réception, ou explication, envoyé à la personne qui a répondu par e-mail. */
+export async function notifyStageReplyOutcome(params: {
+  convention: StageConvention;
+  to: string;
+  subject: string;
+  lines: string[];
+}) {
+  const m = await mailer(params.convention);
+  if (!m || !EMAIL_RE.test(params.to)) return { sent: false };
+  const bundle = await loadAppConfig();
+  const school = bundle.identity.shortName || bundle.identity.name;
+  await m.transporter.sendMail({
+    from: `"Stages ${school}" <${m.smtp.user}>`,
+    to: params.to,
+    subject: `[Stages] ${params.subject} — ${studentLabel(params.convention)}`,
+    text: ["Bonjour,", "", ...params.lines, "", "Cordialement,", school].join("\n"),
+    headers: { "Auto-Submitted": "auto-replied" },
+  });
+  return { sent: true };
+}
+
+/**
+ * Transmet au secrétariat une réponse que ScolIA ne traite pas seul (question, format non
+ * lu, ancienne version…). Lève si rien ne part : l'e-mail reste alors à relever.
+ */
+export async function forwardStageReplyToSchool(params: {
+  convention: StageConvention;
+  reason: string;
+  fromEmail: string;
+  subject: string;
+  body: string;
+  rawEmail: Buffer;
+}) {
+  const m = await mailer(params.convention);
+  if (!m) throw new Error("SMTP indisponible");
+  const recipients = (
+    await resolveStagesAdminEmails(
+      params.convention.student.level,
+      params.convention.student.className,
+    )
+  ).filter((to) => to.trim().toLowerCase() !== m.smtp.user.trim().toLowerCase());
+  if (!recipients.length) throw new Error("Aucune adresse de secrétariat stages");
+  const bundle = await loadAppConfig();
+  const school = bundle.identity.shortName || bundle.identity.name;
+  const attach = params.rawEmail.length <= 15 * 1024 * 1024;
+  const mail = (withAttachment: boolean) => ({
+    from: `"Stages ${school}" <${m.smtp.user}>`,
+    to: recipients.join(", "),
+    ...(EMAIL_RE.test(params.fromEmail) ? { replyTo: params.fromEmail } : {}),
+    subject: `[Stages] Réponse à traiter — ${studentLabel(params.convention)}`,
+    text: [
+      params.reason,
+      "",
+      `Élève : ${studentLabel(params.convention)} (${params.convention.student.className})`,
+      `Entreprise : ${params.convention.company.name}`,
+      `Expéditeur : ${params.fromEmail || "—"}`,
+      `Objet : ${params.subject || "—"}`,
+      "",
+      "--- Message reçu ---",
+      params.body.slice(0, 4000) || "(vide)",
+      "",
+      withAttachment
+        ? "L'e-mail d'origine est joint, avec ses pièces jointes."
+        : "L'e-mail d'origine n'a pas pu être joint : consultez la boîte de réception de la plateforme.",
+    ].join("\n"),
+    ...(withAttachment
+      ? { attachments: [{ filename: "reponse.eml", content: params.rawEmail, contentType: "message/rfc822" }] }
+      : {}),
+  });
+  if (!attach) {
+    await m.transporter.sendMail(mail(false));
+    return;
+  }
+  try {
+    await m.transporter.sendMail(mail(true));
+  } catch (err) {
+    // Pièce refusée par le relais : mieux vaut prévenir sans elle que bloquer la relève.
+    console.warn("[stages] transfert avec pièce jointe refusé:", err);
+    await m.transporter.sendMail(mail(false));
+  }
+}
 
 /** OTP envoyé uniquement quand le signataire choisit « Code e-mail » puis Valider. */
 export async function notifyStageSignConfirmCode(params: {
@@ -612,7 +811,7 @@ export async function notifyStageSignatureRejected(
   signature: StageSignature,
   note?: string,
 ) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
   const to = signature.signEmail?.trim();
   if (!to || !signature.signToken) return { sent: false, reason: "no_email" as const };
@@ -657,7 +856,7 @@ export async function notifyParentTutorEmailFailed(
   tutorEmail: string,
   smtpError?: string,
 ) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const recipients = uniqueContactEmails(
@@ -713,11 +912,15 @@ export async function notifyParentTutorEmailFailed(
     : { sent: false as const, reason: "smtp_error" as const };
 }
 
-export async function notifyAllStageSignatureRequests(convention: StageConvention) {
+export async function notifyAllStageSignatureRequests(
+  convention: StageConvention,
+  options?: { notice?: string },
+) {
   const results: Array<{ role: string; sent: boolean; reason?: string; error?: string }> = [];
   for (const sig of convention.signatures) {
-    if (sig.status !== "en_attente") continue;
-    const r = await notifyStageSignatureRequest(convention, sig);
+    // Document déjà reçu et en cours de vérification : pas de relance.
+    if (sig.status !== "en_attente" || sig.paperSubmission) continue;
+    const r = await notifyStageSignatureRequest(convention, sig, options);
     results.push({
       role: sig.role,
       sent: r.sent,
@@ -769,7 +972,7 @@ function uniqueEmails(...lists: Array<string | undefined | null>): string[] {
 }
 
 export async function notifyStageFullySigned(convention: StageConvention) {
-  const m = await mailer();
+  const m = await mailer(convention);
   if (!m) return { sent: false, reason: "smtp" as const };
 
   const isDepositFlow = Boolean(convention.uploadedPdf?.s3Key);

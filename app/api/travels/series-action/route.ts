@@ -7,6 +7,8 @@ import { requireAuth } from "@/app/lib/intranet-auth";
 import { getJson, putJson } from "@/app/lib/s3-storage";
 import { canSignTravelsDirectionForEtab } from "@/app/lib/establishments";
 
+import { isGlobalAdminUser } from "@/app/lib/travels-roles";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function tripSummaryFromFullTrip(tripId: string, t: any) {
   const inner = t.data || {};
@@ -89,7 +91,11 @@ export async function POST(req: Request) {
       if (!me?.id) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
       const firstHit = await getJson<{ data?: { etablissement?: string } }>( `travels/${ids[0]}.json`);
       if (!firstHit?.data) return NextResponse.json({ error: "Dossier introuvable" }, { status: 404 });
-      if (!(await canSignTravelsDirectionForEtab(me,  firstHit.data?.data?.etablissement))) {
+      // Pédagogie : la direction de l'établissement ou un administrateur général.
+      if (
+        !(await canSignTravelsDirectionForEtab(me, firstHit.data?.data?.etablissement)) &&
+        !isGlobalAdminUser(me)
+      ) {
         return NextResponse.json({ error: "Droits insuffisants" }, { status: 403 });
       }
       const now = new Date().toISOString();

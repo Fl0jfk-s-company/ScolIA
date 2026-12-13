@@ -20,6 +20,7 @@ import {
   isRhRetardAbsence,
   isSansIncidenceTreatment,
   getCongeExceptionnelSubmotif,
+  formatStaffPreferredTreatment,
   nonDiscretionaryTreatmentFromReason,
   reasonLabelForNonDiscretionaryTreatment,
   validateHoursTreatmentForAbsence,
@@ -496,6 +497,7 @@ export async function PATCH(req: Request) {
         "MODIFIER_CALENDRIER",
         "TRAITER_ADMIN",
         "POST_MESSAGE",
+        "MODIFIER_MOTIF",
       ].includes(action)
     ) {
       return NextResponse.json({ error: "Paramètres invalides." }, { status: 400 });
@@ -559,6 +561,23 @@ export async function PATCH(req: Request) {
       !canManage
     ) {
       return NextResponse.json({ error: "Action non autorisée." }, { status: 403 });
+    }
+
+    if (action === "MODIFIER_MOTIF") {
+      // Administratifs / compta / direction / admins : corriger un motif choisi par erreur,
+      // tant que la direction n'a pas validé.
+      const mayEdit =
+        canManage ||
+        (canDeclareAbsenceOnBehalf(roles) &&
+          canViewAbsence(current, userId, roles, {
+            establishments: bundle.establishments,
+            userId,
+            email: viewerEmail,
+            notifications: bundle.notifications,
+          }));
+      if (!mayEdit) {
+        return NextResponse.json({ error: "Action non autorisée." }, { status: 403 });
+      }
     }
 
     let updated: AbsenceRecord = {
@@ -1122,6 +1141,100 @@ export async function PATCH(req: Request) {
             by: actor,
             action: "MODIFICATION_CALENDRIER",
             note: managerNote || scopeNote,
+          },
+        ],
+      };
+    } else if (action === "MODIFIER_MOTIF") {
+      if (
+        (current.managerDecision ?? "EN_ATTENTE") !== "EN_ATTENTE" ||
+        current.workflowStatus === "CLOTUREE"
+      ) {
+        return NextResponse.json(
+          { error: "Le motif ne peut plus être modifié : la direction a déjà pris sa décision." },
+          { status: 400 },
+        );
+      }
+      const reason = String(body?.reason || "").trim().slice(0, 300);
+      if (!reason) {
+        return NextResponse.json({ error: "Merci de choisir un motif." }, { status: 400 });
+      }
+      const nonDiscretionary = nonDiscretionaryTreatmentFromReason(reason);
+      let preferred: string | null = body?.staffPreferredTreatment
+        ? String(body.staffPreferredTreatment).trim() || null
+        : null;
+      if (nonDiscretionary) {
+        preferred = nonDiscretionary;
+      } else if (isNonDiscretionaryTreatment(preferred)) {
+        return NextResponse.json(
+          {
+            error:
+              "Pour un arrêt de travail, un enfant malade ou un congé exceptionnel, choisissez le motif correspondant dans la liste.",
+          },
+          { status: 400 },
+        );
+      }
+      const allowedPreferences =
+        resolveAbsenceScope(current) === "ogec"
+          ? ["RATTRAPAGE", "DEDUCTION_SALAIRE"]
+          : ["RATTRAPAGE_INTERNE", "DECLARATION_INSTANCE"];
+      if (!nonDiscretionary && preferred && !allowedPreferences.includes(preferred)) {
+        return NextResponse.json({ error: "Traitement des heures invalide." }, { status: 400 });
+      }
+      const congeCodeRaw =
+        typeof body?.congeExceptionnelCode === "string" ? body.congeExceptionnelCode.trim() : "";
+      const congeSub =
+        nonDiscretionary === "CONGE_EXCEPTIONNEL" ? getCongeExceptionnelSubmotif(congeCodeRaw) : null;
+      if (nonDiscretionary === "CONGE_EXCEPTIONNEL" && !congeSub) {
+        return NextResponse.json(
+          { error: "Merci de préciser le type de congé exceptionnel." },
+          { status: 400 },
+        );
+      }
+      const storedReason =
+        nonDiscretionary === "CONGE_EXCEPTIONNEL" && congeSub
+          ? reasonLabelForNonDiscretionaryTreatment("CONGE_EXCEPTIONNEL", congeSub.code)
+          : reason;
+      const makeupSlots =
+        !nonDiscretionary && isRattrapageTreatment(preferred) && body?.staffPreferredMakeupSlots
+          ? String(body.staffPreferredMakeupSlots).trim().slice(0, 2000) || null
+          : null;
+      const previousReason = String(current.data.reason || "").trim();
+      const previousPref = formatStaffPreferredTreatment(current.staffPreferredTreatment) || "";
+      const nextPref = formatStaffPreferredTreatment(preferred) || "";
+      const changes: string[] = [];
+      if (previousReason !== storedReason) {
+        changes.push(`Motif : ${previousReason || "—"} → ${storedReason}`);
+      }
+      if (previousPref !== nextPref) {
+        changes.push(
+          `Traitement : ${previousPref || "aucune préférence"} → ${nextPref || "aucune préférence"}`,
+        );
+      }
+      if ((current.staffPreferredMakeupSlots || "") !== (makeupSlots || "")) {
+        changes.push(`Rattrapage prévu : ${makeupSlots || "—"}`);
+      }
+      updated = {
+        ...updated,
+        managerNote: current.managerNote,
+        hoursTreatment: null,
+        staffPreferredTreatment: preferred,
+        staffPreferredMakeupSlots: makeupSlots,
+        data: {
+          ...current.data,
+          reason: storedReason,
+          congeExceptionnelCode: congeSub?.code ?? null,
+          congeExceptionnelJoursSuggeres:
+            congeSub && typeof congeSub.joursOuvrables === "number" ? congeSub.joursOuvrables : null,
+        },
+        history: [
+          ...(current.history || []),
+          {
+            at: new Date().toISOString(),
+            by: actor,
+            action: "MODIFICATION_MOTIF",
+            note:
+              [changes.join(" ; "), managerNote].filter(Boolean).join(" — ") ||
+              "Motif revu sans changement.",
           },
         ],
       };

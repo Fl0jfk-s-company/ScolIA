@@ -12,6 +12,8 @@ export type HseRecordLike = {
   status: HseStatus | string;
   etablissement: HseEtablissement;
   createdBy: { userId: string };
+  /** Personne qui a saisi la demande pour le compte de l'enseignant (absent si l'enseignant l'a déposée lui-même). */
+  submittedBy?: { userId: string } | null;
 };
 
 export function getHseRoleFlags(roles: string[]) {
@@ -57,10 +59,16 @@ export function canViewHseDemand(
   establishments: Establishment[] = [],
 ) {
   if (rec.createdBy.userId === userId) return true;
+  if (rec.submittedBy?.userId === userId) return true;
   return canManageHseDemand(rec, roles, establishments, userId);
 }
 
 export function canAccessHseModule(roles: string[]) {
   const f = getHseRoleFlags(roles);
-  return f.isProfesseur || f.isDirection || f.isAdministratif;
+  return f.isProfesseur || f.isDirection || f.isAdministratif || canCreateHseOnBehalf(roles);
+}
+
+/** Annuler une demande en attente : l'enseignant concerné ou la personne qui l'a déposée pour lui. */
+export function canCancelHseDemand(rec: HseRecordLike, userId: string) {
+  return rec.createdBy.userId === userId || rec.submittedBy?.userId === userId;
 }

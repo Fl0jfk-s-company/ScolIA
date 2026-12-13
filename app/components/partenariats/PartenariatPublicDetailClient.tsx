@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import PartenariatSignaturePad from "@/app/components/partenariats/PartenariatSignaturePad";
+import Link from "@/app/components/ui/AppLink";
+import PartenariatInscriptionFamille from "@/app/components/partenariats/PartenariatInscriptionFamille";
 import {
   PARTENARIAT_CYCLE_LABELS,
   formatTarifLine,
@@ -13,53 +13,7 @@ import {
 type Props = { offre: PartenariatOffrePublicDetail };
 
 export default function PartenariatPublicDetailClient({ offre }: Props) {
-  const [eleveFirstName, setEleveFirstName] = useState("");
-  const [eleveLastName, setEleveLastName] = useState("");
-  const [eleveNiveau, setEleveNiveau] = useState(offre.niveaux[0] || "");
-  const [eleveClasse, setEleveClasse] = useState("");
-  const [eleveBirthDate, setEleveBirthDate] = useState("");
-  const [parentFirstName, setParentFirstName] = useState("");
-  const [parentLastName, setParentLastName] = useState("");
-  const [parentEmail, setParentEmail] = useState("");
-  const [parentPhone, setParentPhone] = useState("");
-  const [engagementAccepted, setEngagementAccepted] = useState(false);
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
   const [schoolLogoFailed, setSchoolLogoFailed] = useState(false);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/partenariats/public/${offre.slug}/inscrire`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eleveFirstName,
-          eleveLastName,
-          eleveNiveau,
-          eleveClasse,
-          eleveBirthDate: eleveBirthDate || null,
-          parentFirstName,
-          parentLastName,
-          parentEmail,
-          parentPhone,
-          engagementAccepted,
-          signatureDataUrl,
-        }),
-      });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(data.error || "Inscription impossible.");
-      setDone(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmitting(false);
-    }
-  }
 
   const hasSchoolContact =
     offre.contactName || offre.contactEmail || offre.contactPhone || offre.contactRole;
@@ -103,7 +57,7 @@ export default function PartenariatPublicDetailClient({ offre }: Props) {
               {offre.schoolName}
               {offre.categoryLabel ? ` · ${offre.categoryLabel}` : ""}
             </p>
-            <h1 className="font-[family-name:var(--font-partenariats-display)] text-3xl font-semibold text-slate-900 sm:text-4xl">
+            <h1 className="text-3xl font-semibold text-slate-900 sm:text-4xl">
               {offre.title}
             </h1>
             {offre.shortDescription ? (
@@ -269,147 +223,23 @@ export default function PartenariatPublicDetailClient({ offre }: Props) {
               </p>
             ) : null}
 
+            {offre.inscriptionClosesAt && offre.inscriptionOpen ? (
+              <p className="mt-1 text-xs font-semibold text-amber-800">
+                Inscriptions ouvertes jusqu’au{" "}
+                {new Date(offre.inscriptionClosesAt).toLocaleString("fr-FR", {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                })}
+              </p>
+            ) : null}
             {!offre.inscriptionOpen ? (
               <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Les inscriptions sont actuellement fermées pour cette offre.
-              </p>
-            ) : done ? (
-              <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-                Votre inscription a bien été enregistrée. Un e-mail de confirmation peut vous être
-                envoyé. L’établissement vous recontactera si besoin.
+                {offre.inscriptionOpensAt && Date.parse(offre.inscriptionOpensAt) > Date.now()
+                  ? `Les inscriptions ouvriront le ${new Date(offre.inscriptionOpensAt).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}.`
+                  : "Les inscriptions sont fermées pour cette offre."}
               </p>
             ) : (
-              <form onSubmit={(e) => void submit(e)} className="mt-4 space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Prénom de l’élève *
-                    <input
-                      required
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={eleveFirstName}
-                      onChange={(e) => setEleveFirstName(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Nom de l’élève *
-                    <input
-                      required
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={eleveLastName}
-                      onChange={(e) => setEleveLastName(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Niveau
-                    <select
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={eleveNiveau}
-                      onChange={(e) => setEleveNiveau(e.target.value)}
-                    >
-                      <option value="">—</option>
-                      {(offre.niveaux.length
-                        ? offre.niveaux
-                        : ["6eme", "5eme", "4eme", "3eme", "2nde", "1ere", "terminale"]
-                      ).map((n) => (
-                        <option key={n} value={n}>
-                          {niveauLabel(n)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Classe
-                    <input
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={eleveClasse}
-                      onChange={(e) => setEleveClasse(e.target.value)}
-                      placeholder="ex. 3B"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Date de naissance
-                    <input
-                      type="date"
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={eleveBirthDate}
-                      onChange={(e) => setEleveBirthDate(e.target.value)}
-                    />
-                  </label>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Prénom du parent *
-                    <input
-                      required
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={parentFirstName}
-                      onChange={(e) => setParentFirstName(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Nom du parent *
-                    <input
-                      required
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={parentLastName}
-                      onChange={(e) => setParentLastName(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    E-mail *
-                    <input
-                      required
-                      type="email"
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={parentEmail}
-                      onChange={(e) => setParentEmail(e.target.value)}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
-                    Téléphone
-                    <input
-                      className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                      value={parentPhone}
-                      onChange={(e) => setParentPhone(e.target.value)}
-                    />
-                  </label>
-                </div>
-
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={engagementAccepted}
-                    onChange={(e) => setEngagementAccepted(e.target.checked)}
-                    required
-                  />
-                  <span>{offre.engagementText}</span>
-                </label>
-
-                {offre.requireSignature ? (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold text-slate-600">
-                      Signature du responsable légal *
-                    </p>
-                    <PartenariatSignaturePad onChange={setSignatureDataUrl} />
-                  </div>
-                ) : null}
-
-                {error ? (
-                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-                    {error}
-                  </p>
-                ) : null}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-xl bg-sky-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-sky-800 disabled:opacity-60"
-                >
-                  {submitting ? "Envoi…" : "Valider mon inscription"}
-                </button>
-              </form>
+              <PartenariatInscriptionFamille offre={offre} />
             )}
           </section>
         ) : null}

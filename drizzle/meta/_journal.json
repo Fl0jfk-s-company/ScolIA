@@ -540,6 +540,132 @@
       "when": 1787420139851,
       "tag": "0067_sst_fiche_proxy",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1787420199851,
+      "tag": "0068_rdv_inscription_release_min_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1787420259851,
+      "tag": "0069_user_date_naissance",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1787420319851,
+      "tag": "0070_messagerie_teams",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1787420379851,
+      "tag": "0071_web_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1787420439851,
+      "tag": "0072_web_push_signal_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1787420499851,
+      "tag": "0073_portes_ouvertes_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1787420559851,
+      "tag": "0074_foyer_responsable_lien",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1787420619851,
+      "tag": "0075_travel_family_feed",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1787420679851,
+      "tag": "0076_secret_santa",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1787420739851,
+      "tag": "0077_user_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1787420799851,
+      "tag": "0078_secret_santa_reponses",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1787420859851,
+      "tag": "0079_secret_santa_incompatibilites",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1787420919851,
+      "tag": "0080_partenariats_parcours",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1787420979851,
+      "tag": "0081_partenariats_inscription_famille",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1787421039851,
+      "tag": "0082_portes_ouvertes_avis",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1787421099851,
+      "tag": "0083_spe_choix",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1787421159851,
+      "tag": "0084_spe_campagne_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1787421219851,
+      "tag": "0085_remplacements",
+      "breakpoints": true
     }
   ]
 }

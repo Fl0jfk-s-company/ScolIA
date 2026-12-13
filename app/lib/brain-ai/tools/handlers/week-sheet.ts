@@ -25,7 +25,7 @@ function formatEvent(ev: WeekSheetEvent) {
   return {
     title: ev.title,
     day: WEEK_DAYS.find((d) => d.key === ev.day)?.label || ev.day,
-    startTime: ev.startTime,
+    startTime: ev.startTime || null,
     endTime: ev.endTime || null,
     location: ev.location || null,
   };

@@ -44,6 +44,42 @@ export async function markTravelThreadRead(params: {
   }
 }
 
+/**
+ * « Tout marquer comme lu » : fils internes des séjours uniquement.
+ * Une seule requête (upsert groupé). Les appelants filtrent `travelIds` selon les droits.
+ */
+export async function markTravelThreadsRead(params: {
+  etablissementId: string;
+  travelIds: string[];
+  userId: string;
+  at?: Date;
+}): Promise<number> {
+  const userId = params.userId.trim();
+  const travelIds = [...new Set(params.travelIds.map((id) => id.trim()).filter(Boolean))];
+  if (!userId || travelIds.length === 0) return 0;
+  const lastReadAt = params.at ?? new Date();
+  const db = getDb();
+  await db
+    .insert(travelMessageRead)
+    .values(
+      travelIds.map((travelId) => ({
+        etablissementId: params.etablissementId,
+        travelId,
+        userId,
+        lastReadAt,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [
+        travelMessageRead.etablissementId,
+        travelMessageRead.travelId,
+        travelMessageRead.userId,
+      ],
+      set: { lastReadAt },
+    });
+  return travelIds.length;
+}
+
 export async function insertTravelInternalMessage(params: {
   etablissementId: string;
   travelId: string;

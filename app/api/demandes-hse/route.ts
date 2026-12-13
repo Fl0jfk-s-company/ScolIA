@@ -17,6 +17,7 @@ import { matchEstablishment } from "@/app/lib/establishment-catalog";
 import type { Establishment } from "@/app/lib/app-config-schemas";
 import {
   canAccessHseModule,
+  canCancelHseDemand,
   canCreateHseDemand,
   canCreateHseOnBehalf,
   canManageHseDemand,
@@ -36,6 +37,8 @@ type HseRecord = {
   updatedAt: string;
   status: "EN_ATTENTE" | "ACCEPTEE" | "REFUSEE" | "ANNULEE";
   createdBy: { userId: string; name: string; email: string };
+  /** Saisie pour le compte de l'enseignant (administratif, compta, direction). */
+  submittedBy?: { userId: string; name: string; email: string };
   etablissement: HseEtablissement;
   resumeDemande: string;
   motif: string;
@@ -151,6 +154,7 @@ export async function POST(req: Request) {
   let creatorUserId = userId;
   let creatorName = user?.fullName || user?.firstName || "Utilisateur";
   let creatorEmail = user?.primaryEmailAddress?.emailAddress?.trim() || "";
+  let submittedBy: HseRecord["submittedBy"];
 
   if (onBehalfUserId) {
     if (!canCreateHseOnBehalf(roles)) {
@@ -176,6 +180,11 @@ export async function POST(req: Request) {
       `${subject.firstName ?? ""} ${subject.lastName ?? ""}`.trim() ||
       subject.email;
     creatorEmail = subject.email || "";
+    submittedBy = {
+      userId,
+      name: user?.fullName || user?.firstName || "Utilisateur",
+      email: user?.primaryEmailAddress?.emailAddress?.trim() || "",
+    };
   } else if (!canCreateHseDemand(roles)) {
     return NextResponse.json({ error: "Seuls les enseignants peuvent créer leur propre demande HSE." }, { status: 403 });
   }
@@ -224,6 +233,7 @@ export async function POST(req: Request) {
       name: creatorName,
       email: creatorEmail,
     },
+    ...(submittedBy ? { submittedBy } : {}),
     etablissement,
     resumeDemande,
     motif,
@@ -253,6 +263,7 @@ export async function POST(req: Request) {
             `Une nouvelle demande d’heures supplémentaires exceptionnelles (HSE) a été déposée sur l’intranet.`,
             ``,
             `Demandeur : ${record.createdBy.name} (${record.createdBy.email})`,
+            ...(record.submittedBy ? [`Saisie pour son compte par : ${record.submittedBy.name}`] : []),
             `Établissement : ${etablissement}`,
             `Nombre d’heures demandé : ${formatNombreHeures(nombreHeures)}`,
             `Demande :`,
@@ -268,6 +279,35 @@ export async function POST(req: Request) {
         });
       } catch (mailErr) {
         console.error("[demandes-hse] mail direction:", mailErr);
+      }
+      if (record.submittedBy) {
+        // Prévenir l'enseignant : la demande part à son nom, il peut l'annuler tant qu'elle est en attente.
+        try {
+          await transporter.sendMail({
+            from: `"Demandes HSE" <${smtp.user}>`,
+            to: record.createdBy.email,
+            subject: `HSE — demande déposée pour vous (${etablissement})`,
+            text: [
+              `Bonjour ${record.createdBy.name},`,
+              ``,
+              `${record.submittedBy.name} a déposé en votre nom une demande d’heures supplémentaires exceptionnelles (HSE). Elle est transmise à la direction comme si vous l’aviez faite ; vous recevrez sa décision.`,
+              ``,
+              `Établissement : ${etablissement}`,
+              `Nombre d’heures demandé : ${formatNombreHeures(nombreHeures)}`,
+              `Demande :`,
+              resumeDemande,
+              `Classe / contexte : ${classe}`,
+              ...(details ? [`Précisions : ${details}`] : []),
+              ``,
+              `Tant qu’elle est en attente, vous pouvez l’annuler ici : ${hseLink}`,
+              ``,
+              `Cordialement,`,
+              `Plateforme La Providence Nicolas Barré`,
+            ].join("\n"),
+          });
+        } catch (mailErr) {
+          console.error("[demandes-hse] mail enseignant (dépôt pour son compte):", mailErr);
+        }
       }
     } else {
       console.warn("[demandes-hse] SMTP non configuré — pas d’email direction.");
@@ -314,8 +354,11 @@ export async function PATCH(req: Request) {
     }
 
     if (statusRaw === "ANNULEE") {
-      if (current.createdBy.userId !== userId) {
-        return NextResponse.json({ error: "Seul le demandeur peut annuler sa demande." }, { status: 403 });
+      if (!canCancelHseDemand(current, userId)) {
+        return NextResponse.json(
+          { error: "Seul l'enseignant concerné ou la personne qui a déposé la demande peut l'annuler." },
+          { status: 403 },
+        );
       }
 
       const updated: HseRecord = {
@@ -337,7 +380,9 @@ export async function PATCH(req: Request) {
             text: [
               `Bonjour ${dir.name},`,
               ``,
-              `Le demandeur ${updated.createdBy.name} (${updated.createdBy.email}) a annulé sa demande HSE encore en attente.`,
+              updated.createdBy.userId === userId
+                ? `Le demandeur ${updated.createdBy.name} (${updated.createdBy.email}) a annulé sa demande HSE encore en attente.`
+                : `${user?.fullName || user?.firstName || "La personne qui l’avait déposée"} a annulé la demande HSE encore en attente de ${updated.createdBy.name} (${updated.createdBy.email}).`,
               ``,
               `Établissement : ${updated.etablissement}`,
               updated.nombreHeures != null

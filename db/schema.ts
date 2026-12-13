@@ -23,7 +23,12 @@ import { charlemagneP5Schema } from "./schema-charlemagne-p5";
 import { fichesDialogueSchema } from "./schema-fiches-dialogue";
 import { invitationSchema } from "./schema-invitation";
 import { messagingSchema } from "./schema-messaging";
+import { webPushSchema } from "./schema-web-push";
+import { secretSantaSchema } from "./schema-secret-santa";
+import { userAvatarSchema } from "./schema-user-avatar";
 import { partenariatsSchema } from "./schema-partenariats";
+import { speChoixSchema } from "./schema-spe-choix";
+import { remplacementsSchema } from "./schema-remplacements";
 import { rdvInscriptionSchema } from "./schema-rdv-inscription";
 import { socleFaitsSchema } from "./schema-socle-faits";
 import { familleMessagingSchema } from "./schema-famille-messaging";
@@ -40,13 +45,19 @@ export * from "./schema-charlemagne-p5";
 export * from "./schema-fiches-dialogue";
 export * from "./schema-invitation";
 export * from "./schema-messaging";
+export * from "./schema-web-push";
+export * from "./schema-secret-santa";
+export * from "./schema-user-avatar";
 export * from "./schema-partenariats";
+export * from "./schema-spe-choix";
+export * from "./schema-remplacements";
 export * from "./schema-portes-ouvertes";
 export * from "./schema-rdv-inscription";
 export * from "./schema-socle-faits";
 export * from "./schema-famille-messaging";
 export * from "./schema-scolia-chat";
 export * from "./schema-travel-image-catalog";
+export * from "./schema-travel-family-feed";
 export * from "./schema-sst-registre";
 
 /** Utilisateur Better-Auth (multi-tenant via etablissement_id). */
@@ -58,6 +69,8 @@ export const user = pgTable(
     email: text("email").notNull(),
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
+    /** Date de naissance (anniversaires du personnel) — jamais exposée telle quelle aux autres utilisateurs. */
+    dateNaissance: date("date_naissance"),
     etablissementId: uuid("etablissement_id")
       .notNull()
       .references(() => etablissement.id, { onDelete: "cascade" }),
@@ -538,6 +551,29 @@ export const foyerResponsable = pgTable(
   ],
 );
 
+/** Lien de parenté d'un responsable avec UN élève (dépend du couple : beau-père de X, père de Z). */
+export const foyerResponsableLien = pgTable(
+  "foyer_responsable_lien",
+  {
+    etablissementId: uuid("etablissement_id")
+      .notNull()
+      .references(() => etablissement.id, { onDelete: "cascade" }),
+    responsableId: uuid("responsable_id")
+      .notNull()
+      .references(() => foyerResponsable.id, { onDelete: "cascade" }),
+    eleveId: uuid("eleve_id")
+      .notNull()
+      .references(() => eleve.id, { onDelete: "cascade" }),
+    lien: text("lien").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.responsableId, t.eleveId], name: "foyer_responsable_lien_pk" }),
+    index("foyer_responsable_lien_etab_idx").on(t.etablissementId, t.eleveId),
+  ],
+);
+
 export const eleveFoyerLink = pgTable(
   "eleve_foyer_link",
   {
@@ -960,7 +996,12 @@ export const appSchema = {
   ...fichesDialogueSchema,
   ...invitationSchema,
   ...messagingSchema,
+  ...webPushSchema,
+  ...secretSantaSchema,
+  ...userAvatarSchema,
   ...partenariatsSchema,
+  ...speChoixSchema,
+  ...remplacementsSchema,
   ...rdvInscriptionSchema,
   ...socleFaitsSchema,
   ...familleMessagingSchema,
@@ -982,6 +1023,7 @@ export type EleveScolariteRow = typeof eleveScolarite.$inferSelect;
 export type EleveRegimePeriodeRow = typeof eleveRegimePeriode.$inferSelect;
 export type MetierEventRow = typeof metierEvent.$inferSelect;
 export type FoyerRow = typeof foyer.$inferSelect;
+export type FoyerResponsableLienRow = typeof foyerResponsableLien.$inferSelect;
 export type FoyerResponsableRow = typeof foyerResponsable.$inferSelect;
 export type EleveDocumentRow = typeof eleveDocument.$inferSelect;
 export type PreinscriptionRow = typeof preinscription.$inferSelect;

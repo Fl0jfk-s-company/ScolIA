@@ -146,3 +146,155 @@ test("socle élève — tenant, régime daté, prevue (intégration)", async (t)
     await endTestDatabase(closeDb);
   }
 });
+
+test("socle élève — retour en préinscription d’un élève scolarisé par erreur", async (t) => {
+  if (!beginTestDatabase(t)) return;
+
+  const { getDb, closeDb } = await import("@/db/index");
+  const { applyClasseCourante, getEleve, revertEleveToPreinscrit } = await import(
+    "@/app/lib/eleve-core/port"
+  );
+  const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
+  const { listElevesFromDb } = await import("@/app/lib/ent-core-db");
+
+  const db = getDb();
+  const [etab] = await db
+    .insert(etablissement)
+    .values({
+      slug: `test-preinscrit-${randomUUID().slice(0, 8)}`,
+      name: "Tenant retour préinscription",
+      dataBucket: "scola-dev",
+    })
+    .returning({ id: etablissement.id });
+  const [lea] = await db
+    .insert(eleve)
+    .values({
+      etablissementId: etab.id,
+      sourceKey: `test:${randomUUID()}`,
+      nom: "TESTPRE",
+      prenom: "Léa",
+      folderName: "TESTPRE Léa",
+      classe: "6E",
+      status: "inscrit",
+    })
+    .returning({ id: eleve.id });
+
+  try {
+    await applyClasseCourante(
+      { etablissementId: etab.id, eleveId: lea.id, classe: "6E" },
+      { skipHooks: true },
+    );
+    const avant = await listElevesFromDb(etab.id, { status: "inscrit" });
+    assert.ok(avant.some((e) => e.id === lea.id), "visible en 6E avant");
+
+    const res = await revertEleveToPreinscrit(
+      { etablissementId: etab.id, eleveId: lea.id },
+      { skipHooks: true },
+    );
+    assert.equal(res.scolarite, "prevue");
+    assert.equal(res.classe, "6E");
+
+    const apres = await getEleve({ etablissementId: etab.id, eleveId: lea.id });
+    assert.equal(apres?.status, "preinscrit");
+    assert.equal(apres?.scolariteId, null, "plus de scolarité en cours");
+    assert.ok(apres?.prevue, "classe gardée en scolarité prévue N+1");
+
+    const listes = await listElevesFromDb(etab.id, { status: "inscrit" });
+    assert.ok(!listes.some((e) => e.id === lea.id), "absente des listes de classe");
+
+    // Second appel : refus propre (déjà préinscrite).
+    await assert.rejects(
+      revertEleveToPreinscrit({ etablissementId: etab.id, eleveId: lea.id }, { skipHooks: true }),
+      (err: unknown) => err instanceof EleveCoreError && err.code === "ELEVE_NOT_INSCRIT",
+    );
+  } finally {
+    await db.delete(etablissement).where(eq(etablissement.id, etab.id));
+    await endTestDatabase(closeDb);
+  }
+});
+
+test("sortie de l’établissement sans suppression, puis annulation (intégration)", async (t) => {
+  if (!beginTestDatabase(t)) return;
+
+  const { getDb, closeDb } = await import("@/db/index");
+  const { applyClasseCourante, getEleve, sortirEleveEtablissement, annulerSortieEleve } =
+    await import("@/app/lib/eleve-core/port");
+  const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
+  const { listElevesFromDb } = await import("@/app/lib/ent-core-db");
+  const { elevesToInternatRosterEntries } = await import("@/app/lib/internat-import");
+
+  const db = getDb();
+  const [etab] = await db
+    .insert(etablissement)
+    .values({
+      slug: `test-sortie-${randomUUID().slice(0, 8)}`,
+      name: "Tenant sortie élève",
+      dataBucket: "scola-dev",
+    })
+    .returning({ id: etablissement.id });
+  const [tom] = await db
+    .insert(eleve)
+    .values({
+      etablissementId: etab.id,
+      sourceKey: `test:${randomUUID()}`,
+      nom: "TESTSORTIE",
+      prenom: "Tom",
+      folderName: "TESTSORTIE Tom",
+      classe: "2NDE1",
+      regime: "Interne",
+      status: "inscrit",
+    })
+    .returning({ id: eleve.id });
+
+  try {
+    await applyClasseCourante(
+      { etablissementId: etab.id, eleveId: tom.id, classe: "2NDE1" },
+      { skipHooks: true },
+    );
+    const tous = await listElevesFromDb(etab.id);
+    assert.equal(elevesToInternatRosterEntries(tous).length, 1, "interne avant la sortie");
+
+    // Date future refusée.
+    await assert.rejects(
+      sortirEleveEtablissement(
+        { etablissementId: etab.id, eleveId: tom.id, dateSortie: "2026-12-10", today: "2026-12-03" },
+        { skipHooks: true },
+      ),
+      (err: unknown) => err instanceof EleveCoreError && err.code === "DATE_SORTIE_FUTURE",
+    );
+
+    const res = await sortirEleveEtablissement(
+      { etablissementId: etab.id, eleveId: tom.id, dateSortie: "2026-12-01", today: "2026-12-03" },
+      { skipHooks: true },
+    );
+    assert.equal(res.dateSortie, "2026-12-01");
+
+    const apres = await getEleve({ etablissementId: etab.id, eleveId: tom.id });
+    assert.ok(apres, "dossier conservé");
+    assert.equal(apres?.status, "ancien");
+    assert.equal(apres?.scolariteId, null, "plus de scolarité en cours");
+    const listes = await listElevesFromDb(etab.id, { status: "inscrit" });
+    assert.ok(!listes.some((e) => e.id === tom.id), "absent des listes de classe");
+    const tousApres = await listElevesFromDb(etab.id);
+    assert.equal(tousApres.find((e) => e.id === tom.id)?.dateSortie, "2026-12-01");
+    assert.equal(elevesToInternatRosterEntries(tousApres).length, 0, "plus dans l’internat");
+
+    // Annulation : retour dans la classe et dans l’internat.
+    await annulerSortieEleve({ etablissementId: etab.id, eleveId: tom.id }, { skipHooks: true });
+    const retour = await getEleve({ etablissementId: etab.id, eleveId: tom.id });
+    assert.equal(retour?.status, "inscrit");
+    assert.equal(retour?.classe, "2NDE1");
+    assert.ok(retour?.scolariteId, "scolarité rouverte");
+    const listesRetour = await listElevesFromDb(etab.id, { status: "inscrit" });
+    assert.ok(listesRetour.some((e) => e.id === tom.id), "de retour dans les listes");
+    assert.equal(elevesToInternatRosterEntries(listesRetour).length, 1, "de retour à l’internat");
+
+    await assert.rejects(
+      annulerSortieEleve({ etablissementId: etab.id, eleveId: tom.id }, { skipHooks: true }),
+      (err: unknown) => err instanceof EleveCoreError && err.code === "ELEVE_NOT_SORTI",
+    );
+  } finally {
+    await db.delete(etablissement).where(eq(etablissement.id, etab.id));
+    await endTestDatabase(closeDb);
+  }
+});

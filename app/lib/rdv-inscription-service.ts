@@ -57,6 +57,8 @@ import {
   inscriptionLevelsForDirectionSlug,
 } from "@/app/lib/document-templates/inscription-levels";
 import { resolveCurrentEtablissementId } from "@/app/lib/ent-core-db";
+import { parseManualRdvSlot } from "@/app/lib/rdv-inscription-manual-slot";
+import { shouldReleaseFreedSlot } from "@/app/lib/rdv-inscription-gcal-props";
 import { tenantAbsolutePath } from "@/app/lib/tenant-context";
 import type {
   RdvInscriptionBookInput,
@@ -85,7 +87,8 @@ async function releaseExpiredPendings(etablissementId?: string): Promise<void> {
         bookingId: b.id,
       });
     } catch (e) {
-      console.error("[rdv-inscription] release hold expiré:", e);
+      // Créneau resté masqué : réparable via « Créneaux masqués » dans le paramétrage.
+      console.error("[rdv-inscription] release hold expiré:", { eventId: b.googleEventId }, e);
     }
     await markRdvInscriptionBookingExpired({
       bookingId: b.id,
@@ -275,20 +278,90 @@ export function isValidRdvBookConfirmPhrase(value: string | undefined | null): b
   return normalizeRdvBookConfirmPhrase(value || "") === RDV_BOOK_CONFIRM_PHRASE;
 }
 
+/**
+ * Ligne « Fratrie chez nous : … » pour l'agenda direction (personnel seulement).
+ * Ne bloque jamais la réservation : en cas d'erreur, pas de ligne.
+ */
+async function rdvFratrieLine(opts: {
+  etablissementId: string;
+  eleveId: string | null;
+  parentEmail: string;
+}): Promise<string> {
+  try {
+    const { listFratrieSiblings } = await import("@/app/lib/foyer-fratrie");
+    const { formatFratrieAgendaLine } = await import("@/app/lib/foyer-fratrie-format");
+    const siblings = await listFratrieSiblings({
+      etablissementId: opts.etablissementId,
+      eleveId: opts.eleveId,
+      parentEmails: [opts.parentEmail],
+    });
+    return formatFratrieAgendaLine(siblings);
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    console.warn("[rdv-inscription] fratrie:", typeof code === "string" ? code : e instanceof Error ? e.name : "error");
+    return "";
+  }
+}
+
 function restoreTitleForDirection(eventTitlePattern: string): string {
   const first = splitRdvTitlePatterns(eventTitlePattern)[0]?.trim();
   return first || DEFAULT_RDV_INSCRIPTION_TITLE;
 }
 
+function formatParisStamp(d: Date): string {
+  return d.toLocaleString("fr-FR", {
+    timeZone: "Europe/Paris",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Créneau d’un RDV confirmé que la famille abandonne (annulation J-7, changement de créneau).
+ * Assez loin du RDV (≥ délai de la direction) : remis libre, avec une ligne de trace.
+ * Trop proche : retiré (« ANNULÉ ») pour que la direction le voie dans son agenda.
+ */
+async function freeSlotAfterFamilyChange(opts: {
+  booking: RdvInscriptionBookingRow;
+  titlePattern: string;
+  releaseMinHours: number;
+  reason: string;
+}): Promise<{ ok: true; released: boolean } | { ok: false; message: string }> {
+  const b = opts.booking;
+  const now = new Date();
+  const studentLabel = `${b.studentLastName.trim().toUpperCase()} ${b.studentFirstName.trim()}`.trim();
+  if (shouldReleaseFreedSlot({ startAt: b.startAt, releaseMinHours: opts.releaseMinHours, now })) {
+    const restored = await restoreInscriptionCalendarSlot({
+      calendarId: b.googleCalendarId,
+      eventId: b.googleEventId,
+      bookingId: b.id,
+      restoreTitle: restoreTitleForDirection(opts.titlePattern),
+      traceLine: `Créneau libéré le ${formatParisStamp(now)} — ${opts.reason} (${studentLabel}).`,
+    });
+    return restored.ok ? { ok: true, released: true } : restored;
+  }
+  const retired = await retireInscriptionCalendarSlot({
+    calendarId: b.googleCalendarId,
+    eventId: b.googleEventId,
+    bookingId: b.id,
+    reasonLine: `${opts.reason} le ${formatParisStamp(now)}, moins de ${opts.releaseMinHours} h avant le RDV : créneau non remis en ligne.`,
+  });
+  return retired.ok ? { ok: true, released: false } : retired;
+}
+
 /**
  * Libère les RDV actifs du même élève (même direction) pour permettre un changement de créneau.
- * Remet l’événement Google à l’état libre (titre motif).
+ * Ancien créneau confirmé : remis libre ou retiré selon le délai de la direction.
  */
 async function supersedeActiveBookingsForEleve(opts: {
   eleveId: string;
   directionSlug: string;
   etablissementId: string;
   titlePattern: string;
+  releaseMinHours: number;
   keepEventId?: string | null;
 }): Promise<{ supersededIds: string[]; warnings: string[] }> {
   const active = await listActiveBookingsForEleve({
@@ -298,7 +371,6 @@ async function supersedeActiveBookingsForEleve(opts: {
   });
   const supersededIds: string[] = [];
   const warnings: string[] = [];
-  const restoreTitle = restoreTitleForDirection(opts.titlePattern);
   const keepEventId = opts.keepEventId?.trim() || "";
 
   for (const prev of active) {
@@ -307,20 +379,30 @@ async function supersedeActiveBookingsForEleve(opts: {
     }
     try {
       if (prev.status === "pending") {
-        await releaseInscriptionCalendarHold({
-          calendarId: prev.googleCalendarId,
-          eventId: prev.googleEventId,
-          bookingId: prev.id,
-        });
+        // Même règle que pour un confirmé : un échec Google n'empêche pas d'annuler en base
+        // (sinon l'élève garderait deux RDV actifs). Le créneau reste réparable depuis l'admin.
+        try {
+          await releaseInscriptionCalendarHold({
+            calendarId: prev.googleCalendarId,
+            eventId: prev.googleEventId,
+            bookingId: prev.id,
+          });
+        } catch (e) {
+          warnings.push(`${prev.id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
       } else if (prev.status === "confirmed") {
-        const restored = await restoreInscriptionCalendarSlot({
-          calendarId: prev.googleCalendarId,
-          eventId: prev.googleEventId,
-          bookingId: prev.id,
-          restoreTitle,
-        });
-        if (!restored.ok) {
-          warnings.push(`${prev.id}: ${restored.message}`);
+        try {
+          const freed = await freeSlotAfterFamilyChange({
+            booking: prev,
+            titlePattern: opts.titlePattern,
+            releaseMinHours: opts.releaseMinHours,
+            reason: "Changement de créneau par la famille",
+          });
+          if (!freed.ok) {
+            warnings.push(`${prev.id}: ${freed.message}`);
+          }
+        } catch (e) {
+          warnings.push(`${prev.id}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       await markRdvInscriptionBookingCancelled({
@@ -767,7 +849,14 @@ export async function changeRdvInscriptionSlotAsAdmin(opts: {
     }
   }
 
+  const fratrieLine = await rdvFratrieLine({
+    etablissementId: found.etablissementId,
+    eleveId: found.eleveId,
+    parentEmail: found.parentEmail,
+  });
+
   const gcal = await confirmInscriptionCalendarEvent({
+    fratrieLine,
     calendarId: found.googleCalendarId,
     eventId: newEventId,
     bookingId: found.id,
@@ -791,6 +880,7 @@ export async function changeRdvInscriptionSlotAsAdmin(opts: {
     if (!sameEvent && opts.googleMode === "update" && found.status === "confirmed") {
       try {
         await confirmInscriptionCalendarEvent({
+          fratrieLine,
           calendarId: found.googleCalendarId,
           eventId: found.googleEventId,
           bookingId: found.id,
@@ -864,6 +954,93 @@ export async function changeRdvInscriptionSlotAsAdmin(opts: {
     booking: updated,
     mailWarning: mail.error,
   };
+}
+
+/**
+ * Admin : fixe à la main la date et l’heure d’un RDV déjà déplacé dans Google Agenda.
+ * Ne touche pas à Google (l’événement a été géré à la main). Maj BDD + mail parent avec ICS.
+ * Accepte aussi un RDV annulé (rechoix) : on le réactive en confirmé.
+ */
+export async function setRdvInscriptionSlotManuallyAsAdmin(opts: {
+  bookingId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  note?: string | null;
+}): Promise<
+  | { ok: true; booking: RdvInscriptionBookingRow; mailWarning?: string }
+  | { ok: false; status: number; error: string }
+> {
+  const found = await findRdvInscriptionBookingById({ bookingId: opts.bookingId });
+  if (!found) {
+    return { ok: false, status: 404, error: "Réservation introuvable." };
+  }
+  if (
+    found.status !== "pending" &&
+    found.status !== "confirmed" &&
+    found.status !== "cancelled"
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Cette réservation ne peut plus être modifiée (expirée).",
+    };
+  }
+
+  const parsed = parseManualRdvSlot(opts);
+  if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
+
+  // L'événement Google lié a pu être repris par une autre famille entre-temps.
+  const taken = await findActiveBookingByGoogleEvent({
+    calendarId: found.googleCalendarId,
+    eventId: found.googleEventId,
+    etablissementId: found.etablissementId,
+  });
+  if (taken && taken.id !== found.id) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "L’événement Google de ce RDV est désormais réservé par une autre famille. Choisissez un créneau libre dans la liste.",
+    };
+  }
+
+  const direction = await getRdvInscriptionDirectionBySlug(found.directionSlug, {
+    etablissementId: found.etablissementId,
+  });
+  if (!direction) {
+    return { ok: false, status: 404, error: "Direction introuvable." };
+  }
+
+  const previousStartAt = found.startAt;
+  const previousEndAt = found.endAt;
+  const note = String(opts.note || "").trim().slice(0, 1000) || null;
+
+  const updated = await updateRdvInscriptionBookingSlot({
+    bookingId: found.id,
+    etablissementId: found.etablissementId,
+    // Événement Google inchangé : déplacé ou recréé à la main par l’établissement.
+    googleEventId: found.googleEventId,
+    googleHtmlLink: found.googleHtmlLink,
+    startAt: parsed.startAt,
+    endAt: parsed.endAt,
+    forceConfirmed: true,
+  });
+  if (!updated) {
+    return { ok: false, status: 500, error: "Mise à jour impossible en base." };
+  }
+
+  const mail = await sendRdvInscriptionSlotChangedByAdminMail({
+    page: directionPageSettings(direction),
+    booking: updated,
+    previousStartAt,
+    previousEndAt,
+    directionLabel: direction.label,
+    directriceName: direction.directriceDisplayName,
+    adminNote: note,
+  });
+
+  return { ok: true, booking: updated, mailWarning: mail.error };
 }
 
 /** Chemin d’erreur public sans forcer une direction (ex. lycée). */
@@ -1104,6 +1281,7 @@ export async function bookPublicRdvInscription(
     directionSlug: direction.slug,
     etablissementId: etabId,
     titlePattern: direction.eventTitlePattern,
+    releaseMinHours: direction.releaseMinHours,
     keepEventId: eventId,
   });
   if (supersede.warnings.length) {
@@ -1311,8 +1489,14 @@ async function finalizeRdvInscriptionBookingConfirmation(
     `/eleves/dossier/${encodeURIComponent(eleveId)}/inscription`,
   );
   const reconfirmToken = randomBytes(32).toString("hex");
+  const fratrieLine = await rdvFratrieLine({
+    etablissementId: found.etablissementId,
+    eleveId,
+    parentEmail: found.parentEmail,
+  });
 
   const gcal = await confirmInscriptionCalendarEvent({
+    fratrieLine,
     calendarId: found.googleCalendarId,
     eventId: found.googleEventId,
     bookingId: found.id,
@@ -1479,16 +1663,11 @@ export async function reconfirmPublicRdvInscription(opts: {
     return { ok: true, booking, action: "ok" };
   }
 
-  try {
-    await cancelConfirmedInscriptionEvent({
-      calendarId: found.googleCalendarId,
-      eventId: found.googleEventId,
-      bookingId: found.id,
-    });
-  } catch (e) {
-    console.error("[rdv-inscription] cancel GCal:", e);
-  }
+  const direction = await getRdvInscriptionDirectionBySlug(found.directionSlug, {
+    etablissementId: found.etablissementId,
+  });
 
+  // Base d'abord : un créneau remis libre ne doit plus être rattaché à un RDV actif.
   const booking = await markRdvInscriptionReconfirm({
     bookingId: found.id,
     etablissementId: found.etablissementId,
@@ -1498,9 +1677,29 @@ export async function reconfirmPublicRdvInscription(opts: {
     return { ok: false, error: "error", message: "Annulation impossible." };
   }
 
-  const direction = await getRdvInscriptionDirectionBySlug(found.directionSlug, {
-    etablissementId: found.etablissementId,
-  });
+  try {
+    if (direction) {
+      const freed = await freeSlotAfterFamilyChange({
+        booking: found,
+        titlePattern: direction.eventTitlePattern,
+        releaseMinHours: direction.releaseMinHours,
+        reason: "Annulé par la famille (reconfirmation)",
+      });
+      if (!freed.ok) {
+        // Créneau resté masqué : réparable via « Créneaux masqués » dans le paramétrage.
+        console.error("[rdv-inscription] cancel GCal:", { eventId: found.googleEventId }, freed.message);
+      }
+    } else {
+      await cancelConfirmedInscriptionEvent({
+        calendarId: found.googleCalendarId,
+        eventId: found.googleEventId,
+        bookingId: found.id,
+      });
+    }
+  } catch (e) {
+    console.error("[rdv-inscription] cancel GCal:", e);
+  }
+
   if (direction?.notifyEmail) {
     const { sendRdvInscriptionCancelledByParentNotify } = await import(
       "@/app/lib/rdv-inscription-mail"

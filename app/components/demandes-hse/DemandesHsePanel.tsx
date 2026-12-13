@@ -26,6 +26,7 @@ type HseItem = {
   updatedAt: string;
   status: HseStatus;
   createdBy: { userId: string; name: string; email: string };
+  submittedBy?: { userId: string; name: string; email: string };
   etablissement: Etablissement;
   resumeDemande: string;
   motif: string;
@@ -161,7 +162,9 @@ export default function DemandesHsePanel({
 
   const mine = useMemo(
     () =>
-      [...items].filter((i) => i.createdBy.userId === user?.id).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
+      [...items]
+        .filter((i) => i.createdBy.userId === user?.id || i.submittedBy?.userId === user?.id)
+        .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
     [items, user?.id],
   );
 
@@ -487,6 +490,13 @@ export default function DemandesHsePanel({
                         <p className="text-xs text-slate-500">
                           Créée le {new Date(item.createdAt).toLocaleString("fr-FR")} — {item.createdBy.email}
                         </p>
+                        {item.submittedBy ? (
+                          <p className="text-xs font-semibold text-indigo-700">
+                            {item.submittedBy.userId === user?.id
+                              ? `Déposée par vous pour ${item.createdBy.name}`
+                              : `Déposée pour vous par ${item.submittedBy.name}`}
+                          </p>
+                        ) : null}
                       </div>
                       <span className={`text-xs font-black px-3 py-1.5 rounded-xl border ${statusBadgeClass(item.status)}`}>
                         {statusLabel(item.status)}
@@ -572,6 +582,7 @@ export default function DemandesHsePanel({
                             </p>
                             <p className="text-xs text-slate-500">
                               {item.createdBy.email} · le {new Date(item.createdAt).toLocaleString("fr-FR")}
+                              {item.submittedBy ? ` · saisie par ${item.submittedBy.name}` : ""}
                             </p>
                           </div>
                           <span className={`text-xs font-black px-3 py-1.5 rounded-xl border ${statusBadgeClass(item.status)}`}>

@@ -19,8 +19,8 @@ import type {
 } from "@/app/lib/portes-ouvertes-types";
 import { isPortesOuvertesCycle } from "@/app/lib/portes-ouvertes-types";
 import {
-  PORTES_OUVERTES_MAX_AMBASSADEURS,
-  PORTES_OUVERTES_MAX_ENCADRANTS,
+  PORTES_OUVERTES_MAX_PAR_ROLE,
+  PORTES_OUVERTES_STAFF_ROLE_LABELS,
 } from "@/app/lib/portes-ouvertes-types";
 
 export type { PortesOuvertesStaffRole, PortesOuvertesStaffRow };
@@ -626,20 +626,11 @@ export async function addPortesOuvertesStaff(
   const existing = await listPortesOuvertesStaff(etabId, slotId);
   const alreadySame = existing.some((s) => s.role === input.role && s.refId === refId);
   if (!alreadySame) {
-    if (input.role === "ambassadeur") {
-      const n = existing.filter((s) => s.role === "ambassadeur").length;
-      if (n >= PORTES_OUVERTES_MAX_AMBASSADEURS) {
-        throw new Error(
-          `Maximum ${PORTES_OUVERTES_MAX_AMBASSADEURS} élèves ambassadeurs par créneau.`,
-        );
-      }
-    } else {
-      const n = existing.filter((s) => s.role === "enseignant" || s.role === "personnel").length;
-      if (n >= PORTES_OUVERTES_MAX_ENCADRANTS) {
-        throw new Error(
-          `Maximum ${PORTES_OUVERTES_MAX_ENCADRANTS} encadrants (professeur ou personnel OGEC) par créneau.`,
-        );
-      }
+    const n = existing.filter((s) => s.role === input.role).length;
+    if (n >= PORTES_OUVERTES_MAX_PAR_ROLE) {
+      throw new Error(
+        `Maximum ${PORTES_OUVERTES_MAX_PAR_ROLE} « ${PORTES_OUVERTES_STAFF_ROLE_LABELS[input.role]} » par créneau.`,
+      );
     }
   }
 
@@ -699,7 +690,7 @@ export async function deletePortesOuvertesStaff(
   return deleted.length > 0;
 }
 
-/** Check-in visite : programme le mail de suivi selon le délai config. */
+/** Check-in visite (le mail de suivi part à la main depuis la session archivée). */
 export async function markPortesOuvertesVisited(
   registrationId: string,
   visited: boolean,
@@ -707,7 +698,6 @@ export async function markPortesOuvertesVisited(
 ): Promise<PortesOuvertesRegistration | null> {
   const etabId = await requireEtabId(etablissementId);
   const db = getDb();
-  const config = await getPortesOuvertesConfig(etabId);
   const now = new Date();
 
   if (!visited) {
@@ -728,13 +718,12 @@ export async function markPortesOuvertesVisited(
     return rows[0] ? mapRegistration(rows[0]) : null;
   }
 
-  const followUpDueAt = new Date(now.getTime() + config.followUpDelayMinutes * 60 * 1000);
+  // Plus de mail de suivi automatique : il part à la main depuis la session archivée.
   const rows = await db
     .update(portesOuvertesRegistration)
     .set({
       visitedAt: now,
-      followUpDueAt,
-      followUpEmailSentAt: null,
+      followUpDueAt: null,
       updatedAt: now,
     })
     .where(

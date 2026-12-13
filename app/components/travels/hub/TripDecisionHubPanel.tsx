@@ -26,6 +26,8 @@ type TripDecisionHubPanelProps = {
   handleReopenDossier: (value: string, label: string) => void;
   canCancelRecurrenceSession: boolean;
   cancelRecurrenceSession: () => void;
+  /** Circuit v2 : validation finale = ouverture des inscriptions ; plus de « Passer aux finances ». */
+  isWorkflowV2?: boolean;
 };
 
 export function TripDecisionHubPanel(p: TripDecisionHubPanelProps) {
@@ -34,6 +36,7 @@ export function TripDecisionHubPanel(p: TripDecisionHubPanelProps) {
     isOwner, skipTransportToCompta, loadingAction, seriesId, validateSeriesPedagogy,
     handleFinalValidation, handleRegenerateCircular, reopenStepOptions, selectedReopenStep,
     setReopenStep, handleReopenDossier, canCancelRecurrenceSession, cancelRecurrenceSession,
+    isWorkflowV2 = false,
   } = p;
   const canFinalValidate = canSign || isGlobalAdmin;
   return (
@@ -69,7 +72,7 @@ export function TripDecisionHubPanel(p: TripDecisionHubPanelProps) {
                 </TripButton>
               </>
             )}
-            {canSign && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type === "COMPLEX" && (
+            {canFinalValidate && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type === "COMPLEX" && (
               <TripButton
                 variant="primary"
                 size="sm"
@@ -83,7 +86,7 @@ export function TripDecisionHubPanel(p: TripDecisionHubPanelProps) {
                 Valider pédagogie
               </TripButton>
             )}
-            {(isOwner || canSign) && trip.type === "COMPLEX" && !withBusLogistics && trip.status === "PROF_LOGISTICS" && (
+            {!isWorkflowV2 && (isOwner || canSign) && trip.type === "COMPLEX" && !withBusLogistics && trip.status === "PROF_LOGISTICS" && (
               <TripButton variant="primary" size="sm" onClick={() => handleAction("EN_ATTENTE_COMPTA", "Sans bus — étape logistique non requise")}>
                 Passer aux finances
               </TripButton>
@@ -95,19 +98,19 @@ export function TripDecisionHubPanel(p: TripDecisionHubPanelProps) {
                   Passer aux finances sans devis signé
                 </TripButton>
               )}
-            {canSign && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type !== "COMPLEX" && !seriesId && (
+            {canFinalValidate && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type !== "COMPLEX" && !seriesId && (
               <TripButton variant="primary" size="sm" onClick={() => handleAction("EN_ATTENTE_COMPTA", "Pédagogie validée")}>
                 Valider pédagogie
               </TripButton>
             )}
-            {canSign && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type !== "COMPLEX" && seriesId && (
+            {canFinalValidate && trip.status === "EN_ATTENTE_DIR_INITIAL" && trip.type !== "COMPLEX" && seriesId && (
               <TripButton variant="primary" size="sm" onClick={validateSeriesPedagogy}>
                 {loadingAction ? "Validation série…" : "Valider toute la série"}
               </TripButton>
             )}
             {canFinalValidate && trip.status === "EN_ATTENTE_DIR_FINAL" && (
               <TripButton variant="success" size="sm" onClick={handleFinalValidation}>
-                {loadingAction ? "Finalisation…" : "Validation finale"}
+                {loadingAction ? "Finalisation…" : isWorkflowV2 ? "Validation finale — ouvrir les inscriptions" : "Validation finale"}
               </TripButton>
             )}
             {trip.status === "VALIDE" && (canFinalValidate || isOwner) && (

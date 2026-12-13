@@ -1,7 +1,7 @@
 "use client";
 
 import { useSessionUser } from "@/app/hooks/useAppUser";
-import { Suspense, useState, useEffect, useCallback, useMemo } from "react";
+import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -17,6 +17,7 @@ import {
   travelsTripMatchesSearch,
 } from "@/app/lib/travels-trip-helpers";
 import type { TravelsTrip } from "@/app/lib/travels-types";
+import { isTripOwnerOrCreator } from "@/app/lib/travels-direction-permissions";
 import { normalizeTravelImageUrl } from "@/app/lib/travels-image-url";
 import { useAppContext } from "@/app/hooks/useAppContext";
 import { GROUPE_SCOLAIRE_LABEL } from "@/app/lib/travels-establishments";
@@ -37,7 +38,17 @@ import {
 import { canEnterTravelsDetail } from "@/app/lib/accueil-access";
 import { rolesFromUserLike } from "@/app/lib/intranet-roles";
 import { TravelsAssistanceButton } from "@/app/components/travels/TravelsAssistanceButton";
+import TravelsCommuneRecap from "@/app/components/travels/TravelsCommuneRecap";
+import { useTravelsPermissions } from "@/app/hooks/useTravelsPermissions";
+import {
+  TRAVEL_RAIL_KEY_ATTR,
+  TravelsMonthRailHorizontal,
+  TravelsMonthRailVertical,
+  useTravelMonthRail,
+} from "@/app/components/travels/TravelsMonthRail";
+import { travelCardAnchorId, travelMonthRailKey } from "@/app/lib/travels-month-rail";
 import { useTravelsAssistanceCard } from "@/app/hooks/useTravelsAssistanceCard";
+import { useDashboardSignalsContext } from "@/app/components/shell/DashboardSignalsProvider";
 
 type TravelsMainTab = "dossiers" | "settings";
 
@@ -70,6 +81,13 @@ function TripDashboardContent() {
   const [trips, setTrips] = useState<TravelsTrip[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterEtab, setFilterEtab] = useState("");
+  const [onlyMine, setOnlyMine] = useState(false);
+  const recapPerms = useTravelsPermissions(null);
+  const canSeeCommuneRecap =
+    recapPerms.isDirection ||
+    recapPerms.isCompta ||
+    recapPerms.isAdministratif ||
+    recapPerms.isGlobalAdmin;
   const [searchQuery, setSearchQuery] = useState("");
   const [directionDashboard, setDirectionDashboard] = useState<TravelsDirectionDashboard | null>(null);
   const [reminderCount, setReminderCount] = useState(0);
@@ -167,11 +185,21 @@ function TripDashboardContent() {
     const defaultLabel = etabFilterOptions.showGroupe ? GROUPE_SCOLAIRE_LABEL : etabFilterOptions.labels[0] || "";
     return filterTripsForModuleList(trips, {
       matchesSearch: (t) => travelsTripMatchesSearch(t, searchQuery),
-    }).filter((t) => {
-      if (!filterEtab) return true;
-      return (t.data?.etablissement || defaultLabel) === filterEtab;
-    });
-  }, [trips, filterEtab, searchQuery, etabFilterOptions]);
+    })
+      .filter((t) => !onlyMine || isTripOwnerOrCreator(t, user))
+      .filter((t) => {
+        if (!filterEtab) return true;
+        return (t.data?.etablissement || defaultLabel) === filterEtab;
+      });
+  }, [trips, filterEtab, onlyMine, user, searchQuery, etabFilterOptions]);
+
+  const myTripsCount = useMemo(
+    () => trips.filter((t) => isTripOwnerOrCreator(t, user)).length,
+    [trips, user],
+  );
+
+  const monthRail = useTravelMonthRail(filteredTrips);
+  const listAreaRef = useRef<HTMLDivElement>(null);
 
   const unreadSummary = useMemo(() => {
     let tripCount = 0;
@@ -184,6 +212,30 @@ function TripDashboardContent() {
     }
     return { tripCount, messageCount };
   }, [trips]);
+
+  const [markingAllRead, setMarkingAllRead] = useState(false);
+  const { refresh: refreshSignals } = useDashboardSignalsContext();
+  const markAllTripMessagesRead = useCallback(async () => {
+    setMarkingAllRead(true);
+    try {
+      const res = await fetch("/api/travels/internal-message", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      });
+      if (!res.ok) {
+        alert("Impossible de tout marquer comme lu.");
+        return;
+      }
+      setTrips((prev) => prev.map((t) => (t.unreadInternalCount ? { ...t, unreadInternalCount: 0 } : t)));
+      void refreshSignals();
+    } catch (err) {
+      console.error("[travels] tout marquer comme lu:", err);
+      alert("Impossible de tout marquer comme lu.");
+    } finally {
+      setMarkingAllRead(false);
+    }
+  }, [refreshSignals]);
 
   if (!isLoaded || !isSignedIn) return null;
 
@@ -222,6 +274,17 @@ function TripDashboardContent() {
                 {unreadSummary.messageCount > 1 ? "s" : ""}
                 {unreadSummary.tripCount > 1 ? ` · ${unreadSummary.tripCount} séjours` : ""}
               </span>
+            )}
+            {unreadSummary.messageCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void markAllTripMessagesRead()}
+                disabled={markingAllRead}
+                className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full border border-red-200 bg-white text-red-800 text-xs font-bold hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                title="Marquer comme lus les messages de tous les séjours"
+              >
+                {markingAllRead ? "En cours…" : "Tout marquer comme lu"}
+              </button>
             )}
           </p>
         }
@@ -286,7 +349,21 @@ function TripDashboardContent() {
           </p>
         </label>
         <div className="flex gap-2 flex-wrap">
-          {["Tous", ...etabFilterOptions.labels, ...(etabFilterOptions.showGroupe ? [GROUPE_SCOLAIRE_LABEL] : [])].map((f) => {
+          {myTripsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyMine((v) => !v)}
+              aria-pressed={onlyMine}
+              className={`px-4 py-2 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                onlyMine
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                  : "bg-white text-indigo-700 border-indigo-200 hover:border-indigo-400"
+              }`}
+            >
+              Mes voyages ({myTripsCount})
+            </button>
+          )}
+          {["Tous",...etabFilterOptions.labels, ...(etabFilterOptions.showGroupe ? [GROUPE_SCOLAIRE_LABEL] : [])].map((f) => {
             const active = (f === "Tous" && !filterEtab) || filterEtab === f;
             const vis = f !== "Tous" ? etabCardVisual(f) : null;
             return (
@@ -320,9 +397,14 @@ function TripDashboardContent() {
       {loading ? (
         <div className="text-center py-20">Chargement des dossiers...</div>
       ) : filteredTrips.length > 0 ? (
+        <div ref={listAreaRef}>
+        <div className="lg:hidden">
+          <TravelsMonthRailHorizontal {...monthRail} boundaryRef={listAreaRef} />
+        </div>
+        <div className="flex items-start gap-6">
         <div
           data-tour="travels-list"
-          className="grid grid-cols-1 gap-6 lg:grid-cols-2"
+          className="grid min-w-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2"
         >
           {filteredTrips.map((trip, tripIndex) => {
             const defaultEtab = etabFilterOptions.showGroupe
@@ -330,19 +412,32 @@ function TripDashboardContent() {
               : etabFilterOptions.labels[0] || "Établissement";
             const etabLabel = trip.data?.etablissement || defaultEtab;
             return (
-              <TravelsTripBentoCard
+              <div
                 key={trip.id}
-                trip={trip}
-                etabLabel={etabLabel}
-                vis={etabCardVisual(etabLabel)}
-                canOpenTrip={canOpenTrip}
-                index={tripIndex}
-                unreadInternalCount={trip.unreadInternalCount ?? 0}
-                formatDate={formatDate}
-                onOpen={() => router.push(`/travels/${trip.id}`)}
-              />
+                id={travelCardAnchorId(trip.id)}
+                {...{ [TRAVEL_RAIL_KEY_ATTR]: travelMonthRailKey(trip) }}
+                className="flex min-w-0 scroll-mt-20 flex-col lg:scroll-mt-6 [&>article]:flex-1"
+              >
+                <TravelsTripBentoCard
+                  trip={trip}
+                  etabLabel={etabLabel}
+                  vis={etabCardVisual(etabLabel)}
+                  canOpenTrip={canOpenTrip}
+                  index={tripIndex}
+                  unreadInternalCount={trip.unreadInternalCount ?? 0}
+                  formatDate={formatDate}
+                  onOpen={() => router.push(`/travels/${trip.id}`)}
+                />
+              </div>
             );
           })}
+        </div>
+        {monthRail.entries.length >= 2 ? (
+          <aside className="hidden w-48 shrink-0 self-stretch lg:block">
+            <TravelsMonthRailVertical {...monthRail} />
+          </aside>
+        ) : null}
+        </div>
         </div>
       ) : (
         <ModuleEmptyState className="py-20 rounded-[2.5rem]">
@@ -413,6 +508,7 @@ function TripDashboardContent() {
           </div>
         </div>
       )}
+      {canSeeCommuneRecap && <TravelsCommuneRecap />}
       <TravelsRemindersModal
         open={showRemindersModal}
         reminders={reminders}

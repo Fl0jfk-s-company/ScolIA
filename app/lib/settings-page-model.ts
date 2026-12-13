@@ -13,6 +13,7 @@ export type Tab =
   | "annees"
   | "siecle"
   | "dashboard-links"
+  | "annuaire-telephones"
   | "utilisateurs"
   | "identite"
   | "module-access"

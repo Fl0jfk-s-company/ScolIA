@@ -1,3 +1,4 @@
+import { canViewStagePresence } from "@/app/lib/stage-convention-access";
 import { NextResponse } from "next/server";
 
 import { safeCurrentUser } from "@/app/lib/intranet-session";
@@ -35,6 +36,11 @@ export async function GET(req: Request) {
     !canBrowseStageConventions(roles) &&
     !canViewReferentConventions(roles)
   ) {
+    return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
+  }
+
+  // Un parent sans rôle de personnel n'a aucune carte d'élève à afficher ici.
+  if (roles.includes("parent") && !canViewStagePresence(roles)) {
     return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
   }
 

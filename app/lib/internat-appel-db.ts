@@ -1,6 +1,7 @@
 import "server-only";
 
-import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { normalizeInternatPersonPart } from "@/app/lib/internat-dedupe";
 import { getDb } from "@/db/index";
 import {
   eleve,
@@ -340,6 +341,95 @@ export async function setAppelSoirMarque(
     marque: toMarque(row.marque),
     note: row.note,
   };
+}
+
+/**
+ * Retrouve l'élève du référentiel correspondant à un interne de la gestion internat
+ * (dossier, puis INE, puis nom + prénom s'il n'y a qu'un seul homonyme).
+ */
+async function findEleveIdForInterne(
+  etablissementId: string,
+  ref: { ine?: string; folderName?: string; nom: string; prenom: string },
+): Promise<string | null> {
+  const db = getDb();
+  const folder = String(ref.folderName || "").trim();
+  const ine = String(ref.ine || "").trim().toUpperCase();
+  const conds = [
+    sql`lower(${eleve.nom}) = lower(${ref.nom.trim()})`,
+    ...(folder ? [eq(eleve.folderName, folder)] : []),
+    ...(ine ? [sql`upper(trim(${eleve.ine})) = ${ine}`] : []),
+  ];
+  const rows = await db
+    .select({ id: eleve.id, ine: eleve.ine, folderName: eleve.folderName, nom: eleve.nom, prenom: eleve.prenom })
+    .from(eleve)
+    .where(and(eq(eleve.etablissementId, etablissementId), or(...conds)))
+    .limit(50);
+  const byFolder = folder ? rows.find((r) => r.folderName.trim() === folder) : undefined;
+  if (byFolder) return byFolder.id;
+  const byIne = ine ? rows.find((r) => String(r.ine || "").trim().toUpperCase() === ine) : undefined;
+  if (byIne) return byIne.id;
+  const nom = normalizeInternatPersonPart(ref.nom);
+  const prenom = normalizeInternatPersonPart(ref.prenom);
+  const byName = rows.filter(
+    (r) => normalizeInternatPersonPart(r.nom) === nom && normalizeInternatPersonPart(r.prenom) === prenom,
+  );
+  return byName.length === 1 ? byName[0]!.id : null;
+}
+
+/**
+ * Pointages d'un interne dans les appels du soir VALIDÉS (page « Appel du soir »).
+ * Les appels encore ouverts sont ignorés : leurs lignes sont pré-remplies « présent ».
+ * Les lignes d'un élève parti ce jour-là (week-end, voyage) sont aussi ignorées.
+ */
+export async function listAppelsSoirValidesPourInterne(
+  etablissementId: string,
+  ref: { ine?: string; folderName?: string; nom: string; prenom: string },
+  range: { from?: string; to?: string },
+): Promise<
+  Array<{ date: string; marque: InternatAppelMarque; note: string | null; valideAt: string | null }>
+> {
+  const eleveId = await findEleveIdForInterne(etablissementId, ref);
+  if (!eleveId) return [];
+  const db = getDb();
+  const conds = [
+    eq(internatAppelLigne.etablissementId, etablissementId),
+    eq(internatAppelLigne.eleveId, eleveId),
+    eq(internatAppel.statut, "validee"),
+    ...(range.from ? [gte(internatAppel.dateAppel, range.from)] : []),
+    ...(range.to ? [lte(internatAppel.dateAppel, range.to)] : []),
+  ];
+  const rows = await db
+    .select({
+      date: internatAppel.dateAppel,
+      marque: internatAppelLigne.marque,
+      note: internatAppelLigne.note,
+      valideAt: internatAppel.valideAt,
+    })
+    .from(internatAppelLigne)
+    .innerJoin(
+      internatAppel,
+      and(
+        eq(internatAppel.id, internatAppelLigne.appelId),
+        eq(internatAppel.etablissementId, etablissementId),
+      ),
+    )
+    .where(and(...conds))
+    .orderBy(asc(internatAppel.dateAppel))
+    .limit(400);
+
+  const out: Array<{ date: string; marque: InternatAppelMarque; note: string | null; valideAt: string | null }> = [];
+  for (const r of rows) {
+    const date = String(r.date).slice(0, 10);
+    const hors = await listEleveIdsHorsInternatLeJour(etablissementId, date);
+    if (hors.has(eleveId)) continue;
+    out.push({
+      date,
+      marque: toMarque(r.marque),
+      note: r.note,
+      valideAt: r.valideAt ? new Date(r.valideAt).toISOString() : null,
+    });
+  }
+  return out;
 }
 
 /** Valide l’appel du soir. Update unitaire — pas de DELETE. */

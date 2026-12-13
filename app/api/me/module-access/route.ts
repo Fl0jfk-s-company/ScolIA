@@ -86,6 +86,17 @@ export async function GET() {
       } catch {
         /* ignore */
       }
+      // Remplacements : la gestionnaire est désignée dans les réglages du module, pas par un rôle.
+      try {
+        if (!moduleIds.includes("remplacements")) {
+          const { isRemplacementsGestionnaire } = await import("@/app/lib/remplacements-db");
+          const metierId =
+            appUserEarly.user.externalUserId || appUserEarly.user.businessUserId;
+          if (await isRemplacementsGestionnaire(metierId)) moduleIds.push("remplacements");
+        }
+      } catch {
+        /* ignore */
+      }
       try {
         const {
           isPortesOuvertesToolEnabled,

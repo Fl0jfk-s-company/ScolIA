@@ -339,8 +339,8 @@ export const ORGANIGRAM_PASTORAL: OrganigramBlock = {
       photoUrl:scolaImageUrl("organigram/DUBOC+CELINE.jpg"),
       role: "Référent·e pastorale", missions: ["À compléter. "] },
     { id: "past-2",
-      firstName: "Charlotte",
-      lastName: "MASSET",
+      firstName: "Soeur",
+      lastName: "EULALIE",
       photoUrl:"",
       role: "Membre équipe pastorale", missions: ["À compléter. "] },
     { id: "past-3", 
@@ -400,7 +400,7 @@ export const ORGANIGRAM_TUTELLE: OrganigramBlock = {
     {
       id: "tutelle-2",
       firstName: "Jean-Sébastien",
-      lastName: "DOUERE",
+      lastName: "DOUHERET",
       photoUrl:"",
       role: "Tutelle — référent·e congrégationnel·le",
       missions: [

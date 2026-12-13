@@ -12,12 +12,17 @@ import ModuleTabFallback from "@/app/components/module-chrome/ModuleTabFallback"
 import ModuleTabNav from "@/app/components/module-chrome/ModuleTabNav";
 import { useIsOrgAdmin } from "@/app/hooks/useIsOrgAdmin";
 
+const SpeChoixStaffTab = dynamic(
+  () => import("@/app/components/spe-choix/SpeChoixStaffTab"),
+  { ssr: false, loading: () => <ModuleTabFallback /> },
+);
+
 const DomainPlanningSettingsTab = dynamic(
   () => import("@/app/components/domain-planning/DomainPlanningSettingsTab"),
   { ssr: false, loading: () => <ModuleTabFallback /> },
 );
 
-type DomainPlanningTab = "positionnements" | "settings";
+type DomainPlanningTab = "positionnements" | "specialites" | "settings";
 
 type DomainSummary = {
   id: string;
@@ -62,13 +67,16 @@ function DomainPlanningPageContent() {
             label: "Positionnements",
             dataAttrs: { "data-domain-planning-tab": "reservation" },
           },
+          { id: "specialites", label: "Choix de spécialités", hidden: !canAccessSettings },
           { id: "settings", label: "Paramétrage", hidden: !canAccessSettings },
         ]}
         active={activeTab}
         onChange={setActiveTab}
       />
 
-      {activeTab === "settings" && canAccessSettings ? (
+      {activeTab === "specialites" && canAccessSettings ? (
+        <SpeChoixStaffTab />
+      ) : activeTab === "settings" && canAccessSettings ? (
         <DomainPlanningSettingsTab />
       ) : (
         <>

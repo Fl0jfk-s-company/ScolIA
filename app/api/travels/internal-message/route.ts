@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { requireModule } from "@/app/lib/intranet-auth";
 import { loadAppConfig } from "@/app/lib/app-config";
 import { requireTenantId } from "@/app/lib/tenant-scope";
-import { getTravelTrip } from "@/app/lib/travels-storage";
+import { getTravelTrip, listTravelsForEtablissement } from "@/app/lib/travels-storage";
 import {
   insertTravelInternalMessage,
   markTravelThreadRead,
+  markTravelThreadsRead,
 } from "@/app/lib/travel-message-unread-db";
 import {
   canUseTravelInternalThread,
@@ -16,6 +17,7 @@ import {
 import { userIsAnyDirection } from "@/app/lib/establishment-catalog";
 import { travelsDbReady } from "@/app/lib/travel-db";
 import { resolveMemberProfileById } from "@/app/lib/members-db";
+import { notifyTravelThreadMessage } from "@/app/lib/travels-thread-notify";
 import type { AppUser } from "@/app/lib/app-session";
 
 async function resolveThreadContext() {
@@ -91,6 +93,17 @@ export async function POST(req: Request) {
       text,
     });
 
+    // E-mail aux autres participants du fil (créateur, compta, direction). Ne lève jamais.
+    await notifyTravelThreadMessage({
+      trip,
+      etablissementId: etabId,
+      authorUserIds: [ctx.user.id, ...(viewer.extraUserIds ?? [])],
+      authorEmail: ctx.user.email,
+      authorLabel: userLabel,
+      roleLabel,
+      text,
+    });
+
     const updated = await getTravelTrip(trip.id);
     return NextResponse.json({
       success: true,
@@ -108,7 +121,26 @@ export async function PATCH(req: Request) {
   if (!ctx.ok) return ctx.response;
 
   try {
-    const body = (await req.json()) as { tripId?: string };
+    const body = (await req.json()) as { tripId?: string; all?: boolean };
+
+    // « Tout marquer comme lu » : seulement les fils internes des séjours accessibles.
+    if (body.all === true) {
+      const appConfig = await loadAppConfig();
+      const establishments = appConfig.establishments ?? [];
+      const viewer = travelThreadViewerFromStaff(ctx.user);
+      const trips = await listTravelsForEtablissement(ctx.etablissementId);
+      const travelIds = trips
+        .filter((t) => canUseTravelInternalThread(t, viewer, establishments))
+        .map((t) => t.id);
+      const etabId = (await travelsDbReady()) || ctx.etablissementId;
+      const marked = await markTravelThreadsRead({
+        etablissementId: etabId,
+        travelIds,
+        userId: ctx.user.id,
+      });
+      return NextResponse.json({ success: true, marked });
+    }
+
     const tripId = String(body.tripId || "").trim();
     if (!tripId) return NextResponse.json({ error: "tripId requis" }, { status: 400 });
 

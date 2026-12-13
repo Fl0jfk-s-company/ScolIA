@@ -7,6 +7,7 @@ import { internatEtablissementFromRaw, newId } from "@/app/lib/internat-types";
 import { loadAppConfig } from "@/app/lib/app-config";
 import { buildEleveFolderName, type EleveConfig } from "@/app/lib/eleves-config";
 import { isRegimeInterne } from "@/app/lib/eleve-regime";
+import { isEleveSortantEtablissement } from "@/app/lib/eleve-actif-shared";
 import {
   dedupeInternatStudents,
   internatStudentMatchesRoster,
@@ -383,7 +384,10 @@ export function elevesAsInternatRosterEntries(eleves: EleveConfig[]): InternatRo
 
 /** Convertit des élèves du référentiel (filtrés internes) en entrées roster. */
 export function elevesToInternatRosterEntries(eleves: EleveConfig[]): InternatRosterEntry[] {
-  return elevesAsInternatRosterEntries(eleves.filter((e) => isRegimeInterne(e.regime)));
+  // Un interne sorti de l’établissement (statut ancien / date de sortie passée) quitte l’internat.
+  return elevesAsInternatRosterEntries(
+    eleves.filter((e) => isRegimeInterne(e.regime) && !isEleveSortantEtablissement(e)),
+  );
 }
 
 /**
@@ -423,7 +427,11 @@ export async function syncOneEleveInternatRegime(
     )
     .filter((i) => i >= 0);
 
-  const wantsInterne = isRegimeInterne(eleve.regime);
+  const sortiEtablissement = isEleveSortantEtablissement(eleve);
+  const wantsInterne = isRegimeInterne(eleve.regime) && !sortiEtablissement;
+  const motifSortie = sortiEtablissement
+    ? `Sortie de l’établissement${eleve.dateSortie ? ` le ${eleve.dateSortie}` : ""}`
+    : `Changement de régime — ${eleve.regime || "non interne"}`;
 
   if (!wantsInterne) {
     if (matchIndexes.length === 0 && removedDuplicates === 0) {
@@ -437,15 +445,15 @@ export async function syncOneEleveInternatRegime(
         ...prev,
         actif: false,
         sortieAt: now,
-        sortieMotif: `Changement de régime — ${eleve.regime || "non interne"}`,
+        sortieMotif: motifSortie,
         updatedAt: now,
         history: [
           ...(prev.history || []),
           {
             at: now,
             by: appliedBy,
-            action: "SORTIE_REGIME",
-            note: eleve.regime || "non interne",
+            action: sortiEtablissement ? "SORTIE_ETABLISSEMENT" : "SORTIE_REGIME",
+            note: sortiEtablissement ? motifSortie : eleve.regime || "non interne",
           },
         ],
       };

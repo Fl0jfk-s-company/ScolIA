@@ -1,5 +1,6 @@
 "use client";
 
+import { ouvrirUrlSecurisee } from "@/app/lib/open-secure-url";
 import { useSessionUser } from "@/app/hooks/useAppUser";
 import dynamic from "next/dynamic";
 import { useState, useEffect, useRef, useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
@@ -34,11 +35,22 @@ import type { TravelsHubTab, TravelsTrip } from "@/app/lib/travels-types";
 import { uploadTravelDocument } from "@/app/lib/travels-upload-client";
 import { TRAVELS_HUB_TABS, TRAVELS_STATUS_LABELS } from "@/app/lib/travels-types";
 import { getTripNextGuidance } from "@/app/lib/travels-next-guidance";
+import { familyPageReadiness, isWorkflowV2, todayIsoParis, validatePriceBlock } from "@/app/lib/travels-v2";
+import {
+  TripFamilyPagePanel,
+  TripOpenRegistrationsModal,
+  TripPriceBlockEditor,
+  type SaveResult,
+} from "@/app/components/travels/hub/TripFamilyPagePanel";
+import { TripClosurePanel } from "@/app/components/travels/hub/TripClosurePanel";
+import { TripRegistrationsPanel } from "@/app/components/travels/hub/TripRegistrationsPanel";
+import type { TravelsFamilyPage, TravelsParentCalendar, TravelsPriceBlock } from "@/app/lib/travels-types";
 import { canSelectBusQuoteWithoutSignature } from "@/app/lib/travels-bus-quote-permissions";
 import { normalizeTravelImageUrl } from "@/app/lib/travels-image-url";
 import { orderEmailForQuote } from "@/app/lib/travels-transport-shared";
 import { TripActionsPanel } from "@/app/components/travels/hub/TripActionsPanel";
-import { TravelsAssistanceButton } from "@/app/components/travels/TravelsAssistanceButton";
+import { TripFeedLink } from "@/app/components/travels/feed/TripFeedLink";
+import { TravelsAssistanceMenu } from "@/app/components/travels/TravelsAssistanceMenu";
 import { TripAmendmentJournal } from "@/app/components/travels/hub/TripAmendmentJournal";
 import { TripDecisionHubPanel } from "@/app/components/travels/hub/TripDecisionHubPanel";
 import { TripDetailsModals } from "@/app/components/travels/hub/TripDetailsModals";
@@ -140,6 +152,12 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
   const comptaTabAutoOpened = useRef<string | null>(null);
   const tripStatusRef = useRef(trip?.status);
   tripStatusRef.current = trip?.status;
+  const tripRef = useRef(trip);
+  tripRef.current = trip;
+  /** Dernier message d’erreur renvoyé par /api/travels/update (utilisé par le circuit v2). */
+  const lastSaveErrorRef = useRef<string | null>(null);
+  const isV2 = isWorkflowV2(trip);
+  const [showOpenRegistrations, setShowOpenRegistrations] = useState(false);
   const [draftCoutTotal, setDraftCoutTotal] = useState("");
   const [cuisineModalStandalone, setCuisineModalStandalone] = useState(false);
   const [draftCuisineDetails, setDraftCuisineDetails] = useState<ReturnType<typeof emptyCuisineDetails> | null>(null);
@@ -195,6 +213,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
       if (t.id === "cuisine" && !hasCuisine) return false;
       if (t.id === "communication" && !hasEleves) return false;
       if (t.id === "compta" && !canAccessComptaTab) return false;
+      if (t.id === "familypage" && !isWorkflowV2(trip)) return false;
       return true;
     }).map((t) => t.id);
     if (!allowed.includes(hubTab)) setHubTab("overview");
@@ -222,26 +241,22 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
   }, [trip, remindersFocus]);
 
   const openSecureFile = async (fileUrl: string, s3Key?: string | null) => {
-    const newWindow = window.open("", "_blank");
     try {
-      const res = await fetch("/api/travels/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileUrl, s3Key: s3Key || undefined }),
+      // iPhone / iPad / application installée : pas d'onglet vide (il restait sur about:blank).
+      await ouvrirUrlSecurisee(async () => {
+        const res = await fetch("/api/travels/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileUrl, s3Key: s3Key || undefined }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.signedUrl) {
+          throw new Error(data?.error || "Impossible d'ouvrir le document.");
+        }
+        return String(data.signedUrl);
       });
-      const data = await res.json();
-      if (!res.ok || !data.signedUrl) {
-        throw new Error(data?.error || "Impossible d'ouvrir le document.");
-      }
-      if (newWindow) {
-        newWindow.location.href = data.signedUrl;
-        newWindow.focus();
-      } else {
-        window.location.href = data.signedUrl;
-      }
     } catch (err) {
       console.error(err);
-      if (newWindow) newWindow.close();
       alert(err instanceof Error ? err.message : "Erreur lors de l'ouverture du fichier.");
     }
   };
@@ -309,11 +324,50 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
         setPendingRemovedAttachmentKeys([]);
         return true;
       }
+      if (isWorkflowV2(updatedTrip) || isWorkflowV2(trip)) {
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        lastSaveErrorRef.current = errPayload?.error || null;
+      }
       return false;
     } catch (err) {
       console.error("Erreur sauvegarde:", err);
       return false;
     }
+  };
+  /** v2 : enregistre la page des familles (texte, pièces, date limite). Contrôles complets côté serveur. */
+  const saveFamilyPage = async (page: TravelsFamilyPage, parentCalendar: TravelsParentCalendar): Promise<SaveResult> => {
+    lastSaveErrorRef.current = null;
+    const ok = await saveUpdates({
+      ...trip,
+      data: {
+        ...trip.data,
+        parentCalendar,
+        familyPage: {
+          ...page,
+          authorName: user?.fullName || page.authorName,
+          authorId: user?.id || page.authorId,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+    return ok ? { ok } : { ok, error: lastSaveErrorRef.current || undefined };
+  };
+  /** v2 : bloc prix saisi par la compta (refusé par le serveur pour tout autre rôle). */
+  const savePriceBlock = async (block: TravelsPriceBlock): Promise<SaveResult> => {
+    lastSaveErrorRef.current = null;
+    const ok = await saveUpdates({
+      ...trip,
+      data: {
+        ...trip.data,
+        priceBlock: {
+          ...block,
+          authorName: user?.fullName || undefined,
+          authorId: user?.id || undefined,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+    return ok ? { ok } : { ok, error: lastSaveErrorRef.current || undefined };
   };
   const CIRCULAR_ATTACHMENT_NAME = "📄 Circulaire Parents";
   const isCircularAttachment = (file: { name?: string }) =>
@@ -387,9 +441,35 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
       setLoadingAction(null);
     }
   };
+  /** v2 : la validation finale ouvre les inscriptions des familles (aucun envoi dans ce lot). */
+  const confirmOpenRegistrations = async () => {
+    if (!canSign && !isGlobalAdmin) {
+      return alert("Seule la direction de l'établissement concerné (ou un administrateur général) peut ouvrir les inscriptions.");
+    }
+    const readiness = familyPageReadiness(trip.data, todayIsoParis());
+    if (!readiness.ready) return alert(readiness.problems.join("\n"));
+    setLoadingAction("final-validation");
+    lastSaveErrorRef.current = null;
+    try {
+      await handleAction("INSCRIPTIONS_OUVERTES", "Validation finale — inscriptions des familles ouvertes", {
+        familyPage: {
+          ...(trip.data.familyPage || { documents: [] }),
+          openedAt: new Date().toISOString(),
+          openedBy: user?.fullName || undefined,
+        },
+      });
+    } finally {
+      setShowOpenRegistrations(false);
+      setLoadingAction(null);
+    }
+  };
   const handleFinalValidation = async () => {
     if (!canSign && !isGlobalAdmin) {
       return alert("Vous n'êtes pas autorisé(e) à valider ce dossier.");
+    }
+    if (isWorkflowV2(trip)) {
+      setShowOpenRegistrations(true);
+      return;
     }
     setLoadingAction("final-validation");
     try {
@@ -619,7 +699,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
     if (saved) setPendingRemovedAttachmentKeys([]);
     setIsEditing(false);
     setLoadingAction(null);
-    if (!saved) alert("Impossible d'enregistrer la modification. Réessayez.");
+    if (!saved) alert((isWorkflowV2(source) && lastSaveErrorRef.current) || "Impossible d'enregistrer la modification. Réessayez.");
   };
 
   const skipTransportToCompta = async () => {
@@ -664,6 +744,13 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
   const onComptaValidateBudget = useCallback(
     async (sheet: TravelsComptaSheet) => {
       if (tripStatusRef.current !== "EN_ATTENTE_COMPTA") return;
+      if (isWorkflowV2(tripRef.current)) {
+        const pb = validatePriceBlock(tripRef.current.data.priceBlock);
+        if (!pb.ok) {
+          alert(pb.error + "\n\nEnregistrez d'abord le bloc prix (en haut de l'onglet Compta).");
+          return;
+        }
+      }
       const finalSheet = computeComptaSheetDerived(sheet);
       const total = finalSheet.depensesTotal;
       const perStudent = comptaDefinitiveCostPerStudent(finalSheet);
@@ -680,15 +767,22 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
       ) {
         return;
       }
-      await handleAction("EN_ATTENTE_DIR_FINAL", "Budget validé par la comptabilité", {
-        comptaSheet: {
-          ...finalSheet,
-          budgetValidatedAt: new Date().toISOString(),
+      // tripRef.current : dossier À JOUR (ce callback est mémorisé au premier rendu ; sans ça, un bloc prix
+      // enregistré pendant la session serait écrasé par l'ancienne version du dossier).
+      await handleAction(
+        "EN_ATTENTE_DIR_FINAL",
+        "Budget validé par la comptabilité",
+        {
+          comptaSheet: {
+            ...finalSheet,
+            budgetValidatedAt: new Date().toISOString(),
+          },
+          nbEleves: finalSheet.nbEleves,
+          finalTotalCost: total,
+          costPerStudent: perStudent ?? "",
         },
-        nbEleves: finalSheet.nbEleves,
-        finalTotalCost: total,
-        costPerStudent: perStudent ?? "",
-      });
+        tripRef.current,
+      );
     },
     // handleAction volontairement hors deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -697,7 +791,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
 
   const handleCancelModificationRequest = async () => {
     if (trip.status !== "BESOIN_MODIFICATION" || loadingAction) return;
-    if (!canSign && !isCompta) return;
+    if (!canSign && !isCompta && !isAdministratif && !isGlobalAdmin) return;
     const restoreStatus = trip.data?.previousStatus || "EN_ATTENTE_DIR_INITIAL";
     const stepLabel = TRAVELS_STATUS_LABELS[restoreStatus] || restoreStatus;
     if (
@@ -777,8 +871,41 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
     }
   };
 
-  const requestAmendedBusQuote = async (opts?: { skipConfirm?: boolean; tripRef?: any }) => {
-    if (!isOwner && !canSign) return alert("Vous n'êtes pas autorisé(e) à relancer une demande de devis.");
+  const cancelSignedBusQuote = async () => {
+    if (!canSign && !isGlobalAdmin) {
+      return alert("Seule la direction de l'établissement concerné peut annuler un devis signé.");
+    }
+    const provider = String(trip.data?.selectedBusQuote?.providerName || "le transporteur");
+    if (
+      !confirm(
+        `Annuler le devis signé de ${provider} ? Un e-mail d'annulation lui sera envoyé et vous pourrez choisir un autre devis.`,
+      )
+    ) {
+      return;
+    }
+    const reason = (prompt("Motif de l'annulation (facultatif, transmis au transporteur) :") || "").trim();
+    setLoadingAction("cancel-signed-quote");
+    try {
+      const res = await fetch("/api/travels/cancel-signed-bus-quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tripId: trip.id, reason }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload?.error || "Annulation impossible.");
+      setTrip(payload.trip);
+      setEditedData(payload.trip?.data);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Erreur lors de l'annulation du devis signé.");
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const requestAmendedBusQuote = async (opts?:{ skipConfirm?: boolean; tripRef?: any }) => {
+    if (!isOwner && !canSign && !isAdministratif && !isGlobalAdmin) {
+      return alert("Vous n'êtes pas autorisé(e) à relancer une demande de devis.");
+    }
     const tripRef = opts?.tripRef || trip;
     if (isEditing && !opts?.skipConfirm) {
       return alert("Enregistrez d'abord les modifications d'effectif avant d'envoyer l'avenant.");
@@ -1570,7 +1697,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
   const datesChanged = datesChangedSinceSnapshot(trip.data, trip.data.transportDateSnapshot);
   const canRequestAmendedQuote =
     withBusLogistics &&
-    (isOwner || canSign) &&
+    (isOwner || canSign || isAdministratif || isGlobalAdmin) &&
     Boolean(transportSnapshot || trip.data?.selectedBusQuote || trip.data?.signedQuoteUrl);
   const canRemindTransportQuotes =
     withBusLogistics &&
@@ -1587,6 +1714,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
     if (t.id === "cuisine" && !hasCuisineOrder) return false;
     if (t.id === "communication" && participantCount === 0) return false;
     if (t.id === "compta" && !canAccessComptaTab) return false;
+    if (t.id === "familypage" && !isV2) return false;
     return true;
   });
   const documentCount =
@@ -1602,8 +1730,22 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
     communication: trip.data.parentComLogs?.length || undefined,
     messages: trip.unreadInternalCount || undefined,
   };
-  const currentSteps =
-    trip.type === "COMPLEX"
+  const currentSteps = isV2
+    ? withBusLogistics
+      ? [
+          { n: "1", label: "Pédagogie", key: "EN_ATTENTE_DIR_INITIAL" },
+          { n: "2", label: "Devis transport + page familles", key: "PROF_LOGISTICS" },
+          { n: "3", label: "Finances", key: "EN_ATTENTE_COMPTA" },
+          { n: "4", label: "Validation finale", key: "EN_ATTENTE_DIR_FINAL" },
+          { n: "5", label: "Inscriptions des familles", key: "INSCRIPTIONS_OUVERTES" },
+        ]
+      : [
+          { n: "1", label: "Pédagogie", key: "EN_ATTENTE_DIR_INITIAL" },
+          { n: "2", label: "Finances + page familles", key: "EN_ATTENTE_COMPTA" },
+          { n: "3", label: "Validation finale", key: "EN_ATTENTE_DIR_FINAL" },
+          { n: "4", label: "Inscriptions des familles", key: "INSCRIPTIONS_OUVERTES" },
+        ]
+    : trip.type === "COMPLEX"
       ? withBusLogistics
         ? [
             { n: "1", label: "Pédagogie", key: "EN_ATTENTE_DIR_INITIAL" },
@@ -1629,7 +1771,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
         ];
   const reopenStepOptions: { value: string; label: string }[] = [];
   for (const s of currentSteps) {
-    if (s.key === "VALIDE" || s.key === "FINALISE_DIR_ATTENTE_ELEVES") continue;
+    if (s.key === "VALIDE" || s.key === "FINALISE_DIR_ATTENTE_ELEVES" || s.key === "INSCRIPTIONS_OUVERTES") continue;
     reopenStepOptions.push({ value: s.key, label: s.label });
   }
   if (withBusLogistics && !reopenStepOptions.some((o) => o.value === "EN_ATTENTE_BUS_SIGNATURE")) {
@@ -1699,14 +1841,14 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
           icon="⚠️"
           title="Modifications demandées"
           action={
-            isOwner || canSign || isCompta ? (
+            isOwner || canSign || isCompta || isAdministratif || isGlobalAdmin ? (
               <div className="flex flex-wrap gap-2 shrink-0">
-                {isOwner && (
+                {(isOwner || isAdministratif || isGlobalAdmin) && (
                   <TripButton variant="warning" onClick={() => setIsEditing(true)}>
-                    Modifier mon dossier
+                    {isOwner ? "Modifier mon dossier" : "Modifier le dossier"}
                   </TripButton>
                 )}
-                {(canSign || isCompta) && (
+                {(canSign || isCompta || isAdministratif || isGlobalAdmin) && (
                   <TripButton variant="secondary" onClick={handleCancelModificationRequest}>
                     Annuler la demande
                   </TripButton>
@@ -1744,7 +1886,12 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
           typeof trip.imageAttributionUrl === "string" ? trip.imageAttributionUrl : null
         }
         headerActions={
-          <TravelsAssistanceButton status={assistanceCardStatus} size="md" />
+          <>
+            <TravelsAssistanceMenu tripId={trip.id} status={assistanceCardStatus} />
+            {trip.status === "VALIDE" || trip.status === "FINALISE_DIR_ATTENTE_ELEVES" ? (
+              <TripFeedLink tripId={trip.id} />
+            ) : null}
+          </>
         }
       />
 
@@ -1889,6 +2036,18 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
         </TripAlert>
       )}
 
+      {hubTab === "familypage" && isV2 && (
+        <>
+          <TripFamilyPagePanel
+            trip={trip}
+            canEditPage={isOwner || isAdministratif || isGlobalAdmin || canSign}
+            saveFamilyPage={saveFamilyPage}
+          />
+          {trip.data.familyPage?.openedAt ? <TripClosurePanel tripId={trip.id} userName={user?.fullName || undefined} /> : null}
+          {trip.data.familyPage?.openedAt ? <TripRegistrationsPanel tripId={trip.id} /> : null}
+        </>
+      )}
+
       {hubTab === "transport" && withBusLogistics && (
         <TripTransportHubPanel
           trip={trip}
@@ -1924,6 +2083,8 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
           setTransportReplyBody={setTransportReplyBody}
           transportReplyBusy={transportReplyBusy}
           setTransportReplyBusy={setTransportReplyBusy}
+          canCancelSignedQuote={canSign || isGlobalAdmin}
+          cancelSignedBusQuote={cancelSignedBusQuote}
         />
       )}
       {hubTab === "overview" && (
@@ -2023,6 +2184,10 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
         />
       )}
 
+      {hubTab === "compta" && canAccessComptaTab && !isEditing && isV2 && (
+        <TripPriceBlockEditor trip={trip} canEdit={isCompta} onSave={savePriceBlock} />
+      )}
+
       {hubTab === "compta" && canAccessComptaTab && !isEditing && (
         <TravelsComptaSheetForm
           tripId={trip.id}
@@ -2053,6 +2218,7 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
           seriesId={seriesId}
           validateSeriesPedagogy={validateSeriesPedagogy}
           handleFinalValidation={handleFinalValidation}
+          isWorkflowV2={isV2}
           handleRegenerateCircular={handleRegenerateCircular}
           reopenStepOptions={reopenStepOptions}
           selectedReopenStep={selectedReopenStep}
@@ -2075,6 +2241,15 @@ export function TripDetailsLoaded({ trip, setTrip }: TripDetailsLoadedProps) {
         >
           Retirer uniquement ce créneau sans modifier les autres dossiers de la série.
         </TripAlert>
+      )}
+
+      {showOpenRegistrations && isV2 && (
+        <TripOpenRegistrationsModal
+          trip={trip}
+          busy={loadingAction === "final-validation" || loadingAction === "action"}
+          onCancel={() => setShowOpenRegistrations(false)}
+          onConfirm={() => void confirmOpenRegistrations()}
+        />
       )}
 
       <TripDetailsModals

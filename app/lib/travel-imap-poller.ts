@@ -6,6 +6,7 @@ import { getDataS3ClientForTenantSlug } from "@/app/lib/s3-clients";
 import { getPlatformImapConfig } from "@/app/lib/tenant-mail";
 import { resolveTenantBySlug } from "@/app/lib/tenant-registry";
 import { ocrPdfBytes } from "@/app/lib/travel-devis-ocr";
+import { ingestStageReplyMail, stageReplyRefFromMail } from "@/app/lib/stage-reply-ingest";
 import { ingestTravelEmail, type TravelEmailIngestResult } from "@/app/lib/travel-email-ingest";
 import { extractTenantSlugFromEmailHeaders } from "@/app/lib/travel-email-routing";
 import { resolveTenantSlugWithMistral } from "@/app/lib/travel-tenant-match";
@@ -149,7 +150,31 @@ export async function pollTravelImapInbox(options?: {
             summary.errors.push({ messageId: messageIdLabel, err: "download_vide" });
             continue;
           }
-          const parsed = await simpleParser(downloaded.content);
+          const chunks: Buffer[] = [];
+          for await (const chunk of downloaded.content) chunks.push(Buffer.from(chunk));
+          const rawEmail = Buffer.concat(chunks);
+          const parsed = await simpleParser(rawEmail);
+
+          // Réponses aux conventions de stage : à traiter avant la logique voyages.
+          const stageRef = stageReplyRefFromMail(parsed);
+          if (stageRef) {
+            const outcome = await ingestStageReplyMail(stageRef, parsed, rawEmail);
+            // Dossier introuvable : jamais dans le traitement voyages (OCR, IA). Le message
+            // reste dans la boîte, marqué d'un drapeau pour être traité à la main.
+            if (outcome === "unknown") {
+              summary.errors.push({
+                messageId: stableMessageId(parsed, uid),
+                err: "reponse_stage_non_rattachee",
+              });
+            }
+            await client.messageFlagsAdd(
+              uid,
+              outcome === "unknown" ? ["\\Seen", "\\Flagged"] : ["\\Seen"],
+              { uid: true },
+            );
+            summary.processed += 1;
+            continue;
+          }
           const emailMessageId = stableMessageId(parsed, uid);
           const fromEmail = fromAddress(parsed);
           const subject = parsed.subject || "";

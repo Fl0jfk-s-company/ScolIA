@@ -8,7 +8,12 @@ import StageOtpCodeInput from "@/app/components/stages/StageOtpCodeInput";
 import StageScheduleEditor from "@/app/components/stages/StageScheduleEditor";
 import StageOutOfPeriodAlert from "@/app/components/stages/StageOutOfPeriodAlert";
 import StageDiscussionChat from "@/app/components/stages/StageDiscussionChat";
-import type { StageDiscussionMessage, StageSchedule } from "@/app/lib/stage-types";
+import StageCompanyDetailsForm from "@/app/components/stages/StageCompanyDetailsForm";
+import type {
+  StageCompanyDetails,
+  StageDiscussionMessage,
+  StageSchedule,
+} from "@/app/lib/stage-types";
 import type { StagePeriodAlignment } from "@/app/lib/stage-period-alignment";
 import { STAGE_CANCELLED_PUBLIC_MESSAGE } from "@/app/lib/stage-types";
 
@@ -48,12 +53,23 @@ type SignView = {
     signedBy?: string;
     reviewStatus?: string;
     signMethod?: string;
+    /** Document papier reçu, pas encore vérifié par l'établissement. */
+    paperPendingSince?: string | null;
+  };
+  /** Présent uniquement pour le tuteur de stage. */
+  emergencyContacts?: {
+    parents: Array<{ label: string; phone?: string; email?: string }>;
+    school?: { phone?: string; email?: string };
   };
   isExternalSigner: boolean;
   stampsPdf: boolean;
   needsDrawnSignature: boolean;
   hasStoredReferentSignature: boolean;
   canRequestScheduleChange?: boolean;
+  canRequestCompanyChange?: boolean;
+  /** Présent uniquement pour le tuteur et le RH. */
+  companyDetails?: StageCompanyDetails | null;
+  companyChangeRequest?: { requestedByLabel: string; summary: string } | null;
   canDiscuss?: boolean;
   discussionMessages?: StageDiscussionMessage[];
   periodAlignment?: StagePeriodAlignment | null;
@@ -180,6 +196,7 @@ export default function StagePublicSignerClient() {
   const [codeSent, setCodeSent] = useState(false);
   const [codeHint, setCodeHint] = useState<string | null>(null);
   const [editSchedule, setEditSchedule] = useState(false);
+  const [editCompany, setEditCompany] = useState(false);
   const [draftSchedule, setDraftSchedule] = useState<StageSchedule | null>(null);
   const [scheduleNote, setScheduleNote] = useState("");
   const [scheduleMsg, setScheduleMsg] = useState<string | null>(null);
@@ -244,6 +261,34 @@ export default function StagePublicSignerClient() {
           "Demande envoyée à l'établissement. Les signatures sont suspendues jusqu'à validation.",
       );
       setEditSchedule(false);
+      await load(token);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCompanyChange(details: StageCompanyDetails, note: string) {
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    setScheduleMsg(null);
+    try {
+      const res = await fetch("/api/stages/public/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "request_company_change",
+          token,
+          details,
+          note: note.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Envoi impossible");
+      setScheduleMsg(data.message || "Correction envoyée à l'établissement.");
+      setEditCompany(false);
       await load(token);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Erreur");
@@ -332,7 +377,9 @@ export default function StagePublicSignerClient() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Erreur");
-      setDone(true);
+      // Un document papier ne vaut signature qu'après vérification.
+      if (!data.paperPending) setDone(true);
+      else setPaperFile(null);
       await load(token);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Erreur");
@@ -427,6 +474,69 @@ export default function StagePublicSignerClient() {
           </div>
         </div>
 
+        {view.emergencyContacts &&
+          (view.emergencyContacts.parents.length > 0 || view.emergencyContacts.school) && (
+            <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-sm text-rose-950">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-800/80">
+                En cas d&apos;urgence
+              </p>
+              <ul className="mt-2 space-y-2">
+                {view.emergencyContacts.parents.map((p) => (
+                  <li key={p.label}>
+                    <span className="font-semibold">{p.label}</span>
+                    {p.phone && (
+                      <>
+                        {" · "}
+                        <a
+                          className="underline"
+                          href={`tel:${p.phone.replace(/[^+0-9]/g, "")}`}
+                        >
+                          {p.phone}
+                        </a>
+                      </>
+                    )}
+                    {p.email && (
+                      <>
+                        {" · "}
+                        <a className="underline" href={`mailto:${p.email}`}>
+                          {p.email}
+                        </a>
+                      </>
+                    )}
+                  </li>
+                ))}
+                {view.emergencyContacts.school && (
+                  <li>
+                    <span className="font-semibold">Établissement</span>
+                    {view.emergencyContacts.school.phone && (
+                      <>
+                        {" · "}
+                        <a
+                          className="underline"
+                          href={`tel:${view.emergencyContacts.school.phone.replace(/[^+0-9]/g, "")}`}
+                        >
+                          {view.emergencyContacts.school.phone}
+                        </a>
+                      </>
+                    )}
+                    {view.emergencyContacts.school.email && (
+                      <>
+                        {" · "}
+                        <a className="underline" href={`mailto:${view.emergencyContacts.school.email}`}>
+                          {view.emergencyContacts.school.email}
+                        </a>
+                      </>
+                    )}
+                  </li>
+                )}
+              </ul>
+              <p className="mt-2 text-xs text-rose-900/80">
+                Prévenez l&apos;établissement et les responsables de l&apos;élève. Ces coordonnées
+                sont confidentielles et réservées au suivi du stage.
+              </p>
+            </div>
+          )}
+
         <div className="mt-3 rounded-2xl border border-amber-200/70 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800/70">
             Période
@@ -485,6 +595,68 @@ export default function StagePublicSignerClient() {
             {view.scheduleChangeRequest.note ? (
               <p className="text-xs text-amber-800">Motif : {view.scheduleChangeRequest.note}</p>
             ) : null}
+          </div>
+        )}
+
+        {view.signature.paperPendingSince && !done && (
+          <div className="mt-4 rounded-xl border border-violet-300 bg-violet-50 p-4">
+            <p className="text-sm font-bold text-violet-950">Document signé bien reçu</p>
+            <p className="mt-1 text-xs leading-relaxed text-violet-900">
+              Reçu le {new Date(view.signature.paperPendingSince).toLocaleString("fr-FR")}.
+              L&apos;établissement va le vérifier avant de prendre votre signature en compte. En cas
+              d&apos;erreur, vous pouvez envoyer un nouveau document : il remplacera le précédent.
+            </p>
+          </div>
+        )}
+
+        {view.companyChangeRequest && (
+          <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-2">
+            <p className="text-sm font-bold text-amber-950">Correction de l&apos;entreprise en attente</p>
+            <p className="text-xs text-amber-900 leading-relaxed">
+              {view.companyChangeRequest.requestedByLabel} : {view.companyChangeRequest.summary}
+            </p>
+            <p className="text-xs text-amber-900 leading-relaxed">
+              Si l&apos;établissement valide, tous les signataires recevront un nouveau lien pour
+              signer la convention corrigée.
+            </p>
+          </div>
+        )}
+
+        {view.canRequestCompanyChange && view.companyDetails && (
+          <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-2">
+            <p className="text-sm font-bold text-[#1F3D2B]">Une erreur sur l&apos;entreprise ?</p>
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Raison sociale, adresse, SIRET ou activité : proposez la correction. L&apos;établissement
+              la validera ; toutes les signatures repartiront alors à zéro.
+            </p>
+            {editCompany ? (
+              <>
+                <StageCompanyDetailsForm
+                  initial={view.companyDetails}
+                  busy={busy}
+                  withNote
+                  submitLabel="Envoyer la correction"
+                  onCancel={() => {
+                    setEditCompany(false);
+                    setError(null);
+                  }}
+                  onSubmit={submitCompanyChange}
+                />
+                {error && <p className="text-sm text-rose-700">{error}</p>}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditCompany(true);
+                  setError(null);
+                  setScheduleMsg(null);
+                }}
+                className="rounded-lg border border-amber-500 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
+              >
+                Corriger les informations de l&apos;entreprise
+              </button>
+            )}
           </div>
         )}
 
@@ -581,7 +753,7 @@ export default function StagePublicSignerClient() {
 
         {signingSuspended ? (
           <p className="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-            Signature temporairement suspendue : une demande d&apos;avenant attend la validation de
+            Signature temporairement suspendue : une demande de modification attend la validation de
             l&apos;établissement. Vous pouvez échanger dans le fil de discussion ci-dessus.
           </p>
         ) : done ? (

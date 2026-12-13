@@ -14,6 +14,9 @@ import StagesBoardPanel, {
   resolveBoardQuickReviewKind,
 } from "@/app/components/stages/StagesBoardPanel";
 import StageOfflineCreateModal from "@/app/components/stages/StageOfflineCreateModal";
+import StageManualSignatureModal, {
+  type ManualSignaturePayload,
+} from "@/app/components/stages/StageManualSignatureModal";
 import StagePlatformCreateModal from "@/app/components/stages/StagePlatformCreateModal";
 import StageSignaturesDrawer, {
   type StageSignaturePanelData,
@@ -35,6 +38,15 @@ const StagesClassePanel = dynamic(() => import("@/app/components/stages/StagesCl
   ssr: false,
   loading: () => <ModuleTabFallback />,
 });
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+    reader.readAsDataURL(file);
+  });
+}
+
 const StagesSettingsPanel = dynamic(() => import("@/app/components/stages/StagesSettingsPanel"), {
   ssr: false,
   loading: () => <ModuleTabFallback />,
@@ -102,6 +114,7 @@ function StagesContent() {
     () => searchParams.get("className")?.trim() || null,
   );
   const [busy, setBusy] = useState(false);
+  const [manualSignatureId, setManualSignatureId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [hasStoredSignature, setHasStoredSignature] = useState<boolean | undefined>(undefined);
@@ -340,8 +353,8 @@ function StagesContent() {
             ? "Dépôt validé — e-mails de signature envoyés à l'élève, l'entreprise, le prof référent et la direction."
             : "Convention validée — e-mails de signature envoyés aux signataires (si SMTP configuré)."
           : detail.convention.status === "convention_deposited"
-            ? "Dépôt refusé."
-            : "Renvoyé pour correction — e-mails envoyés aux responsables légaux si possible.",
+            ? "Modification demandée — la famille doit déposer un document corrigé."
+            : "Modification demandée — e-mails envoyés aux responsables légaux si possible.",
       );
       await load();
     } catch (e: unknown) {
@@ -352,7 +365,7 @@ function StagesContent() {
   }
 
   /** Valider / refuser depuis le tableau de bord sans ouvrir le suivi classe. */
-  async function boardQuickReview(card: StagesHubBoardCard, approved: boolean) {
+  async function boardQuickReview(card: StagesHubBoardCard, approved: boolean, note?: string) {
     const kind = resolveBoardQuickReviewKind(card);
     const student =
       card.studentName ||
@@ -426,7 +439,7 @@ function StagesContent() {
       const res = await fetch(`/api/stages/conventions/${card.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, approved }),
+        body: JSON.stringify({ action, approved, note: note?.trim() || undefined }),
       });
       const data = (await res.json()) as { error?: string; message?: string };
       if (!res.ok) throw new Error(data?.error || "Erreur");
@@ -451,8 +464,8 @@ function StagesContent() {
               ? "Dépôt validé — e-mails de signature envoyés."
               : "Convention validée — signatures lancées."
             : card.status === "convention_deposited"
-              ? "Dépôt refusé."
-              : "Renvoyé pour correction.",
+              ? "Modification demandée — la famille doit déposer un document corrigé."
+              : "Modification demandée — le dossier est renvoyé à la famille.",
         );
       }
       setClasseRefreshToken((n) => n + 1);
@@ -461,6 +474,35 @@ function StagesContent() {
       setError(e instanceof Error ? e.message : "Erreur");
     } finally {
       setBoardQuickReviewBusyId(null);
+    }
+  }
+
+  /** Refus définitif avec motif (doublon…) : le dossier est clos, la famille est prévenue. */
+  async function refuseStage(conventionId: string, reason: string, fromDetail: boolean) {
+    if (!reason.trim()) return;
+    if (fromDetail) setBusy(true);
+    else setBoardQuickReviewBusyId(conventionId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/stages/conventions/${conventionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "admin_refuse", reason: reason.trim() }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data?.error || "Erreur");
+      if (fromDetail) {
+        closeDetail();
+        setAdminReviewNote("");
+      }
+      setMsg("Demande refusée — dossier clos, motif envoyé à la famille par e-mail.");
+      setClasseRefreshToken((n) => n + 1);
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      if (fromDetail) setBusy(false);
+      else setBoardQuickReviewBusyId(null);
     }
   }
 
@@ -617,6 +659,30 @@ function StagesContent() {
     }
   }
 
+  /** Erreur relancée pour être affichée à côté du champ SIRET. */
+  async function updateCompanySiret(siret: string) {
+    if (!detail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/stages/conventions/${detail.convention.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_company_siret", siret }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        convention?: typeof detail.convention;
+      };
+      if (!res.ok || !data.convention) throw new Error(data?.error || "Erreur");
+      setDetail({ ...detail, convention: data.convention });
+      setMsg("SIRET enregistré.");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function updateCompanyContacts(contacts: {
     tutorName: string;
     tutorEmail: string;
@@ -672,6 +738,52 @@ function StagesContent() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function patchCompanyDetails(payload: Record<string, unknown>) {
+    if (!detail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/stages/conventions/${detail.convention.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        message?: string;
+        convention?: typeof detail.convention;
+        signLinks?: StageConventionDetailData["signLinks"];
+      };
+      if (!res.ok || !data.convention) throw new Error(data?.error || "Erreur");
+      setDetail({
+        ...detail,
+        convention: data.convention,
+        signLinks: data.signLinks ?? detail.signLinks,
+      });
+      setMsg(data.message || "Informations de l'entreprise mises à jour.");
+      await load();
+      setClasseRefreshToken((n) => n + 1);
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Erreur";
+      setError(message);
+      throw e instanceof Error ? e : new Error(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function reviewCompanyChange(approved: boolean) {
+    if (
+      approved &&
+      !window.confirm(
+        "Appliquer cette correction ? Toutes les signatures repartent à zéro et chaque signataire devra re-signer.",
+      )
+    ) {
+      return;
+    }
+    void patchCompanyDetails({ action: "review_company_change", approved }).catch(() => undefined);
   }
 
   async function reviewScheduleChange(approved: boolean) {
@@ -885,30 +997,33 @@ function StagesContent() {
     }
   }
 
-  async function markSignatureManual(signatureId: string) {
+  async function markSignatureManual(signatureId: string, payload: ManualSignaturePayload) {
     if (!detail) return;
-    const note =
-      window.prompt(
-        "Valider manuellement (papier / hors plateforme). Note optionnelle :",
-        "Signé hors plateforme",
-      ) ?? undefined;
-    if (note === undefined) return;
     setBusy(true);
     setError(null);
     try {
+      const paperPdfBase64 = payload.file ? await readFileAsDataUrl(payload.file) : undefined;
       const res = await fetch(`/api/stages/conventions/${detail.convention.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "mark_signature_manual",
           signatureId,
-          note: note.trim() || undefined,
+          note: payload.note,
+          paperPdfBase64,
+          paperFileName: payload.file?.name,
+          presentOnPaperSignatureIds: payload.presentOnPaperSignatureIds,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Erreur");
+      setManualSignatureId(null);
       setDetail({ ...detail, convention: data.convention });
-      setMsg("Signature validée manuellement — lien invalidé.");
+      setMsg(
+        payload.file
+          ? "Signature validée — document rendu enregistré comme convention principale."
+          : "Signature validée manuellement — lien invalidé.",
+      );
       await loadDetail(detail.convention.id);
       await load();
     } catch (e: unknown) {
@@ -1115,10 +1230,11 @@ function StagesContent() {
                 onAdminEditing={setAdminEditing}
                 onConventionChange={(next) => setDetail({ ...detail, convention: next })}
                 onAdminReview={(approved) => void adminReview(approved)}
+                onAdminRefuse={(reason) => void refuseStage(detail.convention.id, reason, true)}
                 onAdminSave={() => void adminSavePreconvention()}
                 onResendSignatures={() => void resendSignatures()}
                 onResendSignature={(id) => void resendSignature(id)}
-                onMarkSignatureManual={(id) => void markSignatureManual(id)}
+                onMarkSignatureManual={(id) => setManualSignatureId(id)}
                 onRemoveSignatory={(id) => void removeSignatory(id)}
                 onRevokeSignature={(id) => void revokeSignature(id)}
                 onAddSignatory={() => void addSignatory()}
@@ -1131,6 +1247,15 @@ function StagesContent() {
                   permissions?.canReviewPreconvention
                     ? (contacts) => updateCompanyContacts(contacts)
                     : undefined
+                }
+                onUpdateCompanyDetails={
+                  permissions?.canReviewPreconvention
+                    ? (details) => patchCompanyDetails({ action: "update_company_details", details })
+                    : undefined
+                }
+                onReviewCompanyChange={reviewCompanyChange}
+                onUpdateCompanySiret={
+                  permissions?.canReviewPreconvention ? updateCompanySiret : undefined
                 }
                 onDeleteStage={
                   permissions?.canReviewPreconvention
@@ -1146,10 +1271,15 @@ function StagesContent() {
       {tab === "board" && board && (
         <StagesBoardPanel
           board={board}
+          onPaperReviewed={async () => {
+            await load();
+            setClasseRefreshToken((n) => n + 1);
+          }}
           permissions={permissions}
           onLoadDetail={(id) => void loadDetail(id)}
           onOpenSignaturesPanel={(card) => void openSignaturesPanel(card)}
-          onQuickReview={(card, approved) => void boardQuickReview(card, approved)}
+          onQuickReview={(card, approved, note) => void boardQuickReview(card, approved, note)}
+          onQuickRefuse={(card, reason) => void refuseStage(card.id, reason, false)}
           quickReviewBusyId={boardQuickReviewBusyId}
           onCreateOffline={
             permissions?.canReviewPreconvention
@@ -1190,6 +1320,16 @@ function StagesContent() {
           if (id) void loadDetail(id);
         }}
       />
+
+      {detail && manualSignatureId ? (
+        <StageManualSignatureModal
+          convention={detail.convention}
+          signatureId={manualSignatureId}
+          busy={busy}
+          onCancel={() => setManualSignatureId(null)}
+          onSubmit={(payload) => void markSignatureManual(manualSignatureId, payload)}
+        />
+      ) : null}
 
       <StageOfflineCreateModal
         open={offlineModalOpen}

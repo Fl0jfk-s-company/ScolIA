@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
+import Link from "@/app/components/ui/AppLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import ModulePageHeader from "@/app/components/module-chrome/ModulePageHeader";
 import ModulePageShell from "@/app/components/module-chrome/ModulePageShell";
@@ -18,6 +18,7 @@ import {
 import ElevePhotoLazy from "@/app/components/eleves/ElevePhotoLazy";
 import InscriptionDocsDropZone from "@/app/components/eleves/InscriptionDocsDropZone";
 import { uploadInscriptionDocuments } from "@/app/lib/inscription-docs-upload-client";
+import FamilleConnueCard, { type FamilleConnue } from "@/app/(admin)/eleves/dossiers/FamilleConnueCard";
 
 type EleveAccompagnementListDoc = {
   kind: AccompagnementKind;
@@ -143,7 +144,56 @@ export default function ElevesDossiersListClient() {
     parents: [emptyParentSlot(), emptyParentSlot()] as CreateParentSlot[],
     classe: "",
     siteId: "",
+    /** Foyer existant choisi (« C'est cette famille »), vide sinon. */
+    foyerId: "",
   });
+  const [famillesConnues, setFamillesConnues] = useState<FamilleConnue[]>([]);
+  const [famillesEcartees, setFamillesEcartees] = useState<string[]>([]);
+
+  /** Dès qu'un e-mail parent est saisi : cette famille est-elle déjà chez nous ? */
+  async function chercherFamille(parents: CreateParentSlot[]) {
+    const emails = parents.map((p) => p.email.trim()).filter((e) => e.includes("@"));
+    if (!emails.length) {
+      setFamillesConnues([]);
+      setCreateForm((f) => ({ ...f, foyerId: "" }));
+      return;
+    }
+    try {
+      const res = await fetch("/api/eleves/famille-connue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emails }),
+      });
+      if (!res.ok) return;
+      const j = (await res.json()) as { familles?: FamilleConnue[] };
+      const familles = Array.isArray(j.familles) ? j.familles : [];
+      setFamillesConnues(familles);
+      // Famille choisie qui ne correspond plus aux e-mails saisis : on l'oublie.
+      setCreateForm((f) =>
+        f.foyerId && !familles.some((fam) => fam.foyerId === f.foyerId) ? { ...f, foyerId: "" } : f,
+      );
+    } catch {
+      // Aide facultative : silencieuse si indisponible.
+    }
+  }
+
+  function choisirFamille(fam: FamilleConnue) {
+    setCreateForm((f) => {
+      const fromFoyer = fam.responsables.slice(0, 4).map((r) => ({
+        firstName: r.prenom,
+        lastName: r.nom,
+        email: r.email || "",
+        phone: r.telephone || "",
+      }));
+      const nomEnfant = fam.enfants[0]?.nom || fam.responsables[0]?.nom || "";
+      return {
+        ...f,
+        foyerId: fam.foyerId,
+        parents: fromFoyer.length ? fromFoyer : f.parents,
+        nom: f.nom.trim() ? f.nom : nomEnfant,
+      };
+    });
+  }
 
   useEffect(() => {
     const nextClasse = searchParams.get("classe")?.trim() || "";
@@ -440,6 +490,7 @@ export default function ElevesDossiersListClient() {
           parents,
           classe: createForm.classe || null,
           siteId: createForm.siteId || null,
+          foyerId: createForm.foyerId || null,
         }),
       });
       const j = (await res.json().catch(() => ({}))) as {
@@ -485,7 +536,10 @@ export default function ElevesDossiersListClient() {
         parents: [emptyParentSlot(), emptyParentSlot()],
         classe: "",
         siteId: "",
+        foyerId: "",
       });
+      setFamillesConnues([]);
+      setFamillesEcartees([]);
       // Les nouveaux dossiers sont `preinscrit` : le filtre défaut « Scolarisé »
       // les masque. On force le filtre dans l’URL de retour pour le retrouver.
       const retour = "?status=preinscrit";
@@ -529,6 +583,15 @@ export default function ElevesDossiersListClient() {
               </button>
               <Link href="/preinscription" className="text-sm font-bold text-indigo-600 hover:underline">
                 Formulaire public
+              </Link>
+              <Link href="/eleves/dossiers/foyers" className="text-sm font-bold text-indigo-600 hover:underline">
+                Foyers
+              </Link>
+              <Link
+                href="/eleves/dossiers/foyers/import"
+                className="text-sm font-bold text-indigo-600 hover:underline"
+              >
+                Importer les foyers
               </Link>
             </div>
           ) : null
@@ -581,11 +644,107 @@ export default function ElevesDossiersListClient() {
             Nouveau dossier préinscrit
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Saisissez toutes les personnes du foyer (jusqu’à 4) : chaque e-mail est reconnu pour
-            prendre un RDV d’inscription. Vous pouvez déjà déposer les pièces ici : l’IA reconnaît
-            le type et ajoute le nom de l’élève au titre.
+            Commencez par l’e-mail d’un parent : si la famille a déjà un enfant chez nous, elle est
+            reconnue et vous pouvez la reprendre (parents remplis, même foyer). Chaque e-mail sert
+            ensuite à prendre un RDV d’inscription. Vous pouvez déjà déposer les pièces ici : l’IA
+            reconnaît le type et ajoute le nom de l’élève au titre.
           </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 space-y-4">
+            <p className="text-sm font-semibold text-slate-800">1. Parents / personnes du foyer</p>
+            {createForm.parents.map((parent, index) => (
+              <div
+                key={index}
+                className="rounded-2xl border border-sky-100 bg-white/80 p-4"
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-sky-900">
+                    Parent / responsable {index + 1}
+                    {index === 0 ? (
+                      <span className="ml-2 font-normal text-slate-500">
+                        {createForm.foyerId
+                          ? "(repris du foyer)"
+                          : "(e-mail, prénom, nom et téléphone requis)"}
+                      </span>
+                    ) : null}
+                  </p>
+                  {index > 0 && createForm.parents.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => removeParentSlot(index)}
+                      className="text-xs font-semibold text-slate-500 hover:text-red-600"
+                    >
+                      Retirer
+                    </button>
+                  ) : null}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    <span className="font-semibold text-slate-800">E-mail</span>
+                    <input
+                      required={index === 0}
+                      type="email"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      value={parent.email}
+                      onChange={(e) => updateParentSlot(index, { email: e.target.value })}
+                      onBlur={() => void chercherFamille(createForm.parents)}
+                      placeholder={index === 0 ? "requis" : "si connu"}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="font-semibold text-slate-800">Prénom</span>
+                    <input
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      required={!createForm.foyerId && (index === 0 || parent.email.trim() !== "")}
+                      value={parent.firstName}
+                      onChange={(e) => updateParentSlot(index, { firstName: e.target.value })}
+                      placeholder={index === 0 || parent.email.trim() ? "requis" : "si connu"}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="font-semibold text-slate-800">Nom</span>
+                    <input
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      required={!createForm.foyerId && (index === 0 || parent.email.trim() !== "")}
+                      value={parent.lastName}
+                      onChange={(e) => updateParentSlot(index, { lastName: e.target.value })}
+                      placeholder={index === 0 || parent.email.trim() ? "requis" : "si connu"}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="font-semibold text-slate-800">Téléphone</span>
+                    <input
+                      type="tel"
+                      required={!createForm.foyerId && index === 0}
+                      placeholder={index === 0 ? "requis" : "si connu"}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                      value={parent.phone}
+                      onChange={(e) => updateParentSlot(index, { phone: e.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+            ))}
+            {createForm.parents.length < 4 ? (
+              <button
+                type="button"
+                onClick={addParentSlot}
+                className="rounded-xl border border-dashed border-sky-300 bg-white px-4 py-2 text-sm font-semibold text-sky-800 hover:bg-sky-50"
+              >
+                + Ajouter une personne du foyer
+              </button>
+            ) : null}
+          </div>
+
+          <FamilleConnueCard
+            familles={famillesConnues.filter((fam) => !famillesEcartees.includes(fam.foyerId))}
+            choisie={famillesConnues.find((fam) => fam.foyerId === createForm.foyerId) || null}
+            onChoisir={choisirFamille}
+            onEcarter={(id) => setFamillesEcartees((prev) => [...prev, id])}
+            onAnnuler={() => setCreateForm((f) => ({ ...f, foyerId: "" }))}
+          />
+
+          <p className="mt-5 text-sm font-semibold text-slate-800">2. Élève</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <label className="block text-sm">
               <span className="font-semibold text-slate-800">Prénom élève</span>
               <input
@@ -629,83 +788,6 @@ export default function ElevesDossiersListClient() {
                   ))}
                 </select>
               </label>
-            ) : null}
-          </div>
-
-          <div className="mt-5 space-y-4">
-            <p className="text-sm font-semibold text-slate-800">Personnes du foyer</p>
-            {createForm.parents.map((parent, index) => (
-              <div
-                key={index}
-                className="rounded-2xl border border-sky-100 bg-white/80 p-4"
-              >
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-sky-900">
-                    Parent / responsable {index + 1}
-                    {index === 0 ? (
-                      <span className="ml-2 font-normal text-slate-500">(e-mail requis)</span>
-                    ) : null}
-                  </p>
-                  {index > 0 && createForm.parents.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => removeParentSlot(index)}
-                      className="text-xs font-semibold text-slate-500 hover:text-red-600"
-                    >
-                      Retirer
-                    </button>
-                  ) : null}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block text-sm">
-                    <span className="font-semibold text-slate-800">Prénom</span>
-                    <input
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      value={parent.firstName}
-                      onChange={(e) => updateParentSlot(index, { firstName: e.target.value })}
-                      placeholder="Optionnel"
-                    />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="font-semibold text-slate-800">Nom</span>
-                    <input
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      value={parent.lastName}
-                      onChange={(e) => updateParentSlot(index, { lastName: e.target.value })}
-                      placeholder="Si différent de l’élève"
-                    />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="font-semibold text-slate-800">E-mail</span>
-                    <input
-                      required={index === 0}
-                      type="email"
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      value={parent.email}
-                      onChange={(e) => updateParentSlot(index, { email: e.target.value })}
-                      placeholder={index === 0 ? "requis" : "si connu"}
-                    />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="font-semibold text-slate-800">Téléphone</span>
-                    <input
-                      type="tel"
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      value={parent.phone}
-                      onChange={(e) => updateParentSlot(index, { phone: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
-            ))}
-            {createForm.parents.length < 4 ? (
-              <button
-                type="button"
-                onClick={addParentSlot}
-                className="rounded-xl border border-dashed border-sky-300 bg-white px-4 py-2 text-sm font-semibold text-sky-800 hover:bg-sky-50"
-              >
-                + Ajouter une personne du foyer
-              </button>
             ) : null}
           </div>
 

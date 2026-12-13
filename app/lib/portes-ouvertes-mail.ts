@@ -7,10 +7,7 @@ import {
   countRegistrationsBySlot,
   countRegistrationsForSlot,
   deletePortesOuvertesRegistration,
-  getPortesOuvertesConfig,
-  listDuePortesOuvertesFollowUps,
   listPortesOuvertesRegistrations,
-  markPortesOuvertesFollowUpSent,
   updatePortesOuvertesRegistration,
 } from "@/app/lib/portes-ouvertes-db";
 import type {
@@ -572,56 +569,12 @@ export async function cancelPortesOuvertesVisitor(
   return { ok: true, entry: deleted, mailSent };
 }
 
-export async function sendPortesOuvertesFollowUpMail(params: {
-  entry: PortesOuvertesRegistration;
-  title: string;
-  preinscriptionUrl?: string;
-}): Promise<boolean> {
-  const { entry, title, preinscriptionUrl } = params;
-  const linkBlock = preinscriptionUrl
-    ? `<p>Pour poursuivre votre démarche, vous pouvez déposer une préinscription ici :<br/>
-       <a href="${preinscriptionUrl}">${preinscriptionUrl}</a></p>`
-    : "";
-  return sendPortesOuvertesMail({
-    to: entry.email,
-    subject: `Suite à votre visite — ${title}`,
-    html: `
-      <p>Bonjour ${entry.firstName} ${entry.lastName},</p>
-      <p>Merci d’avoir participé aux <strong>${title}</strong>.</p>
-      <p>Comment s’est passée votre visite ? N’hésitez pas à nous répondre à cet e-mail.</p>
-      ${linkBlock}
-      <p>À bientôt,</p>
-    `,
-  });
-}
-
-/** Traite les mails de suivi dus (appel cron). */
-export async function processPortesOuvertesFollowUps(): Promise<{
-  sent: number;
-  errors: number;
-}> {
-  const due = await listDuePortesOuvertesFollowUps(40);
-  let sent = 0;
-  let errors = 0;
-  for (const entry of due) {
-    try {
-      const config = await getPortesOuvertesConfig(entry.etablissementId);
-      const ok = await sendPortesOuvertesFollowUpMail({
-        entry,
-        title: config.title,
-        preinscriptionUrl: config.preinscriptionUrl,
-      });
-      if (ok) {
-        await markPortesOuvertesFollowUpSent(entry.id, entry.etablissementId);
-        sent += 1;
-      } else {
-        errors += 1;
-      }
-    } catch {
-      errors += 1;
-    }
-  }
-  return { sent, errors };
+/**
+ * Ancien mail de suivi automatique (cron) : désactivé. Le mail de suivi part désormais à la main
+ * depuis une session archivée (voir portes-ouvertes-avis.ts). La route cron répond sans rien envoyer.
+ */
+export async function processPortesOuvertesFollowUps(): Promise<{ sent: number; errors: number }> {
+  return { sent: 0, errors: 0 };
 }
 
 export { countRegistrationsBySlot };

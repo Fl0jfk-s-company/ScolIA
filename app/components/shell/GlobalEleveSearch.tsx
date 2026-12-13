@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { rankEleveSearch } from "@/app/components/shell/rankEleveSearch";
 
 export type EleveSearchHit = {
   id: string;
@@ -56,17 +57,11 @@ export default function GlobalEleveSearch({
     if (q.trim().length >= 2) void loadSearchPool();
   }, [q, loadSearchPool]);
 
-  const searchResults = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (needle.length < 2) return [];
-    const pool = searchPool ?? [];
-    return pool
-      .filter((e) => {
-        if (excludeId && e.id === excludeId) return false;
-        return `${e.prenom} ${e.nom} ${e.classe || ""}`.toLowerCase().includes(needle);
-      })
-      .slice(0, 12);
-  }, [q, searchPool, excludeId]);
+  // Priorité au nom de l'élève sur le nom de classe (voir rankEleveSearch).
+  const searchResults = useMemo(
+    () => rankEleveSearch((searchPool ?? []).filter((e) => !(excludeId && e.id === excludeId)), q, 12),
+    [q, searchPool, excludeId],
+  );
 
   function select(id: string) {
     onSelect(id);

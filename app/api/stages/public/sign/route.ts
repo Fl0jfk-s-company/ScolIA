@@ -5,11 +5,17 @@ import {
   canRequestScheduleChange,
   isStageConventionCancelled,
   postStageDiscussionMessageViaToken,
+  requestCompanyDetailsChange,
   requestScheduleChange,
   requestSignConfirmCode,
   resolveSignTokenBySecureCode,
   STAGE_CANCELLED_PUBLIC_MESSAGE,
 } from "@/app/lib/stage-workflow";
+import {
+  canRequestCompanyDetailsChange,
+  describeCompanyDetailsChanges,
+  pickCompanyDetails,
+} from "@/app/lib/stage-company-details";
 import { roleStampsPdf } from "@/app/lib/stage-pdf-sign";
 import { loadReferentSignatureBytes } from "@/app/lib/stage-signature-store";
 import { getSignTokenRef, getStageConvention } from "@/app/lib/stage-storage";
@@ -27,6 +33,9 @@ import {
 import { getStageConstraintsPublicContext } from "@/app/lib/stage-constraints-config";
 import { stageCycleLabel } from "@/app/lib/stage-config";
 import { assessConventionPeriodAlignment } from "@/app/lib/stage-period-alignment-server";
+import { buildEmergencyContacts } from "@/app/lib/stage-contacts-mask";
+import { findEleveByIne } from "@/app/lib/eleves-registry";
+import { loadAppConfig } from "@/app/lib/app-config";
 import { clientIpFromRequest, createMemoryRateLimiter } from "@/app/lib/memory-rate-limit";
 
 const signPublicLimiter = createMemoryRateLimiter({
@@ -122,8 +131,17 @@ export async function GET(req: Request) {
 
     const scheduleDays = mapScheduleDays(convention);
     const scheduleChangePending = Boolean(convention.scheduleChangeRequest);
+    const companyChange = convention.companyChangeRequest;
     const canRequestSchedule =
-      canRequestScheduleChange(convention, signature.role) && !scheduleChangePending;
+      canRequestScheduleChange(convention, signature.role) &&
+      !scheduleChangePending &&
+      !companyChange;
+    const isCompanySigner =
+      signature.role === "tuteur_entreprise" || signature.role === "rh_entreprise";
+    const canRequestCompanyChange =
+      canRequestCompanyDetailsChange(convention, signature.role) &&
+      !scheduleChangePending &&
+      !companyChange;
     const canDiscuss = canAccessStageDiscussionViaLink(signature.role);
     const constraints = await getStageConstraintsPublicContext({
       level: convention.student.level,
@@ -142,7 +160,40 @@ export async function GET(req: Request) {
       });
     }
 
+    // Contacts d'urgence : réservés au tuteur de stage (rôle tuteur_entreprise), jamais aux autres.
+    let emergencyContacts: ReturnType<typeof buildEmergencyContacts> = null;
+    if (signature.role === "tuteur_entreprise") {
+      try {
+        const ine = convention.ocrMeta?.matchedEleveIne?.trim();
+        const [eleve, config] = await Promise.all([
+          ine ? findEleveByIne(ine).catch(() => null) : Promise.resolve(null),
+          loadAppConfig().catch(() => null),
+        ]);
+        emergencyContacts = buildEmergencyContacts({
+          role: signature.role,
+          parent1: {
+            email:
+              convention.parentSignerEmail ||
+              convention.student.parent1Email ||
+              convention.student.parentEmail ||
+              eleve?.parent1Email ||
+              eleve?.parentEmail,
+            phone: eleve?.parent1Phone || eleve?.parentPhone,
+          },
+          parent2: {
+            email:
+              convention.parent2SignerEmail || convention.student.parent2Email || eleve?.parent2Email,
+            phone: eleve?.parent2Phone,
+          },
+          school: { phone: config?.identity.phone?.display || config?.identity.phone?.tel },
+        });
+      } catch (error) {
+        console.error("[stages/public/sign] emergency contacts failed", error);
+      }
+    }
+
     return NextResponse.json({
+      ...(emergencyContacts ? { emergencyContacts } : {}),
       convention: {
         id: convention.id,
         studentName: `${convention.student.firstName} ${convention.student.lastName}`.trim(),
@@ -175,12 +226,21 @@ export async function GET(req: Request) {
         signedBy: signature.signedBy,
         reviewStatus: signature.reviewStatus,
         signMethod: signature.signMethod,
+        paperPendingSince: signature.paperSubmission?.receivedAt ?? null,
       },
       isExternalSigner: isExternal,
       stampsPdf,
       needsDrawnSignature,
       hasStoredReferentSignature,
       canRequestScheduleChange: canRequestSchedule,
+      canRequestCompanyChange,
+      companyDetails: isCompanySigner ? pickCompanyDetails(convention.company) : null,
+      companyChangeRequest: companyChange
+        ? {
+            requestedByLabel: companyChange.requestedByLabel,
+            summary: describeCompanyDetailsChanges(companyChange.previous, companyChange.requested),
+          }
+        : null,
       canDiscuss,
       discussionMessages: canDiscuss ? (convention.discussion?.messages ?? []) : [],
       scheduleChangeRequest: convention.scheduleChangeRequest
@@ -204,7 +264,7 @@ export async function GET(req: Request) {
             previousSchedule: convention.scheduleChangeRequest.previousSchedule,
           }
         : null,
-      signingSuspended: scheduleChangePending,
+      signingSuspended: scheduleChangePending || Boolean(companyChange),
       pdfUrl: convention.uploadedPdf?.s3Key
         ? `/api/stages/public/sign/pdf?token=${encodeURIComponent(token)}`
         : null,
@@ -213,7 +273,11 @@ export async function GET(req: Request) {
         : null,
     });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    console.error("[stages/public/sign] unexpected error", error);
+    return NextResponse.json(
+      { error: "Une erreur est survenue. Réessayez dans quelques minutes." },
+      { status: 500 },
+    );
   }
 }
 
@@ -275,6 +339,22 @@ export async function POST(req: Request) {
       });
     }
 
+    if (action === "request_company_change") {
+      const token = String(body.token ?? "").trim();
+      if (!token) return NextResponse.json({ error: "Jeton manquant." }, { status: 400 });
+      const result = await requestCompanyDetailsChange({
+        token,
+        details: body.details,
+        note: String(body.note ?? "").trim() || undefined,
+      });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+      return NextResponse.json({
+        success: true,
+        message:
+          "Correction envoyée à l'établissement. Les signatures sont suspendues jusqu'à sa validation.",
+      });
+    }
+
     if (action === "post_discussion_message") {
       if (!(await discussionLimiter.allow(clientIpFromRequest(req)))) {
         return NextResponse.json(
@@ -317,10 +397,17 @@ export async function POST(req: Request) {
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
     return NextResponse.json({
       success: true,
+      paperPending: Boolean(
+        result.convention.signatures.find((s) => s.signToken === token)?.paperSubmission,
+      ),
       status: result.convention.status,
       reviewStatus: result.convention.signatures.find((s) => s.signToken === token)?.reviewStatus,
     });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    console.error("[stages/public/sign] unexpected error", error);
+    return NextResponse.json(
+      { error: "Une erreur est survenue. Réessayez dans quelques minutes." },
+      { status: 500 },
+    );
   }
 }

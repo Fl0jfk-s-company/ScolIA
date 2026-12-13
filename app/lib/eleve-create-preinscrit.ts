@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "crypto";
 import { getDb } from "@/db/index";
-import { eleve } from "@/db/schema";
+import { eleve, eleveFoyerLink } from "@/db/schema";
 import { buildEleveFolderName } from "@/app/lib/eleves-config";
 import { ensureEleveFoyerFromParentContacts } from "@/app/lib/ent-core-db";
 import { isValidParentEmail } from "@/app/lib/eleves-parent-emails";
@@ -39,6 +39,11 @@ export type CreateElevePreinscritInput = {
   siteId?: string | null;
   /** Prefixe source_key (rdv-inscription | manuel | …). */
   sourcePrefix?: string;
+  /**
+   * Foyer existant à rejoindre (famille déjà connue, confirmé par le personnel).
+   * L'appelant DOIT avoir vérifié qu'il partage un e-mail avec les parents saisis.
+   */
+  existingFoyerId?: string | null;
 };
 
 function normalizeParents(
@@ -149,7 +154,23 @@ export async function createElevePreinscrit(
     payload: { status: "preinscrit", source: prefix },
   });
 
-  try {
+  if (input.existingFoyerId) {
+    // Famille déjà connue, choisie par le personnel : l'enfant rejoint ce foyer
+    // (contrôle « e-mail en commun » fait par l'appelant), pas de foyer en double.
+    try {
+      await db
+        .insert(eleveFoyerLink)
+        .values({
+          etablissementId: input.etablissementId,
+          eleveId: id,
+          foyerId: input.existingFoyerId,
+          relation: "principal",
+        })
+        .onConflictDoNothing();
+    } catch (e) {
+      console.error("[createElevePreinscrit] rattachement foyer:", e instanceof Error ? e.name : "error");
+    }
+  } else try {
     await ensureEleveFoyerFromParentContacts(input.etablissementId, id, {
       nom,
       prenom,

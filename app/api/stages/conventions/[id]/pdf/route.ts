@@ -9,7 +9,8 @@ import {
 } from "@/app/lib/stage-access";
 import { conventionVisibleToUser } from "@/app/lib/stage-referent";
 import { listPrincipalClassesForUser } from "@/app/lib/stage-referents-config";
-import { buildFreshConventionPdfDownload } from "@/app/lib/stage-pdf-store";
+import { buildFreshConventionPdfDownload, readConventionPdf } from "@/app/lib/stage-pdf-store";
+import { isParentOfConventionStudent } from "@/app/lib/stage-parent-children";
 import { getStageConvention } from "@/app/lib/stage-storage";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -31,7 +32,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const convention = await getStageConvention(id);
     if (!convention) return NextResponse.json({ error: "Convention introuvable." }, { status: 404 });
 
-    if (!roles.includes("parent") && !canBrowseStageConventions(roles)) {
+    let familyView = false;
+    if (!canBrowseStageConventions(roles)) {
       const userEmail = user?.primaryEmailAddress?.emailAddress?.trim().toLowerCase() || "";
       const principalClassNames = canViewReferentConventions(roles)
         ? await listPrincipalClassesForUser(gate.ctx.userId)
@@ -45,11 +47,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
           principalClassNames,
         )
       ) {
-        return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
+        // Un parent : uniquement la convention de son enfant, sans rien modifier.
+        familyView =
+          roles.includes("parent") &&
+          (await isParentOfConventionStudent(convention, gate.ctx.userId, userEmail));
+        if (!familyView) {
+          return NextResponse.json({ error: "Accès réservé." }, { status: 403 });
+        }
       }
     }
 
-    const { bytes, fileName } = await buildFreshConventionPdfDownload(convention);
+    const { bytes, fileName } = familyView
+      ? await readConventionPdf(convention)
+      : await buildFreshConventionPdfDownload(convention);
 
     return new NextResponse(Buffer.from(bytes), {
       status: 200,

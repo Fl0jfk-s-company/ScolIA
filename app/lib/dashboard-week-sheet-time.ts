@@ -48,6 +48,23 @@ export function parseTimeToMinutes(raw: string | undefined): number | null {
   return null;
 }
 
+/**
+ * Heure de début à conserver ; chaîne vide = activité sans horaire.
+ * Un « 8h00 » absent du texte source est une valeur inventée par l'IA.
+ */
+export function keepSourcedStartTime(raw: string | undefined, sourceText: string): string {
+  const time = raw?.trim() ?? "";
+  const minutes = parseTimeToMinutes(time);
+  if (minutes === null) return "";
+  if (minutes === 8 * 60 && !/(?<![\d:h])0?8\s*(?:h(?:00)?(?!\d)|:00)/i.test(sourceText)) return "";
+  return time;
+}
+
+/** Tri chronologique ; les activités sans horaire viennent en tête, comme sur la feuille. */
+export function compareStartTimes(a: string | undefined, b: string | undefined): number {
+  return (parseTimeToMinutes(a) ?? -1) - (parseTimeToMinutes(b) ?? -1);
+}
+
 function formatMinutesAsHour(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

@@ -181,6 +181,25 @@ export const STAGE_AMENDMENT_LINK_ROLES: StageSignerRole[] = [
 /** Validation administrative d'une signature soumise. */
 export type StageSignatureReviewStatus = "pending" | "accepted" | "rejected";
 
+/** Document signé sur papier reçu et en attente de vérification par l'établissement. */
+export type StagePaperSubmission = {
+  id: string;
+  /** PDF assemblé (et allégé) à vérifier puis à ajouter à la convention. */
+  s3Key: string;
+  /** Fichiers conservés tels que reçus. */
+  originalS3Keys: string[];
+  /** E-mail brut, pour une réponse par e-mail. */
+  emailS3Key?: string;
+  emailMessageId?: string;
+  fileName: string;
+  receivedAt: string;
+  channel: "web" | "email";
+  signerName?: string;
+  fromEmail?: string;
+  /** Version de la convention en cours à la réception (référence du lien de signature). */
+  versionCode: string;
+};
+
 export type StageSignature = {
   id: string;
   role: StageSignerRole;
@@ -205,6 +224,9 @@ export type StageSignature = {
   /** PDF signé papier déposé par le signataire. */
   paperUploadS3Key?: string;
   paperUploadFileName?: string;
+  paperSubmission?: StagePaperSubmission;
+  /** Exemplaire papier validé, ajouté à la suite de la convention. */
+  paperAppended?: boolean;
   reviewStatus?: StageSignatureReviewStatus;
   reviewNote?: string;
   reviewedAt?: string;
@@ -262,6 +284,12 @@ export type StageCompanyInfo = {
   rhLastName?: string;
   rhEmail?: string;
 };
+
+/** Informations « entreprise » corrigibles après validation (hors tuteur / RH). */
+export type StageCompanyDetails = Pick<
+  StageCompanyInfo,
+  "name" | "address" | "postalCode" | "city" | "siret" | "activity"
+>;
 
 /** Prénom + nom du RH supplémentaire (affichage PDF / fiche). */
 export function stageCompanyRhDisplayName(
@@ -343,6 +371,18 @@ export type StageConvention = {
     source?: "sign_link" | "staff";
   };
   /**
+   * Correction des informations entreprise demandée par le tuteur / RH via son lien.
+   * Appliquée après validation administrative — invalide alors toutes les signatures.
+   */
+  companyChangeRequest?: {
+    requested: StageCompanyDetails;
+    previous: StageCompanyDetails;
+    requestedAt: string;
+    requestedByRole: StageSignerRole;
+    requestedByLabel: string;
+    note?: string;
+  };
+  /**
    * Mini-fil de discussion (direction, RL, tuteur, prof référent, RH, secrétariat).
    * Accessible uniquement via le lien de signature (ou intranet stages).
    */
@@ -355,6 +395,8 @@ export type StageConvention = {
     byName: string;
     approved: boolean;
     note?: string;
+    /** Refus définitif (doublon, stage non recevable…) : dossier clos, rien à corriger. */
+    refused?: boolean;
   };
   signatures: StageSignature[];
   createdAt: string;
@@ -471,7 +513,7 @@ export const STAGE_CONVENTION_STATUS_LABELS: Record<StageConventionStatus, strin
   draft: "Brouillon préconvention",
   preconvention_submitted: "Préconvention déposée",
   admin_review: "En validation administrative",
-  admin_rejected: "À corriger (administratif)",
+  admin_rejected: "Modification demandée",
   convention_deposited: "Convention déposée (PDF)",
   convention_ready: "Convention prête",
   signatures_pending: "Signatures en cours",
@@ -482,6 +524,13 @@ export const STAGE_CONVENTION_STATUS_LABELS: Record<StageConventionStatus, strin
 
 /** Confirmation obligatoire pour supprimer un stage (admin). */
 export const STAGE_CANCEL_CONFIRM_WORD = "supprimer";
+
+/** Motif prérempli pour refuser un stage déposé deux fois. */
+export const STAGE_REFUSAL_DUPLICATE_REASON =
+  "Doublon : ce stage a déjà été déposé (même entreprise, mêmes dates). La demande d'origine continue d'être traitée normalement.";
+
+/** Longueur maximale d'un motif de refus. */
+export const STAGE_REFUSAL_REASON_MAX = 1000;
 
 /** Message affiché sur les liens publics après annulation. */
 export const STAGE_CANCELLED_PUBLIC_MESSAGE =
