@@ -78,6 +78,29 @@ data class IncidentPrelevement(
     @SerialName("mandat_suspendu") val mandatSuspendu: Boolean = false,
 )
 
+/** Remboursement d'un crédit vu par la famille (socle 25, P7) : montant, mode, où en est la demande. */
+@Serializable
+data class RemboursementCredit(
+    val id: String,
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+    /** `virement` ou `cheque`. */
+    val mode: String = "",
+    /** `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`. */
+    val statut: String = "",
+    @SerialName("execute_le") val executeLe: String? = null,
+)
+
+/** Crédit d'un foyer dont l'utilisateur est payeur (socle 25, P7). IBAN masqué ; jamais de motif interne. */
+@Serializable
+data class CreditFamille(
+    val id: String,
+    val foyer: String = "",
+    @SerialName("libelle_origine") val libelleOrigine: String = "",
+    @SerialName("reste_centimes") val resteCentimes: Long = 0,
+    @SerialName("iban_masque") val ibanMasque: String? = null,
+    val remboursements: List<RemboursementCredit> = emptyList(),
+)
+
 /** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
 object Prelevements {
     const val MESSAGE_COUPURE = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -148,6 +171,19 @@ object Prelevements {
     /** Incidents qui demandent une action de la famille : à régler par un autre moyen. */
     fun aRegler(l: List<IncidentPrelevement>) = l.count { it.suite == "paiement_manuel" || it.suite == "echeance_rouverte" }
 
+    /** Ce que la famille lit d'un remboursement : sans le vocabulaire interne (validation, seconde validation). */
+    fun libelleRemboursement(statut: String) = when (statut) {
+        "a_valider", "attente_seconde_validation" -> "Demande reçue, en cours de validation"
+        "valide" -> "Validé, en cours d'envoi"
+        "remis" -> "Envoyé à la banque, en attente d'exécution"
+        "execute" -> "Effectué"
+        "annule" -> "Annulé"
+        else -> ""
+    }
+
+    /** Somme restant à la famille sur ses crédits. */
+    fun totalCredits(l: List<CreditFamille>) = l.sumOf { it.resteCentimes }
+
     fun intentionSigner(id: String, defiId: String) = "mandat-signature:$id:$defiId"
 }
 
@@ -167,3 +203,6 @@ suspend fun ApiClient.signerMandat(id: String, corps: SignerMandatBody, cle: Str
 
 suspend fun ApiClient.mesIncidentsPrelevement(): List<IncidentPrelevement> =
     get("/paiements/mes-incidents", ListSerializer(IncidentPrelevement.serializer()))
+
+suspend fun ApiClient.mesCreditsFamille(): List<CreditFamille> =
+    get("/paiements/mes-credits", ListSerializer(CreditFamille.serializer()))

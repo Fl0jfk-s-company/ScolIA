@@ -192,6 +192,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-prelevements") view=modules::prelevements::PagePrelevementsFamille/>
                     <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
                     <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
+                    <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>

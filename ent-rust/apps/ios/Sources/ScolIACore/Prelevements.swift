@@ -139,6 +139,53 @@ public struct IncidentPrelevement: Decodable, Equatable, Identifiable, Sendable 
     }
 }
 
+/// Remboursement d'un crédit vu par la famille (socle 25, P7) : montant, mode, où en est la demande.
+public struct RemboursementCredit: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let montantCentimes: Int64
+    /// `virement` ou `cheque`.
+    public let mode: String
+    /// `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`.
+    public let statut: String
+    public let executeLe: String?
+    public init(id: String, montantCentimes: Int64 = 0, mode: String = "", statut: String = "", executeLe: String? = nil) {
+        self.id = id; self.montantCentimes = montantCentimes; self.mode = mode; self.statut = statut; self.executeLe = executeLe
+    }
+    enum CodingKeys: String, CodingKey { case id, montantCentimes, mode, statut, executeLe }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        montantCentimes = try c.decodeIfPresent(Int64.self, forKey: .montantCentimes) ?? 0
+        mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? ""
+        statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
+        executeLe = try c.decodeIfPresent(String.self, forKey: .executeLe)
+    }
+}
+
+/// Crédit d'un foyer dont l'utilisateur est payeur (socle 25, P7). IBAN masqué ; jamais de motif interne.
+public struct CreditFamille: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let foyer: String
+    public let libelleOrigine: String
+    public let resteCentimes: Int64
+    public let ibanMasque: String?
+    public let remboursements: [RemboursementCredit]
+    public init(id: String, foyer: String = "", libelleOrigine: String = "", resteCentimes: Int64 = 0, ibanMasque: String? = nil, remboursements: [RemboursementCredit] = []) {
+        self.id = id; self.foyer = foyer; self.libelleOrigine = libelleOrigine; self.resteCentimes = resteCentimes
+        self.ibanMasque = ibanMasque; self.remboursements = remboursements
+    }
+    enum CodingKeys: String, CodingKey { case id, foyer, libelleOrigine, resteCentimes, ibanMasque, remboursements }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        foyer = try c.decodeIfPresent(String.self, forKey: .foyer) ?? ""
+        libelleOrigine = try c.decodeIfPresent(String.self, forKey: .libelleOrigine) ?? ""
+        resteCentimes = try c.decodeIfPresent(Int64.self, forKey: .resteCentimes) ?? 0
+        ibanMasque = try c.decodeIfPresent(String.self, forKey: .ibanMasque)
+        remboursements = try c.decodeIfPresent([RemboursementCredit].self, forKey: .remboursements) ?? []
+    }
+}
+
 /// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
 public enum Prelevements {
     public static let messageCoupure = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -224,6 +271,21 @@ public enum Prelevements {
     /// Incidents qui demandent une action de la famille : à régler par un autre moyen.
     public static func aRegler(_ l: [IncidentPrelevement]) -> Int { l.filter { $0.suite == "paiement_manuel" || $0.suite == "echeance_rouverte" }.count }
 
+    /// Ce que la famille lit d'un remboursement : sans le vocabulaire interne (validation, seconde validation).
+    public static func libelleRemboursement(_ s: String) -> String {
+        switch s {
+        case "a_valider", "attente_seconde_validation": return "Demande reçue, en cours de validation"
+        case "valide": return "Validé, en cours d'envoi"
+        case "remis": return "Envoyé à la banque, en attente d'exécution"
+        case "execute": return "Effectué"
+        case "annule": return "Annulé"
+        default: return ""
+        }
+    }
+
+    /// Somme restant à la famille sur ses crédits.
+    public static func totalCredits(_ l: [CreditFamille]) -> Int64 { l.reduce(0) { $0 + $1.resteCentimes } }
+
     public static func intentionSigner(_ id: String, _ defiId: String) -> String { "mandat-signature:\(id):\(defiId)" }
 }
 
@@ -233,6 +295,8 @@ public extension ApiClient {
     func mesPrenotifications() async throws -> [Prenotification] { try await get("/paiements/prenotifications") }
 
     func mesIncidentsPrelevement() async throws -> [IncidentPrelevement] { try await get("/paiements/mes-incidents") }
+
+    func mesCreditsFamille() async throws -> [CreditFamille] { try await get("/paiements/mes-credits") }
 
     func defiMandat(_ id: String) async throws -> DefiMandat {
         try decoder(try await envoyer("POST", "/paiements/mandats/\(seg(id))/signature/demarrage", corps: Data("{}".utf8)), brut: true)

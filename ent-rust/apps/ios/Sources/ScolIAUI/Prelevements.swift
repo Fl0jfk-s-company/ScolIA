@@ -15,9 +15,9 @@ struct EcranPrelevements: View {
         List {
             Chargeur(modele: modele, cle: "prelevements#\(version)", charger: {
                 let c = modele.client!
-                return direct((try await c.mesMandats(), try await c.mesPrenotifications(), try await c.mesIncidentsPrelevement()))
+                return direct((try await c.mesMandats(), try await c.mesPrenotifications(), try await c.mesIncidentsPrelevement(), (try? await c.mesCreditsFamille()) ?? []))
             }) { donnees, _ in
-                let (mandats, annonces, incidents) = donnees
+                let (mandats, annonces, incidents, credits) = donnees
                 let n = Prelevements.aSigner(mandats)
                 if n > 0 { Text("\(n) mandat(s) à signer.").foregroundStyle(.red) }
                 Section("Mes mandats") {
@@ -43,6 +43,20 @@ struct EcranPrelevements: View {
                                 Text("\(Prelevements.libelleIncident(i.nature)) — \(Prelevements.euros(i.montantCentimes))").font(.headline)
                                 Text(i.explication)
                                 Text(Prelevements.libelleSuite(i.suite)).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                if !credits.isEmpty {
+                    Section("Mes crédits") {
+                        ForEach(credits) { c in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(Prelevements.euros(c.resteCentimes)) — \(c.libelleOrigine)").font(.headline)
+                                ForEach(c.remboursements) { r in
+                                    Text("Remboursement de \(Prelevements.euros(r.montantCentimes)) : \(Prelevements.libelleRemboursement(r.statut))").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                if c.resteCentimes > 0 { Text("Pour imputer ce crédit sur une pièce ou demander son remboursement, rendez-vous sur le site web.") }
                             }
                             .accessibilityElement(children: .combine)
                         }

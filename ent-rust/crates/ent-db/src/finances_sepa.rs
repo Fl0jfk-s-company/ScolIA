@@ -1265,7 +1265,16 @@ impl PgEnt {
             return Err(conflit("relance déjà traitée"));
         }
         if confirmer && crate::paiements_rtransactions::relances_suspendues(&mut tx, etab, foyer, aujourd_hui()).await? {
-            return Err(conflit("relances suspendues : un remboursement vient d'être reçu (10 jours sans relance)"));
+            return Err(conflit("relances suspendues : remboursement récent (10 jours sans relance) ou situation ouverte sur ce foyer"));
+        }
+        if confirmer {
+            // P6a : un palier 3 ou 4 est une décision de la direction (N3) ; jamais un vendredi ni la veille d'un jour non ouvré (S-176).
+            if crate::paiements_recouvrement::palier_exige_n3(palier) {
+                self.fin_exiger(etab, actor, role, Action::FacturationExporter).await?;
+            }
+            if !crate::paiements_recouvrement::jour_relance_autorise(palier, aujourd_hui()) {
+                return Err(conflit("pas de relance de ce palier un vendredi ni la veille d'un jour non ouvré : confirmer un autre jour"));
+            }
         }
         if confirmer {
             let frais_facture = facturer_frais(

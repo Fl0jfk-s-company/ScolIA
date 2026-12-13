@@ -87,4 +87,20 @@ final class PrelevementsTests: XCTestCase {
         XCTAssertEqual(Prelevements.aRegler(l), 1)
         XCTAssertTrue(l[1].mandatSuspendu)
     }
+
+    func testDecodeCreditsFamilleEtLibelles() async throws {
+        let json = """
+        [{"id":"c1","foyer_id":"f1","foyer":"Famille Dupont","libelle_origine":"Trop-perçu","reste_centimes":2000,"cree_le":"2027-03-06T10:00:00Z","iban_masque":"FR76 **** 2606",
+          "remboursements":[{"id":"r1","montant_centimes":4000,"mode":"virement","statut":"attente_seconde_validation","demande_le":"2027-03-06T10:00:00Z","execute_le":null,"champ_futur":1}]},
+         {"id":"c2","foyer":"Famille Dupont","libelle_origine":"Caution","reste_centimes":500,"remboursements":[]}]
+        """
+        let s = FauxServeur(["GET /paiements/mes-credits": (200, json)])
+        let l = try await client(s).mesCreditsFamille()
+        XCTAssertEqual(l.count, 2)
+        XCTAssertEqual(l[0].ibanMasque, "FR76 **** 2606")
+        XCTAssertEqual(Prelevements.totalCredits(l), 2500)
+        XCTAssertEqual(Prelevements.libelleRemboursement(l[0].remboursements[0].statut), "Demande reçue, en cours de validation")
+        XCTAssertEqual(Prelevements.libelleRemboursement("execute"), "Effectué")
+        XCTAssertFalse(Prelevements.libelleRemboursement("attente_seconde_validation").contains("seconde"))
+    }
 }

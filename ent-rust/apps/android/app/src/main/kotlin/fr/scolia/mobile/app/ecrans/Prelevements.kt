@@ -38,6 +38,7 @@ import fr.scolia.mobile.core.Mandat
 import fr.scolia.mobile.core.Prelevements
 import fr.scolia.mobile.core.SignerMandatBody
 import fr.scolia.mobile.core.defiMandat
+import fr.scolia.mobile.core.mesCreditsFamille
 import fr.scolia.mobile.core.mesIncidentsPrelevement
 import fr.scolia.mobile.core.mesMandats
 import fr.scolia.mobile.core.mesPrenotifications
@@ -62,8 +63,10 @@ fun EcranPrelevements(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Prélèvements")
         Chargeur(version, modele::sessionPerdue, {
-            Lecture(Triple(client.mesMandats(), client.mesPrenotifications(), client.mesIncidentsPrelevement()), false, System.currentTimeMillis())
-        }) { (mandats, annonces, incidents), _ ->
+            val trio = Triple(client.mesMandats(), client.mesPrenotifications(), client.mesIncidentsPrelevement())
+            Lecture(trio to runCatching { client.mesCreditsFamille() }.getOrDefault(emptyList()), false, System.currentTimeMillis())
+        }) { (trio, credits), _ ->
+            val (mandats, annonces, incidents) = trio
             val n = Prelevements.aSigner(mandats)
             if (n > 0) Text("$n mandat(s) à signer.", Modifier.testTag("prelevements-a-signer"), color = MaterialTheme.colorScheme.error)
             val vivants = Prelevements.vivants(mandats)
@@ -92,6 +95,20 @@ fun EcranPrelevements(modele: AppModele) {
                             Text("${Prelevements.libelleIncident(i.nature)} — ${Prelevements.euros(i.montantCentimes)}", style = MaterialTheme.typography.titleMedium)
                             Text(i.explication)
                             Text(Prelevements.libelleSuite(i.suite), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (credits.isNotEmpty()) {
+                Text("Mes crédits", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                credits.forEach { c ->
+                    Card(Modifier.fillMaxWidth().testTag("credit-${c.id}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${Prelevements.euros(c.resteCentimes)} — ${c.libelleOrigine}", style = MaterialTheme.typography.titleMedium)
+                            c.remboursements.forEach { r ->
+                                Text("Remboursement de ${Prelevements.euros(r.montantCentimes)} : ${Prelevements.libelleRemboursement(r.statut)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (c.resteCentimes > 0) Text("Pour imputer ce crédit sur une pièce ou demander son remboursement, rendez-vous sur le site web.")
                         }
                     }
                 }

@@ -70,6 +70,7 @@ pub mod personnels_revue;
 pub mod prelevements;
 pub mod protections;
 pub mod recherche;
+pub mod recouvrement;
 pub mod recuperation;
 pub mod referentiel_admin;
 pub mod registre_courrier;
