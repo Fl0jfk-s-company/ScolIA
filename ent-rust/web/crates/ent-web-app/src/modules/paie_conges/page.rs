@@ -8,7 +8,10 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele::{jours_en_milli, lire_date, phrase_indemnite, phrase_jours, pourcent_en_pm};
+use super::modele::{
+    jours_en_milli, lire_date, phrase_indemnite, phrase_jours, phrase_regularisation,
+    pourcent_en_pm,
+};
 use crate::modules::paie_variables::modele::{euros, montant_en_centimes};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -181,6 +184,37 @@ fn Contenu() -> impl IntoView {
                 euros(p.charges_centimes),
                 p.nb_salaries
             ))
+        });
+    });
+
+    // Annualisation
+    let annualisations = LocalResource::new(move || {
+        let _ = version.get();
+        let s = salarie.get();
+        async move {
+            match s.parse::<Uuid>() {
+                Ok(id) => session::client().paie_annualisations(id).await,
+                Err(_) => Ok(Vec::new()),
+            }
+        }
+    });
+    let n_du = RwSignal::new(String::new());
+    let n_au = RwSignal::new(String::new());
+    let n_heures = RwSignal::new(String::new());
+    let annualiser = Callback::new(move |_| {
+        let (s, d, a) = (
+            salarie.get_untracked(),
+            n_du.get_untracked(),
+            n_au.get_untracked(),
+        );
+        ecriture.lancer(async move {
+            let s: Uuid = s.parse().map_err(|_| invalide("Choisissez un salarié."))?;
+            let d = lire_date(&d).ok_or_else(|| invalide("Début invalide (AAAA-MM-JJ)."))?;
+            let a = lire_date(&a).ok_or_else(|| invalide("Fin invalide (AAAA-MM-JJ)."))?;
+            session::client()
+                .paie_declarer_annualisation(s, d, a)
+                .await?;
+            Ok("Période d'annualisation déclarée : la rémunération est lissée.".to_string())
         });
     });
 
@@ -388,6 +422,52 @@ fn Contenu() -> impl IntoView {
             <ChampTexte id="cg-taux" libelle="Taux de charges patronales en %" valeur=taux requis=true inputmode="decimal"/>
             <div class="rh-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=provisionner>"Calculer la provision"</Bouton>
+            </div>
+        </section>
+        <section class="rh-section" aria-labelledby="cg-annual">
+            <h3 id="cg-annual" class="vs-section-titre">"Annualisation du temps de travail"</h3>
+            <p class="texte-attenue">"Pendant la période, le bulletin paie chaque mois le salaire de base du contrat (rémunération lissée). À la fin, saisissez les heures réellement effectuées : ScolIA propose une régularisation, sans rien appliquer au bulletin. À faire valider par l'expert paie."</p>
+            {move || match annualisations.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des périodes…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annualisations.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune période" message="Aucune annualisation déclarée pour ce salarié."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="rh-liste">
+                        {l.into_iter().map(|x| {
+                            let id = x.id;
+                            let annuler = Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    session::client().paie_annuler_annualisation(id).await?;
+                                    Ok("Période annulée.".to_string())
+                                });
+                            });
+                            let regulariser = Callback::new(move |_| {
+                                let h = n_heures.get_untracked();
+                                ecriture.lancer(async move {
+                                    let h = montant_en_centimes(&h).or(if h.trim() == "0" { Some(0) } else { None })
+                                        .ok_or_else(|| invalide("Heures invalides (exemple : 1598,5)."))?;
+                                    let r = session::client().paie_calculer_regularisation(id, h).await?;
+                                    Ok(phrase_regularisation(&r, euros))
+                                });
+                            });
+                            view! {
+                                <li class="rh-carte">
+                                    {format!("Du {} au {}{}", x.du.format("%d/%m/%Y"), x.au.format("%d/%m/%Y"), if x.annule { " · annulée" } else { "" })}
+                                    {(!x.annule).then(|| view! {
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=regulariser>"Proposer la régularisation"</Bouton>
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=annuler>"Annuler"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                    <ChampTexte id="cg-n-heures" libelle="Heures effectuées sur la période, pour « Proposer la régularisation »" valeur=n_heures inputmode="decimal"/>
+                }.into_any(),
+            }}
+            <ChampTexte id="cg-n-du" libelle="Début de la période (AAAA-MM-JJ)" valeur=n_du requis=true/>
+            <ChampTexte id="cg-n-au" libelle="Fin de la période (AAAA-MM-JJ)" valeur=n_au requis=true/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=annualiser>"Déclarer la période"</Bouton>
             </div>
         </section>
         <section class="rh-section" aria-labelledby="cg-journal">

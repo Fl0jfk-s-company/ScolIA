@@ -21,23 +21,32 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 const METHODES: [&str; 3] = ["heures_reelles", "jours_ouvres", "jours_calendaires"];
-const MAINTIENS: [&str; 2] = ["aucun", "legal"];
+const MAINTIENS: [&str; 3] = ["aucun", "legal", "conventionnel"];
 
-/// Les valeurs du maintien légal lues au référentiel validé ; `None` si l'une n'est pas validée (R-RH53).
-pub(crate) fn regle_maintien(r: &paie::Referentiel) -> Option<paie::absences::RegleMaintien> {
-    let v = |code: &str| r.get(code, "").map(|x| x.valeur);
+/// Les valeurs du maintien lues au référentiel validé (`prefixe` : `maintien_legal` ou `ccn_maintien`) ; `None` si l'une n'est pas
+/// validée (R-RH53).
+pub(crate) fn regle_maintien_de(
+    r: &paie::Referentiel,
+    prefixe: &str,
+) -> Option<paie::absences::RegleMaintien> {
+    let v = |suffixe: &str| r.get(&format!("{prefixe}_{suffixe}"), "").map(|x| x.valeur);
     Some(paie::absences::RegleMaintien {
-        taux_1_pm: v("maintien_legal_taux_1")?,
-        taux_2_pm: v("maintien_legal_taux_2")?,
-        jours_base: v("maintien_legal_jours_base")?,
-        carence_jours: v("maintien_legal_carence_jours")?,
-        anciennete_min_annees: v("maintien_legal_anciennete_min")?,
-        jours_par_5_ans: v("maintien_legal_jours_par_5_ans")?,
-        jours_max: v("maintien_legal_jours_max")?,
+        taux_1_pm: v("taux_1")?,
+        taux_2_pm: v("taux_2")?,
+        jours_base: v("jours_base")?,
+        carence_jours: v("carence_jours")?,
+        anciennete_min_annees: v("anciennete_min")?,
+        jours_par_5_ans: v("jours_par_5_ans")?,
+        jours_max: v("jours_max")?,
     })
 }
 
-fn introuvable() -> EntDbError {
+/// Le maintien légal (art. D1226-1 et suivants).
+pub(crate) fn regle_maintien(r: &paie::Referentiel) -> Option<paie::absences::RegleMaintien> {
+    regle_maintien_de(r, "maintien_legal")
+}
+
+pub(crate) fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
@@ -49,7 +58,7 @@ fn nature_ok(c: &str) -> bool {
 }
 
 /// Vrai si le salarié est le compte appelant (jamais pour sa propre paie, R-RH41).
-async fn est_moi(
+pub(crate) async fn est_moi(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,

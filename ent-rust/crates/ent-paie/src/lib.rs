@@ -13,6 +13,7 @@
 //! Les règles marquées [NV] dans `calcul` attendent la validation de l'expert paie (K-RH10, Q-RH5).
 
 pub mod absences;
+pub mod annualisation;
 pub mod calcul;
 pub mod catalogue;
 pub mod conges;

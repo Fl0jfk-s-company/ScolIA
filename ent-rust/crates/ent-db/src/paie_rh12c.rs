@@ -99,7 +99,7 @@ struct Cumul {
     acomptes: i64,
     transport: i64,
     /// Une absence d'une nature à maintien légal : le maintien du mois se calcule d'après les arrêts déclarés.
-    maintien: bool,
+    maintien: BTreeSet<String>,
 }
 
 type LigneVariable = (Uuid, String, String, String, i64, String, Option<Uuid>);
@@ -355,8 +355,8 @@ impl PgEnt {
                         .and_then(|x| x.strip_suffix("_h").or_else(|| x.strip_suffix("_j")))
                         .unwrap_or(code);
                     let regle = regles.get(nature);
-                    if regle.is_some_and(|r| r.1 == "legal") {
-                        c.maintien = true;
+                    if let Some(r) = regle.filter(|r| r.1 != "aucun") {
+                        c.maintien.insert(r.1.clone());
                     }
                     let Some(traitement) = liaisons.get(nature) else {
                         a_lier.insert(nature.to_string());
@@ -438,10 +438,20 @@ impl PgEnt {
                 let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
                 let contrat = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
                     Ok(Some(ch)) => {
-                        if c.maintien {
-                            match maintien_du_mois(&mut tx, etab, salarie, debut, fin, &ch, &r)
-                                .await?
-                            {
+                        if !c.maintien.is_empty() {
+                            let kinds: Vec<&String> = c.maintien.iter().collect();
+                            let res = if kinds.len() > 1 {
+                                Ok(Err(format!(
+                                    "salarié {} : maintien légal et conventionnel mêlés dans le même mois, à régler d'abord",
+                                    ch.matricule
+                                )))
+                            } else {
+                                maintien_du_mois(
+                                    &mut tx, etab, salarie, debut, fin, &ch, &r, kinds[0],
+                                )
+                                .await
+                            };
+                            match res? {
                                 Ok(0) => {}
                                 Ok(montant) => v.primes.push(PrimeVariable {
                                     code: "maintien_legal".into(),
@@ -547,11 +557,17 @@ async fn maintien_du_mois(
     fin: NaiveDate,
     charge: &crate::paie_rh12::Charge,
     r: &paie::Referentiel,
+    genre: &str,
 ) -> Result<Result<i64, String>, EntDbError> {
     let matricule = &charge.matricule;
-    let Some(regle) = crate::paie_rh13a::regle_maintien(r) else {
+    let (prefixe, libelle) = if genre == "conventionnel" {
+        ("ccn_maintien", "conventionnel")
+    } else {
+        ("maintien_legal", "légal")
+    };
+    let Some(regle) = crate::paie_rh13a::regle_maintien_de(r, prefixe) else {
         return Ok(Err(format!(
-            "salarié {matricule} : valeurs du maintien légal non validées au référentiel (maintien_legal_*)"
+            "salarié {matricule} : valeurs du maintien {libelle} non validées au référentiel ({prefixe}_*)"
         )));
     };
     let arrets: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
@@ -567,7 +583,7 @@ async fn maintien_du_mois(
     .map_err(db)?;
     if arrets.is_empty() {
         return Ok(Err(format!(
-            "salarié {matricule} : absence à maintien légal sans arrêt déclaré ce mois-là"
+            "salarié {matricule} : absence à maintien (légal ou conventionnel) sans arrêt déclaré ce mois-là"
         )));
     }
     let ijss: Vec<(NaiveDate, NaiveDate, i64, bool)> = sqlx::query_as(

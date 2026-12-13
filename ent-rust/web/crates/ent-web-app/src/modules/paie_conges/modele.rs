@@ -2,6 +2,7 @@
 
 use chrono::NaiveDate;
 use ent_types::paie_rh13b::IndemniteCongesDto;
+use ent_types::paie_rh13e::RegularisationDto;
 
 /// « AAAA-MM-JJ » → date, ou rien.
 pub fn lire_date(texte: &str) -> Option<NaiveDate> {
@@ -50,6 +51,31 @@ pub fn phrase_indemnite(i: &IndemniteCongesDto, euros: fn(i64) -> String) -> Str
     )
 }
 
+/// Heures en centièmes : 160 050 → « 1 600,50 h ».
+pub fn phrase_heures_centiemes(c: i64) -> String {
+    format!("{},{:02} h", c / 100, c % 100)
+}
+
+pub fn phrase_regularisation(r: &RegularisationDto, euros: fn(i64) -> String) -> String {
+    let base = format!(
+        "{} effectuées pour {} dues",
+        phrase_heures_centiemes(r.heures_effectuees_centiemes),
+        phrase_heures_centiemes(r.heures_dues_centiemes)
+    );
+    match r.sens.as_str() {
+        "a_payer" => format!(
+            "{base} : {} en plus à payer majorées, soit {} (proposition, rien n'est appliqué au bulletin).",
+            phrase_heures_centiemes(r.ecart_centiemes),
+            euros(r.montant_centimes)
+        ),
+        "manque" => format!(
+            "{base} : {} en moins, constat sans retenue automatique.",
+            phrase_heures_centiemes(r.ecart_centiemes)
+        ),
+        _ => format!("{base} : rien à régulariser."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +91,12 @@ mod tests {
         assert_eq!(pourcent_en_pm("0"), Some(0));
         assert_eq!(pourcent_en_pm("101"), None);
         assert_eq!(pourcent_en_pm("abc"), None);
+    }
+
+    #[test]
+    fn heures() {
+        assert_eq!(phrase_heures_centiemes(160_050), "1600,50 h");
+        assert_eq!(phrase_heures_centiemes(5), "0,05 h");
     }
 
     #[test]

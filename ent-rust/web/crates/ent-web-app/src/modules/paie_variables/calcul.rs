@@ -27,10 +27,22 @@ pub const METHODES: [(&str, &str); 3] = [
 ];
 
 /// Maintien de salaire : (code, libellé).
-pub const MAINTIENS: [(&str, &str); 2] = [
+pub const MAINTIENS: [(&str, &str); 3] = [
     ("aucun", "Aucun maintien"),
     ("legal", "Maintien légal (d'après les arrêts déclarés)"),
+    (
+        "conventionnel",
+        "Maintien conventionnel EPNL (valeurs à saisir au référentiel)",
+    ),
 ];
+
+pub fn libelle_maintien(code: &str) -> &'static str {
+    match code {
+        "legal" => "maintien légal",
+        "conventionnel" => "maintien conventionnel",
+        _ => "sans maintien",
+    }
+}
 
 pub fn libelle_methode(code: &str) -> &'static str {
     METHODES
@@ -182,7 +194,7 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
                 Some(Ok(l)) => view! {
                     <ul class="rh-liste">
                         {l.into_iter().map(|x| view! {
-                            <li class="rh-carte"><strong>{x.nature_code.clone()}</strong>" : "{libelle_methode(&x.methode_retenue)}" · "{if x.maintien == "legal" { "maintien légal" } else { "sans maintien" }}</li>
+                            <li class="rh-carte"><strong>{x.nature_code.clone()}</strong>" : "{libelle_methode(&x.methode_retenue)}" · "{libelle_maintien(&x.maintien)}</li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),
@@ -211,6 +223,8 @@ mod tests {
         assert_eq!(libelle_traitement("conge"), "Congé");
         assert_eq!(libelle_methode("jours_ouvres"), "Jours ouvrés");
         assert_eq!(libelle_methode("x"), "Méthode inconnue");
+        assert_eq!(libelle_maintien("conventionnel"), "maintien conventionnel");
+        assert_eq!(libelle_maintien("aucun"), "sans maintien");
         assert_eq!(libelle_traitement("x"), "Traitement inconnu");
         assert!(phrase_pret(0).starts_with("Aucune"));
         assert_eq!(

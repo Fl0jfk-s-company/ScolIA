@@ -1016,3 +1016,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3070** `paie_rh13c_arrets` (RH13c : `ent_paie_arret`, arrêts déclarés d'un salarié (dates et origine professionnelle ou non, aucune donnée médicale), base du maintien légal au bulletin ; gestes de journal `arret_declare`, `arret_annule`). Compteurs : **+1 table avec RLS** ; registre des données +1 ; aucune action nouvelle.
 
 **3071** `paie_rh19b_taxe_salaires` (RH19b : `ent_paie_taxe_salaires`, calculs annuels de la taxe sur les salaires d'un employeur, agrégés, en ajout seul ; geste de journal `taxe_salaires_calculee` ; 3 taux du barème déposés au référentiel à l'état « saisi », seuils, abattement et coefficient non déposés). Compteurs : **+1 table avec RLS** ; registre des données +1 ; aucune action nouvelle.
+
+**3072** `paie_rh13d_maintien_conventionnel` (RH13d : la règle d'une nature d'absence accepte le maintien « conventionnel » ; aucune valeur déposée). Compteurs : aucune table ; aucune action nouvelle.
+
+**3073** `paie_rh13e_annualisation` (RH13e : `ent_paie_annualisation` périodes d'annualisation annulables, `ent_paie_regularisation` propositions de régularisation en ajout seul ; gestes de journal `annualisation_declaree`, `annualisation_annulee`, `regularisation_calculee` ; durée annuelle de travail déposée au référentiel à l'état « saisi »). Compteurs : **+2 tables avec RLS** ; registre des données +2 ; aucune action nouvelle.

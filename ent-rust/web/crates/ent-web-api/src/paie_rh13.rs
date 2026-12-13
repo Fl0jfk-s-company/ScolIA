@@ -192,3 +192,73 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// `GET /rh/salaries/{id}/annualisations`.
+    pub async fn paie_annualisations(
+        &self,
+        salarie: Uuid,
+    ) -> Result<Vec<ent_types::paie_rh13e::AnnualisationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/salaries/{salarie}/annualisations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/salaries/{id}/annualisations` : déclare une période d'annualisation (rémunération lissée).
+    pub async fn paie_declarer_annualisation(
+        &self,
+        salarie: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<ent_types::paie_rh13e::AnnualisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/salaries/{salarie}/annualisations"),
+            Some(json!({ "du": du, "au": au })),
+        )
+        .await
+    }
+
+    /// `POST /rh/annualisations/{id}/annuler`.
+    pub async fn paie_annuler_annualisation(
+        &self,
+        id: Uuid,
+    ) -> Result<ent_types::paie_rh13e::AnnualisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/annualisations/{id}/annuler"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /rh/annualisations/{id}/regularisation`.
+    pub async fn paie_regularisations(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<ent_types::paie_rh13e::RegularisationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/annualisations/{id}/regularisation"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/annualisations/{id}/regularisation` : proposition de fin de période, rien n'est appliqué au bulletin.
+    pub async fn paie_calculer_regularisation(
+        &self,
+        id: Uuid,
+        heures_effectuees_centiemes: i64,
+    ) -> Result<ent_types::paie_rh13e::RegularisationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/annualisations/{id}/regularisation"),
+            Some(json!({ "heures_effectuees_centiemes": heures_effectuees_centiemes })),
+        )
+        .await
+    }
+}

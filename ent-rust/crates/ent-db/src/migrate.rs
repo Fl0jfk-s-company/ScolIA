@@ -938,6 +938,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3070_paie_rh13c_arrets"),
     // Socle 49 (paie), RH19b : taxe sur les salaires (3071).
     m!("3071_paie_rh19b_taxe_salaires"),
+    // Socle 49 (paie), RH13d : maintien de salaire conventionnel (3072).
+    m!("3072_paie_rh13d_maintien_conventionnel"),
+    // Socle 49 (paie), RH13e : annualisation et régularisation (3073).
+    m!("3073_paie_rh13e_annualisation"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),
