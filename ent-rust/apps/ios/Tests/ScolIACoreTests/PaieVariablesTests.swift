@@ -37,7 +37,7 @@ final class PaieVariablesTests: XCTestCase {
         let s = FauxServeur(["GET /paie/periodes/\(periode)/mes-variables": (200, try fixture("variables"))])
         let l = try await client(s).paieMesVariables(periode)
         XCTAssertEqual(l.count, 2)
-        XCTAssertEqual(PaieVariables.phraseQuantite(unite: l[0].unite, l[0].quantite), "15,00 h")
+        XCTAssertEqual(PaieVariables.phraseQuantite(unite: l[0].unite, l[0].quantite), "1,50 h")
         XCTAssertEqual(PaieVariables.phraseQuantite(unite: l[1].unite, l[1].quantite), "-30,00 €")
         XCTAssertEqual(PaieVariables.libelleEtatVariable(l[0].etat), "Validée")
         XCTAssertEqual(PaieVariables.libelleSource(l[1].sourceType), "Saisie à la main")

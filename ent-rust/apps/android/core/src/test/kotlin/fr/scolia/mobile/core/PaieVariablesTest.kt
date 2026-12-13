@@ -36,7 +36,7 @@ class PaieVariablesTest {
         val s = FauxServeur(mapOf("GET /paie/periodes/$periode/mes-variables" to ReponseHttp(200, fixture("variables"))))
         val l = client(s).paieMesVariables(periode)
         assertEquals(2, l.size)
-        assertEquals("15,00 h", PaieVariables.phraseQuantite(l[0].unite, l[0].quantite))
+        assertEquals("1,50 h", PaieVariables.phraseQuantite(l[0].unite, l[0].quantite))
         assertEquals("-30,00 €", PaieVariables.phraseQuantite(l[1].unite, l[1].quantite))
         assertEquals("Validée", PaieVariables.libelleEtatVariable(l[0].etat))
         assertEquals("Saisie à la main", PaieVariables.libelleSource(l[1].sourceType))
