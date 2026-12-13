@@ -1,0 +1,96 @@
+#if os(iOS)
+import ScolIACore
+import SwiftUI
+
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
+/// Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le personnel qui
+/// suit les apprentis voit les contrats et les alertes. Aucune saisie : tout ce qui écrit reste sur le web (D-003). 403 et 404 sans oracle.
+struct EcranApprentissage: View {
+    let modele: AppModele
+    let profil: Profil
+
+    var body: some View {
+        List {
+            if profil == .personnel { suivi } else { mesContrats }
+        }
+        .navigationTitle("Apprentissage")
+    }
+
+    @ViewBuilder private var mesContrats: some View {
+        Chargeur(modele: modele, cle: "apprentissage-mes-contrats", charger: {
+            do { return direct(try await modele.client!.mesContratsApprentissage()) }
+            catch ErreurApi.interdit { return direct([MonContrat]()) }
+            catch ErreurApi.introuvable { return direct([MonContrat]()) }
+        }) { liste, _ in
+            if liste.isEmpty { Text("Aucun contrat d'apprentissage.") }
+            ForEach(liste) { c in UnContratApprenti(modele: modele, contrat: c) }
+        }
+    }
+
+    @ViewBuilder private var suivi: some View {
+        Section("Alertes à traiter") {
+            Chargeur(modele: modele, cle: "apprentissage-alertes", charger: {
+                do { return direct(try await modele.client!.alertesApprentissage()) }
+                catch ErreurApi.interdit { return direct([AlerteMobile]()) }
+                catch ErreurApi.introuvable { return direct([AlerteMobile]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucune alerte ouverte.") }
+                ForEach(liste) { a in Ligne(titre: Apprentissage.libelleNature(a.nature), detail: a.description) }
+            }
+        }
+        Section("Apprentis suivis") {
+            Chargeur(modele: modele, cle: "apprentissage-suivis", charger: {
+                do { return direct(try await modele.client!.contratsSuivis()) }
+                catch ErreurApi.interdit { return direct([ContratSuiviMobile]()) }
+                catch ErreurApi.introuvable { return direct([ContratSuiviMobile]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucun contrat suivi.") }
+                ForEach(liste) { c in
+                    Ligne(titre: "\(c.prenom) \(c.nom)",
+                          detail: "\(c.diplomeCode) — du \(dateFr(c.debut)) au \(dateFr(c.fin))",
+                          droite: Apprentissage.libelleEtatContrat(c.etat))
+                }
+            }
+        }
+    }
+}
+
+private struct UnContratApprenti: View {
+    let modele: AppModele
+    let contrat: MonContrat
+
+    var body: some View {
+        Section(contrat.diplomeCode) {
+            Ligne(titre: "Contrat", detail: "du \(dateFr(contrat.debut)) au \(dateFr(contrat.fin))",
+                  droite: Apprentissage.libelleEtatContrat(contrat.etat))
+        }
+        Section("Visites en entreprise") {
+            if contrat.visites.isEmpty { Text("Aucune visite prévue.") }
+            ForEach(contrat.visites) { v in
+                Ligne(titre: dateFr(v.prevueLe), detail: v.lieu, droite: Apprentissage.libelleEtatVisite(v.etat))
+            }
+        }
+        Section("Entretiens tripartites") {
+            if contrat.entretiens.isEmpty { Text("Aucun entretien.") }
+            ForEach(contrat.entretiens) { e in
+                Ligne(titre: dateFr(e.tenuLe), detail: Apprentissage.libelleEntretien(e))
+            }
+        }
+        Section("Mon livret") {
+            Chargeur(modele: modele, cle: "apprentissage-livret-\(contrat.id)", charger: {
+                do { return direct(try await modele.client!.monLivret(contrat.id)) }
+                catch ErreurApi.interdit { return direct([LigneLivretMobile]()) }
+                catch ErreurApi.introuvable { return direct([LigneLivretMobile]()) }
+            }) { lignes, _ in
+                if lignes.isEmpty { Text("Le livret est vide.") }
+                ForEach(lignes) { l in
+                    Ligne(titre: "\(l.elementLibelle) (\(Apprentissage.libelleRole(l.role)))",
+                          detail: "\(dateFr(l.observeLe)) — \(l.appreciation)",
+                          droite: Apprentissage.niveau(l.niveau))
+                }
+            }
+        }
+    }
+}
+#endif

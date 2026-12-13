@@ -13,6 +13,7 @@ pub mod accueil;
 pub mod dossier;
 pub mod dossier_modele;
 pub mod modele;
+pub mod retards;
 pub mod signalements;
 
 use chrono::NaiveDate;

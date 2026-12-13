@@ -120,6 +120,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-lint
       - name: Clippy (bloquant sur les avertissements)
@@ -161,6 +165,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-archive
       - name: cargo-nextest (version épinglée, binaire vérifié par install-action)
@@ -250,7 +258,8 @@ jobs:
 
   tests-labo:
     name: Backend — tests avec labo (tranche ${{ matrix.tranche }}/20)
-    needs: backend-archive
+    # Après clippy aussi : une PR qui échoue à clippy ne brûle plus ~400 min de runner en tests inutiles.
+    needs: [backend-archive, backend-lint]
     runs-on: ubuntu-latest
     # 90 min (et non 60) : les tranches grossissent à chaque lot ; la tranche 1 du run 306 a passé ses 161 tests en 59 min 10 s puis a été coupée.
     timeout-minutes: 90
@@ -267,12 +276,13 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust   # conteneur jetable, accessible au seul runner
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test   # gate_open fail-closed (1b5b1b47) : POST /auth/register des tests L2 exige un env non productif
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -306,7 +316,7 @@ jobs:
   # de couverture ne regarde que les journaux `execution-labo*` et `execution-sans-labo*`.
   tests-rls-stricte:
     name: Backend — suites de domaine en RLS stricte (tranche ${{ matrix.tranche }}/12)
-    needs: backend-archive
+    needs: [backend-archive, backend-lint]
     if: github.ref == 'refs/heads/ENT'    # règle 27 : seul ENT rejoue la RLS stricte (les mêmes tests tournent en mode normal dans tests-labo)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -323,13 +333,14 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
       ENT_RLS_MODE: strict
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -357,7 +368,7 @@ jobs:
 
   tests-sans-labo:
     name: Backend — tests sans la feature labo (404 labo / register, /login sans mot de passe)
-    needs: backend-archive
+    needs: [backend-archive, backend-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -369,12 +380,13 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -413,7 +425,7 @@ jobs:
           pattern: "{inventaire,execution-*}"
           path: ${{ runner.temp }}/resultats
       - name: Aucun test ne disparaît (tout test listé est exécuté, une seule fois)
-        if: always() && needs.backend-archive.result == 'success'
+        if: always() && needs.backend-archive.result == 'success' && needs.tests-labo.result != 'skipped' && needs.tests-sans-labo.result != 'skipped'
         run: |
           python3 -I - "$RUNNER_TEMP/resultats" <<'PY'
           import re, sys, glob, collections
@@ -576,6 +588,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
       - name: ent-types compile pour le navigateur (wasm32)
@@ -615,6 +631,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-wasm
       - name: Outils Leptos (versions épinglées, D-010)
@@ -659,6 +679,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-serveur
       - name: Outils Leptos (versions épinglées, D-010)
@@ -728,6 +752,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-archive
       - uses: taiki-e/install-action@v2
@@ -758,12 +786,12 @@ jobs:
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
-          # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
-          timeout 30m bash -c archive || {
+          timeout 55m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 30m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 55m bash -c archive
           }
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
@@ -795,7 +823,7 @@ jobs:
   # qu'avant, répartis en tranches (un fil et un PostgreSQL éphémère par tranche, comme tests-labo).
   frontend-tests:
     name: Frontend — tests (tranche ${{ matrix.tranche }}/6)
-    needs: frontend-archive
+    needs: [frontend-archive, frontend-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -811,7 +839,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: lab
@@ -821,6 +849,7 @@ jobs:
         working-directory: ent-rust/web
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -853,12 +882,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v8
-        if: always() && needs.frontend-archive.result == 'success'
+        if: always() && needs.frontend-archive.result == 'success' && needs.frontend-tests.result != 'skipped'
         with:
           pattern: "{inventaire-frontend,execution-frontend-*}"
           path: ${{ runner.temp }}/resultats
       - name: Aucun test du frontend ne disparaît (tout test listé est exécuté, une seule fois)
-        if: always() && needs.frontend-archive.result == 'success'
+        if: always() && needs.frontend-archive.result == 'success' && needs.frontend-tests.result != 'skipped'
         run: |
           python3 -I - "$RUNNER_TEMP/resultats" <<'PY'
           import re, sys, glob, collections, os
