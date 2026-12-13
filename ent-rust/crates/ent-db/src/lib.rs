@@ -163,6 +163,7 @@ pub mod inclusion_in8d;
 pub mod inclusion_in9;
 pub mod cdi;
 pub mod cdi_pret;
+pub mod cdi_reservation;
 pub mod competences_c1;
 pub mod competences_c2;
 pub mod competences_c7;
@@ -242,7 +243,10 @@ mod tests_cdi_bib1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;

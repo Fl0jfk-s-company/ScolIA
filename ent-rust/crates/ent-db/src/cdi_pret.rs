@@ -403,7 +403,17 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let exemplaire: Uuid = ex.get("id");
-        let statut = StatutExemplaire::parse(&ex.get::<String, _>("statut")).ok_or_else(|| invalide("statut inconnu"))?;
+        let mut statut = StatutExemplaire::parse(&ex.get::<String, _>("statut")).ok_or_else(|| invalide("statut inconnu"))?;
+        // Un exemplaire mis de côté se prête à la personne qui l'a réservé, et à elle seule.
+        let a_retirer = if statut == StatutExemplaire::Reserve {
+            crate::cdi_reservation::reservation_a_retirer(&mut tx, etab, personne, exemplaire).await?
+        } else {
+            None
+        };
+        if a_retirer.is_some() {
+            statut = StatutExemplaire::Disponible;
+        }
+        let statut_avant = if a_retirer.is_some() { "reserve" } else { "disponible" };
         let nature = ex.get::<Option<String>, _>("nature_code").and_then(|n| NatureNotice::parse(&n));
         let (pretable, duree) = regle_effective(&mut tx, etab, cat.id, cat.duree_jours, nature).await?;
         let (en_cours, en_retard) = Self::comptes(&mut tx, etab, personne, aujourdhui).await?;
@@ -434,7 +444,10 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some("disponible"), Some("en_pret"), acteur, None).await?;
+        journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(statut_avant), Some("en_pret"), acteur, None).await?;
+        if let Some(res) = a_retirer {
+            crate::cdi_reservation::retirer_reservation(&mut tx, etab, res, Utc::now()).await?;
+        }
         fait_pret(&mut tx, etab, Some(pret), exemplaire, "ouverture", acteur, None).await?;
         if let Some(m) = &motif {
             fait_pret(&mut tx, etab, Some(pret), exemplaire, "derogation", acteur, Some(m)).await?;
@@ -510,17 +523,27 @@ impl PgEnt {
             }
         }
         fait_pret(&mut tx, etab, Some(pret_id), exemplaire, "retour", acteur, None).await?;
+        if nouveau == "disponible" {
+            // CDI-155 : mis de côté pour la première réservation en attente.
+            crate::cdi_reservation::mettre_a_la_file(&mut tx, etab, exemplaire, acteur, Utc::now()).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(ResultatRetour { resultat: "rendu", exemplaire_id: exemplaire, pret_id: Some(pret_id), en_retard })
     }
 
     pub async fn cdi_pret_prolonger_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, pret_id: Uuid) -> Result<PretVue, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        self.prolonger_interne(etab, acteur, pret_id, None).await
+    }
+
+    /// Prolongation commune au comptoir et à l'emprunteur (`proprietaire` : seule la personne désignée peut prolonger).
+    /// Refusée si une réservation attend la notice (CDI-151).
+    pub(crate) async fn prolonger_interne(&self, etab: Uuid, acteur: Uuid, pret_id: Uuid, proprietaire: Option<Uuid>) -> Result<PretVue, EntDbError> {
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = sqlx::query(
-            "SELECT p.exemplaire_id, p.echeance, p.prolongations, p.ouvert_le, p.etat, c.id AS cat_id, c.duree_jours, c.prolongations AS max_prol,
-                    e.code_barres, n.titre, n.nature_code
+            "SELECT p.exemplaire_id, p.emprunteur_personne_id, p.echeance, p.prolongations, p.ouvert_le, p.etat, c.id AS cat_id, c.duree_jours,
+                    c.prolongations AS max_prol, e.code_barres, e.notice_id, n.titre, n.nature_code
                FROM ent_pret p
                JOIN ent_pret_categorie c ON c.etablissement_id = p.etablissement_id AND c.id = p.categorie_id
                JOIN ent_exemplaire e ON e.etablissement_id = p.etablissement_id AND e.id = p.exemplaire_id
@@ -533,8 +556,27 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        if let Some(moi) = proprietaire {
+            if p.get::<Option<Uuid>, _>("emprunteur_personne_id") != Some(moi) {
+                // Même réponse qu'un prêt inconnu : on ne révèle pas l'existence du prêt d'un autre.
+                return Err(introuvable());
+            }
+        }
         if p.get::<String, _>("etat") != "ouvert" {
             return Err(conflit("ce prêt est clos"));
+        }
+        if let Some(notice) = p.get::<Option<Uuid>, _>("notice_id") {
+            let attendu: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_reservation WHERE etablissement_id = $1 AND notice_id = $2 AND etat = 'en_attente')",
+            )
+            .bind(etab)
+            .bind(notice)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if attendu {
+                return Err(conflit("ce document est réservé : le rendre"));
+            }
         }
         if p.get::<i32, _>("prolongations") >= p.get::<i32, _>("max_prol") {
             return Err(conflit("nombre de prolongations atteint : rendre le document"));

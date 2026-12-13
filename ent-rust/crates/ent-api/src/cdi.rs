@@ -51,6 +51,13 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/retours", post(enregistrer_retour))
         .route("/cdi/prets/{id}/prolongation", post(prolonger_pret))
         .route("/cdi/prets/deliement", post(delier_prets))
+        // Libre-service : l'emprunteur est TOUJOURS celui de la session, jamais un identifiant reçu (R-CDI1).
+        .route("/cdi/moi/prets", get(mes_prets))
+        .route("/cdi/moi/reservations", post(reserver))
+        .route("/cdi/moi/reservations/{id}/annulation", post(annuler_reservation))
+        .route("/cdi/moi/prets/{id}/prolongation", post(prolonger_mon_pret))
+        .route("/cdi/enfants/{eleve_id}/prets", get(prets_enfant))
+        .route("/cdi/reservations/expiration", post(expirer_reservations))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -224,4 +231,34 @@ async fn prolonger_pret(State(st): State<AppState>, s: EntSession, Path(id): Pat
 
 async fn delier_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<serde_json::Value>> {
     json(st.ent.cdi_prets_delier_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|n| serde_json::json!({ "deliés": n })))
+}
+
+async fn mes_prets(State(st): State<AppState>, s: EntSession) -> Res<Json<ent_db::cdi_reservation::MesPrets>> {
+    json(st.ent.cdi_mes_prets_for_user(s.etablissement_id, s.user_id).await)
+}
+
+#[derive(Deserialize)]
+struct Reserver {
+    notice_id: Uuid,
+}
+
+async fn reserver(State(st): State<AppState>, s: EntSession, Json(r): Json<Reserver>) -> Res<Json<ent_db::cdi_reservation::ReservationVue>> {
+    json(st.ent.cdi_reserver_for_user(s.etablissement_id, s.user_id, r.notice_id).await)
+}
+
+async fn annuler_reservation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_reservation_annuler_for_user(s.etablissement_id, s.user_id, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn prolonger_mon_pret(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PretVue>> {
+    json(st.ent.cdi_pret_prolonger_for_user(s.etablissement_id, s.user_id, id).await)
+}
+
+async fn prets_enfant(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ent_db::cdi_reservation::PretsEnfant>> {
+    json(st.ent.cdi_prets_enfant_for_user(s.etablissement_id, s.user_id, eleve_id).await)
+}
+
+async fn expirer_reservations(State(st): State<AppState>, s: EntSession) -> Res<Json<serde_json::Value>> {
+    json(st.ent.cdi_reservations_expirer_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|n| serde_json::json!({ "expirees": n })))
 }

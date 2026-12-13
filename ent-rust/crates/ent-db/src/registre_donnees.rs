@@ -1517,6 +1517,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_prestataire_adresse", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_prestataire_categorie", "sorties_voyages", Portee::Etablissement),
     t("ent_pret", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_reservation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_pret_carte", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_pret_categorie", "vie_pratique", Portee::Etablissement),
     t("ent_pret_fait", "vie_pratique", Portee::Etablissement),
