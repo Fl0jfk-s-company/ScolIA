@@ -27,7 +27,9 @@ import fr.scolia.mobile.core.JourAlternance
 import fr.scolia.mobile.core.alertesApprentissage
 import fr.scolia.mobile.core.contratsSuivis
 import fr.scolia.mobile.core.mesContratsApprentissage
+import fr.scolia.mobile.core.PeriodeStatutMobile
 import fr.scolia.mobile.core.monCalendrierAlternance
+import fr.scolia.mobile.core.monStatutApprenant
 import fr.scolia.mobile.core.monLivret
 
 // Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le formateur voit
@@ -55,6 +57,11 @@ fun EcranApprentissage(modele: AppModele, profil: Profil) {
 private fun MesContrats(modele: AppModele) {
     val client = modele.client!!
     val aujourdhui = java.time.LocalDate.now()
+    Text("Mon statut", style = MaterialTheme.typography.titleSmall)
+    Chargeur("apprentissage-mon-statut", modele::sessionPerdue, { directe(sansOracle<List<PeriodeStatutMobile>>(emptyList()) { client.monStatutApprenant() }) }) { periodes, _ ->
+        if (periodes.isEmpty()) Text("Aucun statut daté pour le moment.")
+        periodes.forEach { p -> Ligne(Apprentissage.libelleStatut(p.statut), Apprentissage.libellePeriode(dateFr(p.du), p.au?.let { dateFr(it) })) }
+    }
     Text("Mon calendrier d'alternance (30 jours)", style = MaterialTheme.typography.titleSmall)
     Chargeur("apprentissage-calendrier-$aujourdhui", modele::sessionPerdue, {
         directe(sansOracle<List<JourAlternance>>(emptyList()) { client.monCalendrierAlternance(aujourdhui.toString(), aujourdhui.plusDays(30).toString()) })

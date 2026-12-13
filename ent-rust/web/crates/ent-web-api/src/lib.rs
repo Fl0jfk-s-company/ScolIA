@@ -75,6 +75,7 @@ mod orientation;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod postbac;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
@@ -257,6 +258,9 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use postbac::{
+    DemandeJustificatifApi, LigneCrousApi, ListeCrousApi, PeriodeStatutApi, PropositionRepriseApi,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]
