@@ -4,14 +4,14 @@ use super::*;
 use crate::tests_paie_rh1::donner;
 use uuid::Uuid;
 
-async fn labo() -> Option<(PgEnt, LaboCast)> {
+pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
 /// Agent de l'établissement pour ce compte (créé au besoin).
-async fn agent(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
+pub(crate) async fn agent(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     let p = ent.pool_verif();
     let personne: Uuid = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2")
         .bind(etab)
@@ -39,7 +39,7 @@ async fn agent(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     id
 }
 
-async fn objet(ent: &PgEnt, etab: Uuid) -> Uuid {
+pub(crate) async fn objet(ent: &PgEnt, etab: Uuid) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_objet (id, etablissement_id, cle_objet, taille, sha256) VALUES ($1, $2, $3, 10, $4)")
         .bind(id)

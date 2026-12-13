@@ -374,6 +374,18 @@ pub enum Action {
     SuiviCerclesGerer,
     /// Socle 36, lot SO1 : suivi social : lire le journal des accès d'un cercle (titulaire, DPO). AUCUN rôle par défaut (R-SOC1).
     SuiviJournalLire,
+    /// Socle 36, lot SO2 : suivi social : ouvrir et rédiger une information préoccupante, y joindre des pièces. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpRediger,
+    /// Socle 36, lot SO2 : suivi social : valider une information préoccupante (passkey) et consigner l'information des titulaires. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpValider,
+    /// Socle 36, lot SO2 : suivi social : transmettre une information préoccupante à la CRIP, déposer l'accusé et les retours, clore. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpTransmettre,
+    /// Socle 36, lot SO2 : suivi social : lire les informations préoccupantes et signalements de l'établissement (cellule protection). AUCUN rôle par défaut (R-SOC1).
+    SuiviIpLire,
+    /// Socle 36, lot SO2 : suivi social : ouvrir et rédiger un signalement au procureur. AUCUN rôle par défaut (R-SOC1).
+    SuiviSignalementRediger,
+    /// Socle 36, lot SO2 : suivi social : transmettre un signalement au procureur (passkey). AUCUN rôle par défaut (R-SOC1).
+    SuiviSignalementTransmettre,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -980,7 +992,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 404] = [
+    pub const TOUTES: [Action; 410] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1345,6 +1357,12 @@ impl Action {
         Action::SuiviCelluleProtectionGerer,
         Action::SuiviCerclesGerer,
         Action::SuiviJournalLire,
+        Action::SuiviIpRediger,
+        Action::SuiviIpValider,
+        Action::SuiviIpTransmettre,
+        Action::SuiviIpLire,
+        Action::SuiviSignalementRediger,
+        Action::SuiviSignalementTransmettre,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1594,6 +1612,12 @@ impl Action {
             Self::SuiviCelluleProtectionGerer => "suivi.cellule_protection.gerer",
             Self::SuiviCerclesGerer => "suivi.cercles.gerer",
             Self::SuiviJournalLire => "suivi.journal.lire",
+            Self::SuiviIpRediger => "suivi.ip.rediger",
+            Self::SuiviIpValider => "suivi.ip.valider",
+            Self::SuiviIpTransmettre => "suivi.ip.transmettre",
+            Self::SuiviIpLire => "suivi.ip.lire",
+            Self::SuiviSignalementRediger => "suivi.signalement.rediger",
+            Self::SuiviSignalementTransmettre => "suivi.signalement.transmettre",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2004,6 +2028,12 @@ impl Action {
             Self::SuiviCelluleProtectionGerer => "Suivi social : composer la cellule protection, déclarer un empêchement",
             Self::SuiviCerclesGerer => "Suivi social : composer les cercles psy, social, veille et commission",
             Self::SuiviJournalLire => "Suivi social : lire le journal des accès d'un cercle (titulaire, DPO)",
+            Self::SuiviIpRediger => "Suivi social : ouvrir et rédiger une information préoccupante, y joindre des pièces",
+            Self::SuiviIpValider => "Suivi social : valider une information préoccupante (passkey) et consigner l'information des titulaires",
+            Self::SuiviIpTransmettre => "Suivi social : transmettre une information préoccupante à la CRIP, déposer l'accusé et les retours, clore",
+            Self::SuiviIpLire => "Suivi social : lire les informations préoccupantes et signalements de l'établissement (cellule protection)",
+            Self::SuiviSignalementRediger => "Suivi social : ouvrir et rédiger un signalement au procureur",
+            Self::SuiviSignalementTransmettre => "Suivi social : transmettre un signalement au procureur (passkey)",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2505,7 +2535,13 @@ impl Action {
             | Self::SuiviParametrer
             | Self::SuiviCelluleProtectionGerer
             | Self::SuiviCerclesGerer
-            | Self::SuiviJournalLire => &[Portee::Etablissement],
+            | Self::SuiviJournalLire
+            | Self::SuiviIpRediger
+            | Self::SuiviIpValider
+            | Self::SuiviIpTransmettre
+            | Self::SuiviIpLire
+            | Self::SuiviSignalementRediger
+            | Self::SuiviSignalementTransmettre => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -5465,7 +5501,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [

@@ -58,6 +58,8 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // héritées en clair restent lisibles et sont reprises par `rechiffrer_champs_sensibles`.
     ("ent_eleve_dispositif", &["libelle"]),
     ("ent_inc_besoin_signale", &["texte"]),
+    // Socle 36, lot SO2 : texte d'une version d'information préoccupante ou de signalement (toujours scellé ; clé de l'usage).
+    ("ent_ip_version", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),

@@ -1043,6 +1043,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2720_suivi_so0_correctifs"),
     // Socle 36, lot SO1 (2721 : niveaux, cercles, cellule protection, empêchements, paramètres, journal des accès ; **fin de tableau**, règle 38).
     m!("2721_suivi_so1_niveaux_cercles"),
+    // Socle 36, lot SO2 (2722 : dossiers, rédacteurs, versions scellées, validations ; 2723 : information des titulaires, transmissions, retours, pièces ; **fin de tableau**, règle 38).
+    m!("2722_suivi_so2_ip_dossiers"),
+    m!("2723_suivi_so2_ip_transmission"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

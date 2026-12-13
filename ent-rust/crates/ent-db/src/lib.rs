@@ -437,6 +437,8 @@ pub mod postbac_pba1;
 pub mod postbac_pba2;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
+/// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
+pub mod suivi_so2;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -1222,6 +1224,8 @@ mod tests_postbac_pba1;
 mod tests_postbac_pba2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]

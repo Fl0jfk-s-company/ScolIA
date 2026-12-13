@@ -150,7 +150,7 @@ impl PgEnt {
     }
 
     /// Agent de l'acteur dans l'établissement (le compte relie la personne, la personne l'agent).
-    async fn suivi_agent_de(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Option<Uuid>, EntDbError> {
+    pub(crate) async fn suivi_agent_de(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<Option<Uuid>, EntDbError> {
         let r: Option<(Uuid,)> = sqlx::query_as(
             "SELECT ag.id FROM ent_agent ag JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id \
              WHERE ag.etablissement_id = $1 AND pe.user_id = $2 LIMIT 1",
