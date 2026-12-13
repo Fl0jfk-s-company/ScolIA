@@ -35,3 +35,25 @@ Choix du calcul, import par collage d'un fichier simple (lignes `B;` et `L;`, eu
 - **Testé** : fonction de comparaison (`domain-eleve`), lecture de fichier (web), tests `ent-db` et HTTP en base de labo (écrits ; exécutés par la CI, pas en local : mémoire insuffisante pour lier le binaire).
 - **Non fait** : adaptateurs de format d'éditeurs (la conversion des codes de rubrique de l'éditeur vers ceux de ScolIA est à fournir par fichier) ; vérification en navigateur.
 - **Non validé** : aucune recette réelle n'a été passée ; prêt pilote seulement après comparaison sur un mois réel par la paie.
+
+## Paramètres réglementaires du temps de travail (migration 2999)
+
+Les majorations ne sont pas codées en dur : elles sont au référentiel daté, sourcé, à double validation (RH11).
+
+| Code | Clé | Valeur | Source | Statut |
+|---|---|---|---|---|
+| `majoration_hs` | `tranche_1` | 25 % | L3121-36 (8 premières heures, 36e à 43e) | légal |
+| `majoration_hs` | `tranche_2` | 50 % | L3121-36 (au-delà) | légal |
+| `majoration_hs_plancher_accord` | | 10 % | L3121-33 (taux minimal d'un accord) | légal |
+| `majoration_hc` | `tranche_1` | 10 % | L3123-28, L3123-29 | légal |
+| `majoration_hc` | `tranche_2` | 25 % | L3123-28, L3123-29 | légal |
+| `plafond_hc_legal` | | 10 % de la durée contractuelle | L3123-28 | légal |
+| `plafond_hc_accord` | | un tiers | L3123-20 (accord de branche étendu) | **à confirmer** |
+| `duree_legale_hebdo` | | 35 h | L3121-27 | légal |
+| `heures_temps_plein_mensuelles` | | 151,67 h | L3121-27 (35 × 52 / 12) | légal |
+| `contingent_heures_sup` | | 220 h | D3121-24 (à défaut d'accord) | légal supplétif, à confirmer si accord |
+| `ccn_majoration_hs` (tranches 1 et 2), `ccn_contingent_heures_sup` | | valeurs légales | convention EPNL (idcc 3218) | **À CONFIRMER** |
+
+Sans valeur : `ccn_majoration_nuit`, `ccn_majoration_dimanche`, `ccn_majoration_ferie` (aucune valeur légale ; à saisir d'après la convention). SMIC, plafond de la Sécurité sociale et taux de cotisations ne sont pas déposés ici : valeurs annuelles à saisir à part.
+
+Statut : implémenté (migration, catalogue, test de cohérence). **Non appliqué** : toutes les valeurs attendent la validation d'une autre personne, et le moteur ne lit pas encore ces codes (la majoration vient aujourd'hui de la variable). Les relier au calcul est le lot RH12c.

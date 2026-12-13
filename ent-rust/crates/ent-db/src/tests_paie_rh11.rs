@@ -482,3 +482,56 @@ async fn parametres_de_l_employeur() {
         .await,
     );
 }
+
+/// Migration 2999 : les valeurs légales du temps de travail sont au référentiel, sourcées, datées, cohérentes avec le catalogue
+/// et **jamais appliquées sans validation** (aucune n'a été déposée à l'état validé par la migration).
+#[tokio::test]
+async fn valeurs_legales_deposees_en_attente_de_validation() {
+    let Some((ent, _cast)) = labo().await else {
+        return;
+    };
+    let l: Vec<(String, String, Option<String>, i64, String, String, String)> = sqlx::query_as(
+        "SELECT code, cle, idcc, valeur, unite, etat, source_texte FROM ent_paie_parametre \
+         WHERE saisi_par = 'ScolIA - reprise des valeurs légales' ORDER BY code, cle",
+    )
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    assert!(
+        l.len() >= 13,
+        "les 13 valeurs légales et supplétives sont déposées"
+    );
+    for (code, cle, idcc, valeur, unite, etat, source) in &l {
+        let Some(&(_, u, ccn, cle_requise)) = crate::paie_rh11::CATALOGUE_NATIONAL
+            .iter()
+            .find(|k| k.0 == code)
+        else {
+            panic!("{code} absent du catalogue");
+        };
+        assert_eq!(u, unite, "unité de {code}");
+        assert_eq!(ccn, idcc.is_some(), "convention de {code}");
+        assert_eq!(cle_requise, !cle.is_empty(), "dimension de {code}");
+        assert!(*valeur > 0, "valeur de {code}");
+        assert!(
+            source.contains("art.") || source.contains("convention"),
+            "source de {code}"
+        );
+        assert_ne!(
+            etat, "valide",
+            "{code} ne doit pas être validé par la migration"
+        );
+        if ccn {
+            assert!(
+                source.starts_with("À CONFIRMER"),
+                "{code} conventionnel à confirmer"
+            );
+        }
+    }
+    let v = |code: &str, cle: &str| l.iter().find(|x| x.0 == code && x.1 == cle).map(|x| x.3);
+    assert_eq!(v("majoration_hs", "tranche_1"), Some(250_000));
+    assert_eq!(v("majoration_hs", "tranche_2"), Some(500_000));
+    assert_eq!(v("majoration_hc", "tranche_1"), Some(100_000));
+    assert_eq!(v("majoration_hc", "tranche_2"), Some(250_000));
+    assert_eq!(v("heures_temps_plein_mensuelles", ""), Some(15_167));
+    assert_eq!(v("contingent_heures_sup", ""), Some(22_000));
+}

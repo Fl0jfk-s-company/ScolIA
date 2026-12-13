@@ -110,6 +110,23 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("contingent_heures_sup", "nombre", false, false),
     ("ccn_minimum_hierarchique", "centimes", true, true),
     ("ccn_valeur_point", "centimes", true, false),
+    // Temps de travail (migration 2999) : valeurs légales publiques, valeurs conventionnelles à confirmer. Pas encore lus par le moteur.
+    ("majoration_hs", "millioniemes", false, true),
+    (
+        "majoration_hs_plancher_accord",
+        "millioniemes",
+        false,
+        false,
+    ),
+    ("majoration_hc", "millioniemes", false, true),
+    ("plafond_hc_legal", "millioniemes", false, false),
+    ("plafond_hc_accord", "millioniemes", false, false),
+    ("duree_legale_hebdo", "nombre", false, false),
+    ("ccn_majoration_hs", "millioniemes", true, true),
+    ("ccn_contingent_heures_sup", "nombre", true, false),
+    ("ccn_majoration_nuit", "millioniemes", true, false),
+    ("ccn_majoration_dimanche", "millioniemes", true, false),
+    ("ccn_majoration_ferie", "millioniemes", true, false),
     ("ccn_prime_anciennete", "millioniemes", true, true),
 ];
 

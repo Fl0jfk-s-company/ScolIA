@@ -919,6 +919,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2989_paie_rh4bc_decisions_arret"),
     // Socle 49 (paie), lots RH5 et RH22 (2998 : comparaison avec le résultat officiel, écarts expliqués, import en ajout seul).
     m!("2998_paie_rh22_recette_parallele"),
+    // Socle 49 (paie), valeurs légales du temps de travail au référentiel daté, en attente de validation (2999).
+    m!("2999_paie_parametres_legaux"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

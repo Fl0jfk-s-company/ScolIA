@@ -15,7 +15,6 @@ use crate::tests_paie_rh12::{
 use crate::tests_paie_rh2::droits_contrat;
 use ent_types::paie_rh::*;
 use ent_types::paie_rh22::*;
-use uuid::Uuid;
 
 struct Banc {
     c: Cadre,
