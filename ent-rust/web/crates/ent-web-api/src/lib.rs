@@ -74,11 +74,12 @@ mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
 pub use personnels_invitation::SaisieAcceptation;
-mod paie_rh;
-mod paie_rh6;
 mod absences_boursiers;
 mod alertes_suivi;
+mod appel_hors_ligne;
 mod dossier_annuel;
+mod paie_rh;
+mod paie_rh6;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
@@ -107,12 +108,13 @@ mod vie_scolaire;
 mod voyages;
 mod voyages_series;
 
+pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
 pub use absences_personnels_hrcd::SuiteRemontee;
-pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use alertes_suivi::{
     adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
 };
+pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
 pub use communication::{

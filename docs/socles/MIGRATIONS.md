@@ -958,3 +958,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 12, lot AS9b (2026-12-12)
 **2292** `assiduite_as9b_alertes_suivi` (`ent_asd_alerte_suivi` : une alerte de suivi par élève, nature (`proche_seuil`, `absences_repetees`, `retards_repetes`) et mois civil ; états `ouverte`, `traitee` (issue de la liste fermée, traitant et date, exigés ensemble par la base), `caduque`). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 1 table d'établissement avec RLS ; elle reste sur la fiche à la fusion d'élèves (recalculable).
+
+### Socle 12, lot AS10 (2026-12-13)
+**2293** `assiduite_as10_operations_hors_ligne` (`ent_appel_operation` : journal des opérations d'appel faites hors ligne, clé primaire `(etablissement_id, operation_id)` qui fait l'idempotence ; résultat `appliquee`, `compatible`, `conflit` ou `refusee` avec sa raison codée ; décision de la vie scolaire sur un conflit posée une seule fois, jamais sur un autre résultat). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 1 table d'établissement avec RLS ; elle reste sur la fiche à la fusion d'élèves. Conservation de trois mois prévue (purge non programmée).

@@ -12,6 +12,7 @@
 pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
+pub mod conflits;
 pub mod dossier;
 pub mod dossier_annuel;
 pub mod dossier_modele;
@@ -73,6 +74,7 @@ pub fn PageAssiduite() -> impl IntoView {
         />
         <p>
             <a href="/web/assiduite/alertes">"Alertes de suivi"</a>
+            " · " <a href="/web/assiduite/conflits">"Appels hors ligne"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
             " · " <a href="/web/signalements">"Signalements"</a>

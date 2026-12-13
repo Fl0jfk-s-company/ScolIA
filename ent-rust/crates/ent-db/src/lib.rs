@@ -28,6 +28,7 @@ mod assiduite_as14;
 mod assiduite_as6;
 pub mod assiduite_as7;
 pub mod assiduite_as9;
+pub mod assiduite_as10;
 pub mod assiduite_as11;
 pub mod assiduite_as9b;
 mod assiduite_tableau;
@@ -1027,6 +1028,8 @@ mod tests_assiduite_as9;
 mod tests_assiduite_as9b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]

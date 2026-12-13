@@ -47,6 +47,9 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/eleves/{eleve_id}/jours-injustifies", get(jours_injustifies))
         .route("/assiduite/export/bourses", get(export_bourses))
         .route("/assiduite/export/bourses.csv", get(export_bourses_csv))
+        .route("/assiduite/appels/{appel_id}/lot-hors-ligne", post(appel_lot_hors_ligne))
+        .route("/assiduite/conflits-hors-ligne", get(conflits_hors_ligne))
+        .route("/assiduite/conflits-hors-ligne/{operation_id}/decision", post(conflit_trancher))
         .route("/assiduite/alertes-suivi", get(alertes_suivi))
         .route("/assiduite/alertes-suivi/recalcul", post(alertes_suivi_recalcul))
         .route("/assiduite/alertes-suivi/{id}/traitement", post(alerte_suivi_traiter))
@@ -355,4 +358,17 @@ async fn export_bourses_csv(State(st): State<AppState>, s: EntSession, Query(q):
         ],
         ent_db::assiduite_as11::csv(&l),
     ))
+}
+
+// ── Lot AS10 : appel hors ligne (lot d'opérations, conflits) ─────────────────────────────────────────
+async fn appel_lot_hors_ligne(State(st): State<AppState>, s: EntSession, Path(appel_id): Path<Uuid>, Json(lot): Json<ent_db::assiduite_as10::LotHorsLigne>) -> Res<Json<ent_db::assiduite_as10::ReponseLot>> {
+    st.ent.appel_lot_hors_ligne_for_actor(s.etablissement_id, appel_id, s.user_id, &s.role, lot).await.map(Json).map_err(map_db)
+}
+
+async fn conflits_hors_ligne(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::ConflitVue>>> {
+    st.ent.appel_conflits_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
+}
+
+async fn conflit_trancher(State(st): State<AppState>, s: EntSession, Path(operation_id): Path<Uuid>, Json(t): Json<ent_db::assiduite_as10::TrancherConflit>) -> Res<StatusCode> {
+    st.ent.appel_conflit_trancher_for_actor(s.etablissement_id, s.user_id, &s.role, operation_id, t).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
