@@ -17,6 +17,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::calcul::CalculDuMois;
 use super::modele::{
     bloquantes_a_motiver, euros, libelle_anomalie, libelle_etat_periode, libelle_etat_variable,
     libelle_mois_annee, libelle_rubrique, libelle_source, montant_en_centimes, motif_valide,
@@ -315,6 +316,7 @@ fn Detail(periode: PeriodeDto, noms: HashMap<Uuid, String>, ecriture: Ecriture) 
                 Some(Ok(l)) => view! { <Controles liste=l noms=noms etat=etat.get_value() geste=geste peut_arreter=moteur.get().peut_arreter_paie()/> }.into_any(),
             }}
         </section>
+        {move || (!ouverte && moteur.get().peut_calculer_paie()).then(|| view! { <CalculDuMois periode=id ecriture=ecriture/> })}
         {move || (!ouverte && moteur.get().peut_arreter_paie()).then(|| view! {
             <div class="rh-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Rouvrir)))>"Rouvrir la période"</Bouton>

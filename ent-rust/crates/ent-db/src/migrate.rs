@@ -923,6 +923,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2999_paie_parametres_legaux"),
     // Valeurs publiques 2026 du SMIC, du plafond de la Sécurité sociale et des taux de cotisations, en attente de validation (3066).
     m!("3066_paie_parametres_publics_2026"),
+    // Socle 49 (paie), RH12c : liaison des natures d'absence avec le traitement de paie (3067).
+    m!("3067_paie_rh12c_liaison_absences"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

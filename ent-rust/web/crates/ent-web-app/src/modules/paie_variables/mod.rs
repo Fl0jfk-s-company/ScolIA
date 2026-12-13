@@ -5,6 +5,7 @@
 
 pub mod modele;
 
+mod calcul;
 mod gestion;
 mod moi;
 mod temps;
