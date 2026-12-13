@@ -22,6 +22,8 @@ pub const MESSAGES_PAR_CONVERSATION_MAX: i32 = 200;
 pub const MESSAGE_LONGUEUR_MAX: usize = 4000;
 /// Version courante du support de formation (art. 4 du règlement européen sur l'IA).
 pub const VERSION_SUPPORT_FORMATION: i32 = 1;
+/// États d'incident qui gèlent l'effacement d'une conversation (R-CH12).
+const ETATS_GEL: &str = "'ouvert', 'valide'";
 const TABLE_CONV: &str = "ent_ia_conversation";
 const TABLE_MSG: &str = "ent_ia_message";
 
@@ -373,6 +375,16 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.ia_conv_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Conversation gelée par un incident en cours (R-CH12) : l'auteur ne l'efface pas.
+        let gelee: bool = sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ent_ia_incident WHERE etablissement_id = $1 AND conversation_id = $2 AND etat IN ({ETATS_GEL}))"))
+            .bind(etab)
+            .bind(conversation)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if gelee {
+            return Err(EntDbError::ConflitDossier("conversation conservée : un incident est en cours"));
+        }
         let n = sqlx::query(
             "DELETE FROM ent_ia_conversation WHERE etablissement_id = $1 AND id = $2 AND proprietaire_user_id = $3",
         )
@@ -394,7 +406,8 @@ impl PgEnt {
     /// routine d'exploitation, appelée par le serveur seul.
     pub async fn ia_conversations_purger(&self, etab: Uuid) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("DELETE FROM ent_ia_conversation WHERE etablissement_id = $1 AND effacer_apres <= now()")
+        let n = sqlx::query(&format!("DELETE FROM ent_ia_conversation c WHERE c.etablissement_id = $1 AND c.effacer_apres <= now() \
+             AND NOT EXISTS (SELECT 1 FROM ent_ia_incident i WHERE i.etablissement_id = c.etablissement_id AND i.conversation_id = c.id AND i.etat IN ({ETATS_GEL}))"))
             .bind(etab)
             .execute(&mut *tx)
             .await

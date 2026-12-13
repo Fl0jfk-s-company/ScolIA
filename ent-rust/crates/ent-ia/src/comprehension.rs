@@ -32,6 +32,12 @@ const VERBES_NAVIGATION: &[&str] = &[
     "va", "vas", "aller", "ouvre", "ouvrir", "affiche", "afficher", "montre", "montrer", "emmene",
 ];
 
+/// Verbes d'écriture, d'effacement et d'envoi : une demande qui en contient un n'est jamais lue comme une consultation.
+const VERBES_ECRITURE: &[&str] = &[
+    "supprime", "supprimer", "efface", "effacer", "modifie", "modifier", "envoie", "envoyer", "publie", "publier", "transfere",
+    "transferer", "change", "changer", "reinitialise", "reinitialiser", "ecris", "ecrire", "ajoute", "ajouter", "cree", "creer",
+];
+
 /// Questions fréquentes : (tâche sans modèle du registre, groupes de mots dont **tous** doivent apparaître — un seul groupe suffit).
 pub const QUESTIONS_FREQUENTES: &[(&str, &[&[&str]])] = &[
     (
@@ -195,8 +201,14 @@ pub fn comprendre(demande: &str) -> Intention {
         return Intention::Modele;
     }
     let t = mots(demande);
+    // Un verbe d'écriture (supprimer, envoyer, modifier…) n'est jamais une question ni une navigation : la demande ne peut devenir ni
+    // réponse fréquente, ni liste, ni déplacement (le journal « supprimé » n'est pas « résumé »). Seule une commande déclarée du
+    // registre peut la reconnaître ; sinon elle va au modèle, qui n'a aucune capacité d'écriture.
+    let ecriture = VERBES_ECRITURE.iter().any(|v| a_mot(&t, v));
+    // Un critère de liste d'élèves reconnu l'emporte sur la navigation (« montre-moi les élèves en retard » est une liste, pas l'annuaire).
+    let a_critere = CRITERES.iter().any(|(_, g)| groupe_present(&t, g));
     // 1. navigation : un verbe de déplacement ET exactement une destination reconnue.
-    if VERBES_NAVIGATION.iter().any(|v| a_mot(&t, v)) {
+    if !ecriture && !a_critere && VERBES_NAVIGATION.iter().any(|v| a_mot(&t, v)) {
         let trouvees: Vec<&'static str> = DESTINATIONS
             .iter()
             .filter(|(_, ms)| ms.iter().any(|m| a_mot(&t, m)))
@@ -210,7 +222,7 @@ pub fn comprendre(demande: &str) -> Intention {
     }
     // 2. question fréquente.
     for (tache, groupes) in QUESTIONS_FREQUENTES {
-        if groupe_present(&t, groupes) {
+        if !ecriture && groupe_present(&t, groupes) {
             return Intention::QuestionFrequente { tache };
         }
     }
@@ -230,7 +242,8 @@ pub fn comprendre(demande: &str) -> Intention {
         .filter(|(_, g)| groupe_present(&t, g))
         .map(|(c, _)| *c)
         .collect();
-    if criteres.len() == 1
+    if !ecriture
+        && criteres.len() == 1
         && (a_mot(&t, "eleves") || a_mot(&t, "classe") || classe_citee(&t).is_some())
     {
         let f = FiltreEleves {

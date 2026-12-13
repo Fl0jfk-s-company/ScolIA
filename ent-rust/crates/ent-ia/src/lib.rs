@@ -18,6 +18,7 @@ pub mod capacite;
 pub mod comprehension;
 pub mod contexte;
 pub mod encadrement;
+pub mod evals;
 pub mod fournisseur;
 pub mod identifiants;
 pub mod orchestrateur;

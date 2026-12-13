@@ -58,6 +58,12 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/ia/taches/{tache}", post(lancer_tache))
         .route("/ia/messages/preparer", post(message_preparer))
+        .route("/ia/incidents", post(incident_ouvrir).get(incidents_lister))
+        .route("/ia/incidents/me-concernant", get(incidents_me_concernant))
+        .route("/ia/incidents/{id}/valider", post(incident_valider))
+        .route("/ia/incidents/{id}/refuser", post(incident_refuser))
+        .route("/ia/incidents/{id}/clore", post(incident_clore))
+        .route("/ia/incidents/{id}/conversation", get(incident_conversation))
         .route(
             "/ia/conversations",
             post(conversation_creer).get(conversations_lister),
@@ -1089,4 +1095,130 @@ mod tests_message {
         let (o, _) = separer_objet_corps(&format!("Objet : {long}\n\ncorps"));
         assert_eq!(o.chars().count(), 200);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// CH5b : incidents d'accès à une conversation (R-CH12). Une personne ouvre, une autre valide ; accès 7 jours, journalisé ; l'auteur est informé.
+// Droit `ia.journal.lire` relu côté service ; aucune de ces routes ne dépend de ce que dit le client.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+fn incident_dto(i: ent_db::ia_incidents::IncidentVu) -> IncidentIaDto {
+    IncidentIaDto {
+        id: i.id,
+        conversation_id: i.conversation_id,
+        motif: i.motif,
+        etat: i.etat,
+        ouvert_par: i.ouvert_par,
+        ouvert_le: i.ouvert_le,
+        decide_par: i.decide_par,
+        decide_le: i.decide_le,
+        acces_jusqu_au: i.acces_jusqu_au,
+        clos_le: i.clos_le,
+    }
+}
+
+async fn incident_ouvrir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<OuvrirIncidentIaBody>,
+) -> Res<Json<serde_json::Value>> {
+    se.require_staff()?;
+    let id = s
+        .ent
+        .ia_incident_ouvrir(se.etablissement_id, se.user_id, &se.role, b.conversation_id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "id": id })))
+}
+
+async fn incidents_lister(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<IncidentIaDto>>> {
+    se.require_staff()?;
+    let l = s
+        .ent
+        .ia_incidents_lister(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(l.into_iter().map(incident_dto).collect()))
+}
+
+async fn incidents_me_concernant(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<IncidentAuteurIaDto>>> {
+    let l = s
+        .ent
+        .ia_incidents_me_concernant(se.etablissement_id, se.user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|i| IncidentAuteurIaDto {
+                id: i.id,
+                conversation_id: i.conversation_id,
+                motif: i.motif,
+                etat: i.etat,
+                ouvert_le: i.ouvert_le,
+                acces_jusqu_au: i.acces_jusqu_au,
+            })
+            .collect(),
+    ))
+}
+
+async fn incident_valider(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<StatusCode> {
+    se.require_staff()?;
+    s.ent
+        .ia_incident_decider(se.etablissement_id, se.user_id, &se.role, id, true)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn incident_refuser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<StatusCode> {
+    se.require_staff()?;
+    s.ent
+        .ia_incident_decider(se.etablissement_id, se.user_id, &se.role, id, false)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn incident_clore(State(s): State<AppState>, se: EntSession, Path(id): Path<uuid::Uuid>) -> Res<StatusCode> {
+    se.require_staff()?;
+    s.ent
+        .ia_incident_clore(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn incident_conversation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<Json<ConversationCompleteIaDto>> {
+    se.require_staff()?;
+    let c = s
+        .ent
+        .ia_incident_lire_conversation(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ConversationCompleteIaDto {
+        conversation: conv_dto(c.resume),
+        messages: c
+            .messages
+            .into_iter()
+            .map(|m| MessageIaDto {
+                rang: m.rang,
+                auteur: m.auteur,
+                contenu: m.contenu,
+                cree_le: m.cree_le,
+            })
+            .collect(),
+        mention: MENTION.to_string(),
+    }))
 }

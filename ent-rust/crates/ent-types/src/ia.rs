@@ -312,3 +312,38 @@ pub struct MessagePrepareIaDto {
     pub apercu: String,
     pub mention: String,
 }
+
+/// Ouverture d'un incident d'accès à une conversation (CH5b). Motif : liste fermée, aucun texte libre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OuvrirIncidentIaBody {
+    pub conversation_id: uuid::Uuid,
+    pub motif: String,
+}
+
+/// Un incident vu par l'administration ou la direction (sans contenu de conversation).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentIaDto {
+    pub id: uuid::Uuid,
+    pub conversation_id: uuid::Uuid,
+    pub motif: String,
+    /// `ouvert`, `valide`, `refuse` ou `clos`.
+    pub etat: String,
+    pub ouvert_par: uuid::Uuid,
+    pub ouvert_le: chrono::DateTime<chrono::Utc>,
+    pub decide_par: Option<uuid::Uuid>,
+    pub decide_le: Option<chrono::DateTime<chrono::Utc>>,
+    pub acces_jusqu_au: Option<chrono::DateTime<chrono::Utc>>,
+    pub clos_le: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Ce que l'auteur d'une conversation voit d'un incident qui la concerne : jamais qui l'a ouvert.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentAuteurIaDto {
+    pub id: uuid::Uuid,
+    pub conversation_id: uuid::Uuid,
+    pub motif: String,
+    pub etat: String,
+    pub ouvert_le: chrono::DateTime<chrono::Utc>,
+    pub acces_jusqu_au: Option<chrono::DateTime<chrono::Utc>>,
+}

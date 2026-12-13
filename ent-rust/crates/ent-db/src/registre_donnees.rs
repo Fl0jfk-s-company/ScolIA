@@ -1095,6 +1095,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ia_tache_file", "conformite", Portee::Etablissement).perso().neutralise(N_PURGE),
     // CH10 (2608) : retours utile / pas utile avec motif de liste fermée, jamais de texte libre.
     t("ent_ia_retour", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_incident", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_incident_acces", "conformite", Portee::Etablissement).perso(),
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).

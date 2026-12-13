@@ -72,6 +72,43 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /ia/incidents` : ouvre un incident d'accès à une conversation (la validation revient à une autre personne).
+    pub async fn ia_ouvrir_incident(&self, b: &OuvrirIncidentIaBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/ia/incidents", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    /// `GET /ia/incidents` : les incidents de l'établissement (sans contenu).
+    pub async fn ia_incidents(&self) -> Result<Vec<IncidentIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/incidents", None).await
+    }
+
+    /// `GET /ia/incidents/me-concernant` : les incidents qui touchent mes conversations.
+    pub async fn ia_incidents_me_concernant(&self) -> Result<Vec<IncidentAuteurIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/incidents/me-concernant", None)
+            .await
+    }
+
+    /// `POST /ia/incidents/{id}/valider` ou `/refuser` ou `/clore`.
+    pub async fn ia_decider_incident(&self, id: uuid::Uuid, action: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/incidents/{id}/{action}"), None)
+            .await
+    }
+
+    /// `GET /ia/incidents/{id}/conversation` : lecture exceptionnelle (7 jours, journalisée).
+    pub async fn ia_incident_conversation(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<ConversationCompleteIaDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ia/incidents/{id}/conversation"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /ia/conversations` : mes conversations.
     pub async fn ia_conversations(&self) -> Result<Vec<ConversationIaDto>, ApiError> {
         self.appel(Methode::Get, "/ia/conversations", None).await

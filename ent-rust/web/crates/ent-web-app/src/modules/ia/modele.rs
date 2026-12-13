@@ -98,6 +98,45 @@ pub fn euros(centimes: u32) -> String {
     format!("{},{:02} €", centimes / 100, centimes % 100)
 }
 
+/// Motifs d'incident (liste fermée du serveur) : (code, libellé).
+pub const MOTIFS_INCIDENT: &[(&str, &str)] = &[
+    ("fuite_donnees", "Fuite de données"),
+    ("contenu_illicite", "Contenu illicite"),
+    ("signalement_personne", "Signalement d'une personne"),
+    ("enquete_interne", "Enquête interne"),
+    ("autre", "Autre motif"),
+];
+
+pub fn motif_incident_lisible(code: &str) -> String {
+    MOTIFS_INCIDENT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or_else(|| code.to_string(), |(_, l)| l.to_string())
+}
+
+pub fn etat_incident_lisible(etat: &str) -> String {
+    match etat {
+        "ouvert" => "En attente de validation".to_string(),
+        "valide" => "Validé : accès ouvert".to_string(),
+        "refuse" => "Refusé".to_string(),
+        "clos" => "Clos".to_string(),
+        autre => autre.to_string(),
+    }
+}
+
+/// Une autre personne peut valider ou refuser tant que l'incident est ouvert (le serveur refuse l'ouvreur et l'auteur).
+pub fn peut_decider_incident(etat: &str) -> bool {
+    etat == "ouvert"
+}
+
+pub fn peut_lire_incident(etat: &str) -> bool {
+    etat == "valide"
+}
+
+pub fn peut_clore_incident(etat: &str) -> bool {
+    matches!(etat, "ouvert" | "valide")
+}
+
 /// Consigne recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
 pub fn consigne_recevable(consigne: &str) -> Result<(), &'static str> {
     let t = consigne.trim();
@@ -120,6 +159,24 @@ mod tests {
         assert!(reformulation_recevable("Bonjour").is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX)).is_ok());
         assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn incidents_libelles_et_actions() {
+        assert_eq!(motif_incident_lisible("fuite_donnees"), "Fuite de données");
+        assert_eq!(motif_incident_lisible("inconnu"), "inconnu");
+        assert!(peut_decider_incident("ouvert") && !peut_decider_incident("valide"));
+        assert!(
+            peut_lire_incident("valide")
+                && !peut_lire_incident("ouvert")
+                && !peut_lire_incident("clos")
+        );
+        assert!(
+            peut_clore_incident("ouvert")
+                && peut_clore_incident("valide")
+                && !peut_clore_incident("clos")
+        );
+        assert!(etat_incident_lisible("valide").contains("accès"));
     }
 
     #[test]
