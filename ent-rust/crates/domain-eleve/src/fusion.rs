@@ -257,6 +257,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_formulaire_reponse", &["id"]),
     r("ent_frm_cible", &["id"], "cible résolue d'un formulaire du socle 18 (audience figée à la publication) : une ligne par élève, jamais réécrite, elle reste datée sur la fiche d'origine ; l'élève conservé garde ses propres cibles"),
     r("ent_frm_soumission", &["id"], "réponse envoyée à un formulaire du socle 18 : ajout seul (déclencheur), preuve de ce qu'un répondant a envoyé pour cet élève, elle reste sur la fiche pour laquelle elle a été donnée"),
+    r("ent_ia_conversation", &["id"], "conversation de l'assistant IA rattachée à un élève : propre à son propriétaire, effacée à échéance (effacer_apres), jamais déplacée automatiquement"),
     dc("ent_ia_exclusion", &["id"], "t.levee_le IS NULL"),
     d("ent_import_ligne", &["id"]),
     r("ent_inc_acces", &["id"], "journal des accès du socle 35 en ajout seul, sans contenu (R-INC11) : reste sur la fiche lue"),
