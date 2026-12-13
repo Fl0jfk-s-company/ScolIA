@@ -186,6 +186,13 @@ async fn parcours_deux_tours_double_saisie_tirage_proclamation_et_delegues() {
     assert!(compo.complete, "quatre sièges, quatre mandats");
     assert_eq!(ent.delegues_for_actor(etab, cast.prof.user_id, "prof", d.classe, domain_eleve::horloge::jour_paris()).await.unwrap().len(), 4);
     assert!(matches!(ent.delegues_for_actor(etab, cast.parent_lea.user_id, "parent", d.classe, domain_eleve::horloge::jour_paris()).await, Err(EntDbError::Forbidden)));
+    // Campagne (grille des classes) : les deux tours de la classe, dans l'ordre, avec le libellé de la classe ; fermée aux familles.
+    let camp = ent.scrutins_liste_for_actor(etab, cast.prof.user_id, "prof", d.ag).await.unwrap();
+    assert_eq!(camp.iter().map(|l| l.scrutin.tour).collect::<Vec<_>>(), vec![1, 2]);
+    assert!(camp.iter().all(|l| l.classe_libelle == "6A" && l.scrutin.classe_id == d.classe));
+    assert!(camp.iter().all(|l| l.candidats > 0));
+    assert!(ent.scrutins_liste_for_actor(etab, cast.prof.user_id, "prof", Uuid::new_v4()).await.unwrap().is_empty());
+    assert!(matches!(ent.scrutins_liste_for_actor(etab, cast.parent_lea.user_id, "parent", d.ag).await, Err(EntDbError::Forbidden)));
 }
 
 #[tokio::test]

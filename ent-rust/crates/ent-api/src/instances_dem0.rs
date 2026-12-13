@@ -25,6 +25,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/instances/types", get(types))
+        .route("/instances/annee-courante", get(annee_courante))
         .route("/instances", get(liste).post(creer))
         .route("/instances/{id}/composition", get(composition))
         .route("/instances/{id}/sieges", post(ajouter_siege))
@@ -65,6 +66,10 @@ fn jour(d: Option<NaiveDate>) -> NaiveDate {
 
 async fn types(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<TypeInstanceVue>>> {
     json(st.ent.instances_types_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn annee_courante(State(st): State<AppState>, s: EntSession) -> Res<Json<Option<ent_db::instances_dem0::AnneeCourante>>> {
+    json(st.ent.instances_annee_courante_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn liste(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreAnnee>) -> Res<Json<Vec<InstanceVue>>> {

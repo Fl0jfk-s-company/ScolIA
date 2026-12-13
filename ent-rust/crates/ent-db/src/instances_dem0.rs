@@ -115,6 +115,13 @@ pub struct InstanceVue {
     pub etat: String,
 }
 
+/// L'année scolaire courante de l'établissement (point d'entrée des écrans : instances et campagne des délégués).
+#[derive(Debug, Clone, Serialize)]
+pub struct AnneeCourante {
+    pub annee_id: Uuid,
+    pub libelle: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SiegeVue {
     pub id: Uuid,
@@ -371,6 +378,18 @@ impl PgEnt {
             out.push(instance_vue(&mut tx, etab, id).await?);
         }
         Ok(out)
+    }
+
+    /// Année courante de l'établissement (droit `instances.lire`) ; `None` si aucune année n'est ouverte.
+    pub async fn instances_annee_courante_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Option<AnneeCourante>, EntDbError> {
+        self.dem0_exiger(etab, acteur, role, Action::InstancesLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(Uuid, String)> = sqlx::query_as("SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(r.map(|(annee_id, libelle)| AnneeCourante { annee_id, libelle }))
     }
 
     /// Ajoute un siège (titulaire ou suppléant) à une instance ouverte.

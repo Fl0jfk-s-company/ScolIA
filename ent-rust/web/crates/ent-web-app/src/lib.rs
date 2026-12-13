@@ -198,6 +198,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
+                    <Route path=path!("instances") view=modules::instances::PageInstances/>
+                    <Route path=path!("instances/:id") view=modules::instances::PageInstance/>
+                    <Route path=path!("elections/delegues") view=modules::instances::PageCampagneDelegues/>
+                    <Route path=path!("elections/delegues/:id") view=modules::instances::PageScrutin/>
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>

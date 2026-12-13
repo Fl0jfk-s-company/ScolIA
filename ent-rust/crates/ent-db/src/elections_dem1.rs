@@ -232,6 +232,16 @@ pub struct ScrutinVue {
     pub explication: Option<String>,
 }
 
+/// Une ligne de la campagne des délégués (IVD-147 : grille des classes) : le scrutin, sa classe et le nombre de candidats
+/// non retirés.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScrutinLigne {
+    #[serde(flatten)]
+    pub scrutin: ScrutinVue,
+    pub classe_libelle: String,
+    pub candidats: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CandidatVue {
     pub id: Uuid,
@@ -751,6 +761,46 @@ impl PgEnt {
         let v = scrutin_vue(&mut tx, etab, scrutin_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    /// Campagne des délégués d'une instance (droit `instances.lire`) : un scrutin par classe et par tour, classes dans l'ordre
+    /// alphabétique puis tours croissants.
+    pub async fn scrutins_liste_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, instance_id: Uuid) -> Result<Vec<ScrutinLigne>, EntDbError> {
+        self.dem1_exiger(etab, acteur, role, Action::InstancesLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT s.id, s.instance_id, s.classe_id, s.tour, s.scrutin_precedent_id, s.sieges_titulaires, s.sieges_suppleants,
+                    s.date_scrutin, s.etat, s.explication, c.libelle AS classe_libelle,
+                    (SELECT count(*) FROM ent_scrutin_candidat k
+                      WHERE k.etablissement_id = s.etablissement_id AND k.scrutin_id = s.id AND k.retire_le IS NULL) AS candidats
+               FROM ent_scrutin s JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
+              WHERE s.etablissement_id = $1 AND s.instance_id = $2
+              ORDER BY c.libelle, s.tour",
+        )
+        .bind(etab)
+        .bind(instance_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(rows
+            .iter()
+            .map(|r| ScrutinLigne {
+                scrutin: ScrutinVue {
+                    id: r.get("id"),
+                    instance_id: r.get("instance_id"),
+                    classe_id: r.get("classe_id"),
+                    tour: r.get("tour"),
+                    scrutin_precedent_id: r.get("scrutin_precedent_id"),
+                    sieges_titulaires: r.get("sieges_titulaires"),
+                    sieges_suppleants: r.get("sieges_suppleants"),
+                    date_scrutin: r.get("date_scrutin"),
+                    etat: r.get("etat"),
+                    explication: r.get("explication"),
+                },
+                classe_libelle: r.get("classe_libelle"),
+                candidats: r.get("candidats"),
+            })
+            .collect())
     }
 
     pub async fn scrutin_detail_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid) -> Result<ScrutinDetail, EntDbError> {

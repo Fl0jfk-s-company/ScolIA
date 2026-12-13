@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::elections_dem1::{CandidatVue, DelegueVue, OuvrirScrutin, SaisieResultats, ScrutinDetail, ScrutinVue};
+use ent_db::elections_dem1::{CandidatVue, DelegueVue, OuvrirScrutin, SaisieResultats, ScrutinDetail, ScrutinLigne, ScrutinVue};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -21,7 +21,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/scrutins", post(ouvrir))
+        .route("/scrutins", get(liste).post(ouvrir))
         .route("/scrutins/{id}", get(detail))
         .route("/scrutins/{id}/candidats", post(deposer))
         .route("/scrutins/{id}/candidats/{candidat}/retrait", post(retirer))
@@ -49,6 +49,11 @@ fn cree<T: Serialize>(r: Result<T, EntDbError>) -> Res<(StatusCode, Json<T>)> {
 }
 
 #[derive(Debug, Deserialize)]
+struct FiltreInstance {
+    instance: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
 struct Eleve {
     eleve_id: Uuid,
 }
@@ -70,6 +75,10 @@ struct FiltreDate {
 
 async fn ouvrir(State(st): State<AppState>, s: EntSession, Json(c): Json<OuvrirScrutin>) -> Res<(StatusCode, Json<ScrutinVue>)> {
     cree(st.ent.scrutin_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
+}
+
+async fn liste(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreInstance>) -> Res<Json<Vec<ScrutinLigne>>> {
+    json(st.ent.scrutins_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.instance).await)
 }
 
 async fn detail(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ScrutinDetail>> {

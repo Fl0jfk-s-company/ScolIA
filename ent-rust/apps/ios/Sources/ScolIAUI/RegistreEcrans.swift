@@ -14,6 +14,7 @@ enum RegistreEcrans {
             ecranRencontres,
             ecranRetards,
             EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
+            EcranDeclare(.instances) { EcranInstances(modele: $0.modele) },
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

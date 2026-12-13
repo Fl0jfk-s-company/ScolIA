@@ -226,6 +226,9 @@ async fn parcours_instance_sieges_mandats_composition_et_quorum() {
     // Les instances de l'année se listent (lecture seule du personnel).
     let liste = ent.instances_liste_for_actor(etab, prof, "prof", annee).await.unwrap();
     assert_eq!(liste.len(), 2);
+    // L'année courante est lisible du personnel (point d'entrée des écrans) ; aucune écriture ni fuite vers les familles.
+    assert!(ent.instances_annee_courante_for_actor(etab, prof, "prof").await.is_ok());
+    assert!(matches!(ent.instances_annee_courante_for_actor(etab, Uuid::new_v4(), "parent").await, Err(EntDbError::Forbidden)));
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ public enum RegistreModules {
             declarationRencontres,
             RetardsModule.declaration,
             Apprentissage.declaration,
+            Instances.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
