@@ -115,6 +115,21 @@ impl DroitsMoteur {
         self.a("rh.parametrer")
     }
 
+    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    pub fn peut_lire_calculs_paie(&self) -> bool {
+        self.a("paie.bulletins.lire")
+    }
+
+    /// Lancer et annuler un calcul de paie (`paie.calculer`, socle 49).
+    pub fn peut_calculer_paie(&self) -> bool {
+        self.a("paie.calculer")
+    }
+
+    /// Valider un calcul de paie, par un autre compte que celui qui l'a lancé (`paie.valider`, socle 49).
+    pub fn peut_valider_paie(&self) -> bool {
+        self.a("paie.valider")
+    }
+
     /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
     pub fn peut_gerer_sst(&self) -> bool {
         self.a("rh.sst.gerer")
