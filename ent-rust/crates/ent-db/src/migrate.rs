@@ -997,6 +997,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("5501_paiements_p1b_enveloppes"),
     // Socle 25, lot P1c (5502) : bordereaux de remise de chèques (**fin de tableau**, règle 38). `MIGRATION_TAG` inchangé.
     m!("5502_paiements_p1c_remises"),
+    // Socle 25, lot P1d (5503) : contre-passation des encaissements, reçus et quittances stockés, annulation des règlements (**fin de
+    // tableau**, règle 38). Ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
+    m!("5503_paiements_p1d_reglements"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

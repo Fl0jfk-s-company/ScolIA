@@ -82,6 +82,7 @@ pub mod internat_securite;
 pub mod internat_sorties;
 pub mod internat_vie;
 pub mod paiements_caisse;
+pub mod paiements_reglement;
 pub mod materiel;
 pub mod paie_rh;
 pub mod paiements_mandats;

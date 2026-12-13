@@ -248,6 +248,8 @@ pub mod types {
     /// Socle 25, lot P1b : enveloppes de l'accueil (agrégat `Bank`, identifiant = enveloppe ; aucun montant).
     /// Socle 25, lot P1c : remise de chèques (agrégat `Bank`, identifiant = remise ; aucun montant).
     pub const PAIEMENTS_REMISE_CHEQUES: &str = "paiements.remise_cheques";
+    /// Socle 25, lot P1d : annulation d'un règlement (agrégat `Bank`, identifiant = règlement ; aucun montant).
+    pub const PAIEMENTS_REGLEMENT_ANNULE: &str = "paiements.reglement_annule";
     pub const PAIEMENTS_ENVELOPPE_RECUE: &str = "paiements.enveloppe_recue";
     pub const PAIEMENTS_ENVELOPPE_RECEPTIONNEE: &str = "paiements.enveloppe_receptionnee";
     pub const FAC_RELANCE_PROPOSEE: &str = "fac.relance_proposee";

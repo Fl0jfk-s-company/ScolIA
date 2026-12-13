@@ -488,6 +488,7 @@ mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
 pub mod paiements_enveloppe;
+pub mod paiements_reglement;
 pub mod paiements_remise;
 pub mod personnels_depart;
 pub mod personnels_revue;
@@ -959,6 +960,8 @@ mod tests_paiements_p1a;
 mod tests_paiements_p1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p1c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p1d;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
 #[cfg(all(test, feature = "labo"))]

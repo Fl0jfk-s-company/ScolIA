@@ -73,6 +73,7 @@ pub mod recherche;
 pub mod recuperation;
 pub mod referentiel_admin;
 pub mod registre_courrier;
+pub mod reglements;
 pub mod remplacements;
 pub mod rendez_vous;
 pub mod restauration;

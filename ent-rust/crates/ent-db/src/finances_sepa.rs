@@ -37,7 +37,7 @@ use uuid::Uuid;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
     aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row,
-    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, opt_texte, paliers_tx,
+    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, paliers_tx,
     params_tx, poser_mode, prochain_numero, publier_finance, verrou_foyer, FactureRow,
     SELECT_FACTURE,
 };
@@ -101,7 +101,7 @@ pub(crate) async fn solder_si_paye(
 }
 
 /// Encaissement imputé sur une facture (+ trace d'imputation pour le lettrage).
-async fn encaisser_tx(
+pub(crate) async fn encaisser_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     facture: Uuid,
@@ -1081,148 +1081,7 @@ impl PgEnt {
             .collect())
     }
 
-    // -- Règlements manuels et lettrage (FIN-08) ---------------------------------
-
-    pub async fn enregistrer_reglement_for_actor(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        b: &ReglementBody,
-    ) -> Result<ReglementDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
-            .await?;
-        if !["especes", "cheque", "virement", "cb", "autre"].contains(&b.moyen.as_str()) {
-            return Err(invalide("moyen : especes, cheque, virement, cb, autre"));
-        }
-        if !(1..=100_000_000).contains(&b.montant_centimes) {
-            return Err(invalide("montant entre 0,01 € et 1 000 000 €"));
-        }
-        let recu_le = b.recu_le.unwrap_or_else(aujourd_hui);
-        if recu_le > aujourd_hui() {
-            return Err(invalide("date de réception dans le futur"));
-        }
-        let reference = opt_texte(&b.reference, 80)?;
-        let mut tx = self.fin_tx(etab).await?;
-        crate::finances::foyer_existe(&mut tx, etab, b.foyer_id).await?;
-        verrou_foyer(&mut tx, etab, b.foyer_id).await?;
-        // R-P18 (D. 112-3) : espèces ≤ 1 000 € par paiement ; le cumul du foyer le même jour compte (fractionnement
-        // artificiel interdit). Sous le verrou du foyer : deux guichets simultanés ne dépassent pas.
-        if b.moyen == "especes" {
-            let (deja,): (i64,) = sqlx::query_as(
-                "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_reglement
-                  WHERE etablissement_id = $1 AND foyer_id = $2 AND moyen = 'especes' AND recu_le = $3",
-            )
-            .bind(etab)
-            .bind(b.foyer_id)
-            .bind(recu_le)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
-                return Err(invalide("Espèces : 1 000 € au plus par foyer et par jour (D. 112-3) ; autre moyen de paiement."));
-            }
-        }
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ent_fin_reglement (id, etablissement_id, foyer_id, montant_centimes, moyen, reference,
-                    recu_le, non_impute_centimes, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8)",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(b.foyer_id)
-        .bind(b.montant_centimes)
-        .bind(&b.moyen)
-        .bind(&reference)
-        .bind(recu_le)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        // Imputation : factures émises les plus anciennes d'abord.
-        let factures: Vec<FactureRow> = sqlx::query_as(&format!(
-            "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut = 'emise'
-               AND f.type_piece = 'facture' ORDER BY f.emise_at, f.created_at"
-        ))
-        .bind(etab)
-        .bind(b.foyer_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let mut restant = b.montant_centimes;
-        let mut imputations = Vec::new();
-        for f in factures {
-            if restant == 0 {
-                break;
-            }
-            let part = f.reste().min(restant);
-            if part <= 0 {
-                continue;
-            }
-            let (_, code) = encaisser_tx(
-                &mut tx,
-                etab,
-                f.id,
-                part,
-                &b.moyen,
-                reference.as_deref(),
-                recu_le,
-                Some(id),
-                Some(actor),
-            )
-            .await?;
-            restant -= part;
-            imputations.push(ImputationDto {
-                facture_id: f.id,
-                facture_numero: f.numero.clone(),
-                montant_centimes: part,
-                lettrage: code,
-            });
-        }
-        sqlx::query(
-            "UPDATE ent_fin_reglement SET non_impute_centimes = $3 WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .bind(restant)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        publier_finance(
-            &mut tx,
-            etab,
-            types::FAC_REGLEMENT,
-            AggregateKind::Facture,
-            b.foyer_id,
-            None,
-            json!({ "reglement_id": id, "foyer_id": b.foyer_id, "montant_centimes": b.montant_centimes,
-                    "moyen": b.moyen, "impute_centimes": b.montant_centimes - restant }),
-            Some(actor),
-            Causalite::default(),
-        )
-        .await?;
-        journaliser_tx(
-            &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "reglement.enregistrer", "reglement")
-                .objet(id)
-                .foyer(b.foyer_id)
-                .montant(b.montant_centimes)
-                .detail(&format!("règlement {} imputé sur les plus anciennes pièces", b.moyen)),
-        )
-        .await?;
-        tx.commit().await.map_err(db)?;
-        Ok(ReglementDto {
-            id,
-            foyer_id: b.foyer_id,
-            montant_centimes: b.montant_centimes,
-            moyen: b.moyen.clone(),
-            reference,
-            recu_le,
-            non_impute_centimes: restant,
-            imputations,
-        })
-    }
+    // -- Règlements manuels et lettrage (FIN-08) : `paiements_reglement.rs` (P1d) --
 
     // -- Relances graduées (FIN-13) -----------------------------------------------
 
