@@ -1037,6 +1037,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2604_ia_consommation"),
     // Socle 30, lot CH10 : retours des utilisateurs (liste fermée, sans texte libre). Fin de tableau, règle 38.
     m!("2608_ia_retour"),
+    // Socle 30, lot CH6b : plans à étapes (2603) et file des tâches longues, volatile. Fin de tableau, règle 38.
+    m!("2603_ia_plans"),
     m!("2606_ia_conversations"),
     m!("2607_ia_preferences"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.

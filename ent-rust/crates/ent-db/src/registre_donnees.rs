@@ -1089,6 +1089,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
     // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
+    // CH6b (2603) : plans à étapes (codes seulement) et file volatile des tâches longues (vidée à la restauration).
+    t("ent_ia_plan", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_plan_etape", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_tache_file", "conformite", Portee::Etablissement).perso().neutralise(N_PURGE),
     // CH10 (2608) : retours utile / pas utile avec motif de liste fermée, jamais de texte libre.
     t("ent_ia_retour", "conformite", Portee::Etablissement).perso(),
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.

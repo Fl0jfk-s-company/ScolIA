@@ -21,6 +21,7 @@ pub mod encadrement;
 pub mod fournisseur;
 pub mod identifiants;
 pub mod orchestrateur;
+pub mod plan;
 pub mod politique;
 pub mod pseudonymisation;
 pub mod registre;

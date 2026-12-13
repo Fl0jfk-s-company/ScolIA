@@ -38,6 +38,10 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/taches-ouvertes", put(ouvrir_tache))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
+        .route("/ia/plans", post(plan_creer))
+        .route("/ia/plans/{id}", get(plan_lire))
+        .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
+        .route("/ia/file", get(file_lister))
         .route("/ia/retours", post(retour_poser))
         .route("/ia/retours/synthese", get(retours_synthese))
         .route("/ia/consommation", get(consommation))
@@ -668,6 +672,93 @@ async fn retours_synthese(
                 utiles: r.utiles,
                 pas_utiles: r.pas_utiles,
                 sensibles: r.sensibles,
+            })
+            .collect(),
+    ))
+}
+
+fn plan_dto(p: ent_db::ia_plans::PlanComplet) -> PlanIaDto {
+    PlanIaDto {
+        id: p.id,
+        termine: p.termine,
+        prochaine: p.prochaine,
+        etapes: p
+            .etapes
+            .into_iter()
+            .map(|e| EtapePlanIaDto {
+                rang: e.rang,
+                commande_code: e.commande_code,
+                etat: e.etat,
+            })
+            .collect(),
+    }
+}
+
+/// Crée un plan de 2 à 5 commandes du registre. Ne confirme ni n'exécute rien : la confirmation fait avancer le plan.
+async fn plan_creer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<NouveauPlanIaBody>,
+) -> Res<Json<PlanIaDto>> {
+    profil_de(&se)?;
+    let cmd: Vec<&str> = b.commandes.iter().map(String::as_str).collect();
+    let id = s
+        .ent
+        .ia_plan_creer(se.etablissement_id, se.user_id, &se.role, &cmd)
+        .await
+        .map_err(map_db)?;
+    let p = s
+        .ent
+        .ia_plan_lire(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(plan_dto(p)))
+}
+
+async fn plan_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<Json<PlanIaDto>> {
+    profil_de(&se)?;
+    let p = s
+        .ent
+        .ia_plan_lire(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(plan_dto(p)))
+}
+
+async fn plan_etape(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, rang)): Path<(uuid::Uuid, i32)>,
+    Json(b): Json<EtapePlanIaBody>,
+) -> Res<Json<PlanIaDto>> {
+    profil_de(&se)?;
+    let p = s
+        .ent
+        .ia_plan_etape(se.etablissement_id, se.user_id, &se.role, id, rang, &b.vers)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(plan_dto(p)))
+}
+
+/// Mes tâches longues.
+async fn file_lister(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<TacheFileIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_file_lister(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|t| TacheFileIaDto {
+                id: t.id,
+                tache_code: t.tache_code,
+                etat: t.etat,
+                a_notifier: t.a_notifier,
             })
             .collect(),
     ))

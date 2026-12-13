@@ -219,3 +219,41 @@ pub struct SyntheseRetoursIaDto {
     pub pas_utiles: i64,
     pub sensibles: i64,
 }
+
+/// `POST /ia/plans` : crée un plan de 2 à 5 commandes du registre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauPlanIaBody {
+    pub commandes: Vec<String>,
+}
+
+/// Une étape d'un plan (`etat` : `prevue`, `preparee`, `executee`, `abandonnee`, `echec`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtapePlanIaDto {
+    pub rang: i32,
+    pub commande_code: String,
+    pub etat: String,
+}
+
+/// `GET /ia/plans/{id}` : un plan relu en base.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanIaDto {
+    pub id: uuid::Uuid,
+    pub etapes: Vec<EtapePlanIaDto>,
+    pub termine: bool,
+    pub prochaine: Option<i32>,
+}
+
+/// `POST /ia/plans/{id}/etapes/{rang}` : fait avancer une étape (`vers` : `preparee`, `executee`, `abandonnee`, `echec`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtapePlanIaBody {
+    pub vers: String,
+}
+
+/// `GET /ia/file` : une tâche longue de la personne.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TacheFileIaDto {
+    pub id: uuid::Uuid,
+    pub tache_code: String,
+    pub etat: String,
+    pub a_notifier: bool,
+}
