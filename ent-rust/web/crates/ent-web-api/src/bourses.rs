@@ -461,3 +461,76 @@ impl ApiClient {
         .await
     }
 }
+
+/// Une échéance de versement d'une bourse à la famille (lot B4) : un trimestre, un montant en centimes.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceBourse {
+    pub id: Uuid,
+    pub dossier_id: Uuid,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub versee_le: Option<NaiveDate>,
+    pub reference_versement: Option<String>,
+}
+
+impl ApiClient {
+    /// `GET /bourses/dossiers/{id}/echeances` (`bourses.gerer`).
+    pub async fn bourses_echeances(&self, dossier: Uuid) -> Result<Vec<EcheanceBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/dossiers/{dossier}/echeances"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/dossiers/{id}/echeances` : génère les trois échéances d'un accord versé à la famille (une seule fois).
+    pub async fn bourses_generer_echeances(
+        &self,
+        dossier: Uuid,
+    ) -> Result<Vec<EcheanceBourse>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/dossiers/{dossier}/echeances"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /bourses/echeances/{id}/versement` : date et référence du versement, définitif.
+    pub async fn bourses_verser_echeance(
+        &self,
+        echeance: Uuid,
+        versee_le: NaiveDate,
+        reference: &str,
+    ) -> Result<EcheanceBourse, ApiError> {
+        let corps = serde_json::json!({ "versee_le": versee_le, "reference": reference });
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/echeances/{echeance}/versement"),
+            Some(corps),
+        )
+        .await
+    }
+}
+
+/// Une échéance de versement telle que la famille la lit (jamais la référence du versement).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EcheanceBourseFamille {
+    pub id: Uuid,
+    pub dossier_id: Uuid,
+    pub trimestre: i16,
+    pub montant_centimes: i64,
+    pub statut: String,
+    pub statut_libelle: String,
+    pub versee_le: Option<NaiveDate>,
+}
+
+impl ApiClient {
+    /// `GET /moi/bourses/echeances` : les versements des dossiers de vos enfants (ou les vôtres, si majeur).
+    pub async fn bourses_mes_echeances(&self) -> Result<Vec<EcheanceBourseFamille>, ApiError> {
+        self.appel(Methode::Get, "/moi/bourses/echeances", None)
+            .await
+    }
+}

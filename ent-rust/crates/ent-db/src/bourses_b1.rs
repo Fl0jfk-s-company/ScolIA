@@ -18,22 +18,10 @@ use crate::tenant_tx::TenantTx;
 
 /// Motifs codés admis et libellé lu par la famille.
 pub const MOTIFS: [(&str, &str); 8] = [
-    (
-        "plafond_depasse",
-        "Les ressources du foyer dépassent le plafond de la bourse",
-    ),
-    (
-        "depot_tardif",
-        "La demande a été déposée après la date limite",
-    ),
-    (
-        "pieces_manquantes",
-        "Des pièces justificatives manquent au dossier",
-    ),
-    (
-        "hors_conditions",
-        "L'élève ne remplit pas les conditions de la bourse",
-    ),
+    ("plafond_depasse", "Les ressources du foyer dépassent le plafond de la bourse"),
+    ("depot_tardif", "La demande a été déposée après la date limite"),
+    ("pieces_manquantes", "Des pièces justificatives manquent au dossier"),
+    ("hors_conditions", "L'élève ne remplit pas les conditions de la bourse"),
     ("doublon", "Un autre dossier existe déjà pour cet élève"),
     ("changement_de_situation", "La situation du foyer a changé"),
     ("erreur_de_saisie", "Le dossier avait été saisi par erreur"),
@@ -51,8 +39,7 @@ pub fn motif_code_valide(code: Option<&str>) -> Result<Option<String>, EntDbErro
 }
 
 pub fn motif_libelle(code: Option<&str>) -> &'static str {
-    code.and_then(|c| MOTIFS.iter().find(|(k, _)| *k == c).map(|(_, l)| *l))
-        .unwrap_or(MOTIF_GENERIQUE)
+    code.and_then(|c| MOTIFS.iter().find(|(k, _)| *k == c).map(|(_, l)| *l)).unwrap_or(MOTIF_GENERIQUE)
 }
 
 /// Statut lisible par la famille.
@@ -154,16 +141,8 @@ pub(crate) async fn notifier_decision(
 
 impl PgEnt {
     /// Dossiers de bourse des élèves dont la personne connectée est responsable, ou d'elle-même si elle est élève majeure.
-    pub async fn bourses_mes_dossiers_for_actor(
-        &self,
-        etab: Uuid,
-        acteur: Uuid,
-        role: &str,
-    ) -> Result<Vec<DossierFamilleVue>, EntDbError> {
-        if !matches!(
-            ent_auth::Role::parse(role),
-            Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
-        ) {
+    pub async fn bourses_mes_dossiers_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DossierFamilleVue>, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -208,8 +187,7 @@ impl PgEnt {
                     trimestres_centimes: montant.map(trimestres),
                     montant_annuel_centimes: montant,
                     mode_versement: r.get("mode_versement"),
-                    motif_libelle: (statut == "refusee")
-                        .then(|| motif_libelle(code.as_deref()).to_string()),
+                    motif_libelle: (statut == "refusee").then(|| motif_libelle(code.as_deref()).to_string()),
                     decide_le: r.get("decide_le"),
                     statut,
                 }
@@ -224,9 +202,7 @@ mod tests {
 
     #[test]
     fn les_motifs_codes_sont_fermes_et_ont_un_libelle() {
-        assert!(motif_code_valide(Some("plafond_depasse"))
-            .unwrap()
-            .is_some());
+        assert!(motif_code_valide(Some("plafond_depasse")).unwrap().is_some());
         assert!(motif_code_valide(Some("  ")).unwrap().is_none());
         assert!(motif_code_valide(None).unwrap().is_none());
         assert!(motif_code_valide(Some("revenus 40000")).is_err());

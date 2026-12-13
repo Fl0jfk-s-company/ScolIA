@@ -615,6 +615,7 @@ dependencies = [
  "ent-bank",
  "ent-brain",
  "ent-discipline",
+ "ent-dsn",
  "ent-events",
  "ent-ia",
  "ent-mail",
@@ -624,6 +625,7 @@ dependencies = [
  "ent-pdf",
  "ent-push",
  "ent-reprise",
+ "ent-rh-echeances",
  "ent-sms",
  "ent-types",
  "ent-visio",
@@ -643,9 +645,16 @@ dependencies = [
 name = "ent-demo"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "csv",
+ "domain-eleve",
+ "ent-auth",
+ "ent-db",
+ "ent-types",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

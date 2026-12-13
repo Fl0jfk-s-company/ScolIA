@@ -313,6 +313,10 @@ pub enum Action {
     PaiePayer,
     /// Lire la masse salariale et les coûts agrégés (jamais nominatifs).
     PaieLireAgrege,
+    /// Lancer le calcul de la paie du mois et simuler un bulletin (RH12b, RHP-284, RHP-285).
+    PaieCalculer,
+    /// Valider la paie calculée (confirmation renforcée, jamais ses propres variables ; RHP-288).
+    PaieValider,
     /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
     RhEtatsExporter,
     // ── Socle 48, lot CG1 : droits de la comptabilité (`48_COMPTABILITE.md` §23.1). Aucun rôle historique par défaut (D-017). ──
@@ -342,6 +346,14 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Apprentissage (PBA9) : visites en entreprise, livret, entretiens tripartites et alertes de risque de rupture (coordinateur, formateur référent).
+    ApprentissageLivret,
+    /// Apprentissage (PBA10) : registre des dérogations de travaux réglementés, avis d'aptitude (fait daté sans contenu médical), référents.
+    ApprentissageDerogations,
+    /// Interopérabilité (PBA8) : déclarer l'échange avec le CFA, exporter l'assiduité, importer contrats et états en proposition, voir les écarts.
+    InteropCfa,
+    /// Post-bac (PBA2) : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics, périodisation. AUCUN rôle par défaut.
+    PostbacUnites,
     /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
     /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
     /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
@@ -364,6 +376,8 @@ pub enum Action {
     IaDonneesSensibles,
     /// Socle 23, lot B3 : tenir la séance d'un conseil (ouvrir, émarger, arrêter les examens, clôturer) ; le service limite au président effectif et au secrétaire.
     ConseilsTenir,
+    /// Socle 14, lot AC4 : déclencher et lever une alerte de mise en sûreté, voir qui est présent, pointer les élèves.
+    AccueilAlerte,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -912,6 +926,16 @@ pub enum Action {
     /// Socle 22, lot C0 (CD4) : créer et modifier les référentiels de compétences de l'établissement (items du socle
     /// commun, libellés). Un libellé modifié change la lecture de tout l'historique : réservé à la direction.
     CompetencesReferentielsGerer,
+    /// Socle 38, lot EX1 : sessions d'examens, calendrier national daté, mesures d'aménagement d'examen (EXA-101, 102, 120…).
+    /// Direction et secrétariat des examens (administratif).
+    ExamensSessionGerer,
+    /// Socle 38, lot EX1 : règles de l'établissement et certifications (EXA-104, 106). Direction.
+    ExamensParametrer,
+    /// Socle 37, lot OR1 : plan d'orientation, calendrier Affelnet et Parcoursup daté, catalogue des formations (ORI-100 à 109).
+    /// Direction et secrétariat.
+    OrientationGerer,
+    /// Socle 37, lot OR1 : paramètres de l'année, référentiels de la fiche Avenir et des avis du chef. Direction.
+    OrientationParametrer,
     /// Socle 22, lot C1 (CMP-100) : consulter le référentiel national et les référentiels de l'établissement (versions,
     /// éléments), ainsi que les paramètres de l'année. Aucune donnée d'élève.
     CompetencesLire,
@@ -942,7 +966,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 386] = [
+    pub const TOUTES: [Action; 397] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1017,6 +1041,12 @@ impl Action {
         Action::CahierViser,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
         Action::CompetencesReferentielsGerer,
+        // Socle 38, lot EX1.
+        Action::ExamensSessionGerer,
+        Action::ExamensParametrer,
+        // Socle 37, lot OR1.
+        Action::OrientationGerer,
+        Action::OrientationParametrer,
         Action::CompetencesLire,
         Action::CompetencesParametrer,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
@@ -1277,6 +1307,8 @@ impl Action {
         Action::PaieIbanValider,
         Action::PaiePayer,
         Action::PaieLireAgrege,
+        Action::PaieCalculer,
+        Action::PaieValider,
         Action::RhEtatsExporter,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         Action::ComptabiliteLire,
@@ -1295,6 +1327,10 @@ impl Action {
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
         Action::ApprentissageContrats,
+        Action::ApprentissageLivret,
+        Action::ApprentissageDerogations,
+        Action::InteropCfa,
+        Action::PostbacUnites,
         Action::VisioEntrer,
         Action::VisioAnimer,
         Action::VisioParametrer,
@@ -1303,6 +1339,7 @@ impl Action {
         Action::IaJournalLire,
         Action::IaDonneesSensibles,
         Action::ConseilsTenir,
+        Action::AccueilAlerte,
         Action::FacturationGuichet,
         Action::FacturationEmettre,
         Action::FacturationAvoirs,
@@ -1376,6 +1413,10 @@ impl Action {
             Self::NotesSaisir => "notes.saisir",
             Self::CompetencesEvaluer => "competences.evaluer",
             Self::CompetencesReferentielsGerer => "competences.referentiels_gerer",
+            Self::ExamensSessionGerer => "examens.session_gerer",
+            Self::ExamensParametrer => "examens.parametrer",
+            Self::OrientationGerer => "orientation.gerer",
+            Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
             Self::AbsencesLire => "absences.lire",
@@ -1510,6 +1551,8 @@ impl Action {
             Self::PaieIbanValider => "paie.iban.valider",
             Self::PaiePayer => "paie.payer",
             Self::PaieLireAgrege => "paie.lire_agrege",
+            Self::PaieCalculer => "paie.calculer",
+            Self::PaieValider => "paie.valider",
             Self::RhEtatsExporter => "rh.etats.exporter",
             Self::ComptabiliteLire => "comptabilite.lire",
             Self::ComptabiliteSaisir => "comptabilite.saisir",
@@ -1523,8 +1566,12 @@ impl Action {
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::PostbacCrous => "postbac.crous",
+            Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::ApprentissageLivret => "apprentissage.livret",
+            Self::ApprentissageDerogations => "apprentissage.derogations",
+            Self::InteropCfa => "interop.cfa",
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
@@ -1533,6 +1580,7 @@ impl Action {
             Self::IaJournalLire => "ia.journal.lire",
             Self::IaDonneesSensibles => "ia.donnees_sensibles",
             Self::ConseilsTenir => "conseils.tenir",
+            Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
             Self::ElevesGerer => "eleves.gerer",
@@ -1768,6 +1816,10 @@ impl Action {
             Self::NotesSaisir => "Saisir des notes",
             Self::CompetencesEvaluer => "Évaluer les compétences",
             Self::CompetencesReferentielsGerer => "Gérer les référentiels de compétences de l'établissement",
+            Self::ExamensSessionGerer => "Organiser les examens : sessions, calendrier national, mesures d'aménagement",
+            Self::ExamensParametrer => "Paramétrer les examens de l'établissement (règles, certifications)",
+            Self::OrientationGerer => "Organiser l'orientation : calendrier, types d'activité, catalogue des formations",
+            Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
             Self::AbsencesLire => "Lire les absences et la vie scolaire",
@@ -1902,6 +1954,8 @@ impl Action {
             Self::PaieIbanValider => "Valider l'IBAN d'un salarié (confirmation renforcée)",
             Self::PaiePayer => "Préparer le fichier des nets à payer via la comptabilité",
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
+            Self::PaieCalculer => "Lancer le calcul de la paie du mois et simuler un bulletin",
+            Self::PaieValider => "Valider la paie calculée (confirmation renforcée)",
             Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
             Self::ComptabiliteLire => "Lire les écritures, journaux, balances et le plan comptable",
             Self::ComptabiliteSaisir => "Saisir une opération diverse et recalculer un brouillard",
@@ -1914,9 +1968,13 @@ impl Action {
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::ApprentissageLivret => "Apprentissage : visites en entreprise, livret, entretiens tripartites, alertes de risque de rupture",
+            Self::InteropCfa => "Apprentissage : échanges avec le CFA (export de l'assiduité, import de contrats en proposition, écarts)",
+            Self::ApprentissageDerogations => "Apprentissage : dérogations de travaux réglementés, avis d'aptitude des mineurs, référents handicap et mobilité",
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
@@ -1925,6 +1983,7 @@ impl Action {
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
             Self::IaDonneesSensibles => "Laisser l'assistant lire pour soi des données sensibles que l'on a déjà le droit de lire",
             Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
+            Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
             Self::ElevesGerer => "Gérer les élèves, foyers, liens et comptes",
@@ -2316,6 +2375,10 @@ impl Action {
             | Self::CahierExporter
             | Self::CahierCloturer
             | Self::CompetencesReferentielsGerer
+            | Self::ExamensSessionGerer
+            | Self::ExamensParametrer
+            | Self::OrientationGerer
+            | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
             | Self::SanteModuleLire
@@ -2352,7 +2415,7 @@ impl Action {
                 &[Portee::Etablissement, Portee::Designes]
             }
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
-            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise => &[Portee::Etablissement],
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
             Self::RhParametrer
             | Self::RhRecruter
@@ -2380,6 +2443,8 @@ impl Action {
             | Self::PaieIbanValider
             | Self::PaiePayer
             | Self::PaieLireAgrege
+            | Self::PaieCalculer
+            | Self::PaieValider
             | Self::RhEtatsExporter
             | Self::ComptabiliteLire
             | Self::ComptabiliteSaisir
@@ -2391,8 +2456,12 @@ impl Action {
             | Self::BudgetVoter
             | Self::ApprentissageCalendrier
             | Self::PostbacCrous
+            | Self::PostbacUnites
             | Self::PostbacCrousSigner
-            | Self::ApprentissageContrats => &[Portee::Etablissement],
+            | Self::ApprentissageContrats
+            | Self::ApprentissageLivret
+            | Self::ApprentissageDerogations
+            | Self::InteropCfa => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
@@ -2709,6 +2778,8 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
+    socle_38_examens(role, &mut d);
+    socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
     socle_34_sante_s2a(role, &mut d);
@@ -3630,6 +3701,9 @@ fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil) {
         d.push((AccueilRemise, Portee::Etablissement));
     }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil | Role::Administratif) {
+        d.push((AccueilAlerte, Portee::Etablissement));
+    }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((AccueilRegistre, Portee::Etablissement));
     }
@@ -3873,6 +3947,27 @@ fn socle_22_competences(role: Role, d: &mut Vec<(Action, Portee)>) {
     // Consulter les référentiels : le personnel qui lit les notes (professeurs, vie scolaire, secrétariat, direction).
     if role.can_read_notes_staff() {
         d.push((Action::CompetencesLire, Portee::Etablissement));
+    }
+}
+
+/// Socle 38, lot EX1 : examens (`38_EXAMENS.md` §17.1). La direction organise et paramètre ; le secrétariat
+/// (administratif) organise. L'administrateur technique n'a aucun besoin des examens.
+fn socle_38_examens(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push((Action::ExamensSessionGerer, Portee::Etablissement));
+    }
+    if role == Role::Direction {
+        d.push((Action::ExamensParametrer, Portee::Etablissement));
+    }
+}
+
+/// Socle 37, lot OR1 : orientation (`37_ORIENTATION.md` §17.1). La direction organise et paramètre ; le secrétariat organise.
+fn socle_37_orientation(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Direction | Role::Administratif) {
+        d.push((Action::OrientationGerer, Portee::Etablissement));
+    }
+    if role == Role::Direction {
+        d.push((Action::OrientationParametrer, Portee::Etablissement));
     }
 }
 
@@ -5290,7 +5385,7 @@ mod f1_droits_fins {
         }
     }
 
-    /// Socle 49, lot RH0 : les 27 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les 29 droits RH et paie (`49_PAIE.md` §22.1, dont paie.calculer et paie.valider du lot RH12b) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -5300,7 +5395,7 @@ mod f1_droits_fins {
             .copied()
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
-        assert_eq!(rh.len(), 27, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 29, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());
@@ -5325,7 +5420,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [
@@ -5346,7 +5441,7 @@ mod f1_droits_fins {
         for a in [
             Action::PaieArreter, Action::PaieExporter, Action::PaieIbanValider, Action::PaieBulletinsLire,
             Action::PaieVariablesDecider, Action::PaiePayer, Action::RhContratSigner, Action::RhDisciplinaire,
-            Action::PaieLireAgrege, Action::RhRegistreLire,
+            Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieCalculer, Action::PaieValider,
         ] {
             assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
         }

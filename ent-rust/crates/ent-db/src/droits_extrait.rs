@@ -1850,17 +1850,7 @@ impl PgEnt {
                     ))
                 }
             }
-            let ctx = contexte_sujet(
-                &mut tx,
-                etab,
-                &info,
-                st,
-                *sid,
-                module_sante,
-                demande,
-                maintenant,
-            )
-            .await?;
+            let ctx = contexte_sujet(&mut tx, etab, &info, st, *sid, module_sante, demande, maintenant).await?;
             let contenu = self
                 .construire_contenu(&mut tx, &ctx, echecs_simules)
                 .await?;

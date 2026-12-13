@@ -1,8 +1,8 @@
-use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
 use domain_eleve::DomainError;
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppelStatut {
@@ -98,12 +98,7 @@ pub struct AppelLigne {
 
 impl AppelLigne {
     /// Ligne neuve d'un appel (version 1, aucune précision).
-    pub fn nouvelle(
-        etablissement_id: Uuid,
-        appel_id: Uuid,
-        eleve_id: Uuid,
-        etat: LigneEtat,
-    ) -> Self {
+    pub fn nouvelle(etablissement_id: Uuid, appel_id: Uuid, eleve_id: Uuid, etat: LigneEtat) -> Self {
         Self {
             id: Uuid::new_v4(),
             etablissement_id,
@@ -141,11 +136,7 @@ pub struct AppelExt {
 }
 
 impl AppelExt {
-    pub fn cours(
-        heure_debut: chrono::NaiveTime,
-        heure_fin: chrono::NaiveTime,
-        effectif_complet: bool,
-    ) -> Self {
+    pub fn cours(heure_debut: chrono::NaiveTime, heure_fin: chrono::NaiveTime, effectif_complet: bool) -> Self {
         Self {
             type_activite: "cours".into(),
             activite_cle: None,
@@ -181,11 +172,7 @@ impl PgAppelRepo {
         )
         .bind(etablissement_id)
         .bind(appel_id)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(AppelRow::into_appel))
@@ -208,11 +195,7 @@ impl PgAppelRepo {
         .bind(etablissement_id)
         .bind(creneau_id)
         .bind(jour)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(AppelRow::into_appel))
@@ -292,11 +275,7 @@ impl PgAppelRepo {
         .bind(type_activite)
         .bind(activite_cle)
         .bind(jour)
-        .fetch_optional(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(AppelRow::into_appel))
@@ -352,8 +331,7 @@ impl PgAppelRepo {
         if statut.as_ref().map(|s| s.0.as_str()) != Some("ouvert") {
             return Ok(false);
         }
-        let ok =
-            Self::ecrire_ligne_tx(&mut tx, etablissement_id, appel_id, eleve_id, w, auteur).await?;
+        let ok = Self::ecrire_ligne_tx(&mut tx, etablissement_id, appel_id, eleve_id, w, auteur).await?;
         if !ok {
             return Ok(false);
         }

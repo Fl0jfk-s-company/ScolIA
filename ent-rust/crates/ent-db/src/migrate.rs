@@ -7,21 +7,14 @@ pub enum MigrateError {
     Sqlx(#[from] sqlx::Error),
     /// Une migration déjà appliquée a changé : son empreinte ne correspond plus à celle du registre.
     #[error("migration « {nom} » modifiée depuis son application (empreinte en base {en_base}, dans le fichier {fichier}) : une migration appliquée ne se modifie plus, ajouter une nouvelle migration")]
-    FichierModifie {
-        nom: String,
-        en_base: String,
-        fichier: String,
-    },
+    FichierModifie { nom: String, en_base: String, fichier: String },
 }
 
 /// Une migration : (nom du fichier sans extension, texte). Le nom est la clé du registre des migrations
 /// appliquées (`ent_migration_appliquee`).
 macro_rules! m {
     ($nom:literal) => {
-        (
-            $nom,
-            include_str!(concat!("../../../migrations/", $nom, ".sql")),
-        )
+        ($nom, include_str!(concat!("../../../migrations/", $nom, ".sql")))
     };
 }
 
@@ -890,6 +883,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 22, lot C2, première partie (2444 : positionnements historisés, source « observation » ; **fin de tableau**, règle 38).
     // Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2444_competences_c2_positionnements"),
+    // Socle 25, lot P2 (5504, plage 5500–5599 du socle 25) : mandats électroniques et papier, versions, preuves, défis
+    // (**fin de tableau**, règle 38). Ses fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("5504_paiements_p2_mandats"),
     // Socle 22, lot C3a (2446 : synthèses de période et leur historique ; **fin de tableau**, règle 38 ; 2445 réservé à la suite de C2).
     m!("2446_competences_c3_syntheses"),
     // Socle 40 (restauration), lot R1 (plage 2800–2819) : services (horaires, jours d'ouverture), points de service,
@@ -909,6 +905,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2462_conseils_b2_preparation"),
     // Socle 23, lot B3 (2463 : séance, examens, historique, délégués sortis ; **fin de tableau**, règle 38).
     m!("2463_conseils_b3_seance"),
+    // Socle 23, lot B4 (2464 : procès-verbal et synthèse des délégués ; **fin de tableau**, règle 38).
+    m!("2464_conseils_b4_pv"),
     // Socle 49 (paie), lot RH1a (plage 2980–2999 : employeur, salariés à NIR et IBAN scellés, demandes d'IBAN, journal en ajout seul ; **fin de tableau**,
     // règle 38). Sous 3808 : `MIGRATION_TAG` inchangé.
     m!("2981_paie_rh1_salaries"),
@@ -916,6 +914,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2984_paie_rh2a_contrats"),
     m!("2985_paie_rh2b_essai_ruptures"),
     m!("2986_paie_rh3a_compteurs_regime"),
+    m!("2993_paie_rh7_sst"),
+    m!("2994_paie_rh21_campagne"),
+    m!("2995_paie_rh6b_echeances"),
     // Socle 33 (visio), lot VI1 (plage 2660–2679) : salles, sessions, participations, invités, journal en ajout seul,
     // réglages (2660). **Fin de tableau**, règle 38. Sa fonction porte son `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2660_visio_vi1_salles"),
@@ -923,6 +924,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3708_documents_courrier"),
     // Socle 14, lot AC2 (2281 : remises d'élèves et refus ; après 2280, dont il réutilise la fonction d'ajout seul).
     m!("2281_accueil_ac2_remises"),
+    // Socle 14, lot AC4 (2282 : alertes de mise en sûreté et pointages ; après 2280, dont il réutilise la fonction d'ajout seul).
+    m!("2282_accueil_ac4_alertes"),
     // Socle 51 (post-bac), lot PBA5 (3026 : boursiers, dispenses, demandes de justificatif, liste CROUS figée à la signature ; **fin de
     // tableau**, règle 38). Sous 3808 : `MIGRATION_TAG` inchangé.
     m!("3026_postbac_pba5_crous"),
@@ -942,6 +945,15 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 51, PBA6 (correctif) : trace en ajout seul des exceptions individuelles (3029) ; PBA7 : contrats d'apprentissage en lecture, maîtres, liens (3030 ; **fin de tableau**, règle 38).
     m!("3029_postbac_pba6_exception_trace"),
     m!("3030_postbac_pba7_contrats"),
+    // Socle 51, lots PBA9 (3031 : visites, livret, entretiens tripartites, alertes) et PBA10 (3032 : dérogations, avis d'aptitude, référents ; **fin de tableau**, règle 38).
+    m!("3031_postbac_pba9_suivi_livret"),
+    m!("3032_postbac_pba10_mineurs_referents"),
+    // Socle 51, lot PBA8 (3037 : échanges CFA, exports figés, imports en proposition ; **fin de tableau**, règle 38).
+    m!("3037_postbac_pba8_echanges_cfa"),
+    // Socle 51, lots PBA14 (3036 : zone de reprise transitoire) et PBA13 (3038 : indicateurs publiés en ajout seul ; **fin de tableau**, règle 38).
+    m!("3036_postbac_pba14_reprise"),
+    m!("3038_postbac_pba13_indicateurs"),
+    m!("3039_postbac_pba8_evaluations"),
     // Socle 47, lot PI3 (2943 : calculs, valeurs, file à recalculer ; 2944 : instantanés figés ; **fin de tableau**, règle 38).
     m!("2943_pil_calcul_valeurs"),
     m!("2944_pil_instantane"),
@@ -966,6 +978,11 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2966_cg2_budget"),
     // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
     m!("2980_paie_rh11_referentiels"),
+    // Socle 49 (paie), lot RH12b (2996 : profils de cotisation, calculs, bulletins rejouables, cumuls ; **fin de tableau**, règle 38).
+    // Ses fonctions portent leur `search_path` ; sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2996_paie_rh12b_calculs"),
+    // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
+    m!("3060_paie_rh16_lecture"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2610_bourses_b0_campagnes_dossiers"),
     // Socle 26, lot B1 (2611 : motif codé des refus et annulations ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
@@ -982,6 +999,31 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3902_echanges_enregistrements"),
     // Socle 22, lot C7a (2451 : échelles propres à un élément, motif interne d'un « non évaluable » ; **fin de tableau**, règle 38).
     m!("2451_competences_c7a_echelles_motifs"),
+    // Socle 38 examens, lot EX1 (2760, référentiels, calendrier daté, règles ; **fin de tableau**, règle 38). Plage 2760–2779
+    // du socle 38. Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2760_examens_ex1_referentiels"),
+    // Socle 38 examens, lot EX2 (2761, sessions, épreuves, publics, candidats ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2761_examens_ex2_sessions_epreuves"),
+    // Socle 38 examens, lot EX3 (2762, salles d'épreuve, places, voisins séparés ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2762_examens_ex3_salles_places"),
+    // Socle 38 examens, lot EX5 (2764, décisions d'aménagement et mesures appliquées ; **fin de tableau**, règle 38).
+    m!("2764_examens_ex5_amenagements"),
+    // Socle 38 examens, lot EX4 (2763, surveillances, indisponibilités ; **fin de tableau**, règle 38).
+    m!("2763_examens_ex4_surveillances"),
+    // Socle 37 orientation, lot OR1 (2740, paramètres, calendrier daté, types d'activité, catalogue, fiche Avenir ; **fin de tableau**, règle 38).
+    m!("2740_orientation_or1_referentiels"),
+    // Socle 37 orientation, lot OR2 (2742, plan par niveau, activités, public, encadrants, participations ; **fin de tableau**, règle 38).
+    m!("2742_orientation_or2_plan_activites"),
+    m!("2744_orientation_or3_entretiens_rencontres"),
+    m!("2745_orientation_or4_carnet"),
+    m!("2746_orientation_or5_affelnet"),
+    m!("2748_orientation_or7_parcoursup"),
+    m!("2750_orientation_or8_admission_suivi"),
+    m!("2752_orientation_or9_devenir"),
+    // Socle 38 examens, lot EX6 (2765, émargement, incidents ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2765_examens_ex6_jour_j"),
+    // Socle 38 examens, lot EX7 (2766, sujets confidentiels, auteurs, journal d'accès, impressions ; **fin de tableau**, règle 38).
+    m!("2766_examens_ex7_sujets"),
     // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
     m!("2602_brouillons_action"),
     // Socle 30 (assistant IA), lot CH1 (plage 2600–2619) : réglages de l'IA de l'établissement, désactivée par défaut (2600). **Fin de
@@ -991,11 +1033,20 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2605_ia_exclusion"),
     // Socle 30, lot CH2 : journal de l'IA en ajout seul, sans contenu, et marque d'origine du journal métier (2601). Fin de tableau, règle 38.
     m!("2601_ia_journal"),
-    // Socle 30, lot CH5a : conversations de l'assistant (2606), préférences et formation (2607). Fin de tableau, règle 38.
-    // Socle 30, lot CH11 : compteurs de consommation du modèle (2604), reconstructibles depuis le journal. Fin de tableau, règle 38.
+    // Socle 30, lots CH5a (2606 : conversations ; 2607 : préférences et formation) et CH11 (2604 : compteurs de consommation, reconstructibles depuis le journal). Fin de tableau, règle 38.
     m!("2604_ia_consommation"),
     m!("2606_ia_conversations"),
     m!("2607_ia_preferences"),
+    // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2613_bourses_b4_echeances"),
+    // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2290_assiduite_as7_retards"),
+    // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
+    m!("2767_examens_ex8_copies"),
+    // Socle 38 examens, lot EX12 (2771, inscriptions nationales, confirmations signées, corrections ; **fin de tableau**, règle 38).
+    m!("2771_examens_ex12_inscriptions"),
+    // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
+    m!("3022_postbac_pba2_unites"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
@@ -1084,9 +1135,7 @@ pub const SENTINELLES_ATTENDUES: [&str; 7] = [
 /// `ENABLE ALWAYS` (`tgenabled <> 'A'`) : suspendus (`DISABLE`) ou remis à « origine » par une restauration
 /// (`pg_restore --disable-triggers` finit par `ENABLE TRIGGER ALL`). Chacun est **journalisé en erreur**, sans bloquer le démarrage
 /// (la sentinelle est un filet, pas un contrôle de sécurité). Procédure : `docs/socles/03_INSCRIPTIONS_I5_LIVRAISON.md`.
-pub async fn sentinelles_non_toujours_actives<'e, E: sqlx::PgExecutor<'e>>(
-    ex: E,
-) -> Result<Vec<String>, MigrateError> {
+pub async fn sentinelles_non_toujours_actives<'e, E: sqlx::PgExecutor<'e>>(ex: E) -> Result<Vec<String>, MigrateError> {
     // Contre-revue du pilote (passe 7) : la liste ATTENDUE est explicite, un déclencheur absent (supprimé, omis par une
     // restauration) est signalé (`absent`) comme un déclencheur non ALWAYS.
     let noms: Vec<(String, String)> = sqlx::query_as(
@@ -1118,10 +1167,7 @@ const CREER_REGISTRE: &str = "CREATE TABLE IF NOT EXISTS ent_migration_appliquee
 /// Empreinte SHA-256 (hexadécimal) du texte d'un fichier de migration.
 pub(crate) fn empreinte(sql: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(sql.as_bytes())
-        .iter()
-        .map(|o| format!("{o:02x}"))
-        .collect()
+    Sha256::digest(sql.as_bytes()).iter().map(|o| format!("{o:02x}")).collect()
 }
 
 /// Applique, dans l'ordre, les migrations **pas encore** enregistrées : une transaction par fichier, un
@@ -1131,18 +1177,12 @@ pub(crate) fn empreinte(sql: &str) -> String {
 async fn apply_all(pool: &PgPool) -> Result<(), MigrateError> {
     sqlx::query(CREER_REGISTRE).execute(pool).await?;
     let appliquees: Vec<(String, String)> =
-        sqlx::query_as("SELECT nom, empreinte FROM ent_migration_appliquee")
-            .fetch_all(pool)
-            .await?;
+        sqlx::query_as("SELECT nom, empreinte FROM ent_migration_appliquee").fetch_all(pool).await?;
     for (nom, sql) in MIGRATIONS {
         if let Some((_, en_base)) = appliquees.iter().find(|(n, _)| n == nom) {
             let fichier = empreinte(sql);
             if *en_base != fichier {
-                return Err(MigrateError::FichierModifie {
-                    nom: (*nom).to_string(),
-                    en_base: en_base.clone(),
-                    fichier,
-                });
+                return Err(MigrateError::FichierModifie { nom: (*nom).to_string(), en_base: en_base.clone(), fichier });
             }
         }
     }
@@ -1158,11 +1198,7 @@ async fn apply_all(pool: &PgPool) -> Result<(), MigrateError> {
 
 /// Tous les ordres d'un fichier + l'inscription au registre, dans **une** transaction : un échec n'en
 /// laisse aucune trace (ni demi-fichier, ni inscription).
-pub(crate) async fn appliquer_dans_une_transaction(
-    pool: &PgPool,
-    nom: &str,
-    sql: &str,
-) -> Result<(), MigrateError> {
+pub(crate) async fn appliquer_dans_une_transaction(pool: &PgPool, nom: &str, sql: &str) -> Result<(), MigrateError> {
     let mut tx = pool.begin().await?;
     for stmt in ordres(sql) {
         sqlx::query(&stmt).execute(&mut *tx).await?;
@@ -1369,10 +1405,7 @@ pub(crate) async fn rejouer_tout(pool: &PgPool) -> Result<(), MigrateError> {
 /// Tests : `rejouer_tout` sur une liste donnée (le test d'échec de rejeu y ajoute un fichier qui échoue).
 #[cfg(test)]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-pub(crate) async fn rejouer_liste(
-    pool: &PgPool,
-    liste: &[(&str, &str)],
-) -> Result<(), MigrateError> {
+pub(crate) async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), MigrateError> {
     // Ces fichiers (reprises du lot D-036) lisent des colonnes retirées par 668 et 669 : on ne les rejoue
     // pas (il n'y a plus de ligne « héritée » à reprendre, les colonnes n'existent plus).
     const LISENT_UNE_COLONNE_RETIREE: &[&str] = &[
@@ -1400,13 +1433,8 @@ pub(crate) async fn rejouer_liste(
     // Connexion détachée : fermée en fin de fonction, ce qui libère le verrou de session même en cas d'erreur.
     let mut verrou = pool.acquire().await?.detach();
     // 7770042 : verrou des préparations de rôles (GRANT sur le catalogue), cf. `tests_rls_stricte`.
-    sqlx::query("SELECT pg_advisory_lock(7770042)")
-        .execute(&mut verrou)
-        .await?;
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(CLE_REJEU)
-        .execute(&mut verrou)
-        .await?;
+    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
+    sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
     let resultat: Result<(), MigrateError> = async {
         for (nom, sql) in liste {
             if LISENT_UNE_COLONNE_RETIREE.contains(nom) {
@@ -1430,8 +1458,7 @@ pub(crate) async fn rejouer_liste(
                             if tentative < 4 && e.code().is_some_and(|c| c.starts_with("40")) =>
                         {
                             tentative += 1;
-                            tokio::time::sleep(std::time::Duration::from_millis(200 * tentative))
-                                .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(200 * tentative)).await;
                         }
                         r => break r?,
                     }
@@ -1475,15 +1502,8 @@ pub(crate) async fn rejouer_liste(
 #[cfg(test)]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 pub(crate) async fn restaurer_sentinelle(pool: &PgPool) {
-    for fichier in [
-        "316_inscription_i5_suites_sentinelle",
-        "317_inscription_i5_suites_passe6",
-        "318_inscription_i5_suites_passe7",
-    ] {
-        let (_, sql) = MIGRATIONS
-            .iter()
-            .find(|(n, _)| *n == fichier)
-            .expect("migration de la sentinelle");
+    for fichier in ["316_inscription_i5_suites_sentinelle", "317_inscription_i5_suites_passe6", "318_inscription_i5_suites_passe7"] {
+        let (_, sql) = MIGRATIONS.iter().find(|(n, _)| *n == fichier).expect("migration de la sentinelle");
         // Contre-revue du pilote (passe 7) : mêmes nouvelles tentatives que le rejeu (40P01, 40001) ; un échec définitif est
         // écrit sur la sortie d'erreur (les tests n'ont pas d'abonné `tracing`).
         let mut tentative = 0u64;
@@ -1517,13 +1537,8 @@ pub(crate) async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateErr
         .find(|(nom, _)| *nom == "690_t1_search_path_fonctions")
         .expect("690 est dans le tableau des migrations");
     let mut verrou = pool.acquire().await?.detach();
-    sqlx::query("SELECT pg_advisory_lock(7770042)")
-        .execute(&mut verrou)
-        .await?;
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(CLE_REJEU)
-        .execute(&mut verrou)
-        .await?;
+    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
+    sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
     let mut tentative = 0u64;
     loop {
         match apply_sql_file_rejeu(pool, sql).await {
@@ -1556,11 +1571,7 @@ pub(crate) struct GardeRejeu(sqlx::PgConnection);
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 pub(crate) async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
     let mut c = pool.acquire().await.expect("connexion").detach();
-    sqlx::query("SELECT pg_advisory_lock_shared($1)")
-        .bind(CLE_REJEU)
-        .execute(&mut c)
-        .await
-        .expect("verrou");
+    sqlx::query("SELECT pg_advisory_lock_shared($1)").bind(CLE_REJEU).execute(&mut c).await.expect("verrou");
     GardeRejeu(c)
 }
 
@@ -1568,10 +1579,7 @@ pub(crate) async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
 impl GardeRejeu {
     #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
     pub(crate) async fn liberer(mut self) {
-        let _ = sqlx::query("SELECT pg_advisory_unlock_shared($1)")
-            .bind(CLE_REJEU)
-            .execute(&mut self.0)
-            .await;
+        let _ = sqlx::query("SELECT pg_advisory_unlock_shared($1)").bind(CLE_REJEU).execute(&mut self.0).await;
     }
 }
 
@@ -1608,10 +1616,7 @@ async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
 /// entre les deux dans le tableau).
 #[cfg(test)]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-const REJEUX_GROUPES: &[&[&str]] = &[&[
-    "2419_cdt_suites_gel_filles",
-    "2420_cdt_suites2_gel_echeances",
-]];
+const REJEUX_GROUPES: &[&[&str]] = &[&["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"]];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
 /// annulé par un point de reprise, sans interrompre la transaction.
@@ -1621,28 +1626,20 @@ async fn apply_sql_files_rejeu_tx(pool: &PgPool, sqls: &[&str]) -> Result<(), Mi
     let mut tx = pool.begin().await?;
     for sql in sqls {
         for stmt in ordres(sql) {
-            sqlx::query("SAVEPOINT ent_rejeu_groupe")
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query("SAVEPOINT ent_rejeu_groupe").execute(&mut *tx).await?;
             match sqlx::query(&stmt).execute(&mut *tx).await {
                 Ok(_) => {
-                    sqlx::query("RELEASE SAVEPOINT ent_rejeu_groupe")
-                        .execute(&mut *tx)
-                        .await?;
+                    sqlx::query("RELEASE SAVEPOINT ent_rejeu_groupe").execute(&mut *tx).await?;
                 }
                 Err(e) => {
                     let code = match &e {
-                        sqlx::Error::Database(d) => {
-                            d.code().map(|c| c.to_string()).unwrap_or_default()
-                        }
+                        sqlx::Error::Database(d) => d.code().map(|c| c.to_string()).unwrap_or_default(),
                         _ => String::new(),
                     };
                     if !rejeu_tolere(&code, &stmt) {
                         return Err(e.into());
                     }
-                    sqlx::query("ROLLBACK TO SAVEPOINT ent_rejeu_groupe")
-                        .execute(&mut *tx)
-                        .await?;
+                    sqlx::query("ROLLBACK TO SAVEPOINT ent_rejeu_groupe").execute(&mut *tx).await?;
                 }
             }
         }
@@ -1744,52 +1741,22 @@ mod tests {
         use super::{rejeu_tolere, ORDRE_460_DOUBLONS};
         // L'ordre exact de 460 est toléré en 42601 (espaces et retours à la ligne indifférents)…
         assert!(rejeu_tolere("42601", ORDRE_460_DOUBLONS));
-        assert!(rejeu_tolere(
-            "42601",
-            &ORDRE_460_DOUBLONS.replace(' ', "\n  ")
-        ));
+        assert!(rejeu_tolere("42601", &ORDRE_460_DOUBLONS.replace(' ', "\n  ")));
         // …mais pas une autre faute de syntaxe qui cite `ent_note` (c'était toléré avant V3c).
-        assert!(!rejeu_tolere(
-            "42601",
-            "SELECT n.* FROM ent_note n WHERE n.etablissement_id = $1 AND"
-        ));
-        assert!(!rejeu_tolere(
-            "42601",
-            &format!("{ORDRE_460_DOUBLONS} -- modifié")
-        ));
+        assert!(!rejeu_tolere("42601", "SELECT n.* FROM ent_note n WHERE n.etablissement_id = $1 AND"));
+        assert!(!rejeu_tolere("42601", &format!("{ORDRE_460_DOUBLONS} -- modifié")));
         assert!(!rejeu_tolere("42601", "INSERT INTO ent_note_doublon_archive SELECT n.* FROM ent_note n WHERE n.etablissement_id = $1"));
         // 55000 : l'appel exact, pas un autre appel ni un ordre qui cite la vue.
-        assert!(rejeu_tolere(
-            "55000",
-            "SELECT count(*) FROM ent_rattacher_classes()"
-        ));
-        assert!(!rejeu_tolere(
-            "55000",
-            "UPDATE ent_note SET valeur = 1 WHERE etablissement_id = $1"
-        ));
-        assert!(!rejeu_tolere(
-            "55000",
-            "SELECT count(*) FROM ent_autre_fonction()"
-        ));
+        assert!(rejeu_tolere("55000", "SELECT count(*) FROM ent_rattacher_classes()"));
+        assert!(!rejeu_tolere("55000", "UPDATE ent_note SET valeur = 1 WHERE etablissement_id = $1"));
+        assert!(!rejeu_tolere("55000", "SELECT count(*) FROM ent_autre_fonction()"));
         // 42809 : DDL qui cite la vue comme identifiant entier ; pas `ent_note_periode`, ni un ordre qui ne la cite pas.
-        assert!(rejeu_tolere(
-            "42809",
-            "CREATE INDEX IF NOT EXISTS ent_note_eleve_idx ON ent_note (etablissement_id)"
-        ));
-        assert!(rejeu_tolere(
-            "42809",
-            "ALTER TABLE ent_devoir ADD COLUMN IF NOT EXISTS x INT"
-        ));
-        assert!(!rejeu_tolere(
-            "42809",
-            "ALTER TABLE ent_note_periode ADD COLUMN x INT"
-        ));
+        assert!(rejeu_tolere("42809", "CREATE INDEX IF NOT EXISTS ent_note_eleve_idx ON ent_note (etablissement_id)"));
+        assert!(rejeu_tolere("42809", "ALTER TABLE ent_devoir ADD COLUMN IF NOT EXISTS x INT"));
+        assert!(!rejeu_tolere("42809", "ALTER TABLE ent_note_periode ADD COLUMN x INT"));
         // Tout autre code reste fatal, même pour un ordre qui cite ent_note.
         for code in ["42P01", "23505", "42703", "22P02", ""] {
-            assert!(!rejeu_tolere(
-                code,
-                "ALTER TABLE ent_note ADD COLUMN IF NOT EXISTS statut TEXT"
-            ));
+            assert!(!rejeu_tolere(code, "ALTER TABLE ent_note ADD COLUMN IF NOT EXISTS statut TEXT"));
         }
     }
 
@@ -1811,10 +1778,7 @@ mod tests {
         // dépassent celles à trois chiffres, ce que le tri alphabétique ne voit pas.
         noms.sort_by_key(|n| {
             (
-                n.split('_')
-                    .next()
-                    .and_then(|p| p.parse::<u32>().ok())
-                    .unwrap_or(0),
+                n.split('_').next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0),
                 n.clone(),
             )
         });
@@ -1840,22 +1804,13 @@ mod tests {
     /// tableau ; le pilote y ajoute, au versement, les migrations du lot versé (dans l'ordre du tableau).
     #[test]
     fn l_ordre_des_migrations_versees_est_fige_regle_38() {
-        let figees: Vec<&str> = include_str!("migrations_versees.txt")
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .collect();
+        let figees: Vec<&str> = include_str!("migrations_versees.txt").lines().filter(|l| !l.trim().is_empty()).collect();
         let tableau: Vec<&str> = MIGRATIONS.iter().map(|(n, _)| *n).collect();
         let regle = "Règle 38 (docs/securite/T1_SEARCH_PATH.md, PILOTAGE) : une migration nouvelle s'ajoute À LA FIN du tableau \
                      MIGRATIONS, après toutes les migrations versées (migrations_versees.txt), jamais au milieu. Une base déjà \
                      migrée l'appliquerait dans un autre ordre qu'une base neuve (et après 690 : fonctions sans `search_path`). ";
-        assert!(
-            figees.contains(&"690_t1_search_path_fonctions"),
-            "{regle}la liste de référence doit contenir 690"
-        );
-        assert!(
-            tableau.len() >= figees.len(),
-            "{regle}des migrations versées ont disparu du tableau"
-        );
+        assert!(figees.contains(&"690_t1_search_path_fonctions"), "{regle}la liste de référence doit contenir 690");
+        assert!(tableau.len() >= figees.len(), "{regle}des migrations versées ont disparu du tableau");
         for (i, attendue) in figees.iter().enumerate() {
             assert_eq!(
                 tableau[i], *attendue,
@@ -1872,84 +1827,19 @@ mod tests {
     /// donc plus ici. Toute nouvelle colonne JSONB hors de cette liste fait échouer
     /// `aucune_colonne_json_hors_liste_d036`.
     const COLONNES_JSON_D036: &[(&str, &str, &str, &str)] = &[
-        (
-            "ent_metier_event",
-            "payload",
-            "exception",
-            "charge utile d'événement (file d'envoi / journal figé)",
-        ),
-        (
-            "ent_edt_import",
-            "report_json",
-            "exception",
-            "rapport d'import figé, jamais relu comme source",
-        ),
-        (
-            "ent_journal_modif",
-            "payload",
-            "exception",
-            "journal d'audit en ajout seul",
-        ),
-        (
-            "ent_passkey_credential",
-            "passkey",
-            "exception",
-            "état opaque webauthn-rs",
-        ),
-        (
-            "ent_passkey_challenge",
-            "state",
-            "exception",
-            "état opaque webauthn-rs (transitoire)",
-        ),
-        (
-            "ent_cdt_historique",
-            "instantane",
-            "exception",
-            "instantané d'historique du cahier de textes",
-        ),
-        (
-            "ent_bulletin",
-            "contenu",
-            "exception",
-            "copie figée d'un bulletin publié",
-        ),
-        (
-            "ent_eleve_orphelin",
-            "ligne",
-            "exception",
-            "ligne mise en quarantaine, instantané figé",
-        ),
-        (
-            "ent_inscription_campagne_version",
-            "instantane",
-            "exception",
-            "instantané d'historique de campagne",
-        ),
-        (
-            "ent_structure_journal",
-            "avant",
-            "exception",
-            "journal de structure en ajout seul (valeur avant)",
-        ),
-        (
-            "ent_structure_journal",
-            "apres",
-            "exception",
-            "journal de structure en ajout seul (valeur après)",
-        ),
-        (
-            "ent_eleve_fusion",
-            "resume",
-            "exception",
-            "registre de fusion en ajout seul (résumé figé)",
-        ),
-        (
-            "ent_inscription_campagne",
-            "regle_relance",
-            "dette",
-            "laissée : refonte prévue au socle finances 24-25 (lot F0 en cours)",
-        ),
+        ("ent_metier_event", "payload", "exception", "charge utile d'événement (file d'envoi / journal figé)"),
+        ("ent_edt_import", "report_json", "exception", "rapport d'import figé, jamais relu comme source"),
+        ("ent_journal_modif", "payload", "exception", "journal d'audit en ajout seul"),
+        ("ent_passkey_credential", "passkey", "exception", "état opaque webauthn-rs"),
+        ("ent_passkey_challenge", "state", "exception", "état opaque webauthn-rs (transitoire)"),
+                ("ent_cdt_historique", "instantane", "exception", "instantané d'historique du cahier de textes"),
+        ("ent_bulletin", "contenu", "exception", "copie figée d'un bulletin publié"),
+        ("ent_eleve_orphelin", "ligne", "exception", "ligne mise en quarantaine, instantané figé"),
+        ("ent_inscription_campagne_version", "instantane", "exception", "instantané d'historique de campagne"),
+        ("ent_structure_journal", "avant", "exception", "journal de structure en ajout seul (valeur avant)"),
+        ("ent_structure_journal", "apres", "exception", "journal de structure en ajout seul (valeur après)"),
+        ("ent_eleve_fusion", "resume", "exception", "registre de fusion en ajout seul (résumé figé)"),
+        ("ent_inscription_campagne", "regle_relance", "dette", "laissée : refonte prévue au socle finances 24-25 (lot F0 en cours)"),
     ];
 
     /// Colonnes JSON/JSONB déclarées dans les migrations (`CREATE TABLE` / `ADD COLUMN`).
@@ -1971,12 +1861,7 @@ mod tests {
             let mut table: Option<String> = None;
             let mut dans_corps = false;
             for ligne in texte.lines() {
-                let l = ligne
-                    .split("--")
-                    .next()
-                    .unwrap_or("")
-                    .trim_end()
-                    .to_lowercase();
+                let l = ligne.split("--").next().unwrap_or("").trim_end().to_lowercase();
                 if l.trim().is_empty() {
                     continue;
                 }
@@ -1996,10 +1881,7 @@ mod tests {
                     .split(|c: char| c.is_whitespace() || c == '(' || c == ',')
                     .filter(|m| !m.is_empty())
                     .collect();
-                if mots.len() >= 3
-                    && (mots[0] == "create" || mots[0] == "alter")
-                    && mots[1] == "table"
-                {
+                if mots.len() >= 3 && (mots[0] == "create" || mots[0] == "alter") && mots[1] == "table" {
                     let mut i = 2;
                     if mots.get(i) == Some(&"if") {
                         i += 3; // if not exists
@@ -2017,10 +1899,7 @@ mod tests {
                                 i += 2; // if exists
                             }
                             if let Some(c) = mots.get(i) {
-                                retirees.push((
-                                    t.clone(),
-                                    c.trim_end_matches(';').trim_matches('"').to_string(),
-                                ));
+                                retirees.push((t.clone(), c.trim_end_matches(';').trim_matches('"').to_string()));
                             }
                             if l.trim_end().ends_with(';') {
                                 table = None;
@@ -2076,15 +1955,9 @@ mod tests {
              l'exception dans COLONNES_JSON_D036 et docs/socles/MIGRATIONS.md) : {inconnues:?}"
         );
         let disparues: Vec<_> = declarees.iter().filter(|c| !trouvees.contains(c)).collect();
-        assert!(
-            disparues.is_empty(),
-            "entrée(s) obsolète(s) dans COLONNES_JSON_D036 : {disparues:?}"
-        );
+        assert!(disparues.is_empty(), "entrée(s) obsolète(s) dans COLONNES_JSON_D036 : {disparues:?}");
         for (t, c, cat, just) in COLONNES_JSON_D036 {
-            assert!(
-                ["exception", "dette"].contains(cat),
-                "{t}.{c} : catégorie {cat}"
-            );
+            assert!(["exception", "dette"].contains(cat), "{t}.{c} : catégorie {cat}");
             assert!(!just.is_empty(), "{t}.{c} : justification manquante");
         }
     }

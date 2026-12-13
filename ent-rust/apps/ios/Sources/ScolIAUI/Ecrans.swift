@@ -147,7 +147,7 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.mesConvocations) { EcranMesConvocations(modele: $0.modele) },
     EcranDeclare(.eleves) { EcranEleves(modele: $0.modele) },
     EcranDeclare(.mesClasses) { EcranMesClasses(modele: $0.modele) },
-    EcranDeclare(.profil) { EcranProfil(modele: $0.modele, me: $0.me) },
+    EcranDeclare(.profil) { EcranProfil(modele: $0.modele, me: $0.me, personnel: $0.espace.profil == .personnel) },
 ]
 
 // MARK: - Accueil
@@ -606,6 +606,8 @@ struct EcranFil: View {
 struct EcranProfil: View {
     let modele: AppModele
     let me: Me
+    /// Profil du personnel : « Mon espace RH » (socle 49, RH-S1) n'est proposé qu'à lui.
+    var personnel = false
     @State private var erreur: String?
     @State private var aRevoquer: SessionAppareil?
     @State private var rechargement = 0
@@ -631,6 +633,12 @@ struct EcranProfil: View {
             }
             // Transverse individu (MesAutresComptes.swift) : demandes reçues, déclarer un autre compte.
             Section { NavigationLink("Mes autres comptes") { EcranMesAutresComptes(modele: modele, monEmail: me.email) } }
+            if personnel {
+                Section {
+                    NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
+                    NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
+                }
+            }
             Section("Appareils connectés") {
                 Chargeur(modele: modele, cle: "sessions#\(rechargement)", charger: { direct(try await modele.client!.sessions()) }) { sessions, _ in
                     ForEach(sessions) { s in

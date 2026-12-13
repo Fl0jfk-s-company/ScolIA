@@ -5,7 +5,16 @@ import ScolIACore
 /// déclare son écran dans son fichier et ajoute une ligne ici. Un module d'identifiant inconnu n'affiche rien.
 enum RegistreEcrans {
     private static let declares: [EcranDeclare] =
-        ecransHistoriques
+        ecransHistoriques + [
+            ecranDocuments,
+            ecranEcrireFamille,
+            ecranFinSeance,
+            ecranPersonnesAutorisees,
+            ecranNotifications,
+            ecranRencontres,
+            ecranRetards,
+            EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
+        ]
 
     static func pour(_ module: Module) -> EcranDeclare? {
         declares.first { $0.module == module }

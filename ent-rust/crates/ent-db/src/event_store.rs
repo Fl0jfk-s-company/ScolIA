@@ -1,4 +1,6 @@
-use ent_events::{AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
+use ent_events::{
+    AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft,
+};
 use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -17,7 +19,10 @@ impl PgEventStore {
     }
 
     pub fn register_handler(&self, handler: Arc<dyn EventHandler>) {
-        self.handlers.lock().expect("handlers lock").push(handler);
+        self.handlers
+            .lock()
+            .expect("handlers lock")
+            .push(handler);
     }
 
     pub async fn publish(&self, draft: MetierEventDraft) -> Result<MetierEvent, EventBusError> {
@@ -174,8 +179,11 @@ pub(crate) fn aggregate_str(a: AggregateKind) -> &'static str {
         AggregateKind::Documents => "documents",
         AggregateKind::Espace => "espace",
         AggregateKind::Discipline => "discipline",
+        AggregateKind::Examen => "examen",
+        AggregateKind::Orientation => "orientation",
         AggregateKind::Accueil => "accueil",
         AggregateKind::Conseil => "conseil",
+        AggregateKind::Apprentissage => "apprentissage",
     }
 }
 
@@ -250,8 +258,11 @@ pub(crate) fn parse_aggregate(s: &str) -> AggregateKind {
         "documents" => AggregateKind::Documents,
         "espace" => AggregateKind::Espace,
         "discipline" => AggregateKind::Discipline,
+        "examen" => AggregateKind::Examen,
+        "orientation" => AggregateKind::Orientation,
         "accueil" => AggregateKind::Accueil,
         "conseil" => AggregateKind::Conseil,
+        "apprentissage" => AggregateKind::Apprentissage,
         _ => AggregateKind::Eleve,
     }
 }

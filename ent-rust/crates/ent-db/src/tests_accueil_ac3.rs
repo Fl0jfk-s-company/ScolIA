@@ -35,11 +35,7 @@ async fn situation_creee_selon_le_motif() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
-    let (etab, acc, eleve) = (
-        cast.etablissement_id,
-        cast.administratif.user_id,
-        cast.eleve_lea_id,
-    );
+    let (etab, acc, eleve) = (cast.etablissement_id, cast.administratif.user_id, cast.eleve_lea_id);
     let personne: Uuid = sqlx::query_scalar(
         "SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
     )
@@ -56,22 +52,10 @@ async fn situation_creee_selon_le_motif() {
         motif: motif.into(),
         piece_verifiee: true,
     };
-    ent.remettre_eleve_a(etab, acc, ACC, &saisie("fin_de_journee"), t())
-        .await
-        .unwrap();
-    assert_eq!(
-        nb_situations(&ent, etab, eleve).await,
-        avant,
-        "fin de journée : aucune situation"
-    );
-    ent.remettre_eleve_a(etab, acc, ACC, &saisie("maladie_famille"), t())
-        .await
-        .unwrap();
-    assert_eq!(
-        nb_situations(&ent, etab, eleve).await,
-        avant + 1,
-        "sortie anticipée : une situation"
-    );
+    ent.remettre_eleve_a(etab, acc, ACC, &saisie("fin_de_journee"), t()).await.unwrap();
+    assert_eq!(nb_situations(&ent, etab, eleve).await, avant, "fin de journée : aucune situation");
+    ent.remettre_eleve_a(etab, acc, ACC, &saisie("maladie_famille"), t()).await.unwrap();
+    assert_eq!(nb_situations(&ent, etab, eleve).await, avant + 1, "sortie anticipée : une situation");
     let (jour, heure): (chrono::NaiveDate, Option<chrono::NaiveTime>) = sqlx::query_as(
         "SELECT debut_jour, debut_heure FROM ent_asd_situation WHERE etablissement_id = $1 AND eleve_id = $2 \
            AND origine_ref_type = 'accueil_remise' ORDER BY cree_le DESC LIMIT 1",
@@ -89,8 +73,5 @@ async fn situation_creee_selon_le_motif() {
 fn texte_fixe_sans_nom() {
     use crate::accueil_ac3::{CORPS_SORTIE, TITRE_SORTIE};
     assert!(!CORPS_SORTIE.is_empty() && !TITRE_SORTIE.is_empty());
-    assert!(
-        !CORPS_SORTIE.contains('{'),
-        "texte fixe, aucun gabarit de nom"
-    );
+    assert!(!CORPS_SORTIE.contains('{'), "texte fixe, aucun gabarit de nom");
 }

@@ -92,10 +92,7 @@ pub enum Neutralisation {
     /// Classée « effet de bord » mais sans état à suspendre : la raison dit pourquoi.
     JournalSeul(&'static str),
     /// Ne modifie rien mais **compte** les lignes à revoir à la main (`ou`).
-    Verification {
-        ou: &'static str,
-        pourquoi: &'static str,
-    },
+    Verification { ou: &'static str, pourquoi: &'static str },
 }
 
 /// Classement d'une table.
@@ -140,13 +137,9 @@ impl ClasseTable {
 
     /// Exceptions déclarées (type, raison).
     pub fn exceptions(&self) -> impl Iterator<Item = (Exception, &'static str)> + '_ {
-        [
-            Exception::EtabNullable,
-            Exception::SansRls,
-            Exception::SansHorodatage,
-        ]
-        .into_iter()
-        .filter_map(|e| self.exception(e).map(|r| (e, r)))
+        [Exception::EtabNullable, Exception::SansRls, Exception::SansHorodatage]
+            .into_iter()
+            .filter_map(|e| self.exception(e).map(|r| (e, r)))
     }
 
     /// La table est une file / un effet de bord à traiter à la restauration.
@@ -349,6 +342,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
     t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("états successifs d'un dossier de bourse, sans eleve_id : l'extrait d'un élève lit le dossier et son historique par le dossier, jamais cette table seule"),
+    t("brs_echeance", "finances", Portee::Etablissement).perso().export(),
     t("brs_piece", "finances", Portee::Etablissement).perso().export(),
     t("brs_prime", "finances", Portee::Etablissement).perso().export(),
     t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
@@ -380,7 +374,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cns_marquage", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_mention_type", "evaluations_pedagogie", Portee::Etablissement),
     t("cns_participant", "evaluations_pedagogie", Portee::Etablissement).perso(),
+    t("cns_pv", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_serie", "evaluations_pedagogie", Portee::Etablissement),
+    t("cns_synthese_delegues", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cons_regle", "conformite", Portee::Etablissement).perso(),
     t("cons_regle_journal", "conformite", Portee::Etablissement).perso(),
     t("ent_absence", "assiduite", Portee::Etablissement).perso().export(),
@@ -442,6 +438,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_acc_usage", "dossier_eleve", Portee::Etablissement),
     t("ent_acc_version", "dossier_eleve", Portee::Etablissement),
     t("ent_acc_version_usage", "dossier_eleve", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (version ↔ usage), datée par la version, figée à la publication"),
+    t("ent_accueil_alerte", "vie_pratique", Portee::Etablissement),
+    t("ent_accueil_alerte_pointage", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_accueil_lecture", "vie_pratique", Portee::Etablissement),
     t("ent_accueil_remise", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_accueil_visite", "vie_pratique", Portee::Etablissement).perso(),
@@ -493,11 +491,25 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_appel_ligne", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_ligne_histo", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_relance", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_alerte", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_contrat", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_apprentissage_contrat_fait", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_echange", "dossier_eleve", Portee::Etablissement),
+    t("ent_apprentissage_echange_champ", "dossier_eleve", Portee::Etablissement),
+    t("ent_apprentissage_entretien", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_export", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_export_evaluation", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_export_ligne", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_import", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_import_ligne", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_lien", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_lien_acces", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_livret_ligne", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_apprentissage_maitre", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_apprentissage_referent", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_reprise_ligne", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_reprise_lot", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_apprentissage_visite", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_asd_absence", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_asd_absence_declaration", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_absence_etat", "assiduite", Portee::Etablissement).perso().sante(),
@@ -506,6 +518,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_alerte", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_appel_substitution", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_avis_demi_journee", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_compteur", "assiduite", Portee::Etablissement).exc(Exception::SansHorodatage, "compteur par établissement et année scolaire (numéro du billet), pas d'horodatage"),
     t("ent_asd_contact", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_courrier", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_demande", "assiduite", Portee::Etablissement).perso().export(),
@@ -521,6 +534,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_rectification", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_regle", "assiduite", Portee::Etablissement),
     t("ent_asd_relance", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_retard", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_retard_lot", "assiduite", Portee::Etablissement),
     t("ent_asd_situation", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_asd_situation_texte", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_asd_situation_version", "assiduite", Portee::Etablissement).perso(),
@@ -618,6 +633,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdt_variante_eleve", "cahier_textes", Portee::Etablissement).perso().export(),
     t("ent_cdt_visa", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_cdt_visa_element", "cahier_textes", Portee::Etablissement),
+    t("ent_cfa_partenaire", "structure_scolaire", Portee::Etablissement).perso(),
     t("ent_cg_axe", "comptabilite", Portee::Etablissement),
     t("ent_cg_budget", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_budget_ligne", "comptabilite", Portee::Etablissement).export(),
@@ -703,6 +719,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
     // `ent_note_archive` (son libellé) et par l'évaluation reprise (`eva_evaluation`).
+    t("ent_derogation_travaux", "dossier_eleve", Portee::Etablissement),
+    t("ent_derogation_travaux_code", "dossier_eleve", Portee::Etablissement),
     t("ent_devoir_archive", "evaluations_pedagogie", Portee::Etablissement).perso(),
     // Socle 13, lot D1 (2262, 2263) : brique discipline. Le journal et les compteurs ne portent aucun texte ; les faits,
     // observations, rôles et textes famille sont des données personnelles d'élèves (C2). Leur export de portabilité
@@ -962,6 +980,35 @@ pub const REGISTRE: &[ClasseTable] = &[
         .hors_export_par_eleve("journal du personnel (format, classe, effectif, empreinte, auteur de l'export) : aucun élève n'y est rattaché, l'extrait d'un élève ne le contient jamais"),
     t("ent_eva_regle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_event_traitement", "communication_technique", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("marqueurs « déjà traité » des consommateurs d'événements : à conserver pour ne pas rejouer")).exc(Exception::SansRls, "marqueurs d'idempotence relus par `rejouer_consommateur` en dehors d'un contexte d'établissement, avec ent_outbox"),
+    t("ent_exa_amenagement_decision", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_amenagement_mesure", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_anonymat_levee", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_calendrier_date", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_candidat", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_certification_ref", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_copie", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_emargement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_epreuve", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_epreuve_public", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_incident", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_indisponibilite", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_inscription", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_inscription_confirmation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_inscription_correction", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_inscription_option", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_inscription_signature", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_mesure_application", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_mesure_ref", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_place", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_regle", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_salle", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_session", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_sujet", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_sujet_acces", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_sujet_auteur", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_sujet_impression", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_surveillance", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_exa_voisin_separe", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_fac_echeance", "finances", Portee::Etablissement).perso().export(),
     t("ent_fac_encaissement", "finances", Portee::Etablissement).perso().export(),
     t("ent_fac_facture", "finances", Portee::Etablissement).perso().export(),
@@ -990,6 +1037,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_grille_version", "finances", Portee::Etablissement),
     t("ent_fin_journal", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_lettrage", "finances", Portee::Etablissement).perso().export(),
+    t("ent_fin_mandat_defi", "finances", Portee::Etablissement).perso(),
+    t("ent_fin_mandat_preuve", "finances", Portee::Etablissement).perso().export(),
+    t("ent_fin_mandat_version", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_palier_relance", "finances", Portee::Etablissement).exc(Exception::SansHorodatage, "paramétrage financier sans historique"),
     t("ent_fin_parametres", "finances", Portee::Etablissement),
     t("ent_fin_prenotification", "finances", Portee::Etablissement).perso().neutralise(N_PRENOT),
@@ -1040,20 +1090,20 @@ pub const REGISTRE: &[ClasseTable] = &[
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
     // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
-    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
-    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
-    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
-    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
-    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
-    t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
-    t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
     t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal_capacite", "conformite", Portee::Etablissement),
     t("ent_ia_journal_donnee", "conformite", Portee::Etablissement),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
+    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_tache_ouverte", "conformite", Portee::Etablissement),
     // MB1 (2227) : registre d'idempotence des écritures (réponses rejouées 24 h) ; jamais exporté (réponses d'API,
@@ -1103,6 +1153,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inc_tutorat_rencontre", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_inc_version", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
     t("ent_inc_version_mesure", "dossier_eleve", Portee::Etablissement).perso().sante().export(),
+    t("ent_indicateur_publie", "dossier_eleve", Portee::Etablissement),
     t("ent_individu_declaration", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_individu_lien", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_individu_proposition_ecartee", "dossier_personnes", Portee::Etablissement).perso(),
@@ -1249,6 +1300,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_vigilance", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_voeu_cohabitation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_zone", "vie_pratique", Portee::Etablissement),
+    t("ent_jeune_aptitude", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_jour_calendrier", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_journal_modif", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_lien_attente", "inscriptions", Portee::Etablissement).perso().export(),
@@ -1358,6 +1410,37 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_oidc_identity", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
     t("ent_oidc_provider", "identite_acces", Portee::Etablissement).exc(Exception::SansRls, "résolu par fournisseur avant toute authentification (SSO OIDC) : l'établissement n'est pas encore connu"),
     t("ent_oidc_state", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE).avec_etab(),
+    t("ent_ori_activite", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_activite_encadrant", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_activite_public", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_admission", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_aff_campagne", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_aff_resultat", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_aff_suivi", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_aff_trace", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_aff_voeu", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_avis_chef", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_avis_chef_valeur", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_calendrier_date", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_carnet_commentaire", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_carnet_entree", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_consentement_ancien", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_devenir", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_entretien", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_fiche_avenir", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_fiche_avenir_champ", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_fiche_avenir_valeur", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_formation_cible", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_participation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_plan_niveau", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_psup_voeu", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_rencontre", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_rencontre_campagne", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_ori_reorientation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_suivi", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_suivi_action", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_ori_type_activite", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_orientation_avis", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_outbox", "communication_technique", Portee::Etablissement).perso().neutralise(N_OUTBOX).exc(Exception::SansRls, "distributeur d'événements transverse : un lot lit les événements de tous les établissements (`distribuer_un_lot`), le contexte est posé par événement dans `traiter_par`"),
     t("ent_outbox_agregat", "communication_technique", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("compteur de séquence par agrégat : à conserver, sinon l'ordre des événements se rompt")).exc(Exception::SansRls, "compteur de séquence tenu par le distributeur transverse d'événements (mêmes accès que ent_outbox)").exc(Exception::SansHorodatage, "compteur technique (séquence par agrégat), valeur seule"),
@@ -1365,8 +1448,18 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pai_piece", "sante", Portee::Etablissement).perso().sante().fichiers(Fichiers::ObjetAvecResidu).export(),
     t("ent_pai_signature", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_pai_version_instantane", "sante", Portee::Etablissement).perso().sante().export(),
+    t("ent_paie_bulletin", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_bulletin_lecture", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_bulletin_ligne", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_bulletin_reference", "paie_rh", Portee::Etablissement),
+    t("ent_paie_bulletin_variable", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_calcul", "paie_rh", Portee::Etablissement),
+    t("ent_paie_campagne_etape", "paie_rh", Portee::Etablissement),
+    t("ent_paie_cumul", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_note_version", "paie_rh", Portee::Etablissement),
     t("ent_paie_param_employeur", "paie_rh", Portee::Etablissement),
     t("ent_paie_parametre", "paie_rh", Portee::ReferentielGlobal),
+    t("ent_paie_profil", "paie_rh", Portee::Etablissement).perso(),
     t("ent_param_eleve_champ", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_fuseau", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_numero", "structure_scolaire", Portee::Etablissement),
@@ -1404,6 +1497,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_postbac_justificatif_demande", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_postbac_liste_crous", "dossier_eleve", Portee::Etablissement),
     t("ent_postbac_liste_crous_ligne", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_postbac_periodisation", "structure_scolaire", Portee::Etablissement),
+    t("ent_postbac_sous_public", "structure_scolaire", Portee::Etablissement),
+    t("ent_postbac_unite", "structure_scolaire", Portee::Etablissement),
+    t("ent_postbac_unite_journal", "structure_scolaire", Portee::Etablissement),
     t("ent_preference_notification", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_preinscription_verification", "inscriptions", Portee::Etablissement).perso().neutralise(N_PURGE).exc(Exception::SansRls, "jeton de vérification d'e-mail résolu avant de connaître l'établissement (lien reçu par e-mail)"),
     t("ent_prestataire", "sorties_voyages", Portee::Etablissement),
@@ -1452,18 +1549,26 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_revue_acces_ligne", "personnels", Portee::Etablissement).perso().export(),
     // Socle 49 (paie), lot RH1a : NIR et IBAN de salarié scellés ; aucun export de portabilité tant que la double validation
     // (D-041) n'est pas livrée (RH0 : aucune donnée de paie hors de cette brique).
+    t("ent_rh_accident", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_affichage_controle", "paie_rh", Portee::Etablissement),
+    t("ent_rh_amenagement", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_avenant", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_compteur_mvt", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_compteur_type", "paie_rh", Portee::Etablissement),
     t("ent_rh_contrat", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_dossier_piece", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_duerp_version", "paie_rh", Portee::Etablissement),
+    t("ent_rh_echeance", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_employeur", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_epi_remise", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_journal", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_piece_attendue", "paie_rh", Portee::Etablissement),
+    t("ent_rh_prevention_action", "paie_rh", Portee::Etablissement),
     t("ent_rh_regime_temps", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_remuneration", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_salarie", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_salarie_iban_demande", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_visite", "paie_rh", Portee::Etablissement).perso(),
     t("ent_role", "identite_acces", Portee::Etablissement),
     t("ent_role_attribution", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_role_droit", "identite_acces", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (rôle ↔ droit), datée par le rôle"),
@@ -2045,10 +2150,7 @@ pub async fn neutraliser_files_restauration(
 /// `ent_devoir_*` (contre-revue du pilote, M-B).
 #[cfg(test)]
 pub(crate) fn est_table_evaluation(nom: &str) -> bool {
-    nom.starts_with("eva_")
-        || nom.starts_with("ent_eva_")
-        || nom.starts_with("ent_note_")
-        || nom.starts_with("ent_devoir_")
+    nom.starts_with("eva_") || nom.starts_with("ent_eva_") || nom.starts_with("ent_note_") || nom.starts_with("ent_devoir_")
 }
 
 /// Une justification écrite n'est pas une simple longueur : elle doit dire QUI a reçu ou rédigé ce que la table contient
@@ -2108,49 +2210,21 @@ mod tests {
         );
         // Une mention vide ne vaut pas justification.
         for c in REGISTRE.iter().filter(|c| c.export_integral.is_some()) {
-            assert!(
-                c.export_portabilite,
-                "{} : « tout exportable » sur une table non exportée",
-                c.nom
-            );
+            assert!(c.export_portabilite, "{} : « tout exportable » sur une table non exportée", c.nom);
         }
     }
 
     /// Test négatif : une table `eva_*` ajoutée à l'export sans déclaration est vue (et une raison vide ne suffit pas).
     #[test]
     fn une_table_eva_exportee_sans_declaration_est_vue() {
-        let nue = t(
-            "eva_nouvelle_table",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export();
-        let vide = t(
-            "eva_autre_table",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export()
-        .tout_exportable(" ");
-        let ok = t(
-            "eva_table_ok",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso()
-        .export()
-        .tout_exportable("chaque ligne et chaque colonne a été remise à la famille");
-        let non_exportee = t(
-            "eva_interne",
-            "evaluations_pedagogie",
-            Portee::Etablissement,
-        )
-        .perso();
-        let hors_domaine = t("ent_autre", "evaluations_pedagogie", Portee::Etablissement)
+        let nue = t("eva_nouvelle_table", "evaluations_pedagogie", Portee::Etablissement).perso().export();
+        let vide = t("eva_autre_table", "evaluations_pedagogie", Portee::Etablissement).perso().export().tout_exportable(" ");
+        let ok = t("eva_table_ok", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
-            .export();
+            .export()
+            .tout_exportable("chaque ligne et chaque colonne a été remise à la famille");
+        let non_exportee = t("eva_interne", "evaluations_pedagogie", Portee::Etablissement).perso();
+        let hors_domaine = t("ent_autre", "evaluations_pedagogie", Portee::Etablissement).perso().export();
         assert_eq!(
             eva_exportees_sans_declaration(&[nue, vide, ok, non_exportee, hors_domaine]),
             vec!["eva_nouvelle_table", "eva_autre_table"]
@@ -2179,10 +2253,7 @@ mod tests {
 
     /// Tables d'évaluation exportées, **à état**, sans `export_si` ni « tout exportable » justifié : `hors_export` (qui ne
     /// retire que des colonnes) ne dit rien des lignes qui ne doivent pas sortir (brouillon, non publié, annulé).
-    fn eva_a_etat_sans_decision(
-        registre: &[ClasseTable],
-        colonnes: &BTreeMap<String, Vec<String>>,
-    ) -> Vec<&'static str> {
+    fn eva_a_etat_sans_decision(registre: &[ClasseTable], colonnes: &BTreeMap<String, Vec<String>>) -> Vec<&'static str> {
         registre
             .iter()
             .filter(|c| est_table_evaluation(c.nom))
@@ -2232,9 +2303,7 @@ mod tests {
             "ent_note_archive",
         ] {
             assert!(
-                colonnes
-                    .get(connue)
-                    .is_some_and(|cols| cols.iter().any(|x| est_colonne_d_etat(x))),
+                colonnes.get(connue).is_some_and(|cols| cols.iter().any(|x| est_colonne_d_etat(x))),
                 "{connue} doit être reconnue comme table à état"
             );
         }
@@ -2250,27 +2319,14 @@ mod tests {
     /// `ent_note_*` est suivie comme une table `eva_*` ; une table hors extrait par élève n'est pas concernée.
     #[test]
     fn hors_export_seul_sur_une_table_a_etat_est_vu() {
-        let seul = t("eva_a", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"]);
-        let cond = t("eva_b", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"])
-            .export_si("x.etat = 'ok'");
+        let seul = t("eva_a", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]);
+        let cond = t("eva_b", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]).export_si("x.etat = 'ok'");
         let raison = t("eva_c", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
             .export()
             .tout_exportable("demande de la famille : tous les états lui ont été communiqués");
-        let vide = t("eva_d", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .tout_exportable("  ");
-        let sans_etat = t("eva_e", "evaluations_pedagogie", Portee::Etablissement)
-            .perso()
-            .export()
-            .hors_export(&["par"]);
+        let vide = t("eva_d", "evaluations_pedagogie", Portee::Etablissement).perso().export().tout_exportable("  ");
+        let sans_etat = t("eva_e", "evaluations_pedagogie", Portee::Etablissement).perso().export().hors_export(&["par"]);
         let longue_creuse = t("eva_f", "evaluations_pedagogie", Portee::Etablissement)
             .perso()
             .export()
@@ -2297,10 +2353,7 @@ mod tests {
         ] {
             cols.insert(n.to_string(), vec!["id".to_string(), "etat".to_string()]);
         }
-        cols.insert(
-            "eva_e".to_string(),
-            vec!["id".to_string(), "par".to_string()],
-        );
+        cols.insert("eva_e".to_string(), vec!["id".to_string(), "par".to_string()]);
         assert_eq!(
             eva_a_etat_sans_decision(
                 &[
@@ -2474,35 +2527,19 @@ mod tests {
     /// M4 / M5 / F3 : ce qui n'est pas communiqué à la famille n'est pas exporté.
     #[test]
     fn les_tables_internes_de_rattrapage_et_de_declaration_ne_sont_pas_exportees() {
-        for nom in [
-            "eva_rattrapage_historique",
-            "eva_rattrapage_autorise",
-            "eva_dispense_port",
-        ] {
+        for nom in ["eva_rattrapage_historique", "eva_rattrapage_autorise", "eva_dispense_port"] {
             let c = classer(nom).expect("classée");
-            assert!(
-                !c.export_portabilite,
-                "{nom} ne doit pas être exportée (D-069)"
-            );
+            assert!(!c.export_portabilite, "{nom} ne doit pas être exportée (D-069)");
         }
         // Contre-revue du pilote (Moyen 1) : l'enseignement externe sort avec une moyenne publiée (sa matière et son
         // organisme donnent son sens à la moyenne), jamais sans condition ni avec le référent, l'auteur ou la décision interne.
         let ens = classer("eva_enseignement_externe").expect("classée");
-        assert!(
-            ens.export_portabilite && ens.export_si.is_some(),
-            "eva_enseignement_externe : export conditionné"
-        );
+        assert!(ens.export_portabilite && ens.export_si.is_some(), "eva_enseignement_externe : export conditionné");
         for col in ["referent", "declare_par", "compte_moyenne_generale"] {
-            assert!(
-                ens.colonnes_hors_export.contains(&col),
-                "eva_enseignement_externe : {col} hors export"
-            );
+            assert!(ens.colonnes_hors_export.contains(&col), "eva_enseignement_externe : {col} hors export");
         }
         for nom in ["eva_rattrapage", "eva_moyenne_statut"] {
-            assert!(
-                classer(nom).expect("classée").export_si.is_some(),
-                "{nom} : condition d'état attendue"
-            );
+            assert!(classer(nom).expect("classée").export_si.is_some(), "{nom} : condition d'état attendue");
         }
     }
 
@@ -2510,25 +2547,13 @@ mod tests {
     fn regles_de_coherence_internes() {
         for c in REGISTRE {
             if c.portee == Portee::Etablissement {
-                assert!(
-                    c.colonne_etablissement,
-                    "{} : portée établissement => colonne",
-                    c.nom
-                );
+                assert!(c.colonne_etablissement, "{} : portée établissement => colonne", c.nom);
             }
             if c.sante {
-                assert!(
-                    c.donnees_personnelles,
-                    "{} : santé => données personnelles",
-                    c.nom
-                );
+                assert!(c.donnees_personnelles, "{} : santé => données personnelles", c.nom);
             }
             if matches!(c.fichiers, Fichiers::Bytea | Fichiers::ObjetAvecResidu) {
-                assert!(
-                    c.donnees_personnelles || c.nom.ends_with("_piece"),
-                    "{}",
-                    c.nom
-                );
+                assert!(c.donnees_personnelles || c.nom.ends_with("_piece"), "{}", c.nom);
             }
             // E9 : tout ce qui ressemble à une file d'envoi / jeton doit être déclaré.
             let suspect = ["outbox", "envoi", "invitation", "verification"]
@@ -2543,11 +2568,7 @@ mod tests {
             }
             // Un état éphémère n'est pas exportable.
             if c.retention == Retention::Ephemere {
-                assert!(
-                    !c.export_portabilite,
-                    "{} : éphémère => pas d'export",
-                    c.nom
-                );
+                assert!(!c.export_portabilite, "{} : éphémère => pas d'export", c.nom);
             }
         }
     }
@@ -2609,9 +2630,7 @@ mod tests {
         let url = crate::url_guard::url_labo_ou_echec()?;
         crate::url_guard::assert_local_postgres_url(&url).expect("base locale");
         let pool = sqlx::PgPool::connect(&url).await.expect("connect");
-        crate::migrate::apply_socle_migrations(&pool)
-            .await
-            .expect("migrate");
+        crate::migrate::apply_socle_migrations(&pool).await.expect("migrate");
         Some(pool)
     }
 
@@ -2629,10 +2648,7 @@ mod tests {
             non_classees.is_empty(),
             "tables NON classées dans registre_donnees.rs (D-037, E12) : {non_classees:?}"
         );
-        assert!(
-            obsoletes.is_empty(),
-            "entrées du registre sans table : {obsoletes:?}"
-        );
+        assert!(obsoletes.is_empty(), "entrées du registre sans table : {obsoletes:?}");
 
         let mut erreurs: Vec<String> = Vec::new();
         for (nom, col) in &cat {
@@ -2648,9 +2664,7 @@ mod tests {
             let sans_etab_declare = c.exception(Exception::EtabNullable);
             if c.portee == Portee::Etablissement {
                 if !etab_ok && sans_etab_declare.is_none() {
-                    erreurs.push(format!(
-                        "{nom} : « par établissement » sans etablissement_id NOT NULL"
-                    ));
+                    erreurs.push(format!("{nom} : « par établissement » sans etablissement_id NOT NULL"));
                 }
                 if etab_ok && sans_etab_declare.is_some() {
                     erreurs.push(format!("{nom} : exception EtabNullable inutile (retirer)"));
@@ -2659,56 +2673,35 @@ mod tests {
                     erreurs.push(format!("{nom} : « par établissement » sans RLS"));
                 }
                 if col.rls && c.exception(Exception::SansRls).is_some() {
-                    erreurs.push(format!(
-                        "{nom} : exception SansRls inutile (RLS posée, retirer)"
-                    ));
+                    erreurs.push(format!("{nom} : exception SansRls inutile (RLS posée, retirer)"));
                 }
             } else {
                 if sans_etab_declare.is_some() || c.exception(Exception::SansRls).is_some() {
-                    erreurs.push(format!(
-                        "{nom} : exceptions établissement sans objet hors portée établissement"
-                    ));
+                    erreurs.push(format!("{nom} : exceptions établissement sans objet hors portée établissement"));
                 }
             }
             if !col.horodatage && c.exception(Exception::SansHorodatage).is_none() {
-                erreurs.push(format!(
-                    "{nom} : aucun horodatage et pas d'exception déclarée (E6)"
-                ));
+                erreurs.push(format!("{nom} : aucun horodatage et pas d'exception déclarée (E6)"));
             }
             if col.horodatage && c.exception(Exception::SansHorodatage).is_some() {
-                erreurs.push(format!(
-                    "{nom} : exception SansHorodatage inutile (retirer)"
-                ));
+                erreurs.push(format!("{nom} : exception SansHorodatage inutile (retirer)"));
             }
             if col.bytea && !matches!(c.fichiers, Fichiers::Bytea | Fichiers::ObjetAvecResidu) {
-                erreurs.push(format!(
-                    "{nom} : colonne BYTEA non déclarée (Fichiers::Bytea, E5)"
-                ));
+                erreurs.push(format!("{nom} : colonne BYTEA non déclarée (Fichiers::Bytea, E5)"));
             }
             if !col.bytea && c.fichiers == Fichiers::Bytea {
-                erreurs.push(format!(
-                    "{nom} : déclarée BYTEA mais plus de colonne BYTEA (mettre à jour)"
-                ));
+                erreurs.push(format!("{nom} : déclarée BYTEA mais plus de colonne BYTEA (mettre à jour)"));
             }
             if c.fichiers == Fichiers::ObjetAvecResidu && !(col.bytea && col.storage_key) {
                 erreurs.push(format!("{nom} : « objet avec résidu » sans colonne BYTEA ou sans storage_key (passer en Objet)"));
             }
             if col.storage_key
-                && !matches!(
-                    c.fichiers,
-                    Fichiers::Objet | Fichiers::Bytea | Fichiers::ObjetAvecResidu
-                )
+                && !matches!(c.fichiers, Fichiers::Objet | Fichiers::Bytea | Fichiers::ObjetAvecResidu)
             {
-                erreurs.push(format!(
-                    "{nom} : colonne storage_key non déclarée (Fichiers::Objet)"
-                ));
+                erreurs.push(format!("{nom} : colonne storage_key non déclarée (Fichiers::Objet)"));
             }
         }
-        assert!(
-            erreurs.is_empty(),
-            "registre non conforme :\n{}",
-            erreurs.join("\n")
-        );
+        assert!(erreurs.is_empty(), "registre non conforme :\n{}", erreurs.join("\n"));
     }
 
     /// **Partitions** (premier usage dans ScolIA, migration 2546) : une partition est couverte par son parent. Le
@@ -2734,10 +2727,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .expect("partitions");
-        assert!(
-            !lignes.is_empty(),
-            "au moins une partition de traces (migration 2546)"
-        );
+        assert!(!lignes.is_empty(), "au moins une partition de traces (migration 2546)");
         let mut erreurs: Vec<String> = Vec::new();
         for (nom, parent, rls, force, politique, truncate) in &lignes {
             match classer(parent) {
@@ -2748,50 +2738,32 @@ mod tests {
                 Some(_) => {}
             }
             if classer(nom).is_some() {
-                erreurs.push(format!(
-                    "{nom} : une partition ne se classe pas, c'est son parent qui l'est"
-                ));
+                erreurs.push(format!("{nom} : une partition ne se classe pas, c'est son parent qui l'est"));
             }
             if !rls || !force {
-                erreurs.push(format!(
-                    "{nom} : RLS ou FORCE absente sur la partition elle-même"
-                ));
+                erreurs.push(format!("{nom} : RLS ou FORCE absente sur la partition elle-même"));
             }
             if !politique {
-                erreurs.push(format!(
-                    "{nom} : politique d'établissement stricte absente sur la partition"
-                ));
+                erreurs.push(format!("{nom} : politique d'établissement stricte absente sur la partition"));
             }
             if !truncate {
-                erreurs.push(format!(
-                    "{nom} : déclencheur TRUNCATE (ajout seul) absent sur la partition"
-                ));
+                erreurs.push(format!("{nom} : déclencheur TRUNCATE (ajout seul) absent sur la partition"));
             }
         }
-        assert!(
-            erreurs.is_empty(),
-            "partitions non conformes :\n{}",
-            erreurs.join("\n")
-        );
+        assert!(erreurs.is_empty(), "partitions non conformes :\n{}", erreurs.join("\n"));
     }
 
     /// Liste lisible des tables non conformes (dette déclarée) : exécutée pour
     /// que le décompte reste vérifié par la CI et visible avec `--nocapture`.
     #[test]
     fn dette_declaree_comptee() {
-        let sans_rls = REGISTRE
+        let sans_rls = REGISTRE.iter().filter(|c| c.exception(Exception::SansRls).is_some()).count();
+        let sans_horo = REGISTRE.iter().filter(|c| c.exception(Exception::SansHorodatage).is_some()).count();
+        let etab_nullable = REGISTRE.iter().filter(|c| c.exception(Exception::EtabNullable).is_some()).count();
+        let hors_etab = REGISTRE
             .iter()
-            .filter(|c| c.exception(Exception::SansRls).is_some())
+            .filter(|c| !c.colonne_etablissement)
             .count();
-        let sans_horo = REGISTRE
-            .iter()
-            .filter(|c| c.exception(Exception::SansHorodatage).is_some())
-            .count();
-        let etab_nullable = REGISTRE
-            .iter()
-            .filter(|c| c.exception(Exception::EtabNullable).is_some())
-            .count();
-        let hors_etab = REGISTRE.iter().filter(|c| !c.colonne_etablissement).count();
         println!(
             "dette déclarée : {sans_rls} sans RLS, {sans_horo} sans horodatage, {etab_nullable} établissement nullable, {hors_etab} sans etablissement_id sur {} tables",
             REGISTRE.len()
@@ -2809,11 +2781,7 @@ mod tests {
             .await
             .expect("neutralisation globale");
         let attendues = REGISTRE.iter().filter(|c| c.est_file_envoi()).count();
-        assert_eq!(
-            r.tables.len(),
-            attendues,
-            "une ligne de rapport par table classée"
-        );
+        assert_eq!(r.tables.len(), attendues, "une ligne de rapport par table classée");
         tx.rollback().await.expect("rollback");
 
         let mut tx = pool.begin().await.expect("tx");
@@ -2878,13 +2846,7 @@ mod tests {
         let r = neutraliser_files_restauration(&mut tx, PerimetreNeutralisation::Etablissement(a))
             .await
             .expect("neutralisation");
-        let ligne = |t: &str| {
-            r.tables
-                .iter()
-                .find(|l| l.table == t)
-                .expect("ligne")
-                .clone()
-        };
+        let ligne = |t: &str| r.tables.iter().find(|l| l.table == t).expect("ligne").clone();
         assert_eq!(ligne("ent_notification_envoi").lignes, 2);
         assert_eq!(ligne("ent_notification_envoi").action, "suspendu");
         assert_eq!(ligne("ent_inscription_envoi").lignes, 1);
@@ -2900,11 +2862,7 @@ mod tests {
             .bind(etab);
             q
         };
-        assert_eq!(
-            restant(a).fetch_one(&mut *tx).await.unwrap(),
-            0,
-            "A neutralisé"
-        );
+        assert_eq!(restant(a).fetch_one(&mut *tx).await.unwrap(), 0, "A neutralisé");
         assert_eq!(restant(b).fetch_one(&mut *tx).await.unwrap(), 3, "B intact");
 
         // Idempotence.

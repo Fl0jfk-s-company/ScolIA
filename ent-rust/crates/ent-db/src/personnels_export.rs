@@ -133,26 +133,9 @@ impl PgEnt {
         lignes: usize,
     ) -> Result<(), EntDbError> {
         let id = Uuid::new_v4();
-        let payload =
-            json!({ "export_id": id, "domaine": "personnels", "nature": nature, "lignes": lignes });
-        journal_tx(
-            tx,
-            etab,
-            "export_realise",
-            "Export des personnels",
-            payload.clone(),
-            actor,
-        )
-        .await?;
-        publier_service_tx(
-            tx,
-            etab,
-            types::PERSONNEL_EXPORT_REALISE,
-            id,
-            payload,
-            actor,
-        )
-        .await
+        let payload = json!({ "export_id": id, "domaine": "personnels", "nature": nature, "lignes": lignes });
+        journal_tx(tx, etab, "export_realise", "Export des personnels", payload.clone(), actor).await?;
+        publier_service_tx(tx, etab, types::PERSONNEL_EXPORT_REALISE, id, payload, actor).await
     }
 
     /// PRS-113 — liste des personnels. `etats` : `prevu`, `actif`, `suspendu`, `parti` (défaut : `actif`).
@@ -163,17 +146,9 @@ impl PgEnt {
         role: &str,
         etats: &[String],
     ) -> Result<ExportCsv, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer)
-            .await?;
-        let etats: Vec<String> = if etats.is_empty() {
-            vec!["actif".into()]
-        } else {
-            etats.to_vec()
-        };
-        if etats
-            .iter()
-            .any(|e| !matches!(e.as_str(), "prevu" | "actif" | "suspendu" | "parti"))
-        {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
+        let etats: Vec<String> = if etats.is_empty() { vec!["actif".into()] } else { etats.to_vec() };
+        if etats.iter().any(|e| !matches!(e.as_str(), "prevu" | "actif" | "suspendu" | "parti")) {
             return Err(invalide("État d'agent inconnu."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -219,11 +194,7 @@ impl PgEnt {
                 let (nom, prenom) = identite(l.masquer, &l.nom, &l.prenom);
                 vec![
                     l.agent_id.to_string(),
-                    if l.masquer {
-                        String::new()
-                    } else {
-                        texte(&l.civilite)
-                    },
+                    if l.masquer { String::new() } else { texte(&l.civilite) },
                     nom,
                     prenom,
                     texte(&l.fonction_code),
@@ -241,16 +212,8 @@ impl PgEnt {
             nom: format!("personnels-{jour}.csv"),
             contenu: assembler(
                 &[
-                    "agent_id",
-                    "civilite",
-                    "nom",
-                    "prenom",
-                    "fonction_code",
-                    "fonction",
-                    "etat",
-                    "engagement_nature",
-                    "engagement_du",
-                    "engagement_au",
+                    "agent_id", "civilite", "nom", "prenom", "fonction_code", "fonction", "etat", "engagement_nature",
+                    "engagement_du", "engagement_au",
                 ],
                 &rows,
             ),
@@ -266,8 +229,7 @@ impl PgEnt {
         role: &str,
         annee_id: Uuid,
     ) -> Result<ExportCsv, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let lignes: Vec<LigneService> = sqlx::query_as(
@@ -343,20 +305,8 @@ impl PgEnt {
             nom: format!("services-{jour}.csv"),
             contenu: assembler(
                 &[
-                    "annee",
-                    "classe",
-                    "groupe",
-                    "matiere",
-                    "modalite",
-                    "code",
-                    "etat",
-                    "heures_hebdo",
-                    "du",
-                    "au",
-                    "titulaire_agent_id",
-                    "titulaire_nom",
-                    "titulaire_prenom",
-                    "titulaire_heures_hebdo",
+                    "annee", "classe", "groupe", "matiere", "modalite", "code", "etat", "heures_hebdo", "du", "au",
+                    "titulaire_agent_id", "titulaire_nom", "titulaire_prenom", "titulaire_heures_hebdo",
                 ],
                 &rows,
             ),
@@ -372,8 +322,7 @@ impl PgEnt {
         role: &str,
         annee_id: Uuid,
     ) -> Result<ExportCsv, EntDbError> {
-        self.exiger_personnels(etab, actor, role, Action::ServicesGerer)
-            .await?;
+        self.exiger_personnels(etab, actor, role, Action::ServicesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2)")
@@ -440,20 +389,8 @@ impl PgEnt {
             nom: format!("repartition-{jour}.csv"),
             contenu: assembler(
                 &[
-                    "agent_id",
-                    "nom",
-                    "prenom",
-                    "nature",
-                    "du",
-                    "au",
-                    "heures_hebdo",
-                    "annee",
-                    "classe",
-                    "groupe",
-                    "matiere",
-                    "modalite",
-                    "code",
-                    "etat_service",
+                    "agent_id", "nom", "prenom", "nature", "du", "au", "heures_hebdo", "annee", "classe", "groupe",
+                    "matiere", "modalite", "code", "etat_service",
                 ],
                 &rows,
             ),

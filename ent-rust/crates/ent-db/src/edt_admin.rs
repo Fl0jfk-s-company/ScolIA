@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
-use domain_eleve::{semaine_ab_au_jour, EdtSemaineAb};
+use domain_eleve::{EdtSemaineAb, semaine_ab_au_jour};
 use ent_auth::{Action, Role};
 use ent_events::AggregateKind;
 use serde::{Deserialize, Serialize};
@@ -23,9 +23,9 @@ use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::ref_commun::{conflit, db, introuvable, invalide, publier_agg, Acteur};
-use crate::referentiel_seances::{planifier_seances, CreneauSource, ExceptionSource, SeancePlan};
-use crate::referentiel_structure::{index_neutralises, CreneauGrille};
+use crate::ref_commun::{Acteur, conflit, db, introuvable, invalide, publier_agg};
+use crate::referentiel_seances::{CreneauSource, ExceptionSource, SeancePlan, planifier_seances};
+use crate::referentiel_structure::{CreneauGrille, index_neutralises};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -519,9 +519,7 @@ impl PgEnt {
             return Ok(ResultatCreneau::Enregistre { creneau: None });
         }
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 5))")
             .bind(etab)
             .execute(&mut *tx)
@@ -608,9 +606,7 @@ impl PgEnt {
         }
         let cand = self.valider_saisie_creneau(etab, s, Some(id)).await?;
         let indispos = self.indispos(etab).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 5))")
             .bind(etab)
             .execute(&mut *tx)
@@ -675,9 +671,7 @@ impl PgEnt {
     pub async fn edt_creneau_supprimer(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let etab = a.etablissement_id;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
-            .await
-            .map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
         let res =
             sqlx::query("DELETE FROM ent_edt_creneau WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -1044,11 +1038,7 @@ impl PgEnt {
         .fetch_one(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await?)
         .await
         .map_err(db)?;
-        if ok {
-            Ok(())
-        } else {
-            Err(introuvable())
-        }
+        if ok { Ok(()) } else { Err(introuvable()) }
     }
 
     /// Classe courante et groupes actifs d'un élève (identifiants).

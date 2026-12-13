@@ -59,23 +59,8 @@ pub const ETIQUETTES_MAX: i64 = 12;
 /// Mots d'alerte du tri **déterministe** (jamais de modèle) : ils ordonnent la file et préviennent
 /// l'astreinte ; ils ne décident rien (R-M26, CM-44). Comparés sans accent ni casse.
 const MOTS_ALERTE: &[&str] = &[
-    "urgent",
-    "suicid",
-    "me tuer",
-    "mourir",
-    "violence",
-    "frapp",
-    "harcel",
-    "abus",
-    "viol ",
-    "menace",
-    "danger",
-    "maltrait",
-    "automutil",
-    "scarifi",
-    "me faire du mal",
-    "fugue",
-    "disparu",
+    "urgent", "suicid", "me tuer", "mourir", "violence", "frapp", "harcel", "abus", "viol ", "menace",
+    "danger", "maltrait", "automutil", "scarifi", "me faire du mal", "fugue", "disparu",
 ];
 
 /// Minuscules sans accents (suffisant pour le français courant).
@@ -314,10 +299,7 @@ impl PgEnt {
         role: &str,
         action: Action,
     ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, user, role, action)
-            .await?
-        {
+        if self.a_action_etablissement(etab, user, role, action).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -346,12 +328,7 @@ impl PgEnt {
     }
 
     /// Le compte est-il membre de la boîte **aujourd'hui** (missions + désignations datées) ?
-    pub async fn est_membre_boite(
-        &self,
-        etab: Uuid,
-        boite: Uuid,
-        user: Uuid,
-    ) -> Result<bool, EntDbError> {
+    pub async fn est_membre_boite(&self, etab: Uuid, boite: Uuid, user: Uuid) -> Result<bool, EntDbError> {
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_msg_boite_membres($1, $2) m WHERE m.user_id = $3)",
         )
@@ -373,8 +350,7 @@ impl PgEnt {
         fil: Uuid,
         boite: Uuid,
     ) -> Result<Uuid, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoiteTraiter)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoiteTraiter).await?;
         if !self.est_membre_boite(etab, boite, user).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -445,11 +421,7 @@ impl PgEnt {
     }
 
     /// Boîte participante d'un fil et sa sensibilité (None si ce n'est pas un fil de boîte).
-    async fn boite_du_fil(
-        &self,
-        etab: Uuid,
-        fil: Uuid,
-    ) -> Result<Option<(Uuid, String)>, EntDbError> {
+    async fn boite_du_fil(&self, etab: Uuid, fil: Uuid) -> Result<Option<(Uuid, String)>, EntDbError> {
         Ok(sqlx::query_as(
             "SELECT b.id, b.sensibilite FROM ent_msg_participant p
                JOIN ent_msg_boite b ON b.etablissement_id = p.etablissement_id AND b.id = p.boite_id
@@ -496,8 +468,7 @@ impl PgEnt {
         role: &str,
         s: SaisieBoite,
     ) -> Result<BoiteVue, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         let code = s.code.trim().to_string();
         let (libelle, sens) = if s.catalogue {
             let (_, lib, sens) = CATALOGUE_BOITES
@@ -505,27 +476,18 @@ impl PgEnt {
                 .find(|(c, _, _)| *c == code)
                 .ok_or(refus("boîte absente du catalogue"))?;
             (
-                s.libelle
-                    .clone()
-                    .filter(|l| !l.trim().is_empty())
-                    .unwrap_or_else(|| (*lib).to_string()),
+                s.libelle.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| (*lib).to_string()),
                 (*sens).to_string(),
             )
         } else {
             let ok = code.len() >= 2
                 && code.len() <= 40
                 && code.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-                && code
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+                && code.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
             if !ok || CATALOGUE_BOITES.iter().any(|(c, _, _)| *c == code) {
                 return Err(refus("code de boîte invalide"));
             }
-            let lib = s
-                .libelle
-                .clone()
-                .filter(|l| !l.trim().is_empty())
-                .ok_or(refus("libellé requis"))?;
+            let lib = s.libelle.clone().filter(|l| !l.trim().is_empty()).ok_or(refus("libellé requis"))?;
             (lib, if s.c3 { "C3" } else { "C2" }.to_string())
         };
         if libelle.chars().count() > 80 {
@@ -587,18 +549,14 @@ impl PgEnt {
         boite: Uuid,
         p: ParamBoite,
     ) -> Result<BoiteVue, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         let actuel = self.charger_boite(etab, boite).await?;
         if let Some(d) = p.delai_vise_jours {
             if !(1..=30).contains(&d) {
                 return Err(refus("délai visé hors bornes"));
             }
         }
-        let libelle = p
-            .libelle
-            .map(|l| l.trim().to_string())
-            .unwrap_or(actuel.libelle);
+        let libelle = p.libelle.map(|l| l.trim().to_string()).unwrap_or(actuel.libelle);
         if libelle.is_empty() || libelle.chars().count() > 80 {
             return Err(refus("libellé invalide"));
         }
@@ -643,8 +601,7 @@ impl PgEnt {
         mission_type: Uuid,
         rattacher: bool,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         self.charger_boite(etab, boite).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         if rattacher {
@@ -659,9 +616,7 @@ impl PgEnt {
             .await;
             match r {
                 Ok(_) => {}
-                Err(sqlx::Error::Database(d))
-                    if d.is_check_violation() || d.is_foreign_key_violation() =>
-                {
+                Err(sqlx::Error::Database(d)) if d.is_check_violation() || d.is_foreign_key_violation() => {
                     return Err(refus("type de mission inconnu pour cet établissement"));
                 }
                 Err(e) => return Err(e.into()),
@@ -690,8 +645,7 @@ impl PgEnt {
         boite: Uuid,
         mut horaires: Vec<HoraireSaisie>,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         self.charger_boite(etab, boite).await?;
         horaires.sort_by_key(|h| (h.jour_iso, h.debut));
         for h in &horaires {
@@ -699,20 +653,15 @@ impl PgEnt {
                 return Err(refus("horaire invalide"));
             }
         }
-        if horaires
-            .windows(2)
-            .any(|w| w[0].jour_iso == w[1].jour_iso && w[1].debut < w[0].fin)
-        {
+        if horaires.windows(2).any(|w| w[0].jour_iso == w[1].jour_iso && w[1].debut < w[0].fin) {
             return Err(refus("horaires qui se chevauchent"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        sqlx::query(
-            "DELETE FROM ent_msg_boite_horaire WHERE etablissement_id = $1 AND boite_id = $2",
-        )
-        .bind(etab)
-        .bind(boite)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("DELETE FROM ent_msg_boite_horaire WHERE etablissement_id = $1 AND boite_id = $2")
+            .bind(etab)
+            .bind(boite)
+            .execute(&mut *tx)
+            .await?;
         for h in horaires {
             sqlx::query(
                 "INSERT INTO ent_msg_boite_horaire (etablissement_id, boite_id, jour_iso, debut, fin)
@@ -746,9 +695,7 @@ impl PgEnt {
         au: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
         let b = self.charger_boite(etab, boite).await?;
-        let gere = self
-            .a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        let gere = self.a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer).await?;
         let membre_c3 = b.sensibilite == "C3" && self.est_membre_boite(etab, boite, user).await?;
         if !(gere || membre_c3) {
             return Err(EntDbError::Forbidden);
@@ -768,11 +715,7 @@ impl PgEnt {
         .await?;
         match ok {
             Some((r,)) if r != "parent" && r != "eleve" => {}
-            _ => {
-                return Err(refus(
-                    "la personne désignée doit être un personnel de l'établissement",
-                ))
-            }
+            _ => return Err(refus("la personne désignée doit être un personnel de l'établissement")),
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
@@ -805,8 +748,7 @@ impl PgEnt {
         du: DateTime<Utc>,
         au: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         self.charger_boite(etab, boite).await?;
         if au <= du {
             return Err(refus("plage d'astreinte invalide"));
@@ -839,8 +781,7 @@ impl PgEnt {
         code: &str,
         libelle: &str,
     ) -> Result<Uuid, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoitesGerer).await?;
         self.charger_boite(etab, boite).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (n,): (i64,) = sqlx::query_as(
@@ -870,9 +811,7 @@ impl PgEnt {
             Err(sqlx::Error::Database(d)) if d.is_unique_violation() => {
                 return Err(EntDbError::ConflitDossier("étiquette déjà créée"));
             }
-            Err(sqlx::Error::Database(d)) if d.is_check_violation() => {
-                return Err(refus("étiquette invalide"))
-            }
+            Err(sqlx::Error::Database(d)) if d.is_check_violation() => return Err(refus("étiquette invalide")),
             Err(e) => return Err(e.into()),
         }
         tx.commit().await?;
@@ -887,9 +826,7 @@ impl PgEnt {
         role: &str,
         boite: Uuid,
     ) -> Result<Vec<MembreVue>, EntDbError> {
-        let gere = self
-            .a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        let gere = self.a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer).await?;
         if !(gere || self.est_membre_boite(etab, boite, user).await?) {
             return Err(EntDbError::Forbidden);
         }
@@ -917,9 +854,7 @@ impl PgEnt {
         if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
-        let gere = self
-            .a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer)
-            .await?;
+        let gere = self.a_action_etablissement(etab, user, role, Action::MessagerieBoitesGerer).await?;
         Ok(sqlx::query_as::<_, BoiteVue>(
             "SELECT b.id, b.code, b.libelle, b.sensibilite, b.actif, b.delai_vise_jours, b.message_accueil,
                     b.reponse_auto
@@ -964,12 +899,7 @@ impl PgEnt {
         Ok(ouverte)
     }
 
-    async fn accueil_boite(
-        &self,
-        etab: Uuid,
-        b: &BoiteVue,
-        instant: DateTime<Utc>,
-    ) -> Result<BoiteAccueil, EntDbError> {
+    async fn accueil_boite(&self, etab: Uuid, b: &BoiteVue, instant: DateTime<Utc>) -> Result<BoiteAccueil, EntDbError> {
         let horaires = sqlx::query_as::<_, HoraireVue>(
             "SELECT jour_iso, debut, fin FROM ent_msg_boite_horaire
               WHERE etablissement_id = $1 AND boite_id = $2 ORDER BY jour_iso, debut",
@@ -999,9 +929,7 @@ impl PgEnt {
         eleve: Uuid,
     ) -> Result<Vec<BoiteAccueil>, EntDbError> {
         if matches!(Role::parse(role), Some(Role::Parent | Role::Eleve))
-            && !self
-                .actor_can_access_msg_fil(etab, user, role, eleve)
-                .await?
+            && !self.actor_can_access_msg_fil(etab, user, role, eleve).await?
         {
             return Ok(Vec::new());
         }
@@ -1040,8 +968,7 @@ impl PgEnt {
         sujet: &str,
         corps: &str,
     ) -> Result<OuvertureBoite, EntDbError> {
-        self.ouvrir_fil_boite_a(etab, user, role, boite, eleve, sujet, corps, Utc::now())
-            .await
+        self.ouvrir_fil_boite_a(etab, user, role, boite, eleve, sujet, corps, Utc::now()).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1064,9 +991,7 @@ impl PgEnt {
         // La matrice n'exige pas de lien pour écrire à une boîte (§8.2) : une famille ou un élève ne peut
         // pourtant écrire qu'à propos d'un élève avec lequel elle a un lien communicant (ou de lui-même).
         if matches!(parsed, Role::Parent | Role::Eleve)
-            && !self
-                .actor_can_access_msg_fil(etab, user, role, eleve)
-                .await?
+            && !self.actor_can_access_msg_fil(etab, user, role, eleve).await?
         {
             return Err(EntDbError::Forbidden);
         }
@@ -1130,18 +1055,10 @@ impl PgEnt {
         }
         // Un message vers une boîte n'est jamais différé par la plage calme : la plage protège les
         // familles et les élèves des messages des adultes, pas l'inverse (R-M20).
-        self.messages
-            .insert_message_remise(&msg, None, None)
-            .await?;
-        self.messages
-            .touch_fil_last(etab, fil.id, msg.created_at)
-            .await?;
+        self.messages.insert_message_remise(&msg, None, None).await?;
+        self.messages.touch_fil_last(etab, fil.id, msg.created_at).await?;
         let ouverte = self.boite_ouverte_a(etab, boite, maintenant).await?;
-        let reponse_auto = if !ouverte {
-            b.reponse_auto.clone()
-        } else {
-            None
-        };
+        let reponse_auto = if !ouverte { b.reponse_auto.clone() } else { None };
         if reponse_auto.is_some() {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             sqlx::query(
@@ -1165,26 +1082,10 @@ impl PgEnt {
                     "urgence": urgence }),
         )
         .await?;
-        self.avertir_boite(
-            etab,
-            boite,
-            &b.sensibilite,
-            fil.id,
-            msg.id,
-            eleve,
-            urgence && !ouverte,
-            user,
-            maintenant,
-        )
-        .await;
+        self.avertir_boite(etab, boite, &b.sensibilite, fil.id, msg.id, eleve, urgence && !ouverte, user, maintenant)
+            .await;
         let accueil = self.accueil_boite(etab, &b, maintenant).await?;
-        Ok(OuvertureBoite {
-            fil_id: fil.id,
-            message_id: msg.id,
-            reponse_auto,
-            urgence,
-            accueil,
-        })
+        Ok(OuvertureBoite { fil_id: fil.id, message_id: msg.id, reponse_auto, urgence, accueil })
     }
 
     /// Avis **neutres** aux membres de la boîte (ou à l'astreinte quand le message est urgent et la boîte
@@ -1285,13 +1186,7 @@ impl PgEnt {
         let Some((boite, _)) = self.boite_du_fil(etab, fil).await? else {
             return Ok(None);
         };
-        Ok(Some(
-            self.membres_a_prevenir(etab, boite, sauf)
-                .await?
-                .into_iter()
-                .map(|(u,)| u)
-                .collect(),
-        ))
+        Ok(Some(self.membres_a_prevenir(etab, boite, sauf).await?.into_iter().map(|(u,)| u).collect()))
     }
 
     /// Réponse d'un membre **au nom de la boîte** (MSG-168) : « Vie scolaire — Paul D. ». Passe par le
@@ -1304,12 +1199,8 @@ impl PgEnt {
         boite: Uuid,
     ) -> Result<domain_eleve::Message, EntDbError> {
         let (etab, user, fil) = (cmd.etablissement_id, cmd.actor_user_id, cmd.fil_id);
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
-        let envoye = self
-            .repondre_fil_avec_options(role, cmd, Default::default())
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
+        let envoye = self.repondre_fil_avec_options(role, cmd, Default::default()).await?;
         let msg = envoye.message;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
@@ -1401,8 +1292,7 @@ impl PgEnt {
         statut: Option<Traitement>,
         limite: i64,
     ) -> Result<Vec<LigneFile>, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieBoiteTraiter)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieBoiteTraiter).await?;
         if !self.est_membre_boite(etab, boite, user).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -1443,9 +1333,7 @@ impl PgEnt {
         fil: Uuid,
         boite: Uuid,
     ) -> Result<(), EntDbError> {
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
             "UPDATE ent_msg_traitement SET statut = 'pris', pris_par_personne_id = $4, pris_le = now(),
@@ -1459,20 +1347,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "ce fil n'est plus à cette boîte",
-            ));
+            return Err(EntDbError::ConflitDossier("ce fil n'est plus à cette boîte"));
         }
         tx.commit().await?;
-        self.publier_msg(
-            etab,
-            types::MESSAGERIE_FIL_PRIS,
-            fil,
-            None,
-            user,
-            json!({ "boite_id": boite }),
-        )
-        .await?;
+        self.publier_msg(etab, types::MESSAGERIE_FIL_PRIS, fil, None, user, json!({ "boite_id": boite }))
+            .await?;
         Ok(())
     }
 
@@ -1485,9 +1364,7 @@ impl PgEnt {
         fil: Uuid,
         boite: Uuid,
     ) -> Result<(), EntDbError> {
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let r = sqlx::query(
             "UPDATE ent_msg_traitement SET statut = 'attente_famille',
@@ -1502,9 +1379,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "état de traitement incompatible",
-            ));
+            return Err(EntDbError::ConflitDossier("état de traitement incompatible"));
         }
         tx.commit().await?;
         // M6 (§23) : `messagerie.reponse_attendue`, enveloppe neutre du gabarit déclaré au socle 8 (au mieux).
@@ -1523,9 +1398,7 @@ impl PgEnt {
         fil: Uuid,
         boite: Uuid,
     ) -> Result<(), EntDbError> {
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let (origine, repondu): (String, bool) = sqlx::query_as(
             "SELECT f.origine,
                     EXISTS (SELECT 1 FROM ent_msg m
@@ -1558,20 +1431,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         if r.rows_affected() == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "ce fil n'est plus à cette boîte",
-            ));
+            return Err(EntDbError::ConflitDossier("ce fil n'est plus à cette boîte"));
         }
         tx.commit().await?;
-        self.publier_msg(
-            etab,
-            types::MESSAGERIE_FIL_TRAITE,
-            fil,
-            None,
-            user,
-            json!({ "boite_id": boite }),
-        )
-        .await?;
+        self.publier_msg(etab, types::MESSAGERIE_FIL_TRAITE, fil, None, user, json!({ "boite_id": boite }))
+            .await?;
         Ok(())
     }
 
@@ -1585,8 +1449,7 @@ impl PgEnt {
         boite: Uuid,
         echeance: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
-        self.exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         if let Some(e) = echeance {
             if e < self.aujourdhui_etablissement(etab).await? {
                 return Err(refus("échéance dans le passé"));
@@ -1618,8 +1481,7 @@ impl PgEnt {
         etiquette_code: &str,
         poser: bool,
     ) -> Result<(), EntDbError> {
-        self.exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let e: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_msg_etiquette WHERE etablissement_id = $1 AND boite_id = $2 AND code = $3",
@@ -1667,9 +1529,7 @@ impl PgEnt {
         boite: Uuid,
         corps: &str,
     ) -> Result<Uuid, EntDbError> {
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let corps = corps.trim();
         if corps.is_empty() || corps.chars().count() > 5000 {
             return Err(refus("note vide ou trop longue"));
@@ -1701,8 +1561,7 @@ impl PgEnt {
         fil: Uuid,
         boite: Uuid,
     ) -> Result<Vec<NoteInterne>, EntDbError> {
-        self.exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         Ok(sqlx::query_as::<_, NoteInterne>(
             "SELECT n.id, btrim(COALESCE(pe.prenom, '') || ' ' || pe.nom) AS auteur, n.corps, n.transfert, n.cree_le
                FROM ent_msg_note_interne n
@@ -1731,16 +1590,11 @@ impl PgEnt {
         vers: Uuid,
         note: Option<&str>,
     ) -> Result<(), EntDbError> {
-        let personne = self
-            .exiger_membre_traitant(etab, user, role, fil, de)
-            .await?;
+        let personne = self.exiger_membre_traitant(etab, user, role, fil, de).await?;
         if de == vers {
             return Err(refus("la boîte de destination est la boîte actuelle"));
         }
-        let (b_de, b_vers) = (
-            self.charger_boite(etab, de).await?,
-            self.charger_boite(etab, vers).await?,
-        );
+        let (b_de, b_vers) = (self.charger_boite(etab, de).await?, self.charger_boite(etab, vers).await?);
         if !b_vers.actif {
             return Err(refus("boîte de destination inactive"));
         }
@@ -1802,10 +1656,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await?;
         // Note interne de transfert, lisible de la nouvelle boîte (et de l'ancienne tant qu'elle a le fil).
-        let texte = note
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .unwrap_or("Transféré.");
+        let texte = note.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Transféré.");
         sqlx::query(
             "INSERT INTO ent_msg_note_interne (id, etablissement_id, fil_id, boite_id, auteur_personne_id, corps, transfert)
              VALUES ($1,$2,$3,$4,$5,$6,true)",
@@ -1818,14 +1669,12 @@ impl PgEnt {
         .bind(texte)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE ent_msg_fil SET sensibilite = $3 WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(fil)
-        .bind(&b_vers.sensibilite)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE ent_msg_fil SET sensibilite = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(fil)
+            .bind(&b_vers.sensibilite)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         self.publier_msg(
             etab,
@@ -1852,20 +1701,12 @@ impl PgEnt {
         role: &str,
         s: SaisieTelephone,
     ) -> Result<Uuid, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieMessageTelSaisir)
-            .await?;
-        if !matches!(
-            s.motif_code.as_str(),
-            "absence_signalee" | "information" | "rendez_vous" | "autre"
-        ) {
+        self.exiger_action_msg(etab, user, role, Action::MessagerieMessageTelSaisir).await?;
+        if !matches!(s.motif_code.as_str(), "absence_signalee" | "information" | "rendez_vous" | "autre") {
             return Err(refus("motif de message téléphonique inconnu"));
         }
         if s.appelant_personne_id.is_none()
-            && s.appelant_libelle
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or("")
-                .is_empty()
+            && s.appelant_libelle.as_deref().map(str::trim).unwrap_or("").is_empty()
         {
             return Err(refus("indiquer la personne présumée"));
         }
@@ -1893,15 +1734,9 @@ impl PgEnt {
             actor_user_id: user,
         })?;
         fil.modele_id = None;
-        self.messages
-            .insert_fil_portee(&fil, PorteeFil::responsables())
-            .await?;
-        self.messages
-            .insert_message_remise(&msg, None, None)
-            .await?;
-        self.messages
-            .touch_fil_last(etab, fil.id, msg.created_at)
-            .await?;
+        self.messages.insert_fil_portee(&fil, PorteeFil::responsables()).await?;
+        self.messages.insert_message_remise(&msg, None, None).await?;
+        self.messages.touch_fil_last(etab, fil.id, msg.created_at).await?;
         let urgence = urgence_deterministe(&s.texte);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
@@ -1975,27 +1810,13 @@ impl PgEnt {
             etab,
             types::MESSAGERIE_MESSAGE_TEL_SAISI,
             fil.id,
-            if b.sensibilite == "C3" {
-                None
-            } else {
-                Some(s.eleve_id)
-            },
+            if b.sensibilite == "C3" { None } else { Some(s.eleve_id) },
             user,
             json!({ "message_id": msg.id, "boite_id": s.boite_id, "motif": s.motif_code }),
         )
         .await?;
-        self.avertir_boite(
-            etab,
-            s.boite_id,
-            &b.sensibilite,
-            fil.id,
-            msg.id,
-            s.eleve_id,
-            false,
-            user,
-            Utc::now(),
-        )
-        .await;
+        self.avertir_boite(etab, s.boite_id, &b.sensibilite, fil.id, msg.id, s.eleve_id, false, user, Utc::now())
+            .await;
         Ok(fil.id)
     }
 
@@ -2007,8 +1828,7 @@ impl PgEnt {
         user: Uuid,
         role: &str,
     ) -> Result<Vec<TelephoneSaisi>, EntDbError> {
-        self.exiger_action_msg(etab, user, role, Action::MessagerieMessageTelSaisir)
-            .await?;
+        self.exiger_action_msg(etab, user, role, Action::MessagerieMessageTelSaisir).await?;
         Ok(sqlx::query_as::<_, TelephoneSaisi>(
             "SELECT t.message_id, b.libelle AS boite_libelle, t.motif_code, t.appelant_libelle,
                     t.rappel_demande, t.cree_le
@@ -2058,15 +1878,9 @@ impl PgEnt {
             actor_user_id: depose_par,
         })?;
         fil.modele_id = None;
-        self.messages
-            .insert_fil_portee(&fil, PorteeFil::responsables())
-            .await?;
-        self.messages
-            .insert_message_remise(&msg, None, None)
-            .await?;
-        self.messages
-            .touch_fil_last(etab, fil.id, msg.created_at)
-            .await?;
+        self.messages.insert_fil_portee(&fil, PorteeFil::responsables()).await?;
+        self.messages.insert_message_remise(&msg, None, None).await?;
+        self.messages.touch_fil_last(etab, fil.id, msg.created_at).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "UPDATE ent_msg_fil SET nature = 'boite', sensibilite = $3, origine = $4
@@ -2123,27 +1937,13 @@ impl PgEnt {
             etab,
             types::MESSAGERIE_ENTRANT_DEPOSE,
             fil.id,
-            if b.sensibilite == "C3" {
-                None
-            } else {
-                Some(eleve)
-            },
+            if b.sensibilite == "C3" { None } else { Some(eleve) },
             depose_par,
             json!({ "message_id": msg.id, "boite_id": boite, "canal": canal.code() }),
         )
         .await?;
-        self.avertir_boite(
-            etab,
-            boite,
-            &b.sensibilite,
-            fil.id,
-            msg.id,
-            eleve,
-            false,
-            depose_par,
-            Utc::now(),
-        )
-        .await;
+        self.avertir_boite(etab, boite, &b.sensibilite, fil.id, msg.id, eleve, false, depose_par, Utc::now())
+            .await;
         Ok(fil.id)
     }
 
@@ -2159,8 +1959,7 @@ impl PgEnt {
         boite: Uuid,
         personne: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_membre_traitant(etab, user, role, fil, boite)
-            .await?;
+        self.exiger_membre_traitant(etab, user, role, fil, boite).await?;
         let (origine, eleve): (String, Uuid) = sqlx::query_as(
             "SELECT origine, eleve_id FROM ent_msg_fil WHERE etablissement_id = $1 AND id = $2",
         )
@@ -2169,10 +1968,7 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?
         .ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        if !matches!(
-            origine.as_str(),
-            "sms_entrant" | "courriel_entrant" | "telephone"
-        ) {
+        if !matches!(origine.as_str(), "sms_entrant" | "courriel_entrant" | "telephone") {
             return Err(refus("ce fil n'est pas un message entrant"));
         }
         let (ok,): (bool,) = sqlx::query_as(
@@ -2186,9 +1982,7 @@ impl PgEnt {
         .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await?;
         if !ok {
-            return Err(refus(
-                "cette personne n'a pas de lien communicant avec l'élève",
-            ));
+            return Err(refus("cette personne n'a pas de lien communicant avec l'élève"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
@@ -2232,10 +2026,7 @@ impl PgEnt {
         if !Role::parse(role).is_some_and(|x| x.is_staff()) {
             return Ok(r);
         }
-        if !self
-            .a_action_etablissement(etab, user, role, Action::MessagerieBoiteTraiter)
-            .await?
-        {
+        if !self.a_action_etablissement(etab, user, role, Action::MessagerieBoiteTraiter).await? {
             return Ok(r);
         }
         let Some((boite, sens)) = self.boite_du_fil(etab, fil).await? else {

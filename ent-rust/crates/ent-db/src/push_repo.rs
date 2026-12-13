@@ -1,8 +1,8 @@
-use crate::tenant_tx::TenantTx;
 use domain_eleve::DomainError;
 use ent_push::{PushPlatform, PushSendStatus};
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::tenant_tx::TenantTx;
 
 #[derive(Clone)]
 pub struct PushDevice {
@@ -64,9 +64,7 @@ impl PgPushRepo {
         &self,
         cmd: RegisterPushDevice,
     ) -> Result<(PushDevice, Vec<Uuid>), PushRepoError> {
-        let mut txw = TenantTx::begin(&self.pool, cmd.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, cmd.etablissement_id).await.map_err(map_sqlx)?;
         if let Some(sid) = cmd.session_id {
             // Règle 1 : la même définition que l'envoi (`ent_session_vivante`, = `resolve_session`).
             let vivante: Option<(i32,)> = sqlx::query_as(
@@ -90,8 +88,7 @@ impl PgPushRepo {
         if token.is_empty() || token.len() > 4096 {
             return Err(PushRepoError::Domain(DomainError::EmptyAttributValeur));
         }
-        let platform =
-            PushPlatform::parse(&cmd.platform).ok_or(PushRepoError::PlateformeInconnue)?;
+        let platform = PushPlatform::parse(&cmd.platform).ok_or(PushRepoError::PlateformeInconnue)?;
         let platform = platform.as_str();
         let empreinte = empreinte_jeton(&token);
         let anciens: Vec<(Uuid,)> = sqlx::query_as("SELECT ent_push_reaffecter($1, $2, $3)")
@@ -146,9 +143,7 @@ impl PgPushRepo {
         etablissement_id: Uuid,
         device_id: Uuid,
     ) -> Result<Option<String>, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let r: Option<(String,)> = sqlx::query_as(
             r#"SELECT token FROM ent_push_device
                 WHERE id = $1 AND etablissement_id = $2
@@ -169,9 +164,7 @@ impl PgPushRepo {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<bool, DomainError> {
-        let mut txw = TenantTx::begin(&self.pool, etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut txw = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
         let n = sqlx::query(
             r#"UPDATE ent_push_device SET revoked_at = now(), revoque_motif = 'desinscription'
                 WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND revoked_at IS NULL"#,
@@ -206,21 +199,18 @@ impl PgPushRepo {
         )
         .bind(etablissement_id)
         .bind(user_ids)
-        .fetch_all(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(DeviceRow::into_device).collect())
     }
 
-    pub async fn insert_outbox(&self, row: InsertPushOutbox) -> Result<Uuid, DomainError> {
+    pub async fn insert_outbox(
+        &self,
+        row: InsertPushOutbox,
+    ) -> Result<Uuid, DomainError> {
         let id = Uuid::new_v4();
-        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id)
-            .await
-            .map_err(map_sqlx)?;
+        let mut tx = TenantTx::begin(&self.pool, row.etablissement_id).await.map_err(map_sqlx)?;
         sqlx::query(
             r#"
             INSERT INTO ent_push_outbox (
@@ -266,11 +256,7 @@ impl PgPushRepo {
         )
         .bind(etablissement_id)
         .bind(kind)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
@@ -291,15 +277,12 @@ impl PgPushRepo {
         .bind(etablissement_id)
         .bind(source_id)
         .bind(kind)
-        .fetch_one(
-            &mut *TenantTx::begin(&self.pool, etablissement_id)
-                .await
-                .map_err(map_sqlx)?,
-        )
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
         .await
         .map_err(map_sqlx)?;
         Ok(row.0)
     }
+
 }
 
 /// Échec d'inscription : session morte (401) ou erreur de domaine.

@@ -53,6 +53,21 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "mandat de prélèvement d'un payeur (famille)",
     ),
     (
+        "ent_fac_sepa_mandat",
+        "iban_empreinte",
+        "empreinte HMAC de l'IBAN d'un mandat de prélèvement (famille), jamais l'IBAN",
+    ),
+    (
+        "ent_fin_mandat_version",
+        "iban",
+        "version (avenant) d'un mandat de prélèvement d'un payeur (famille), chiffrée",
+    ),
+    (
+        "ent_fin_mandat_version",
+        "iban_empreinte",
+        "empreinte HMAC de l'IBAN d'une version de mandat (famille), jamais l'IBAN",
+    ),
+    (
         "ent_mandat_sepa_demande",
         "iban",
         "demande de mandat de prélèvement d'un payeur (famille)",
@@ -358,10 +373,7 @@ fn nature_d_absence_codee() {
             // Motifs assemblés : ce fichier n'est pas une requête (garde d'isolation SQL statique).
             let debut = ["upd", "ate ent_absence_rh"].concat();
             let pose = ["set mo", "tif ="].concat();
-            if i.starts_with(&debut)
-                && i.contains(&pose)
-                && !i.contains(&format!("{pose} 'absence'"))
-            {
+            if i.starts_with(&debut) && i.contains(&pose) && !i.contains(&format!("{pose} 'absence'")) {
                 fautes.push(format!("{nom} : {i}"));
             }
         }

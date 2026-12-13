@@ -100,6 +100,41 @@ impl DroitsMoteur {
         self.a("services.gerer")
     }
 
+    /// Lire le tableau des échéances RH (`rh.echeances.lire`, socle 49).
+    pub fn peut_lire_echeances_rh(&self) -> bool {
+        self.a("rh.echeances.lire")
+    }
+
+    /// Tenir les dossiers RH : marquer une échéance faite, recalculer (`rh.dossier.gerer`, socle 49).
+    pub fn peut_gerer_dossiers_rh(&self) -> bool {
+        self.a("rh.dossier.gerer")
+    }
+
+    /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
+    pub fn peut_parametrer_paie(&self) -> bool {
+        self.a("rh.parametrer")
+    }
+
+    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    pub fn peut_lire_calculs_paie(&self) -> bool {
+        self.a("paie.bulletins.lire")
+    }
+
+    /// Lancer et annuler un calcul de paie (`paie.calculer`, socle 49).
+    pub fn peut_calculer_paie(&self) -> bool {
+        self.a("paie.calculer")
+    }
+
+    /// Valider un calcul de paie, par un autre compte que celui qui l'a lancé (`paie.valider`, socle 49).
+    pub fn peut_valider_paie(&self) -> bool {
+        self.a("paie.valider")
+    }
+
+    /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
+    pub fn peut_gerer_sst(&self) -> bool {
+        self.a("rh.sst.gerer")
+    }
+
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
