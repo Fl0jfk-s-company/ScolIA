@@ -1908,13 +1908,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ref_instance_college", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "collèges des types d'instances, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_instance_regle", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "règles de séance des types d'instances (quorum, délais), évoluent par migration, jamais modifiées par un établissement"),
     t("ref_instance_type", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "types d'instances par régime, avec source citée, évoluent par migration, jamais modifiés par un établissement"),
-    t("ref_scrutin_mode", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "modes de scrutin nationaux, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_pil_axe", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : axes, évolue par migration, jamais modifié par un établissement"),
     t("ref_pil_croisement_interdit", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : croisements interdits, évolue par migration"),
     t("ref_pil_domaine", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : domaines, évolue par migration"),
     t("ref_pil_indicateur", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : indicateurs, évolue par migration"),
     t("ref_pil_indicateur_axe", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : axes autorisés par version, évolue par migration"),
     t("ref_pil_indicateur_version", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : versions de définition, évolue par migration"),
+    t("ref_scrutin_mode", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "modes de scrutin nationaux, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_stage_dispositif", "stages", Portee::ReferentielGlobal),
     // Socle 28, lots R2 et R3 : pilotage de la reprise et file de rapprochement (preuve : conservation « mes.reprise », durée à décider).
     // Les résumés minimisés de la file sont mis à NULL à la purge de la zone (MSE-179).
