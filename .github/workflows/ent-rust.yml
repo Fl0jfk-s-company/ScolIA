@@ -569,7 +569,8 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 90 min (2026-12-13) : sur une grappe le cache est froid et la compilation d'ent-api à -j2 dépasse 45 min.
+    timeout-minutes: 90
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
