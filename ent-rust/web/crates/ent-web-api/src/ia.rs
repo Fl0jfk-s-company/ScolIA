@@ -72,6 +72,42 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /ia/documents/rechercher` : recherche seule (sans modèle) dans les documents publiés pour moi.
+    pub async fn ia_documents_rechercher(
+        &self,
+        b: &QuestionDocumentIaBody,
+    ) -> Result<ReponseDocumentIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/documents/rechercher", corps(b)?)
+            .await
+    }
+
+    /// `POST /ia/documents/question` : l'assistant répond à partir des seuls documents publiés (sources toujours rendues).
+    pub async fn ia_documents_question(
+        &self,
+        b: &QuestionDocumentIaBody,
+    ) -> Result<ReponseDocumentIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/documents/question", corps(b)?)
+            .await
+    }
+
+    /// `GET /ia/documents` : les entrées de l'établissement (gestion, `ia.parametrer`).
+    pub async fn ia_documents(&self) -> Result<Vec<DocumentGereIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/documents", None).await
+    }
+
+    /// `POST /ia/documents` : crée une entrée (à valider par une autre personne).
+    pub async fn ia_creer_document(&self, b: &CreerDocumentIaBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/ia/documents", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /ia/documents/{id}/valider` ou `/retirer`.
+    pub async fn ia_decider_document(&self, id: uuid::Uuid, action: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/documents/{id}/{action}"), None)
+            .await
+    }
+
     /// `POST /ia/incidents` : ouvre un incident d'accès à une conversation (la validation revient à une autre personne).
     pub async fn ia_ouvrir_incident(&self, b: &OuvrirIncidentIaBody) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(Methode::Post, "/ia/incidents", corps(b)?)

@@ -254,6 +254,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("assistant/brouillons/:id") view=modules::ia::PageBrouillonIa/>
                     <Route path=path!("assistant/message") view=modules::ia::PageMessageIa/>
                     <Route path=path!("assistant/incidents") view=modules::ia::PageIncidentsIa/>
+                    <Route path=path!("assistant/documents") view=modules::ia::PageDocumentsIa/>
                     // Socle 13, lot D1 : discipline (déclarer, file de traitement, fiche d'un incident).
                     <Route path=path!("discipline") view=modules::discipline::PageFileDiscipline/>
                     <Route path=path!("discipline/declarer") view=modules::discipline::PageDeclarerIncident/>

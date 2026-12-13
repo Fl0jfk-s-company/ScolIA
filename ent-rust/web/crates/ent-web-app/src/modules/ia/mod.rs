@@ -13,12 +13,14 @@
 
 pub mod brouillon;
 pub mod conversations;
+pub mod documents;
 pub mod incidents;
 pub mod message;
 pub mod modele;
 
 pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
+pub use documents::PageDocumentsIa;
 pub use incidents::PageIncidentsIa;
 pub use message::PageMessageIa;
 

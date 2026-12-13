@@ -149,9 +149,81 @@ pub fn consigne_recevable(consigne: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Publics visés d'une entrée de documentation (liste fermée).
+pub const PUBLICS_DOCUMENT: &[(&str, &str)] = &[
+    ("personnels", "Personnels"),
+    ("familles", "Familles"),
+    ("eleves", "Élèves"),
+    ("tous", "Tout le monde"),
+];
+
+pub fn public_document_lisible(code: &str) -> &'static str {
+    PUBLICS_DOCUMENT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, l)| *l)
+        .unwrap_or("Public inconnu")
+}
+
+pub fn etat_document_lisible(etat: &str) -> &'static str {
+    match etat {
+        "a_valider" => "À valider",
+        "validee" => "Publiée",
+        "retiree" => "Retirée",
+        _ => "État inconnu",
+    }
+}
+
+/// Une entrée à valider peut l'être ; le serveur refuse l'auteur lui-même (validation par une autre personne).
+pub fn peut_valider_document(etat: &str) -> bool {
+    etat == "a_valider"
+}
+
+pub fn peut_retirer_document(etat: &str) -> bool {
+    etat != "retiree"
+}
+
+/// Question recevable avant envoi : non vide, 500 caractères au plus (le serveur recontrôle).
+pub fn question_documents_recevable(q: &str) -> Result<(), &'static str> {
+    let t = q.trim();
+    if t.is_empty() {
+        return Err("Posez votre question en quelques mots.");
+    }
+    if t.chars().count() > 500 {
+        return Err("La question est trop longue : 500 caractères au plus.");
+    }
+    Ok(())
+}
+
+/// Entrée recevable avant envoi : titre (200) et texte (20 000) non vides et bornés ; le serveur recontrôle.
+pub fn entree_document_recevable(titre: &str, texte: &str) -> Result<(), &'static str> {
+    if titre.trim().is_empty() || titre.trim().chars().count() > 200 {
+        return Err("Le titre est obligatoire (200 caractères au plus).");
+    }
+    if texte.trim().is_empty() || texte.trim().chars().count() > 20_000 {
+        return Err("Le texte est obligatoire (20 000 caractères au plus).");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documents_libelles_et_garde_fous() {
+        assert_eq!(public_document_lisible("familles"), "Familles");
+        assert_eq!(public_document_lisible("x"), "Public inconnu");
+        assert_eq!(etat_document_lisible("validee"), "Publiée");
+        assert!(peut_valider_document("a_valider") && !peut_valider_document("validee"));
+        assert!(peut_retirer_document("validee") && !peut_retirer_document("retiree"));
+        assert!(question_documents_recevable("  ").is_err());
+        assert!(question_documents_recevable(&"a".repeat(501)).is_err());
+        assert!(question_documents_recevable("Horaires du CDI ?").is_ok());
+        assert!(entree_document_recevable("", "x").is_err());
+        assert!(entree_document_recevable("T", &"a".repeat(20_001)).is_err());
+        assert!(entree_document_recevable("T", "x").is_ok());
+    }
 
     #[test]
     fn texte_vide_ou_trop_long_refuse() {

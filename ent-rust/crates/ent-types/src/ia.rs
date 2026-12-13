@@ -347,3 +347,50 @@ pub struct IncidentAuteurIaDto {
     pub ouvert_le: chrono::DateTime<chrono::Utc>,
     pub acces_jusqu_au: Option<chrono::DateTime<chrono::Utc>>,
 }
+
+/// Recherche ou question dans la base documentaire de l'établissement (CH7b).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionDocumentIaBody {
+    pub question: String,
+}
+
+/// Un document publié qui répond à la question : titre et court extrait, jamais le texte entier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceDocumentIaDto {
+    pub id: uuid::Uuid,
+    pub titre: String,
+    pub extrait: String,
+}
+
+/// Réponse à une question : texte de l'assistant (absent si le modèle n'a pas été appelé) et sources. Sans source, aucune réponse inventée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReponseDocumentIaDto {
+    pub reponse: Option<String>,
+    pub sources: Vec<SourceDocumentIaDto>,
+    pub mention: String,
+}
+
+/// Création d'une entrée de documentation (gestion, droit `ia.parametrer`). Public : `personnels`, `familles`, `eleves` ou `tous`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerDocumentIaBody {
+    pub titre: String,
+    pub public_vise: String,
+    pub texte: String,
+    #[serde(default)]
+    pub document_source_id: Option<uuid::Uuid>,
+}
+
+/// Une entrée vue par la gestion. État : `a_valider`, `validee`, `retiree`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentGereIaDto {
+    pub id: uuid::Uuid,
+    pub titre: String,
+    pub public_vise: String,
+    pub etat: String,
+    pub cree_par: uuid::Uuid,
+    pub cree_le: String,
+    pub validee_le: Option<String>,
+    pub retiree_le: Option<String>,
+}

@@ -73,6 +73,31 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 1500,
         version_consignes: 1,
     },
+    // CH7b : répondre à une question à partir des documents publiés de l'établissement. Sans extrait trouvé, aucun appel au modèle ;
+    // modèle coupé : les sources sont servies seules (R-CH25).
+    Tache {
+        code: "document.repondre",
+        capacites: &["document.rechercher"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: true,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1200,
+        version_consignes: 1,
+    },
+    // CH7b : la recherche seule, sans modèle (servie même modèle coupé).
+    Tache {
+        code: "document.rechercher",
+        capacites: &["document.rechercher"],
+        classe: ClasseTraitement::Local,
+        avec_modele: false,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 0,
+        version_consignes: 1,
+    },
     // CH4c : les questions fréquentes du copilote, **sans modèle** (déterministes, classe locale, servies même si le modèle est coupé, R-CH25).
     // `POST /copilote/ask` reste la façade ; ses droits sont ceux de ces capacités.
     Tache {

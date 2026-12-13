@@ -1046,6 +1046,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2607_ia_preferences"),
     // Socle 30, lot CH5b : incidents d'accès à une conversation, double validation (2609). Fin de tableau, règle 38.
     m!("2609_ia_incident"),
+    // Socle 30, lot CH7b : base documentaire de l'établissement (entrées validées par une autre personne, plein texte). Fin de tableau, règle 38.
+    m!("2635_ia_documentation"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2613_bourses_b4_echeances"),
     // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.

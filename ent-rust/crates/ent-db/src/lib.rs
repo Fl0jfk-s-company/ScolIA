@@ -440,6 +440,7 @@ pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_conversations;
 pub mod ia_commandes;
+pub mod ia_documentation;
 pub mod ia_incidents;
 pub mod ia_confirmation;
 pub mod ia_exclusion;
@@ -1238,6 +1239,8 @@ mod tests_ia_conversations;
 mod tests_ia_plans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_commandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_documentation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_copilote;
 #[cfg(all(test, feature = "labo"))]
