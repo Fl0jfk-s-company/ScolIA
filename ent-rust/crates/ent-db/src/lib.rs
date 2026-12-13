@@ -27,6 +27,12 @@ pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
 pub mod assiduite_as7;
+pub mod assiduite_as8;
+pub mod assiduite_as9;
+pub mod assiduite_as10;
+pub mod assiduite_as11;
+pub mod assiduite_as11b;
+pub mod assiduite_as9b;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;
@@ -79,6 +85,8 @@ pub mod examens_ex6;
 pub mod examens_ex7;
 pub mod examens_ex8;
 pub mod examens_ex12;
+pub mod examens_ex14;
+pub mod examens_ex15;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -449,6 +457,9 @@ mod comptabilite_faits;
 mod comptabilite_fec;
 mod comptabilite_plan;
 mod paie_rh3;
+mod paie_rh3b;
+mod paie_rh4;
+mod paie_rh4b;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
@@ -1023,6 +1034,18 @@ mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as9b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as11b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
@@ -1124,6 +1147,10 @@ mod tests_examens_ex7;
 mod tests_examens_ex8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex14;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
@@ -1236,6 +1263,12 @@ mod tests_paie_rh2;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh4b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh6;
 #[cfg(all(test, feature = "labo"))]
