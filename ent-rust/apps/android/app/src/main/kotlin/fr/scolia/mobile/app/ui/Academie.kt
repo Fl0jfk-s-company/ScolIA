@@ -1,0 +1,48 @@
+package fr.scolia.mobile.app.ui
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Jetons « Académie » : mêmes valeurs que `ent-rust/web/crates/ent-web-ui/style/ui.css`
+ * (source : docs/DESIGN_SYSTEM_SCOLIA.md). Ne pas modifier une valeur ici sans la changer dans ui.css.
+ */
+object Academie {
+    val Marbre = Color(0xFFF3F0E8)
+    val MarbreCarrare = Color(0xFFF6F3EC)
+    val Albatre = Color(0xFFFFFFFF)
+    val Basalte = Color(0xFF1E2024)
+    val Pierre = Color(0xFF5A564C)
+    val Lapis = Color(0xFF23397A)
+    val Or = Color(0xFFA9843F)
+    val Bronze = Color(0xFF7A5C30)
+    val Veine = Color(0xFFCFC8B8)
+    val Present = Color(0xFF3F6B45)
+    val Absent = Color(0xFF8A3B1E)
+    val Retard = Color(0xFF8A5A00)
+    val Justifie = Color(0xFF6B2D5C)
+
+    /** Coins à 4 dp partout. */
+    const val RAYON_DP = 4
+
+    val clair: ColorScheme = lightColorScheme(
+        primary = Basalte, onPrimary = Marbre,
+        secondary = Lapis, onSecondary = Albatre,
+        tertiary = Bronze, onTertiary = Albatre,
+        background = Marbre, onBackground = Basalte,
+        surface = Albatre, onSurface = Basalte,
+        surfaceVariant = MarbreCarrare, onSurfaceVariant = Pierre,
+        outline = Veine, error = Absent, onError = Albatre,
+    )
+
+    val sombre: ColorScheme = darkColorScheme(
+        primary = MarbreCarrare, onPrimary = Basalte,
+        secondary = Color(0xFF8FA6E8), tertiary = Color(0xFFD2AE74),
+        background = Color(0xFF14161A), onBackground = Marbre,
+        surface = Basalte, onSurface = Marbre,
+        surfaceVariant = Color(0xFF25282D), onSurfaceVariant = Color(0xFFB5AFA2),
+        outline = Color(0xFF4A4D54), error = Color(0xFFE59A7A),
+    )
+}

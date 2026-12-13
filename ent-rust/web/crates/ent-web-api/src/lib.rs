@@ -22,10 +22,13 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
 mod auth;
+mod bourses;
 mod cahier;
+mod cahier_c10;
 mod cahier_c2;
 mod cahier_c3;
 mod cahier_c4;
@@ -36,56 +39,113 @@ mod cahier_c8;
 mod cahier_c9;
 mod communication;
 mod communication_s28;
+mod communication_suivi;
+mod competences;
+mod competences_suivi;
+mod comptabilite;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
+mod documents_courrier;
 mod dossier;
 mod droits_moteur;
 mod edt;
 mod edt_s2;
 mod eleves;
+mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
+mod evaluations_v15;
 mod evaluations_v3;
+mod evaluations_v7;
+mod evaluations_v8;
+mod examens_certifs_ceremonie;
 mod finances;
+mod finances_comptes;
+pub mod finances_grilles;
+mod frm;
 mod inclusion;
 mod individu;
 mod inscriptions;
 mod journee_vs;
+mod materiel;
+mod orientation;
+mod paiements_mandats;
 mod personnels_annuaire;
+mod personnels_invitation;
+pub use orientation::{
+    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
+    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
+    TypeActiviteOri,
+};
+pub use personnels_invitation::SaisieAcceptation;
+mod absences_boursiers;
+mod alertes_suivi;
+mod appel_hors_ligne;
+mod dispenses_presence;
+mod dossier_annuel;
+mod paie_rh;
+mod paie_rh12;
+mod paie_rh6;
 mod personnels_depart;
 mod personnels_missions;
+mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+mod registre_statistiques;
+pub mod restauration;
+mod retards;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
 mod sante;
+mod sante_consignes;
+mod sante_inaptitudes;
 mod securite;
+mod structure_calendrier;
+mod structure_cours;
+mod structure_enseignements;
+mod structure_groupes;
+mod structure_offre;
+mod structure_periodes;
 mod vie_scolaire;
 mod voyages;
 mod voyages_series;
 
+pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
 pub use absences_personnels_hrcd::SuiteRemontee;
+pub use alertes_suivi::{
+    adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
+};
+pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
 pub use communication::{
     base64_encoder, encoder_requete, Annonce, DetailFil, EleveTrouve, EnfantFamille, FilBoite,
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
+pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use dispenses_presence::{
+    CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
+};
 pub use dossier::ResultatLien;
+pub use dossier_annuel::{
+    DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
+    TYPES_EVENEMENT_DOSSIER,
+};
 pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
 pub use ent_types::eleve_protection::ConsultationDto;
 pub use ent_types::eleve_synthese as eleve_synthese_types;
@@ -100,10 +160,24 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use examens_certifs_ceremonie::{
+    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
+    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use registre_statistiques::{
+    adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
+    StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
+};
+pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
 };
+pub use sante_consignes::{
+    ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
+    SaisieConsigne, TrousseConsigne,
+};
+pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,
@@ -117,12 +191,23 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_suivi::{
+    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
+    EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
+    ReferentApprentissage, StatutEffectif, TauxCentreApi,
+};
+pub use bourses::{
+    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
+    PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{
     AuthSessionDto as Session, LoginResponseDto, MeDto as Moi, PasskeyChallengeDto,
 };
 pub use ent_types::cahier as cahier_types;
+pub use ent_types::cahier_c10 as cahier_c10_types;
 pub use ent_types::cahier_c2 as cahier_c2_types;
 pub use ent_types::cahier_c3 as cahier_c3_types;
 pub use ent_types::cahier_c4 as cahier_c4_types;
@@ -143,6 +228,8 @@ pub use ent_types::dossier::{
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
+/// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
+pub use ent_types::finances_comptes as finances_comptes_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::portail as types_portail;
@@ -165,6 +252,9 @@ pub use ent_types::vie_scolaire::{
     IncoherenceAppelDto as IncoherenceAppel, RetardDuJourDto as RetardDuJour,
     SeanceSansAppelDto as SeanceSansAppel, TableauJourDto as TableauJour,
     VerificationAppelsDto as VerificationAppels,
+};
+pub use finances_comptes::{
+    SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
 

@@ -216,3 +216,26 @@ mod tests {
         }
     }
 }
+
+
+/// Le moteur de rendu de toutes les familles prises en charge : attestations (D3) et bulletins de paie (RH16b).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RenduPdfDocuments;
+
+impl RenduDocument for RenduPdfDocuments {
+    fn rendre(&self, d: &DemandeRendu<'_>) -> Result<DocumentRendu, ErreurRendu> {
+        match d.nature.famille {
+            FamilleTrame::Attestation => RenduPdfAttestation.rendre(d),
+            FamilleTrame::Bulletin => {
+                let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees)
+                    .ok_or_else(|| ErreurRendu::Impossible("données du bulletin incomplètes".into()))?;
+                let octets = crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale);
+                let nb_pages = compter_pages(&octets);
+                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+            }
+            _ => Err(ErreurRendu::Impossible(
+                "famille de nature non prise en charge par ce moteur".into(),
+            )),
+        }
+    }
+}

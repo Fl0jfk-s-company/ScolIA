@@ -475,3 +475,346 @@ async fn fermeture_historique(
             .map_err(map_db)?,
     ))
 }
+
+#[cfg(test)]
+mod tests_alignement_web {
+    //! Garde : le JSON du serveur se lit avec les types partagés du frontend (`ent-types::structure_calendrier`),
+    //! et le corps envoyé par le frontend se lit avec les types du serveur.
+    use super::*;
+    use chrono::Utc;
+    use ent_db::structure_calendrier::{
+        ApercuFermeture, Chevauchement, CibleEvenement, Difference, LigneAdoption, PontPossible,
+        RegleSemaine, SemaineVue,
+    };
+    use ent_types::structure_calendrier as dto;
+
+    fn d(m: u32, j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, j).unwrap()
+    }
+
+    fn evenement() -> Evenement {
+        Evenement {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            type_evenement: "fermeture_exceptionnelle".into(),
+            libelle: "Neige".into(),
+            du: d(12, 1),
+            au: d(12, 3),
+            du_demi: Some("apres_midi".into()),
+            au_demi: None,
+            effet: "sans_cours".into(),
+            origine: "manuelle".into(),
+            ref_officiel_id: None,
+            ref_version: None,
+            publie_familles: true,
+            publie_personnels: false,
+            motif: Some("Alerte météo".into()),
+            jour_reference: None,
+            services_touches: vec!["cours".into(), "transports".into()],
+            conditionnelle: true,
+            levee_prevue_le: Some(Utc::now()),
+            internes_presents: false,
+            version: 2,
+            annule_le: None,
+            annule_motif: None,
+            cree_le: Utc::now(),
+            cibles: vec![CibleEvenement {
+                site_id: Some(Uuid::nil()),
+                ..Default::default()
+            }],
+        }
+    }
+
+    fn apercu() -> ApercuFermeture {
+        ApercuFermeture {
+            du: d(12, 1),
+            au: d(12, 3),
+            effet: "sans_cours".into(),
+            services_touches: vec!["cours".into()],
+            services_maintenus: vec!["internat".into()],
+            jours_cours_touches: vec![d(12, 2)],
+            chevauchements: vec![Chevauchement {
+                id: Uuid::nil(),
+                type_evenement: "examen".into(),
+                libelle: "Brevet blanc".into(),
+                du: d(12, 2),
+                au: d(12, 2),
+                effet: "informatif".into(),
+            }],
+            socles_a_prevenir: vec!["40", "41"],
+            avertissements: vec!["Des internes sont présents.".into()],
+            non_calculable: vec!["transports scolaires"],
+            levee_prevue_le: None,
+        }
+    }
+
+    #[test]
+    fn evenement_du_serveur_lisible_par_le_frontend() {
+        let r = ResultatEvenement {
+            evenement: evenement(),
+            chevauchements: vec![apercu().chevauchements[0].clone()],
+        };
+        let lu: dto::ResultatEvenementDto =
+            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        let e = lu.evenement;
+        assert_eq!(e.type_evenement, "fermeture_exceptionnelle");
+        assert_eq!(e.du_demi.as_deref(), Some("apres_midi"));
+        assert!(e.conditionnelle && e.levee_prevue_le.is_some());
+        assert_eq!(e.services_touches, vec!["cours", "transports"]);
+        assert_eq!(e.version, 2);
+        assert!(e.cibles[0].site_id.is_some() && e.cibles[0].service.is_none());
+        assert_eq!(lu.chevauchements[0].type_evenement, "examen");
+    }
+
+    #[test]
+    fn fermeture_du_serveur_lisible_par_le_frontend() {
+        let r = ResultatFermeture {
+            apercu: apercu(),
+            evenement: Some(evenement()),
+            ecrit: true,
+        };
+        let lu: dto::ResultatFermetureDto =
+            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert!(lu.ecrit && lu.evenement.is_some());
+        assert_eq!(lu.apercu.socles_a_prevenir, vec!["40", "41"]);
+        assert_eq!(lu.apercu.non_calculable, vec!["transports scolaires"]);
+        assert_eq!(lu.apercu.jours_cours_touches, vec![d(12, 2)]);
+        assert_eq!(lu.apercu.services_maintenus, vec!["internat"]);
+        let h = HistoriqueFermeture {
+            id: Uuid::nil(),
+            changement: "declaree".into(),
+            origine: "manuelle".into(),
+            du: d(12, 1),
+            au: d(12, 3),
+            services_touches: vec!["cours".into()],
+            levee_prevue_le: None,
+            par: Some(Uuid::nil()),
+            le: Utc::now(),
+        };
+        let lu: dto::HistoriqueFermetureDto =
+            serde_json::from_value(serde_json::to_value(&h).unwrap()).unwrap();
+        assert_eq!(lu.changement, "declaree");
+    }
+
+    #[test]
+    fn adoption_du_serveur_lisible_par_le_frontend() {
+        let ligne = LigneAdoption {
+            type_evenement: "vacances".into(),
+            libelle: "Toussaint".into(),
+            du: d(10, 19),
+            au: d(11, 2),
+            origine: "officiel".into(),
+        };
+        let r = RapportAdoption {
+            annee_id: Uuid::nil(),
+            zone: Some("B".into()),
+            officiel_disponible: true,
+            ajoutes: vec![ligne.clone()],
+            feries_ajoutes: vec![ligne],
+            differences: vec![Difference {
+                evenement_id: Uuid::nil(),
+                libelle: "Noël".into(),
+                du_actuel: d(12, 19),
+                au_actuel: d(12, 31),
+                du_officiel: d(12, 20),
+                au_officiel: d(12, 31),
+                version_officielle: "v2".into(),
+            }],
+            differences_acceptees: false,
+            inchanges: 3,
+            ponts_possibles: vec![PontPossible {
+                ferie: d(5, 14),
+                libelle_ferie: "Ascension".into(),
+                pont: d(5, 15),
+            }],
+            avertissements: vec!["x".into()],
+            ecrit: false,
+        };
+        let lu: dto::RapportAdoptionDto =
+            serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert!(lu.officiel_disponible && !lu.ecrit);
+        assert_eq!(lu.ajoutes[0].type_evenement, "vacances");
+        assert_eq!(lu.differences[0].version_officielle, "v2");
+        assert_eq!(lu.inchanges, 3);
+        assert_eq!(lu.ponts_possibles[0].pont, d(5, 15));
+    }
+
+    #[test]
+    fn semaines_du_serveur_lisibles_par_le_frontend() {
+        let v = SemainesVue {
+            regle: Some(RegleSemaine {
+                etiquettes: vec!["A".into(), "B".into()],
+                mode: "alternance_continue".into(),
+                premiere_semaine: d(9, 7),
+            }),
+            semaines: vec![SemaineVue {
+                lundi: d(9, 7),
+                etiquette: Some("A".into()),
+                source: "force".into(),
+                motif: Some("Examens".into()),
+            }],
+        };
+        let lu: dto::SemainesDto =
+            serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+        assert_eq!(lu.regle.unwrap().etiquettes, vec!["A", "B"]);
+        assert_eq!(lu.semaines[0].source, "force");
+    }
+
+    #[test]
+    fn corps_d_evenement_et_d_adoption_lisibles_par_le_serveur() {
+        let s = dto::EvenementSaisieDto {
+            annee_id: Uuid::nil(),
+            type_evenement: "rattrapage".into(),
+            libelle: "Samedi".into(),
+            du: d(12, 5),
+            au: d(12, 5),
+            du_demi: None,
+            au_demi: Some("matin".into()),
+            effet: None,
+            cibles: vec![dto::CibleEvenementDto {
+                niveau_id: Some(Uuid::nil()),
+                ..Default::default()
+            }],
+            publie_familles: true,
+            publie_personnels: false,
+            motif: None,
+            jour_reference: Some("lun".into()),
+        };
+        let lu: EvenementSaisie =
+            serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(lu.type_evenement, "rattrapage");
+        assert_eq!(lu.jour_reference.as_deref(), Some("lun"));
+        assert!(lu.effet.is_none() && lu.cibles[0].niveau_id.is_some());
+        let m = dto::MotifDto {
+            motif: "Erreur".into(),
+        };
+        let lu: MotifBody = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(lu.motif, "Erreur");
+        let a = dto::AdoptionDto {
+            annee_id: Uuid::nil(),
+            apercu: false,
+            accepter_differences: true,
+        };
+        let lu: AdoptionBody = serde_json::from_value(serde_json::to_value(&a).unwrap()).unwrap();
+        assert!(!lu.apercu && lu.accepter_differences);
+    }
+
+    #[test]
+    fn corps_de_fermeture_lisibles_par_le_serveur() {
+        let f = dto::FermetureSaisieDto {
+            apercu: true,
+            libelle: None,
+            du: d(12, 1),
+            au: d(12, 3),
+            du_demi: None,
+            au_demi: None,
+            services_touches: Some(vec!["cours".into()]),
+            internes_presents: true,
+            cibles: vec![],
+            motif: "Alerte météo".into(),
+            publie_familles: true,
+            publie_personnels: false,
+        };
+        let lu: FermetureBody = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert!(lu.apercu);
+        assert_eq!(lu.saisie.services_touches, Some(vec!["cours".to_string()]));
+        assert!(lu.saisie.internes_presents && !lu.saisie.conditionnelle);
+        assert_eq!(lu.saisie.motif, "Alerte météo");
+        let sans = dto::FermetureSaisieDto {
+            services_touches: None,
+            ..f
+        };
+        let lu: FermetureBody =
+            serde_json::from_value(serde_json::to_value(&sans).unwrap()).unwrap();
+        assert!(
+            lu.saisie.services_touches.is_none(),
+            "absent : tous les services"
+        );
+        let m = dto::FermetureModifDto {
+            au: Some(d(12, 5)),
+            motif: "Verglas".into(),
+            version_attendue: Some(2),
+        };
+        let lu: FermetureModif = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!((lu.au, lu.version_attendue), (Some(d(12, 5)), Some(2)));
+        let l = dto::LeverFermetureDto {
+            motif: "Reprise".into(),
+            a_partir_du: None,
+        };
+        let lu: LeverBody = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+        assert!(lu.a_partir_du.is_none());
+    }
+
+    #[test]
+    fn corps_de_semaines_lisibles_par_le_serveur() {
+        let r = dto::RegleSemaineSaisieDto {
+            annee_id: Uuid::nil(),
+            etiquettes: vec!["A".into(), "B".into()],
+            mode: "reprise_apres_vacances".into(),
+            premiere_semaine: d(9, 7),
+        };
+        let lu: RegleBody = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert_eq!(lu.regle.mode, "reprise_apres_vacances");
+        assert_eq!(lu.regle.premiere_semaine, d(9, 7));
+        let f = dto::ForcerSemaineDto {
+            annee_id: Uuid::nil(),
+            lundi: d(9, 14),
+            etiquette: None,
+            motif: "Examens".into(),
+        };
+        let lu: ForcerBody = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert!(lu.etiquette.is_none());
+        assert_eq!(lu.lundi, d(9, 14));
+        let l = dto::LibererSemaineDto {
+            annee_id: Uuid::nil(),
+            lundi: d(9, 14),
+        };
+        let lu: LibererBody = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+        assert_eq!(lu.lundi, d(9, 14));
+    }
+
+    #[test]
+    fn listes_fermees_du_frontend_alignees_sur_le_serveur() {
+        // Le modèle d'écran (`ent-web-app`) recopie ces listes pour les libellés : elles doivent rester identiques.
+        assert_eq!(
+            ent_db::structure_calendrier::TYPES_EVENEMENT,
+            [
+                "vacances",
+                "ferie",
+                "pont",
+                "fermeture",
+                "fermeture_exceptionnelle",
+                "journee_banalisee",
+                "journee_pedagogique",
+                "rattrapage",
+                "examen",
+                "stage",
+                "periode_entreprise",
+                "rentree",
+                "pre_rentree",
+                "evenement",
+            ]
+        );
+        assert_eq!(
+            ent_db::structure_calendrier::EFFETS,
+            [
+                "sans_cours",
+                "sans_eleves",
+                "accueil_seulement",
+                "cours_modifies",
+                "informatif"
+            ]
+        );
+        assert_eq!(
+            ent_db::structure_calendrier::SERVICES_FERMETURE,
+            [
+                "cours",
+                "accueil_eleves",
+                "restauration",
+                "internat",
+                "transports",
+                "administration"
+            ]
+        );
+    }
+}

@@ -89,6 +89,9 @@ final class ContratMb2Tests: XCTestCase {
             _ = try await $0.declarerIncident(Signalement.corps(intitule: "Clé USB perdue", description: "", sansDonneePersonnelle: false))
         },
         "rgpd_violations_mes_declarations": { _ = try await $0.mesDeclarations() },
+        "materiel_bien_scan": { _ = try await $0.bienParEtiquette("INF-014") },
+        "materiel_signaler": { _ = try await $0.signalerMateriel(Materiel.corpsBien(bienId: "b1", nature: "panne", urgence: "haute", description: "Écran noir")) },
+        "materiel_mes_demandes": { _ = try await $0.mesDemandesMateriel() },
     ]
 
     static func gabaritVersRegex(_ route: String) -> NSRegularExpression {
@@ -100,9 +103,21 @@ final class ContratMb2Tests: XCTestCase {
     }
 
     static func routes() throws -> [NSRegularExpression] {
-        let texte = try String(contentsOf: dossier.appendingPathComponent("routes.txt"), encoding: .utf8)
-        return texte.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }.map(gabaritVersRegex)
+        try lignes("routes").map(gabaritVersRegex)
+    }
+
+    /// Listes du contrat : le fichier historique `<nom>.txt` **et** tous les `<nom>.d/*.txt` (un fichier par module,
+    /// par ordre alphabétique). Un module neuf ajoute son fichier sans toucher au fichier historique.
+    static func lignes(_ nom: String) throws -> [String] {
+        let fm = FileManager.default
+        var fichiers = [dossier.appendingPathComponent("\(nom).txt")]
+        let d = dossier.appendingPathComponent("\(nom).d")
+        if let noms = try? fm.contentsOfDirectory(atPath: d.path) {
+            fichiers += noms.filter { $0.hasSuffix(".txt") }.sorted().map { d.appendingPathComponent($0) }
+        }
+        return try fichiers.filter { fm.fileExists(atPath: $0.path) }.flatMap { f in
+            try String(contentsOf: f, encoding: .utf8).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
 
     static func ligne(_ r: RequeteHttp) -> String {
