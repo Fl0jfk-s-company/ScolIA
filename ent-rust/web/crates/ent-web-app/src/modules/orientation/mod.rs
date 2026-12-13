@@ -2,10 +2,12 @@
 //! Les droits (`orientation.gerer`, portée par élève) sont jugés par le serveur ; l'écran affiche.
 
 mod activites;
+mod choix;
 mod entretiens;
 pub mod modele;
 mod plan;
 mod rencontres;
+mod suivi;
 
 use ent_web_ui::{AccesRefuse, EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
@@ -17,11 +19,13 @@ use crate::noyau::session;
 
 pub const ADRESSE_ORIENTATION: &str = "/web/orientation";
 
-const SECTIONS: [(&str, &str); 4] = [
+const SECTIONS: [(&str, &str); 6] = [
     ("plan", "Plan de l'année"),
     ("activites", "Activités"),
     ("rencontres", "Rencontres obligatoires"),
     ("entretiens", "Entretiens"),
+    ("suivi", "Suivi des élèves"),
+    ("parcours", "Parcours d'un élève"),
 ];
 
 #[component]
@@ -57,6 +61,8 @@ fn Sections() -> impl IntoView {
             "activites" => view! { <activites::Activites/> }.into_any(),
             "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
+            "suivi" => view! { <suivi::Suivi/> }.into_any(),
+            "parcours" => view! { <suivi::Parcours/> }.into_any(),
             _ => view! { <plan::Plan/> }.into_any(),
         }}
     }

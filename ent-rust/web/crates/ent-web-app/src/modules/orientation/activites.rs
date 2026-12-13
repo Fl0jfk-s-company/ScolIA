@@ -8,6 +8,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::choix::{ChoixEleve, ChoixPersonnel};
 use super::modele::{
     instant_depuis_saisie, libelle_etat_activite, libelle_mode_public, libelle_presence, plage_fr,
     ETATS_PRESENCE,
@@ -175,6 +176,7 @@ fn Fiche(a: ActiviteOri, ecriture: Ecriture) -> impl IntoView {
                     })>"Annuler l'activité"</Bouton>
                 })}
             </div>
+            {(brouillon || publiee).then(|| view! { <Equipe id=id ecriture=ecriture volontaires=a.mode_public == "volontaires"/> })}
             {(!brouillon).then(|| view! { <Participants id=id/> })}
         </details>
     }
@@ -213,5 +215,37 @@ fn Participants(id: Uuid) -> impl IntoView {
                 }
             }).collect_view().into_any(),
         }}
+    }
+}
+
+#[component]
+fn Equipe(id: Uuid, ecriture: Ecriture, volontaires: bool) -> impl IntoView {
+    let encadrant = RwSignal::new(None::<(Uuid, String)>);
+    let eleve = RwSignal::new(None::<(Uuid, String)>);
+    view! {
+        <h4 class="vs-sous-titre">"Encadrant"</h4>
+        <ChoixPersonnel id=format!("ori-act-{id}-enc") choisi=encadrant/>
+        <div class="fgc-actions">
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let Some((u, _)) = encadrant.get_untracked() else { return };
+                ecriture.lancer(async move {
+                    session::client().ori_encadrant_ajouter(id, u).await?;
+                    Ok("Encadrant ajouté.".to_string())
+                });
+            })>"Ajouter comme encadrant"</Bouton>
+        </div>
+        {volontaires.then(|| view! {
+            <h4 class="vs-sous-titre">"Inscrire un élève"</h4>
+            <ChoixEleve id=format!("ori-act-{id}-ins") choisi=eleve/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let Some((e, _)) = eleve.get_untracked() else { return };
+                    ecriture.lancer(async move {
+                        session::client().ori_inscrire(id, e).await?;
+                        Ok("Élève inscrit (ou placé en attente si la capacité est atteinte).".to_string())
+                    });
+                })>"Inscrire"</Bouton>
+            </div>
+        })}
     }
 }

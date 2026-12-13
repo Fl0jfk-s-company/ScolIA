@@ -74,8 +74,9 @@ mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
 pub use orientation::{
-    ActiviteOri, CampagneOri, EntretienOri, ParticipantOri, PlanNiveauOri, RencontreOri,
-    SaisieActiviteOri, TypeActiviteOri,
+    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
+    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
+    TypeActiviteOri,
 };
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;

@@ -3,11 +3,13 @@
 
 use ent_web_api::EntretienOri;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EtatVide, Niveau, Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
+use uuid::Uuid;
 
-use super::modele::{libelle_etat_entretien, plage_fr};
+use super::choix::{ChoixEleve, ChoixPersonnel};
+use super::modele::{instant_depuis_saisie, libelle_etat_entretien, plage_fr};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -27,7 +29,32 @@ pub fn Entretiens() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à traiter" message="Aucun entretien demandé ou planifié dans votre périmètre."/> }.into_any(),
                 Some(Ok(l)) => l.into_iter().map(|e| view! { <Fiche e=e ecriture=ecriture/> }).collect_view().into_any(),
             }}
+            <details>
+                <summary>"Demander un entretien pour un élève"</summary>
+                <Demande ecriture=ecriture/>
+            </details>
         </section>
+    }
+}
+
+#[component]
+fn Demande(ecriture: Ecriture) -> impl IntoView {
+    let eleve = RwSignal::new(None::<(Uuid, String)>);
+    let motif = RwSignal::new(String::new());
+    view! {
+        <ChoixEleve id="ori-dem".to_string() choisi=eleve/>
+        <ChampTexte id="ori-dem-motif" libelle="Motif de la demande" valeur=motif requis=true/>
+        <div class="fgc-actions">
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let Some((e, _)) = eleve.get_untracked() else { return };
+                let m = motif.get_untracked().trim().to_string();
+                if m.is_empty() { return }
+                ecriture.lancer(async move {
+                    session::client().ori_entretien_demander(e, &m).await?;
+                    Ok("Entretien demandé.".to_string())
+                });
+            })>"Demander"</Bouton>
+        </div>
     }
 }
 
@@ -36,6 +63,10 @@ fn Fiche(e: EntretienOri, ecriture: Ecriture) -> impl IntoView {
     let id = e.id;
     let points = RwSignal::new(String::new());
     let suites = RwSignal::new(String::new());
+    let responsable = RwSignal::new(None::<(Uuid, String)>);
+    let jour = RwSignal::new(String::new());
+    let heure = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
     view! {
         <details>
             <summary>
@@ -44,6 +75,23 @@ fn Fiche(e: EntretienOri, ecriture: Ecriture) -> impl IntoView {
                 {e.prevu_le.map(|d| view! { " " {plage_fr(d, d)} })}
                 {e.lieu.clone().map(|l| view! { " · " {l} })}
             </summary>
+            <h4 class="vs-sous-titre">"Planification"</h4>
+            <ChoixPersonnel id=format!("ori-ent-{id}-resp") choisi=responsable/>
+            <ChampTexte id=format!("ori-ent-{id}-jour") libelle="Jour" valeur=jour genre="date"/>
+            <ChampTexte id=format!("ori-ent-{id}-heure") libelle="Heure (heure de Paris)" valeur=heure genre="time"/>
+            <ChampTexte id=format!("ori-ent-{id}-lieu") libelle="Lieu" valeur=lieu/>
+            <div class="fgc-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let Some((r, _)) = responsable.get_untracked() else { return };
+                    let Some(i) = instant_depuis_saisie(&jour.get_untracked(), &heure.get_untracked()) else { return };
+                    let l = Some(lieu.get_untracked().trim().to_string()).filter(|x| !x.is_empty());
+                    ecriture.lancer(async move {
+                        session::client().ori_entretien_planifier(id, r, i, l.as_deref()).await?;
+                        Ok("Entretien planifié.".to_string())
+                    });
+                })>"Planifier"</Bouton>
+            </div>
+            <h4 class="vs-sous-titre">"Compte rendu"</h4>
             <ZoneTexte id=format!("ori-ent-{id}-points") libelle="Points abordés" valeur=points/>
             <ZoneTexte id=format!("ori-ent-{id}-suites") libelle="Suites convenues" valeur=suites/>
             <div class="fgc-actions">

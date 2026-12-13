@@ -116,6 +116,65 @@ pub struct RencontreOri {
     pub version: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneSuiviOri {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub rencontre: Option<String>,
+    pub activites_manquees: i64,
+    pub carnet_recent: i64,
+    pub voeux_affelnet: i64,
+    pub affelnet_saisi: bool,
+    pub admission: Option<String>,
+    pub fiche_avenir: Option<String>,
+    pub sans_solution: bool,
+    pub reorientation_en_cours: bool,
+    pub a_relancer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneNiveauOri {
+    pub niveau_id: Uuid,
+    pub libelle: String,
+    pub eleves: i64,
+    pub demi_journees_prevues: Option<i16>,
+    pub demi_journees_tenues: i64,
+    pub rencontres_attendues: i64,
+    pub rencontres_faites: i64,
+    pub affelnet_saisis: i64,
+    pub fiches_validees: i64,
+    pub fiches_reportees: i64,
+    pub avis_a_donner: i64,
+    pub sans_solution_ouverts: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EvenementFilOri {
+    pub quand: DateTime<Utc>,
+    pub nature: String,
+    pub titre: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CommentaireCarnetOri {
+    pub texte: String,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EntreeCarnetOri {
+    pub id: Uuid,
+    pub nature: String,
+    pub titre: String,
+    pub contenu: Option<String>,
+    pub visibilite: String,
+    pub modifie_le: DateTime<Utc>,
+    #[serde(default)]
+    pub commentaires: Vec<CommentaireCarnetOri>,
+}
+
 impl SaisieActiviteOri {
     fn corps(&self) -> serde_json::Value {
         serde_json::json!({
@@ -222,6 +281,94 @@ impl ApiClient {
         self.ori_ordre(
             &format!("/orientation/activites/{id}/presences/{eleve}"),
             serde_json::json!({ "presence": presence }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/entretiens` : demande d'entretien pour un élève.
+    pub async fn ori_entretien_demander(&self, eleve: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.ori_ordre(
+            "/orientation/entretiens",
+            serde_json::json!({ "eleve_id": eleve, "motif": motif }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/entretiens/{id}/planification`.
+    pub async fn ori_entretien_planifier(
+        &self,
+        id: Uuid,
+        responsable: Uuid,
+        prevu_le: DateTime<Utc>,
+        lieu: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/entretiens/{id}/planification"),
+            serde_json::json!({ "responsable_user_id": responsable, "prevu_le": prevu_le, "lieu": lieu }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/activites/{id}/inscriptions`.
+    pub async fn ori_inscrire(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/activites/{id}/inscriptions"),
+            serde_json::json!({ "eleve_id": eleve }),
+        )
+        .await
+    }
+
+    /// `POST /orientation/activites/{id}/inscriptions/{eleve}/retrait`.
+    pub async fn ori_desinscrire(&self, id: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/activites/{id}/inscriptions/{eleve}/retrait"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
+    /// `POST /orientation/activites/{id}/encadrants`.
+    pub async fn ori_encadrant_ajouter(&self, id: Uuid, user: Uuid) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/activites/{id}/encadrants"),
+            serde_json::json!({ "user_id": user }),
+        )
+        .await
+    }
+
+    /// `GET /orientation/tableau/eleves?a_relancer=` : suivi des élèves du périmètre.
+    pub async fn ori_suivi_eleves(&self, a_relancer: bool) -> Result<Vec<LigneSuiviOri>, ApiError> {
+        let q = if a_relancer { "?a_relancer=true" } else { "" };
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/tableau/eleves{q}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /orientation/tableau/niveaux` : vue de direction par niveau.
+    pub async fn ori_suivi_niveaux(&self) -> Result<Vec<LigneNiveauOri>, ApiError> {
+        self.appel(Methode::Get, "/orientation/tableau/niveaux", None)
+            .await
+    }
+
+    /// `GET /orientation/fil?eleve_id=`.
+    pub async fn ori_fil(&self, eleve: Uuid) -> Result<Vec<EvenementFilOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/fil?eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /orientation/carnet?eleve_id=` : carnet d'un élève, selon ce que le serveur laisse voir.
+    pub async fn ori_carnet(&self, eleve: Uuid) -> Result<Vec<EntreeCarnetOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/carnet?eleve_id={eleve}"),
+            None,
         )
         .await
     }

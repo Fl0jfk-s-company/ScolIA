@@ -134,6 +134,26 @@ pub fn libelle_etat_rencontre(c: &str) -> &'static str {
     }
 }
 
+pub fn libelle_nature_carnet(c: &str) -> &'static str {
+    match c {
+        "reflexion" => "Réflexion",
+        "interet" => "Centre d'intérêt",
+        "retour_activite" => "Retour d'activité",
+        "document" => "Document",
+        "formation" => "Formation",
+        _ => "Note",
+    }
+}
+
+pub fn libelle_visibilite_carnet(c: &str) -> &'static str {
+    match c {
+        "privee" => "Privée",
+        "partagee_equipe" => "Partagée avec l'équipe",
+        "partagee_famille" => "Partagée avec la famille",
+        _ => "Inconnue",
+    }
+}
+
 /// Demi-journées planifiées sur prévues : « 2 sur 4 », avec « à combler » si aucune activité.
 pub fn libelle_couverture(planifiees: i64, prevues: i16, trou: bool) -> String {
     if trou {
