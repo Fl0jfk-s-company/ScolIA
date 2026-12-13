@@ -96,6 +96,6 @@ suspend fun ApiClient.menusCantine(debut: String, fin: String): List<MenuCantine
 // ---------- Module (registre) ----------
 
 /** Menus de la cantine (socle 40) : la semaine, jour par jour ; lecture, pour les élèves et les familles. */
-val MODULE_CANTINE = Module("CANTINE", "Menus de la cantine", 260, "liste")
+val MODULE_CANTINE = Module("CANTINE", "Menus de la cantine", 201, "liste")
 
 val DECLARATION_CANTINE = declarer(MODULE_CANTINE) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }

@@ -6,9 +6,9 @@
 
 | Module | Route lue | Visible pour | Ordre |
 |---|---|---|---|
-| Menus de la cantine | `GET /menus-cantine?debut=&fin=` | famille, élève | 260 |
-| Sorties et voyages | `GET /voyages/famille` | famille, élève | 270 |
-| Compétences (socle 22, positionnements C2) | `GET /competences/eleves/{id}/positionnements` | famille | 280 |
+| Menus de la cantine | `GET /menus-cantine?debut=&fin=` | famille, élève | 201 |
+| Sorties et voyages | `GET /voyages/famille` | famille, élève | 202 |
+| Compétences (socle 22, positionnements C2) | `GET /competences/eleves/{id}/positionnements` | famille | 203 |
 
 - **Menus** : la semaine du lundi au dimanche, jour par jour (entrée, plat, dessert, remarques), boutons semaine précédente et suivante. Seuls les menus publiés s'affichent (le serveur filtre déjà ; le client aussi). Dates en français calculées sans la langue de l'appareil, jour courant à Paris.
 - **Sorties** : une ligne par enfant inscrit (titre, période en heure de Paris, destination, point de rendez-vous, état de la sortie, situation de l'enfant). Les propositions, désistements et retraits ne sont pas rendus par le serveur.

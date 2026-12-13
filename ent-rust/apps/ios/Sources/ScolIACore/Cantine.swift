@@ -132,7 +132,7 @@ public extension ApiClient {
 
 extension Module {
     /// Menus de la cantine (socle 40) : la semaine, jour par jour ; lecture, pour les élèves et les familles.
-    public static let cantine = Module(id: "cantine", titre: "Menus de la cantine", ordre: 260, symbole: "fork.knife")
+    public static let cantine = Module(id: "cantine", titre: "Menus de la cantine", ordre: 201, symbole: "fork.knife")
 }
 
 extension DeclarationModule {

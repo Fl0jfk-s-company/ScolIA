@@ -72,7 +72,7 @@ public extension ApiClient {
 
 extension Module {
     /// Compétences de l'enfant (socle 22) : positionnements publiés ; lecture, pour la famille.
-    public static let competences = Module(id: "competences", titre: "Compétences", ordre: 280, symbole: "checkmark.seal")
+    public static let competences = Module(id: "competences", titre: "Compétences", ordre: 203, symbole: "checkmark.seal")
 }
 
 extension DeclarationModule {

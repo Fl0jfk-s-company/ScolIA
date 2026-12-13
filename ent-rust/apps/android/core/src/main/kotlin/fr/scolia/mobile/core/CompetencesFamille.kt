@@ -58,6 +58,6 @@ suspend fun ApiClient.positionnementsEleve(eleveId: String): List<Positionnement
     get("/competences/eleves/${ApiClient.seg(eleveId)}/positionnements", ListSerializer(PositionnementCompetence.serializer()))
 
 /** Compétences de l'enfant (socle 22) : positionnements publiés ; lecture, pour la famille. */
-val MODULE_COMPETENCES = Module("COMPETENCES", "Compétences", 280, "valide")
+val MODULE_COMPETENCES = Module("COMPETENCES", "Compétences", 203, "valide")
 
 val DECLARATION_COMPETENCES = declarer(MODULE_COMPETENCES) { it.profil == Profil.FAMILLE }

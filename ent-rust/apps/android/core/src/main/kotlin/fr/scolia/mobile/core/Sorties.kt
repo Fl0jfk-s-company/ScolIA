@@ -119,6 +119,6 @@ suspend fun ApiClient.sortiesFamille(): List<SortieFamille> =
 // ---------- Module (registre) ----------
 
 /** Sorties et voyages (socle 42) : sorties où l'enfant est inscrit ; lecture, pour les élèves et les familles. */
-val MODULE_SORTIES = Module("SORTIES", "Sorties et voyages", 270, "calendrier")
+val MODULE_SORTIES = Module("SORTIES", "Sorties et voyages", 202, "calendrier")
 
 val DECLARATION_SORTIES = declarer(MODULE_SORTIES) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }

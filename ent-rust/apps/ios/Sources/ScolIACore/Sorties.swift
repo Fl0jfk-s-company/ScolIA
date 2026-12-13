@@ -159,7 +159,7 @@ public extension ApiClient {
 
 extension Module {
     /// Sorties et voyages (socle 42) : sorties où l'enfant est inscrit ; lecture, pour les élèves et les familles.
-    public static let sorties = Module(id: "sorties", titre: "Sorties et voyages", ordre: 270, symbole: "bus")
+    public static let sorties = Module(id: "sorties", titre: "Sorties et voyages", ordre: 202, symbole: "bus")
 }
 
 extension DeclarationModule {
