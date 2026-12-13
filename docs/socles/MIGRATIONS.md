@@ -953,3 +953,7 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2771** `examens_ex12_inscriptions` (socle 38, lot EX12) : `ent_exa_inscription` (état déclaré préparée/saisie/confirmée/déposée/retirée), `ent_exa_inscription_option`, `ent_exa_inscription_confirmation` (version, référence et empreinte, date de signature écrite une fois), `ent_exa_inscription_signature` (ajout seul), `ent_exa_inscription_correction` ; gardes SQL, RLS. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. Compteur RLS **+5**.
 **3022** `postbac_pba2_unites` (socle 51, lot PBA2 : CFA partenaires, unités post-bac à modèle M1/M2, journal des unités en ajout seul, sous-publics, périodisation ; colonne `unite_id` du contrat d'apprentissage ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5. Droit `postbac.unites`.
+
+### Socle 4, lot A8 (2026-12-13)
+
+**4010** `fiche_rentree` (socle 4, lot A8 : `ent_fiche_rentree_campagne` et ses sections, `ent_fiche_rentree` à une fiche par titulaire et par campagne, `ent_fiche_rentree_enfant`, `ent_fiche_rentree_section` ; RLS posée, fonction de garde à `search_path` fixé, aucune colonne JSON ni tableau). +5 tables RLS. Plage 4000–4099 (4000 et 4001 : PR 433). Ajoutée à la fin de `migrate.rs` (règle 38) ; `MIGRATION_TAG` inchangé.
