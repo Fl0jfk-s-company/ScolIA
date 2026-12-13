@@ -633,7 +633,12 @@ struct EcranProfil: View {
             }
             // Transverse individu (MesAutresComptes.swift) : demandes reçues, déclarer un autre compte.
             Section { NavigationLink("Mes autres comptes") { EcranMesAutresComptes(modele: modele, monEmail: me.email) } }
-            if personnel { Section { NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) } } }
+            if personnel {
+                Section {
+                    NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
+                    NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
+                }
+            }
             Section("Appareils connectés") {
                 Chargeur(modele: modele, cle: "sessions#\(rechargement)", charger: { direct(try await modele.client!.sessions()) }) { sessions, _ in
                     ForEach(sessions) { s in
