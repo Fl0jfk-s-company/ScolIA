@@ -228,7 +228,7 @@ public struct Appel: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let classe: String
     public let jour: String
-    public let statut: String
+    public var statut: String
     public let creneauId: String?
     public let matiereLibelle: String?
     public var lignes: [AppelLigne]
