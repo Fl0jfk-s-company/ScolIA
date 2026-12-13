@@ -328,7 +328,7 @@ public extension ApiClient {
 
 extension Module {
     /// Cahier de textes du professeur (socle 20, C11) : contenu de la séance et travail donné, en fin de cours.
-    public static let finSeance = Module(id: "finSeance", titre: "Fin de séance", ordre: 190, symbole: "square.and.pencil")
+    public static let finSeance = Module(id: "finSeance", titre: "Fin de séance", ordre: 195, symbole: "square.and.pencil")
 }
 
 extension DeclarationModule {

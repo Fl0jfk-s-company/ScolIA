@@ -94,7 +94,7 @@ public extension ApiClient {
 
 extension Module {
     /// Coffre de documents (socle 7) : bulletins, attestations, documents reçus de l'établissement, en lecture. Famille seulement.
-    public static let documents = Module(id: "documents", titre: "Documents", ordre: 210, symbole: "doc.richtext")
+    public static let documents = Module(id: "documents", titre: "Documents", ordre: 215, symbole: "doc.richtext")
 }
 
 extension DeclarationModule {

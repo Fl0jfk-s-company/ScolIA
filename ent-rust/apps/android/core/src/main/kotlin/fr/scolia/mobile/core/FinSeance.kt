@@ -253,7 +253,7 @@ suspend fun ApiClient.donnerTravail(corps: NouveauTravailBody, cle: String? = nu
 // ---------- Module (registre) ----------
 
 /** Cahier de textes du professeur (socle 20, C11) : contenu de la séance et travail donné, en fin de cours. */
-val MODULE_FIN_SEANCE = Module("FIN_SEANCE", "Fin de séance", 190, "modifier")
+val MODULE_FIN_SEANCE = Module("FIN_SEANCE", "Fin de séance", 195, "modifier")
 
 /** Le professeur renseigne ce qui a été fait et le travail donné ; le serveur juge la séance. */
 val DECLARATION_FIN_SEANCE = declarer(MODULE_FIN_SEANCE) { c -> c.profil == Profil.PERSONNEL && c.enseigne && c.a("cahier.ecrire") }
