@@ -8,6 +8,7 @@ public enum RegistreModules {
             .documents,
             .ecrireFamille,
             .finSeance,
+            .parler,
             .personnesAutorisees,
             declarationNotifications,
             declarationRencontres,

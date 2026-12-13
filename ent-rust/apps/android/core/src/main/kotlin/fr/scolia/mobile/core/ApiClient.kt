@@ -375,6 +375,11 @@ class ApiClient(
         cle: String? = null,
     ): T = decoder(envoyer("PUT", chemin, corps, authentifie, cle), ser)
 
+    /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
+    internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
+        envoyer(methode, chemin, corps, true, cle)
+    }
+
     fun <T> decoder(texte: String, ser: KSerializer<T>): T =
         try {
             json.decodeFromString(ser, texte)
