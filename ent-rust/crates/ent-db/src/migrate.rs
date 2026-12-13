@@ -930,6 +930,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3066_paie_parametres_publics_2026"),
     // Socle 49 (paie), RH12c : liaison des natures d'absence avec le traitement de paie (3067).
     m!("3067_paie_rh12c_liaison_absences"),
+    // Socle 49 (paie), RH13a : méthode de retenue par nature, relevés d'IJSS, valeurs légales du maintien (3068).
+    m!("3068_paie_rh13a_absences_maintien"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

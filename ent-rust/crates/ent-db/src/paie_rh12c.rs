@@ -93,7 +93,8 @@ fn majorations_de(r: &paie::Referentiel) -> Result<Majorations, Vec<String>> {
 struct Cumul {
     hs_par_semaine: BTreeMap<(i32, u32), i64>,
     hc_centiemes: i64,
-    absences: Vec<AbsenceVariable>,
+    /// (traitement de paie, méthode, heures en centièmes, jours en millièmes)
+    absences: Vec<(String, paie::absences::MethodeRetenue, i64, i64)>,
     primes: Vec<PrimeVariable>,
     acomptes: i64,
     transport: i64,
@@ -294,6 +295,16 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
+        let regles: BTreeMap<String, (String, String)> = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT nature_code, methode_retenue, maintien FROM ent_paie_maintien_regle WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .map(|(n, m, t)| (n, (m, t)))
+        .collect();
         let r = referentiel_a(&mut tx, etab, employeur, fin).await?;
         let salaries: BTreeMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
             "SELECT id, matricule FROM ent_rh_salarie WHERE etablissement_id = $1 AND employeur_id = $2",
@@ -337,30 +348,42 @@ impl PgEnt {
                     }
                 }
                 "absence" => {
-                    if unite != "heure" {
+                    let nature = code
+                        .strip_prefix("absp_")
+                        .and_then(|x| x.strip_suffix("_h").or_else(|| x.strip_suffix("_j")))
+                        .unwrap_or(code);
+                    let regle = regles.get(nature);
+                    if regle.is_some_and(|r| r.1 == "legal") {
                         blocages.push(format!(
-                            "absence « {code} » comptée en jours : la méthode de retenue reste à fixer (RH13a)"
+                            "nature « {nature} » : le maintien légal n'est pas encore branché au bulletin (simulation seulement) ; passer le maintien à « aucun » ou attendre le branchement"
                         ));
                         continue;
                     }
-                    let nature = code
-                        .strip_prefix("absp_")
-                        .and_then(|x| x.strip_suffix("_h"))
-                        .unwrap_or(code);
-                    match liaisons.get(nature) {
-                        Some(t) => {
-                            if *quantite <= 0 || quantite % 10 != 0 {
-                                return Err(refus("absence négative ou non entière au centième"));
-                            }
-                            c.absences.push(AbsenceVariable {
-                                nature: t.clone(),
-                                heures_centiemes: quantite / 10,
-                            });
-                        }
-                        None => {
-                            a_lier.insert(nature.to_string());
-                        }
+                    let Some(traitement) = liaisons.get(nature) else {
+                        a_lier.insert(nature.to_string());
+                        continue;
+                    };
+                    if *quantite <= 0 || quantite % 10 != 0 {
+                        return Err(refus("absence négative ou non entière au centième"));
                     }
+                    let methode = match regle
+                        .and_then(|r| paie::absences::MethodeRetenue::depuis_code(&r.0))
+                    {
+                        Some(m) => m,
+                        None if unite == "heure" => paie::absences::MethodeRetenue::HeuresReelles,
+                        None => {
+                            blocages.push(format!(
+                                "nature « {nature} » comptée en jours : méthode de retenue à fixer (règles des absences)"
+                            ));
+                            continue;
+                        }
+                    };
+                    let (h, j) = if unite == "heure" {
+                        (quantite / 10, 0)
+                    } else {
+                        (0, *quantite)
+                    };
+                    c.absences.push((traitement.clone(), methode, h, j));
                 }
                 "prime" => {
                     c.primes.push(PrimeVariable {
@@ -406,12 +429,41 @@ impl PgEnt {
         for (salarie, c) in par_salarie {
             let mut v = VariablesSalarie {
                 salarie_id: salarie,
-                absences: c.absences,
+                absences: Vec::new(),
                 primes: c.primes,
                 acomptes_centimes: c.acomptes,
                 indemnites_non_soumises_centimes: c.transport,
                 ..VariablesSalarie::default()
             };
+            if !c.absences.is_empty() {
+                let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
+                let contrat = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
+                    Ok(Some(ch)) => ch.entrees.contrat_heures_centiemes,
+                    Ok(None) => {
+                        blocages.push("absence d'un salarié sans contrat ce mois-là".to_string());
+                        continue;
+                    }
+                    Err(motif) => {
+                        blocages.push(motif);
+                        continue;
+                    }
+                };
+                let (ouvres, calendaires) =
+                    paie::absences::jours_du_mois(mois.year(), mois.month()).unwrap_or((1, 30));
+                let moisp = paie::absences::MoisPaie {
+                    contrat_heures_centiemes: contrat,
+                    jours_ouvres: ouvres,
+                    jours_calendaires: calendaires,
+                };
+                for (traitement, methode, h, j) in &c.absences {
+                    v.absences.push(AbsenceVariable {
+                        nature: traitement.clone(),
+                        heures_centiemes: paie::absences::heures_equivalentes(
+                            *methode, *h, *j, &moisp,
+                        ),
+                    });
+                }
+            }
             if let Some(m) = &maj {
                 let semaines: Vec<i64> = c.hs_par_semaine.values().copied().collect();
                 let (t1, t2) = paie::majorations::repartir_hs_hebdo(&semaines);

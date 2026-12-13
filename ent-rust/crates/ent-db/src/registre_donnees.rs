@@ -1496,6 +1496,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_paie_comparaison", "paie_rh", Portee::Etablissement),
     t("ent_paie_cumul", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_ecart", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_ijss", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_maintien_regle", "paie_rh", Portee::Etablissement),
     t("ent_paie_note_version", "paie_rh", Portee::Etablissement),
     t("ent_paie_officiel_bulletin", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_officiel_ligne", "paie_rh", Portee::Etablissement).perso(),

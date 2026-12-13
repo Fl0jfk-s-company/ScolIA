@@ -85,6 +85,7 @@ pub mod materiel;
 pub mod paie_moi;
 pub mod paie_rh;
 pub mod paie_rh12c;
+pub mod paie_rh13a;
 pub mod paie_rh16;
 pub mod paie_rh21;
 pub mod paie_rh22;

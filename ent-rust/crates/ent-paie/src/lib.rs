@@ -12,6 +12,7 @@
 //! Hors de ce lot : absences, maintien et IJSS (RH13), bulletins en PDF (RH16), DSN (RH17), paiements et comptabilité (RH19).
 //! Les règles marquées [NV] dans `calcul` attendent la validation de l'expert paie (K-RH10, Q-RH5).
 
+pub mod absences;
 pub mod calcul;
 pub mod catalogue;
 pub mod codes;
