@@ -16,6 +16,7 @@ pub mod contrat;
 pub mod destinataires;
 pub mod expedition;
 pub mod liens;
+pub mod personnels;
 pub mod reglages;
 pub mod temps;
 pub mod service;

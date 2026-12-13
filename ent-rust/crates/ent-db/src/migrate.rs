@@ -1054,6 +1054,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2773_examens_ex14_certifications"),
     // Socle 38 examens, lot EX15 (2774, cérémonie de remise : invités, accord, opposition ; **fin de tableau**, règle 38).
     m!("2774_examens_ex15_ceremonie"),
+    // Socle 8, lot N12 (3811 : suivi d'un élève par un personnel ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("3811_ntf_personnels"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
