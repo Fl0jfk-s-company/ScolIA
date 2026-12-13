@@ -14552,27 +14552,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<VoeuInscription, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
@@ -14583,22 +14564,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::FiliereInvalide)?;
         let planned = plan_poser_voeu(cmd)?;
-        let saved = self.filieres.upsert_voeu(&planned).await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id: saved.etablissement_id,
-                type_name: types::VOEU.to_string(),
-                aggregate: AggregateKind::Voeu,
-                aggregate_id: saved.id,
-                eleve_id: Some(saved.eleve_id),
-                payload: json!({
-                    "filiere_id": saved.filiere_id,
-                    "rang": saved.rang,
-                    "annee_scolaire": saved.annee_scolaire,
-                }),
-                actor_user_id: Some(saved.created_by_user_id.to_string()),
-            })
-            .await?;
+        // OD2 : l'écriture, le journal et l'événement partent dans une seule transaction.
+        let mut tx = TenantTx::begin(self.pool(), planned.etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let saved = crate::filiere_repo::PgFiliereRepo::upsert_voeu_conn(&mut tx, &planned).await?;
+        journal_voeu(&mut tx, &saved, "voeu_pose", "Vœu posé").await?;
+        tx.publier(MetierEventDraft {
+            etablissement_id: saved.etablissement_id,
+            type_name: types::VOEU.to_string(),
+            aggregate: AggregateKind::Voeu,
+            aggregate_id: saved.id,
+            eleve_id: Some(saved.eleve_id),
+            payload: json!({
+                "filiere_id": saved.filiere_id,
+                "rang": saved.rang,
+                "annee_scolaire": saved.annee_scolaire,
+            }),
+            actor_user_id: Some(saved.created_by_user_id.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(saved)
     }
 
@@ -14651,39 +14635,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<(), EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(etablissement_id, actor_user_id)
-                .await?;
-            if linked != Some(eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let deleted = self
-            .filieres
-            .delete_voeu(etablissement_id, eleve_id, voeu_id)
-            .await?;
-        if !deleted {
-            return Err(DomainError::NotFound.into());
-        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let ligne: Option<(Uuid, i16, String)> = sqlx::query_as(
+            "DELETE FROM ent_voeu_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 RETURNING filiere_id, rang, annee_scolaire",
+        )
+        .bind(etablissement_id).bind(eleve_id).bind(voeu_id)
+        .fetch_optional(&mut *tx).await.map_err(crate::ref_commun::db)?
+        .map(|(f, r, a): (Uuid, i16, String)| (f, r, a));
+        let (filiere_id, rang, annee) = ligne.ok_or(DomainError::NotFound)?;
+        sqlx::query(
+            "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+             VALUES ($1,$2,$3,'voeux','voeu_retire','Vœu retiré',$4,false,$5, now())",
+        )
+        .bind(Uuid::new_v4()).bind(etablissement_id).bind(eleve_id)
+        .bind(json!({ "voeu_id": voeu_id, "filiere_id": filiere_id, "rang": rang, "annee_scolaire": annee }))
+        .bind(actor_user_id)
+        .execute(&mut *tx).await.map_err(crate::ref_commun::db)?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(())
     }
 
@@ -14959,17 +14934,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .find(|m| m.id == n.matiere_id)
                     .map(|m| m.code.clone())
                     .unwrap_or_else(|| "?".into());
-                let note_20 = if n.sur > 0.0 {
-                    n.valeur * 20.0 / n.sur
-                } else {
-                    n.valeur
-                };
+                // EX0 (XD2, XD3) : seules les notes publiées sont lues (`list_for_eleve`) et
+                // elles sortent telles quelles, avec leur barème, sans recalcul sur 20.
                 lignes.push(LigneNotanet {
                     ine: e.ine.clone().unwrap_or_default(),
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
                     matiere,
-                    note_sur_20: note_20,
+                    note: n.valeur,
+                    sur: n.sur,
                 });
             }
         }
@@ -18766,7 +18739,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// ni l'historique bancaire, ni les mandats SEPA, et ne peut ni créer ni
     /// révoquer de mandat (RS3-01 : le chemin historique `/facturation/*` ne
     /// filtrait pas `est_payeur`, contrairement au chemin `/finances/*`).
-    async fn foyer_ids_parent(
+    pub(crate) async fn foyer_ids_parent(
         &self,
         etablissement_id: Uuid,
         parent_user_id: Uuid,
@@ -20669,3 +20642,25 @@ mod tests_reglage_pool {
     }
 }
 
+
+
+/// OD1 (socle 37) : la famille et l'élève n'écrivent plus de vœux hors du circuit du conseil (fiche de dialogue, socle 23).
+fn refus_voeux_famille(role: Role) -> EntDbError {
+    if matches!(role, Role::Parent | Role::Eleve) {
+        EntDbError::Refus(RefusMetier::Interdit, "La saisie des vœux passe par la fiche de dialogue.")
+    } else {
+        EntDbError::Forbidden
+    }
+}
+
+async fn journal_voeu(conn: &mut sqlx::PgConnection, v: &VoeuInscription, action: &str, libelle: &str) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+         VALUES ($1,$2,$3,'voeux',$4,$5,$6,false,$7, now())",
+    )
+    .bind(Uuid::new_v4()).bind(v.etablissement_id).bind(v.eleve_id).bind(action).bind(libelle)
+    .bind(json!({ "voeu_id": v.id, "filiere_id": v.filiere_id, "rang": v.rang, "annee_scolaire": v.annee_scolaire }))
+    .bind(v.created_by_user_id)
+    .execute(conn).await.map_err(crate::ref_commun::db)?;
+    Ok(())
+}

@@ -66,30 +66,40 @@ import java.time.LocalDate
 private fun aujourdHui(): String = LocalDate.now().toString()
 private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
+/** Contenu d'un module : reçoit le modèle, la connexion et l'ouverture d'un autre module. */
+typealias ContenuModule = @Composable (AppModele, EtatConnexion.Connecte, (Module) -> Unit) -> Unit
+
+/** Écran d'un module, déclaré dans le fichier du module et enregistré dans [RegistreEcrans]. */
+class EcranDeclare(val module: Module, val contenu: ContenuModule)
+
 @Composable
 fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Module) -> Unit) {
-    when (module) {
-        Module.ACCUEIL -> Accueil(modele, c, ouvrir)
-        Module.APPEL -> EcranAppel(modele)
-        Module.VIE_SCOLAIRE -> EcranVieScolaire(modele)
-        Module.ABSENCES -> EcranAbsences(modele)
-        Module.NOTES -> EcranNotes(modele, c)
-        Module.AGENDA -> EcranAgenda(modele, c)
-        Module.SAISIE_NOTES -> EcranSaisieNotes(modele)
-        Module.EDT -> EcranEdt(modele, c)
-        Module.MESSAGERIE -> EcranMessagerie(modele)
-        Module.SIGNALER -> EcranSignaler(modele)
-        Module.MATERIEL -> EcranMateriel(modele)
-        Module.FORMULAIRES -> EcranFormulaires(modele)
-        Module.AESH -> EcranMesAccompagnes(modele)
-        Module.MES_AMENAGEMENTS -> EcranMesAmenagements(modele, c)
-        Module.ELEVES_AMENAGES -> EcranElevesAmenages(modele)
-        Module.MES_CONVOCATIONS -> EcranMesConvocations(modele)
-        Module.ELEVES -> EcranEleves(modele)
-        Module.MES_CLASSES -> EcranMesClasses(modele)
-        Module.PROFIL -> EcranProfil(modele, c)
-    }
+    RegistreEcrans.pour(module)?.contenu?.invoke(modele, c, ouvrir)
 }
+
+/** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
+val ecransHistoriques: List<EcranDeclare> = listOf(
+    EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
+    EcranDeclare(Module.APPEL) { m, _, _ -> EcranAppel(m) },
+    EcranDeclare(Module.VIE_SCOLAIRE) { m, _, _ -> EcranVieScolaire(m) },
+    EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
+    EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
+    EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
+    EcranDeclare(Module.SAISIE_NOTES) { m, _, _ -> EcranSaisieNotes(m) },
+    EcranDeclare(Module.EDT) { m, c, _ -> EcranEdt(m, c) },
+    EcranDeclare(Module.MESSAGERIE) { m, _, _ -> EcranMessagerie(m) },
+    EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
+    EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
+    EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
+    EcranDeclare(Module.AUTORISATIONS) { m, _, _ -> EcranAutorisations(m) },
+    EcranDeclare(Module.AESH) { m, _, _ -> EcranMesAccompagnes(m) },
+    EcranDeclare(Module.MES_AMENAGEMENTS) { m, c, _ -> EcranMesAmenagements(m, c) },
+    EcranDeclare(Module.ELEVES_AMENAGES) { m, _, _ -> EcranElevesAmenages(m) },
+    EcranDeclare(Module.MES_CONVOCATIONS) { m, _, _ -> EcranMesConvocations(m) },
+    EcranDeclare(Module.ELEVES) { m, _, _ -> EcranEleves(m) },
+    EcranDeclare(Module.MES_CLASSES) { m, _, _ -> EcranMesClasses(m) },
+    EcranDeclare(Module.PROFIL) { m, c, _ -> EcranProfil(m, c) },
+)
 
 // ---------- Accueil ----------
 
