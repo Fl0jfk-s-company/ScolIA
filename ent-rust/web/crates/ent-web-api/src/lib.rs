@@ -61,6 +61,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens_certifs_ceremonie;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
@@ -162,6 +163,9 @@ pub use ent_types::sante::{
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
+pub use examens_certifs_ceremonie::{
+    CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
+    MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
 pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{

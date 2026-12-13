@@ -1050,6 +1050,10 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2293_assiduite_as10_operations_hors_ligne"),
     // Socle 12, lot AS8 (2294 : dispenses de présence et demandes de dispense ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2294_assiduite_as8_dispenses"),
+    // Socle 38 examens, lot EX14 (2773, certifications : passages et attestations ; **fin de tableau**, règle 38).
+    m!("2773_examens_ex14_certifications"),
+    // Socle 38 examens, lot EX15 (2774, cérémonie de remise : invités, accord, opposition ; **fin de tableau**, règle 38).
+    m!("2774_examens_ex15_ceremonie"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
