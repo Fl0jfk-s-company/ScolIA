@@ -845,6 +845,9 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 ### Socle 23, lot B4 (2026-12-07)
 
 **2464** `conseils_b4_pv` (`cns_pv` : procès-verbal d'un conseil, brouillon puis validé par le président, figé ensuite ; `cns_synthese_delegues` : compte rendu anonyme pour les délégués des parents ; déclencheur `cns_pv_garde` : écriture pendant ou après la séance seulement, rien ne se modifie une fois validé, rien ne se supprime ; RLS). **Fin de tableau** de `migrate.rs` (règle 38). `MIGRATION_TAG` inchangé. +2 tables avec RLS au compteur du test RLS. Plage du socle 23 : 2460–2479 ; 2465–2479 libres (B6 : bulletins).
+
+**2281** `accueil_ac2_remises` (lot AC2 : `ent_accueil_remise`, ajout seul, RLS). Fin de tableau de `migrate.rs`, après 2280. (2282 pris par AC4).
+**2282** `accueil_ac4_alertes` (lot AC4 : `ent_accueil_alerte` levée une seule fois, une alerte ouverte par établissement ; `ent_accueil_alerte_pointage` ajout seul ; RLS). Fin de tableau de `migrate.rs`, après 2281. 2283–2299 libres.
 ### Socle 49 (paie), lot RH1a (2026-12-07)
 **2981** `paie_rh1_salaries` (`ent_rh_employeur`, `ent_rh_salarie` à NIR et IBAN scellés, `ent_rh_salarie_iban_demande` validée par une autre personne, `ent_rh_journal` en ajout seul ; RLS posée dans la migration). Fin de tableau de `migrate.rs`, plage 2980–2999 : 2980 et 2982–2999 libres (2982 pièces du dossier au lot RH1b, 2994 RLS et registre des tables RH suivantes). `MIGRATION_TAG` inchangé. Compte RLS de `tests_rls.rs` : +4.
 

@@ -254,6 +254,11 @@ async fn internat_api_aucune_route_sans_session() {
         // Socle 33, lot VI1c : visio, salle d'un rendez-vous.
         ("POST", format!("/visio/rdv/{id}/rejoindre")),
         ("POST", format!("/visio/rdv/{id}/admettre")),
+        ("GET", "/accueil/alerte".into()),
+        ("POST", "/accueil/alerte".into()),
+        ("POST", format!("/accueil/alerte/{id}/lever")),
+        ("GET", "/accueil/alerte/presents".into()),
+        ("POST", "/accueil/alerte/pointages".into()),
         // Palier I8 : rentrée et installation.
         ("GET", format!("/internat/installation/campagnes?annee_id={id}")),
         ("PUT", "/internat/installation/campagnes".into()),
