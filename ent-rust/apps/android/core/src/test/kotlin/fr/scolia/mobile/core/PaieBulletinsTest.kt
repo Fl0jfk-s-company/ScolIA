@@ -81,6 +81,14 @@ class PaieBulletinsTest {
     }
 
     @Test
+    fun le_pdf_est_telecharge_en_octets_et_la_requete_est_en_liste_blanche() = runTest {
+        val s = FauxServeur(mapOf("GET /rh/moi/bulletins/$id/pdf" to ReponseHttp(200, "", "%PDF-1.4".toByteArray())))
+        val octets = client(s).paieMonBulletinPdf(id)
+        assertEquals("%PDF-1.4", String(octets))
+        assertEquals("GET", s.recues.single().methode)
+    }
+
+    @Test
     fun montants_limites() {
         assertEquals("0,00 €", PaieBulletins.euros(0))
         assertEquals("0,05 €", PaieBulletins.euros(5))

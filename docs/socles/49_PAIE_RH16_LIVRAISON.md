@@ -17,4 +17,4 @@
 - Pas de route générique « émettre un document » pour les autres natures (attestations) : le moteur est prêt, les routes viendront avec les écrans du socle 7.
 - Le dépôt automatique existe côté base (`paie_valider_et_deposer_a` : valide, puis dépose ; la validation reste acquise si le dépôt échoue, rejeu par la route de dépôt) et la route HTTP de validation l'appelle.
 - Le PDF est un bulletin simplifié : les mentions légales de l'employeur (SIRET, convention, congés, cumuls) ne sont pas encore portées par le calcul.
-- Mobile : iOS ouvre le PDF depuis le détail du bulletin (`paieMonBulletinPdf`, feuille de partage, fichier temporaire protégé). Android : chemin et liste blanche prêts (`CheminsPaieBulletins.pdf`), l'écran attend le téléchargement binaire d'`ApiClient` de la PR 509 (non versée).
+- Mobile : iOS ouvre le PDF depuis le détail du bulletin (`paieMonBulletinPdf`, feuille de partage, fichier temporaire protégé). Android : `paieMonBulletinPdf` rend les octets (testé en JVM) ; l'affichage du PDF attend une visionneuse commune avec le coffre (fournisseur de fichiers à déclarer dans le manifeste), non compilable ici.

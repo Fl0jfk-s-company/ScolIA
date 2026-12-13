@@ -51,7 +51,7 @@ object CheminsPaieBulletins {
     const val LISTE = "/rh/moi/bulletins"
     fun detail(id: String) = "/rh/moi/bulletins/${ApiClient.seg(id)}"
 
-    /** Le bulletin en PDF (RH16b) : téléchargement binaire par `ApiClient` (voir la PR du coffre mobile). */
+    /** Le bulletin en PDF (RH16b), téléchargé en octets par `paieMonBulletinPdf`. */
     fun pdf(id: String) = "/rh/moi/bulletins/${ApiClient.seg(id)}/pdf"
 }
 
@@ -62,6 +62,9 @@ suspend fun ApiClient.paieMesBulletins(): List<MonBulletinResume> =
 /** Le détail d'un de mes bulletins (l'ouverture est journalisée par le serveur). */
 suspend fun ApiClient.paieMonBulletin(id: String): MonBulletin =
     get(CheminsPaieBulletins.detail(id), MonBulletin.serializer())
+
+/** Mon bulletin en PDF (RH16b) : octets en mémoire, jamais journalisés ni mis en cache ; l'ouverture est journalisée par le serveur. */
+suspend fun ApiClient.paieMonBulletinPdf(id: String): ByteArray = getOctets(CheminsPaieBulletins.pdf(id))
 
 // ---------- Logique d'écran ----------
 
