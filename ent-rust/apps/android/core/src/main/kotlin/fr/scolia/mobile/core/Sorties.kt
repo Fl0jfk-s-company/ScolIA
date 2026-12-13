@@ -58,6 +58,9 @@ data class DetailSortieFamille(
     @SerialName("point_rendez_vous") val pointRendezVous: String? = null,
     @SerialName("consignes_transport") val consignesTransport: String? = null,
     val etat: String,
+    /** Dernier jour d'inscription (date ISO). */
+    @SerialName("inscription_limite") val inscriptionLimite: String? = null,
+    @SerialName("paiement_modalites") val paiementModalites: String? = null,
     @SerialName("prix_centimes") val prixCentimes: Long? = null,
     @SerialName("cheques_vacances") val chequesVacances: Boolean = false,
     @SerialName("places_restantes") val placesRestantes: Long? = null,
@@ -95,6 +98,12 @@ object Sorties {
         }
     }
 
+    /** `2026-06-05` → `05/06/2026`. */
+    fun date(iso: String): String {
+        val d = iso.take(10).split('-')
+        return if (d.size == 3) "${d[2]}/${d[1]}/${d[0]}" else iso
+    }
+
     fun libelleDestination(d: String) = when (d) {
         "proximite" -> "Sortie de proximité"
         "france" -> "En France"
@@ -112,6 +121,7 @@ object Sorties {
     }
 
     fun libelleParticipant(e: String) = when (e) {
+        "propose" -> "Proposé : inscription à confirmer"
         "inscrit" -> "Inscrit"
         "liste_attente" -> "Sur liste d'attente"
         "pret" -> "Prêt pour le départ"
@@ -174,6 +184,8 @@ object Sorties {
         d.pointRendezVous?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Rendez-vous : $it") }
         d.consignesTransport?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Transport : $it") }
         add("Coût : ${prix(d.prixCentimes)}" + if (d.chequesVacances) " (chèques-vacances acceptés)" else "")
+        d.paiementModalites?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Paiement : $it") }
+        d.inscriptionLimite?.let { add("Inscriptions jusqu'au ${date(it)}") }
         placesRestantes(d.placesRestantes)?.let { add(it) }
         if (d.documentsDemandes.isNotEmpty()) add("Documents demandés : " + d.documentsDemandes.joinToString(", ") { libelleDocument(it) })
     }

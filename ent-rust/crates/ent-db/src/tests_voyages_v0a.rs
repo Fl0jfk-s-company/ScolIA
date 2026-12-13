@@ -218,6 +218,8 @@ impl Cadre {
             point_rendez_vous: Some("Parvis".into()),
             consignes_transport: None,
             places_encadrant_a_pourvoir: 0,
+            inscription_limite: None,
+            paiement_modalites: None,
         }
     }
 
@@ -1180,6 +1182,40 @@ async fn famille_detail_limite_au_lien_parent_enfant() {
         .await
         .unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
+}
+
+#[tokio::test]
+async fn limite_d_inscription_et_modalites_de_paiement() {
+    let Some(c) = Cadre::nouveau().await else {
+        return;
+    };
+    let prof = c.a(c.prof, Role::Prof);
+    let mut sa = c.saisie("Sortie payante", "sans_nuitee");
+    sa.inscription_limite = Some(c.jour - Duration::days(3));
+    sa.paiement_modalites = Some("Trois chèques à l'ordre de l'association".into());
+    let s = c.ent.voyage_creer(&prof, sa.clone()).await.unwrap();
+    assert_eq!(s.inscription_limite, sa.inscription_limite);
+    assert_eq!(
+        s.paiement_modalites.as_deref(),
+        Some("Trois chèques à l'ordre de l'association")
+    );
+    // Une limite après la sortie est refusée.
+    let mut tard = sa.clone();
+    tard.inscription_limite = Some(c.jour + Duration::days(1));
+    assert!(c.ent.voyage_creer(&prof, tard).await.is_err());
+    // La famille de l'enfant inscrit les lit dans le détail.
+    c.jusqu_a_ouverte(s.id).await;
+    c.ent
+        .voyage_participants_ajouter(&prof, s.id, vec![c.eleves[0]])
+        .await
+        .unwrap();
+    let d = c
+        .ent
+        .voyage_famille_detail(&c.a(c.parent, Role::Parent), s.id)
+        .await
+        .unwrap();
+    assert_eq!(d.inscription_limite, sa.inscription_limite);
+    assert_eq!(d.paiement_modalites, sa.paiement_modalites);
 }
 
 // ─────────────────────────── Participants et encadrants ───────────────────────────

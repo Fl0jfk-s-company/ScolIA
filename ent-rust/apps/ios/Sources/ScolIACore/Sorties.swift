@@ -70,6 +70,9 @@ public struct DetailSortieFamille: Decodable, Equatable, Sendable {
     public let pointRendezVous: String?
     public let consignesTransport: String?
     public let etat: String
+    /// Dernier jour d'inscription (date ISO).
+    public let inscriptionLimite: String?
+    public let paiementModalites: String?
     public let prixCentimes: Int64?
     public let chequesVacances: Bool
     public let placesRestantes: Int64?
@@ -77,7 +80,7 @@ public struct DetailSortieFamille: Decodable, Equatable, Sendable {
     public let etapes: [EtapeSortie]
     enum CodingKeys: String, CodingKey {
         case sortieId, titre, objectifs, nature, destination, pays, destinationLibelle, programmeLibelle, debut, fin
-        case pointRendezVous, consignesTransport, etat, prixCentimes, chequesVacances, placesRestantes, documentsDemandes, etapes
+        case pointRendezVous, consignesTransport, etat, inscriptionLimite, paiementModalites, prixCentimes, chequesVacances, placesRestantes, documentsDemandes, etapes
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -94,6 +97,8 @@ public struct DetailSortieFamille: Decodable, Equatable, Sendable {
         pointRendezVous = try c.decodeIfPresent(String.self, forKey: .pointRendezVous)
         consignesTransport = try c.decodeIfPresent(String.self, forKey: .consignesTransport)
         etat = try c.decode(String.self, forKey: .etat)
+        inscriptionLimite = try c.decodeIfPresent(String.self, forKey: .inscriptionLimite)
+        paiementModalites = try c.decodeIfPresent(String.self, forKey: .paiementModalites)
         prixCentimes = try c.decodeIfPresent(Int64.self, forKey: .prixCentimes)
         chequesVacances = try c.decodeIfPresent(Bool.self, forKey: .chequesVacances) ?? false
         placesRestantes = try c.decodeIfPresent(Int64.self, forKey: .placesRestantes)
@@ -142,6 +147,12 @@ public enum Sorties {
         return "Du \(dateHeure(debut)) au \(dateHeure(fin))"
     }
 
+    /// `2026-06-05` → `05/06/2026`.
+    public static func date(_ iso: String) -> String {
+        let d = iso.prefix(10).split(separator: "-")
+        return d.count == 3 ? "\(d[2])/\(d[1])/\(d[0])" : iso
+    }
+
     public static func libelleDestination(_ d: String) -> String {
         switch d {
         case "proximite": return "Sortie de proximité"
@@ -164,6 +175,7 @@ public enum Sorties {
 
     public static func libelleParticipant(_ e: String) -> String {
         switch e {
+        case "propose": return "Proposé : inscription à confirmer"
         case "inscrit": return "Inscrit"
         case "liste_attente": return "Sur liste d'attente"
         case "pret": return "Prêt pour le départ"
@@ -231,6 +243,8 @@ public enum Sorties {
         if let p = net(d.pointRendezVous) { r.append("Rendez-vous : \(p)") }
         if let t = net(d.consignesTransport) { r.append("Transport : \(t)") }
         r.append("Coût : \(prix(d.prixCentimes))" + (d.chequesVacances ? " (chèques-vacances acceptés)" : ""))
+        if let p = net(d.paiementModalites) { r.append("Paiement : \(p)") }
+        if let l = d.inscriptionLimite { r.append("Inscriptions jusqu'au \(date(l))") }
         if let p = placesRestantes(d.placesRestantes) { r.append(p) }
         if !d.documentsDemandes.isEmpty { r.append("Documents demandés : " + d.documentsDemandes.map(libelleDocument).joined(separator: ", ")) }
         return r
