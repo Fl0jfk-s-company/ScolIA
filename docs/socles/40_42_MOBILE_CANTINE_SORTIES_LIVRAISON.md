@@ -1,4 +1,4 @@
-# Mobile famille et élève : menus de la cantine (socle 40) et sorties et voyages (socle 42)
+# Mobile famille et élève : menus de la cantine (40), sorties et voyages (42), compétences (22)
 
 **Date :** 2026-12-13. **Lot :** MB8/MB10 (écrans famille et élève, `LOTS_MOBILE_ET_ECRANS_A_CONCEVOIR.md` §4), deux modules en lecture seule sur des routes serveur déjà versées. Aucune route, table ni migration neuve.
 
@@ -8,11 +8,14 @@
 |---|---|---|---|
 | Menus de la cantine | `GET /menus-cantine?debut=&fin=` | famille, élève | 260 |
 | Sorties et voyages | `GET /voyages/famille` | famille, élève | 270 |
+| Compétences (socle 22, positionnements C2) | `GET /competences/eleves/{id}/positionnements` | famille | 280 |
 
 - **Menus** : la semaine du lundi au dimanche, jour par jour (entrée, plat, dessert, remarques), boutons semaine précédente et suivante. Seuls les menus publiés s'affichent (le serveur filtre déjà ; le client aussi). Dates en français calculées sans la langue de l'appareil, jour courant à Paris.
 - **Sorties** : une ligne par enfant inscrit (titre, période en heure de Paris, destination, point de rendez-vous, état de la sortie, situation de l'enfant). Les propositions, désistements et retraits ne sont pas rendus par le serveur.
 - **Lecture seule** : l'inscription, les autorisations signées et les paiements restent sur le web (D-003). Rien ne passe par le cache hors ligne.
 - Le modèle de module est celui d'Examens : une déclaration par module, une ligne alphabétique dans chacun des quatre registres, aucun fichier existant modifié hors registres.
+
+- **Compétences** : positionnements publiés de l'enfant (élément, composante, date, niveau ou situation), du plus récent au plus ancien ; le serveur ne les rend qu'avec le droit de voir les notes. Lecture seule, rien en cache hors ligne.
 
 ## Vérification
 
