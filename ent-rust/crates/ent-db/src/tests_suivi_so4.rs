@@ -4,7 +4,7 @@ use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::{agent, labo};
 use crate::tests_voyages_v0a::compte;
-use chrono::Duration;
+use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 /// Compte d'élève rattaché à une fiche.
