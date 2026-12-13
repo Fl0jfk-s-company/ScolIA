@@ -14,8 +14,10 @@ mod demandes;
 pub use conservation::PageConservation;
 pub mod modele;
 mod preoccupations;
+mod psychologue;
 pub use demandes::{PageDemandes, PageParler};
 pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};
+pub use psychologue::{PageCommunications, PagePsychologue};
 
 use ent_web_api::{DossierDetailDto, DossierProtectionDto, RetourSaisieDto};
 use ent_web_ui::{

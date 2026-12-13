@@ -66,6 +66,8 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 36, lot SO4 : message facultatif d'une demande d'élève et réponses du destinataire (toujours scellés).
     ("ent_sui_demande", &["message"]),
     ("ent_sui_demande_suite", &["texte"]),
+    // Socle 36, lot SO5 : communication du psychologue à un titulaire (toujours scellée).
+    ("ent_sui_communication", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),

@@ -398,6 +398,9 @@ pub enum Action {
     SuiviRdvGerer,
     /// Conservation : durées, revue des échéances et destruction décidée par un humain (SOC-242).
     SuiviConservationGerer,
+    SuiviPsySaisir,
+    SuiviAccesMajeurGerer,
+    SuiviCommunicationLire,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -1004,7 +1007,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 416] = [
+    pub const TOUTES: [Action; 419] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1381,6 +1384,9 @@ impl Action {
         Action::SuiviDemandeTraiter,
         Action::SuiviRdvGerer,
         Action::SuiviConservationGerer,
+        Action::SuiviPsySaisir,
+        Action::SuiviAccesMajeurGerer,
+        Action::SuiviCommunicationLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1642,6 +1648,9 @@ impl Action {
             Self::SuiviDemandeTraiter => "suivi.demande.traiter",
             Self::SuiviRdvGerer => "suivi.rdv.gerer",
             Self::SuiviConservationGerer => "suivi.conservation.gerer",
+            Self::SuiviPsySaisir => "suivi.psy.saisir",
+            Self::SuiviAccesMajeurGerer => "suivi.acces_majeur.gerer",
+            Self::SuiviCommunicationLire => "suivi.communication.lire",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
@@ -2064,6 +2073,9 @@ impl Action {
             Self::SuiviDemandeTraiter => "Suivi social : recevoir et répondre aux demandes des élèves qui vous sont adressées",
             Self::SuiviRdvGerer => "Suivi social : proposer et tenir des rendez-vous avec des élèves",
             Self::SuiviConservationGerer => "Suivi social : fixer les durées de conservation et détruire à l'échéance",
+            Self::SuiviPsySaisir => "Suivi psychologique : entretiens, suivis, consentements et communications (sans note clinique)",
+            Self::SuiviAccesMajeurGerer => "Suivi social : élève majeur, ouvrir ou retirer l'accès d'un titulaire à ses communications",
+            Self::SuiviCommunicationLire => "Suivi social : lire les communications du psychologue adressées au titulaire",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2577,7 +2589,10 @@ impl Action {
             | Self::SuiviDemandeEmettre
             | Self::SuiviDemandeTraiter
             | Self::SuiviRdvGerer
-            | Self::SuiviConservationGerer => &[Portee::Etablissement],
+            | Self::SuiviConservationGerer
+            | Self::SuiviPsySaisir
+            | Self::SuiviAccesMajeurGerer
+            | Self::SuiviCommunicationLire => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -3562,6 +3577,14 @@ fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Psy {
         d.push((Action::SuiviRdvGerer, Portee::Etablissement));
+        d.push((Action::SuiviPsySaisir, Portee::Etablissement));
+    }
+    // Communications du psychologue : le titulaire les lit ; l'élève (majeur) ouvre ou retire l'accès d'un titulaire.
+    if role == Role::Parent {
+        d.push((Action::SuiviCommunicationLire, Portee::Etablissement));
+    }
+    if role == Role::Eleve {
+        d.push((Action::SuiviAccesMajeurGerer, Portee::Etablissement));
     }
 }
 

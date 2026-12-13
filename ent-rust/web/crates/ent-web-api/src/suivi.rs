@@ -684,3 +684,122 @@ impl ApiClient {
             .await
     }
 }
+
+// ── SO5 : psychologue, coordination ────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EntretienDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub le: NaiveDate,
+    pub duree_minutes: i32,
+    pub nature: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SuiviPsyDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub ouvert_le: DateTime<Utc>,
+    pub clos_le: Option<DateTime<Utc>>,
+    pub eleve_accepte_pastille: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CommunicationRecueDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub envoye_le: DateTime<Utc>,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccesMajeurDto {
+    pub id: Uuid,
+    pub titulaire_user_id: Uuid,
+    pub du: DateTime<Utc>,
+}
+
+impl ApiClient {
+    /// `POST /suivi/psy/entretiens` : enregistre un entretien (jour, durée, nature neutre ; aucune note).
+    pub async fn suivi_psy_entretien(
+        &self,
+        eleve_id: Uuid,
+        le: NaiveDate,
+        duree_minutes: i32,
+        nature: &str,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/psy/entretiens",
+                Some(serde_json::json!({
+                    "eleve_id": eleve_id, "le": le, "duree_minutes": duree_minutes, "nature": nature
+                })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/psy/entretiens`.
+    pub async fn suivi_psy_entretiens(&self) -> Result<Vec<EntretienDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/psy/entretiens", None)
+            .await
+    }
+
+    /// `POST /suivi/psy/suivis` : ouvre un suivi.
+    pub async fn suivi_psy_ouvrir(
+        &self,
+        eleve_id: Uuid,
+        eleve_accepte_pastille: bool,
+    ) -> Result<Uuid, ApiError> {
+        let r: CreeSuiviDto = self
+            .appel(
+                Methode::Post,
+                "/suivi/psy/suivis",
+                Some(serde_json::json!({
+                    "eleve_id": eleve_id, "eleve_accepte_pastille": eleve_accepte_pastille
+                })),
+            )
+            .await?;
+        Ok(r.id)
+    }
+
+    /// `GET /suivi/psy/suivis`.
+    pub async fn suivi_psy_suivis(&self) -> Result<Vec<SuiviPsyDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/psy/suivis", None).await
+    }
+
+    /// `POST /suivi/psy/suivis/{id}/cloture` (204).
+    pub async fn suivi_psy_clore(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/psy/suivis/{id}/cloture"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /suivi/communications/recues` : les communications adressées à ce titulaire.
+    pub async fn suivi_communications_recues(
+        &self,
+    ) -> Result<Vec<CommunicationRecueDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/communications/recues", None)
+            .await
+    }
+
+    /// `GET /suivi/acces-majeur` : les accès que l'élève majeur a ouverts.
+    pub async fn suivi_acces_majeur(&self) -> Result<Vec<AccesMajeurDto>, ApiError> {
+        self.appel(Methode::Get, "/suivi/acces-majeur", None).await
+    }
+
+    /// `POST /suivi/acces-majeur/{id}/revocation` (204).
+    pub async fn suivi_acces_majeur_revoquer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/suivi/acces-majeur/{id}/revocation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+}

@@ -466,9 +466,55 @@ pub fn controle_duree(saisie: &str) -> Result<i32, String> {
     }
 }
 
+/// Nature neutre d'un entretien (aucun libellé clinique, DSOC-12).
+pub fn libelle_nature_entretien(code: &str) -> &'static str {
+    match code {
+        "individuel" => "Entretien individuel",
+        "famille" => "Entretien avec la famille",
+        "orientation" => "Orientation",
+        "urgence" => "Entretien non programmé",
+        "partenaire" => "Échange avec un partenaire",
+        _ => "Entretien",
+    }
+}
+
+pub fn options_nature_entretien() -> Vec<(String, String)> {
+    options(
+        &[
+            "individuel",
+            "famille",
+            "orientation",
+            "urgence",
+            "partenaire",
+        ],
+        libelle_nature_entretien,
+    )
+}
+
+/// Durée d'un entretien en minutes : entier de 5 à 480.
+pub fn controle_duree_entretien(saisie: &str) -> Result<i32, String> {
+    match saisie.trim().parse::<i32>() {
+        Ok(m) if (5..=480).contains(&m) => Ok(m),
+        _ => Err("Saisissez une durée en minutes, de 5 à 480.".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entretien_nature_et_duree() {
+        assert_eq!(options_nature_entretien().len(), 5);
+        assert_eq!(
+            libelle_nature_entretien("urgence"),
+            "Entretien non programmé"
+        );
+        assert_eq!(controle_duree_entretien(" 45 "), Ok(45));
+        assert!(controle_duree_entretien("4").is_err());
+        assert!(controle_duree_entretien("481").is_err());
+        assert!(controle_duree_entretien("abc").is_err());
+    }
 
     #[test]
     fn gestes_selon_l_etat() {

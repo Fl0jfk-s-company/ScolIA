@@ -116,7 +116,7 @@ pub struct RdvAgenda {
 }
 
 impl PgEnt {
-    async fn dem_exiger(
+    pub(crate) async fn dem_exiger(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -134,7 +134,7 @@ impl PgEnt {
     }
 
     /// Élève rattaché au compte (profil élève), sinon `Forbidden`.
-    async fn dem_eleve_du_compte(
+    pub(crate) async fn dem_eleve_du_compte(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
         acteur: Uuid,
@@ -211,7 +211,7 @@ impl PgEnt {
         Ok(r)
     }
 
-    async fn dem_niveau_n1(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn dem_niveau_n1(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_sui_niveau WHERE etablissement_id = $1 AND niveau = 'n1' AND actif)",
         )

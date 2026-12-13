@@ -8,7 +8,7 @@ use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 /// Compte d'élève rattaché à une fiche.
-async fn eleve_compte(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
+pub(crate) async fn eleve_compte(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     let user = compte(ent, etab, "eleve").await;
     sqlx::query(
         "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)",
