@@ -20,6 +20,7 @@ ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
 ent-discipline = { path = "../ent-discipline" }
 ent-visio = { path = "../ent-visio" }
+ent-ia = { path = "../ent-ia" }
 ent-mail = { path = "../ent-mail" }
 ent-sms = { path = "../ent-sms" }
 ent-push = { path = "../ent-push" }
@@ -31,6 +32,9 @@ ent-reprise = { path = "../ent-reprise" }
 ent-pdf = { path = "../ent-pdf" }
 # Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
 ent-paie = { path = "../ent-paie" }
+# Échéances légales du personnel (socle 49, RH6a/RH6b) : calculs purs, et dates civiles de la DSN.
+ent-rh-echeances = { path = "../ent-rh-echeances" }
+ent-dsn = { path = "../ent-dsn" }
 # Types JSON partagés (S2-7 : les services d'évaluation produisent directement ces DTO).
 ent-types = { path = "../ent-types" }
 serde = { workspace = true }

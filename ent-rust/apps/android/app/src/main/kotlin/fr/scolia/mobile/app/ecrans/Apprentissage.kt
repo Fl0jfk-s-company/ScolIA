@@ -1,0 +1,96 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.Ligne
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.AlerteMobile
+import fr.scolia.mobile.core.Apprentissage
+import fr.scolia.mobile.core.ContratSuiviMobile
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MonContrat
+import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.alertesApprentissage
+import fr.scolia.mobile.core.contratsSuivis
+import fr.scolia.mobile.core.mesContratsApprentissage
+import fr.scolia.mobile.core.monLivret
+
+// Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le formateur voit
+// les contrats suivis et les alertes. Aucune saisie ici : tout ce qui écrit reste sur le web (D-003). 403 et 404 sans oracle.
+
+private fun <T> directe(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
+
+private suspend fun <T> sansOracle(vide: T, lire: suspend () -> T): T = try {
+    lire()
+} catch (e: ErreurApi.Interdit) {
+    vide
+} catch (e: ErreurApi.Introuvable) {
+    vide
+}
+
+@Composable
+fun EcranApprentissage(modele: AppModele, profil: Profil) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Apprentissage")
+        if (profil == Profil.PERSONNEL) Suivi(modele) else MesContrats(modele)
+    }
+}
+
+@Composable
+private fun MesContrats(modele: AppModele) {
+    val client = modele.client!!
+    Chargeur("apprentissage-mes-contrats", modele::sessionPerdue, { directe(sansOracle<List<MonContrat>>(emptyList()) { client.mesContratsApprentissage() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucun contrat d'apprentissage.")
+        liste.forEach { c -> UnContrat(modele, c) }
+    }
+}
+
+@Composable
+private fun UnContrat(modele: AppModele, c: MonContrat) {
+    val client = modele.client!!
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Ligne(c.diplomeCode, "du ${dateFr(c.debut)} au ${dateFr(c.fin)}", droite = Apprentissage.libelleEtatContrat(c.etat))
+        Text("Visites en entreprise", style = MaterialTheme.typography.titleSmall)
+        if (c.visites.isEmpty()) Text("Aucune visite prévue.")
+        c.visites.forEach { v -> Ligne(dateFr(v.prevueLe), v.lieu?.takeIf { it.isNotBlank() }, droite = Apprentissage.libelleEtatVisite(v.etat)) }
+        Text("Entretiens tripartites", style = MaterialTheme.typography.titleSmall)
+        if (c.entretiens.isEmpty()) Text("Aucun entretien.")
+        c.entretiens.forEach { e -> Ligne(dateFr(e.tenuLe), Apprentissage.libelleEntretien(e)) }
+        Text("Mon livret", style = MaterialTheme.typography.titleSmall)
+        Chargeur("apprentissage-livret-${c.id}", modele::sessionPerdue, { directe(sansOracle(emptyList()) { client.monLivret(c.id) }) }) { lignes, _ ->
+            if (lignes.isEmpty()) Text("Le livret est vide.")
+            lignes.forEach { l ->
+                Ligne("${l.elementLibelle} (${Apprentissage.libelleRole(l.role)})", "${dateFr(l.observeLe)} — ${l.appreciation}", droite = Apprentissage.niveau(l.niveau))
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun Suivi(modele: AppModele) {
+    val client = modele.client!!
+    Text("Alertes à traiter", style = MaterialTheme.typography.titleSmall)
+    Chargeur("apprentissage-alertes", modele::sessionPerdue, { directe(sansOracle<List<AlerteMobile>>(emptyList()) { client.alertesApprentissage() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucune alerte ouverte.")
+        liste.forEach { a -> Ligne(Apprentissage.libelleNature(a.nature), a.description) }
+    }
+    Text("Apprentis suivis", style = MaterialTheme.typography.titleSmall)
+    Chargeur("apprentissage-suivis", modele::sessionPerdue, { directe(sansOracle<List<ContratSuiviMobile>>(emptyList()) { client.contratsSuivis() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucun contrat suivi.")
+        liste.forEach { c -> Ligne("${c.prenom} ${c.nom}", "${c.diplomeCode} — du ${dateFr(c.debut)} au ${dateFr(c.fin)}", droite = Apprentissage.libelleEtatContrat(c.etat)) }
+    }
+}

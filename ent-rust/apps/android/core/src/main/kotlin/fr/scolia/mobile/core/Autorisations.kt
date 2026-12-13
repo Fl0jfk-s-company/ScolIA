@@ -1,0 +1,122 @@
+package fr.scolia.mobile.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+// ---------- Autorisations et consentements de la famille (socle 18, accords) ----------
+// Sources : `ent-db/src/accords.rs` (`MesAccordsSujet`, `MonAccord`, `MonUsage`, `DecisionSaisie`, `MaDecision`),
+// `ent-api/src/accords_s18.rs` (`GET /accords/mes`, `POST /accords/decider`, `POST /accords/retirer`). Le décideur ne voit
+// que **sa** décision, jamais celle d'un autre responsable (R-FC16) ; le serveur juge la qualité du décideur, la version
+// du texte et chaque usage. La rédaction, les usages et les grilles de classe restent sur le web (D-003).
+
+/** Un usage d'un accord (publication de la photo sur le site, sortie…). `maDecision` : `true` accordé, `false` refusé ou retiré, absent = jamais décidé. */
+@Serializable
+data class MonUsage(
+    val code: String,
+    val libelle: String,
+    @SerialName("ma_decision") val maDecision: Boolean? = null,
+    @SerialName("decide_le") val decideLe: String? = null,
+    /** Décidé sur l'objet, pas sur cet usage (ajouté depuis) : à renouveler. */
+    @SerialName("a_renouveler") val aRenouveler: Boolean = false,
+)
+
+@Serializable
+data class MonAccord(
+    @SerialName("objet_code") val objetCode: String,
+    val libelle: String,
+    val nature: String = "",
+    @SerialName("version_courante") val versionCourante: Int = 1,
+    val texte: String = "",
+    @SerialName("texte_provisoire") val texteProvisoire: Boolean = false,
+    val usages: List<MonUsage> = emptyList(),
+    val qualite: String = "",
+)
+
+/** `GET /accords/mes` : les accords d'un sujet (un enfant de la famille, ou la personne elle-même quand `eleveId` est absent). */
+@Serializable
+data class MesAccordsSujet(
+    @SerialName("eleve_id") val eleveId: String? = null,
+    val prenom: String = "",
+    val accords: List<MonAccord> = emptyList(),
+)
+
+@Serializable
+data class ChoixUsageBody(val code: String, val accorde: Boolean)
+
+/** Corps de `POST /accords/decider`. */
+@Serializable
+data class DecisionBody(
+    @SerialName("objet_code") val objetCode: String,
+    @SerialName("eleve_id") val eleveId: String? = null,
+    val usages: List<ChoixUsageBody>,
+)
+
+/** Corps de `POST /accords/retirer` : sans `usages`, tout l'accord est retiré. */
+@Serializable
+data class RetraitBody(
+    @SerialName("objet_code") val objetCode: String,
+    @SerialName("eleve_id") val eleveId: String? = null,
+)
+
+/** Réponse de décision et de retrait : seulement **ma** décision (les usages `[code, bool]` ne sont pas lus). */
+@Serializable
+data class MaDecision(
+    @SerialName("decision_id") val decisionId: String = "",
+    val decision: String = "",
+    val qualite: String = "",
+    val version: Int = 0,
+)
+
+/** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
+object Autorisations {
+    const val MESSAGE_COUPURE = "La connexion a échoué : votre choix n'est peut-être pas enregistré. Renvoyez-le sans le modifier (il ne sera pas enregistré deux fois) ou rouvrez l'écran pour vérifier."
+
+    /** Choix proposé au départ : ma décision connue ; `null` pour un usage jamais décidé ou à renouveler (il faut décider). */
+    fun choixInitial(a: MonAccord): Map<String, Boolean> =
+        a.usages.filter { it.maDecision != null && !it.aRenouveler }.associate { it.code to it.maDecision!! }
+
+    /** Tous les usages doivent avoir un choix explicite avant l'envoi (jamais d'accord par défaut). */
+    fun complet(a: MonAccord, choix: Map<String, Boolean>): Boolean = a.usages.isNotEmpty() && a.usages.all { it.code in choix }
+
+    /** Rien à envoyer si le choix est identique à ma décision déjà enregistrée. */
+    fun modifie(a: MonAccord, choix: Map<String, Boolean>): Boolean =
+        a.usages.any { choix[it.code] != it.maDecision || it.aRenouveler }
+
+    fun corps(a: MonAccord, eleveId: String?, choix: Map<String, Boolean>) =
+        DecisionBody(a.objetCode, eleveId, a.usages.filter { it.code in choix }.map { ChoixUsageBody(it.code, choix.getValue(it.code)) })
+
+    fun corpsRetrait(a: MonAccord, eleveId: String?) = RetraitBody(a.objetCode, eleveId)
+
+    /** Un retrait n'a de sens que s'il existe un accord donné. */
+    fun retraitPossible(a: MonAccord) = a.usages.any { it.maDecision == true }
+
+    fun libelleUsage(u: MonUsage, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = when {
+        u.aRenouveler -> "À renouveler"
+        u.maDecision == true -> "Accordé" + (u.decideLe?.let { " le ${Individu.dateHeure(it, zone).substringBefore(" à")}" } ?: "")
+        u.maDecision == false -> "Refusé" + (u.decideLe?.let { " le ${Individu.dateHeure(it, zone).substringBefore(" à")}" } ?: "")
+        else -> "À décider"
+    }
+
+    /** Nombre d'usages qui attendent une décision (pastille). */
+    fun aDecider(l: List<MesAccordsSujet>): Int = l.sumOf { s -> s.accords.sumOf { a -> a.usages.count { it.maDecision == null || it.aRenouveler } } }
+
+    fun intentionDecider(c: DecisionBody) =
+        "accord:${c.objetCode}:${c.eleveId.orEmpty()}:" + c.usages.joinToString(",") { "${it.code}=${it.accorde}" }
+
+    fun intentionRetirer(c: RetraitBody) = "accord-retrait:${c.objetCode}:${c.eleveId.orEmpty()}"
+
+    fun libelleResultat(retrait: Boolean) = if (retrait) "Votre accord est retiré." else "Votre choix est enregistré."
+}
+
+// ---------- Appels ----------
+
+suspend fun ApiClient.mesAccords(): List<MesAccordsSujet> =
+    get("/accords/mes", ListSerializer(MesAccordsSujet.serializer()))
+
+/** `cle` : même clé pour la même décision tant que l'issue est incertaine (voir `ClesIntention`). */
+suspend fun ApiClient.deciderAccord(corps: DecisionBody, cle: String? = null): MaDecision =
+    post("/accords/decider", json.encodeToString(DecisionBody.serializer(), corps), MaDecision.serializer(), cle = cle)
+
+suspend fun ApiClient.retirerAccord(corps: RetraitBody, cle: String? = null): MaDecision =
+    post("/accords/retirer", json.encodeToString(RetraitBody.serializer(), corps), MaDecision.serializer(), cle = cle)
