@@ -22,6 +22,7 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
 mod auth;
@@ -62,15 +63,26 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod finances;
 mod finances_comptes;
+pub mod finances_grilles;
 mod frm;
 mod inclusion;
 mod individu;
 mod inscriptions;
 mod journee_vs;
 mod materiel;
+mod orientation;
+mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+pub use orientation::{
+    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
+    LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
+    TypeActiviteOri,
+};
 pub use personnels_invitation::SaisieAcceptation;
+mod paie_rh;
+mod paie_rh12;
+mod paie_rh6;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
@@ -79,6 +91,8 @@ mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+pub mod restauration;
+mod retards;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
@@ -127,6 +141,7 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
@@ -149,7 +164,15 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
-pub use bourses::{CampagneBourse, DossierBourse, DossierBourseFamille};
+pub use apprentissage_suivi::{
+    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
+    ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
+};
+pub use bourses::{
+    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
+    PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{

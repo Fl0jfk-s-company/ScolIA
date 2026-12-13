@@ -3,7 +3,7 @@
 
 use crate::controle::{controler_texte, nir_valide, siret_valide};
 use crate::date::Date;
-use crate::generation::{rubriques, texte_de};
+use crate::generation::{nettoyer, rubriques, texte_de};
 use crate::types::*;
 use ent_paie::empreinte::sha256_hex;
 
@@ -34,8 +34,10 @@ pub enum Evenement {
 pub struct Signalement {
     /// Enveloppe : logiciel, émetteur, établissement, mois du fait. Les organismes et versements sont ignorés.
     pub cadre: Declaration,
-    /// Individu et contrat concernés (un seul contrat).
+    /// Individu concerné (toutes ses données de versement sont ignorées).
     pub individu: Individu,
+    /// Numéro du contrat concerné par l'événement.
+    pub contrat: String,
     pub evenement: Evenement,
     pub connaissance: Date,
 }
@@ -74,7 +76,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
     ind.bases.clear();
     ind.cotisations.clear();
     ind.versements.clear();
-    ind.contrats.truncate(1);
+    ind.contrats.retain(|c| c.numero == s.contrat);
     cadre.individus = vec![ind.clone()];
     let mut l = rubriques(&cadre);
     for (n, v) in l.iter_mut() {
@@ -83,7 +85,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
         }
     }
     let mut ev: Vec<(String, String)> = Vec::new();
-    let mut p = |n: &str, v: String| ev.push((n.to_string(), v));
+    let mut p = |n: &str, v: String| ev.push((n.to_string(), nettoyer(&v)));
     match &s.evenement {
         Evenement::Arret {
             motif,
@@ -157,7 +159,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
             "INDIVIDU_SANS_CONTRAT",
             Gravite::Bloquante,
             "S21.G00.40.009",
-            "le signalement porte sur un contrat",
+            "le contrat du signalement n'existe pas pour cet individu",
         ));
     }
     let debut = ind.contrats.first().map(|c| c.debut);
