@@ -89,6 +89,7 @@ mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+mod registre_statistiques;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
@@ -150,6 +151,10 @@ pub use ent_types::sante::{
     OuvrirDispositifBody, PaiARevoirDto, PaiBaseDto, PaiCompletDto, PassageSanteDto,
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
+};
+pub use registre_statistiques::{
+    adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
+    StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
 };
 pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{

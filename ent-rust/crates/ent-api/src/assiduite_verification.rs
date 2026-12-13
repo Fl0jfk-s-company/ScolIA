@@ -50,6 +50,12 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/appels/{appel_id}/lot-hors-ligne", post(appel_lot_hors_ligne))
         .route("/assiduite/conflits-hors-ligne", get(conflits_hors_ligne))
         .route("/assiduite/conflits-hors-ligne/{operation_id}/decision", post(conflit_trancher))
+        .route("/assiduite/registre", get(registre_appel))
+        .route("/assiduite/registre.csv", get(registre_appel_csv))
+        .route("/assiduite/classes/absences-periode", get(absences_periode_classe))
+        .route("/assiduite/eleves/{eleve_id}/absences-periode", get(absences_periode))
+        .route("/assiduite/eleves/{eleve_id}/export-employeur.csv", get(export_employeur_csv))
+        .route("/assiduite/statistiques", get(statistiques))
         .route("/assiduite/dispenses", get(dispenses).post(dispense_poser))
         .route("/assiduite/dispenses/{id}/terminer", post(dispense_terminer))
         .route("/assiduite/dispenses/famille", get(dispenses_famille))
@@ -419,4 +425,50 @@ async fn dispense_decider(State(st): State<AppState>, s: EntSession, Path(id): P
 async fn dispense_cibles(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::CibleDispense>>> {
     let Some(eleve) = f.eleve_id else { return Err(map_db(ent_db::EntDbError::SaisieInvalide("eleve_id obligatoire"))) };
     st.ent.dispense_cibles_for_actor(s.etablissement_id, s.user_id, &s.role, eleve).await.map(Json).map_err(map_db)
+}
+
+// ── Socle 12, lot AS11b : registre d'appel, absences d'une période, employeur, statistiques ─────────────
+
+#[derive(Deserialize)]
+struct PeriodeClasseQ {
+    classe: Option<String>,
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+fn csv_reponse(nom: &'static str, corps: String) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        corps,
+    )
+}
+
+async fn registre_appel(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<Json<Vec<ent_db::assiduite_as11b::LigneRegistre>>> {
+    st.ent.registre_appel_for_actor(s.etablissement_id, s.user_id, &s.role, q.classe.as_deref().unwrap_or(""), q.du, q.au).await.map(Json).map_err(map_db)
+}
+
+async fn registre_appel_csv(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<impl IntoResponse> {
+    let l = st.ent.registre_appel_export_for_actor(s.etablissement_id, s.user_id, &s.role, q.classe.as_deref().unwrap_or(""), q.du, q.au).await.map_err(map_db)?;
+    Ok(csv_reponse("registre-appel.csv", ent_db::assiduite_as11b::registre_csv(&l)))
+}
+
+async fn absences_periode_classe(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<Json<Vec<ent_db::assiduite_as11b::AbsencesPeriode>>> {
+    st.ent.absences_periode_classe_for_actor(s.etablissement_id, s.user_id, &s.role, q.classe.as_deref().unwrap_or(""), q.du, q.au).await.map(Json).map_err(map_db)
+}
+
+async fn absences_periode(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Query(q): Query<PeriodeClasseQ>) -> Res<Json<ent_db::assiduite_as11b::AbsencesPeriode>> {
+    st.ent.absences_periode_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, q.du, q.au).await.map(Json).map_err(map_db)
+}
+
+async fn export_employeur_csv(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Query(q): Query<PeriodeClasseQ>) -> Res<impl IntoResponse> {
+    let (nom, l) = st.ent.employeur_export_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, q.du, q.au).await.map_err(map_db)?;
+    Ok(csv_reponse("absences-apprenti.csv", ent_db::assiduite_as11b::employeur_csv(&nom, &l)))
+}
+
+async fn statistiques(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<Json<ent_db::assiduite_as11b::Statistiques>> {
+    st.ent.statistiques_assiduite_for_actor(s.etablissement_id, s.user_id, &s.role, q.du, q.au).await.map(Json).map_err(map_db)
 }
