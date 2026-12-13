@@ -66,6 +66,7 @@ mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
 mod frm;
+mod ia;
 mod inclusion;
 mod individu;
 mod inscriptions;
@@ -231,6 +232,7 @@ pub use ent_types::edt::EdtCreneauDto as Creneau;
 pub use ent_types::finances as types_finances;
 /// Types des comptes payeurs (socle 24, F1 et F2), partagés avec `ent-api`.
 pub use ent_types::finances_comptes as finances_comptes_types;
+pub use ent_types::ia as ia_types;
 /// Types des inscriptions (S2-3), partagés avec `ent-api`.
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::portail as types_portail;

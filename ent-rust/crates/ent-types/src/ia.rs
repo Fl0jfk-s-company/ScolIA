@@ -1,0 +1,203 @@
+//! Socle 30 (assistant IA) : contrat JSON des routes `/ia/*` d'`ent-api`.
+//!
+//! Aucun contenu d'échange n'est conservé : la réponse d'une tâche n'existe que dans la réponse HTTP (R-CH10, R-CH14).
+
+use serde::{Deserialize, Serialize};
+
+/// Une tâche de l'assistant telle que la voit le profil de la personne.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TacheEtatDto {
+    pub code: String,
+    pub avec_modele: bool,
+    pub ouverte: bool,
+}
+
+/// `GET /ia/etat` : de quoi dessiner le panneau (tout le personnel).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatIaDto {
+    pub actif: bool,
+    /// La clé du fournisseur est-elle posée dans l'environnement d'exploitation ? (la clé ne sort jamais)
+    pub modele_branche: bool,
+    /// Mention permanente « vous échangez avec un assistant automatique » (art. 50 du règlement européen).
+    pub mention: String,
+    pub conservation_jours: u8,
+    pub taches: Vec<TacheEtatDto>,
+}
+
+/// `GET /ia/reglages` : réglages de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesIaDto {
+    pub actif: bool,
+    pub conservation_jours: u8,
+    pub mention_retirable: bool,
+    pub formation_obligatoire: bool,
+    pub plafond_mensuel_centimes: u32,
+    pub quota_personnel_jour: u16,
+    pub quota_famille_jour: u16,
+    pub quota_eleve_jour: u16,
+}
+
+/// `PUT /ia/reglages` : seuls les champs renseignés changent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifReglagesIaBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actif: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conservation_jours: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mention_retirable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formation_obligatoire: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plafond_mensuel_centimes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_personnel_jour: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_famille_jour: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_eleve_jour: Option<u16>,
+}
+
+/// `PUT /ia/taches-ouvertes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OuvrirTacheIaBody {
+    pub tache: String,
+    pub profil: String,
+    pub ouverte: bool,
+    /// `N1`, `N2` ou `N3` : le niveau ne fait que monter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub niveau_minimal: Option<String>,
+}
+
+/// `GET` et `PUT /ia/fournisseur`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FournisseurIaDto {
+    pub code: String,
+    pub cle_presente: bool,
+    pub modele_en_vigueur: Option<String>,
+}
+
+/// `PUT /ia/fournisseur`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerFournisseurIaBody {
+    pub actif: bool,
+}
+
+/// `POST /ia/taches/{tache}` : le texte confié à l'assistant (jamais l'historique : le serveur n'en reçoit pas).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandeTacheIaBody {
+    #[serde(default)]
+    pub texte: String,
+}
+
+/// Réponse d'une tâche.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReponseTacheIaDto {
+    pub tache: String,
+    /// `avec_modele` ou `sans_modele`.
+    pub mode: String,
+    pub texte: String,
+    pub mention: String,
+}
+
+/// Longueur maximale du texte confié à l'assistant.
+pub const TEXTE_IA_MAX: usize = 4000;
+
+/// `GET /ia/journal` : une ligne du journal de l'IA (jamais de contenu).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneJournalIaDto {
+    pub id: uuid::Uuid,
+    pub acteur_user_id: uuid::Uuid,
+    pub profil: String,
+    pub tache_code: String,
+    pub mode: String,
+    pub decision: String,
+    pub fournisseur_code: Option<String>,
+    pub jetons_entree: Option<i32>,
+    pub jetons_sortie: Option<i32>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Filtres de `GET /ia/journal` : `limite` (200 au plus) et `avant` pour la page suivante.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreJournalIaQuery {
+    #[serde(default)]
+    pub limite: Option<i64>,
+    #[serde(default)]
+    pub avant: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// `POST /ia/conversations` : ouvre une conversation (sur un élève, ou sans).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleConversationIaDto {
+    #[serde(default)]
+    pub eleve_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub titre: String,
+}
+
+/// Une conversation, sans ses messages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationIaDto {
+    pub id: uuid::Uuid,
+    pub eleve_id: Option<uuid::Uuid>,
+    pub titre: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub maj_le: chrono::DateTime<chrono::Utc>,
+    /// Date d'effacement automatique (la conversation disparaît ensuite).
+    pub effacer_apres: chrono::DateTime<chrono::Utc>,
+}
+
+/// Un message d'une conversation (`auteur` : `personne` ou `assistant`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageIaDto {
+    pub rang: i32,
+    pub auteur: String,
+    pub contenu: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// `GET /ia/conversations/{id}` : relue en base, jamais fournie par le client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationCompleteIaDto {
+    pub conversation: ConversationIaDto,
+    pub messages: Vec<MessageIaDto>,
+    pub mention: String,
+}
+
+/// `POST /ia/conversations/{id}/messages`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauMessageIaDto {
+    pub texte: String,
+}
+
+/// `GET|PUT /ia/preferences` : listes fermées (ton : `neutre`, `court`, `detaille` ; langue : code à deux ou trois lettres).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreferenceIaDto {
+    pub ton: String,
+    pub langue: String,
+}
+
+/// Filtre de `GET /ia/conversations`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreConversationsIaQuery {
+    #[serde(default)]
+    pub limite: Option<i64>,
+}
+
+/// `GET /ia/consommation` : mon quota du jour et le plafond du mois de l'établissement (compteurs, jamais de contenu).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsommationIaDto {
+    pub appels_aujourdhui: i64,
+    pub quota_jour: i64,
+    pub quota_restant: i64,
+    pub jetons_entree_mois: i64,
+    pub jetons_sortie_mois: i64,
+    /// Estimation prudente (surestimée) ; la facture du fournisseur fait foi.
+    pub cout_estime_mois_centimes: u64,
+    pub plafond_mensuel_centimes: i64,
+}

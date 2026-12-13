@@ -47,6 +47,19 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 0,
         version_consignes: 1,
     },
+    // Rédaction : le texte tapé par la personne est reformulé. Aucune donnée d'élève n'est jointe (C0) ; seul le texte saisi part chez le
+    // fournisseur. La capacité appelée est l'état de l'assistant (C0), la seule disponible tant qu'aucun socle n'a déclaré les siennes.
+    Tache {
+        code: "texte.reformuler",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 1500,
+        version_consignes: 1,
+    },
 ];
 
 pub fn tache(code: &str) -> Option<&'static Tache> {

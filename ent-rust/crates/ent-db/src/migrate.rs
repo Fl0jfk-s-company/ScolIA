@@ -1034,6 +1034,14 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 30 (assistant IA), lot CH1 (plage 2600–2619) : réglages de l'IA de l'établissement, désactivée par défaut (2600). **Fin de
     // tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2600_ia_reglages"),
+    // Socle 30, lot CH4b : marque « hors IA » d'un élève (2605). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2605_ia_exclusion"),
+    // Socle 30, lot CH2 : journal de l'IA en ajout seul, sans contenu, et marque d'origine du journal métier (2601). Fin de tableau, règle 38.
+    m!("2601_ia_journal"),
+    // Socle 30, lots CH5a (2606 : conversations ; 2607 : préférences et formation) et CH11 (2604 : compteurs de consommation, reconstructibles depuis le journal). Fin de tableau, règle 38.
+    m!("2604_ia_consommation"),
+    m!("2606_ia_conversations"),
+    m!("2607_ia_preferences"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2613_bourses_b4_echeances"),
     // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.

@@ -152,3 +152,26 @@ pub fn decider(etat: &Etat<'_>, acteur: &Acteur<'_>, tache: &Tache) -> Result<De
     };
     Ok(Decision { mode, plancher })
 }
+
+/// Coût estimé en centimes d'euro pour un volume de jetons. **Estimation prudente** (surestimée) : 1 centime pour 10 000 jetons, entrée et
+/// sortie confondues, arrondi au centime supérieur. Sert au plafond mensuel ; la facture du fournisseur fait foi.
+pub fn cout_estime_centimes(jetons_entree: u64, jetons_sortie: u64) -> u64 {
+    jetons_entree.saturating_add(jetons_sortie).div_ceil(10_000)
+}
+
+#[cfg(test)]
+mod tests_cout {
+    use super::cout_estime_centimes;
+
+    #[test]
+    fn cout_arrondi_au_centime_superieur() {
+        assert_eq!(cout_estime_centimes(0, 0), 0);
+        assert_eq!(cout_estime_centimes(1, 0), 1);
+        assert_eq!(cout_estime_centimes(5_000, 5_000), 1);
+        assert_eq!(cout_estime_centimes(5_000, 5_001), 2);
+        assert_eq!(
+            cout_estime_centimes(u64::MAX, u64::MAX),
+            u64::MAX.div_ceil(10_000)
+        );
+    }
+}

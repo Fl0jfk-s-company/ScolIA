@@ -1,0 +1,111 @@
+//! Logique pure de l'écran de l'assistant (testée sans navigateur).
+
+use ent_web_api::ia_types::TEXTE_IA_MAX;
+
+pub const TACHE_REFORMULER: &str = "texte.reformuler";
+
+/// Libellé lisible d'une tâche ; un code inconnu s'affiche tel quel (jamais d'erreur d'écran).
+pub fn libelle_tache(code: &str) -> String {
+    match code {
+        "texte.reformuler" => "Reformuler un texte".to_string(),
+        "assistant.etat" => "État de l'assistant".to_string(),
+        "assistant.journal" => "Résumé du journal de l'assistant".to_string(),
+        autre => autre.to_string(),
+    }
+}
+
+/// Texte recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
+pub fn reformulation_recevable(texte: &str) -> Result<(), &'static str> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return Err("Saisissez le texte à reformuler.");
+    }
+    if t.chars().count() > TEXTE_IA_MAX {
+        return Err("Le texte est trop long : 4 000 caractères au plus.");
+    }
+    Ok(())
+}
+
+/// Longueur maximale d'un message de conversation (le serveur recontrôle).
+pub const MESSAGE_IA_MAX: usize = 4000;
+
+/// Tons de réponse proposés (liste fermée, identique à la base).
+pub const TONS: [&str; 3] = ["neutre", "court", "detaille"];
+
+pub fn libelle_ton(code: &str) -> String {
+    match code {
+        "neutre" => "Neutre".to_string(),
+        "court" => "Court".to_string(),
+        "detaille" => "Détaillé".to_string(),
+        autre => autre.to_string(),
+    }
+}
+
+/// Auteur lisible d'un message de conversation.
+pub fn auteur_lisible(code: &str) -> &'static str {
+    if code == "assistant" {
+        "Assistant (généré automatiquement)"
+    } else {
+        "Vous"
+    }
+}
+
+/// Titre d'une conversation, avec un titre par défaut quand il est vide.
+pub fn titre_affiche(titre: &str) -> String {
+    let t = titre.trim();
+    if t.is_empty() {
+        "Conversation sans titre".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+/// Message recevable avant envoi : non vide, borné.
+pub fn message_recevable(texte: &str) -> Result<(), &'static str> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return Err("Saisissez votre message.");
+    }
+    if t.chars().count() > MESSAGE_IA_MAX {
+        return Err("Le message est trop long : 4 000 caractères au plus.");
+    }
+    Ok(())
+}
+
+/// Montant en euros, virgule décimale (« 50,00 € »).
+pub fn euros(centimes: u32) -> String {
+    format!("{},{:02} €", centimes / 100, centimes % 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texte_vide_ou_trop_long_refuse() {
+        assert!(reformulation_recevable("   ").is_err());
+        assert!(reformulation_recevable("Bonjour").is_ok());
+        assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX)).is_ok());
+        assert!(reformulation_recevable(&"a".repeat(TEXTE_IA_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn conversation_libelles_et_messages() {
+        assert_eq!(titre_affiche("  "), "Conversation sans titre");
+        assert_eq!(titre_affiche("Mon sujet"), "Mon sujet");
+        assert_eq!(auteur_lisible("personne"), "Vous");
+        assert!(auteur_lisible("assistant").contains("automatiquement"));
+        assert!(message_recevable("").is_err());
+        assert!(message_recevable("Bonjour").is_ok());
+        assert!(message_recevable(&"a".repeat(MESSAGE_IA_MAX + 1)).is_err());
+        assert_eq!(libelle_ton("detaille"), "Détaillé");
+    }
+
+    #[test]
+    fn libelles_et_euros() {
+        assert_eq!(libelle_tache("texte.reformuler"), "Reformuler un texte");
+        assert_eq!(libelle_tache("inconnue.x"), "inconnue.x");
+        assert_eq!(euros(5000), "50,00 €");
+        assert_eq!(euros(1205), "12,05 €");
+    }
+}

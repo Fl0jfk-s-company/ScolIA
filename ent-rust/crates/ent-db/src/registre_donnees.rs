@@ -1104,9 +1104,22 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_habilitation_signature", "personnels", Portee::Etablissement).perso().export(),
     // Socle 30 (assistant IA), lot CH1 (2600) : réglages de l'IA de l'établissement (coupe-circuit, fournisseurs autorisés, tâches ouvertes,
     // ouverture aux familles et aux élèves, langues). Aucun contenu d'échange ici (conversations : CH5).
+    // CH4b (2605) : marque « hors IA » d'un élève (R-CH31) ; suit l'élève, exportée avec son dossier.
+    // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
+    // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
+    // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
+    t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_exclusion", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_ia_formation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_fournisseur_autorise", "conformite", Portee::Etablissement),
+    t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_journal_capacite", "conformite", Portee::Etablissement),
+    t("ent_ia_journal_donnee", "conformite", Portee::Etablissement),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
+    t("ent_ia_message", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),
+    t("ent_ia_preference", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_reglage", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_tache_ouverte", "conformite", Portee::Etablissement),
     // MB1 (2227) : registre d'idempotence des écritures (réponses rejouées 24 h) ; jamais exporté (réponses d'API,

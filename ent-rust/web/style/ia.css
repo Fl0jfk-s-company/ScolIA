@@ -1,0 +1,10 @@
+/* Socle 30 : assistant IA (`modules/ia`). */
+.ia-section { max-width: 52rem; }
+.ia-reponse { white-space: pre-wrap; padding: var(--espace-3, 0.75rem); border: 1px solid var(--bordure, #d0d5dd); border-radius: 0.5rem; background: var(--fond-doux, #f8fafc); }
+.ia-mention { font-size: 0.875rem; color: var(--texte-doux, #475467); }
+.ia-reglages { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin-top: 1rem; }
+.ia-reglages dt { color: var(--texte-doux, #475467); }
+.ia-reglages dd { margin: 0; }
+.ia-taches { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
+.ia-tache { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.ia-tache-nom { flex: 1 1 12rem; font-weight: 600; }
