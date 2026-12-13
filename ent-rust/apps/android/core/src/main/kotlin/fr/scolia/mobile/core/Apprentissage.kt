@@ -78,7 +78,7 @@ data class AlerteMobile(
 
 /** Libellés et règles d'affichage (identiques au web, `ent-web-app/src/modules/apprentissage_suivi.rs`). */
 object Apprentissage {
-    val MODULE = Module("APPRENTISSAGE", "Apprentissage", 190, "liste")
+    val MODULE = Module("APPRENTISSAGE", "Apprentissage", 192, "liste")
 
     /** Visible de l'apprenti (profil élève) et du personnel qui suit les apprentis ; le serveur reste seul juge. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

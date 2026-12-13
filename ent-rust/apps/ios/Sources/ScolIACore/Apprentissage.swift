@@ -98,7 +98,7 @@ public struct AlerteMobile: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let apprentissage = Module(id: "apprentissage", titre: "Apprentissage", ordre: 190, symbole: "list.bullet")
+    static let apprentissage = Module(id: "apprentissage", titre: "Apprentissage", ordre: 192, symbole: "list.bullet")
 }
 
 public enum CheminsApprentissage {

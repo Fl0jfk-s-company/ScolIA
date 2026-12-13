@@ -15,12 +15,9 @@ object RegistreEcrans {
         ecranPersonnesAutorisees,
         ecranNotifications,
         ecranRencontres,
-    )
-    private val declares: List<EcranDeclare> = ecransHistoriques +
-        ecranNotifications +
-        ecranRencontres +
-        ecranRetards
+        ecranRetards,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
+    )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
 }

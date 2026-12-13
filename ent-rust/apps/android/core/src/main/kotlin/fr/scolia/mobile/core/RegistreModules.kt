@@ -13,12 +13,9 @@ object RegistreModules {
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,
         declarationRencontres,
-    )
-    val declarations: List<DeclarationModule> = ModulesHistoriques.declarations +
-        declarationNotifications +
-        declarationRencontres +
-        RetardsModule.declaration
+        RetardsModule.declaration,
         Apprentissage.DECLARATION,
+    )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
 }
