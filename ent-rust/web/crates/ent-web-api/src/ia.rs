@@ -126,4 +126,48 @@ impl ApiClient {
     pub async fn ia_consommation(&self) -> Result<ConsommationIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/consommation", None).await
     }
+
+    /// `GET /ia/brouillons/{id}` : l'aperçu d'un brouillon, rédigé par le serveur.
+    pub async fn ia_brouillon(&self, id: uuid::Uuid) -> Result<BrouillonIaDto, ApiError> {
+        self.appel(Methode::Get, &format!("/ia/brouillons/{id}"), None)
+            .await
+    }
+
+    /// `POST /ia/brouillons/{id}/confirmer` : sans aucun paramètre.
+    pub async fn ia_confirmer_brouillon(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<IssueConfirmationIaDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/confirmer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ia/brouillons/{id}/abandonner`.
+    pub async fn ia_abandonner_brouillon(&self, id: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/abandonner"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ia/brouillons/{id}/elements/{rang}/retenir`.
+    pub async fn ia_retenir_element(
+        &self,
+        id: uuid::Uuid,
+        rang: i16,
+        retenu: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/elements/{rang}/retenir"),
+            corps(&RetenirElementIaBody { retenu })?,
+        )
+        .await
+    }
 }

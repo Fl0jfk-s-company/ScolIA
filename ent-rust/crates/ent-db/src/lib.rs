@@ -430,6 +430,7 @@ mod paie_rh1b;
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_conversations;
+pub mod ia_confirmation;
 pub mod ia_exclusion;
 pub mod ia_journal;
 pub mod ia_plans;
@@ -1205,6 +1206,8 @@ mod tests_ia_ch1;
 mod tests_ia_conversations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_plans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_confirmation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_consommation;
 #[cfg(all(test, feature = "labo"))]

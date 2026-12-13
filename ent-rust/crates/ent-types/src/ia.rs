@@ -257,3 +257,38 @@ pub struct TacheFileIaDto {
     pub etat: String,
     pub a_notifier: bool,
 }
+
+/// Un élément décochable d'un brouillon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementBrouillonIaDto {
+    pub rang: i16,
+    pub apercu: String,
+    pub retenu: bool,
+}
+
+/// `GET /ia/brouillons/{id}` : l'aperçu d'un brouillon, **rédigé par le serveur** (jamais par le modèle).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrouillonIaDto {
+    pub id: uuid::Uuid,
+    pub commande_code: String,
+    pub niveau: String,
+    pub etat: String,
+    pub apercu: String,
+    pub expire_le: chrono::DateTime<chrono::Utc>,
+    pub elements: Vec<ElementBrouillonIaDto>,
+    pub mention: String,
+}
+
+/// `POST /ia/brouillons/{id}/confirmer` : `execute` ou `refuse_reverification` (avec le nouvel aperçu).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueConfirmationIaDto {
+    pub issue: String,
+    #[serde(default)]
+    pub nouvel_apercu: Option<String>,
+}
+
+/// `POST /ia/brouillons/{id}/elements/{rang}/retenir`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetenirElementIaBody {
+    pub retenu: bool,
+}

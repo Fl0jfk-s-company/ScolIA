@@ -72,6 +72,26 @@ pub fn message_recevable(texte: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Libellé d'un état de brouillon.
+pub fn etat_brouillon_lisible(etat: &str) -> String {
+    match etat {
+        "propose" => "À confirmer",
+        "confirme" => "En cours",
+        "execute" => "Effectué",
+        "abandonne" => "Abandonné",
+        "expire" => "Expiré",
+        "refuse_reverification" => "Refusé : l'état a changé",
+        "echec" => "Échec",
+        autre => autre,
+    }
+    .to_string()
+}
+
+/// Seul un brouillon « à confirmer » peut être confirmé, modifié ou abandonné.
+pub fn peut_confirmer(etat: &str) -> bool {
+    etat == "propose"
+}
+
 /// Montant en euros, virgule décimale (« 50,00 € »).
 pub fn euros(centimes: u32) -> String {
     format!("{},{:02} €", centimes / 100, centimes % 100)
@@ -99,6 +119,23 @@ mod tests {
         assert!(message_recevable("Bonjour").is_ok());
         assert!(message_recevable(&"a".repeat(MESSAGE_IA_MAX + 1)).is_err());
         assert_eq!(libelle_ton("detaille"), "Détaillé");
+    }
+
+    #[test]
+    fn etats_de_brouillon() {
+        assert!(peut_confirmer("propose"));
+        for e in [
+            "confirme",
+            "execute",
+            "abandonne",
+            "expire",
+            "refuse_reverification",
+            "echec",
+        ] {
+            assert!(!peut_confirmer(e));
+        }
+        assert_eq!(etat_brouillon_lisible("propose"), "À confirmer");
+        assert_eq!(etat_brouillon_lisible("autre_chose"), "autre_chose");
     }
 
     #[test]

@@ -11,9 +11,11 @@
 //! complet quand l'assistant est coupé ou en panne ; aucune page n'est bloquée côté client sur un droit (le serveur répond 403,
 //! `ErreurChargement` l'affiche).
 
+pub mod brouillon;
 pub mod conversations;
 pub mod modele;
 
+pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
 
 use ent_web_api::ia_types::{

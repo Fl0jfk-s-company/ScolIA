@@ -42,6 +42,13 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/plans/{id}", get(plan_lire))
         .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
         .route("/ia/file", get(file_lister))
+        .route("/ia/brouillons/{id}", get(brouillon_lire))
+        .route("/ia/brouillons/{id}/confirmer", post(brouillon_confirmer))
+        .route("/ia/brouillons/{id}/abandonner", post(brouillon_abandonner))
+        .route(
+            "/ia/brouillons/{id}/elements/{rang}/retenir",
+            post(brouillon_retenir),
+        )
         .route("/ia/retours", post(retour_poser))
         .route("/ia/retours/synthese", get(retours_synthese))
         .route("/ia/consommation", get(consommation))
@@ -762,4 +769,144 @@ async fn file_lister(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<
             })
             .collect(),
     ))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// CH3b : cartes de brouillon. La confirmation n'est PAS une capacité de l'assistant : elle n'est pas au registre, elle ne prend aucun
+// paramètre (R-CH18) et seule la personne qui a vu l'aperçu l'appelle.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/// Commande de l'assistant pour un code du registre. Chaque socle ajoute la sienne ici en implémentant `CommandeIa` ; tant qu'aucune n'est
+/// branchée, la confirmation répond « commande non disponible » et rien ne s'exécute.
+fn commande_ia(code: &str) -> Option<&'static dyn ent_db::ia_confirmation::CommandeIa> {
+    let _ = code;
+    None
+}
+
+async fn brouillon_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<Json<BrouillonIaDto>> {
+    profil_de(&se)?;
+    // Droit d'usage relu à chaque lecture.
+    s.ent
+        .ia_reglage(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    let Some(b) = s
+        .ent
+        .brouillon_lire_pour_acteur(se.etablissement_id, se.user_id, id)
+        .await
+        .map_err(map_db)?
+    else {
+        return Err((StatusCode::NOT_FOUND, "Brouillon introuvable.".into()));
+    };
+    Ok(Json(BrouillonIaDto {
+        id: b.id,
+        commande_code: b.commande_code,
+        niveau: b.niveau,
+        etat: b.etat.code().to_string(),
+        apercu: b.apercu_texte,
+        expire_le: b.expire_le,
+        elements: b
+            .elements
+            .into_iter()
+            .map(|e| ElementBrouillonIaDto {
+                rang: e.rang,
+                apercu: e.apercu_ligne,
+                retenu: e.retenu,
+            })
+            .collect(),
+        mention: MENTION.to_string(),
+    }))
+}
+
+/// Confirme et exécute. **Le corps doit être vide** : aucun paramètre ne se confirme (R-CH18).
+async fn brouillon_confirmer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+    corps: axum::body::Bytes,
+) -> Res<Json<IssueConfirmationIaDto>> {
+    profil_de(&se)?;
+    if !corps.is_empty() {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "La confirmation n'accepte aucun paramètre.".into(),
+        ));
+    }
+    let Some(b) = s
+        .ent
+        .brouillon_lire_pour_acteur(se.etablissement_id, se.user_id, id)
+        .await
+        .map_err(map_db)?
+    else {
+        return Err((StatusCode::NOT_FOUND, "Brouillon introuvable.".into()));
+    };
+    let Some(commande) = commande_ia(&b.commande_code) else {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "Cette action n'est pas encore disponible.".into(),
+        ));
+    };
+    let passkey = matches!(se.assurance, ent_db::AssuranceSession::Passkey);
+    let issue = s
+        .ent
+        .ia_brouillon_confirmer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            passkey,
+            commande,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(Json(match issue {
+        ent_db::ia_confirmation::IssueConfirmation::Execute => IssueConfirmationIaDto {
+            issue: "execute".into(),
+            nouvel_apercu: None,
+        },
+        ent_db::ia_confirmation::IssueConfirmation::RefuseReverification { nouvel_apercu } => {
+            IssueConfirmationIaDto {
+                issue: "refuse_reverification".into(),
+                nouvel_apercu: Some(nouvel_apercu),
+            }
+        }
+    }))
+}
+
+async fn brouillon_abandonner(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<uuid::Uuid>,
+) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent
+        .ia_brouillon_abandonner(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn brouillon_retenir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, rang)): Path<(uuid::Uuid, i16)>,
+    Json(b): Json<RetenirElementIaBody>,
+) -> Res<StatusCode> {
+    profil_de(&se)?;
+    s.ent
+        .ia_brouillon_retenir(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            rang,
+            b.retenu,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
