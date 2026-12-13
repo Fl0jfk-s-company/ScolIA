@@ -69,6 +69,7 @@ pub mod paie_campagne;
 pub mod paie_echeances;
 pub mod paie_mon_espace;
 pub mod paie_sante_securite;
+pub mod paie_variables;
 pub mod palette;
 pub mod periodisations_structure;
 pub mod personnels_annuaire;

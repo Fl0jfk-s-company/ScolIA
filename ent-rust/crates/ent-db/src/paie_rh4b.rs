@@ -454,6 +454,33 @@ impl PgEnt {
             .collect())
     }
 
+    /// « Mes périodes » : les périodes où j'ai au moins une variable vivante, la plus récente d'abord (le salarié n'a pas
+    /// accès à la liste des périodes de l'établissement).
+    pub async fn rh_mes_periodes_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<Vec<PeriodeDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<crate::paie_rh4::LignePeriode> = sqlx::query_as(
+            "SELECT DISTINCT p.id, p.employeur_id, p.mois, p.etat \
+               FROM ent_rh_periode p \
+               JOIN ent_rh_variable v ON v.etablissement_id = p.etablissement_id AND v.periode_id = p.id \
+               JOIN ent_rh_salarie s ON s.etablissement_id = v.etablissement_id AND s.id = v.salarie_id \
+               JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+               JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id \
+              WHERE p.etablissement_id = $1 AND pe.user_id = $2 AND v.etat <> 'annulee' \
+              ORDER BY p.mois DESC, p.id",
+        )
+        .bind(etab)
+        .bind(actor)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(crate::paie_rh4::periode_dto).collect())
+    }
+
     /// Anomalies de la période (RHP-176) avec leur état de motivation (`paie.variables.gerer` ou `paie.arreter`).
     pub async fn rh_controles_a(
         &self,

@@ -43,6 +43,7 @@ pub mod mobile_domaines;
 mod moteur_documents;
 mod paie_rh12;
 mod paie_rh16;
+mod paie_rh_temps;
 mod ical;
 mod finances;
 mod finances_comptes;
@@ -532,6 +533,8 @@ mod tests_finances;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh_temps;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]

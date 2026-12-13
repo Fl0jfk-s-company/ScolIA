@@ -325,6 +325,18 @@ async fn contestation_du_salarie() {
         .await
         .unwrap();
     assert_eq!(mes.len(), 1);
+    // La période apparaît dans mes périodes (et pas chez un autre compte).
+    let mp = ent
+        .rh_mes_periodes_a(c.etab, cast.prof.user_id)
+        .await
+        .unwrap();
+    assert_eq!(mp.len(), 1);
+    assert_eq!(mp[0].id, p.id);
+    assert!(ent
+        .rh_mes_periodes_a(c.etab, cast.parent_lea.user_id)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(ent
         .rh_mes_variables_a(c.etab, cast.parent_lea.user_id, p.id)
         .await
