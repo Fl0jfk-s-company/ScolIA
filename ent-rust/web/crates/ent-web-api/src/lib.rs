@@ -80,6 +80,11 @@ pub use orientation::{
     TypeActiviteOri,
 };
 pub use personnels_invitation::SaisieAcceptation;
+mod absences_boursiers;
+mod alertes_suivi;
+mod appel_hors_ligne;
+mod dispenses_presence;
+mod dossier_annuel;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh6;
@@ -91,6 +96,7 @@ mod personnels_revue;
 mod portail;
 mod referentiel;
 mod referentiel_admin;
+mod registre_statistiques;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
@@ -111,8 +117,13 @@ mod vie_scolaire;
 mod voyages;
 mod voyages_series;
 
+pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
 pub use absences_personnels_hrcd::SuiteRemontee;
+pub use alertes_suivi::{
+    adresse_export_signalement, AlerteSuivi, BilanRecalculAlertes, ISSUES_ALERTE_SUIVI,
+};
+pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
 pub use communication::{
@@ -120,7 +131,14 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
+pub use dispenses_presence::{
+    CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
+};
 pub use dossier::ResultatLien;
+pub use dossier_annuel::{
+    DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
+    TYPES_EVENEMENT_DOSSIER,
+};
 pub use droits_moteur::DroitEffectif;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
@@ -140,6 +158,10 @@ pub use ent_types::sante::{
     OuvrirDispositifBody, PaiARevoirDto, PaiBaseDto, PaiCompletDto, PassageSanteDto,
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
+};
+pub use registre_statistiques::{
+    adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
+    StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
 };
 pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{

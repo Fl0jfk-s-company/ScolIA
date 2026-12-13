@@ -1039,6 +1039,14 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2771_examens_ex12_inscriptions"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
     m!("3022_postbac_pba2_unites"),
+    // Socle 12, lot AS9a (2291 : dossier annuel d'assiduité, chronologie, trace de transmission d'un signalement ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2291_assiduite_as9_dossier"),
+    // Socle 12, lot AS9b (2292 : alertes de suivi ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2292_assiduite_as9b_alertes_suivi"),
+    // Socle 12, lot AS10 (2293 : journal des opérations d'appel hors ligne ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2293_assiduite_as10_operations_hors_ligne"),
+    // Socle 12, lot AS8 (2294 : dispenses de présence et demandes de dispense ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2294_assiduite_as8_dispenses"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

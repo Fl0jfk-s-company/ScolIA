@@ -13,6 +13,8 @@ object RegistreModules {
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,
         declarationRencontres,
+        DossierAssiduiteModule.declaration,
+        DispensesPresenceModule.declaration,
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
     )
