@@ -81,6 +81,7 @@ pub use orientation::{
 };
 pub use personnels_invitation::SaisieAcceptation;
 mod paie_rh;
+mod paie_rh12;
 mod paie_rh6;
 mod personnels_depart;
 mod personnels_missions;

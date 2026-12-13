@@ -455,6 +455,10 @@ mod paie_rh7;
 mod paie_rh21;
 mod paie_rh11;
 mod paie_rh12;
+mod paie_rh16;
+mod paie_rh12_liste;
+mod paie_rh16_depot;
+mod paie_rh16_pdf;
 mod conseils_b3;
 mod conseils_b4;
 mod accueil_ac1;
@@ -1244,6 +1248,8 @@ mod tests_paie_rh21;
 mod tests_paie_rh11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh16;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]
