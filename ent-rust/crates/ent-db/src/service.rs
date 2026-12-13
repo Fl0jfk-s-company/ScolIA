@@ -20241,9 +20241,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Copilote — répond à une question du personnel en **lecture seule**.
     ///
     /// Déterministe : intention → requête sur les tables centrales, toujours
-    /// filtrée par `etablissement_id`. Le rôle est vérifié **par intention** ;
-    /// une question interdite renvoie une réponse `refusee = true` (pas d'erreur
-    /// HTTP) pour que l'UI l'affiche simplement.
+    /// filtrée par `etablissement_id`. Socle 30, lot CH0 : **un seul moteur de droits** (D-017 :
+    /// `a_action_etablissement` et `eleves_autorises`, rôles attribués et délégations compris), une classe
+    /// résolue **par identifiant**, des listes plafonnées et un journal sans contenu. Le refus est
+    /// signalé par `refusee = true` (le routeur répond alors 403, corps inchangé).
     pub async fn copilote_repondre(
         &self,
         etablissement_id: Uuid,
@@ -20254,6 +20255,58 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+        let (reponse, volume) = self
+            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+            .await?;
+        self.copilote_journaliser(
+            etablissement_id,
+            actor_user_id,
+            &reponse.intention,
+            volume,
+            reponse.refusee,
+        )
+        .await;
+        self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
+            .await?;
+        Ok(reponse)
+    }
+
+    /// Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
+    async fn copilote_tracer_pi0(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        reponse: &ReponseCopilote,
+    ) -> Result<(), EntDbError> {
+        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        sqlx::query(
+            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(actor_user_id)
+        .bind(&reponse.intention)
+        .bind(reponse.refusee)
+        .bind(nb_nommes)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::internat_nuit::db)?;
+        tx.commit().await.map_err(crate::internat_nuit::db)?;
+        Ok(())
+    }
+
+    /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
+    async fn copilote_calculer(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        use crate::copilote_garde::{ClasseResolue, COPILOTE_PLAFOND_LISTE};
+        let mut volume = 0i64;
         let reponse = match copilote::analyser(question) {
             copilote::Intention::Capacites => ReponseCopilote::new(
                 "capacites",
@@ -20273,24 +20326,61 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 json!({ "capacites": copilote::CAPACITES }),
             ),
             copilote::Intention::Effectif { classe } => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await? {
+                // DI-01 : moteur D-017 ; DI-02 : l'effectif d'une classe n'est donné que si tous ses élèves
+                // sont dans la portée de la personne ; sinon réponse identique à « classe inconnue ».
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::ElevesLire)
+                    .await?;
+                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await?
+                    || matches!(&portee, Some(ids) if ids.is_empty())
+                {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
-                        Some(c) => {
-                            let n = self
-                                .eleves_en_classe_au(etablissement_id, &c, jour)
-                                .await?
-                                .len();
-                            ReponseCopilote::new(
-                                "effectif",
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, &c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Ambigue(choix) => ReponseCopilote::new(
+                                "precision",
                                 question,
-                                format!("Effectif {c} : {n} élève(s) au {jour}."),
-                                json!({ "classe": c, "effectif": n, "au": jour.to_string() }),
-                            )
-                        }
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            ),
+                            ClasseResolue::Aucune => self.copilote_classe_introuvable(question, &c),
+                            ClasseResolue::Une { id, code } => {
+                                let eleves = self
+                                    .copilote_eleves_de_classe(etablissement_id, id, jour)
+                                    .await?;
+                                let dans_la_portee = match &portee {
+                                    None => true,
+                                    // Une classe vide n'est pas « toute dans la portée » : on ne distingue pas, pour un
+                                    // personnel à portée limitée, une classe vide d'une classe hors portée (DI-02).
+                                    Some(ids) => !eleves.is_empty() && eleves.iter().all(|e| ids.contains(e)),
+                                };
+                                if !dans_la_portee {
+                                    self.copilote_classe_introuvable(question, &c)
+                                } else {
+                                    let n = eleves.len();
+                                    volume = 1;
+                                    ReponseCopilote::new(
+                                        "effectif",
+                                        question,
+                                        format!("Effectif {code} : {n} élève(s) au {jour}."),
+                                        json!({ "classe": code, "classe_id": id, "effectif": n, "au": jour.to_string() }),
+                                    )
+                                }
+                            }
+                        },
+                        // Effectif global : un nombre, jamais une liste.
                         None => {
                             let n = self.eleves.count_actifs_au(etablissement_id, jour).await?;
+                            volume = 1;
                             ReponseCopilote::new(
                                 "effectif",
                                 question,
@@ -20302,68 +20392,113 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await? {
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
+                    .await?;
+                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await?
+                    || matches!(&portee, Some(ids) if ids.is_empty())
+                {
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
-                    let depuis = jour - chrono::Duration::days(i64::from(jours));
-                    let rows = self
-                        .absences
-                        .count_a_traiter_par_eleve_depuis(
-                            etablissement_id,
-                            depuis,
-                            classe.as_deref(),
-                            jour,
-                        )
-                        .await?;
-                    // Revue finale socle 1 : même portée que `absences.lire` (professeur :
-                    // ses élèves) ; avant, le copilote listait tout l'établissement.
-                    let rows = match self
-                        .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
-                        .await?
-                    {
-                        None => rows,
-                        Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                    // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
+                    let classe_code = match &classe {
+                        None => Ok(None),
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
+                            ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
+                                "precision",
+                                question,
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            )),
+                        },
                     };
-                    let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
-                    let contexte = match &classe {
-                        Some(c) => format!("classe {c}, "),
-                        None => String::new(),
-                    };
-                    let detail = rows
-                        .iter()
-                        .take(5)
-                        .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let eleves: Vec<_> = rows
-                        .iter()
-                        .map(|(id, nom, prenom, n)| {
-                            json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
-                        })
-                        .collect();
-                    let mut msg = format!(
-                        "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal.",
-                        rows.len()
-                    );
-                    if !detail.is_empty() {
-                        msg.push_str(&format!(" Détail : {detail}."));
+                    match classe_code {
+                        Err(r) => r,
+                        Ok(classe_code) => {
+                            let depuis = jour - chrono::Duration::days(i64::from(jours));
+                            let rows = self
+                                .absences
+                                .count_a_traiter_par_eleve_depuis(
+                                    etablissement_id,
+                                    depuis,
+                                    classe_code.as_deref(),
+                                    jour,
+                                )
+                                .await?;
+                            // Même portée que `absences.lire` (D-017).
+                            let rows = match &portee {
+                                None => rows,
+                                Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                            };
+                            let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
+                            let contexte = match &classe_code {
+                                Some(c) => format!("classe {c}, "),
+                                None => String::new(),
+                            };
+                            let nb_eleves = rows.len();
+                            // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
+                            let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
+                            let autres = nb_eleves - servis;
+                            volume = servis as i64;
+                            let detail = rows
+                                .iter()
+                                .take(5)
+                                .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let eleves: Vec<_> = rows
+                                .iter()
+                                .take(COPILOTE_PLAFOND_LISTE)
+                                .map(|(id, nom, prenom, n)| {
+                                    json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
+                                })
+                                .collect();
+                            let mut msg = format!(
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                            );
+                            if !detail.is_empty() {
+                                msg.push_str(&format!(" Détail : {detail}."));
+                            }
+                            if autres > 0 {
+                                msg.push_str(&format!(
+                                    " Et {autres} autre(s) élève(s) : ouvrez la liste des absences."
+                                ));
+                            }
+                            ReponseCopilote::new(
+                                "absences_non_justifiees",
+                                question,
+                                msg,
+                                json!({
+                                    "classe": classe_code,
+                                    "jours": jours,
+                                    "depuis": depuis.to_string(),
+                                    "total": total,
+                                    "eleves": eleves,
+                                    "autres": autres,
+                                    "lien": if autres > 0 { Some("/web/absences") } else { None },
+                                }),
+                            )
+                        }
                     }
-                    ReponseCopilote::new(
-                        "absences_non_justifiees",
-                        question,
-                        msg,
-                        json!({
-                            "classe": classe,
-                            "jours": jours,
-                            "depuis": depuis.to_string(),
-                            "total": total,
-                            "eleves": eleves,
-                        }),
-                    )
                 }
             }
             copilote::Intention::Impayes => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire).await? {
+                // DI-01 (D-017) ; DI-06 : un compteur et un montant, aucun nom de famille tant que le port de
+                // lecture du socle 24 (confidentialité de foyer) n'existe pas.
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire)
+                    .await?
+                {
                     ReponseCopilote::refus("impayes", question)
                 } else {
                     let list = self
@@ -20377,6 +20512,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             reste += *reste_facture;
                         }
                     }
+                    volume = 1;
                     ReponseCopilote::new(
                         "impayes",
                         question,
@@ -20389,13 +20525,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::SansCompte => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer).await? {
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .await?
+                {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
                         .list_eleves_sans_compte_for_actor(etablissement_id, actor_user_id, role)
                         .await?
                         .len();
+                    volume = 1;
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
@@ -20415,6 +20555,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Err(e) => return Err(e),
                     Ok(v) => {
                         let n = v.len();
+                        volume = 1;
                         ReponseCopilote::new(
                             "alertes_cpe",
                             question,
@@ -20425,23 +20566,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
         };
-        // Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
-        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
-        sqlx::query(
-            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        Ok((reponse, volume))
+    }
+
+    /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
+    /// cas ne se distinguent pas (aucune énumération des classes).
+    fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
+        ReponseCopilote::new(
+            "classe_introuvable",
+            question,
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
+            json!({ "classe": null }),
         )
-        .bind(Uuid::new_v4())
-        .bind(etablissement_id)
-        .bind(actor_user_id)
-        .bind(&reponse.intention)
-        .bind(reponse.refusee)
-        .bind(nb_nommes)
-        .execute(&mut *tx)
-        .await
-        .map_err(crate::internat_nuit::db)?;
-        tx.commit().await.map_err(crate::internat_nuit::db)?;
-        Ok(reponse)
     }
 }
 
