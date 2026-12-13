@@ -20,6 +20,7 @@ struct EcranAssistant: View {
             }
             Section {
                 TextField("Votre question sur les documents de l'établissement", text: $question, axis: .vertical).lineLimit(2...6)
+                BoutonDictee { question = Dictee.ajouter(question, $0) }
                 Text("Seule votre question est transmise, avec les extraits des documents publiés pour vous.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if tente, let e = Assistant.erreur(question) { Text(e).foregroundStyle(.red) }

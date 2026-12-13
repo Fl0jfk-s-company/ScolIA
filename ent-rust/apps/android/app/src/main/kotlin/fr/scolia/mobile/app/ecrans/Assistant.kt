@@ -89,6 +89,7 @@ fun EcranAssistant(modele: AppModele) {
             question, { question = it }, label = { Text("Votre question sur les documents de l'établissement") }, minLines = 2,
             modifier = Modifier.fillMaxWidth().testTag("assistant-question"),
         )
+        BoutonDictee({ question = fr.scolia.mobile.core.Dictee.ajouter(question, it) })
         Text(
             "Seule votre question est transmise, avec les extraits des documents publiés pour vous.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

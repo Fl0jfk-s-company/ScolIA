@@ -55,6 +55,7 @@ private struct RedactionAssistant: View {
             Form {
                 Section("À propos de \(eleve.prenom)") {
                     TextField("Que doit dire le message ?", text: $consigne, axis: .vertical).lineLimit(4...12)
+                    BoutonDictee { consigne = Dictee.ajouter(consigne, $0) }
                     Text(AssistantMessage.aideConsigne).font(.footnote).foregroundStyle(.secondary)
                     if tente, let e = AssistantMessage.erreurConsigne(consigne) { Text(e).foregroundStyle(.red) }
                     if let e = erreur { MessageErreur(texte: e) }

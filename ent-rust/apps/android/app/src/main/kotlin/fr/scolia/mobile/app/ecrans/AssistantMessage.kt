@@ -106,6 +106,7 @@ fun PreparerMessageAssistant(modele: AppModele, retour: () -> Unit) {
             consigne, { consigne = it }, label = { Text("Que doit dire le message ?") }, minLines = 4,
             modifier = Modifier.fillMaxWidth().testTag("assistant-message-consigne"),
         )
+        BoutonDictee({ consigne = fr.scolia.mobile.core.Dictee.ajouter(consigne, it) })
         Text(AssistantMessage.AIDE_CONSIGNE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val erreurSaisie = AssistantMessage.erreurConsigne(consigne)
         if (tente && erreurSaisie != null) Text(erreurSaisie, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("assistant-message-erreur-saisie"))
