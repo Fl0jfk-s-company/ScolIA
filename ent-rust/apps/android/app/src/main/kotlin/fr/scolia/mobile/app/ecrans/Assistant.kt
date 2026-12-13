@@ -45,6 +45,11 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun EcranAssistant(modele: AppModele) {
+    var message by remember { mutableStateOf(false) }
+    if (message) {
+        PreparerMessageAssistant(modele, retour = { message = false })
+        return
+    }
     val client = modele.client!!
     var question by remember { mutableStateOf("") }
     var tente by remember { mutableStateOf(false) }
@@ -98,6 +103,10 @@ fun EcranAssistant(modele: AppModele) {
             onClick = { lancer(false) }, enabled = !envoi,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("assistant-chercher"),
         ) { Text("Chercher seulement") }
+        OutlinedButton(
+            onClick = { message = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("assistant-preparer-message"),
+        ) { Text("Préparer un message à une famille") }
         reponse?.let { r ->
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("assistant-reponse")) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

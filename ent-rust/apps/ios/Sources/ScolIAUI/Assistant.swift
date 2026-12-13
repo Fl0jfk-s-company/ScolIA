@@ -27,6 +27,9 @@ struct EcranAssistant: View {
                 Button("Demander à l'assistant") { Task { await lancer(avecAssistant: true) } }.disabled(envoi)
                 Button("Chercher seulement") { Task { await lancer(avecAssistant: false) } }.disabled(envoi)
             }
+            Section {
+                NavigationLink("Préparer un message à une famille") { EcranPreparerMessage(modele: modele) }
+            }
             if let r = reponse {
                 Section("Réponse") {
                     Text(Assistant.texteReponse(r)).accessibilityAddTraits(.updatesFrequently)
