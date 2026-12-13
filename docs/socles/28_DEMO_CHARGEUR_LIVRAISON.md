@@ -18,6 +18,8 @@ Reste (paliers suivants) : fiches agents et engagements du personnel (le compte 
 
 **Palier 6 :** 561 foyers, 1 090 comptes famille (rôle parent), 1 230 liens responsable ↔ élève (droits : notes et vie scolaire = responsable légal ; justification et sorties = autorité parentale ; payeur à 100 %) et 599 comptes élèves rattachés à leur fiche : l'accueil famille voit donc ses enfants (point B7). Rejouable : si le premier compte famille existe, le palier est ignoré. Essayé sur le jeu réel (≈ 75 s en développement).
 
+**Palier 7 (comptabilité) :** rôle « Comptable (démo) » (8 droits : comptabilité lire, saisir, valider, paramétrer, exporter ; budget lire, préparer, voter), attribué aux comptes compta, direction, admin et à l'administrateur du chargeur ; entité comptable « OGEC Sainte-Aurore (fictif) » ; exercice 2026-09-01 → 2027-08-31 ; ajout des comptes manquants. **Constat :** le plan livré n'accepte un compte que s'il prolonge un compte existant. Sur les 6 comptes du jeu, `215400` et `741100` passent ; **`218100`, `442100`, `613000` et `622000` sont refusés (aucun compte parent)** et le chargeur les signale sans les forcer. À trancher : ajouter ces racines au plan livré (lot CG), ou renuméroter le jeu (`45_compta_ecritures`) sur des comptes existants.
+
 ## À ajouter aux paliers suivants (répétition à blanc du 2026-12-11)
 1. **Inscrire les élèves dans les classes du référentiel** (sinon l'effectif est à zéro), pas seulement le code de classe texte (M1).
 2. **Rattacher comptes famille, responsables, élèves et foyers** par les services `individu` / liens (B7).
