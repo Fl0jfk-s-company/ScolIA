@@ -26,6 +26,7 @@ mod espaces_service;
 pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
+pub mod assiduite_as7;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;
@@ -76,6 +77,8 @@ pub mod examens_ex4;
 pub mod examens_ex5;
 pub mod examens_ex6;
 pub mod examens_ex7;
+pub mod examens_ex8;
+pub mod examens_ex12;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -431,8 +434,13 @@ pub mod pilotage_pi1;
 pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
+pub mod postbac_pba2;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
+pub mod postbac_pba8;
+pub mod postbac_pba9;
+pub mod postbac_pba10;
+pub mod postbac_pba13_14;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
@@ -451,6 +459,7 @@ mod conseils_b3;
 mod conseils_b4;
 mod accueil_ac1;
 mod accueil_ac2;
+mod accueil_ac4;
 mod accueil_ac3;
 mod internat_securite;
 mod internat_sorties;
@@ -1008,6 +1017,8 @@ mod garde_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_as6;
 #[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_as7;
+#[cfg(all(test, feature = "labo"))]
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
@@ -1106,6 +1117,10 @@ mod tests_examens_ex6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex12;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
@@ -1184,6 +1199,8 @@ mod tests_accueil_ac2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh1;
@@ -1198,9 +1215,17 @@ mod tests_postbac_pba5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba9_pba10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba13_14;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]

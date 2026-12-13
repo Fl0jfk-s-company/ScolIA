@@ -346,6 +346,14 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Apprentissage (PBA9) : visites en entreprise, livret, entretiens tripartites et alertes de risque de rupture (coordinateur, formateur référent).
+    ApprentissageLivret,
+    /// Apprentissage (PBA10) : registre des dérogations de travaux réglementés, avis d'aptitude (fait daté sans contenu médical), référents.
+    ApprentissageDerogations,
+    /// Interopérabilité (PBA8) : déclarer l'échange avec le CFA, exporter l'assiduité, importer contrats et états en proposition, voir les écarts.
+    InteropCfa,
+    /// Post-bac (PBA2) : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics, périodisation. AUCUN rôle par défaut.
+    PostbacUnites,
     /// Socle 33, lot VI1c : entrer dans une salle de visio dont on est un participant attendu (le contexte décide, R-VI1).
     /// Droit des personnels : les familles et les élèves n'ont aucun droit de catalogue, leur accès vient du contexte.
     /// Socle 47, lot PI1 : lire les indicateurs de pilotage (agrégés, jamais nominatifs). Aucun rôle par défaut.
@@ -368,6 +376,8 @@ pub enum Action {
     IaDonneesSensibles,
     /// Socle 23, lot B3 : tenir la séance d'un conseil (ouvrir, émarger, arrêter les examens, clôturer) ; le service limite au président effectif et au secrétaire.
     ConseilsTenir,
+    /// Socle 14, lot AC4 : déclencher et lever une alerte de mise en sûreté, voir qui est présent, pointer les élèves.
+    AccueilAlerte,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -956,7 +966,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 392] = [
+    pub const TOUTES: [Action; 397] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1317,6 +1327,10 @@ impl Action {
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
         Action::ApprentissageContrats,
+        Action::ApprentissageLivret,
+        Action::ApprentissageDerogations,
+        Action::InteropCfa,
+        Action::PostbacUnites,
         Action::VisioEntrer,
         Action::VisioAnimer,
         Action::VisioParametrer,
@@ -1325,6 +1339,7 @@ impl Action {
         Action::IaJournalLire,
         Action::IaDonneesSensibles,
         Action::ConseilsTenir,
+        Action::AccueilAlerte,
         Action::FacturationGuichet,
         Action::FacturationEmettre,
         Action::FacturationAvoirs,
@@ -1551,8 +1566,12 @@ impl Action {
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::PostbacCrous => "postbac.crous",
+            Self::PostbacUnites => "postbac.unites",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::ApprentissageLivret => "apprentissage.livret",
+            Self::ApprentissageDerogations => "apprentissage.derogations",
+            Self::InteropCfa => "interop.cfa",
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
@@ -1561,6 +1580,7 @@ impl Action {
             Self::IaJournalLire => "ia.journal.lire",
             Self::IaDonneesSensibles => "ia.donnees_sensibles",
             Self::ConseilsTenir => "conseils.tenir",
+            Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
             Self::ElevesGerer => "eleves.gerer",
@@ -1948,9 +1968,13 @@ impl Action {
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::ApprentissageLivret => "Apprentissage : visites en entreprise, livret, entretiens tripartites, alertes de risque de rupture",
+            Self::InteropCfa => "Apprentissage : échanges avec le CFA (export de l'assiduité, import de contrats en proposition, écarts)",
+            Self::ApprentissageDerogations => "Apprentissage : dérogations de travaux réglementés, avis d'aptitude des mineurs, référents handicap et mobilité",
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
@@ -1959,6 +1983,7 @@ impl Action {
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
             Self::IaDonneesSensibles => "Laisser l'assistant lire pour soi des données sensibles que l'on a déjà le droit de lire",
             Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
+            Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
             Self::ElevesGerer => "Gérer les élèves, foyers, liens et comptes",
@@ -2390,7 +2415,7 @@ impl Action {
                 &[Portee::Etablissement, Portee::Designes]
             }
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
-            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise => &[Portee::Etablissement],
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
             Self::RhParametrer
             | Self::RhRecruter
@@ -2431,8 +2456,12 @@ impl Action {
             | Self::BudgetVoter
             | Self::ApprentissageCalendrier
             | Self::PostbacCrous
+            | Self::PostbacUnites
             | Self::PostbacCrousSigner
-            | Self::ApprentissageContrats => &[Portee::Etablissement],
+            | Self::ApprentissageContrats
+            | Self::ApprentissageLivret
+            | Self::ApprentissageDerogations
+            | Self::InteropCfa => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
@@ -3671,6 +3700,9 @@ fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil) {
         d.push((AccueilRemise, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil | Role::Administratif) {
+        d.push((AccueilAlerte, Portee::Etablissement));
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((AccueilRegistre, Portee::Etablissement));
@@ -5388,7 +5420,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [

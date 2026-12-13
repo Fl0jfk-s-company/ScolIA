@@ -22,6 +22,7 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
 mod auth;
@@ -84,6 +85,7 @@ mod portail;
 mod referentiel;
 mod referentiel_admin;
 pub mod restauration;
+mod retards;
 mod rgpd_droits;
 mod rgpd_extrait;
 mod rgpd_violations;
@@ -132,6 +134,7 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use retards::{EleveRetardsRepetes, LotRetards, RetardVue, MOTIFS_RETARD};
 pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
@@ -154,6 +157,10 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_suivi::{
+    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
+    ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
+};
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
     DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,

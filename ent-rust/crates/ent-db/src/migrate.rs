@@ -924,6 +924,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3708_documents_courrier"),
     // Socle 14, lot AC2 (2281 : remises d'élèves et refus ; après 2280, dont il réutilise la fonction d'ajout seul).
     m!("2281_accueil_ac2_remises"),
+    // Socle 14, lot AC4 (2282 : alertes de mise en sûreté et pointages ; après 2280, dont il réutilise la fonction d'ajout seul).
+    m!("2282_accueil_ac4_alertes"),
     // Socle 51 (post-bac), lot PBA5 (3026 : boursiers, dispenses, demandes de justificatif, liste CROUS figée à la signature ; **fin de
     // tableau**, règle 38). Sous 3808 : `MIGRATION_TAG` inchangé.
     m!("3026_postbac_pba5_crous"),
@@ -943,6 +945,15 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 51, PBA6 (correctif) : trace en ajout seul des exceptions individuelles (3029) ; PBA7 : contrats d'apprentissage en lecture, maîtres, liens (3030 ; **fin de tableau**, règle 38).
     m!("3029_postbac_pba6_exception_trace"),
     m!("3030_postbac_pba7_contrats"),
+    // Socle 51, lots PBA9 (3031 : visites, livret, entretiens tripartites, alertes) et PBA10 (3032 : dérogations, avis d'aptitude, référents ; **fin de tableau**, règle 38).
+    m!("3031_postbac_pba9_suivi_livret"),
+    m!("3032_postbac_pba10_mineurs_referents"),
+    // Socle 51, lot PBA8 (3037 : échanges CFA, exports figés, imports en proposition ; **fin de tableau**, règle 38).
+    m!("3037_postbac_pba8_echanges_cfa"),
+    // Socle 51, lots PBA14 (3036 : zone de reprise transitoire) et PBA13 (3038 : indicateurs publiés en ajout seul ; **fin de tableau**, règle 38).
+    m!("3036_postbac_pba14_reprise"),
+    m!("3038_postbac_pba13_indicateurs"),
+    m!("3039_postbac_pba8_evaluations"),
     // Socle 47, lot PI3 (2943 : calculs, valeurs, file à recalculer ; 2944 : instantanés figés ; **fin de tableau**, règle 38).
     m!("2943_pil_calcul_valeurs"),
     m!("2944_pil_instantane"),
@@ -1018,6 +1029,14 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2600_ia_reglages"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2613_bourses_b4_echeances"),
+    // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2290_assiduite_as7_retards"),
+    // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
+    m!("2767_examens_ex8_copies"),
+    // Socle 38 examens, lot EX12 (2771, inscriptions nationales, confirmations signées, corrections ; **fin de tableau**, règle 38).
+    m!("2771_examens_ex12_inscriptions"),
+    // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
+    m!("3022_postbac_pba2_unites"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

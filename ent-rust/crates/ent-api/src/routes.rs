@@ -896,6 +896,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex5::routes());
     let r = r.merge(crate::examens_ex6::routes());
     let r = r.merge(crate::examens_ex7::routes());
+    let r = r.merge(crate::examens_ex8::routes());
+    let r = r.merge(crate::examens_ex12::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());
@@ -1008,6 +1010,10 @@ pub fn router() -> Router<AppState> {
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
+    let r = r.merge(crate::apprentissage_suivi::routes());
+    // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
+    let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
     let r = r.merge(crate::mobile_domaines::routes());
     #[cfg(feature = "labo")]

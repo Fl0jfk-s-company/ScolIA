@@ -163,6 +163,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/examens_ex5.rs"),
     include_str!("../../src/examens_ex6.rs"),
     include_str!("../../src/examens_ex7.rs"),
+    include_str!("../../src/examens_ex8.rs"),
+    include_str!("../../src/examens_ex12.rs"),
     include_str!("../../src/orientation_or1.rs"),
     include_str!("../../src/orientation_or2.rs"),
     include_str!("../../src/orientation_or3.rs"),
@@ -186,6 +188,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/rgpd_extrait.rs"),
     include_str!("../../src/acces_traces.rs"),
     include_str!("../../src/rgpd_violations.rs"),
+    include_str!("../../src/apprentissage_suivi.rs"),
+    include_str!("../../src/apprentissage_maitre.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
@@ -329,6 +333,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "examens_ex5.rs",
     "examens_ex6.rs",
     "examens_ex7.rs",
+    "examens_ex8.rs",
+    "examens_ex12.rs",
     "orientation_or1.rs",
     "orientation_or2.rs",
     "orientation_or3.rs",
@@ -352,6 +358,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "rgpd_extrait.rs",
     "acces_traces.rs",
     "rgpd_violations.rs",
+    "apprentissage_suivi.rs",
+    "apprentissage_maitre.rs",
     "materiel.rs",
     "messagerie_m3.rs",
     "messagerie_m2_m4.rs",
