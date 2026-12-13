@@ -16,7 +16,6 @@
 pub mod absences_personnels;
 pub mod acces_traces;
 pub mod accueil;
-pub mod fiche_rentree;
 pub mod afaire;
 pub mod agenda;
 pub mod appel;
@@ -64,6 +63,7 @@ pub mod evaluations_v5;
 pub mod evaluations_v6;
 pub mod evaluations_v7;
 pub mod evaluations_v8;
+pub mod fiche_rentree;
 pub mod finances;
 pub mod finances_comptes;
 pub mod finances_grilles;
