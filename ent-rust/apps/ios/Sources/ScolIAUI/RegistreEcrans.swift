@@ -8,6 +8,7 @@ enum RegistreEcrans {
         ecransHistoriques + [
             ecranCantine,
             ecranCompetences,
+            ecranDisciplineFamille,
             ecranDocuments,
             ecranEcrireFamille,
             ecranExamens,

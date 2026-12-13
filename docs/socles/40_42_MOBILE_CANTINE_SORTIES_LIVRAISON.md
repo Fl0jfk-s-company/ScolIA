@@ -1,4 +1,4 @@
-# Mobile famille et élève : menus de la cantine (40), sorties et voyages (42), compétences (22)
+# Mobile famille et élève : menus de la cantine (40), sorties et voyages (42), compétences (22), vie scolaire (20)
 
 **Date :** 2026-12-13. **Lot :** MB8/MB10 (écrans famille et élève, `LOTS_MOBILE_ET_ECRANS_A_CONCEVOIR.md` §4), deux modules en lecture seule sur des routes serveur déjà versées. Aucune route, table ni migration neuve.
 
@@ -9,6 +9,7 @@
 | Menus de la cantine | `GET /menus-cantine?debut=&fin=` | famille, élève | 201 |
 | Sorties et voyages | `GET /voyages/famille` | famille, élève | 202 |
 | Compétences (socle 22, positionnements C2) | `GET /competences/eleves/{id}/positionnements` | famille | 203 |
+| Vie scolaire de l'enfant (socle 20, D2/D3/D8) | `GET /eleves/{id}/discipline/punitions-famille`, `/procedures-famille`, `GET /discipline/famille/eleves/{id}/suivis` | famille (droit `peut_voir_vs`) | 204 |
 
 - **Menus** : la semaine du lundi au dimanche, jour par jour (entrée, plat, dessert, remarques), boutons semaine précédente et suivante. Seuls les menus publiés s'affichent (le serveur filtre déjà ; le client aussi). Dates en français calculées sans la langue de l'appareil, jour courant à Paris.
 - **Sorties** : une ligne par enfant inscrit (titre, période en heure de Paris, destination, point de rendez-vous, état de la sortie, situation de l'enfant). Les propositions, désistements et retraits ne sont pas rendus par le serveur.
@@ -16,6 +17,8 @@
 - Le modèle de module est celui d'Examens : une déclaration par module, une ligne alphabétique dans chacun des quatre registres, aucun fichier existant modifié hors registres.
 
 - **Compétences** : positionnements publiés de l'enfant (élément, composante, date, niveau ou situation), du plus récent au plus ancien ; le serveur ne les rend qu'avec le droit de voir les notes. Lecture seule, rien en cache hors ligne.
+- **Vie scolaire de l'enfant** : punitions et retenues, procédures disciplinaires (faits reprochés pour les parties, délais, sanction, recours), suivis éducatifs. Conception : `conceptions/LOTS_MOBILE_DISCIPLINE_FAMILLE_ET_SORTIES.md` (le détail d'une sortie est réservé au personnel côté serveur : rien à coder pour la famille).
+- Les ordres 201 à 204 restent inférieurs à 210 : Notifications reste juste avant Mon compte (test existant).
 
 ## Vérification
 
