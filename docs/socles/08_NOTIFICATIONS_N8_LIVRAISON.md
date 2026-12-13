@@ -16,7 +16,7 @@ Statut : **implémenté ; compilé avec les tests (labo) et clippy en local ; mi
 | `corriger_avis` | CN-02, NTF-08 : l'élément initial reste, une notification de correction s'ajoute pour chaque destinataire qui avait reçu l'avis ; motifs fermés ; une seule correction. |
 | `pourquoi_recu`, `pourquoi_pas_recu`, `ce_que_j_ai_recu` | Explications : la raison et les canaux pour moi seul ; les exclusions en détail pour un lecteur habilité, agrégées (« moins de 3 ») sinon (R-N51) ; liste de ce que j'ai reçu, sans contenu. |
 
-Tests : `tests_notifications_n8.rs` (8 scénarios) et 4 tests purs dans `preuves.rs`. Compte RLS : +2.
+Tests : `tests_notifications_n8.rs` (10 scénarios) et 4 tests purs dans `preuves.rs`. Compte RLS : +2.
 
 ## Limites connues (à ne pas masquer)
 
@@ -26,3 +26,5 @@ Tests : `tests_notifications_n8.rs` (8 scénarios) et 4 tests purs dans `preuves
 4. **Aucune tâche planifiée** n'appelle encore `escalader_non_lus` : à brancher sur le registre des tâches du socle 31 avec le lot N11.
 5. **Non traités** : R-N53 (délai borné par l'appel), R-N67 et R-N68 (« il devrait être présent »), NTF-119 côté page (GET d'attente), NTF-125 et 126 (joignabilité), NTF-145 (dossier de preuve scellé), NTF-146 (bilan du matin) : lots N9, N11 et N13.
 6. La correction ne couvre que les destinataires avec compte ; la correction par courriel ou SMS à une personne sans compte suit avec N4 et N6.
+7. **Après contre-revue** : l'escalade filtre en SQL (nature à escalade, délai échu) et relit le droit, le gel et le lien à l'instant du passage (`ecartees`) ; la correction relit aussi le droit, ne trace que ce qui a été notifié et distingue « déjà corrigée » de « non prévue » ; l'accusé vaut lecture dans l'ENT comme l'ouverture ; `a_verifier` et `statut_famille` ignorent les avis annulés ; la lecture n'arrête qu'une remise encore planifiée (jamais U3, qui ne s'arrête que sur accusé). Le consentement SMS est celui de l'établissement : le consentement par personne n'est pas modélisé (lot N5). La vue `ent_ntf_etat_v` expose la sensibilité : les appelants appliquent le droit de voir.
+8. **Correction hors ENT** : la correction n'est publiée que dans l'ENT ; son envoi sur les canaux externes déjà utilisés relève de N4, N5 et N6.

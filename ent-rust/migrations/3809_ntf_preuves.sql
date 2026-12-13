@@ -50,9 +50,10 @@ CREATE TABLE IF NOT EXISTS public.ent_ntf_correction (
 SELECT ent_rls_poser(ARRAY['ent_ntf_trace', 'ent_ntf_correction']);
 
 -- Vue publiée (§19, 3809) : état d'un avis par destinataire retenu, sans contenu ni coordonnée.
+-- Les appelants (accueil, direction) appliquent eux-mêmes le droit de voir selon la sensibilité ; la vue n'accorde rien.
 CREATE OR REPLACE VIEW public.ent_ntf_etat_v WITH (security_invoker = true) AS
 SELECT d.etablissement_id, d.avis_id, a.nature, a.eleve_id, d.id AS destinataire_id, d.compte_id,
-       d.statut, d.notifie_le, d.ouvert_le, d.lu_le, d.accuse_le
+       d.statut, d.notifie_le, d.ouvert_le, d.lu_le, d.accuse_le, a.sensibilite, a.statut AS avis_statut
   FROM public.ent_ntf_destinataire d
   JOIN public.ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
  WHERE d.retenu;

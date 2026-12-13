@@ -434,14 +434,14 @@ async fn n8_corriger_un_avis_remis() {
     };
     let c = absence_remise(&ent, &cast, midi()).await;
     let mut tx = TenantTx::begin(ent.pool(), c.etab).await.unwrap();
-    assert_eq!(
+    assert!(matches!(
         corriger_avis(&mut tx, c.etab, c.avis, "texte libre", None, midi()).await,
         Err(RefusCorrection::MotifInconnu)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         corriger_avis(&mut tx, c.etab, Uuid::new_v4(), "presente", None, midi()).await,
         Err(RefusCorrection::Introuvable)
-    );
+    ));
     let n = corriger_avis(
         &mut tx,
         c.etab,
@@ -451,11 +451,13 @@ async fn n8_corriger_un_avis_remis() {
         midi() + Duration::minutes(50),
     )
     .await;
-    assert!(n.is_ok_and(|n| n >= 1), "{n:?}");
-    assert_eq!(
-        corriger_avis(&mut tx, c.etab, c.avis, "presente", None, midi()).await,
-        Err(RefusCorrection::NonPrevue),
-        "avis déjà annulé"
+    assert!(n.as_ref().is_ok_and(|n| *n >= 1), "{n:?}");
+    assert!(
+        matches!(
+            corriger_avis(&mut tx, c.etab, c.avis, "presente", None, midi()).await,
+            Err(RefusCorrection::DejaCorrigee)
+        ),
+        "une seule correction par avis"
     );
     tx.commit().await.unwrap();
     let (initial, correction): (i64, i64) = sqlx::query_as(
@@ -606,4 +608,121 @@ async fn n8_la_trace_est_en_ajout_seul() {
         .await
         .unwrap();
     assert_eq!(lignes, 1);
+}
+
+/// Accusé (NTF-03) : refusé pour une nature sans preuve demandée (U2/U3 seulement), vaut aussi ouverture et lecture, arrête
+/// l'escalade ; « tout marquer lu » peut se restreindre à un enfant ; la trace est en ajout seul.
+#[tokio::test]
+async fn n8_accuser_marquer_par_enfant_et_trace_en_ajout_seul() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let c = absence_remise(&ent, &cast, midi()).await;
+    ouvrir_sms(&ent, c.etab).await;
+    let mut tx = TenantTx::begin(ent.pool(), c.etab).await.unwrap();
+    escalader_non_lus(&mut tx, c.etab, midi() + Duration::minutes(31))
+        .await
+        .unwrap();
+    // Un autre compte ne peut pas accuser, un autre établissement non plus.
+    assert_eq!(
+        accuser(&mut tx, c.etab, cast.parent_tom.user_id, c.avis, midi())
+            .await
+            .unwrap(),
+        Accuse::Introuvable
+    );
+    assert_eq!(
+        accuser(&mut tx, c.etab, c.parent, Uuid::new_v4(), midi())
+            .await
+            .unwrap(),
+        Accuse::Introuvable
+    );
+    // « Tout marquer lu » pour un autre enfant ne touche pas l'élément de Léa.
+    assert_eq!(
+        marquer_tout_lu(&mut tx, c.etab, c.parent, Some(Uuid::new_v4()), midi())
+            .await
+            .unwrap(),
+        0
+    );
+    // L'accusé sans ouverture préalable vaut aussi lecture de l'élément de l'ENT et arrête l'escalade.
+    assert_eq!(
+        accuser(
+            &mut tx,
+            c.etab,
+            c.parent,
+            c.avis,
+            midi() + Duration::minutes(33)
+        )
+        .await
+        .unwrap(),
+        Accuse::Enregistre
+    );
+    assert_eq!(
+        accuser(
+            &mut tx,
+            c.etab,
+            c.parent,
+            c.avis,
+            midi() + Duration::minutes(34)
+        )
+        .await
+        .unwrap(),
+        Accuse::Deja
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(n_remises(&ent, &c, "sms", "planifiee").await, 0);
+    let lu: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT n.lu_le FROM ent_notification n JOIN ent_ntf_remise r ON r.notification_id = n.id WHERE r.destinataire_id = $1",
+    )
+    .bind(c.destinataire)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(lu.is_some(), "l'accusé vaut lecture dans l'ENT");
+    assert_eq!(
+        (
+            n_traces(&ent, &c, "ouvert").await,
+            n_traces(&ent, &c, "lu").await,
+            n_traces(&ent, &c, "accuse").await
+        ),
+        (1, 1, 1)
+    );
+    // La trace est en ajout seul : aucune modification, aucune suppression.
+    let maj =
+        sqlx::query("UPDATE ent_ntf_trace SET effectif = NOT effectif WHERE etablissement_id = $1")
+            .bind(c.etab)
+            .execute(ent.pool_verif())
+            .await;
+    assert!(maj.is_err_and(|e| e.to_string().contains("ajout seul")));
+    let sup = sqlx::query("DELETE FROM ent_ntf_trace WHERE etablissement_id = $1")
+        .bind(c.etab)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(sup.is_err_and(|e| e.to_string().contains("ajout seul")));
+}
+
+/// L'escalade relit le droit à l'instant du passage et n'écarte pas un destinataire toujours valide (le gel est couvert par
+/// les scénarios de N1). Les avis d'autres natures, même plus
+/// anciens et nombreux, ne la ralentissent pas (filtre en SQL).
+#[tokio::test]
+async fn n8_escalade_relit_les_droits_sans_ecarter_un_destinataire_valide() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let c = absence_remise(&ent, &cast, midi()).await;
+    ouvrir_sms(&ent, c.etab).await;
+    sqlx::query(
+        "UPDATE ent_ntf_avis SET statut = 'en_cours' WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(c.etab)
+    .bind(c.avis)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = TenantTx::begin(ent.pool(), c.etab).await.unwrap();
+    let b = escalader_non_lus(&mut tx, c.etab, midi() + Duration::minutes(31))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(b.ecartees, 0, "sans gel : rien d'écarté : {b:?}");
+    assert!(b.creees >= 1, "{b:?}");
 }

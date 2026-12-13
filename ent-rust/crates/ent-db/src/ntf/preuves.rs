@@ -8,9 +8,9 @@
 //! Limites assumées (lots suivants) : la remise SMS créée par l'escalade est transmise par le lot N5 (SMS OVH complet) ; les routes
 //! et écrans (NTF-01, centre de notifications) relèvent du lot N14.
 
-use super::catalogue::nature;
+use super::catalogue::{nature, NATURES};
 use super::contrat::{Sensibilite, Urgence};
-use super::destinataires::{exclusions_vues, ExclusionsVues};
+use super::destinataires::{exclusions_vues, reclasser, ExclusionsVues};
 use super::reglages::{lire_parametre, local_de};
 use chrono::{DateTime, Duration, NaiveTime, Timelike, Utc};
 use sqlx::PgConnection;
@@ -71,15 +71,19 @@ async fn tracer(
     Ok(())
 }
 
-/// Arrête ce qui n'a plus lieu d'être quand un destinataire a lu : remises externes pas encore transmises (dont l'escalade).
+/// Arrête ce qui n'a plus lieu d'être quand un destinataire a lu : remises externes encore seulement planifiées (dont
+/// l'escalade). Une remise déjà réservée au fournisseur n'est pas touchée (le lot N5 la mène à son terme) ; un avis U3 ne
+/// s'arrête jamais sur une simple lecture : la preuve passe par l'accusé.
 async fn arreter_remises_inutiles(
     conn: &mut PgConnection,
     etablissement_id: Uuid,
     destinataire_id: Uuid,
 ) -> Result<u64, sqlx::Error> {
     let r = sqlx::query(
-        "UPDATE ent_ntf_remise SET statut = 'ignoree', motif = 'lu_ailleurs'
-          WHERE etablissement_id = $1 AND destinataire_id = $2 AND canal <> 'inapp' AND statut IN ('planifiee', 'reservee')",
+        "UPDATE ent_ntf_remise r SET statut = 'ignoree', motif = 'lu_ailleurs'
+           FROM ent_ntf_destinataire d JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
+          WHERE r.etablissement_id = $1 AND r.destinataire_id = $2 AND r.canal <> 'inapp' AND r.statut = 'planifiee'
+            AND d.etablissement_id = r.etablissement_id AND d.id = r.destinataire_id AND a.urgence <> 'u3'",
     )
     .bind(etablissement_id)
     .bind(destinataire_id)
@@ -123,8 +127,35 @@ pub async fn ouvrir_avis(
     if matches!(statut.as_str(), "lu" | "accuse" | "repondu") {
         return Ok(OuvertureAvis::Deja);
     }
+    let arretees = marquer_lu(
+        conn,
+        etablissement_id,
+        compte_id,
+        avis_id,
+        dest,
+        ouvert_le.is_none(),
+        maintenant,
+    )
+    .await?;
+    Ok(OuvertureAvis::Premiere {
+        remises_arretees: arretees,
+    })
+}
+
+/// Pose `ouvert`/`lu` sur le destinataire, marque lu l'élément correspondant de l'ENT, arrête les remises inutiles et trace.
+/// Partagé par l'ouverture et l'accusé pour que « lu quelque part = lu partout » (R-N11) tienne dans les deux cas.
+async fn marquer_lu(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    compte_id: Uuid,
+    avis_id: Uuid,
+    dest: Uuid,
+    premiere_ouverture: bool,
+    maintenant: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
     sqlx::query(
-        "UPDATE ent_ntf_destinataire SET ouvert_le = COALESCE(ouvert_le, $3), lu_le = COALESCE(lu_le, $3), statut = 'lu'
+        "UPDATE ent_ntf_destinataire SET ouvert_le = COALESCE(ouvert_le, $3), lu_le = COALESCE(lu_le, $3),
+                statut = CASE WHEN statut IN ('accuse', 'repondu') THEN statut ELSE 'lu' END
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etablissement_id)
@@ -145,7 +176,7 @@ pub async fn ouvrir_avis(
     .execute(&mut *conn)
     .await?;
     let arretees = arreter_remises_inutiles(conn, etablissement_id, dest).await?;
-    if ouvert_le.is_none() {
+    if premiere_ouverture {
         tracer(
             conn,
             etablissement_id,
@@ -169,9 +200,7 @@ pub async fn ouvrir_avis(
         maintenant,
     )
     .await?;
-    Ok(OuvertureAvis::Premiere {
-        remises_arretees: arretees,
-    })
+    Ok(arretees)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,8 +221,13 @@ pub async fn accuser(
     avis_id: Uuid,
     maintenant: DateTime<Utc>,
 ) -> Result<Accuse, sqlx::Error> {
-    let a: Option<(String, Option<Uuid>, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT a.nature, d.id, d.accuse_le FROM ent_ntf_destinataire d
+    let a: Option<(
+        String,
+        Option<Uuid>,
+        Option<DateTime<Utc>>,
+        Option<DateTime<Utc>>,
+    )> = sqlx::query_as(
+        "SELECT a.nature, d.id, d.accuse_le, d.ouvert_le FROM ent_ntf_destinataire d
            JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
           WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.compte_id = $3 AND d.retenu
             AND d.statut IN ('remis', 'ouvert', 'lu', 'accuse', 'repondu') FOR UPDATE OF d",
@@ -203,7 +237,7 @@ pub async fn accuser(
     .bind(compte_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((code, Some(dest), accuse_le)) = a else {
+    let Some((code, Some(dest), accuse_le, ouvert_le)) = a else {
         return Ok(Accuse::Introuvable);
     };
     if !nature(&code).is_some_and(|n| accuse_permis(n.urgence)) {
@@ -212,9 +246,18 @@ pub async fn accuser(
     if accuse_le.is_some() {
         return Ok(Accuse::Deja);
     }
+    marquer_lu(
+        conn,
+        etablissement_id,
+        compte_id,
+        avis_id,
+        dest,
+        ouvert_le.is_none(),
+        maintenant,
+    )
+    .await?;
     sqlx::query(
-        "UPDATE ent_ntf_destinataire SET accuse_le = $3, ouvert_le = COALESCE(ouvert_le, $3), lu_le = COALESCE(lu_le, $3),
-                statut = CASE WHEN statut = 'repondu' THEN statut ELSE 'accuse' END
+        "UPDATE ent_ntf_destinataire SET accuse_le = $3, statut = CASE WHEN statut = 'repondu' THEN statut ELSE 'accuse' END
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etablissement_id)
@@ -222,7 +265,15 @@ pub async fn accuser(
     .bind(maintenant)
     .execute(&mut *conn)
     .await?;
-    arreter_remises_inutiles(conn, etablissement_id, dest).await?;
+    // Un accusé arrête aussi les remises U3 que la simple lecture laisse courir.
+    sqlx::query(
+        "UPDATE ent_ntf_remise SET statut = 'ignoree', motif = 'lu_ailleurs'
+          WHERE etablissement_id = $1 AND destinataire_id = $2 AND canal <> 'inapp' AND statut = 'planifiee'",
+    )
+    .bind(etablissement_id)
+    .bind(dest)
+    .execute(&mut *conn)
+    .await?;
     tracer(
         conn,
         etablissement_id,
@@ -281,13 +332,19 @@ pub async fn prendre_connaissance_par_lien(
     else {
         return Ok(None);
     };
-    let sens: String = sqlx::query_scalar(
-        "SELECT sensibilite FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2",
+    // Un destinataire annulé ou exclu depuis l'envoi du lien ne peut plus rien prouver : même réponse que pour un lien inconnu.
+    let sens: Option<String> = sqlx::query_scalar(
+        "SELECT a.sensibilite FROM ent_ntf_avis a JOIN ent_ntf_destinataire d ON d.etablissement_id = a.etablissement_id AND d.avis_id = a.id
+          WHERE a.etablissement_id = $1 AND a.id = $2 AND d.id = $3 AND d.retenu AND d.statut <> 'annule'",
     )
     .bind(etablissement_id)
     .bind(l.avis_id)
-    .fetch_one(&mut *conn)
+    .bind(l.destinataire_id)
+    .fetch_optional(&mut *conn)
     .await?;
+    let Some(sens) = sens else {
+        return Ok(None);
+    };
     let sensibilite = match sens.as_str() {
         "c0" => Sensibilite::C0,
         "c1" => Sensibilite::C1,
@@ -332,6 +389,8 @@ pub struct BilanEscalade {
     pub differees: usize,
     /// Le SMS n'est pas ouvert pour cet établissement (consentement requis par la nature).
     pub non_consenties: usize,
+    /// La personne n'est plus destinataire à l'instant de l'escalade (gel de l'élève, lien suspendu, droit retiré) : rien n'est créé.
+    pub ecartees: usize,
 }
 
 /// §9.5 : pour chaque destinataire qui n'a rien ouvert après le délai de sa nature, crée la remise d'escalade (SMS), liée à la
@@ -352,18 +411,37 @@ pub async fn escalader_non_lus(
     let parametre = lire_parametre(conn, etablissement_id).await?;
     let local = local_de(conn, &parametre.fuseau, maintenant).await?;
     let dans_la_fenetre = dans_la_fenetre_d_escalade(local.time());
-    let candidats: Vec<(Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT d.id, d.avis_id, a.nature, d.premier_remis_le FROM ent_ntf_destinataire d
+    // Le filtre est fait en SQL : sans lui, les 500 plus anciens avis non lus d'une autre nature (sans escalade) occuperaient
+    // la fenêtre et verrouilleraient des lignes pour rien, au détriment des absences à escalader.
+    let natures: Vec<&str> = NATURES
+        .iter()
+        .filter(|n| n.escalade.is_some())
+        .map(|n| n.code)
+        .collect();
+    let delai_min = NATURES
+        .iter()
+        .filter_map(|n| n.escalade.map(|e| i64::from(e.si_non_lu_apres_min)))
+        .min()
+        .unwrap_or(0);
+    let candidats: Vec<(Uuid, Uuid, String, DateTime<Utc>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT d.id, d.avis_id, a.nature, d.premier_remis_le, a.eleve_id, d.personne_id FROM ent_ntf_destinataire d
            JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
           WHERE d.etablissement_id = $1 AND d.retenu AND d.statut = 'remis' AND d.premier_remis_le IS NOT NULL
-            AND a.statut IN ('en_cours', 'termine')
+            AND a.statut IN ('en_cours', 'termine') AND a.nature = ANY($2)
+            AND d.premier_remis_le <= $3::timestamptz - make_interval(mins => $4::int)
           ORDER BY d.premier_remis_le, d.id LIMIT 500 FOR UPDATE OF d SKIP LOCKED",
     )
     .bind(etablissement_id)
+    .bind(&natures)
+    .bind(maintenant)
+    .bind(delai_min as i32)
     .fetch_all(&mut *conn)
     .await?;
-    for (dest, avis, code, remis_le) in candidats {
-        let Some(esc) = nature(&code).and_then(|n| n.escalade) else {
+    for (dest, avis, code, remis_le, eleve, personne) in candidats {
+        let Some(n) = nature(&code) else {
+            continue;
+        };
+        let Some(esc) = n.escalade else {
             continue;
         };
         if maintenant < remis_le + Duration::minutes(i64::from(esc.si_non_lu_apres_min)) {
@@ -377,6 +455,23 @@ pub async fn escalader_non_lus(
         if !dans_la_fenetre {
             bilan.differees += 1;
             continue;
+        }
+        // Relecture à la remise (R-N1), comme l'expédition : gel de l'élève, lien suspendu, droit retiré.
+        if let (Some(eleve), Some(personne)) = (eleve, personne) {
+            if reclasser(
+                conn,
+                etablissement_id,
+                eleve,
+                personne,
+                n.droit_requis,
+                maintenant,
+            )
+            .await?
+            .is_some()
+            {
+                bilan.ecartees += 1;
+                continue;
+            }
         }
         let r = sqlx::query(
             "INSERT INTO ent_ntf_remise (id, etablissement_id, destinataire_id, canal, planifiee_pour, motif_planification, escalade_de)
@@ -433,6 +528,7 @@ pub async fn a_verifier(
            JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
            JOIN ent_ntf_remise r ON r.etablissement_id = d.etablissement_id AND r.destinataire_id = d.id
           WHERE d.etablissement_id = $1 AND d.retenu AND d.statut = 'remis' AND a.urgence IN ('u2', 'u3')
+            AND a.statut IN ('en_cours', 'termine')
             AND r.canal <> 'inapp' AND r.statut = 'transmise' AND r.transmise_le <= $2::timestamptz - make_interval(mins => $3::int)
             AND NOT EXISTS (SELECT 1 FROM ent_ntf_remise r2
                              WHERE r2.etablissement_id = d.etablissement_id AND r2.destinataire_id = d.id
@@ -463,6 +559,17 @@ pub async fn statut_famille(
     etablissement_id: Uuid,
     avis_id: Uuid,
 ) -> Result<StatutFamille, sqlx::Error> {
+    // Un avis annulé ou corrigé n'a plus de « famille prévenue » à afficher : un statut ni jointe ni à vérifier.
+    let actif: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2 AND statut IN ('en_cours', 'termine'))",
+    )
+    .bind(etablissement_id)
+    .bind(avis_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !actif {
+        return Ok(StatutFamille::NonJointe);
+    }
     let (jointe, transmis): (bool, bool) = sqlx::query_as(
         "SELECT
             EXISTS (SELECT 1 FROM ent_ntf_destinataire d WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.retenu
@@ -487,18 +594,30 @@ pub async fn statut_famille(
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum RefusCorrection {
     Introuvable,
     /// La nature ne prévoit pas de correction, ou l'avis n'a été remis à personne.
     NonPrevue,
     DejaCorrigee,
     MotifInconnu,
+    /// Erreur de base de données : l'appelant annule sa transaction.
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for RefusCorrection {
+    fn from(e: sqlx::Error) -> Self {
+        RefusCorrection::Db(e)
+    }
 }
 
 /// CN-02, NTF-08 : correction d'un avis déjà remis (« annulé : l'élève était présent »). L'élément initial reste dans l'ENT ; une
-/// notification de correction s'y ajoute pour chaque destinataire qui l'avait reçu ; les remises non transmises sont annulées.
-/// Retourne le nombre de destinataires corrigés.
+/// notification de correction s'y ajoute pour chaque destinataire titulaire d'un compte qui l'avait reçu et qui est encore
+/// destinataire (gel, lien suspendu : écartés) ; les remises non transmises sont annulées. Retourne le nombre de destinataires
+/// effectivement corrigés.
+///
+/// Limite assumée : la correction n'est publiée que dans l'ENT. Son envoi sur les canaux externes (e-mail, SMS, push) déjà
+/// utilisés pour l'avis relève des lots N4, N5 et N6 qui portent ces canaux.
 pub async fn corriger_avis(
     conn: &mut PgConnection,
     etablissement_id: Uuid,
@@ -507,7 +626,6 @@ pub async fn corriger_avis(
     par_user_id: Option<Uuid>,
     maintenant: DateTime<Utc>,
 ) -> Result<usize, RefusCorrection> {
-    let erreur = |_: sqlx::Error| RefusCorrection::Introuvable;
     let libelle = libelle_motif_correction(motif_code).ok_or(RefusCorrection::MotifInconnu)?;
     let a: Option<(String, String, Option<Uuid>)> = sqlx::query_as(
         "SELECT statut, nature, eleve_id FROM ent_ntf_avis WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -515,20 +633,46 @@ pub async fn corriger_avis(
     .bind(etablissement_id)
     .bind(avis_id)
     .fetch_optional(&mut *conn)
-    .await
-    .map_err(erreur)?;
+    .await?;
     let Some((statut, code, eleve_id)) = a else {
         return Err(RefusCorrection::Introuvable);
     };
-    if !matches!(statut.as_str(), "en_cours" | "termine")
-        || !nature(&code).is_some_and(|n| n.correction_si_remis)
-    {
+    let deja: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_ntf_correction WHERE etablissement_id = $1 AND avis_id = $2)",
+    )
+    .bind(etablissement_id)
+    .bind(avis_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if deja {
+        return Err(RefusCorrection::DejaCorrigee);
+    }
+    let Some(n) = nature(&code).filter(|n| n.correction_si_remis) else {
+        return Err(RefusCorrection::NonPrevue);
+    };
+    if !matches!(statut.as_str(), "en_cours" | "termine") {
+        return Err(RefusCorrection::NonPrevue);
+    }
+    // Chaque destinataire qui avait reçu l'avis, avec le titre de l'élément d'origine.
+    let recus: Vec<(Uuid, Option<Uuid>, Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT d.id, d.compte_id, d.personne_id,
+                (SELECT n.titre FROM ent_ntf_remise r JOIN ent_notification n ON n.id = r.notification_id
+                  WHERE r.etablissement_id = d.etablissement_id AND r.destinataire_id = d.id AND r.canal = 'inapp' LIMIT 1)
+           FROM ent_ntf_destinataire d
+          WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.retenu AND d.statut IN ('remis', 'ouvert', 'lu', 'accuse', 'repondu')
+          ORDER BY d.created_at, d.id",
+    )
+    .bind(etablissement_id)
+    .bind(avis_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if recus.is_empty() {
         return Err(RefusCorrection::NonPrevue);
     }
     let correction_id = Uuid::new_v4();
-    let ins = sqlx::query(
+    sqlx::query(
         "INSERT INTO ent_ntf_correction (id, etablissement_id, avis_id, motif_code, cree_par, cree_le)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (avis_id) DO NOTHING",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(correction_id)
     .bind(etablissement_id)
@@ -537,11 +681,7 @@ pub async fn corriger_avis(
     .bind(par_user_id)
     .bind(maintenant)
     .execute(&mut *conn)
-    .await
-    .map_err(erreur)?;
-    if ins.rows_affected() == 0 {
-        return Err(RefusCorrection::DejaCorrigee);
-    }
+    .await?;
     sqlx::query(
         "UPDATE ent_ntf_remise SET statut = 'annulee', motif = 'corrige'
           WHERE etablissement_id = $1 AND statut IN ('planifiee', 'reservee')
@@ -550,8 +690,7 @@ pub async fn corriger_avis(
     .bind(etablissement_id)
     .bind(avis_id)
     .execute(&mut *conn)
-    .await
-    .map_err(erreur)?;
+    .await?;
     sqlx::query(
         "UPDATE ent_ntf_avis SET statut = 'annule', annule_le = $3, annule_motif = 'corrige' WHERE etablissement_id = $1 AND id = $2",
     )
@@ -559,61 +698,63 @@ pub async fn corriger_avis(
     .bind(avis_id)
     .bind(maintenant)
     .execute(&mut *conn)
-    .await
-    .map_err(erreur)?;
-    // Chaque destinataire qui avait reçu l'avis reçoit la correction, avec le titre de l'élément d'origine.
-    let recus: Vec<(Uuid, Option<Uuid>, Option<String>)> = sqlx::query_as(
-        "SELECT d.id, d.compte_id,
-                (SELECT n.titre FROM ent_ntf_remise r JOIN ent_notification n ON n.id = r.notification_id
-                  WHERE r.etablissement_id = d.etablissement_id AND r.destinataire_id = d.id AND r.canal = 'inapp' LIMIT 1)
-           FROM ent_ntf_destinataire d
-          WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.retenu AND d.statut IN ('remis', 'ouvert', 'lu', 'accuse', 'repondu')",
-    )
-    .bind(etablissement_id)
-    .bind(avis_id)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(erreur)?;
+    .await?;
     let mut corriges = 0usize;
-    for (dest, compte, titre) in recus {
-        if let Some(compte) = compte {
-            let corps = match &titre {
-                Some(t) => format!(
-                    "L'information « {t} » est annulée : {libelle}. Vous n'avez rien à faire."
-                ),
-                None => format!(
-                    "Une information précédente est annulée : {libelle}. Vous n'avez rien à faire."
-                ),
-            };
-            sqlx::query(
-                "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, eleve_id, kind, titre, corps, source_event_id, created_at)
-                 VALUES ($1, $2, $3, $4, 'correction', 'Correction d''une information précédente', $5, $6, $7)
-                 ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
+    for (dest, compte, personne, titre) in recus {
+        let Some(compte) = compte else {
+            continue;
+        };
+        if let (Some(eleve), Some(personne)) = (eleve_id, personne) {
+            if reclasser(
+                conn,
+                etablissement_id,
+                eleve,
+                personne,
+                n.droit_requis,
+                maintenant,
             )
-            .bind(Uuid::new_v4())
-            .bind(etablissement_id)
-            .bind(compte)
-            .bind(eleve_id)
-            .bind(corps)
-            .bind(correction_id)
-            .bind(maintenant)
-            .execute(&mut *conn)
-            .await
-            .map_err(erreur)?;
+            .await?
+            .is_some()
+            {
+                continue;
+            }
         }
-        tracer(
-            conn,
-            etablissement_id,
-            avis_id,
-            dest,
-            "corrige",
-            None,
-            false,
-            maintenant,
+        let corps = match &titre {
+            Some(t) => {
+                format!("L'information « {t} » est annulée : {libelle}. Vous n'avez rien à faire.")
+            }
+            None => format!(
+                "Une information précédente est annulée : {libelle}. Vous n'avez rien à faire."
+            ),
+        };
+        let ins = sqlx::query(
+            "INSERT INTO ent_notification (id, etablissement_id, destinataire_user_id, eleve_id, kind, titre, corps, source_event_id, created_at)
+             VALUES ($1, $2, $3, $4, 'correction', 'Correction d''une information précédente', $5, $6, $7)
+             ON CONFLICT (source_event_id, destinataire_user_id, kind) DO NOTHING",
         )
-        .await
-        .map_err(erreur)?;
-        corriges += 1;
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(compte)
+        .bind(eleve_id)
+        .bind(corps)
+        .bind(correction_id)
+        .bind(maintenant)
+        .execute(&mut *conn)
+        .await?;
+        if ins.rows_affected() > 0 {
+            tracer(
+                conn,
+                etablissement_id,
+                avis_id,
+                dest,
+                "corrige",
+                Some("inapp"),
+                false,
+                maintenant,
+            )
+            .await?;
+            corriges += 1;
+        }
     }
     Ok(corriges)
 }
