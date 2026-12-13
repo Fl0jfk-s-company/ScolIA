@@ -1,0 +1,4 @@
+# Orientation (socle 37, OR3), lecture seule : rencontre obligatoire et entretiens d'orientation de l'élève ou de l'enfant.
+# Écritures (réponse de la famille, vœux, carnet) : web (D-003).
+GET /orientation/eleves/{id}/rencontres
+GET /orientation/eleves/{id}/entretiens
