@@ -100,9 +100,34 @@ impl DroitsMoteur {
         self.a("services.gerer")
     }
 
+    /// Lire le tableau des échéances RH (`rh.echeances.lire`, socle 49).
+    pub fn peut_lire_echeances_rh(&self) -> bool {
+        self.a("rh.echeances.lire")
+    }
+
+    /// Tenir les dossiers RH : marquer une échéance faite, recalculer (`rh.dossier.gerer`, socle 49).
+    pub fn peut_gerer_dossiers_rh(&self) -> bool {
+        self.a("rh.dossier.gerer")
+    }
+
+    /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
+    pub fn peut_parametrer_paie(&self) -> bool {
+        self.a("rh.parametrer")
+    }
+
+    /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
+    pub fn peut_gerer_sst(&self) -> bool {
+        self.a("rh.sst.gerer")
+    }
+
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
+    }
+
+    /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
+    pub fn peut_gerer_courrier(&self) -> bool {
+        self.a("documents.courrier.gerer")
     }
 
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
@@ -133,6 +158,16 @@ impl DroitsMoteur {
     /// Consulter la comptabilité (la gestion implique la lecture, comme côté serveur).
     pub fn peut_lire_facturation(&self) -> bool {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
+    }
+
+    /// Scanner les passages au self (socle 40, R0).
+    pub fn peut_scanner_repas(&self) -> bool {
+        self.a_etablissement("repas.scanner") || self.a_etablissement("repas.gerer")
+    }
+
+    /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
+    pub fn peut_gerer_repas(&self) -> bool {
+        self.a_etablissement("repas.gerer")
     }
 
     /// Générer, émettre, prélever, relancer, exporter (S2-9).

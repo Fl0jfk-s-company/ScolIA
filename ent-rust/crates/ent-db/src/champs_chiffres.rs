@@ -26,6 +26,8 @@ const USAGE_DERIVATION: &str = "champs-sensibles:v1";
 /// Champs chiffrés : `(table, colonnes)`. Toutes ont une clé primaire `id UUID`.
 pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ("ent_fac_sepa_mandat", &["iban", "bic", "titulaire"]),
+    // Socle 25, lot P2 : versions (avenants) d'un mandat, toujours scellées.
+    ("ent_fin_mandat_version", &["iban", "bic", "titulaire"]),
     ("ent_foyer_iban_histo", &["iban", "bic", "titulaire"]),
     ("ent_mandat_sepa_demande", &["iban", "bic", "titulaire"]),
     (
@@ -77,6 +79,9 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ),
     // Socle 13, lot D7 : archive des textes disciplinaires effacés (toujours scellés à l'écriture).
     ("ent_dis_archive_texte", &["texte"]),
+    // Socle 49, lot RH1a : NIR et IBAN d'un salarié, IBAN d'une demande en attente (toujours scellés à l'écriture).
+    ("ent_rh_salarie", &["nir_chiffre", "iban_chiffre"]),
+    ("ent_rh_salarie_iban_demande", &["iban_chiffre"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).
@@ -125,6 +130,15 @@ impl ChampsSensibles {
 
     fn aad(table: &str, colonne: &str, id: Uuid) -> Vec<u8> {
         format!("ent-champ:v1:{table}.{colonne}:{id}").into_bytes()
+    }
+
+    /// Empreinte HMAC-SHA256 (hexadécimale) d'une valeur sensible, dépendante du secret serveur : permet de reconnaître le
+    /// même IBAN sans le déchiffrer ni le stocker en clair (socle 25, lot P2).
+    pub fn empreinte(&self, usage: &str, valeur: &str) -> Result<String, DomainError> {
+        let Some(b) = &self.boite else {
+            return Err(DomainError::Infrastructure);
+        };
+        b.hmac_hex(usage, valeur.as_bytes()).map_err(|_| DomainError::Infrastructure)
     }
 
     /// Chiffre une valeur pour `(table, colonne, id)`. Vide → vide.

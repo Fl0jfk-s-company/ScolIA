@@ -26,7 +26,8 @@ private struct MasqueCapture: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
+    /// Masque le contenu pendant une recopie d'écran (aussi utilisé par `InclusionIn10b.swift`).
     func masqueSiCapture() -> some View { modifier(MasqueCapture()) }
 }
 
@@ -227,13 +228,16 @@ struct BoutonAmenagements: View {
     let modele: AppModele
     let eleveId: String
     let nom: String
+    var libelle = "Aménagements"
+    /// Appelé quand l'accusé de lecture est fait : la liste appelante se met à jour.
+    var apres: () -> Void = {}
     @State private var confirmer = false
     @State private var resultat = false
     @State private var mesures: [String]?
     @State private var chargement = false
 
     var body: some View {
-        Button("Aménagements") { confirmer = true }
+        Button(libelle) { confirmer = true }
             .buttonStyle(.borderless)
             .disabled(chargement)
             .confirmationDialog("Ouvrir les aménagements ?", isPresented: $confirmer, titleVisibility: .visible) {
@@ -252,6 +256,7 @@ struct BoutonAmenagements: View {
                             mesures = nil // 403 ou erreur : « information non disponible »
                         }
                         resultat = true
+                        if mesures != nil { apres() }
                     }
                 }
             } message: {

@@ -41,7 +41,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>La caméra sert uniquement à lire le QR code de rattachement remis par l'établissement.</string>
+	<string>La caméra sert uniquement à lire le QR code de rattachement remis par l'établissement et les étiquettes du matériel à signaler.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID protège l'accès à vos données scolaires sur ce téléphone.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

@@ -106,6 +106,9 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if t.nom == "ent_mandat" || t.nom.starts_with("ent_scrutin_") {
         return Some("mandats et candidatures d'instance du socle 46 (lots DEM0 et DEM1) : saisis par la direction avec leur procès-verbal ; l'extrait des données des élus est livré avec le lot DEM13 (export des données personnelles, conception §24.1)");
     }
+    if t.domaine == "paie_rh" {
+        return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
+    }
     None
 }
 

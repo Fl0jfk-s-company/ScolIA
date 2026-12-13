@@ -412,9 +412,35 @@ pub mod types {
     pub const INTERNAT_EXERCICE_A_FAIRE: &str = "internat.exercice_a_faire";
     // Socle 14, lot AC0 : registre des visiteurs. Codes, compteurs et durées ; jamais un nom ni un organisme.
     /// Arrivée d'un visiteur : motif, visite d'une personne ou d'un service, nombre d'accompagnants.
+    /// Socle 23, lot B1 : conseils de classe. Charge utile : identifiants, codes et dates seulement (R-V17).
+    pub const CONSEILS_SERIE_CREEE: &str = "conseils.serie_creee";
+    pub const CONSEILS_PLANIFIE: &str = "conseils.planifie";
+    pub const CONSEILS_REPORTE: &str = "conseils.reporte";
+    pub const CONSEILS_ANNULE: &str = "conseils.annule";
+    pub const CONSEILS_PRESIDENCE_DELEGUEE: &str = "conseils.presidence_deleguee";
+    pub const CONSEILS_MENTIONS_MAJ: &str = "conseils.mentions_maj";
+    /// Lot B2 : la préparation s'ouvre ; un avis ou une note est déposé (nature seule, jamais le texte).
+    pub const CONSEILS_PREPARATION_OUVERTE: &str = "conseils.preparation_ouverte";
+    pub const CONSEILS_AVIS_DEPOSE: &str = "conseils.avis_depose";
+    /// Lot B3 : la séance. Identifiants et codes seulement, jamais une appréciation ni une mention.
+    pub const CONSEILS_SEANCE_OUVERTE: &str = "conseils.seance_ouverte";
+    pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
+    pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
+    pub const CONSEILS_TENU: &str = "conseils.tenu";
+    /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
+    pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
     pub const ACCUEIL_VISITE_DEPART: &str = "accueil.visite_depart";
+    /// Élève remis à une personne vérifiée à l'accueil (AC2) : identifiants (élève, personne), verdict, motif codé.
+    pub const ACCUEIL_ELEVE_REMIS: &str = "accueil.eleve_remis";
+    /// Remise refusée à l'accueil (interdiction, personne non autorisée) : fait de sûreté, mêmes champs.
+    pub const ACCUEIL_REMISE_REFUSEE: &str = "accueil.remise_refusee";
+    /// Alerte de mise en sûreté déclenchée (AC4) : identifiant, nature codée, exercice oui / non.
+    pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
+    /// Alerte de mise en sûreté levée (AC4).
+    pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
     // Socle 41, palier I8 : rentrée et installation. Identifiants, codes, dates et compteurs ; jamais de nom.
     /// Campagne d'installation configurée (année, nombre de jours et de créneaux, capacité, fenêtre).
     pub const INTERNAT_INSTALLATION_CONFIGUREE: &str = "internat.installation_configuree";
@@ -770,8 +796,16 @@ pub enum AggregateKind {
     Discipline,
     /// Instances et vie démocratique du socle 46 (lot DEM0) : instances, mandats. Charge utile : identifiants seulement.
     Instance,
+    /// Brique examens du socle 38 (lot EX1) : calendrier, règles, sessions. Charge utile : identifiants et codes seulement.
+    Examen,
+    /// Brique orientation du socle 37 (lot OR1) : calendrier, référentiels. Charge utile : identifiants et codes seulement.
+    Orientation,
     /// Accueil et sûreté du socle 14 (lot AC0 : registre des visiteurs). Charge utile : codes et compteurs seulement.
     Accueil,
+    /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.
+    Conseil,
+    /// Module apprentissage et échanges CFA du socle 51 (lots PBA8 à PBA10). Charge utile : identifiants seulement (E14).
+    Apprentissage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
