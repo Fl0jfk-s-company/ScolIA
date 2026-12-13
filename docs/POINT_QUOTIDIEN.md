@@ -6,6 +6,28 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-13 (dimanche soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
+
+**Sur ENT.** ENT = **e4355577** (grappe 6 : PR 528, 529, 533, versée par la PR 537). **« ENT Rust » vert sur cette tête** (13 h 45 UTC). Depuis hier soir, ENT n'avance plus que par grappes entièrement vertes, montées par le fil « Désengorger la file de versement » : grappe 2 (PR 464, 474, 502 : paie, routes), grappe 3 (523, 356, 514, 509 : examens et orientation, démo), grappe 4 (427, 389, 499, 500 : paie, conseils B4), grappe 5 (525, 520, 365, 431, 382 : accueil AC4, post-bac, examens EX12) et grappe 6. **Cinq grappes sur cinq vertes** (runs 2dcac727, 541003a5, d6271751, 889efa5b annulé par le suivant puis e4355577 vert) ; un seul rouge dans la journée de samedi, d080bcfe (21 h 04 UTC), avant le début des grappes.
+
+Soit une vingtaine de PR versées depuis hier soir, dont : examens (EX1 à EX7, orientation OR0 à OR10), paie (RH12b calculs, RH16 bulletins mobiles Android et iOS), post-bac (PBA8), mobile (AS7a retards, notifications), conseils de classe B4, démo (paliers 1 à 7), accueil AC4.
+
+**Prêt mais pas encore sur ENT** : 100 PR ouvertes vers ENT, soixante-quatorze hors brouillon, qui attendent leur tour dans une grappe (cinq PR au plus par grappe, runs d'une heure environ). C'est le fil des grappes qui les ordonne ; je lui signale seulement les PR prêtes (par exemple la 531, examens EX0 et EX13).
+
+**En cours** : deux fils de code actifs (IA, point quotidien) ; la plupart des autres fils ont rendu la main.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26.
+
+**Décisions attendues de Florian** : aucune. Rôle du pilote de CI : je ne verse plus moi-même (consigne du coordinateur, 12 déc., 21 h UTC) ; je tiens ce point, la veille CI et le signalement des PR prêtes.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-08 Scaleway, F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : avant les grappes, ENT était rouge ou sans verdict plusieurs jours de suite (runs annulés par des versements rapprochés) ; la CI par grappe a levé cela (ENT vert sur quatre des cinq têtes de grappe). Reste le goulot de débit : 74 PR hors brouillon pour cinq PR par grappe et une heure par grappe, soit plus de deux jours de file si aucune PR n'arrive entre-temps, et les PR qui bougent entre-temps doivent refusionner ENT.
+
+---
+
 ## 2026-12-12 (samedi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
