@@ -425,7 +425,9 @@ mod comptabilite_fec;
 mod comptabilite_plan;
 mod paie_rh3;
 mod paie_rh11;
+mod paie_rh12;
 mod conseils_b3;
+mod conseils_b4;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac3;
@@ -479,6 +481,7 @@ mod email_change_repo;
 mod recuperation_repo;
 mod perimetre;
 pub mod acces;
+pub mod paiements_mandats;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -948,6 +951,8 @@ mod tests_personnels_p10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
@@ -1112,6 +1117,8 @@ mod tests_conseils_b2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_conseils_b3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_conseils_b4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
@@ -1147,6 +1154,8 @@ mod tests_comptabilite;
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]

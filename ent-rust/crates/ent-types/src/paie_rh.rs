@@ -429,3 +429,182 @@ pub struct VersionReferentielDto {
     pub parametre_id: Uuid,
     pub version: i32,
 }
+
+// ───────────────────────── Lot RH12b : profils de cotisation, calcul de la paie ─────────────────────────
+
+/// Corps de `PUT /rh/contrats/{id}/profil` (RHP-283, `paie.calculer`) : profil de cotisation à partir de `du`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AffecterProfilBody {
+    pub du: NaiveDate,
+    /// `non_cadre`, `cadre`, `apprenti` ou `stagiaire`.
+    pub population: String,
+    /// Classification EPNL (clé du minimum hiérarchique), absente pour un apprenti ou un stagiaire.
+    #[serde(default)]
+    pub classification: Option<String>,
+    #[serde(default)]
+    pub couvert_prevoyance: bool,
+    #[serde(default)]
+    pub couvert_mutuelle: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProfilDto {
+    pub id: Uuid,
+    pub contrat_id: Uuid,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub population: String,
+    pub classification: Option<String>,
+    pub couvert_prevoyance: bool,
+    pub couvert_mutuelle: bool,
+}
+
+/// Absence du mois : `nature` = `non_remuneree`, `arret` ou `conge` (jamais de motif médical, R-RH6), heures en centièmes.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AbsenceVariable {
+    pub nature: String,
+    pub heures_centiemes: i64,
+}
+
+/// Heures supplémentaires ou complémentaires : `majoration_pm` = 250 000 pour 25 %.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeuresVariable {
+    pub heures_centiemes: i64,
+    pub majoration_pm: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PrimeVariable {
+    /// 3 à 40 caractères `[a-z0-9_]`.
+    pub code: String,
+    pub montant_centimes: i64,
+    pub soumise: bool,
+}
+
+/// Variables arrêtées d'un salarié pour le mois (RH4 les produira ; ici elles sont fournies par l'appelant).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VariablesSalarie {
+    pub salarie_id: Uuid,
+    #[serde(default)]
+    pub absences: Vec<AbsenceVariable>,
+    #[serde(default)]
+    pub heures_supplementaires: Vec<HeuresVariable>,
+    #[serde(default)]
+    pub heures_complementaires: Vec<HeuresVariable>,
+    #[serde(default)]
+    pub primes: Vec<PrimeVariable>,
+    #[serde(default)]
+    pub maintien_centimes: i64,
+    #[serde(default)]
+    pub avantages_nature_centimes: i64,
+    #[serde(default)]
+    pub indemnites_non_soumises_centimes: i64,
+    #[serde(default)]
+    pub acomptes_centimes: i64,
+    #[serde(default)]
+    pub saisies_centimes: i64,
+    /// Présence dans le mois, 1 000 000 = mois entier ; absente : calculée au jour près depuis le contrat.
+    #[serde(default)]
+    pub prorata_presence_pm: Option<i64>,
+    /// Taux de prélèvement à la source reçu (CRM) ; absent : grille neutre.
+    #[serde(default)]
+    pub taux_pas_pm: Option<i64>,
+}
+
+/// Corps de `POST /paie/calculs` (RHP-284, `paie.calculer`) : la paie du mois de l'employeur.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalculerPaieBody {
+    pub employeur_id: Uuid,
+    pub annee: i32,
+    pub mois: u32,
+    #[serde(default)]
+    pub variables: Vec<VariablesSalarie>,
+}
+
+/// Corps de `POST /paie/simulations` (RHP-285, `paie.calculer`) : un bulletin sans effet.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimulerBulletinBody {
+    pub employeur_id: Uuid,
+    pub annee: i32,
+    pub mois: u32,
+    pub variables: VariablesSalarie,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AnomaliePaieDto {
+    pub code: String,
+    /// `bloquante` ou `avertissement`.
+    pub gravite: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LigneBulletinDto {
+    pub rubrique: String,
+    pub libelle: String,
+    pub nature: String,
+    pub base_centimes: i64,
+    pub taux_sal_pm: Option<i64>,
+    pub taux_pat_pm: Option<i64>,
+    pub montant_sal_centimes: i64,
+    pub montant_pat_centimes: i64,
+}
+
+/// Un bulletin calculé : jamais de NIR ni d'IBAN, le salarié est un identifiant.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BulletinPaieDto {
+    pub id: Option<Uuid>,
+    pub salarie_id: Uuid,
+    pub numero: String,
+    pub brut_centimes: i64,
+    pub total_cotisations_sal_centimes: i64,
+    pub total_cotisations_pat_centimes: i64,
+    pub net_social_centimes: i64,
+    pub net_imposable_centimes: i64,
+    pub pas_centimes: i64,
+    pub net_a_payer_centimes: i64,
+    pub cout_employeur_centimes: i64,
+    pub empreinte: String,
+    pub anomalies: Vec<AnomaliePaieDto>,
+    pub lignes: Vec<LigneBulletinDto>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CalculPaieDto {
+    pub id: Uuid,
+    pub employeur_id: Uuid,
+    pub annee: i32,
+    pub mois: u32,
+    /// `calcule`, `valide` ou `annule`.
+    pub etat: String,
+    pub bulletins: Vec<BulletinPaieDto>,
+}
+
+/// Corps de `POST /paie/calculs/{id}/annulation` : motif de 5 à 300 caractères.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnnulerCalculBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ParametreAbsentDto {
+    pub code: String,
+    pub cle: String,
+}
+
+/// Ce qui empêcherait le calcul de la paie du mois : vide, le calcul peut être lancé.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PrecontroleDto {
+    pub salaries_sous_contrat: i32,
+    /// Un motif par salarié dont le dossier est incomplet (rémunération ou profil), par matricule.
+    pub manques: Vec<String>,
+    pub parametres_absents: Vec<ParametreAbsentDto>,
+}

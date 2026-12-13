@@ -83,6 +83,7 @@ pub mod internat_sorties;
 pub mod internat_vie;
 pub mod materiel;
 pub mod paie_rh;
+pub mod paiements_mandats;
 pub mod palette;
 pub mod personnels;
 pub mod personnels_delegations;
