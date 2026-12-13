@@ -180,6 +180,10 @@ impl PgEnt {
     pub async fn examens_sujets_geler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<i64, EntDbError> {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2)").bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
         let n = sqlx::query("UPDATE ent_exa_sujet SET etat = 'gele', gele_le = now() WHERE etablissement_id = $1 AND epreuve_id = $2 AND etat = 'valide'")
             .bind(etab).bind(epreuve).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as i64;
         if n > 0 {

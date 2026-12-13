@@ -427,6 +427,9 @@ pub mod types {
     pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
     pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
     pub const CONSEILS_TENU: &str = "conseils.tenu";
+    /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
+    pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
     pub const ACCUEIL_VISITE_DEPART: &str = "accueil.visite_depart";
@@ -434,6 +437,10 @@ pub mod types {
     pub const ACCUEIL_ELEVE_REMIS: &str = "accueil.eleve_remis";
     /// Remise refusée à l'accueil (interdiction, personne non autorisée) : fait de sûreté, mêmes champs.
     pub const ACCUEIL_REMISE_REFUSEE: &str = "accueil.remise_refusee";
+    /// Alerte de mise en sûreté déclenchée (AC4) : identifiant, nature codée, exercice oui / non.
+    pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
+    /// Alerte de mise en sûreté levée (AC4).
+    pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
     // Socle 41, palier I8 : rentrée et installation. Identifiants, codes, dates et compteurs ; jamais de nom.
     /// Campagne d'installation configurée (année, nombre de jours et de créneaux, capacité, fenêtre).
     pub const INTERNAT_INSTALLATION_CONFIGUREE: &str = "internat.installation_configuree";
@@ -795,6 +802,8 @@ pub enum AggregateKind {
     Accueil,
     /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.
     Conseil,
+    /// Module apprentissage et échanges CFA du socle 51 (lots PBA8 à PBA10). Charge utile : identifiants seulement (E14).
+    Apprentissage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
