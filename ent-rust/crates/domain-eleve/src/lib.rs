@@ -331,6 +331,7 @@ pub use cdi::{
     normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
     MotifModificationMenu, OptionMenu, PlatDuMenu,

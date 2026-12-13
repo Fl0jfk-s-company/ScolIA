@@ -243,6 +243,7 @@ mod tests_cdi_bib1;
 mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
