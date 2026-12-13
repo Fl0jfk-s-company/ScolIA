@@ -138,7 +138,7 @@ impl PgEnt {
     }
 
     /// Enregistre la remise d'un EPI (`rh.collectivite.gerer`).
-    pub async fn rh_remettre_epi_a(
+    pub async fn rh_remettre_epi_agent_a(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -158,7 +158,7 @@ impl PgEnt {
         Self::rh_agent_existe(&mut tx, etab, agent).await?;
         let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO ent_rh_epi_remise (id, etablissement_id, agent_id, categorie, remis_le, a_renouveler_le, cree_par_user_id, cree_le) \
+            "INSERT INTO ent_rh_epi_agent (id, etablissement_id, agent_id, categorie, remis_le, a_renouveler_le, cree_par_user_id, cree_le) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(id)
@@ -185,7 +185,7 @@ impl PgEnt {
     }
 
     /// EPI d'un agent, ou tous ceux à renouveler à la date donnée (`rh.collectivite.gerer`).
-    pub async fn rh_epi_a(
+    pub async fn rh_epi_agent_a(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -197,7 +197,7 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::RhCollectiviteGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
-            "SELECT id, agent_id, categorie, remis_le, a_renouveler_le FROM ent_rh_epi_remise \
+            "SELECT id, agent_id, categorie, remis_le, a_renouveler_le FROM ent_rh_epi_agent \
               WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR agent_id = $2) \
                 AND (NOT $3 OR (a_renouveler_le IS NOT NULL AND a_renouveler_le <= $4)) \
               ORDER BY remis_le DESC, id",

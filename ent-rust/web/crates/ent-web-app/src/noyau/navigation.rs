@@ -21,7 +21,14 @@ pub const DELEGATIONS: &str = "/web/delegations";
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
 pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
+/// Mon espace salarié (socle 49, RH-W1) : dossier, contrats et compteurs de l'agent ; lecture seule.
+pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 /// Missions du personnel (socle 6, P11e) : lecture pour tout le personnel, écriture selon `missions.gerer`.
+/// Échéances RH (socle 49, RH-W3) : réservées à `rh.echeances.lire`.
+pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
+pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+/// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
+pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
 /// Préparation de la répartition N+1 (socle 6, P11d) : réservée à `services.gerer`.
 pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
@@ -33,6 +40,8 @@ pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 pub const INCLUSION: &str = "/web/inclusion";
 pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
+/// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
+pub const APPRENTISSAGE: &str = "/web/apprentissage";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -482,6 +491,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MON_ESPACE_PERSONNEL,
             NomIcone::Personne,
         ));
+        v.push(entree(
+            "Mon espace salarié",
+            MON_ESPACE_SALARIE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.peut_lire_echeances_rh() {
+        v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_parametrer_paie() {
+        v.push(entree("Campagne de paie", CAMPAGNE_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_gerer_sst() {
+        v.push(entree(
+            "Santé et sécurité",
+            SANTE_SECURITE_RH,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && moteur.peut_gerer_services() {
         v.push(entree(
@@ -653,6 +680,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("personnes.individu.relier") {
         v.push(entree("Fiches reliées", FICHES_RELIEES, NomIcone::Personne));
     }
+    if moteur.a_etablissement("apprentissage.livret")
+        || moteur.a_etablissement("apprentissage.derogations")
+    {
+        v.push(entree("Apprentis", APPRENTISSAGE, NomIcone::Ecole));
+    }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
         v.push(entree("Rôles et droits", ROLES, NomIcone::Passkey));
@@ -722,6 +754,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
+                MON_ESPACE_SALARIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 RENDEZ_VOUS,
@@ -752,6 +785,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
+                MON_ESPACE_SALARIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES,
@@ -778,6 +812,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
+                MON_ESPACE_SALARIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
             ],
@@ -837,6 +872,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
+                MON_ESPACE_SALARIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES
@@ -929,12 +965,14 @@ mod tests {
             assert!(v.contains(&ANNUAIRE_PERSONNEL.to_string()), "{role}");
             assert!(v.contains(&MISSIONS_PERSONNEL.to_string()), "{role}");
             assert!(v.contains(&MON_ESPACE_PERSONNEL.to_string()), "{role}");
+            assert!(v.contains(&MON_ESPACE_SALARIE.to_string()), "{role}");
         }
         for role in ["parent", "eleve"] {
             let v = adresses(droits_du_role(role), &DroitsMoteur::default());
             assert!(!v.contains(&ANNUAIRE_PERSONNEL.to_string()), "{role}");
             assert!(!v.contains(&MISSIONS_PERSONNEL.to_string()), "{role}");
             assert!(!v.contains(&MON_ESPACE_PERSONNEL.to_string()), "{role}");
+            assert!(!v.contains(&MON_ESPACE_SALARIE.to_string()), "{role}");
         }
     }
 

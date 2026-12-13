@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS public.ent_rh_habilitation (
 );
 CREATE INDEX IF NOT EXISTS ent_rh_habilitation_agent_idx ON public.ent_rh_habilitation (etablissement_id, agent_id);
 
-CREATE TABLE IF NOT EXISTS public.ent_rh_epi_remise (
+CREATE TABLE IF NOT EXISTS public.ent_rh_epi_agent (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     agent_id UUID NOT NULL,
@@ -30,12 +30,12 @@ CREATE TABLE IF NOT EXISTS public.ent_rh_epi_remise (
     a_renouveler_le DATE,
     cree_par_user_id UUID NOT NULL REFERENCES public.ent_user (id),
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ent_rh_epi_remise_etab_id_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT ent_rh_epi_remise_agent_fk FOREIGN KEY (etablissement_id, agent_id)
+    CONSTRAINT ent_rh_epi_agent_etab_id_uq UNIQUE (etablissement_id, id),
+    CONSTRAINT ent_rh_epi_agent_agent_fk FOREIGN KEY (etablissement_id, agent_id)
         REFERENCES public.ent_agent (etablissement_id, id) ON DELETE RESTRICT,
-    CONSTRAINT ent_rh_epi_remise_dates_chk CHECK (a_renouveler_le IS NULL OR a_renouveler_le >= remis_le)
+    CONSTRAINT ent_rh_epi_agent_dates_chk CHECK (a_renouveler_le IS NULL OR a_renouveler_le >= remis_le)
 );
-CREATE INDEX IF NOT EXISTS ent_rh_epi_remise_agent_idx ON public.ent_rh_epi_remise (etablissement_id, agent_id);
+CREATE INDEX IF NOT EXISTS ent_rh_epi_agent_agent_idx ON public.ent_rh_epi_agent (etablissement_id, agent_id);
 
 CREATE TABLE IF NOT EXISTS public.ent_rh_accident_service (
     id UUID PRIMARY KEY,
@@ -73,4 +73,4 @@ ALTER TABLE public.ent_rh_journal ADD CONSTRAINT ent_rh_journal_action_check CHE
     -- Lot RH26.
     'habilitation_declaree', 'epi_remis', 'accident_service_declare', 'accident_service_transmis', 'export_collectivite_lu'));
 
-SELECT ent_rls_poser(ARRAY['ent_rh_habilitation', 'ent_rh_epi_remise', 'ent_rh_accident_service']);
+SELECT ent_rls_poser(ARRAY['ent_rh_habilitation', 'ent_rh_epi_agent', 'ent_rh_accident_service']);

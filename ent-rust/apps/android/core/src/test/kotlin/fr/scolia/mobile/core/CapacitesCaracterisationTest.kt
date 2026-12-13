@@ -18,6 +18,9 @@ class CapacitesCaracterisationTest {
         Droit("agenda.lieux.lire", "etablissement"), Droit("amenagements.lire", "designes"), Droit("eleves.annuaire", "etablissement"),
     )
 
+    /** Seuls les modules d'origine sont figés : un module neuf a son propre test et ne change pas l'empreinte. */
+    private val historiques = ModulesHistoriques.declarations.map { it.module }.toSet()
+
     private val dossier: File = File(System.getProperty("scolia.contrat") ?: "../../../contrat/mobile").canonicalFile
 
     private fun me(role: String, eleveId: String? = null, portee: String = "complete") =
@@ -31,8 +34,9 @@ class CapacitesCaracterisationTest {
             for (masque in 0 until (1 shl atomes.size)) {
                 val droits = atomes.filterIndexed { i, _ -> masque and (1 shl i) != 0 }
                 val e = Capacites.espacePour(p, droits)
+                val historiques = ModulesHistoriques.declarations.map { it.module }.toSet()
                 sortie.append(p.role).append('|').append(masque).append('|')
-                    .append(e.modules.joinToString(",") { it.ordre.toString() }).append('|').append(e.enrolementRequis).append(e.enseigne).append('\n')
+                    .append(e.modules.filter { it in historiques }.joinToString(",") { it.ordre.toString() }).append('|').append(e.enrolementRequis).append(e.enseigne).append('\n')
             }
         }
         // FNV-1a 64 bits : même calcul côté Swift (pas de dépendance de hachage), empreinte partagée dans le contrat.

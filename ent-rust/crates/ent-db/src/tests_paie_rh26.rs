@@ -34,10 +34,10 @@ async fn habilitations_epi_accidents() {
     let l = ent.rh_habilitations_a(c.etab, c.gest, SEC, Some(agent), Some(jour(2026, 12, 31)), jour(2026, 12, 12)).await.unwrap();
     assert!(l.iter().any(|x| x.id == h.id && x.expiree));
     // EPI à renouveler.
-    invalide(ent.rh_remettre_epi_a(c.etab, c.gest, SEC, agent, &RemettreEpiBody { categorie: "casque".into(), remis_le: jour(2026, 5, 1), a_renouveler_le: Some(jour(2026, 4, 1)) }, t(7, 9)).await);
-    let e = ent.rh_remettre_epi_a(c.etab, c.gest, SEC, agent, &RemettreEpiBody { categorie: "casque".into(), remis_le: jour(2024, 5, 1), a_renouveler_le: Some(jour(2026, 5, 1)) }, t(7, 9)).await.unwrap();
+    invalide(ent.rh_remettre_epi_agent_a(c.etab, c.gest, SEC, agent, &RemettreEpiBody { categorie: "casque".into(), remis_le: jour(2026, 5, 1), a_renouveler_le: Some(jour(2026, 4, 1)) }, t(7, 9)).await);
+    let e = ent.rh_remettre_epi_agent_a(c.etab, c.gest, SEC, agent, &RemettreEpiBody { categorie: "casque".into(), remis_le: jour(2024, 5, 1), a_renouveler_le: Some(jour(2026, 5, 1)) }, t(7, 9)).await.unwrap();
     assert!(e.a_renouveler);
-    let l = ent.rh_epi_a(c.etab, c.gest, SEC, Some(agent), true, jour(2026, 12, 12)).await.unwrap();
+    let l = ent.rh_epi_agent_a(c.etab, c.gest, SEC, Some(agent), true, jour(2026, 12, 12)).await.unwrap();
     assert!(l.iter().any(|x| x.id == e.id));
     // Accident de service : le fait seulement ; pas de date future ; transmission une seule fois.
     let acc = DeclarerAccidentServiceBody { survenu_le: jour(2026, 12, 2), lieu: "etablissement".into(), categorie: "chute".into() };

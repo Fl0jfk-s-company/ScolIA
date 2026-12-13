@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -288,6 +289,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "messagerie" to Icons.Filled.Email,
     "signaler" to Icons.Filled.Lock,
     "materiel" to Icons.Filled.Build,
+    "retards" to Icons.Filled.DateRange,
     "formulaires" to Icons.Filled.Edit,
     "aesh" to Icons.Filled.Person,
     "mes_amenagements" to Icons.Filled.CheckCircle,
@@ -298,6 +300,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "profil" to Icons.Filled.AccountCircle,
     // Noms génériques pour les modules suivants.
     "calendrier" to Icons.Filled.DateRange,
+    "notification" to Icons.Filled.Notifications,
     "liste" to Icons.Filled.List,
     "message" to Icons.Filled.Email,
     "modifier" to Icons.Filled.Edit,
