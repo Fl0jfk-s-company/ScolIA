@@ -1496,7 +1496,7 @@ async fn cg7a_lot_validation_fichier_et_remise() {
     assert_eq!(fi.nom, "virement-LP-2026-00001.xml");
     assert!(fi.contenu.contains("pain.001.001.03") && fi.contenu.contains("<NbOfTxs>2</NbOfTxs>"));
     assert!(fi.contenu.contains("FR7630006000011234567890189") && fi.contenu.contains("LP-2026-00001-002"));
-    assert!(fi.contenu.contains(&format!("<ReqdExctnDt>2026-12-17</ReqdExctnDt>")));
+    assert!(fi.contenu.contains("<ReqdExctnDt>2026-12-17</ReqdExctnDt>"));
     let encore = ent.cg_fichier_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, t(18, 9)).await.unwrap();
     assert_eq!((encore.contenu.as_str(), encore.sha256.as_str()), (fi.contenu.as_str(), fi.sha256.as_str()));
     let brut: String = sqlx::query_scalar("SELECT fichier_chiffre FROM ent_cg_lot_paiement WHERE id = $1").bind(lot.lot.id).fetch_one(ent.pool_verif()).await.unwrap();
