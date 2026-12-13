@@ -65,7 +65,7 @@ pub const LIBELLES_FAMILLE: [&str; 6] = [
 pub const MOTIFS_REQUALIFICATION: [&str; 5] =
     ["erreur_de_saisie", "nouvelle_piece", "decision_direction", "changement_de_nature", "autre"];
 /// Décisions de refus d'une demande d'autorisation.
-const REFUS_DEMANDE: [&str; 4] =
+pub(crate) const REFUS_DEMANDE: [&str; 4] =
     ["refusee_motif_non_recevable", "refusee_absences_repetees", "refusee_delai", "refusee_autre"];
 /// Plafonds.
 pub const MAX_JUSTIFICATIFS_EPISODE: i64 = 10;

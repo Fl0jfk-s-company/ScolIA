@@ -276,3 +276,64 @@ pub struct DeleguesSortisDto {
 pub struct ArretEnLotDto {
     pub eleve_ids: Vec<Uuid>,
 }
+
+// ───────────────────────── Lot B4 : procès-verbal et synthèse des délégués ─────────────────────────
+
+/// Notes du procès-verbal (BUL-148) : jamais de cas individuel hors présence des délégués. Au moins un des deux textes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvSaisieDto {
+    #[serde(default)]
+    pub texte_synthese: Option<String>,
+    #[serde(default)]
+    pub interventions_delegues: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvDto {
+    pub conseil_id: Uuid,
+    /// `brouillon` ou `valide` (figé).
+    pub etat: String,
+    pub texte_synthese: Option<String>,
+    pub interventions_delegues: Option<String>,
+    pub valide_par: Option<Uuid>,
+    pub valide_le: Option<DateTime<Utc>>,
+    pub version: i32,
+}
+
+/// Une décision du conseil au procès-verbal : mentions et propositions, sans l'appréciation ni les échanges (§7.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionPvDto {
+    pub eleve_id: Uuid,
+    pub mention_type_ids: Vec<Uuid>,
+    pub proposition_nature: Option<String>,
+    pub avis_examen: Option<String>,
+}
+
+/// Aperçu du procès-verbal à relire par le président (BUL-150) : séance, présences, décisions, notes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PvApercuDto {
+    pub conseil_id: Uuid,
+    pub debut: DateTime<Utc>,
+    pub president_user_id: Uuid,
+    pub presents: Vec<Uuid>,
+    pub excuses: Vec<Uuid>,
+    pub absents: Vec<Uuid>,
+    pub decisions: Vec<DecisionPvDto>,
+    pub pv: Option<PvDto>,
+}
+
+/// Compte rendu anonyme pour les délégués des parents (BUL-152) : aucune donnée individuelle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyntheseDelegueSaisieDto {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyntheseDelegueDto {
+    pub conseil_id: Uuid,
+    pub texte: String,
+    pub valide_par: Option<Uuid>,
+    pub valide_le: Option<DateTime<Utc>>,
+    /// À renvoyer à la validation : le président valide ce qu'il a relu, pas une version plus récente.
+    pub modifie_le: DateTime<Utc>,
+}

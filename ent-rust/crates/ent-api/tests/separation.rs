@@ -1376,6 +1376,11 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
+    // Socle 11, lot MB3a : associations de domaine des applis (publiques par nature : lues par Android et iOS sans
+    // session). Contenu = configuration de la plateforme, aucune donnée d'établissement ; 404 si rien de configuré.
+    ("GET", "/.well-known/assetlinks.json"),
+    ("GET", "/.well-known/apple-app-site-association"),
+    ("GET", "/apple-app-site-association"),
     ("POST", "/labo/bootstrap"), // fermé hors labo par ENT_ENV / ENT_ALLOW_LABO
     ("POST", "/auth/register"),  // fermé hors labo
     ("POST", "/auth/login"),
@@ -1430,6 +1435,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/inscriptions/invitations/accepter"),
     // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
+    // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
+    // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}/livret"),
+    ("POST", "/apprentissage/maitre/{jeton}/livret"),
+    ("GET", "/apprentissage/maitre/{jeton}/visites"),
+    ("POST", "/apprentissage/maitre/{jeton}/visites/{id}/confirmer"),
+    ("GET", "/apprentissage/maitre/{jeton}/entretiens"),
+    ("POST", "/apprentissage/maitre/{jeton}/entretiens/{id}/signer"),
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];

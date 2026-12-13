@@ -163,7 +163,7 @@ class CapacitesTest {
     @Test
     fun sans_droit_le_personnel_n_a_que_le_socle() {
         val e = Capacites.espacePour(me("direction"), emptyList())
-        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.AESH, Module.PROFIL), e.modules)
+        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.AESH, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
     }
 
     @Test
@@ -192,10 +192,18 @@ class CapacitesTest {
     }
 
     @Test
+    fun fiche_eleve_allegee_pour_le_personnel_qui_a_l_annuaire() {
+        assertTrue(Capacites.espacePour(me("prof"), droitsProf + Droit("eleves.annuaire", "mes_classes")).contient(Module.ELEVES))
+        assertFalse(Capacites.espacePour(me("prof"), droitsProf).contient(Module.ELEVES))
+        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(Module.ELEVES))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(Module.ELEVES))
+    }
+
+    @Test
     fun saisie_de_notes_par_la_grille_avec_le_droit() {
         // Palier « notes eva » : la saisie passe par `/eva/*` (l'ancienne `POST /eleves/{id}/notes` reste fermée, 410).
         val e = Capacites.espacePour(me("x"), listOf(Droit("notes.saisir", "designes", listOf("c1"))))
-        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.SAISIE_NOTES, Module.PROFIL), e.modules)
+        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.SAISIE_NOTES, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
         // Sans le droit, pas d'écran (le serveur refuserait de toute façon).
         assertFalse(Capacites.espacePour(me("x"), listOf(Droit("notes.lire", "etablissement"))).contient(Module.SAISIE_NOTES))
     }
@@ -225,6 +233,17 @@ class RattachementTest {
         assertEquals("https://lpnb.scolia.fr", ok.baseUrl)
         assertEquals("lpnb", ok.slug)
         assertEquals("AbCdEf123456", ok.invitation)
+    }
+
+    @Test
+    fun lien_d_invitation_d_agent() {
+        val jeton = "ab".repeat(48)
+        val ok = assertIs<LecteurRattachement.Resultat.Ok>(l.lire("https://lpnb.scolia.fr/invitation-personnel?token=$jeton")).rattachement
+        assertEquals("https://lpnb.scolia.fr", ok.baseUrl)
+        assertEquals(jeton, ok.invitation)
+        // Le paramètre n'est lu que sur son chemin.
+        assertNull(assertIs<LecteurRattachement.Resultat.Ok>(l.lire("https://lpnb.scolia.fr/rejoindre?token=$jeton")).rattachement.invitation)
+        assertNull(assertIs<LecteurRattachement.Resultat.Ok>(l.lire("https://lpnb.scolia.fr/autre?invitation=AbCdEf123456")).rattachement.invitation)
     }
 
     @Test

@@ -136,6 +136,217 @@ pub fn iban_masque(iban: &str) -> String {
     format!("{pays}•• •••• •••• {fin}")
 }
 
+// ───────────────────────── RH3b : acquisition et régularisation (fonctions pures) ─────────────────────────
+
+/// Acquisition d'un mois (millièmes) : `quantite_mensuelle` au prorata des `jours_au_contrat` du mois (jours calendaires
+/// couverts par le contrat) sur `jours_du_mois`, arrondie au demi supérieur ; puis rognée pour que le solde ne dépasse pas
+/// le `plafond` éventuel. Jamais négative. Aucune valeur réglementaire ici : tout vient de la règle paramétrée.
+pub fn acquisition_mois(
+    quantite_mensuelle_milli: i64,
+    jours_au_contrat: u32,
+    jours_du_mois: u32,
+    solde_milli: i64,
+    plafond_milli: Option<i64>,
+) -> i64 {
+    if jours_du_mois == 0 || quantite_mensuelle_milli <= 0 {
+        return 0;
+    }
+    let j = i128::from(jours_au_contrat.min(jours_du_mois));
+    let d = i128::from(jours_du_mois);
+    let brut = (i128::from(quantite_mensuelle_milli) * j * 2 + d) / (2 * d);
+    let mut q = brut as i64;
+    if let Some(p) = plafond_milli {
+        q = q.min((p - solde_milli).max(0));
+    }
+    q.max(0)
+}
+
+/// Nombre de jours ouvrés (lundi à vendredi) d'un intervalle inclusif ; sert à décompter un congé pris.
+pub fn jours_ouvres(du: chrono::NaiveDate, au: chrono::NaiveDate) -> u32 {
+    use chrono::Datelike;
+    if au < du {
+        return 0;
+    }
+    let mut n = 0;
+    let mut j = du;
+    while j <= au {
+        if j.weekday().number_from_monday() <= 5 {
+            n += 1;
+        }
+        match j.succ_opt() {
+            Some(x) => j = x,
+            None => break,
+        }
+    }
+    n
+}
+
+/// Écart de fin de période d'annualisation : positif = heures dues par le salarié, négatif = heures à rémunérer en plus.
+pub fn ecart_annualisation(heures_annuelles_milli: i64, heures_faites_milli: i64) -> i64 {
+    heures_annuelles_milli - heures_faites_milli
+}
+
+// ───────────────────────── RH4b : contrôles de la période (fonction pure, RHP-176) ─────────────────────────
+
+/// Variable telle que la voit le contrôle.
+#[derive(Clone, Debug)]
+pub struct VariableCtl {
+    pub salarie: uuid::Uuid,
+    pub rubrique: String,
+    /// `absence`, `heure`, `prime`, `retenue`, `transport`, `manuelle`… (origine de la rubrique).
+    pub origine: String,
+    /// `heure`, `jour` ou `centimes`.
+    pub unite: String,
+    pub quantite: i64,
+    pub mois_fait: chrono::NaiveDate,
+    pub source_type: String,
+    pub source_id: Option<uuid::Uuid>,
+    pub a_decision: bool,
+    pub a_motif: bool,
+}
+
+/// Données de contexte du contrôle d'un salarié.
+#[derive(Clone, Debug)]
+pub struct SalarieCtl {
+    pub salarie: uuid::Uuid,
+    /// Plus sous contrat au premier jour de la période.
+    pub sorti: bool,
+    /// Heures demandées et non encore décidées sur le mois.
+    pub heures_en_attente: u32,
+    /// Total absolu des montants (centimes) du mois précédent, pour la comparaison.
+    pub montants_mois_precedent: i64,
+}
+
+/// Seuils paramétrables (jamais en dur : R-RH53).
+#[derive(Clone, Copy, Debug)]
+pub struct SeuilsCtl {
+    /// Écart toléré avec le mois précédent, en pourcents (paramètre S-4904).
+    pub ecart_pct: i64,
+    /// Heures du mois au-delà desquelles on alerte, en millièmes d'heure ([NV] juriste) ; `None` : pas de contrôle.
+    pub heures_max_milli: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anomalie {
+    pub code: &'static str,
+    /// `bloquante` ou `avertissement`.
+    pub gravite: &'static str,
+    pub salarie: uuid::Uuid,
+    pub message: String,
+}
+
+/// Contrôles de la période ; rend les anomalies triées par (salarié, code). Les bloquantes empêchent l'arrêté tant
+/// qu'elles ne sont pas motivées par la personne qui arrête.
+pub fn controler_periode(
+    variables: &[VariableCtl],
+    salaries: &[SalarieCtl],
+    seuils: SeuilsCtl,
+) -> Vec<Anomalie> {
+    let mut a: Vec<Anomalie> = Vec::new();
+    let mut ajoute =
+        |code: &'static str, gravite: &'static str, salarie: uuid::Uuid, message: &str| {
+            if !a.iter().any(|x| x.code == code && x.salarie == salarie) {
+                a.push(Anomalie {
+                    code,
+                    gravite,
+                    salarie,
+                    message: message.to_string(),
+                });
+            }
+        };
+    for v in variables {
+        if v.origine == "prime" && !v.a_decision {
+            ajoute(
+                "prime_sans_decision",
+                "bloquante",
+                v.salarie,
+                "une prime ou indemnité exige une décision de la direction",
+            );
+        }
+        if v.source_type == "manuelle" && !v.a_motif {
+            ajoute(
+                "manuelle_sans_motif",
+                "bloquante",
+                v.salarie,
+                "une variable saisie à la main est motivée",
+            );
+        }
+    }
+    // Double source : même salarié, rubrique, mois du fait et quantité, issus de sources distinctes.
+    for (i, v) in variables.iter().enumerate() {
+        if variables[..i].iter().any(|w| {
+            w.salarie == v.salarie
+                && w.rubrique == v.rubrique
+                && w.mois_fait == v.mois_fait
+                && w.quantite == v.quantite
+                && (w.source_id != v.source_id || w.source_id.is_none())
+        }) {
+            ajoute(
+                "double_source",
+                "bloquante",
+                v.salarie,
+                "la même variable semble saisie deux fois",
+            );
+        }
+    }
+    for s in salaries {
+        if s.heures_en_attente > 0 {
+            ajoute(
+                "heures_non_validees",
+                "bloquante",
+                s.salarie,
+                "des heures demandées ne sont pas encore décidées",
+            );
+        }
+        let propres: Vec<&VariableCtl> = variables
+            .iter()
+            .filter(|v| v.salarie == s.salarie)
+            .collect();
+        if s.sorti && !propres.is_empty() {
+            ajoute(
+                "variable_salarie_sorti",
+                "avertissement",
+                s.salarie,
+                "variable sur un salarié qui n'est plus sous contrat",
+            );
+        }
+        if let Some(max) = seuils.heures_max_milli {
+            let h: i64 = propres
+                .iter()
+                .filter(|v| v.unite == "heure" && v.origine == "heure")
+                .map(|v| v.quantite)
+                .sum();
+            if h > max {
+                ajoute(
+                    "heures_hors_limites",
+                    "avertissement",
+                    s.salarie,
+                    "heures du mois au-delà de la limite paramétrée",
+                );
+            }
+        }
+        let montants: i64 = propres
+            .iter()
+            .filter(|v| v.unite == "centimes")
+            .map(|v| v.quantite.abs())
+            .sum();
+        let ref_ = s.montants_mois_precedent;
+        if ref_ > 0
+            && seuils.ecart_pct > 0
+            && (montants - ref_).abs() * 100 > ref_ * seuils.ecart_pct
+        {
+            ajoute(
+                "ecart_mois_precedent",
+                "avertissement",
+                s.salarie,
+                "écart important avec les montants du mois précédent",
+            );
+        }
+    }
+    a.sort_by(|x, y| (x.salarie, x.code).cmp(&(y.salarie, y.code)));
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +429,146 @@ mod tests {
         let m = iban_masque("FR7630006000011234567890189");
         assert_eq!(m, "FR•• •••• •••• 0189");
         assert!(!m.contains("3000"));
+    }
+
+    #[test]
+    fn acquisition_prorata_plafond() {
+        assert_eq!(acquisition_mois(2_500, 30, 30, 0, None), 2_500);
+        assert_eq!(acquisition_mois(2_500, 15, 30, 0, None), 1_250);
+        assert_eq!(acquisition_mois(2_500, 1, 30, 0, None), 83);
+        assert_eq!(acquisition_mois(2_500, 31, 30, 0, None), 2_500);
+        assert_eq!(acquisition_mois(2_500, 30, 30, 29_000, Some(30_000)), 1_000);
+        assert_eq!(acquisition_mois(2_500, 30, 30, 31_000, Some(30_000)), 0);
+        assert_eq!(acquisition_mois(0, 30, 30, 0, None), 0);
+        assert_eq!(acquisition_mois(2_500, 5, 0, 0, None), 0);
+    }
+
+    #[test]
+    fn jours_ouvres_et_ecart() {
+        let d = |m, j| chrono::NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+        assert_eq!(jours_ouvres(d(12, 7), d(12, 11)), 5);
+        assert_eq!(jours_ouvres(d(12, 7), d(12, 13)), 5);
+        assert_eq!(jours_ouvres(d(12, 12), d(12, 13)), 0);
+        assert_eq!(jours_ouvres(d(12, 8), d(12, 7)), 0);
+        assert_eq!(ecart_annualisation(1_607_000, 1_600_000), 7_000);
+        assert_eq!(ecart_annualisation(1_607_000, 1_610_000), -3_000);
+    }
+
+    fn var(s: uuid::Uuid, rub: &str, origine: &str, unite: &str, q: i64) -> VariableCtl {
+        VariableCtl {
+            salarie: s,
+            rubrique: rub.into(),
+            origine: origine.into(),
+            unite: unite.into(),
+            quantite: q,
+            mois_fait: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            source_type: "absp_element".into(),
+            source_id: Some(uuid::Uuid::new_v4()),
+            a_decision: false,
+            a_motif: false,
+        }
+    }
+    fn ctx(s: uuid::Uuid) -> SalarieCtl {
+        SalarieCtl {
+            salarie: s,
+            sorti: false,
+            heures_en_attente: 0,
+            montants_mois_precedent: 0,
+        }
+    }
+    const SEUILS: SeuilsCtl = SeuilsCtl {
+        ecart_pct: 50,
+        heures_max_milli: Some(10_000),
+    };
+    fn codes(a: &[Anomalie]) -> Vec<&'static str> {
+        a.iter().map(|x| x.code).collect()
+    }
+
+    #[test]
+    fn controles_se_declenchent_et_se_taisent() {
+        let s = uuid::Uuid::new_v4();
+        // Cas sain : aucune anomalie.
+        let ok = vec![var(s, "absp_maladie_j", "absence", "jour", 3_000)];
+        assert!(controler_periode(&ok, &[ctx(s)], SEUILS).is_empty());
+        // Prime sans décision : bloquante ; avec décision : rien.
+        let mut p = var(s, "prime", "prime", "centimes", 10_000);
+        p.source_type = "decision".into();
+        p.source_id = None;
+        let r = controler_periode(std::slice::from_ref(&p), &[ctx(s)], SEUILS);
+        assert_eq!(codes(&r), ["prime_sans_decision"]);
+        assert_eq!(r[0].gravite, "bloquante");
+        p.a_decision = true;
+        assert!(controler_periode(&[p], &[ctx(s)], SEUILS).is_empty());
+        // Manuelle sans motif.
+        let mut m = var(s, "retenue", "retenue", "centimes", 5_000);
+        m.source_type = "manuelle".into();
+        m.source_id = None;
+        assert_eq!(
+            codes(&controler_periode(
+                std::slice::from_ref(&m),
+                &[ctx(s)],
+                SEUILS
+            )),
+            ["manuelle_sans_motif"]
+        );
+        m.a_motif = true;
+        assert!(controler_periode(&[m], &[ctx(s)], SEUILS).is_empty());
+        // Double source.
+        let v1 = var(s, "absp_maladie_j", "absence", "jour", 3_000);
+        let v2 = var(s, "absp_maladie_j", "absence", "jour", 3_000);
+        assert_eq!(
+            codes(&controler_periode(&[v1.clone(), v2], &[ctx(s)], SEUILS)),
+            ["double_source"]
+        );
+        let mut v3 = var(s, "absp_maladie_j", "absence", "jour", 2_000);
+        v3.source_id = v1.source_id;
+        assert!(controler_periode(&[v1, v3], &[ctx(s)], SEUILS).is_empty());
+        // Heures non décidées.
+        let mut c = ctx(s);
+        c.heures_en_attente = 2;
+        assert_eq!(
+            codes(&controler_periode(&[], &[c], SEUILS)),
+            ["heures_non_validees"]
+        );
+        // Salarié sorti avec variable : avertissement ; sans variable : rien.
+        let mut c = ctx(s);
+        c.sorti = true;
+        assert!(controler_periode(&[], std::slice::from_ref(&c), SEUILS).is_empty());
+        let r = controler_periode(&[var(s, "x", "absence", "jour", 1_000)], &[c], SEUILS);
+        assert_eq!(codes(&r), ["variable_salarie_sorti"]);
+        assert_eq!(r[0].gravite, "avertissement");
+        // Heures hors limites ; sans limite, rien.
+        let h = var(s, "rh_heure_supplementaire", "heure", "heure", 12_000);
+        assert_eq!(
+            codes(&controler_periode(
+                std::slice::from_ref(&h),
+                &[ctx(s)],
+                SEUILS
+            )),
+            ["heures_hors_limites"]
+        );
+        assert!(controler_periode(
+            &[h],
+            &[ctx(s)],
+            SeuilsCtl {
+                heures_max_milli: None,
+                ..SEUILS
+            }
+        )
+        .is_empty());
+        // Écart avec le mois précédent : au-dessus du seuil seulement.
+        let mut c = ctx(s);
+        c.montants_mois_precedent = 10_000;
+        let grand = var(s, "prime", "retenue", "centimes", 16_000);
+        assert_eq!(
+            codes(&controler_periode(
+                &[grand],
+                std::slice::from_ref(&c),
+                SEUILS
+            )),
+            ["ecart_mois_precedent"]
+        );
+        let petit = var(s, "prime", "retenue", "centimes", 14_000);
+        assert!(controler_periode(&[petit], &[c], SEUILS).is_empty());
     }
 }
