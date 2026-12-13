@@ -55,6 +55,14 @@ data class LigneLivretMobile(
     val niveau: Int? = null,
 )
 
+/** `GET /apprentissage/mon-calendrier` : un jour du calendrier d'alternance de l'apprenti (exceptions individuelles comprises). */
+@Serializable
+data class JourAlternance(
+    val jour: String,
+    /** `centre`, `entreprise` ou `conge`. */
+    val lieu: String,
+)
+
 /** `GET /apprentissage/contrats` : un contrat suivi par le formateur. */
 @Serializable
 data class ContratSuiviMobile(
@@ -116,6 +124,13 @@ object Apprentissage {
         else -> "Autre"
     }
 
+    fun libelleLieu(lieu: String) = when (lieu) {
+        "centre" -> "Au centre de formation"
+        "entreprise" -> "En entreprise"
+        "conge" -> "Congé"
+        else -> lieu
+    }
+
     fun libelleRole(role: String) = if (role == "apprenti") "Vous" else "Formateur"
 
     fun niveau(n: Int?): String = n?.let { "niveau $it sur 4" } ?: "sans niveau"
@@ -134,3 +149,6 @@ suspend fun ApiClient.contratsSuivis(): List<ContratSuiviMobile> =
 
 suspend fun ApiClient.alertesApprentissage(): List<AlerteMobile> =
     get("/apprentissage/alertes", ListSerializer(AlerteMobile.serializer()))
+
+suspend fun ApiClient.monCalendrierAlternance(du: String, au: String): List<JourAlternance> =
+    get("/apprentissage/mon-calendrier?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}", ListSerializer(JourAlternance.serializer()))

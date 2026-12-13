@@ -4,3 +4,4 @@ GET /apprentissage/mes-contrats
 GET /apprentissage/mon-livret/{id}
 GET /apprentissage/contrats
 GET /apprentissage/alertes
+GET /apprentissage/mon-calendrier
