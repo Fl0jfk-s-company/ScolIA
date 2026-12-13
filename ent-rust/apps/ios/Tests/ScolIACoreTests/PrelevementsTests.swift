@@ -103,4 +103,20 @@ final class PrelevementsTests: XCTestCase {
         XCTAssertEqual(Prelevements.libelleRemboursement("execute"), "Effectué")
         XCTAssertFalse(Prelevements.libelleRemboursement("attente_seconde_validation").contains("seconde"))
     }
+
+    func testDecodePlansFamilleEtLibelles() async throws {
+        let json = """
+        [{"id":"p1","numero":1,"foyer_id":"f1","foyer":"Famille Dupont","origine":"comptabilite","statut":"propose","total_centimes":30000,"nb_echeances":3,
+          "texte":"Texte du plan","texte_sha256":"abc","cree_le":"2027-03-06T10:00:00Z","echeances":[{"rang":1,"date_echeance":"2027-04-05","montant_centimes":10000,"manquee_le":null,"champ_futur":1}]},
+         {"id":"p2","foyer":"Famille Dupont","statut":"refuse","total_centimes":100,"nb_echeances":2,"echeances":[]}]
+        """
+        let s = FauxServeur(["GET /paiements/mes-plans": (200, json)])
+        let l = try await client(s).mesPlansPaiement()
+        XCTAssertEqual(l.count, 2)
+        XCTAssertEqual(l[0].nbEcheances, 3)
+        XCTAssertEqual(l[0].echeances[0].montantCentimes, 10000)
+        XCTAssertEqual(Prelevements.plansVisibles(l).count, 1)
+        XCTAssertFalse(Prelevements.libellePlan("revocation_proposee").contains("révoc"))
+        XCTAssertTrue(Prelevements.libellePlan("propose").contains("signez"))
+    }
 }

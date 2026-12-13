@@ -115,4 +115,19 @@ class PrelevementsTest {
         assertEquals("Effectué", Prelevements.libelleRemboursement("execute"))
         assertTrue(!Prelevements.libelleRemboursement("attente_seconde_validation").contains("seconde"))
     }
+
+    @Test
+    fun decode_plans_famille_et_libelles() = runTest {
+        val json = """[{"id":"p1","numero":1,"foyer_id":"f1","foyer":"Famille Dupont","origine":"comptabilite","statut":"propose","total_centimes":30000,"nb_echeances":3,
+          "texte":"Texte du plan","texte_sha256":"abc","cree_le":"2027-03-06T10:00:00Z","echeances":[{"rang":1,"date_echeance":"2027-04-05","montant_centimes":10000,"manquee_le":null,"champ_futur":1}]},
+          {"id":"p2","foyer":"Famille Dupont","statut":"refuse","total_centimes":100,"nb_echeances":2,"echeances":[]}]"""
+        val s = FauxServeur(mapOf("GET /paiements/mes-plans" to ReponseHttp(200, json)))
+        val l = client(s).mesPlansPaiement()
+        assertEquals(2, l.size)
+        assertEquals(3, l[0].nbEcheances)
+        assertEquals(10000L, l[0].echeances[0].montantCentimes)
+        assertEquals(1, Prelevements.plansVisibles(l).size)
+        assertTrue(!Prelevements.libellePlan("revocation_proposee").contains("révoc"))
+        assertTrue(Prelevements.libellePlan("propose").contains("signez"))
+    }
 }

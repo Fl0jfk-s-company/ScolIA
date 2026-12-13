@@ -15,9 +15,9 @@ struct EcranPrelevements: View {
         List {
             Chargeur(modele: modele, cle: "prelevements#\(version)", charger: {
                 let c = modele.client!
-                return direct((try await c.mesMandats(), try await c.mesPrenotifications(), try await c.mesIncidentsPrelevement(), (try? await c.mesCreditsFamille()) ?? []))
+                return direct((try await c.mesMandats(), try await c.mesPrenotifications(), try await c.mesIncidentsPrelevement(), (try? await c.mesCreditsFamille()) ?? [], (try? await c.mesPlansPaiement()) ?? []))
             }) { donnees, _ in
-                let (mandats, annonces, incidents, credits) = donnees
+                let (mandats, annonces, incidents, credits, plans) = donnees
                 let n = Prelevements.aSigner(mandats)
                 if n > 0 { Text("\(n) mandat(s) à signer.").foregroundStyle(.red) }
                 Section("Mes mandats") {
@@ -57,6 +57,20 @@ struct EcranPrelevements: View {
                                     Text("Remboursement de \(Prelevements.euros(r.montantCentimes)) : \(Prelevements.libelleRemboursement(r.statut))").font(.subheadline).foregroundStyle(.secondary)
                                 }
                                 if c.resteCentimes > 0 { Text("Pour imputer ce crédit sur une pièce ou demander son remboursement, rendez-vous sur le site web.") }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                if !Prelevements.plansVisibles(plans).isEmpty {
+                    Section("Mon plan de paiement") {
+                        ForEach(Prelevements.plansVisibles(plans)) { p in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(Prelevements.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)").font(.headline)
+                                Text(Prelevements.libellePlan(p.statut))
+                                ForEach(p.echeances) { e in
+                                    Text("\(e.dateEcheance) : \(Prelevements.euros(e.montantCentimes))").font(.subheadline).foregroundStyle(.secondary)
+                                }
                             }
                             .accessibilityElement(children: .combine)
                         }

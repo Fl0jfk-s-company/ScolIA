@@ -67,6 +67,7 @@ pub mod personnels_missions;
 pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
+pub mod plans_apurement;
 pub mod prelevements;
 pub mod protections;
 pub mod recherche;

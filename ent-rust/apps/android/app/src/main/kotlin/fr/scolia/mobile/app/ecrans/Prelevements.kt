@@ -39,6 +39,7 @@ import fr.scolia.mobile.core.Prelevements
 import fr.scolia.mobile.core.SignerMandatBody
 import fr.scolia.mobile.core.defiMandat
 import fr.scolia.mobile.core.mesCreditsFamille
+import fr.scolia.mobile.core.mesPlansPaiement
 import fr.scolia.mobile.core.mesIncidentsPrelevement
 import fr.scolia.mobile.core.mesMandats
 import fr.scolia.mobile.core.mesPrenotifications
@@ -64,8 +65,8 @@ fun EcranPrelevements(modele: AppModele) {
         Titre("Prélèvements")
         Chargeur(version, modele::sessionPerdue, {
             val trio = Triple(client.mesMandats(), client.mesPrenotifications(), client.mesIncidentsPrelevement())
-            Lecture(trio to runCatching { client.mesCreditsFamille() }.getOrDefault(emptyList()), false, System.currentTimeMillis())
-        }) { (trio, credits), _ ->
+            Lecture(Triple(trio, runCatching { client.mesCreditsFamille() }.getOrDefault(emptyList()), runCatching { client.mesPlansPaiement() }.getOrDefault(emptyList())), false, System.currentTimeMillis())
+        }) { (trio, credits, plans), _ ->
             val (mandats, annonces, incidents) = trio
             val n = Prelevements.aSigner(mandats)
             if (n > 0) Text("$n mandat(s) à signer.", Modifier.testTag("prelevements-a-signer"), color = MaterialTheme.colorScheme.error)
@@ -109,6 +110,19 @@ fun EcranPrelevements(modele: AppModele) {
                                 Text("Remboursement de ${Prelevements.euros(r.montantCentimes)} : ${Prelevements.libelleRemboursement(r.statut)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (c.resteCentimes > 0) Text("Pour imputer ce crédit sur une pièce ou demander son remboursement, rendez-vous sur le site web.")
+                        }
+                    }
+                }
+            }
+            val plansVisibles = Prelevements.plansVisibles(plans)
+            if (plansVisibles.isNotEmpty()) {
+                Text("Mon plan de paiement", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                plansVisibles.forEach { p ->
+                    Card(Modifier.fillMaxWidth().testTag("plan-${p.id}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${Prelevements.euros(p.totalCentimes)} en ${p.nbEcheances} mensualités — ${p.foyer}", style = MaterialTheme.typography.titleMedium)
+                            Text(Prelevements.libellePlan(p.statut))
+                            p.echeances.forEach { Text("${it.dateEcheance} : ${Prelevements.euros(it.montantCentimes)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }

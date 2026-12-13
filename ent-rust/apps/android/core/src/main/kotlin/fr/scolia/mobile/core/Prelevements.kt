@@ -101,6 +101,27 @@ data class CreditFamille(
     val remboursements: List<RemboursementCredit> = emptyList(),
 )
 
+/** Mensualité d'un plan de paiement vu par la famille (socle 25, P6b). */
+@Serializable
+data class EcheancePlan(
+    val rang: Int = 0,
+    @SerialName("date_echeance") val dateEcheance: String = "",
+    @SerialName("montant_centimes") val montantCentimes: Long = 0,
+    @SerialName("manquee_le") val manqueeLe: String? = null,
+)
+
+/** Plan de paiement d'un foyer dont l'utilisateur est payeur (socle 25, P6b). Lecture seule : la signature se fait sur le site web. */
+@Serializable
+data class PlanFamille(
+    val id: String,
+    val foyer: String = "",
+    /** `demande`, `propose`, `actif`, `revocation_proposee`, `termine`, `revoque`, `refuse`. */
+    val statut: String = "",
+    @SerialName("total_centimes") val totalCentimes: Long = 0,
+    @SerialName("nb_echeances") val nbEcheances: Int = 0,
+    val echeances: List<EcheancePlan> = emptyList(),
+)
+
 /** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
 object Prelevements {
     const val MESSAGE_COUPURE = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -181,6 +202,20 @@ object Prelevements {
         else -> ""
     }
 
+    /** Ce que la famille lit de l'état de son plan : sans le vocabulaire du recouvrement. */
+    fun libellePlan(statut: String) = when (statut) {
+        "demande" -> "Votre demande est en cours d'examen"
+        "propose" -> "Un plan vous est proposé : lisez-le puis signez ou refusez sur le site web"
+        "actif", "revocation_proposee" -> "Plan en cours : aucune relance pendant qu'il est respecté"
+        "termine" -> "Plan soldé, merci"
+        "revoque" -> "Plan terminé : contactez l'établissement"
+        "refuse" -> "Plan refusé"
+        else -> ""
+    }
+
+    /** Plans à afficher : ceux qui comptent encore pour la famille (ni refusés ni soldés). */
+    fun plansVisibles(l: List<PlanFamille>) = l.filter { it.statut != "refuse" && it.statut != "termine" }
+
     /** Somme restant à la famille sur ses crédits. */
     fun totalCredits(l: List<CreditFamille>) = l.sumOf { it.resteCentimes }
 
@@ -206,3 +241,6 @@ suspend fun ApiClient.mesIncidentsPrelevement(): List<IncidentPrelevement> =
 
 suspend fun ApiClient.mesCreditsFamille(): List<CreditFamille> =
     get("/paiements/mes-credits", ListSerializer(CreditFamille.serializer()))
+
+suspend fun ApiClient.mesPlansPaiement(): List<PlanFamille> =
+    get("/paiements/mes-plans", ListSerializer(PlanFamille.serializer()))

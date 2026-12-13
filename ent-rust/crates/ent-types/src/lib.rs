@@ -84,6 +84,7 @@ pub mod internat_vie;
 pub mod materiel;
 pub mod paie_rh;
 pub mod paiements_mandats;
+pub mod paiements_plans;
 pub mod paiements_prelevements;
 pub mod paiements_recouvrement;
 pub mod paiements_rtransactions;

@@ -186,6 +186,51 @@ public struct CreditFamille: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Mensualité d'un plan de paiement vu par la famille (socle 25, P6b).
+public struct EcheancePlan: Decodable, Equatable, Identifiable, Sendable {
+    public var id: Int { rang }
+    public let rang: Int
+    public let dateEcheance: String
+    public let montantCentimes: Int64
+    public let manqueeLe: String?
+    public init(rang: Int, dateEcheance: String = "", montantCentimes: Int64 = 0, manqueeLe: String? = nil) {
+        self.rang = rang; self.dateEcheance = dateEcheance; self.montantCentimes = montantCentimes; self.manqueeLe = manqueeLe
+    }
+    enum CodingKeys: String, CodingKey { case rang, dateEcheance, montantCentimes, manqueeLe }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        rang = try c.decodeIfPresent(Int.self, forKey: .rang) ?? 0
+        dateEcheance = try c.decodeIfPresent(String.self, forKey: .dateEcheance) ?? ""
+        montantCentimes = try c.decodeIfPresent(Int64.self, forKey: .montantCentimes) ?? 0
+        manqueeLe = try c.decodeIfPresent(String.self, forKey: .manqueeLe)
+    }
+}
+
+/// Plan de paiement d'un foyer dont l'utilisateur est payeur (socle 25, P6b). Lecture seule : la signature se fait sur le site web.
+public struct PlanFamille: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let foyer: String
+    /// `demande`, `propose`, `actif`, `revocation_proposee`, `termine`, `revoque`, `refuse`.
+    public let statut: String
+    public let totalCentimes: Int64
+    public let nbEcheances: Int
+    public let echeances: [EcheancePlan]
+    public init(id: String, foyer: String = "", statut: String = "", totalCentimes: Int64 = 0, nbEcheances: Int = 0, echeances: [EcheancePlan] = []) {
+        self.id = id; self.foyer = foyer; self.statut = statut; self.totalCentimes = totalCentimes
+        self.nbEcheances = nbEcheances; self.echeances = echeances
+    }
+    enum CodingKeys: String, CodingKey { case id, foyer, statut, totalCentimes, nbEcheances, echeances }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        foyer = try c.decodeIfPresent(String.self, forKey: .foyer) ?? ""
+        statut = try c.decodeIfPresent(String.self, forKey: .statut) ?? ""
+        totalCentimes = try c.decodeIfPresent(Int64.self, forKey: .totalCentimes) ?? 0
+        nbEcheances = try c.decodeIfPresent(Int.self, forKey: .nbEcheances) ?? 0
+        echeances = try c.decodeIfPresent([EcheancePlan].self, forKey: .echeances) ?? []
+    }
+}
+
 /// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
 public enum Prelevements {
     public static let messageCoupure = "La connexion a échoué : la signature n'est peut-être pas enregistrée. Rouvrez l'écran pour vérifier avant de recommencer."
@@ -283,6 +328,22 @@ public enum Prelevements {
         }
     }
 
+    /// Ce que la famille lit de l'état de son plan : sans le vocabulaire du recouvrement.
+    public static func libellePlan(_ s: String) -> String {
+        switch s {
+        case "demande": return "Votre demande est en cours d'examen"
+        case "propose": return "Un plan vous est proposé : lisez-le puis signez ou refusez sur le site web"
+        case "actif", "revocation_proposee": return "Plan en cours : aucune relance pendant qu'il est respecté"
+        case "termine": return "Plan soldé, merci"
+        case "revoque": return "Plan terminé : contactez l'établissement"
+        case "refuse": return "Plan refusé"
+        default: return ""
+        }
+    }
+
+    /// Plans à afficher : ceux qui comptent encore pour la famille (ni refusés ni soldés).
+    public static func plansVisibles(_ l: [PlanFamille]) -> [PlanFamille] { l.filter { $0.statut != "refuse" && $0.statut != "termine" } }
+
     /// Somme restant à la famille sur ses crédits.
     public static func totalCredits(_ l: [CreditFamille]) -> Int64 { l.reduce(0) { $0 + $1.resteCentimes } }
 
@@ -297,6 +358,8 @@ public extension ApiClient {
     func mesIncidentsPrelevement() async throws -> [IncidentPrelevement] { try await get("/paiements/mes-incidents") }
 
     func mesCreditsFamille() async throws -> [CreditFamille] { try await get("/paiements/mes-credits") }
+
+    func mesPlansPaiement() async throws -> [PlanFamille] { try await get("/paiements/mes-plans") }
 
     func defiMandat(_ id: String) async throws -> DefiMandat {
         try decoder(try await envoyer("POST", "/paiements/mandats/\(seg(id))/signature/demarrage", corps: Data("{}".utf8)), brut: true)

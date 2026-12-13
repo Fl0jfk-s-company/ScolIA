@@ -43,6 +43,7 @@ pub fn PagePrelevementsFamille() -> impl IntoView {
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
         <super::incidents_prelevement::SectionIncidentsFamille/>
         <super::recouvrement::SectionCreditsFamille/>
+        <super::plans_apurement::SectionPlanFamille/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des annonces…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -70,6 +71,7 @@ pub fn PagePrelevementsPersonnel() -> impl IntoView {
             sous_titre="Créancier, pré-notifications, lots mensuels et fichier de remise à la banque".to_string()/>
         <p><a href="/web/mandats">"Voir les mandats de prélèvement"</a></p>
         <p><a href="/web/incidents-prelevement">"Incidents de prélèvement (rejets, retours, remboursements)"</a></p>
+        <p><a href="/web/plans-apurement">"Plans d'apurement, dossiers de recouvrement et impayés"</a></p>
         <p><a href="/web/recouvrement">"Recouvrement : situations des foyers, crédits et remboursements"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match creanciers.get() {
