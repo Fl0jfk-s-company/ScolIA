@@ -6,6 +6,7 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+mod apprentissage_contrats;
 mod apprentissage_maitre;
 mod apprentissage_suivi;
 mod auth;

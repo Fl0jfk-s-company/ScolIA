@@ -159,7 +159,8 @@ pub use vie_scolaire::DecisionApi;
 // du prototype sont conservés comme alias.
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
-    ExportCfa, IndicateurPublieApi, IndicateursCalcules, ReferentApprentissage, StatutEffectif,
+    EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
+    ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,

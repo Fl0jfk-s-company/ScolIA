@@ -25,7 +25,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         // PBA9
-        .route("/apprentissage/contrats", get(contrats))
+        .route("/apprentissage/contrats", get(contrats).post(crate::apprentissage_contrats::creer))
         .route("/apprentissage/contrats/{id}/visites", get(visites).post(visite_planifier))
         .route("/apprentissage/visites/{id}/realiser", post(visite_realiser))
         .route("/apprentissage/visites/{id}/annuler", post(visite_annuler))
