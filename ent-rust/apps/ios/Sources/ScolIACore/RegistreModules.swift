@@ -6,6 +6,7 @@ public enum RegistreModules {
     public static let declarations: [DeclarationModule] =
         ModulesHistoriques.declarations + [
             declarationNotifications,
+            declarationRecus,
             declarationRencontres,
         ]
 

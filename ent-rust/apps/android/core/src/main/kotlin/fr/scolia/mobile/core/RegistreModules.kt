@@ -8,6 +8,7 @@ package fr.scolia.mobile.core
 object RegistreModules {
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations +
         declarationNotifications +
+        declarationRecus +
         declarationRencontres
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
