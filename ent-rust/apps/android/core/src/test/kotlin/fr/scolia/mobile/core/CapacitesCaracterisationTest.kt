@@ -34,6 +34,7 @@ class CapacitesCaracterisationTest {
             for (masque in 0 until (1 shl atomes.size)) {
                 val droits = atomes.filterIndexed { i, _ -> masque and (1 shl i) != 0 }
                 val e = Capacites.espacePour(p, droits)
+                val historiques = ModulesHistoriques.declarations.map { it.module }.toSet()
                 sortie.append(p.role).append('|').append(masque).append('|')
                     .append(e.modules.filter { it in historiques }.joinToString(",") { it.ordre.toString() }).append('|').append(e.enrolementRequis).append(e.enseigne).append('\n')
             }

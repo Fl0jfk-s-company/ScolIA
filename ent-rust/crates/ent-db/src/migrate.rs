@@ -914,6 +914,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2984_paie_rh2a_contrats"),
     m!("2985_paie_rh2b_essai_ruptures"),
     m!("2986_paie_rh3a_compteurs_regime"),
+    m!("2993_paie_rh7_sst"),
+    m!("2994_paie_rh21_campagne"),
+    m!("2995_paie_rh6b_echeances"),
     // Socle 33 (visio), lot VI1 (plage 2660–2679) : salles, sessions, participations, invités, journal en ajout seul,
     // réglages (2660). **Fin de tableau**, règle 38. Sa fonction porte son `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2660_visio_vi1_salles"),
@@ -983,6 +986,31 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3902_echanges_enregistrements"),
     // Socle 22, lot C7a (2451 : échelles propres à un élément, motif interne d'un « non évaluable » ; **fin de tableau**, règle 38).
     m!("2451_competences_c7a_echelles_motifs"),
+    // Socle 38 examens, lot EX1 (2760, référentiels, calendrier daté, règles ; **fin de tableau**, règle 38). Plage 2760–2779
+    // du socle 38. Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2760_examens_ex1_referentiels"),
+    // Socle 38 examens, lot EX2 (2761, sessions, épreuves, publics, candidats ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2761_examens_ex2_sessions_epreuves"),
+    // Socle 38 examens, lot EX3 (2762, salles d'épreuve, places, voisins séparés ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2762_examens_ex3_salles_places"),
+    // Socle 38 examens, lot EX5 (2764, décisions d'aménagement et mesures appliquées ; **fin de tableau**, règle 38).
+    m!("2764_examens_ex5_amenagements"),
+    // Socle 38 examens, lot EX4 (2763, surveillances, indisponibilités ; **fin de tableau**, règle 38).
+    m!("2763_examens_ex4_surveillances"),
+    // Socle 37 orientation, lot OR1 (2740, paramètres, calendrier daté, types d'activité, catalogue, fiche Avenir ; **fin de tableau**, règle 38).
+    m!("2740_orientation_or1_referentiels"),
+    // Socle 37 orientation, lot OR2 (2742, plan par niveau, activités, public, encadrants, participations ; **fin de tableau**, règle 38).
+    m!("2742_orientation_or2_plan_activites"),
+    m!("2744_orientation_or3_entretiens_rencontres"),
+    m!("2745_orientation_or4_carnet"),
+    m!("2746_orientation_or5_affelnet"),
+    m!("2748_orientation_or7_parcoursup"),
+    m!("2750_orientation_or8_admission_suivi"),
+    m!("2752_orientation_or9_devenir"),
+    // Socle 38 examens, lot EX6 (2765, émargement, incidents ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2765_examens_ex6_jour_j"),
+    // Socle 38 examens, lot EX7 (2766, sujets confidentiels, auteurs, journal d'accès, impressions ; **fin de tableau**, règle 38).
+    m!("2766_examens_ex7_sujets"),
     // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
     m!("2602_brouillons_action"),
     // Socle 30 (assistant IA), lot CH1 (plage 2600–2619) : réglages de l'IA de l'établissement, désactivée par défaut (2600). **Fin de

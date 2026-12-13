@@ -790,6 +790,10 @@ pub enum AggregateKind {
     /// désormais punitions et procédures de la génération S2-4 (DV-20 : elles ne réutilisent plus `Sanction`).
     /// Charge utile : identifiants et codes seulement (E14).
     Discipline,
+    /// Brique examens du socle 38 (lot EX1) : calendrier, règles, sessions. Charge utile : identifiants et codes seulement.
+    Examen,
+    /// Brique orientation du socle 37 (lot OR1) : calendrier, référentiels. Charge utile : identifiants et codes seulement.
+    Orientation,
     /// Accueil et sûreté du socle 14 (lot AC0 : registre des visiteurs). Charge utile : codes et compteurs seulement.
     Accueil,
     /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.

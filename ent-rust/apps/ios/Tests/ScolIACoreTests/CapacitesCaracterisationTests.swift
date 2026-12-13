@@ -24,6 +24,7 @@ final class CapacitesCaracterisationTests: XCTestCase {
 
     func testEspaceInchangePourChaqueProfilEtChaqueJeuDeDroits() throws {
         var sortie = ""
+        let historiques = Set(ModulesHistoriques.declarations.map(\.module))
         let profils = [me("eleve", eleveId: "x1"), me("parent"), me("prof"), me("prof", portee: "enrolement")]
         for p in profils {
             for masque in 0 ..< (1 << atomes.count) {

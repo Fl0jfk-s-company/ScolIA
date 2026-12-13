@@ -889,6 +889,22 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::evaluations_v3f::routes());
     // Socle 21, lot V16 : enseignements externes (relances, journal) et contrôle du baccalauréat (`evaluations_v16.rs`).
     let r = r.merge(crate::evaluations_v16::routes());
+    let r = r.merge(crate::examens_ex1::routes());
+    let r = r.merge(crate::examens_ex2::routes());
+    let r = r.merge(crate::examens_ex3::routes());
+    let r = r.merge(crate::examens_ex4::routes());
+    let r = r.merge(crate::examens_ex5::routes());
+    let r = r.merge(crate::examens_ex6::routes());
+    let r = r.merge(crate::examens_ex7::routes());
+    let r = r.merge(crate::orientation_or1::routes());
+    let r = r.merge(crate::orientation_or2::routes());
+    let r = r.merge(crate::orientation_or3::routes());
+    let r = r.merge(crate::orientation_or4::routes());
+    let r = r.merge(crate::orientation_or5::routes());
+    let r = r.merge(crate::orientation_or7::routes());
+    let r = r.merge(crate::orientation_or8::routes());
+    let r = r.merge(crate::orientation_or9::routes());
+    let r = r.merge(crate::orientation_or10::routes());
     // Socle 21, lot V15 : secrétariat des bulletins (`evaluations_v15.rs`).
     let r = r.merge(crate::evaluations_v15::routes());
     // Socle 2, lot E5 : propositions et paramétrage des champs (`eleve_propositions.rs`).
@@ -949,6 +965,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
     let r = r.merge(crate::bourses_b0::routes());
+    let r = r.merge(crate::paie_rh6::routes());
+    let r = r.merge(crate::paie_rh7::routes());
+    let r = r.merge(crate::paie_moi::routes());
+    let r = r.merge(crate::paie_rh21::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
