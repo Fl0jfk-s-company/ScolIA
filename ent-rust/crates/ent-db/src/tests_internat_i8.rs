@@ -1178,3 +1178,52 @@ async fn droits_rentree() {
         "année scolaire inconnue"
     ));
 }
+
+#[tokio::test]
+async fn voeux_saisis_par_la_famille_limites_aux_camarades_de_classe() {
+    let Some(b) = banc().await else { return };
+    let (_, annee) = annees(&b).await;
+    let n1 = nouvel_interne(&b, "Lou", "2nde A", "M").await;
+    let n2 = nouvel_interne(&b, "Malo", "2nde A", "M").await;
+    let n3 = nouvel_interne(&b, "Sacha", "1re B", "M").await;
+    let juin = paris(6, 15, 10);
+    let (p1, _) = parent(&b, n1, false).await;
+    let (p3, _) = parent(&b, n3, false).await;
+
+    // La famille voit les camarades de classe internes (prénom et nom), pas ceux d'une autre classe.
+    let vue = b
+        .ent
+        .voeux_famille_a(b.etab, p1, PARENT, annee, n1, juin)
+        .await
+        .unwrap();
+    assert!(vue.camarades.iter().any(|c| c.eleve_id == n2));
+    assert!(!vue.camarades.iter().any(|c| c.eleve_id == n3 || c.eleve_id == n1));
+    let saisie = |avec: Vec<Uuid>| VoeuxSaisieDto {
+        annee_id: annee,
+        eleve_id: n1,
+        avec,
+    };
+    let r = b
+        .ent
+        .saisir_voeux_famille_a(b.etab, p1, PARENT, &saisie(vec![n2]), juin)
+        .await
+        .unwrap();
+    assert_eq!(r.choisis, vec![n2]);
+    // Un élève d'une autre classe est refusé.
+    assert!(b
+        .ent
+        .saisir_voeux_famille_a(b.etab, p1, PARENT, &saisie(vec![n3]), juin)
+        .await
+        .is_err());
+    // Le parent d'un autre enfant et le personnel n'écrivent pas ici.
+    assert!(est_interdit(
+        &b.ent
+            .saisir_voeux_famille_a(b.etab, p3, PARENT, &saisie(vec![n2]), juin)
+            .await
+    ));
+    assert!(est_interdit(
+        &b.ent
+            .saisir_voeux_famille_a(b.etab, b.cpe, CPE, &saisie(vec![n2]), juin)
+            .await
+    ));
+}

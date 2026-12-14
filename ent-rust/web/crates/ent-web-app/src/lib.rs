@@ -213,6 +213,20 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
+                    <Route path=path!("internat") view=modules::internat::PageInternat/>
+                    <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
+                    <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
+                    <Route path=path!("internat/presents") view=modules::internat::presents::PagePresentsInternat/>
+                    <Route path=path!("internat/nuit") view=modules::internat::nuit::PageNuitInternat/>
+                    <Route path=path!("internat/rentree") view=modules::internat::rentree::PageRentreeInternat/>
+                    <Route path=path!("internat/rentree/gestes") view=modules::internat::rentree_gestes::PageGestesRentree/>
+                    <Route path=path!("internat/saisie") view=modules::internat::saisie::PageSaisieNuit/>
+                    <Route path=path!("internat/groupes") view=modules::internat::groupes::PageGroupesInternat/>
+                    <Route path=path!("internat/exercices") view=modules::internat::exercices::PageExercicesInternat/>
+                    <Route path=path!("internat/personnes") view=modules::internat::personnes::PagePersonnesInternat/>
+                    <Route path=path!("internat/temps") view=modules::internat::temps::PageTempsInternat/>
+                    <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
+                    <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>

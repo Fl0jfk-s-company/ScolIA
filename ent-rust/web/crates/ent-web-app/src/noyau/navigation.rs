@@ -120,6 +120,10 @@ pub const MON_AGENDA: &str = "/web/mon-agenda";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Internat (socle 41, lot I2) : appels de la nuit et cas ; le serveur juge le périmètre.
+pub const INTERNAT: &str = "/web/internat";
+/// Socle 41 : l'internat de mon enfant (absences, sorties, correspondants).
+pub const INTERNAT_FAMILLE: &str = "/web/famille/internat";
 /// Évaluations, conseils, bulletins (S2-7).
 pub const EVALUATIONS: &str = "/web/evaluations";
 /// Pilotage des évaluations (socle 21, V10) : direction ; évaluations communes : personnel qui lit ou saisit des notes.
@@ -654,6 +658,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    // Socle 41 : appels de la nuit à l'internat.
+    if moteur.a("internat.lire") || moteur.a("internat.appel") {
+        v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Internat de mon enfant",
+            INTERNAT_FAMILLE,
+            NomIcone::Ecole,
+        ));
+    }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
@@ -881,6 +896,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -1250,6 +1266,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,

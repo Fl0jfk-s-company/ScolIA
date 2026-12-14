@@ -52,6 +52,7 @@ pub mod inclusion;
 pub mod individu;
 pub mod infirmerie;
 pub mod inscriptions;
+pub mod internat;
 pub mod invitation_personnel;
 pub mod journee_vs;
 pub mod liens_en_attente;
