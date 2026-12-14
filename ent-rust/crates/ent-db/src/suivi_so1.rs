@@ -489,16 +489,33 @@ impl PgEnt {
         self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
-        let r = sqlx::query(
-            "UPDATE ent_ip_empechement SET au = GREATEST($3, du) WHERE etablissement_id = $1 AND id = $2 AND (au IS NULL OR au > $3)",
+        // Levé : l'empêchement ne couvre plus aujourd'hui (`au` est inclus). S'il n'a pas commencé avant aujourd'hui,
+        // il n'a plus de période : on le retire ; sinon on le termine hier.
+        let supprime = sqlx::query(
+            "DELETE FROM ent_ip_empechement WHERE etablissement_id = $1 AND id = $2 AND du >= $3 AND (au IS NULL OR au >= $3)",
         )
         .bind(etab)
         .bind(empechement_id)
         .bind(jour)
         .execute(&mut *tx)
         .await
-        .map_err(erreur_ecriture)?;
-        if r.rows_affected() == 0 {
+        .map_err(erreur_ecriture)?
+        .rows_affected();
+        let r = if supprime > 0 {
+            supprime
+        } else {
+            sqlx::query(
+                "UPDATE ent_ip_empechement SET au = $3 - 1 WHERE etablissement_id = $1 AND id = $2 AND du < $3 AND (au IS NULL OR au >= $3)",
+            )
+            .bind(etab)
+            .bind(empechement_id)
+            .bind(jour)
+            .execute(&mut *tx)
+            .await
+            .map_err(erreur_ecriture)?
+            .rows_affected()
+        };
+        if r == 0 {
             return Err(introuvable());
         }
         Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "empechement_leve", Some(empechement_id), None).await?;

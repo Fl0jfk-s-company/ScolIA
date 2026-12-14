@@ -509,7 +509,7 @@ impl PgEnt {
             "officiel_importe",
             None,
             Some(comparaison),
-            Some(&format!("{} bulletin(s)", s.bulletins.len())),
+            Some(&format!("{}_bulletins", s.bulletins.len())),
             maintenant,
         )
         .await?;
@@ -789,7 +789,7 @@ impl PgEnt {
             "cumuls_repris",
             None,
             None,
-            Some(&format!("année {} : {} cumul(s)", s.annee, reprises)),
+            Some(&format!("annee_{}.{}_cumuls", s.annee, reprises)),
             maintenant,
         )
         .await?;
