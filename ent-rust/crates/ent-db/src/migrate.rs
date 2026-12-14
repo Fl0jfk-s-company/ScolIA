@@ -1040,6 +1040,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2290_assiduite_as7_retards"),
     // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
     m!("2767_examens_ex8_copies"),
+    // Socle 38 examens, lot EX9 (2768 ; **fin de tableau**, règle 38).
+    m!("2768_examens_ex9_fraude"),
+    // Socle 38 examens, lot EX10 (2769 ; **fin de tableau**, règle 38).
+    m!("2769_examens_ex10_oraux"),
+    // Socle 38 examens, lot EX11 (2770 ; **fin de tableau**, règle 38).
+    m!("2770_examens_ex11_ccf"),
     // Socle 38 examens, lot EX12 (2771, inscriptions nationales, confirmations signées, corrections ; **fin de tableau**, règle 38).
     m!("2771_examens_ex12_inscriptions"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
