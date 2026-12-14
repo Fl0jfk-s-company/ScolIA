@@ -13,6 +13,7 @@ object RegistreModules {
         DECLARATION_FIN_SEANCE,
         DECLARATION_PARLER,
         DECLARATION_PERSONNES_AUTORISEES,
+        DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
         declarationRencontres,
         DossierAssiduiteModule.declaration,

@@ -11,6 +11,7 @@ public enum RegistreModules {
             .finSeance,
             .parler,
             .personnesAutorisees,
+            .suiviPersonnel,
             declarationNotifications,
             declarationRencontres,
             DossierAssiduiteModule.declaration,

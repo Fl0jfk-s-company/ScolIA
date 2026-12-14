@@ -14,6 +14,7 @@ object RegistreEcrans {
         ecranExamens,
         ecranFinSeance,
         ecranParler,
+        ecranSuiviPersonnel,
         ecranPersonnesAutorisees,
         ecranNotifications,
         ecranOrientation,
