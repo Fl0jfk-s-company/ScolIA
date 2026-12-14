@@ -30,7 +30,8 @@ final class FacturesFamilleTests: XCTestCase {
 
     func testLectureDuCompte() async throws {
         let s = FauxServeur(["GET /finances/famille": (200, espace)])
-        let c = try XCTUnwrap(try await client(s).financesFamille().comptes?.first)
+        let espaceLu = try await client(s).financesFamille()
+        let c = try XCTUnwrap(espaceLu.comptes?.first)
         XCTAssertEqual(FacturesFamille.solde(c), "Reste à payer : 1 234,50 €")
         let f = c.factures ?? []
         XCTAssertEqual(FacturesFamille.visibles(f).map(\.numero), ["F-2026-0002", "F-2026-0001"])

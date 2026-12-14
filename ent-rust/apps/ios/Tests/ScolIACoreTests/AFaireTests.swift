@@ -68,7 +68,8 @@ final class AFaireTests: XCTestCase {
             "POST /afaire/a/prendre": (204, ""),
             "POST /afaire/b/relacher": (204, ""),
         ])
-        let t = try XCTUnwrap(try await client(s).mesFilesAFaire().tuiles?.first)
+        let tuilesLues = try await client(s).mesFilesAFaire()
+        let t = try XCTUnwrap(tuilesLues.tuiles?.first)
         XCTAssertEqual(AFaire.resumeTuile(t), "3 ouvertes · 1 en retard · 1 pour moi · 1 chez un collègue")
         let f = try await client(s).fileAFaire("secretariat").taches ?? []
         XCTAssertTrue(AFaire.peutPrendre(f[0])); XCTAssertFalse(AFaire.peutRelacher(f[0]))
