@@ -6,6 +6,28 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-14 (lundi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
+
+**Sur ENT.** ENT = **ad696d71** (grappe 7 : PR 538, 540, 541, 488, 534, versée par la PR 543, hier 18 h 12 UTC). **« ENT Rust » vert sur cette tête.** **ENT n'a pas avancé depuis environ 23 heures** : aucune grappe versée aujourd'hui. Sur les sept grappes depuis le 12 au soir, toutes les têtes d'ENT sont vertes (2dcac727, 541003a5, d6271751, e4355577, ad696d71).
+
+**Pourquoi rien aujourd'hui.** La branche `grappe/20261214-0100` (grappes 8 et 9, PR 556, 560, 570, 578 et suivantes) a reçu une trentaine de commits depuis 0 h 30 UTC : correctifs de CI (échange 12 Go, earlyoom, job clippy scindé en trois, timeouts à 90 min, job des en-têtes de sécurité à part) et correctifs de tests de la grappe (SO4 à SO9, EX9, RH12c, matrices de séparation, dates en fuseau de l'établissement). Chaque push annule le run en cours : dix-sept runs annulés sur cette branche, le dernier (c96c920d, 17 h 45 UTC) vient d'être lancé. La grappe n'a donc pas encore eu un seul verdict complet.
+
+**Prêt mais pas encore sur ENT** : 100 PR ouvertes vers ENT, quatre-vingt-douze hors brouillon, dont une vingtaine de nouvelles PR ouvertes cette nuit (580 à 584 : mobile internat et factures, documents D12c, publications AN, bulletins). Les PR attendent leur tour dans une grappe ; je ne verse plus moi-même.
+
+**En cours** : un seul fil actif, « Désengorger la file de versement » (grappes) ; les fils de code ont rendu la main.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-08 Scaleway, F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : la grappe 9 n'aboutit pas : elle agrège trop de PR hétérogènes (paie, examens, séparation, post-bac) et chaque correctif relance une CI d'environ une heure en annulant la précédente. Le débit de versement est tombé à zéro aujourd'hui, alors que 92 PR attendent. À envisager (décision du fil des grappes et du coordinateur) : grappes plus petites, ou geler les correctifs de CI pendant qu'une grappe tourne pour qu'elle finisse un run.
+
+---
+
 ## 2026-12-13 (dimanche soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
