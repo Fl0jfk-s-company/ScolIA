@@ -27,3 +27,15 @@ Reste (paliers suivants) : fiches agents et engagements du personnel (le compte 
 4. **Activer le module santé** par la demande, l'attestation puis le cercle (B6).
 5. **Publier l'EDT** puis générer les séances (M5).
 6. Facturation par le moteur, règlements et rejets, écritures rejouées.
+
+## Palier 8a : module santé
+
+`charger_sante` : rôle « Santé (démo) » (admin : demande, activation, cercle) et « DPO (démo) » (la déléguée à la protection des données atteste l'avis favorable N-1), l'infirmière scolaire entre dans le cercle de soins, puis activation N-1. Rejouable (déjà en N-1 : rien). Constat B6 de la répétition à blanc traité.
+
+## Palier 9 : enseignements
+
+`charger_enseignements` : 248 cours (classe × matière, fichier 08) et le service du professeur, avec le professeur principal. Rejouable.
+
+## Reste à coder
+
+Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06), rôles paie et RGPD, puis les fichiers de vie scolaire.
