@@ -2084,7 +2084,8 @@ fn specs_domaine_annuaire_et_vie_scolaire_famille() -> Vec<Spec> {
                 STAFF_HORS_PROF) },
             // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
             // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
-            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Psy, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy]),
+            // Socle 36, SO0 (R-SOC32) : la psychologue ne lit pas le journal de vie scolaire.
+            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere]),
             // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
     ]
 }

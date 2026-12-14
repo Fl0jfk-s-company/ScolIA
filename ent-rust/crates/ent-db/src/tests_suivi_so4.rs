@@ -20,6 +20,8 @@ pub(crate) async fn eleve_compte(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     .execute(ent.pool_verif())
     .await
     .unwrap();
+    // Le droit d'émettre une demande n'est détenu par aucun rôle par défaut (socle 36).
+    donner(ent, etab, user, &["suivi.demande.emettre"]).await;
     user
 }
 
