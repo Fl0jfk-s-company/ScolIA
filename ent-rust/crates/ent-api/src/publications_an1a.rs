@@ -147,6 +147,22 @@ async fn marquer_lue(
         .map_err(map_db)
 }
 
+async fn rubriques(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RubriqueVue>>> {
+    ent(&s).pub_rubriques_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn creer_rubrique(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RubriqueBody>,
+) -> Res<Json<RubriqueVue>> {
+    ent(&s)
+        .pub_rubrique_creer_for_actor(se.etablissement_id, se.user_id, &se.role, &b.code, &b.libelle, b.ordre)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,20 +200,4 @@ mod tests {
         let dto: PublicationDto = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
         assert_eq!(dto.id, v.id);
     }
-}
-
-async fn rubriques(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RubriqueVue>>> {
-    ent(&s).pub_rubriques_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
-}
-
-async fn creer_rubrique(
-    State(s): State<AppState>,
-    se: EntSession,
-    Json(b): Json<RubriqueBody>,
-) -> Res<Json<RubriqueVue>> {
-    ent(&s)
-        .pub_rubrique_creer_for_actor(se.etablissement_id, se.user_id, &se.role, &b.code, &b.libelle, b.ordre)
-        .await
-        .map(Json)
-        .map_err(map_db)
 }
