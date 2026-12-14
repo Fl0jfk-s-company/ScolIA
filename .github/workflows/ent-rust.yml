@@ -642,11 +642,37 @@ jobs:
           cargo clippy --locked -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate -- -D warnings
       - name: Tests unitaires (design system, client API, modèle d'appel)
         run: cargo test --locked -p ent-web-ui -p ent-web-api -p ent-web-app --features ent-web-app/ssr
+
+  # En-têtes de sécurité et parité des droits SANS la feature labo : sorti de frontend-lint (2026-12-14), car l'étape
+  # y était tuée quatre fois de suite (« signal d'arrêt », exit 143) après ~28 min de compilation cumulée sur le même
+  # runner (disque ou mémoire). Un runner neuf n'y compile que ce qu'il faut.
+  frontend-entetes:
+    name: Frontend — en-têtes de sécurité et parité des droits (sans labo)
+    needs: portee
+    if: needs.portee.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+      LEPTOS_OUTPUT_NAME: ent-web
+      LEPTOS_SITE_PKG_DIR: pkg
+    defaults:
+      run:
+        working-directory: ent-rust/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/web -> target"
+          shared-key: frontend-entetes
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        env:
-          CARGO_BUILD_JOBS: 2   # 2026-12-14 : trois fois « runner reçoit un signal d'arrêt » à l'édition de liens d'ent-api (mémoire)
         run: cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
@@ -916,7 +942,7 @@ jobs:
   # Synthèse : nom et condition conservés (le job `backend` et la règle 27 lisent ce résultat).
   frontend:
     name: Frontend Leptos (clippy, tests, build, tests contre le backend)
-    needs: [portee, frontend-lint, frontend-build-wasm, frontend-build-serveur, frontend-archive, frontend-tests]
+    needs: [portee, frontend-lint, frontend-entetes, frontend-build-wasm, frontend-build-serveur, frontend-archive, frontend-tests]
     if: always() && needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -968,8 +994,9 @@ jobs:
           sys.exit(0 if ok else 1)
           PY
       - run: |
-          echo "lint=${{ needs.frontend-lint.result }} wasm=${{ needs.frontend-build-wasm.result }} serveur=${{ needs.frontend-build-serveur.result }} archive=${{ needs.frontend-archive.result }} tests=${{ needs.frontend-tests.result }}"
+          echo "lint=${{ needs.frontend-lint.result }} entetes=${{ needs.frontend-entetes.result }} wasm=${{ needs.frontend-build-wasm.result }} serveur=${{ needs.frontend-build-serveur.result }} archive=${{ needs.frontend-archive.result }} tests=${{ needs.frontend-tests.result }}"
           [ "${{ needs.frontend-lint.result }}" = "success" ] || { echo "::error::frontend-lint n'est pas vert (${{ needs.frontend-lint.result }})"; exit 1; }
+          [ "${{ needs.frontend-entetes.result }}" = "success" ] || { echo "::error::frontend-entetes n'est pas vert (${{ needs.frontend-entetes.result }})"; exit 1; }
           complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
           for r in "${{ needs.frontend-build-wasm.result }}" "${{ needs.frontend-build-serveur.result }}" "${{ needs.frontend-archive.result }}" "${{ needs.frontend-tests.result }}"; do
             if [ "$complet" = "true" ]; then
