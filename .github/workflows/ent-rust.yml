@@ -126,6 +126,23 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-lint
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Clippy (bloquant sur les avertissements)
         run: |
           cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -149,6 +166,23 @@ jobs:
         with:
           workspaces: "ent-rust -> target"
           shared-key: backend-lint-labo
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Clippy labo (bloquant sur les avertissements)
         run: cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
 
@@ -169,6 +203,23 @@ jobs:
         with:
           workspaces: "ent-rust -> target"
           shared-key: backend-build
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: "Compilation (profil production, SANS la feature labo)"
         run: cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -632,6 +683,23 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
