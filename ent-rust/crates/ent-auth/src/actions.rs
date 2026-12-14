@@ -3608,6 +3608,15 @@ fn socle_16_messagerie(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// Socle 36 (suivi social, protection de l'enfance), lot SO3 : tout le personnel peut **signaler** une préoccupation (R-SOC10,
 /// SOC-120) ; la psychologue et l'infirmière **traitent** celles qui leur sont adressées. Tous les autres droits du socle 36 n'ont
 /// aucun rôle par défaut (R-SOC1) : la cellule protection et les cercles s'obtiennent par désignation.
+/// Droits du socle 36 propres aux comptes hors personnel (élève, parent) : `modele_par_defaut` ne couvre que le personnel
+/// (garde-fou 1), ces comptes n'ont pas de rôle paramétré ; leurs droits de suivi (émettre une demande, lire les
+/// communications du psychologue…) viennent de ce modèle.
+pub fn suivi_defaut_hors_personnel(role: Role, action: Action) -> bool {
+    let mut d = Vec::new();
+    socle_36_suivi(role, &mut d);
+    d.iter().any(|(a, _)| *a == action)
+}
+
 fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
     d.push((Action::SuiviPreoccupationSignaler, Portee::Etablissement));
     if matches!(role, Role::Psy | Role::Infirmerie) {

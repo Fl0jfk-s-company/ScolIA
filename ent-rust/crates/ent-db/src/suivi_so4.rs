@@ -123,9 +123,12 @@ impl PgEnt {
         role: &str,
         action: Action,
     ) -> Result<(), EntDbError> {
-        if self
-            .a_action_etablissement(etab, acteur, role, action)
-            .await?
+        let hors_personnel = ent_auth::Role::parse(role)
+            .is_some_and(|r| !r.is_staff() && ent_auth::suivi_defaut_hors_personnel(r, action));
+        if hors_personnel
+            || self
+                .a_action_etablissement(etab, acteur, role, action)
+                .await?
         {
             Ok(())
         } else {
