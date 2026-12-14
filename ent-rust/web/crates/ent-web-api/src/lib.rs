@@ -87,6 +87,7 @@ mod appel_hors_ligne;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
+pub mod internat_groupes;
 pub mod internat_rentree;
 pub mod internat_saisie;
 mod paie_rh;

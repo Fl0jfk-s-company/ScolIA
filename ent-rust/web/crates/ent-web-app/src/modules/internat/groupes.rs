@@ -1,0 +1,357 @@
+//! **Sorties de groupe** (socle 41, lot I4) : liste et création d'un brouillon (`/web/internat/groupes`), puis une
+//! sortie (`/web/internat/groupes/:id`) : soumission, décision de la direction, annulation, invitations, appels de départ
+//! et de retour, clôture. Chaque geste qui engage (soumettre, décider, annuler, partir, rentrer, clore) demande une
+//! confirmation. Le serveur décide des droits, des accords des titulaires et de l'encadrement.
+
+use chrono::Duration;
+use ent_types::internat_vie::{
+    AnnulationGroupeDto, AppelGroupeDto, ClotureGroupeDto, DecisionGroupeDto, ElevesAjoutDto,
+    SortieGroupeDto,
+};
+use ent_web_api::ApiError;
+use ent_web_ui::{
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use leptos_router::hooks::use_params_map;
+use uuid::Uuid;
+
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
+
+use super::confirme::BoutonConfirme;
+use super::modele_demandes::{nom_eleve, options_eleves, quand};
+use super::modele_groupes::{
+    composer_groupe, eleves_a_pointer, en_options, gestes_groupe, libelle_etat_participant,
+    libelle_statut_groupe, resume_resultats, ton_etat_participant, ton_statut_groupe, BILANS,
+    MOTIFS_ANNULATION, MOTIFS_REFUS,
+};
+
+/// Adresse d'une sortie de groupe.
+pub fn adresse_groupe(id: Uuid) -> String {
+    format!("/web/internat/groupes/{id}")
+}
+
+#[component]
+pub fn PageGroupesInternat() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            let j = aujourdhui();
+            session::client()
+                .internat_groupes(j - Duration::days(30), j + Duration::days(120))
+                .await
+        }
+    });
+    view! {
+        <Title text="Internat : sorties de groupe"/>
+        <EnTetePage
+            surtitre="Internat".to_string()
+            titre="Sorties de groupe".to_string()
+            sous_titre="Du mois dernier aux quatre prochains mois. Un brouillon se prépare, se soumet, puis la direction décide.".to_string()
+        />
+        <FormGroupe version=version/>
+        <section class="classe-section" aria-labelledby="gr-liste">
+            <h2 id="gr-liste">"Les sorties"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune sortie sur la période."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|g| {
+                            let href = adresse_groupe(g.id);
+                            view! {
+                                <li class="ui-liste__element">
+                                    <div class="ui-liste__principal">
+                                        <span class="ui-liste__titre">{g.titre}</span>
+                                        <span class="ui-liste__detail">{format!("{} · {}", g.lieu, quand(g.debut))}</span>
+                                        <span class="ui-liste__detail">
+                                            <Badge libelle=libelle_statut_groupe(&g.statut) ton=ton_statut_groupe(&g.statut)/>
+                                        </span>
+                                        <span class="ui-liste__detail">
+                                            {format!("{} participant(s), {} autorisé(s), {} en attente", g.nb_participants, g.nb_autorises, g.nb_en_attente)}
+                                        </span>
+                                    </div>
+                                    <div class="ui-liste__actions">
+                                        <LienBouton href=href variante=Variante::Secondaire>"Ouvrir"</LienBouton>
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn FormGroupe(version: RwSignal<u32>) -> impl IntoView {
+    let titre = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let (d1, h1, d2, h2) = (
+        RwSignal::new(String::new()),
+        RwSignal::new("14:00".to_string()),
+        RwSignal::new(String::new()),
+        RwSignal::new("17:00".to_string()),
+    );
+    let erreur = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        titre.set(String::new());
+        lieu.set(String::new());
+        version.update(|v| *v += 1);
+    }));
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match composer_groupe(
+            &titre.get_untracked(),
+            &lieu.get_untracked(),
+            &d1.get_untracked(),
+            &h1.get_untracked(),
+            &d2.get_untracked(),
+            &h2.get_untracked(),
+        ) {
+            Err(m) => erreur.set(Some(m.to_string())),
+            Ok(s) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session::client().internat_creer_groupe(&s).await?;
+                    Ok("Brouillon créé : invitez les élèves, puis soumettez-le.".to_string())
+                });
+            }
+        }
+    };
+    view! {
+        <section class="classe-section" aria-labelledby="gr-nouv">
+            <h2 id="gr-nouv">"Préparer une sortie"</h2>
+            <form on:submit=envoyer novalidate=true>
+                <ChampTexte id="gr-titre" libelle="Titre" valeur=titre requis=true/>
+                <ChampTexte id="gr-lieu" libelle="Lieu" valeur=lieu requis=true/>
+                <ChampTexte id="gr-d1" libelle="Départ : date" valeur=d1 genre="date" requis=true/>
+                <ChampTexte id="gr-h1" libelle="Départ : heure (HH:MM)" valeur=h1 requis=true/>
+                <ChampTexte id="gr-d2" libelle="Retour : date" valeur=d2 genre="date" requis=true/>
+                <ChampTexte id="gr-h2" libelle="Retour : heure (HH:MM)" valeur=h2 requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+                <Bouton soumettre=true variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())>
+                    "Créer le brouillon"
+                </Bouton>
+            </form>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
+    }
+}
+
+#[component]
+pub fn PageGroupeInternat() -> impl IntoView {
+    let params = use_params_map();
+    let id = move || {
+        params
+            .read()
+            .get("id")
+            .and_then(|s| Uuid::parse_str(&s).ok())
+    };
+    let version = RwSignal::new(0u32);
+    let vue = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            match id() {
+                Some(i) => session::client().internat_groupe(i).await,
+                None => Err(ApiError::Introuvable("identifiant invalide".into())),
+            }
+        }
+    });
+    view! {
+        <Title text="Sortie de groupe"/>
+        {move || match vue.get() {
+            None => view! { <Squelette lignes=6 libelle="Chargement de la sortie…"/> }.into_any(),
+            Some(Err(ApiError::Introuvable(_))) => view! {
+                <EtatVide titre="Sortie introuvable" message="Elle n'existe pas, ou vous n'y avez pas accès.">
+                    <LienBouton href="/web/internat/groupes".to_string() variante=Variante::Secondaire>"Retour aux sorties"</LienBouton>
+                </EtatVide>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/> }.into_any(),
+            Some(Ok(g)) => view! { <VueGroupe g=g version=version/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
+    let id = g.id;
+    let gestes = gestes_groupe(&g.statut);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let motif_refus = RwSignal::new("securite".to_string());
+    let motif_annul = RwSignal::new("meteo".to_string());
+    let bilan = RwSignal::new("sans_incident".to_string());
+    let partants = eleves_a_pointer(&g, true);
+    let rentrants = eleves_a_pointer(&g, false);
+    let desactive = Signal::derive(move || ecriture.en_cours.get());
+    view! {
+        <EnTetePage
+            surtitre="Internat".to_string()
+            titre=g.titre.clone()
+            sous_titre=format!("{} · du {} au {}", g.lieu, quand(g.debut), quand(g.fin))
+        />
+        <p><Badge libelle=libelle_statut_groupe(&g.statut) ton=ton_statut_groupe(&g.statut)/></p>
+        {g.decision_motif_code.clone().map(|m| view! { <p class="texte-attenue">{format!("Motif de la décision : {m}")}</p> })}
+        {g.annule_motif_code.clone().map(|m| view! { <p class="texte-attenue">{format!("Motif de l'annulation : {m}")}</p> })}
+        {g.bilan_code.clone().map(|m| view! { <p class="texte-attenue">{format!("Bilan : {m}")}</p> })}
+        <RetourEcriture ecriture=ecriture/>
+
+        <section class="classe-section" aria-labelledby="gv-gestes">
+            <h2 id="gv-gestes">"Suites"</h2>
+            {gestes.soumettre.then(|| view! {
+                <BoutonConfirme id="gv-soumettre" libelle="Soumettre à la direction" titre="Soumettre la sortie"
+                    message="Après la soumission, les horaires ne changent plus. Continuer ?" desactive=desactive
+                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().internat_soumettre_groupe(id).await?;
+                        Ok("Sortie soumise.".to_string())
+                    }))/>
+            })}
+            {gestes.decider.then(|| view! {
+                <div role="group" aria-label="Décision de la direction">
+                    <BoutonConfirme id="gv-accepter" libelle="Accepter la sortie" titre="Accepter la sortie"
+                        message="La sortie sera acceptée : les titulaires seront sollicités. Continuer ?" desactive=desactive
+                        on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                            let d = DecisionGroupeDto { accepte: true, motif_code: None };
+                            session::client().internat_decider_groupe(id, &d).await?;
+                            Ok("Sortie acceptée.".to_string())
+                        }))/>
+                    <Selection id="gv-motif-refus" libelle="Motif d'un refus" valeur=motif_refus options=en_options(&MOTIFS_REFUS)/>
+                    <BoutonConfirme id="gv-refuser" libelle="Refuser la sortie" titre="Refuser la sortie" danger=true
+                        message="La sortie sera refusée avec le motif choisi. Continuer ?" desactive=desactive
+                        on_confirmer=Callback::new(move |_| {
+                            let motif = motif_refus.get_untracked();
+                            ecriture.lancer(async move {
+                                let d = DecisionGroupeDto { accepte: false, motif_code: Some(motif) };
+                                session::client().internat_decider_groupe(id, &d).await?;
+                                Ok("Sortie refusée.".to_string())
+                            });
+                        })/>
+                </div>
+            })}
+            {gestes.appels.then(|| {
+                let (p, r) = (partants.clone(), rentrants.clone());
+                let (np, nr) = (p.len(), r.len());
+                view! {
+                    <div role="group" aria-label="Appels">
+                        <BoutonConfirme id="gv-depart" libelle="Appel de départ" titre="Appel de départ"
+                            message=format!("{np} élève(s) autorisé(s) seront pointés partis. Continuer ?") desactive=desactive
+                            on_confirmer=Callback::new(move |_| {
+                                let a = AppelGroupeDto { eleves: p.clone(), encadrants_presents: Vec::new() };
+                                ecriture.lancer(async move {
+                                    let r = session::client().internat_depart_groupe(id, &a).await?;
+                                    Ok(resume_resultats(&r))
+                                });
+                            })/>
+                        <BoutonConfirme id="gv-retour" libelle="Appel de retour" titre="Appel de retour"
+                            message=format!("{nr} élève(s) partis seront pointés rentrés. Continuer ?") desactive=desactive
+                            on_confirmer=Callback::new(move |_| {
+                                let a = AppelGroupeDto { eleves: r.clone(), encadrants_presents: Vec::new() };
+                                ecriture.lancer(async move {
+                                    let r = session::client().internat_retour_groupe(id, &a).await?;
+                                    Ok(resume_resultats(&r))
+                                });
+                            })/>
+                    </div>
+                }
+            })}
+            {gestes.clore.then(|| view! {
+                <div role="group" aria-label="Clôture">
+                    <Selection id="gv-bilan" libelle="Bilan" valeur=bilan options=en_options(&BILANS)/>
+                    <BoutonConfirme id="gv-clore" libelle="Clore la sortie" titre="Clore la sortie"
+                        message="La sortie sera close avec le bilan choisi. Continuer ?" desactive=desactive
+                        on_confirmer=Callback::new(move |_| {
+                            let b = bilan.get_untracked();
+                            ecriture.lancer(async move {
+                                let c = ClotureGroupeDto { bilan_code: b };
+                                session::client().internat_clore_groupe(id, &c).await?;
+                                Ok("Sortie close.".to_string())
+                            });
+                        })/>
+                </div>
+            })}
+            {gestes.annuler.then(|| view! {
+                <div role="group" aria-label="Annulation">
+                    <Selection id="gv-motif-annul" libelle="Motif d'annulation" valeur=motif_annul options=en_options(&MOTIFS_ANNULATION)/>
+                    <BoutonConfirme id="gv-annuler" libelle="Annuler la sortie" titre="Annuler la sortie" danger=true
+                        message="La sortie sera annulée et les familles prévenues. Continuer ?" desactive=desactive
+                        on_confirmer=Callback::new(move |_| {
+                            let m = motif_annul.get_untracked();
+                            ecriture.lancer(async move {
+                                let a = AnnulationGroupeDto { motif_code: m };
+                                session::client().internat_annuler_groupe(id, &a).await?;
+                                Ok("Sortie annulée.".to_string())
+                            });
+                        })/>
+                </div>
+            })}
+            {(!(gestes.soumettre || gestes.decider || gestes.appels || gestes.annuler)).then(|| view! {
+                <p class="texte-attenue">"Plus aucun geste n'est possible sur cette sortie."</p>
+            })}
+        </section>
+
+        {gestes.inviter.then(|| view! { <InviterEleves id=id ecriture=ecriture/> })}
+
+        <section class="classe-section" aria-labelledby="gv-part">
+            <h2 id="gv-part">{format!("Participants ({})", g.participants.len())}</h2>
+            <ul class="ui-liste">
+                {g.participants.iter().map(|p| view! {
+                    <li class="ui-liste__element">
+                        <div class="ui-liste__principal">
+                            <span class="ui-liste__titre">{nom_eleve(&p.prenom, &p.nom, p.protege)}</span>
+                            <span class="ui-liste__detail">
+                                <Badge libelle=libelle_etat_participant(&p.etat) ton=ton_etat_participant(&p.etat)/>
+                            </span>
+                            {p.motif.clone().map(|m| view! { <span class="ui-liste__detail">{format!("Motif : {m}")}</span> })}
+                        </div>
+                    </li>
+                }).collect_view()}
+            </ul>
+            {(!g.ecartes.is_empty()).then(|| view! {
+                <p class="texte-attenue">{format!("{} élève(s) écarté(s) à l'invitation.", g.ecartes.len())}</p>
+            })}
+        </section>
+    }
+}
+
+/// Inviter un élève de l'internat (liste des présents de la nuit) : une demande d'accord part aux titulaires.
+#[component]
+fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let eleves =
+        LocalResource::new(move || async move { session::client().internat_presents().await });
+    view! {
+        <section class="classe-section" aria-labelledby="gv-inv">
+            <h2 id="gv-inv">"Inviter un élève"</h2>
+            {move || match eleves.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| eleves.refetch())/> }.into_any(),
+                Some(Ok(p)) => {
+                    let choix = RwSignal::new(String::new());
+                    let mut options = vec![(String::new(), "Choisir…".to_string())];
+                    options.extend(options_eleves(&p));
+                    view! {
+                        <Selection id="gv-inv-eleve" libelle="Élève" valeur=choix options=options
+                            aide="Une demande d'accord part aux titulaires ; l'élève ne part qu'avec leur accord."/>
+                        <BoutonConfirme id="gv-inviter" libelle="Inviter" titre="Inviter l'élève"
+                            message="Une demande d'accord sera envoyée aux titulaires de l'élève. Continuer ?"
+                            desactive=Signal::derive(move || ecriture.en_cours.get() || choix.get().is_empty())
+                            on_confirmer=Callback::new(move |_| {
+                                if let Ok(e) = Uuid::parse_str(&choix.get_untracked()) {
+                                    ecriture.lancer(async move {
+                                        session::client().internat_inviter_groupe(id, &ElevesAjoutDto { eleves: vec![e] }).await?;
+                                        Ok("Élève invité : sa famille est sollicitée.".to_string())
+                                    });
+                                }
+                            })/>
+                    }.into_any()
+                }
+            }}
+        </section>
+    }
+}
