@@ -135,7 +135,7 @@ jobs:
     name: Backend — clippy avec la feature labo
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid
     defaults:
       run:
         working-directory: ent-rust
@@ -156,7 +156,7 @@ jobs:
     name: Backend — compilation production, séparation L4
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid
     defaults:
       run:
         working-directory: ent-rust
