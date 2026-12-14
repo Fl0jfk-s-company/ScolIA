@@ -7,12 +7,16 @@ public enum RegistreModules {
         ModulesHistoriques.declarations + [
             .documents,
             .ecrireFamille,
+            .examens,
             .finSeance,
             .personnesAutorisees,
             declarationNotifications,
             declarationRencontres,
+            DossierAssiduiteModule.declaration,
+            DispensesPresenceModule.declaration,
             RetardsModule.declaration,
             Apprentissage.declaration,
+            Orientation.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

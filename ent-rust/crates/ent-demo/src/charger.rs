@@ -702,3 +702,181 @@ pub async fn charger_compta(
     }
     Ok((n, sans_parent))
 }
+
+/// Palier 8 : activation du module santé (B6 de la répétition à blanc). Parcours réel : un rôle « DPO (démo) » pour la
+/// déléguée à la protection des données, qui atteste l'avis favorable N-1 ; un rôle « Santé (démo) » pour l'admin
+/// (demande, activation, cercle de soins) ; l'infirmière scolaire entre dans le cercle. Rejouable (déjà en N-1 : rien).
+/// Retourne le nombre d'éléments créés.
+pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+    use ent_auth::{Action, Portee};
+    use ent_db::sante_s1::{AjoutMembre, Attester};
+    use ent_db::{Droit, RoleSaisie};
+    // Les droits de santé de l'admin viennent du rôle « Santé (démo) » : le créer d'abord si besoin.
+    let mut n = 0;
+    let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+    let creer = |nom: &'static str, actions: Vec<Action>| {
+        let existant = roles.iter().find(|r| r.nom == nom).map(|r| r.id);
+        (nom, actions, existant)
+    };
+    let a_creer = [
+        creer(
+            "Santé (démo)",
+            vec![
+                Action::SanteModuleLire,
+                Action::SanteModuleGerer,
+                Action::SanteCercleGerer,
+                Action::SanteJournalLire,
+            ],
+        ),
+        creer(
+            "DPO (démo)",
+            vec![Action::SanteModuleLire, Action::SanteModuleAttester, Action::SanteJournalLire],
+        ),
+    ];
+    let mut ids = Vec::new();
+    for (nom, actions, existant) in a_creer {
+        let id = match existant {
+            Some(id) => id,
+            None => {
+                let droits = actions
+                    .into_iter()
+                    .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
+                    .collect();
+                n += 1;
+                ent.creer_role_for_actor(
+                    etab,
+                    admin,
+                    "admin",
+                    RoleSaisie { nom: nom.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+                )
+                .await
+                .map_err(etape("rôle santé"))?
+                .id
+            }
+        };
+        ids.push(id);
+    }
+    // Comptes : DPO (fonction du fichier 07) et infirmière, via le fichier des comptes.
+    let pers = jeu.tables.get("07_personnels").ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (pid, pfon) = (pers.colonne("id"), pers.colonne("fonction"));
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let trouver = |motif: &str| -> Option<(&str, &str)> {
+        let i = pfon.iter().position(|f| f.contains(motif))?;
+        let j = cs.iter().position(|s| *s == pid[i])?;
+        Some((cm[j], cw[j]))
+    };
+    let (Some(dpo), Some(inf)) = (trouver("protection des données"), trouver("Infirmière")) else {
+        return Err(ErreurDemo::Manifeste);
+    };
+    let dpo_s = ent.login(dpo.0, dpo.1, etab).await.map_err(etape("connexion du DPO"))?;
+    let inf_s = ent.login(inf.0, inf.1, etab).await.map_err(etape("connexion de l'infirmière"))?;
+    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[0], admin, None).await;
+    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[1], dpo_s.user_id, None).await;
+
+    let e = ent.sante_module_etat_for_actor(etab, admin, "admin").await.map_err(etape("état du module santé"))?;
+    if e.niveau == "n1" {
+        return Ok(n);
+    }
+    if e.demande.is_none() {
+        ent.sante_module_demander_for_actor(etab, admin, "admin", "n1").await.map_err(etape("demande N-1"))?;
+        n += 1;
+    }
+    let jour = ent_demo_jour();
+    if e.attestation_en_vigueur.is_none() {
+        let a = Attester {
+            niveau: "n1".into(),
+            avis: "favorable".into(),
+            reference: "Avis DPO démo n° 2026-01 (fictif)".into(),
+            avis_le: jour,
+            document_id: None,
+        };
+        ent.sante_module_attester_for_actor(etab, dpo_s.user_id, &dpo_s.role, a)
+            .await
+            .map_err(etape("attestation du DPO"))?;
+        n += 1;
+    }
+    if !e.cercle.iter().any(|m| m.user_id == inf_s.user_id) {
+        let m = AjoutMembre { user_id: inf_s.user_id, fonction: "infirmier".into(), du: jour, au: None };
+        ent.sante_cercle_ajouter_for_actor(etab, admin, "admin", m).await.map_err(etape("cercle de soins"))?;
+        n += 1;
+    }
+    ent.sante_module_activer_for_actor(etab, admin, "admin", "n1").await.map_err(etape("activation N-1"))?;
+    n += 1;
+    Ok(n)
+}
+
+fn ent_demo_jour() -> NaiveDate {
+    chrono::Utc::now().date_naive()
+}
+
+/// Palier 9 : enseignements (fichier 08) : un cours par couple (classe, matière) et le professeur qui le tient, avec le
+/// professeur principal. Rejouable (un cours déjà ouvert pour la classe et la matière est conservé, son service aussi).
+/// Retourne `(cours créés, services posés)`.
+pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+    use ent_db::structure_cours::CoursSaisie;
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let t = jeu.tables.get("08_enseignements").ok_or(ErreurDemo::Lecture("08_enseignements".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?.id;
+    let classes = ent
+        .referentiel_classes("admin", etab, Some(annee), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
+    let matieres = ent.list_matieres(etab).await.map_err(refus)?;
+    let existants = ent
+        .structure_cours_liste(&acteur, Some(annee), None, None, false, false)
+        .await
+        .map_err(etape("cours existants"))?;
+
+    let mut profs: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    let (mut cours_crees, mut services) = (0, 0);
+    let (c_classe, c_mat, c_ens, c_h, c_pp) = (
+        t.colonne("classe"),
+        t.colonne("matiere"),
+        t.colonne("enseignant_id"),
+        t.colonne("heures_hebdo"),
+        t.colonne("professeur_principal"),
+    );
+    for i in 0..c_classe.len() {
+        let classe = classes.iter().find(|c| c.code == c_classe[i]).ok_or(ErreurDemo::Manifeste)?;
+        let matiere = matieres.iter().find(|m| m.code == c_mat[i]).ok_or(ErreurDemo::Manifeste)?;
+        let prof = match profs.get(c_ens[i]) {
+            Some(u) => *u,
+            None => {
+                let j = cs.iter().position(|s| *s == c_ens[i]).ok_or(ErreurDemo::Manifeste)?;
+                let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?.user_id;
+                profs.insert(c_ens[i].to_string(), u);
+                u
+            }
+        };
+        let cours = match existants.iter().find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id)) {
+            Some(c) => c.clone(),
+            None => {
+                let s = CoursSaisie {
+                    classe_id: Some(classe.id),
+                    groupe_id: None,
+                    matiere_id: Some(matiere.id),
+                    libelle: None,
+                    offre_id: None,
+                    heures_hebdo: c_h[i].replace(',', ".").parse().ok(),
+                    semaines: None,
+                    ouvert_le: None,
+                };
+                cours_crees += 1;
+                ent.structure_cours_creer(&acteur, s).await.map_err(etape("cours"))?
+            }
+        };
+        if cours.nb_services == 0 {
+            ent.structure_cours_pourvoir(&acteur, cours.id, prof, c_pp[i] == "1")
+                .await
+                .map_err(etape("service du professeur"))?;
+            services += 1;
+        }
+    }
+    Ok((cours_crees, services))
+}

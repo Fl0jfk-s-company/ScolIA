@@ -14,12 +14,14 @@ Le serveur OR1 à OR10 est dans ENT (migrations 2740 à 2752). Cette livraison a
 | Devenir des anciens (OR9) | indicateurs par situation (effectifs inférieurs à 5 masqués), déduction depuis affectations et admissions, déclaration par le secrétariat, liste des consentants par nature | `/orientation/devenir…`, `/orientation/anciens/consentants` |
 | Admissions (OR8) | état d'admission déclaré par chaque élève du périmètre, vœux confirmés | `GET /orientation/admissions` |
 | Paramétrage (OR1) | réglages de l'année, calendrier national (date, heure, source obligatoire, retrait), types d'activité (catalogue de départ, création, archivage), champs de la fiche Avenir, échelle des avis | `/orientation/{parametres,calendrier,types,fiche-avenir/champs,avis-chef/valeurs,referentiels/…}` |
+| Affelnet (OR5) | campagne et synthèse, liste de saisie du secrétariat (vœux, ce qui manque, coche « saisi »), résultats par tour, affectés non inscrits | `/orientation/affectation/…` |
+| Sans solution et réorientation (OR8) | suivis ouverts ou clos, recalcul, responsable, actions, clôture motivée ; demandes de réorientation (avis, décision) | `/orientation/suivis…`, `/orientation/reorientations…` |
 
 ## Limites connues
 - Copie du plan d'une année à l'autre, retrait d'un encadrant ou d'un public : routes serveur prêtes, écrans à venir.
 - Écriture du carnet (réservée à l'élève et sa famille) : sera sur le portail élève et famille.
-- Sans écran dans cette PR : OR5 (Affelnet) et OR8 (sans solution, réorientation) sont dans la PR dédiée ; Consentements et effacement du devenir : réservés à l'ancien élève (portail), non faits ici.
-- **Mobile** : aucun écran Orientation dans ENT ; non fait ici car Gradle et Xcode sont indisponibles dans cet environnement et le code mobile ne peut pas y être vérifié. À traiter dans un lot dédié.
+- Consentements et effacement du devenir : réservés à l'ancien élève (portail), non faits ici. Saisie des vœux Affelnet et inscription effective (OR5) : portail famille.
+- **Mobile** : module Orientation en lecture (élève, famille) versé ; écritures mobiles (réponse à une rencontre, vœux, carnet) à venir.
 
 ## Vérifications
 Clippy `-D warnings` et 1 104 tests des crates web (dont les tests de libellés et de l'heure de Paris, été et hiver).

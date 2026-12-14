@@ -6,6 +6,7 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+mod apprentissage_contrats;
 mod apprentissage_maitre;
 mod apprentissage_suivi;
 mod auth;
@@ -41,7 +42,10 @@ mod mobile_labo;
 pub mod mobile_domaines;
 mod moteur_documents;
 mod paie_rh12;
+mod paie_rh12c;
 mod paie_rh16;
+mod paie_rh22;
+mod paie_rh_temps;
 mod ical;
 mod finances;
 mod finances_comptes;
@@ -134,7 +138,21 @@ mod examens_ex5;
 mod examens_ex6;
 mod examens_ex7;
 mod examens_ex8;
+mod examens_ex11;
+mod examens_ex10;
+mod examens_ex9;
 mod examens_ex12;
+mod suivi_so1;
+mod suivi_so2;
+mod suivi_so3;
+mod suivi_so4;
+mod suivi_so5;
+mod suivi_so6;
+mod suivi_so7;
+mod suivi_so9;
+mod suivi_so11;
+mod examens_ex14;
+mod examens_ex15;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;
@@ -529,6 +547,12 @@ mod tests_finances;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh22;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh_temps;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]

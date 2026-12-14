@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use ent_types::paie_rh::*;
 use uuid::Uuid;
 
-fn jour(m: u32, d: u32) -> NaiveDate {
+pub(crate) fn jour(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, m, d).unwrap()
 }
 
@@ -93,7 +93,7 @@ const NAT: &[(&str, &str, i64)] = &[
     ("ccn_minimum_hierarchique", "b2", 210_000),
 ];
 
-const EMP: &[(&str, &str, i64)] = &[
+pub(crate) const EMP: &[(&str, &str, i64)] = &[
     ("taux_at_mp", "", 11_000),
     ("versement_mobilite_taux", "", 17_500),
     ("effectif_moyen", "", 30),
@@ -106,7 +106,7 @@ const EMP: &[(&str, &str, i64)] = &[
 ];
 
 /// Publie le référentiel national d'essai (deux comptes fictifs de la plateforme).
-async fn referentiel_national(ent: &PgEnt) {
+pub(crate) async fn referentiel_national(ent: &PgEnt) {
     for (code, cle, valeur) in NAT {
         let id = ent
             .paie_parametre_saisir(
@@ -131,7 +131,7 @@ async fn referentiel_national(ent: &PgEnt) {
     }
 }
 
-async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64)]) {
+pub(crate) async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64)]) {
     for (code, cle, valeur) in codes {
         let id = ent
             .rh_param_employeur_saisir_a(
@@ -158,7 +158,7 @@ async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64
     }
 }
 
-fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> AffecterProfilBody {
+pub(crate) fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> AffecterProfilBody {
     AffecterProfilBody {
         du,
         population: population.into(),
@@ -169,7 +169,7 @@ fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> Affe
 }
 
 /// Un contrat CDI signé avec sa rémunération ; rend l'identifiant du contrat.
-async fn contrat_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, salaire: i64) -> Uuid {
+pub(crate) async fn contrat_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, salaire: i64) -> Uuid {
     let k = ent
         .rh_preparer_contrat_a(c.etab, c.gest, SEC, salarie, &cdi(du), t(7, 9))
         .await
