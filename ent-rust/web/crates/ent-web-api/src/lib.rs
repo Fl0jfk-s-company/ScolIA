@@ -72,6 +72,8 @@ mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod orientation;
+mod orientation_affelnet;
+mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
@@ -80,6 +82,10 @@ pub use orientation::{
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
     TypeActiviteOri,
 };
+pub use orientation_affelnet::{
+    CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+};
+pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
