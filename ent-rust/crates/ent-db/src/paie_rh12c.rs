@@ -177,11 +177,13 @@ impl PgEnt {
             "liaison_absence_definie",
             None,
             None,
-            Some(&format!(
-                "{nature} : {} → {}",
-                ancien.as_deref().unwrap_or("aucune"),
-                s.traitement
-            )),
+            Some(&{
+                // Le détail du journal RH est borné à 40 caractères (a-z, 0-9, « _ », « . », « - ») : « nature.ancien.nouveau »,
+                // la nature est tronquée au besoin, les deux traitements sont toujours entiers.
+                let fin = format!(".{}.{}", ancien.as_deref().unwrap_or("aucune"), s.traitement);
+                let place = 40usize.saturating_sub(fin.len());
+                format!("{}{fin}", &nature[..nature.len().min(place)])
+            }),
             maintenant,
         )
         .await?;
