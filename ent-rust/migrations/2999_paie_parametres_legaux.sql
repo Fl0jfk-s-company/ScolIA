@@ -36,7 +36,7 @@ WITH v (code, cle, idcc, valeur, unite, du, source_texte, source_url) AS (
      'Code du travail, art. L3121-27 : durée légale de 35 heures par semaine (3 500 centièmes d''heure).',
      'https://code.travail.gouv.fr/contribution/heures-supplementaires'),
     ('heures_temps_plein_mensuelles', '', NULL, 15167, 'nombre', DATE '2017-01-01',
-     'Code du travail, art. L3121-27 : 35 heures par semaine, soit 151,67 heures par mois (35 x 52 / 12 ; 15 167 centièmes d''heure).',
+     'Code du travail, art. L3121-27 : 35 heures par semaine, soit 151,67 heures par mois (35 x 52 / 12, soit 15 167 centièmes d''heure).',
      NULL),
     ('contingent_heures_sup', '', NULL, 22000, 'nombre', DATE '2017-01-01',
      'Code du travail, art. D3121-24 : contingent annuel de 220 heures supplémentaires à défaut d''accord (22 000 centièmes d''heure). À CONFIRMER si un accord s''applique.',
