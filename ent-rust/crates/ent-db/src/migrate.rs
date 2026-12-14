@@ -917,6 +917,13 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2987_paie_rh3b_acquisition_heures"),
     m!("2988_paie_rh4a_periode_variables"),
     m!("2989_paie_rh4bc_decisions_arret"),
+    // Socle 48, lot CG2 : 2966 budget en versions (brouillon, proposé, voté ; lignes par compte de charge ou de produit).
+    m!("2966_cg2_budget"),
+    // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
+    m!("2980_paie_rh11_referentiels"),
+    // Socle 49 (paie), lot RH12b (2996 : profils de cotisation, calculs, bulletins rejouables, cumuls ; **fin de tableau**, règle 38).
+    // Ses fonctions portent leur `search_path` ; sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2996_paie_rh12b_calculs"),
     // Socle 49 (paie), lots RH5 et RH22 (2998 : comparaison avec le résultat officiel, écarts expliqués, import en ajout seul).
     m!("2998_paie_rh22_recette_parallele"),
     // Socle 49 (paie), valeurs légales du temps de travail au référentiel daté, en attente de validation (2999).
@@ -985,13 +992,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2964_cg1_ecritures"),
     // Socle 48, lot CG1 (suite) : 2965 analytique à axes fixes (axes, sections, répartition des lignes) .
     m!("2965_cg1_analytique"),
-    // Socle 48, lot CG2 : 2966 budget en versions (brouillon, proposé, voté ; lignes par compte de charge ou de produit).
-    m!("2966_cg2_budget"),
-    // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
-    m!("2980_paie_rh11_referentiels"),
-    // Socle 49 (paie), lot RH12b (2996 : profils de cotisation, calculs, bulletins rejouables, cumuls ; **fin de tableau**, règle 38).
-    // Ses fonctions portent leur `search_path` ; sous 6434 : `MIGRATION_TAG` inchangé.
-    m!("2996_paie_rh12b_calculs"),
     // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
     m!("3060_paie_rh16_lecture"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
