@@ -208,9 +208,9 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DispositifAide, DossierBourse, DossierBourseFamille, EcheanceBourse,
-    EcheanceBourseFamille, EchelonPilotage, FondsBourse, PilotageBourses, PrimeBourse,
-    PrimeFamille, QuotientBourse, RecoursBourse,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse,
+    PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};

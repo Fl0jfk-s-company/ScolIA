@@ -61,7 +61,9 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/recours", post(deposer_recours))
         .route("/bourses/recours/{id}/decision", post(decider_recours))
         .route("/bourses/campagnes/{id}/pilotage", get(pilotage))
+        .route("/bourses/campagnes/{id}/pilotage.csv", get(pilotage_csv))
         .route("/moi/aides", get(mes_aides))
+        .route("/moi/aides/fonds", get(mes_demandes_fonds))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -303,6 +305,22 @@ async fn decider_recours(State(st): State<AppState>, s: EntSession, Path(id): Pa
 
 async fn pilotage(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<b6::PilotageVue>> {
     json(st.ent.bourses_pilotage_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn pilotage_csv(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<impl axum::response::IntoResponse> {
+    let c = st.ent.bourses_pilotage_csv_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"pilotage-bourses.csv\"".to_string()),
+        ],
+        c,
+    ))
+}
+
+/// Demandes au fonds social et au fonds des cantines des enfants de la personne connectée.
+async fn mes_demandes_fonds(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::bourses_b5::DemandeFondsFamilleVue>>> {
+    json(st.ent.bourses_mes_demandes_fonds_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 /// Primes et aides locales publiées des enfants de la personne connectée.
