@@ -21,6 +21,7 @@ pub mod modele_exercices;
 pub mod modele_famille;
 pub mod modele_groupes;
 pub mod nuit;
+pub mod personnes;
 pub mod presents;
 pub mod rentree;
 pub mod rentree_gestes;
@@ -80,6 +81,7 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/saisie".to_string() variante=Variante::Secondaire>"Saisie de la nuit"</LienBouton>
                     <LienBouton href="/web/internat/groupes".to_string() variante=Variante::Secondaire>"Sorties de groupe"</LienBouton>
                     <LienBouton href="/web/internat/exercices".to_string() variante=Variante::Secondaire>"Exercices de sécurité"</LienBouton>
+                    <LienBouton href="/web/internat/personnes".to_string() variante=Variante::Secondaire>"Correspondants et tiers"</LienBouton>
                 </nav>
                 <SectionOuverture nuit=n version=version/>
                 <SectionAppels nuit=n version=version/>

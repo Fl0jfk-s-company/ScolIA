@@ -3,7 +3,8 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::internat_sorties::{
-    AbsenceAnnonceDto, CorrespondantDto, SortieDemandeDto, TiersDto,
+    AbsenceAnnonceDto, CorrespondantDto, CorrespondantSaisieDto, SortieDemandeDto, TiersDto,
+    TiersPoseDto,
 };
 use uuid::Uuid;
 
@@ -140,6 +141,104 @@ pub fn resume_tiers(t: &TiersDto) -> String {
     )
 }
 
+pub const JOURS: [&str; 7] = [
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+];
+
+fn date_facultative(t: &str) -> Result<Option<NaiveDate>, &'static str> {
+    let t = t.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    NaiveDate::parse_from_str(t, "%Y-%m-%d")
+        .map(Some)
+        .map_err(|_| "Date invalide.")
+}
+
+/// Désignation d'un correspondant : une personne choisie, au moins un jour, période facultative (la fin ne précède pas le début).
+pub fn composer_correspondant(
+    eleve: Uuid,
+    personne: &str,
+    jours: [bool; 7],
+    du: &str,
+    au: &str,
+) -> Result<CorrespondantSaisieDto, &'static str> {
+    let personne_id = Uuid::parse_str(personne).map_err(|_| "Choisissez la personne.")?;
+    if !jours.iter().any(|j| *j) {
+        return Err("Choisissez au moins un jour.");
+    }
+    let (du, au) = (date_facultative(du)?, date_facultative(au)?);
+    if let (Some(d), Some(a)) = (du, au) {
+        if a < d {
+            return Err("La fin ne peut pas précéder le début.");
+        }
+    }
+    Ok(CorrespondantSaisieDto {
+        eleve_id: eleve,
+        personne_id,
+        lundi: jours[0],
+        mardi: jours[1],
+        mercredi: jours[2],
+        jeudi: jours[3],
+        vendredi: jours[4],
+        samedi: jours[5],
+        dimanche: jours[6],
+        du,
+        au,
+    })
+}
+
+/// Pose d'un tiers : personne, titulaire demandeur, date de la demande écrite, période d'un an au plus, motif obligatoire.
+pub fn composer_tiers(
+    eleve: Uuid,
+    personne: &str,
+    demandeur: &str,
+    demande: &str,
+    du: &str,
+    au: &str,
+    motif: &str,
+) -> Result<TiersPoseDto, &'static str> {
+    let personne_id = Uuid::parse_str(personne).map_err(|_| "Choisissez la personne autorisée.")?;
+    let demande_par_personne_id =
+        Uuid::parse_str(demandeur).map_err(|_| "Choisissez le titulaire qui a fait la demande.")?;
+    let parse =
+        |t: &str, m: &'static str| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").map_err(|_| m);
+    let demande_ecrite_le = parse(demande, "Indiquez la date de la demande écrite.")?;
+    let du = parse(du, "Indiquez le début.")?;
+    let au = parse(au, "Indiquez la fin.")?;
+    if au < du {
+        return Err("La fin ne peut pas précéder le début.");
+    }
+    if (au - du).num_days() > 366 {
+        return Err("Un tiers est autorisé un an au plus.");
+    }
+    let m = motif.trim();
+    if m.is_empty() {
+        return Err("Le motif est obligatoire.");
+    }
+    if m.chars().count() > LIMITE_MOTIF {
+        return Err("Le motif est limité à 300 caractères.");
+    }
+    Ok(TiersPoseDto {
+        eleve_id: eleve,
+        personne_id,
+        demande_par_personne_id,
+        demande_ecrite_le,
+        du,
+        au,
+        motif_texte: m.to_string(),
+    })
+}
+
+pub fn libelle_statut_tiers_personnel(code: &str) -> String {
+    match code {
+        "actif" => "Actif".into(),
+        "conteste" => "Contesté : la direction doit trancher".into(),
+        "revoque" => "Révoqué".into(),
+        autre => autre.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +310,43 @@ mod tests {
         assert_eq!(
             libelle_statut_tiers("en_cours_d_examen"),
             "En cours d'examen"
+        );
+    }
+
+    #[test]
+    fn correspondants_et_tiers_a_poser() {
+        let e = Uuid::from_u128(1);
+        let p = Uuid::from_u128(2).to_string();
+        let t = Uuid::from_u128(3).to_string();
+        assert!(composer_correspondant(e, "", [true; 7], "", "").is_err());
+        assert!(composer_correspondant(e, &p, [false; 7], "", "").is_err());
+        assert!(composer_correspondant(e, &p, [true; 7], "2026-12-20", "2026-12-10").is_err());
+        let mut j = [false; 7];
+        j[2] = true;
+        let c = composer_correspondant(e, &p, j, "", "").unwrap();
+        assert!(c.mercredi && !c.lundi && c.du.is_none());
+
+        assert!(composer_tiers(e, &p, &t, "2026-12-01", "2026-12-14", "2027-12-14", "").is_err());
+        assert!(
+            composer_tiers(e, &p, &t, "2026-12-01", "2026-12-14", "2028-01-01", "Mamie").is_err()
+        );
+        assert!(
+            composer_tiers(e, &p, "", "2026-12-01", "2026-12-14", "2027-06-01", "Mamie").is_err()
+        );
+        let x = composer_tiers(
+            e,
+            &p,
+            &t,
+            "2026-12-01",
+            "2026-12-14",
+            "2027-06-01",
+            " Mamie récupère le vendredi ",
+        )
+        .unwrap();
+        assert_eq!(x.motif_texte, "Mamie récupère le vendredi");
+        assert_eq!(
+            libelle_statut_tiers_personnel("conteste"),
+            "Contesté : la direction doit trancher"
         );
     }
 }
