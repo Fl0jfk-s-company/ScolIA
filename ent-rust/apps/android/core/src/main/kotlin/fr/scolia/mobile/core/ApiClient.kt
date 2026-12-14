@@ -345,7 +345,7 @@ class ApiClient(
         get("/rgpd/violations/declarations", ListSerializer(MaDeclaration.serializer()))
 
     /** `POST` dont la réponse n'a pas de corps (204) : l'issue se lit au code de statut ; clé d'idempotence rejouée en cas de doute. */
-    suspend fun postSansReponse(chemin: String, corps: String? = null, cle: String? = null) {
+    internal suspend fun postSansReponse(chemin: String, corps: String? = null, cle: String? = null) {
         envoyer("POST", chemin, corps, true, cle)
     }
 
