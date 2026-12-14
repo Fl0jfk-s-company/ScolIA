@@ -26,8 +26,8 @@ use super::modele_demandes::{
     libelle_statut_absence, libelle_statut_sortie, libelle_type_sortie, quand, ton_statut,
 };
 use super::modele_famille::{
-    composer_absence, composer_sortie, jours_correspondant, libelle_statut_correspondant,
-    libelle_statut_tiers, resume_tiers, TYPES_SORTIE_FAMILLE,
+    composer_absence, composer_sortie, composer_voeux, jours_correspondant,
+    libelle_statut_correspondant, libelle_statut_tiers, resume_tiers, TYPES_SORTIE_FAMILLE,
 };
 use super::modele_groupes::{
     libelle_etat_participant as libelle_etat_groupe, ton_etat_participant as ton_etat_groupe,
@@ -75,6 +75,7 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
                 <Sorties eleve=id/>
                 <SortiesGroupe eleve=id/>
                 <Personnes eleve=id/>
+                <Voeux eleve=id/>
             }.into_any(),
             Err(_) => view! { <p class="texte-attenue">"Choisissez un enfant."</p> }.into_any(),
         }}
@@ -418,5 +419,74 @@ fn SortiesGroupe(eleve: Uuid) -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// Vœux de cohabitation de l'enfant pour une année : trois camarades de classe au plus, avec prénom et nom seulement.
+/// Le serveur ne propose que des camarades internes de la même classe et refuse tout autre choix.
+#[component]
+fn Voeux(eleve: Uuid) -> impl IntoView {
+    let annees = LocalResource::new(move || async move { session::client().annees_statut().await });
+    view! {
+        <section class="classe-section" aria-labelledby="fa-voeux">
+            <h2 id="fa-voeux">"Vœux de cohabitation"</h2>
+            <p class="texte-attenue">"Choisissez jusqu'à trois camarades de classe avec qui votre enfant aimerait partager sa chambre. C'est un souhait : l'internat décide de la répartition."</p>
+            {move || match annees.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annees.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune année scolaire n'est déclarée."</p> }.into_any(),
+                Some(Ok(l)) => {
+                    let defaut = l.iter().find(|a| a.courante).or(l.first()).map(|a| a.id.to_string()).unwrap_or_default();
+                    let choix = RwSignal::new(defaut);
+                    let options: Vec<(String, String)> = l.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
+                    view! {
+                        <Selection id="fa-voeux-annee" libelle="Année" valeur=choix options=options/>
+                        {move || match Uuid::parse_str(&choix.get()) {
+                            Ok(annee) => view! { <VoeuxAnnee annee=annee eleve=eleve/> }.into_any(),
+                            Err(_) => view! { <p class="texte-attenue">"Choisissez une année."</p> }.into_any(),
+                        }}
+                    }.into_any()
+                }
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn VoeuxAnnee(annee: Uuid, eleve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let vue = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_voeux_famille(annee, eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        {move || match vue.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des camarades…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/> }.into_any(),
+            Some(Ok(v)) if v.camarades.is_empty() => view! { <p class="texte-attenue">"Aucun camarade de classe interne à proposer."</p> }.into_any(),
+            Some(Ok(v)) => {
+                let mut options: Vec<(String, String)> = vec![(String::new(), "Aucun".to_string())];
+                options.extend(v.camarades.iter().map(|c| (c.eleve_id.to_string(), format!("{} {}", c.prenom, c.nom))));
+                let init = |i: usize| v.choisis.get(i).map(|u| u.to_string()).unwrap_or_default();
+                let (c1, c2, c3) = (RwSignal::new(init(0)), RwSignal::new(init(1)), RwSignal::new(init(2)));
+                view! {
+                    <Selection id="fa-voeu-1" libelle="Premier choix" valeur=c1 options=options.clone()/>
+                    <Selection id="fa-voeu-2" libelle="Deuxième choix" valeur=c2 options=options.clone()/>
+                    <Selection id="fa-voeu-3" libelle="Troisième choix" valeur=c3 options=options/>
+                    <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| {
+                            match composer_voeux(annee, eleve, &[c1.get(), c2.get(), c3.get()]) {
+                                Ok(saisie) => ecriture.lancer(async move {
+                                    session::client().internat_saisir_voeux_famille(&saisie).await?;
+                                    Ok("Vœux enregistrés.".to_string())
+                                }),
+                                Err(m) => ecriture.erreur.set(Some(m)),
+                            }
+                        })>"Enregistrer les vœux"</Bouton>
+                }.into_any()
+            }
+        }}
+        <RetourEcriture ecriture=ecriture/>
     }
 }

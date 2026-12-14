@@ -5,7 +5,7 @@
 use ent_types::internat_rentree::{
     AcceptationChambreDto, AffectationRentreeDto, ClotureDto, ClotureSaisieDto, ReconductibleDto,
     ReconductionSaisieDto, RepartitionDemandeDto, RepartitionDto, SeparationDto,
-    SeparationSaisieDto, VoeuDto,
+    SeparationSaisieDto, VoeuDto, VoeuxFamilleDto, VoeuxSaisieDto,
 };
 use uuid::Uuid;
 
@@ -128,5 +128,32 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+
+    /// `GET /internat/rentree/voeux/famille?annee_id=&eleve_id=` : camarades de classe internes et choix actuels.
+    pub async fn internat_voeux_famille(
+        &self,
+        annee_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<VoeuxFamilleDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/rentree/voeux/famille?annee_id={annee_id}&eleve_id={eleve_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /internat/rentree/voeux/famille` : remplace les vœux de l'enfant (trois au plus).
+    pub async fn internat_saisir_voeux_famille(
+        &self,
+        saisie: &VoeuxSaisieDto,
+    ) -> Result<VoeuxFamilleDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/internat/rentree/voeux/famille",
+            Some(corps(saisie)?),
+        )
+        .await
     }
 }

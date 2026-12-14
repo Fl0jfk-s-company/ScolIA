@@ -33,6 +33,6 @@ Chaque geste qui engage passe par une confirmation (`BoutonConfirme`) ; le serve
 - `/web/internat/personnes` : désigner ou suspendre un correspondant et poser un tiers autorisé, avec le sélecteur réutilisable `SelecteurPersonneRecuperation` (`composants_metier/personnes_recuperation.rs`, contacts autorisés du socle 4, titulaires avec autorité parentale).
 - Famille : opposition d'un titulaire, accord ou refus d'une sortie de groupe ; côté établissement, accord reçu hors ligne (canal et date) par participant.
 - `/web/internat/temps` : temps du soir (études, activités), création, annulation, inscriptions, pointage, absence à l'étude.
-- Gestes de rentrée : vœux de cohabitation en lecture (réciprocité) et séparations demandées, avec retrait confirmé.
+- Famille : saisie des vœux de cohabitation (camarades de classe internes, prénom et nom seulement, serveur juge) ; gestes de rentrée : vœux en lecture (réciprocité) et séparations demandées, avec retrait confirmé.
 
 Non couvert, à traiter plus tard : saisie des vœux par la famille (demande un choix d'élèves de la classe), remplacement d'un accompagnateur, masquer un fait de liaison (motif codé), vigilances, réservations d'installation côté famille.

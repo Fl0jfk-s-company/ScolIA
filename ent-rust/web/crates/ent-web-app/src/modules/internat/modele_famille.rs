@@ -239,6 +239,31 @@ pub fn libelle_statut_tiers_personnel(code: &str) -> String {
     }
 }
 
+/// Vœux de cohabitation saisis : trois choix au plus, du préféré au moins souhaité ; les cases vides sont ignorées,
+/// un même élève ne se choisit pas deux fois. Le serveur contrôle que ce sont des camarades de classe internes.
+pub fn composer_voeux(
+    annee_id: Uuid,
+    eleve_id: Uuid,
+    choix: &[String],
+) -> Result<ent_types::internat_rentree::VoeuxSaisieDto, String> {
+    let mut avec: Vec<Uuid> = Vec::new();
+    for c in choix.iter().filter(|c| !c.trim().is_empty()) {
+        let id = Uuid::parse_str(c.trim()).map_err(|_| "Choix invalide.".to_string())?;
+        if avec.contains(&id) {
+            return Err("Un même camarade est choisi deux fois.".to_string());
+        }
+        avec.push(id);
+    }
+    if avec.len() > 3 {
+        return Err("Trois choix au plus.".to_string());
+    }
+    Ok(ent_types::internat_rentree::VoeuxSaisieDto {
+        annee_id,
+        eleve_id,
+        avec,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,5 +373,20 @@ mod tests {
             libelle_statut_tiers_personnel("conteste"),
             "Contesté : la direction doit trancher"
         );
+    }
+
+    #[test]
+    fn voeux_de_cohabitation() {
+        let (a, e, x, y) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        );
+        let v = composer_voeux(a, e, &[x.to_string(), String::new(), y.to_string()]).unwrap();
+        assert_eq!(v.avec, vec![x, y]);
+        assert!(composer_voeux(a, e, &[x.to_string(), x.to_string()]).is_err());
+        assert!(composer_voeux(a, e, &["pas un id".to_string()]).is_err());
+        assert!(composer_voeux(a, e, &[]).unwrap().avec.is_empty());
     }
 }
