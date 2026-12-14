@@ -27,12 +27,7 @@ async fn entretiens_suivis_consentements_et_communications_derriere_le_niveau_1(
         .so5_entretien_enregistrer(etab, psy, "psy", lea, aujourdhui, 30, "individuel")
         .await
         .is_err());
-    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
-        .bind(etab)
-        .bind(psy)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    crate::tests_suivi_so1::activer_n1(&ent, etab, psy).await;
     // Entretien : nature et durée contrôlées, jamais dans le futur ; un professeur n'y accède pas.
     let Ok(_) = ent
         .so5_entretien_enregistrer(etab, psy, "psy", lea, aujourdhui, 30, "individuel")

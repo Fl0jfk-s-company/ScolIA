@@ -52,6 +52,22 @@ pub(crate) async fn objet(ent: &PgEnt, etab: Uuid) -> Uuid {
     id
 }
 
+/// Active N-1 directement en base, avec l'attestation du DPO que la contrainte `ent_sui_niveau_actif_chk` exige.
+pub(crate) async fn activer_n1(ent: &PgEnt, etab: Uuid, user: Uuid) {
+    let o = objet(ent, etab).await;
+    sqlx::query(
+        "INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, attestation_dpo_objet_id, modifie_par_user_id) \
+         VALUES ($1,'n1',true,now(),$2,$3) \
+         ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true, depuis = now(), attestation_dpo_objet_id = EXCLUDED.attestation_dpo_objet_id",
+    )
+    .bind(etab)
+    .bind(o)
+    .bind(user)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
 const DROITS: [&str; 7] = [
     "suivi.niveau.lire",
     "suivi.niveau.gerer",

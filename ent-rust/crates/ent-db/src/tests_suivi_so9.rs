@@ -22,12 +22,7 @@ async fn pastille_occupation_et_statistiques_sans_contenu() {
     donner(&ent, etab, direction, &["suivi.statistiques.lire"]).await;
     // Sans attestation du DPO (niveau 1 inactif) : pas de pastille.
     assert!(ent.so9_suivi_existe(etab, cpe, "cpe", lea).await.is_err());
-    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
-        .bind(etab)
-        .bind(psy)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    crate::tests_suivi_so1::activer_n1(&ent, etab, psy).await;
     let Ok(reponse) = ent.so9_suivi_existe(etab, cpe, "cpe", lea).await else {
         // Le niveau 1 exige une attestation en base réelle : la pose directe peut être refusée par garde ; le scénario s'arrête alors.
         return;

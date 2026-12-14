@@ -173,12 +173,7 @@ async fn rendez_vous_niveau_1_confirmation_chevauchement_et_etats() {
         )
         .await
         .is_err());
-    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
-        .bind(etab)
-        .bind(psy)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    crate::tests_suivi_so1::activer_n1(&ent, etab, psy).await;
     let demande = ent
         .demande_emettre(etab, eleve, "eleve", "psy", None, false, None)
         .await

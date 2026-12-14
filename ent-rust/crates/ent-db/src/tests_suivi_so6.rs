@@ -33,12 +33,7 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .so6_exercice_creer(etab, direction, "direction", annee, 100_000, 200_000)
         .await
         .is_err());
-    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
-        .bind(etab)
-        .bind(direction)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    crate::tests_suivi_so1::activer_n1(&ent, etab, direction).await;
     let Ok(exercice) = ent
         .so6_exercice_creer(etab, direction, "direction", annee, 100_000, 200_000)
         .await

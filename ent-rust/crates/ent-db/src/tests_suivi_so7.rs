@@ -35,12 +35,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
         .so7_inscrire(etab, cpe, "cpe", lea, "assiduite", None)
         .await
         .is_err());
-    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
-        .bind(etab)
-        .bind(direction)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    crate::tests_suivi_so1::activer_n1(&ent, etab, direction).await;
     // Membres de la cellule : la direction et le CPE ; la psychologue n'en est pas.
     for u in [direction, cpe] {
         let a = agent(&ent, etab, u).await;
