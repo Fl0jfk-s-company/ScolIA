@@ -837,14 +837,68 @@ async fn parcours() -> Option<(Banc, LaboCast, String)> {
             })),
         )
         .await;
-    assert_eq!(declaration["avancement"], "recue", "déclaration : {declaration}");
+    assert_eq!(
+        declaration["avancement"], "recue",
+        "déclaration : {declaration}"
+    );
     for champ in ["risque", "echeance_cnil_le", "chronologie"] {
-        assert!(declaration.get(champ).is_none(), "{champ} exposé au déclarant : {declaration}");
+        assert!(
+            declaration.get(champ).is_none(),
+            "{champ} exposé au déclarant : {declaration}"
+        );
     }
     b.jouer(
         "rgpd_violations_mes_declarations",
         "GET /rgpd/violations/declarations",
         "/rgpd/violations/declarations",
+        Some(&prof),
+        None,
+    )
+    .await;
+
+    // --- Matériel (socle 44, lot M6) : scan d'une étiquette et signalement de panne -----------------------------
+    // La direction inventorie un bien ; tout le personnel le retrouve par son étiquette, signale une panne et suit
+    // ses demandes. Le prêt, l'inventaire et la file de suivi restent sur le web.
+    let r = envoyer(
+        &b.app,
+        "POST",
+        "/materiel/biens",
+        Some(&cast.direction.token),
+        &[],
+        Some(&json!({
+            "etiquette": "INF-014", "categorie": "audiovisuel", "libelle": "Vidéoprojecteur salle B12",
+            "numero_serie": "SN-4411", "lieu_libelle": "Salle B12",
+        })),
+    )
+    .await;
+    assert_eq!(r.statut, StatusCode::CREATED, "bien : {}", r.texte);
+    let bien = b
+        .jouer(
+            "materiel_bien_scan",
+            "GET /materiel/biens/scan",
+            "/materiel/biens/scan?etiquette=INF-014",
+            Some(&prof),
+            None,
+        )
+        .await;
+    let panne = b
+        .jouer(
+            "materiel_signaler",
+            "POST /materiel/interventions",
+            "/materiel/interventions",
+            Some(&prof),
+            Some(json!({
+                "bien_id": bien["id"], "nature": "panne", "urgence": "haute",
+                "description": "L'image reste noire (banc mobile).",
+            })),
+        )
+        .await;
+    assert_eq!(panne["etat"], "ouverte", "demande : {panne}");
+    assert_eq!(panne["mienne"], true, "demande : {panne}");
+    b.jouer(
+        "materiel_mes_demandes",
+        "GET /materiel/interventions",
+        "/materiel/interventions",
         Some(&prof),
         None,
     )
@@ -1108,6 +1162,8 @@ async fn contrat_mobile_banc_de_parite() {
         "/notifications".into(),
         "/eva/enseignements".into(),
         "/rgpd/violations/declarations".into(),
+        "/materiel/interventions".into(),
+        "/materiel/biens/scan?etiquette=INF-014".into(),
     ];
     for (eleve, classe) in [(lea, &harry.classe), (tom, &draco.classe)] {
         lectures.extend([
@@ -1235,6 +1291,12 @@ async fn contrat_mobile_banc_de_parite() {
         refus_attendus.push(("eleve_harry", t.clone(), format!("/eleves/{tom}/notes")));
         refus_attendus.push(("eleve_harry", t, format!("/vs/absences?jour={jour}")));
     }
+    // Matériel (M6) : l'étiquette d'un autre établissement répond comme une étiquette inconnue.
+    refus_attendus.push((
+        "autre_etablissement",
+        autre_etab.clone(),
+        "/materiel/biens/scan?etiquette=INF-014".to_string(),
+    ));
     let mut fuites = Vec::new();
     // Grille et écritures `/eva/*` (contre-revue E1, M1) : statut exact (403 ou 404, jamais 400, 401 ni 429) et
     // enveloppe codée, pour chaque persona qui n'enseigne pas ce cours, y compris un collègue du même établissement.

@@ -93,6 +93,25 @@ struct Ligne: View {
 
 // MARK: - Aiguillage des modules
 
+/// Ce que reçoit l'écran d'un module.
+struct ContexteEcran {
+    let modele: AppModele
+    let me: Me
+    let espace: Espace
+    let ouvrir: (Module) -> Void
+}
+
+/// Écran d'un module, déclaré dans le fichier du module et enregistré dans `RegistreEcrans`.
+struct EcranDeclare {
+    let module: Module
+    let contenu: (ContexteEcran) -> AnyView
+
+    init<V: View>(_ module: Module, @ViewBuilder _ contenu: @escaping (ContexteEcran) -> V) {
+        self.module = module
+        self.contenu = { AnyView(contenu($0)) }
+    }
+}
+
 struct EcranModule: View {
     let module: Module
     let modele: AppModele
@@ -101,23 +120,35 @@ struct EcranModule: View {
     let ouvrir: (Module) -> Void
 
     var body: some View {
-        switch module {
-        case .accueil: Accueil(modele: modele, me: me, espace: espace, ouvrir: ouvrir)
-        case .appel: EcranAppel(modele: modele)
-        case .vieScolaire: EcranVieScolaire(modele: modele)
-        case .absences: AvecEnfants(modele: modele) { EcranAbsences(modele: modele, enfant: $0) }
-        case .notes: EcranNotes(modele: modele, me: me, espace: espace)
-        case .agenda: EcranAgenda(modele: modele, me: me, espace: espace)
-        case .saisieNotes: EcranSaisieNotes(modele: modele)
-        case .edt: EcranEdt(modele: modele, me: me, espace: espace)
-        case .messagerie: EcranMessagerie(modele: modele)
-        case .signaler: EcranSignaler(modele: modele)
-        case .aesh: EcranMesAccompagnes(modele: modele)
-        case .mesAmenagements: EcranMesAmenagements(modele: modele, me: me, espace: espace)
-        case .profil: EcranProfil(modele: modele, me: me)
+        if let e = RegistreEcrans.pour(module) {
+            e.contenu(ContexteEcran(modele: modele, me: me, espace: espace, ouvrir: ouvrir))
         }
     }
 }
+
+/// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
+let ecransHistoriques: [EcranDeclare] = [
+    EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele) },
+    EcranDeclare(.vieScolaire) { EcranVieScolaire(modele: $0.modele) },
+    EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
+    EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.agenda) { EcranAgenda(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.saisieNotes) { EcranSaisieNotes(modele: $0.modele) },
+    EcranDeclare(.edt) { EcranEdt(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele) },
+    EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
+    EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
+    EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
+    EcranDeclare(.autorisations) { EcranAutorisations(modele: $0.modele) },
+    EcranDeclare(.aesh) { EcranMesAccompagnes(modele: $0.modele) },
+    EcranDeclare(.mesAmenagements) { EcranMesAmenagements(modele: $0.modele, me: $0.me, espace: $0.espace) },
+    EcranDeclare(.elevesAmenages) { EcranElevesAmenages(modele: $0.modele) },
+    EcranDeclare(.mesConvocations) { EcranMesConvocations(modele: $0.modele) },
+    EcranDeclare(.eleves) { EcranEleves(modele: $0.modele) },
+    EcranDeclare(.mesClasses) { EcranMesClasses(modele: $0.modele) },
+    EcranDeclare(.profil) { EcranProfil(modele: $0.modele, me: $0.me, personnel: $0.espace.profil == .personnel) },
+]
 
 // MARK: - Accueil
 
@@ -177,6 +208,29 @@ struct EcranAppel: View {
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
+    /// AS10 : dernier bilan d'envoi des gestes gardés sur le téléphone.
+    @State private var bilan: String?
+
+    private func noterLocalement(_ appelId: String, _ eleveId: String, _ etat: EtatAppel) {
+        modele.journalAppel.noter(appelId: appelId, eleveId: eleveId, etat: etat.rawValue, versionBase: nil)
+        modele.enregistrerJournalAppel()
+        guard var copie = appel, let i = copie.lignes.firstIndex(where: { $0.eleveId == eleveId }) else { return }
+        copie.lignes[i].etat = etat.rawValue
+        appel = copie
+    }
+
+    /// Envoie le lot ; sans réseau, les gestes restent au téléphone (rejeu sans doublon côté serveur).
+    private func envoyerLot(_ appelId: String, valider: Bool) async throws {
+        guard let corps = modele.journalAppel.corps(appelId: appelId, valider: valider) else { return }
+        do {
+            let r = try await modele.client!.envoyerLotAppel(appelId, corps)
+            bilan = AppelHorsLigne.libelleBilan(modele.journalAppel.appliquerReponse(appelId: appelId, r))
+            if r.valide == true, var copie = appel { copie.statut = "clos"; appel = copie }
+        } catch ErreurApi.horsLigne {
+            bilan = AppelHorsLigne.messageCoupure
+        }
+        modele.enregistrerJournalAppel()
+    }
 
     private func lancer(_ bloc: @escaping () async throws -> Void) {
         Task {
@@ -219,6 +273,12 @@ struct EcranAppel: View {
                 Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(.headline).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
+                let gestes = modele.journalAppel.enAttente(a.id).count
+                if gestes > 0 {
+                    Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
+                    Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
+                }
+                if let b = bilan { Text(b).font(.footnote) }
             }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
@@ -228,11 +288,22 @@ struct EcranAppel: View {
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
                             guard let e = nouvel else { return }
-                            lancer {
-                                try await modele.cles.executer("marquer:\(a.id):\(l.eleveId):\(e.rawValue)", famille: "marquer:\(a.id):\(l.eleveId):") { k in try await modele.client!.marquer(appelId: a.id, eleveId: l.eleveId, etat: e, cle: k) }
-                                guard var copie = appel else { return }
-                                if let i = copie.lignes.firstIndex(where: { $0.eleveId == l.eleveId }) { copie.lignes[i].etat = e.rawValue }
-                                appel = copie
+                            if !modele.journalAppel.enAttente(a.id).isEmpty {
+                                // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
+                                noterLocalement(a.id, l.eleveId, e)
+                                lancer { try await envoyerLot(a.id, valider: false) }
+                            } else {
+                                lancer {
+                                    do {
+                                        try await modele.cles.executer("marquer:\(a.id):\(l.eleveId):\(e.rawValue)", famille: "marquer:\(a.id):\(l.eleveId):") { k in try await modele.client!.marquer(appelId: a.id, eleveId: l.eleveId, etat: e, cle: k) }
+                                        guard var copie = appel else { return }
+                                        if let i = copie.lignes.firstIndex(where: { $0.eleveId == l.eleveId }) { copie.lignes[i].etat = e.rawValue }
+                                        appel = copie
+                                    } catch ErreurApi.horsLigne {
+                                        noterLocalement(a.id, l.eleveId, e)
+                                        bilan = AppelHorsLigne.messageCoupure
+                                    }
+                                }
                             }
                         })) {
                         ForEach(EtatAppel.allCases, id: \.self) { Text($0.libelle).tag(Optional($0)) }
@@ -248,7 +319,13 @@ struct EcranAppel: View {
         }
         // Action sensible : confirmation explicite.
         .confirmationDialog("Valider l'appel ?", isPresented: $confirmer, titleVisibility: .visible) {
-            Button("Valider l'appel") { lancer { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } } }
+            Button("Valider l'appel") {
+                lancer {
+                    // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
+                    if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
+                    else { appel = try await modele.cles.executer("clore:\(a.id)") { k in try await modele.client!.clore(appelId: a.id, cle: k) } }
+                }
+            }
         } message: {
             Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
         }
@@ -575,6 +652,8 @@ struct EcranFil: View {
 struct EcranProfil: View {
     let modele: AppModele
     let me: Me
+    /// Profil du personnel : « Mon espace RH » (socle 49, RH-S1) n'est proposé qu'à lui.
+    var personnel = false
     @State private var erreur: String?
     @State private var aRevoquer: SessionAppareil?
     @State private var rechargement = 0
@@ -600,6 +679,12 @@ struct EcranProfil: View {
             }
             // Transverse individu (MesAutresComptes.swift) : demandes reçues, déclarer un autre compte.
             Section { NavigationLink("Mes autres comptes") { EcranMesAutresComptes(modele: modele, monEmail: me.email) } }
+            if personnel {
+                Section {
+                    NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
+                    NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
+                }
+            }
             Section("Appareils connectés") {
                 Chargeur(modele: modele, cle: "sessions#\(rechargement)", charger: { direct(try await modele.client!.sessions()) }) { sessions, _ in
                     ForEach(sessions) { s in

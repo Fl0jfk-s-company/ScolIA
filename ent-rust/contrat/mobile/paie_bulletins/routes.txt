@@ -1,0 +1,8 @@
+# Liste blanche des routes de « Mes bulletins » (socle 49, lot RH16) appelées par les applis : lecture seule.
+# Même format que `contrat/mobile/routes.txt` ; dossier à part le temps que les branches qui modifient `routes.txt`
+# soient fusionnées. Les formes des réponses sont vérifiées par `ent-types` (test `paie_rh16`) et décodées par
+# `PaieBulletinsTest` (Kotlin) et `PaieBulletinsTests` (Swift). Le détail est journalisé côté serveur (ouverture).
+
+GET /rh/moi/bulletins
+GET /rh/moi/bulletins/{id}
+GET /rh/moi/bulletins/{id}/pdf

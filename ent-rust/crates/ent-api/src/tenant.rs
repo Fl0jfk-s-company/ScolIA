@@ -19,7 +19,16 @@ use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
 /// Chemins jamais soumis à la résolution (sondes et métriques).
-const EXEMPTES: &[&str] = &["/health", "/health/detail", "/ready", "/metrics"];
+const EXEMPTES: &[&str] = &[
+    "/health",
+    "/health/detail",
+    "/ready",
+    "/metrics",
+    // MB3a : associations de domaine des applis (domaine nu `scolia.fr` compris).
+    "/.well-known/assetlinks.json",
+    "/.well-known/apple-app-site-association",
+    "/apple-app-site-association",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeTenant {

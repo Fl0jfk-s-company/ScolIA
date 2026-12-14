@@ -493,6 +493,20 @@ async fn run_api() {
             }
         });
     }
+    // Socle 14 (AC0) : anonymisation des visites de plus de 6 mois, chaque heure ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.accueil_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(visites = n, "anonymisation du registre des visiteurs"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("anonymisation du registre des visiteurs : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 2 (S2-8) : expédition des notifications (e-mail, SMS, push) et rappels
     // de rendez-vous, en tâches de fond. Désactivables (`ENT_NOTIFICATIONS_EXPEDITEUR=0`).
     let expediteur = notifications_actives().then(|| {

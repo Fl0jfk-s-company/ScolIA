@@ -1,0 +1,18 @@
+{
+  "corps": [
+    {
+      "bien_id": "00000000-0000-4000-8000-000000000001",
+      "cree_le": "2027-03-08T09:00:00Z",
+      "description": "L'image reste noire (banc mobile).",
+      "etat": "ouverte",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "lieu_libelle": null,
+      "mienne": true,
+      "nature": "panne",
+      "urgence": "haute",
+      "version": 1
+    }
+  ],
+  "route": "GET /materiel/interventions",
+  "statut": 200
+}

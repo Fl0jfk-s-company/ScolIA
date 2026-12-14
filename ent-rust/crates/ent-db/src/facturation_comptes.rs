@@ -1442,6 +1442,68 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Les répartitions proposées qui attendent la réponse de la personne connectée (R-F30) : seulement celles qui
+    /// visent **un de ses comptes** et qu'elle n'a pas encore acceptées. Elle ne voit que ses parts et le nombre des
+    /// autres payeurs ; toute autre personne reçoit une liste vide.
+    pub async fn designations_a_accepter_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<Vec<DesignationAAccepterDto>, EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor).await?.into_iter().map(|c| c.0).collect();
+        if mes.is_empty() {
+            tx.commit().await.map_err(db)?;
+            return Ok(Vec::new());
+        }
+        let lignes: Vec<(Uuid, Uuid, String, String, NaiveDate, Uuid, String, i32, i16)> = sqlx::query_as(
+            "SELECT d.groupe_id, d.eleve_id, e.prenom, d.categorie, d.du, d.compte_id, c.libelle_facturation,
+                    d.part_bps, d.rang
+               FROM ent_fin_designation d
+               JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
+               JOIN ent_fin_compte c ON c.etablissement_id = d.etablissement_id AND c.id = d.compte_id
+              WHERE d.etablissement_id = $1 AND d.statut = 'en_attente' AND d.acceptation = 'en_attente'
+                AND d.compte_id = ANY($2)
+              ORDER BY d.du, d.groupe_id, d.rang, d.id
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(&mes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let groupes: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
+        let autres: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT groupe_id, count(*)::BIGINT FROM ent_fin_designation
+              WHERE etablissement_id = $1 AND groupe_id = ANY($2) AND NOT (compte_id = ANY($3))
+              GROUP BY groupe_id",
+        )
+        .bind(etab)
+        .bind(&groupes)
+        .bind(&mes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut out: Vec<DesignationAAccepterDto> = Vec::new();
+        for (groupe, eleve, prenom, categorie, du, compte, libelle, bps, rang) in lignes {
+            let part = PartPayeurDto { compte_id: compte, libelle, part_bps: bps, rang };
+            match out.iter_mut().find(|d| d.groupe_id == groupe) {
+                Some(d) => d.mes_parts.push(part),
+                None => out.push(DesignationAAccepterDto {
+                    groupe_id: groupe,
+                    eleve_id: eleve,
+                    eleve_prenom: prenom,
+                    categorie,
+                    date_effet: du,
+                    mes_parts: vec![part],
+                    autres_payeurs: autres.iter().find(|a| a.0 == groupe).map_or(0, |a| a.1 as i32),
+                }),
+            }
+        }
+        Ok(out)
+    }
+
     /// FD-15 : les comptes débiteurs de la personne connectée (payeur d'un foyer, ou élève majeur payeur).
     pub async fn mes_comptes_for_actor(
         &self,
