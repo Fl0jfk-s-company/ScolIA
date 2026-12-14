@@ -1,0 +1,104 @@
+import Foundation
+
+// Informations de l'établissement : lecture et accusé (socle 17, AN1a), miroir de `Annonces.kt`. Routes `GET /publications/fil`
+// (ce qui a été adressé au compte) et `POST /publications/{id}/lue` (accusé, posé à l'ouverture explicite). Lecture seule hors
+// accusé : rédiger et publier restent sur le web. Aucun cache hors ligne.
+
+public struct PublicationFil: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let nature: String?
+    public let epinglee: Bool?
+    public let importance: String?
+    public let titre: String?
+    public let chapeau: String?
+    public let corps: String?
+    public let publieeLe: String?
+    public let lue: Bool?
+    public init(id: String, nature: String? = "annonce", epinglee: Bool? = false, importance: String? = "normale", titre: String? = "", chapeau: String? = nil, corps: String? = "", publieeLe: String? = nil, lue: Bool? = false) {
+        self.id = id; self.nature = nature; self.epinglee = epinglee; self.importance = importance; self.titre = titre
+        self.chapeau = chapeau; self.corps = corps; self.publieeLe = publieeLe; self.lue = lue
+    }
+}
+
+public struct AccuseLecture: Decodable, Equatable, Sendable { public let lue: Bool? }
+
+/// Logique d'écran pure (testée hors iOS). Le serveur décide de l'audience ; l'appli affiche et pose l'accusé.
+public enum Annonces {
+    public static let cheminFil = "/publications/fil"
+
+    public static func lue(_ id: String) -> String { "/publications/\(id)/lue" }
+
+    /// Épinglées d'abord, puis les plus récentes ; ordre stable (identifiant) à date égale.
+    public static func ordonner(_ l: [PublicationFil]) -> [PublicationFil] {
+        l.sorted { a, b in
+            if (a.epinglee ?? false) != (b.epinglee ?? false) { return a.epinglee ?? false }
+            let pa = a.publieeLe ?? "", pb = b.publieeLe ?? ""
+            if pa != pb { return pa > pb }
+            return a.id < b.id
+        }
+    }
+
+    public static func nonLues(_ l: [PublicationFil]) -> Int { l.filter { $0.lue != true }.count }
+
+    public static func resume(_ l: [PublicationFil]) -> String {
+        switch nonLues(l) {
+        case 0: return l.isEmpty ? "Aucune information pour le moment." : "Tout est lu."
+        case 1: return "1 information non lue"
+        case let n: return "\(n) informations non lues"
+        }
+    }
+
+    public static func libelleNature(_ n: String?) -> String {
+        switch n {
+        case "actualite": return "Actualité"
+        case "lettre": return "Lettre"
+        case "campagne": return "Campagne"
+        case "avis_organisation": return "Avis d'organisation"
+        case "note_service": return "Note de service"
+        case "representants": return "Représentants"
+        case "partenaire": return "Partenaire"
+        default: return "Annonce"
+        }
+    }
+
+    public static func date(_ iso: String?) -> String? {
+        let p = (iso ?? "").prefix(10).split(separator: "-")
+        return p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : nil
+    }
+
+    public static func detail(_ p: PublicationFil, avecEtat: Bool = true) -> String {
+        var r: [String] = []
+        if p.epinglee == true { r.append("épinglée") }
+        if p.importance == "importante" { r.append("importante") }
+        r.append(libelleNature(p.nature))
+        if let d = date(p.publieeLe) { r.append(d) }
+        if avecEtat && p.lue != true { r.append("non lue") }
+        return r.joined(separator: " · ")
+    }
+
+    /// Chapeau d'abord, puis le corps ; les lignes vides en trop sont retirées.
+    public static func texte(_ p: PublicationFil) -> String {
+        let morceaux = [p.chapeau, p.corps].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var t = morceaux.joined(separator: "\n\n")
+        while t.contains("\n\n\n") { t = t.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
+        return t
+    }
+}
+
+public extension ApiClient {
+    /// `GET /publications/fil` : les informations adressées à ce compte.
+    func filAnnonces() async throws -> [PublicationFil] { try await get(Annonces.cheminFil) }
+    /// `POST /publications/{id}/lue` : accusé de lecture (idempotent côté serveur) ; `cle` rejouée en cas de doute.
+    func accuserLecture(_ id: String, cle: String? = nil) async throws -> AccuseLecture {
+        try decoder(try await envoyer("POST", Annonces.lue(seg(id)), corps: Data("{}".utf8), cle: cle))
+    }
+}
+
+extension Module {
+    /// Informations (socle 17) : le fil des publications adressées à la personne. Tous les profils.
+    public static let annonces = Module(id: "annonces", titre: "Informations", ordre: 198, symbole: "megaphone")
+}
+
+extension DeclarationModule {
+    public static let annonces = DeclarationModule(.annonces) { _ in true }
+}
