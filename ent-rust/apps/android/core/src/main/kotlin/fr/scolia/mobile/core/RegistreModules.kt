@@ -18,6 +18,7 @@ object RegistreModules {
         DispensesPresenceModule.declaration,
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
+        Orientation.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
