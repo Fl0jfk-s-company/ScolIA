@@ -2,7 +2,7 @@
 //! locale de test (feature `labo`). Sans `ENT_DATABASE_URL`, scénario ignoré (échec explicite en CI).
 
 use super::*;
-use crate::tests_evaluations::{devoir, labo, monde, r, statut};
+use crate::tests_evaluations::{devoir, labo, monde, r, statut, GrilleHistorique};
 use ent_types::evaluations::*;
 use uuid::Uuid;
 
