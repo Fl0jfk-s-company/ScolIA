@@ -30,4 +30,9 @@ Chaque geste qui engage passe par une confirmation (`BoutonConfirme`) ; le serve
 - `/web/internat/exercices` : exercices à faire par bâtiment, registre sur douze mois, enregistrement (évacuation, confinement, alerte réelle).
 - `/web/famille/internat` : la famille annonce une absence (régularisation avec motif si la nuit est passée), demande une sortie seule, annule, voit correspondants et tiers autorisés en lecture. Entrée de menu pour les comptes famille.
 
-Non couvert, à traiter plus tard : désigner ou suspendre un correspondant et poser un tiers autorisé (demandent un sélecteur de personnes autorisées du socle 4), opposition d'un titulaire et réponse aux accords de sorties de groupe côté famille, accord hors ligne, remplacement d'un accompagnateur, masquer un fait de liaison (motif codé), temps du soir (étude, activités), vigilances, réservations d'installation côté famille, saisie des vœux de rentrée.
+- `/web/internat/personnes` : désigner ou suspendre un correspondant et poser un tiers autorisé, avec le sélecteur réutilisable `SelecteurPersonneRecuperation` (`composants_metier/personnes_recuperation.rs`, contacts autorisés du socle 4, titulaires avec autorité parentale).
+- Famille : opposition d'un titulaire, accord ou refus d'une sortie de groupe ; côté établissement, accord reçu hors ligne (canal et date) par participant.
+- `/web/internat/temps` : temps du soir (études, activités), création, annulation, inscriptions, pointage, absence à l'étude.
+- Gestes de rentrée : vœux de cohabitation en lecture (réciprocité) et séparations demandées, avec retrait confirmé.
+
+Non couvert, à traiter plus tard : saisie des vœux par la famille (demande un choix d'élèves de la classe), remplacement d'un accompagnateur, masquer un fait de liaison (motif codé), vigilances, réservations d'installation côté famille.

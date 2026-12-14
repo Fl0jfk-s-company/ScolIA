@@ -4,7 +4,8 @@
 
 use ent_types::internat_rentree::{
     AcceptationChambreDto, AffectationRentreeDto, ClotureDto, ClotureSaisieDto, ReconductibleDto,
-    ReconductionSaisieDto, RepartitionDemandeDto, RepartitionDto,
+    ReconductionSaisieDto, RepartitionDemandeDto, RepartitionDto, SeparationDto,
+    SeparationSaisieDto, VoeuDto,
 };
 use uuid::Uuid;
 
@@ -79,5 +80,53 @@ impl ApiClient {
             Some(corps(saisie)?),
         )
         .await
+    }
+
+    /// `GET /internat/rentree/voeux?annee_id=` : vœux de cohabitation (responsable de l'internat).
+    pub async fn internat_voeux(&self, annee_id: Uuid) -> Result<Vec<VoeuDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/rentree/voeux?annee_id={annee_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /internat/rentree/separations?annee_id=`.
+    pub async fn internat_separations(
+        &self,
+        annee_id: Uuid,
+    ) -> Result<Vec<SeparationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/rentree/separations?annee_id={annee_id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /internat/rentree/separations`.
+    pub async fn internat_demander_separation(
+        &self,
+        saisie: &SeparationSaisieDto,
+    ) -> Result<SeparationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/internat/rentree/separations",
+            Some(corps(saisie)?),
+        )
+        .await
+    }
+
+    /// `POST /internat/rentree/separations/{id}/retirer`.
+    pub async fn internat_retirer_separation(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/internat/rentree/separations/{id}/retirer"),
+                None,
+            )
+            .await?;
+        Ok(())
     }
 }

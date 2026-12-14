@@ -20,12 +20,14 @@ pub mod modele_demandes;
 pub mod modele_exercices;
 pub mod modele_famille;
 pub mod modele_groupes;
+pub mod modele_temps;
 pub mod nuit;
 pub mod personnes;
 pub mod presents;
 pub mod rentree;
 pub mod rentree_gestes;
 pub mod saisie;
+pub mod temps;
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
@@ -82,6 +84,7 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/groupes".to_string() variante=Variante::Secondaire>"Sorties de groupe"</LienBouton>
                     <LienBouton href="/web/internat/exercices".to_string() variante=Variante::Secondaire>"Exercices de sécurité"</LienBouton>
                     <LienBouton href="/web/internat/personnes".to_string() variante=Variante::Secondaire>"Correspondants et tiers"</LienBouton>
+                    <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
                 </nav>
                 <SectionOuverture nuit=n version=version/>
                 <SectionAppels nuit=n version=version/>

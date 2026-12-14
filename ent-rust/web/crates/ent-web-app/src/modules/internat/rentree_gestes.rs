@@ -43,6 +43,7 @@ pub fn PageGestesRentree() -> impl IntoView {
                     {move || match Uuid::parse_str(&choix.get()) {
                         Ok(id) => view! {
                             <Reconductions annee_id=id/>
+                            <VoeuxEtSeparations annee_id=id/>
                             <Repartition annee_id=id/>
                             <Cloture annee_id=id/>
                         }.into_any(),
@@ -208,6 +209,79 @@ fn Cloture(annee_id: Uuid) -> impl IntoView {
                         Ok(message_cloture_annee(&r))
                     });
                 })/>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
+    }
+}
+
+/// Vœux de cohabitation (lecture) et séparations demandées. Le serveur ne rend les vœux qu'au responsable de l'internat ;
+/// les séparations n'ont jamais de motif à l'écran.
+#[component]
+fn VoeuxEtSeparations(annee_id: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let noms = LocalResource::new(move || async move {
+        session::client()
+            .internat_reconductibles(annee_id)
+            .await
+            .unwrap_or_default()
+    });
+    let voeux = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_voeux(annee_id).await }
+    });
+    let seps = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_separations(annee_id).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let nom_de = move |id: Uuid| {
+        noms.get()
+            .and_then(|l| l.into_iter().find(|r| r.eleve_id == id))
+            .map(|r| nom_eleve(&r.prenom, &r.nom, false))
+            .unwrap_or_else(|| "Élève".to_string())
+    };
+    view! {
+        <section class="classe-section" aria-labelledby="ge-voeux">
+            <h2 id="ge-voeux">"Vœux de cohabitation et séparations"</h2>
+            {move || match voeux.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des vœux…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| voeux.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun vœu saisi pour cette année."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|v| view! {
+                            <li>{format!("{} souhaite être avec {} (choix {}){}", nom_de(v.eleve_id), nom_de(v.avec_eleve_id), v.rang, if v.mutuel { " : réciproque" } else { "" })}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <h3>"Séparations demandées"</h3>
+            {move || match seps.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| seps.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune séparation demandée."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>
+                        {l.into_iter().map(|s| {
+                            let id = s.id;
+                            view! {
+                                <li>
+                                    {format!("{} et {} ne sont pas logés ensemble. ", nom_de(s.eleve_a_id), nom_de(s.eleve_b_id))}
+                                    <BoutonConfirme id=format!("ge-sep-{id}") libelle="Retirer" titre="Retirer la séparation"
+                                        message="La répartition pourra de nouveau loger ces deux élèves ensemble. Continuer ?"
+                                        desactive=Signal::derive(move || ecriture.en_cours.get())
+                                        on_confirmer=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().internat_retirer_separation(id).await?;
+                                                Ok("Séparation retirée.".to_string())
+                                            });
+                                        })/>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
             <RetourEcriture ecriture=ecriture/>
         </section>
     }
