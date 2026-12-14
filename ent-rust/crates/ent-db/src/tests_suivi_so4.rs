@@ -11,7 +11,8 @@ use uuid::Uuid;
 pub(crate) async fn eleve_compte(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     let user = compte(ent, etab, "eleve").await;
     sqlx::query(
-        "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)",
+        "INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3) \
+         ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET user_id = EXCLUDED.user_id",
     )
     .bind(etab)
     .bind(eleve)
