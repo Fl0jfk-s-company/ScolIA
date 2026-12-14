@@ -10,4 +10,4 @@
 Le traitement par le personnel reste sur le web. Les notifications à la réponse relèvent du socle des notifications.
 
 ## Vérifications
-Tests unitaires web et mobile ; compilation du serveur. **Non testé** : les fonctions de base de données (pas de PostgreSQL local, aucun test DB écrit dans ce lot) : à ajouter.
+Tests unitaires web et mobile ; compilation du serveur ; test labo DB `tests_bulletins_demande` (droits, refus pour un autre enfant ou un parent privé des notes, plafond, réponse tracée, gardes SQL), exécuté en CI seulement (pas de PostgreSQL local).
