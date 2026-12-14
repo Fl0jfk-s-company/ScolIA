@@ -3,8 +3,10 @@
 //! qui peut trancher, élèves protégés jamais nommés).
 
 use chrono::{DateTime, Utc};
+use ent_types::internat_rentree::{CapaciteUniteDto, TableauRentreeLigneDto};
 use ent_types::internat_securite::PresentNuitDto;
 use ent_types::internat_sorties::{AbsenceDto, SortieDto};
+use ent_types::internat_vie::{EvenementDto, LiaisonDto};
 use ent_web_ui::TonEtat;
 
 use crate::noyau::temps::a_paris;
@@ -189,6 +191,109 @@ pub fn lieu_present(p: &PresentNuitDto) -> String {
     }
 }
 
+/// Libellé d'une unité d'hébergement (`filles`, `garcons`, `pmr`).
+pub fn libelle_unite(code: &str) -> String {
+    match code {
+        "filles" => "Filles".into(),
+        "garcons" => "Garçons".into(),
+        "pmr" => "Accessibilité (PMR)".into(),
+        autre => autre.to_string(),
+    }
+}
+
+/// « 12 libres sur 40 (28 occupés) ».
+pub fn resume_capacite(u: &CapaciteUniteDto) -> String {
+    format!(
+        "{} libres sur {} ({} occupés)",
+        u.lits_libres, u.lits_actifs, u.lits_occupes
+    )
+}
+
+/// Les lits libres sont une alerte quand il n'en reste aucun ; un bilan incohérent (négatif) n'est jamais masqué.
+pub fn ton_capacite(u: &CapaciteUniteDto) -> TonEtat {
+    if u.lits_libres < 0 {
+        TonEtat::Mal
+    } else if u.lits_libres == 0 {
+        TonEtat::Avertissement
+    } else {
+        TonEtat::Ok
+    }
+}
+
+/// État d'une ligne du tableau de rentrée.
+pub fn etat_rentree(l: &TableauRentreeLigneDto) -> (&'static str, TonEtat) {
+    if l.a_reconduire {
+        (
+            "À reconduire (chambre de l'an dernier)",
+            TonEtat::Avertissement,
+        )
+    } else if l.chambre_code.is_none() {
+        ("Pas encore logé", TonEtat::Mal)
+    } else if l.installation.is_none() {
+        ("Logé, installation à réserver", TonEtat::Avertissement)
+    } else {
+        ("Prêt", TonEtat::Ok)
+    }
+}
+
+pub fn libelle_nature_evenement(code: &str) -> String {
+    match code {
+        "incident" => "Incident".into(),
+        "comportement" => "Comportement".into(),
+        "intrusion" => "Intrusion".into(),
+        "alarme" => "Alarme".into(),
+        "malaise" => "Malaise".into(),
+        "degradation" => "Dégradation".into(),
+        "objet_dangereux" => "Objet dangereux".into(),
+        autre => autre.to_string(),
+    }
+}
+
+pub fn libelle_niveau_evenement(code: &str) -> &'static str {
+    match code {
+        "information" => "Information",
+        "important" => "Important",
+        "critique" => "Critique",
+        _ => "Niveau inconnu",
+    }
+}
+
+pub fn ton_niveau_evenement(code: &str) -> TonEtat {
+    match code {
+        "critique" => TonEtat::Mal,
+        "important" => TonEtat::Avertissement,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// Titre d'un événement : l'accusé minimal ne dit que la nature et l'heure (le détail n'est pas lisible par l'acteur).
+pub fn titre_evenement(e: &EvenementDto) -> String {
+    if e.accuse_minimal {
+        format!(
+            "{} (détail non accessible)",
+            libelle_nature_evenement(&e.nature)
+        )
+    } else {
+        libelle_nature_evenement(&e.nature)
+    }
+}
+
+/// Nom d'un participant : adulte sans nom, élève protégé jamais nommé.
+pub fn nom_participant(p: &ent_types::internat_vie::ParticipantEvenementDto) -> String {
+    if p.eleve_id.is_none() {
+        return "Adulte".to_string();
+    }
+    nom_eleve(&p.prenom, &p.nom, p.protege)
+}
+
+/// Texte d'un fait de liaison : le libellé du code ; le texte libre seulement s'il est rendu (jamais pour la vie scolaire de jour).
+pub fn texte_liaison(l: &LiaisonDto) -> String {
+    match &l.texte {
+        Some(t) if !t.trim().is_empty() => format!("{} : {}", l.libelle, t.trim()),
+        _ => l.libelle.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,5 +430,61 @@ mod tests {
         assert_eq!(l[2].etat, "present");
         assert_eq!(lieu_present(&l[0]), "Chambre 9, lit 1");
         assert_eq!(libelle_etat_present("a_chercher"), "À chercher");
+    }
+
+    #[test]
+    fn capacite_et_rentree() {
+        let u = |l: i64| CapaciteUniteDto {
+            unite: "filles".into(),
+            lits_actifs: 40,
+            lits_occupes: 40 - l,
+            lits_libres: l,
+        };
+        assert!(matches!(ton_capacite(&u(0)), TonEtat::Avertissement));
+        assert!(matches!(ton_capacite(&u(3)), TonEtat::Ok));
+        assert!(matches!(ton_capacite(&u(-1)), TonEtat::Mal));
+        assert_eq!(resume_capacite(&u(12)), "12 libres sur 40 (28 occupés)");
+        assert_eq!(libelle_unite("pmr"), "Accessibilité (PMR)");
+        let mut l = TableauRentreeLigneDto {
+            eleve_id: Uuid::from_u128(1),
+            nom: None,
+            prenom: None,
+            chambre_code: None,
+            lit_numero: None,
+            installation: None,
+            voeux: 0,
+            reinscrit: false,
+            a_reconduire: false,
+        };
+        assert_eq!(etat_rentree(&l).0, "Pas encore logé");
+        l.chambre_code = Some("12".into());
+        assert_eq!(etat_rentree(&l).0, "Logé, installation à réserver");
+        l.a_reconduire = true;
+        assert!(etat_rentree(&l).0.starts_with("À reconduire"));
+    }
+
+    #[test]
+    fn evenements_et_liaison() {
+        assert_eq!(
+            libelle_nature_evenement("objet_dangereux"),
+            "Objet dangereux"
+        );
+        assert_eq!(libelle_niveau_evenement("critique"), "Critique");
+        assert!(matches!(ton_niveau_evenement("critique"), TonEtat::Mal));
+        let p = ent_types::internat_vie::ParticipantEvenementDto {
+            eleve_id: None,
+            nom: None,
+            prenom: None,
+            protege: false,
+            user_id: Some(Uuid::from_u128(5)),
+            role: "temoin".into(),
+        };
+        assert_eq!(nom_participant(&p), "Adulte");
+        let p2 = ent_types::internat_vie::ParticipantEvenementDto {
+            eleve_id: Some(Uuid::from_u128(6)),
+            protege: true,
+            ..p
+        };
+        assert_eq!(nom_participant(&p2), "Élève protégé");
     }
 }

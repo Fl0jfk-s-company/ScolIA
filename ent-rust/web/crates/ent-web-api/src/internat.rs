@@ -8,8 +8,11 @@ use ent_types::internat_nuit::{
     AppelDto, AppelOuvertureDto, AppelVueDto, CasDto, ClotureResultatDto, PointageResultatDto,
     PointageSaisieDto, ToutPresentSaisieDto, ValidationResultatDto,
 };
+use ent_types::internat_rentree::{CapaciteDto, TableauRentreeDto};
 use ent_types::internat_securite::PresentsNuitDto;
+use ent_types::internat_sorties::SortieDuSoirDto;
 use ent_types::internat_sorties::{AbsenceDto, DecisionDto, SortieDto, TrancheDto};
+use ent_types::internat_vie::{EvenementDto, LiaisonDto};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -168,5 +171,67 @@ impl ApiClient {
     pub async fn internat_presents(&self) -> Result<PresentsNuitDto, ApiError> {
         self.appel(Methode::Get, "/internat/securite/presents", None)
             .await
+    }
+
+    /// `GET /internat/nuits/{nuit}/sorties-du-soir` : sorties courtes de la nuit (élèves encore attendus).
+    pub async fn internat_sorties_du_soir(
+        &self,
+        nuit: NaiveDate,
+    ) -> Result<Vec<SortieDuSoirDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/nuits/{nuit}/sorties-du-soir"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /internat/nuits/{nuit}/liaison` : faits de liaison entre la nuit et le jour.
+    pub async fn internat_liaison_nuit(
+        &self,
+        nuit: NaiveDate,
+    ) -> Result<Vec<LiaisonDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/nuits/{nuit}/liaison"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /internat/nuits/{nuit}/evenements` : événements déclarés pendant la nuit.
+    pub async fn internat_evenements_nuit(
+        &self,
+        nuit: NaiveDate,
+    ) -> Result<Vec<EvenementDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/nuits/{nuit}/evenements"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /internat/rentree/capacite?date=` : lits actifs, occupés et libres par unité.
+    pub async fn internat_capacite(&self, date: NaiveDate) -> Result<CapaciteDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/rentree/capacite?date={date}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /internat/rentree/tableau?annee_id=` : ce qui est prêt pour chaque interne de l'année.
+    pub async fn internat_tableau_rentree(
+        &self,
+        annee_id: Uuid,
+    ) -> Result<TableauRentreeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/rentree/tableau?annee_id={annee_id}"),
+            None,
+        )
+        .await
     }
 }
