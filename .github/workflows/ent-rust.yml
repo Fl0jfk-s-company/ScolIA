@@ -670,10 +670,30 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-entetes
+      - name: Fichier d'échange de 12 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        run: cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite
+        # Un essai à -j2 ; tué par earlyoom : un seul nouvel essai à -j1.
+        run: |
+          essai() { cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
+          essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
   # du paquet envoyé au navigateur. Indépendant du serveur natif (compilé dans frontend-build-serveur).
