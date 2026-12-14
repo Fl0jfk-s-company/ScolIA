@@ -52,6 +52,10 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/prets/{id}/prolongation", post(prolonger_pret))
         .route("/cdi/prets/deliement", post(delier_prets))
         // Libre-service : l'emprunteur est TOUJOURS celui de la session, jamais un identifiant reçu (R-CDI1).
+        .route("/cdi/prets/internat", post(ouvrir_pret_internat))
+        .route("/cdi/series-classe", get(series_pretees).post(preter_serie))
+        .route("/cdi/series-classe/{id}/attributions", post(attribuer_serie))
+        .route("/cdi/series-classe/{id}/bilan", get(bilan_serie))
         .route("/cdi/moi/prets", get(mes_prets))
         .route("/cdi/moi/reservations", post(reserver))
         .route("/cdi/moi/reservations/{id}/annulation", post(annuler_reservation))
@@ -219,6 +223,26 @@ async fn prets_en_cours(State(st): State<AppState>, s: EntSession, Json(b): Json
 
 async fn ouvrir_pret(State(st): State<AppState>, s: EntSession, Json(o): Json<OuvrirPret>) -> Res<(StatusCode, Json<PretVue>)> {
     cree(st.ent.cdi_pret_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, o).await)
+}
+
+async fn ouvrir_pret_internat(State(st): State<AppState>, s: EntSession, Json(o): Json<OuvrirPret>) -> Res<(StatusCode, Json<PretVue>)> {
+    cree(st.ent.cdi_pret_internat_for_actor(s.etablissement_id, s.user_id, &s.role, o).await)
+}
+
+async fn preter_serie(State(st): State<AppState>, s: EntSession, Json(p): Json<ent_db::cdi_serie::PreterSerie>) -> Res<(StatusCode, Json<ent_db::cdi_serie::SerieVue>)> {
+    cree(st.ent.cdi_serie_preter_for_actor(s.etablissement_id, s.user_id, &s.role, p).await)
+}
+
+async fn series_pretees(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::cdi_serie::SerieVue>>> {
+    json(st.ent.cdi_series_pretees_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn attribuer_serie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(a): Json<ent_db::cdi_serie::AttribuerExemplaire>) -> Res<Json<ent_db::cdi_serie::SerieVue>> {
+    json(st.ent.cdi_serie_attribuer_for_actor(s.etablissement_id, s.user_id, &s.role, id, a).await)
+}
+
+async fn bilan_serie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::cdi_serie::SerieBilan>> {
+    json(st.ent.cdi_serie_bilan_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn enregistrer_retour(State(st): State<AppState>, s: EntSession, Json(r): Json<EnregistrerRetour>) -> Res<Json<ResultatRetour>> {

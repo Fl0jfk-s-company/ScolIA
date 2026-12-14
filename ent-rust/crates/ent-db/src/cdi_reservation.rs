@@ -60,7 +60,7 @@ fn conflit(m: &'static str) -> EntDbError {
 }
 
 /// La personne de la session ; introuvable sinon.
-async fn personne_de(c: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
+pub(crate) async fn personne_de(c: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
     sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2")
         .bind(etab)
         .bind(user)

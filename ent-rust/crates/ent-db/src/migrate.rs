@@ -1065,6 +1065,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 45, lot BIB3 : réservations de notices (2913, réserve 2913–2918). **Fin de tableau**, règle 38. Sous 6434 :
     // `MIGRATION_TAG` inchangé. Sa fonction porte son `search_path`.
     m!("2913_cdi_reservations"),
+    // Socle 45, lot BIB4 : séries de classe et attributions (2914). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2914_cdi_series"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

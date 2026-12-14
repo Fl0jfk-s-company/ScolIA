@@ -980,3 +980,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 45 (CDI), lot BIB3 (2026-12-13)
 **2913** `cdi_reservations` (réserve 2913–2918 du socle : `ent_reservation` — réservation d'une notice, file par ordre de création, mise de côté d'un exemplaire 7 jours ; la personne est détachée à la clôture, R-CDI1 ; garde : ni suppression ni modification d'une réservation close). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6434 : `MIGRATION_TAG` inchangé.
+
+### Socle 45 (CDI), lot BIB4 (2026-12-14)
+**2914** `cdi_series` (réserve 2913–2918 du socle : `ent_pret_serie` — série de classe prêtée à un professeur ; `ent_pret_serie_attribution` — attribution facultative d'un exemplaire à un élève, active tant que l'exemplaire n'est pas rendu, élève détaché au retour (R-CDI1) ; colonne `ent_pret.serie_pret_id` avec CHECK « origine `serie` ⇔ série renseignée » ; gardes : ni suppression, série close qui ne se rouvre pas, attribution terminée figée). Le prêt à l'internat n'a pas de table (origine `internat`). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6434 : `MIGRATION_TAG` inchangé.

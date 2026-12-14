@@ -105,10 +105,10 @@ pub struct ResultatRetour {
     pub en_retard: bool,
 }
 
-fn invalide(m: &'static str) -> EntDbError {
+pub(crate) fn invalide(m: &'static str) -> EntDbError {
     refus(RefusMetier::Invalide, m)
 }
-fn conflit(m: &'static str) -> EntDbError {
+pub(crate) fn conflit(m: &'static str) -> EntDbError {
     refus(RefusMetier::Conflit, m)
 }
 
@@ -136,7 +136,7 @@ fn categorie_depuis(r: &sqlx::postgres::PgRow) -> CategorieVue {
 }
 
 /// Règle effective pour une catégorie et une nature : (prêtable, durée en jours).
-async fn regle_effective(c: &mut PgConnection, etab: Uuid, categorie: Uuid, duree_categorie: i32, nature: Option<NatureNotice>) -> Result<(bool, i32), EntDbError> {
+pub(crate) async fn regle_effective(c: &mut PgConnection, etab: Uuid, categorie: Uuid, duree_categorie: i32, nature: Option<NatureNotice>) -> Result<(bool, i32), EntDbError> {
     let Some(n) = nature else { return Ok((true, duree_categorie)) };
     let r = sqlx::query("SELECT duree_jours, pretable FROM ent_pret_regle_nature WHERE etablissement_id = $1 AND categorie_id = $2 AND nature_code = $3")
         .bind(etab)
@@ -151,7 +151,7 @@ async fn regle_effective(c: &mut PgConnection, etab: Uuid, categorie: Uuid, dure
     })
 }
 
-async fn fait_pret(c: &mut PgConnection, etab: Uuid, pret: Option<Uuid>, exemplaire: Uuid, type_: &str, acteur: Uuid, motif: Option<&str>) -> Result<(), EntDbError> {
+pub(crate) async fn fait_pret(c: &mut PgConnection, etab: Uuid, pret: Option<Uuid>, exemplaire: Uuid, type_: &str, acteur: Uuid, motif: Option<&str>) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO ent_pret_fait (id, etablissement_id, pret_id, exemplaire_id, type, acteur_user_id, motif) VALUES ($1,$2,$3,$4,$5,$6,$7)")
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -167,7 +167,7 @@ async fn fait_pret(c: &mut PgConnection, etab: Uuid, pret: Option<Uuid>, exempla
 }
 
 impl PgEnt {
-    async fn pret_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn pret_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -305,7 +305,7 @@ impl PgEnt {
     }
 
     /// Carte active → (personne, catégorie).
-    async fn carte_active(c: &mut PgConnection, etab: Uuid, jeton: &str) -> Result<(Uuid, CategorieVue), EntDbError> {
+    pub(crate) async fn carte_active(c: &mut PgConnection, etab: Uuid, jeton: &str) -> Result<(Uuid, CategorieVue), EntDbError> {
         let r = sqlx::query(
             "SELECT k.personne_id, c.* FROM ent_pret_carte k
                JOIN ent_pret_categorie c ON c.etablissement_id = k.etablissement_id AND c.id = k.categorie_id
@@ -321,10 +321,10 @@ impl PgEnt {
         Ok((r.get("personne_id"), categorie_depuis(&r)))
     }
 
-    async fn comptes(c: &mut PgConnection, etab: Uuid, personne: Uuid, aujourdhui: NaiveDate) -> Result<(i64, i64), EntDbError> {
+    pub(crate) async fn comptes(c: &mut PgConnection, etab: Uuid, personne: Uuid, aujourdhui: NaiveDate) -> Result<(i64, i64), EntDbError> {
         let r = sqlx::query(
             "SELECT count(*) AS en_cours, count(*) FILTER (WHERE echeance < $3) AS en_retard FROM ent_pret
-              WHERE etablissement_id = $1 AND emprunteur_personne_id = $2 AND etat = 'ouvert'",
+              WHERE etablissement_id = $1 AND emprunteur_personne_id = $2 AND etat = 'ouvert' AND serie_pret_id IS NULL",
         )
         .bind(etab)
         .bind(personne)
@@ -382,6 +382,16 @@ impl PgEnt {
     // ── CDI-151 à CDI-155 : prêt, retour, prolongation ──
 
     pub async fn cdi_pret_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvrirPret) -> Result<PretVue, EntDbError> {
+        self.ouvrir_origine(etab, acteur, role, o, "comptoir").await
+    }
+
+    /// CDI-160 : prêt depuis l'internat, le soir. Même contrôles que le comptoir, mais réservé aux cartes d'élèves
+    /// internes (catégorie restreinte) ; l'habilitation est le droit de prêter, attribué au surveillant par son modèle.
+    pub async fn cdi_pret_internat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvrirPret) -> Result<PretVue, EntDbError> {
+        self.ouvrir_origine(etab, acteur, role, o, "internat").await
+    }
+
+    async fn ouvrir_origine(&self, etab: Uuid, acteur: Uuid, role: &str, o: OuvrirPret, origine: &'static str) -> Result<PretVue, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let motif = match o.derogation_motif.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             None => None,
@@ -391,6 +401,9 @@ impl PgEnt {
         let aujourdhui = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (personne, cat) = Self::carte_active(&mut tx, etab, &o.jeton).await?;
+        if origine == "internat" && cat.code != CategorieEmprunteur::EleveInterne.code() {
+            return Err(conflit("prêt à l'internat : carte d'élève interne requise"));
+        }
         let ex = sqlx::query(
             "SELECT e.id, e.statut, e.version, e.domaine, n.nature_code, n.titre
                FROM ent_exemplaire e LEFT JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
@@ -423,8 +436,8 @@ impl PgEnt {
         let pret = Uuid::new_v4();
         let echeance = echeance_pret(aujourdhui, duree);
         sqlx::query(
-            "INSERT INTO ent_pret (id, etablissement_id, exemplaire_id, emprunteur_personne_id, categorie_id, echeance, derogation_motif, ouvert_par)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            "INSERT INTO ent_pret (id, etablissement_id, exemplaire_id, emprunteur_personne_id, categorie_id, echeance, derogation_motif, ouvert_par, origine)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(pret)
         .bind(etab)
@@ -434,6 +447,7 @@ impl PgEnt {
         .bind(echeance)
         .bind(&motif)
         .bind(acteur)
+        .bind(origine)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -482,7 +496,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         let exemplaire: Uuid = ex.get("id");
-        let pret = sqlx::query("SELECT id, echeance FROM ent_pret WHERE etablissement_id = $1 AND exemplaire_id = $2 AND etat = 'ouvert' FOR UPDATE")
+        let pret = sqlx::query("SELECT id, echeance, serie_pret_id FROM ent_pret WHERE etablissement_id = $1 AND exemplaire_id = $2 AND etat = 'ouvert' FOR UPDATE")
             .bind(etab)
             .bind(exemplaire)
             .fetch_optional(&mut *tx)
@@ -523,6 +537,10 @@ impl PgEnt {
             }
         }
         fait_pret(&mut tx, etab, Some(pret_id), exemplaire, "retour", acteur, None).await?;
+        if let Some(serie) = pret.get::<Option<Uuid>, _>("serie_pret_id") {
+            // CDI-159 : l'attribution à un élève prend fin avec le retour ; la série se clôt avec son dernier exemplaire.
+            crate::cdi_serie::apres_retour(&mut tx, etab, serie, exemplaire).await?;
+        }
         if nouveau == "disponible" {
             // CDI-155 : mis de côté pour la première réservation en attente.
             crate::cdi_reservation::mettre_a_la_file(&mut tx, etab, exemplaire, acteur, Utc::now()).await?;
