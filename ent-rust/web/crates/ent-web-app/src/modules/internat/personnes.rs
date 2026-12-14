@@ -74,7 +74,6 @@ fn Correspondants(eleve: Uuid) -> impl IntoView {
     let personne = RwSignal::new(String::new());
     let jours: Vec<RwSignal<bool>> = JOURS.iter().map(|_| RwSignal::new(false)).collect();
     let (du, au) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
-    let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let jours_lus = jours.clone();

@@ -2,7 +2,9 @@
 //! proposés selon le statut, élèves à pointer. Aucune règle métier : le serveur décide (accords, droits, encadrement).
 
 use chrono::NaiveDate;
-use ent_types::internat_vie::{ResultatAppelDto, SortieGroupeDto, SortieGroupeSaisieDto};
+use ent_types::internat_vie::{
+    AccordHorsLigneDto, ResultatAppelDto, SortieGroupeDto, SortieGroupeSaisieDto,
+};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
@@ -22,6 +24,12 @@ pub const MOTIFS_ANNULATION: [(&str, &str); 5] = [
     ("organisateur", "Organisateur"),
     ("securite", "Sécurité"),
     ("autre", "Autre motif"),
+];
+
+pub const CANAUX_ACCORD: [(&str, &str); 3] = [
+    ("telephone", "Téléphone"),
+    ("papier", "Papier"),
+    ("en_personne", "En personne"),
 ];
 
 pub const BILANS: [(&str, &str); 3] = [
@@ -173,6 +181,30 @@ pub fn resume_resultats(r: &[ResultatAppelDto]) -> String {
     }
 }
 
+/// Accord (ou refus) reçu hors ligne : le titulaire qui l'a donné, la date de réception (midi à Paris), le canal.
+pub fn composer_accord_hors_ligne(
+    titulaire: &str,
+    accord: bool,
+    date: &str,
+    canal: &str,
+) -> Result<AccordHorsLigneDto, &'static str> {
+    let donne_par_personne_id =
+        Uuid::parse_str(titulaire).map_err(|_| "Choisissez le titulaire qui a répondu.")?;
+    if !CANAUX_ACCORD.iter().any(|(c, _)| *c == canal) {
+        return Err("Choisissez le canal.");
+    }
+    let d = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+        .map_err(|_| "Indiquez la date de réception.")?;
+    let midi = chrono::NaiveTime::from_hms_opt(12, 0, 0).ok_or("Heure invalide.")?;
+    Ok(AccordHorsLigneDto {
+        donne_par_personne_id,
+        accord,
+        recu_le: paris_vers_utc(d.and_time(midi)),
+        canal: canal.to_string(),
+        piece_id: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +303,16 @@ mod tests {
         assert_eq!(resume_resultats(&[]), "Aucun élève à pointer.");
         assert_eq!(libelle_statut_groupe("soumise"), "Soumise à la direction");
         assert!(matches!(ton_etat_participant("refuse"), TonEtat::Mal));
+    }
+
+    #[test]
+    fn accord_recu_hors_ligne() {
+        let t = Uuid::from_u128(1).to_string();
+        assert!(composer_accord_hors_ligne("", true, "2026-12-10", "papier").is_err());
+        assert!(composer_accord_hors_ligne(&t, true, "2026-12-10", "pigeon").is_err());
+        assert!(composer_accord_hors_ligne(&t, true, "10/12", "papier").is_err());
+        let a = composer_accord_hors_ligne(&t, false, "2026-12-10", "telephone").unwrap();
+        assert!(!a.accord && a.piece_id.is_none());
+        assert_eq!(a.recu_le.format("%H:%M").to_string(), "11:00");
     }
 }

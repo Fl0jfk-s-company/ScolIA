@@ -8,7 +8,9 @@ use ent_types::internat_sorties::{
     CorrespondantSuspensionDto, OppositionDto, SortieDto, TiersPoseDto, TiersRepriseDto,
     TrancheDto,
 };
-use ent_types::internat_vie::{AccordHorsLigneDto, SortieGroupeDto};
+use ent_types::internat_vie::{
+    AccordHorsLigneDto, ReponseGroupeDto, SortieGroupeDto, SortieGroupeFamilleDto,
+};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -194,6 +196,34 @@ impl ApiClient {
             Methode::Post,
             &format!("/internat/sorties-groupe/{id}/eleves/{eleve}/accord-hors-ligne"),
             Some(corps(a)?),
+        )
+        .await
+    }
+
+    /// `GET /internat/eleves/{id}/sorties-groupe` : ce que la famille voit des sorties de groupe de son enfant.
+    pub async fn internat_groupes_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<SortieGroupeFamilleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/eleves/{eleve}/sorties-groupe"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /internat/sorties-groupe/{id}/eleves/{eleve}/reponse` : accord ou refus d'un titulaire.
+    pub async fn internat_repondre_groupe(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+        r: &ReponseGroupeDto,
+    ) -> Result<SortieGroupeFamilleDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/internat/sorties-groupe/{id}/eleves/{eleve}/reponse"),
+            Some(corps(r)?),
         )
         .await
     }

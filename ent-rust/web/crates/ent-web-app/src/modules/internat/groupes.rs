@@ -3,6 +3,7 @@
 //! et de retour, clôture. Chaque geste qui engage (soumettre, décider, annuler, partir, rentrer, clore) demande une
 //! confirmation. Le serveur décide des droits, des accords des titulaires et de l'encadrement.
 
+use crate::composants_metier::personnes_recuperation::SelecteurTitulaire;
 use chrono::Duration;
 use ent_types::internat_vie::{
     AnnulationGroupeDto, AppelGroupeDto, ClotureGroupeDto, DecisionGroupeDto, ElevesAjoutDto,
@@ -10,7 +11,8 @@ use ent_types::internat_vie::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Variante,
+    Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -25,9 +27,9 @@ use crate::noyau::temps::aujourdhui;
 use super::confirme::BoutonConfirme;
 use super::modele_demandes::{nom_eleve, options_eleves, quand};
 use super::modele_groupes::{
-    composer_groupe, eleves_a_pointer, en_options, gestes_groupe, libelle_etat_participant,
-    libelle_statut_groupe, resume_resultats, ton_etat_participant, ton_statut_groupe, BILANS,
-    MOTIFS_ANNULATION, MOTIFS_REFUS,
+    composer_accord_hors_ligne, composer_groupe, eleves_a_pointer, en_options, gestes_groupe,
+    libelle_etat_participant, libelle_statut_groupe, resume_resultats, ton_etat_participant,
+    ton_statut_groupe, BILANS, CANAUX_ACCORD, MOTIFS_ANNULATION, MOTIFS_REFUS,
 };
 
 /// Adresse d'une sortie de groupe.
@@ -310,6 +312,9 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
                             </span>
                             {p.motif.clone().map(|m| view! { <span class="ui-liste__detail">{format!("Motif : {m}")}</span> })}
                         </div>
+                        {matches!(p.etat.as_str(), "en_attente" | "invite").then(|| view! {
+                            <AccordHorsLigne groupe=id eleve=p.eleve_id ecriture=ecriture/>
+                        })}
                     </li>
                 }).collect_view()}
             </ul>
@@ -353,5 +358,51 @@ fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 }
             }}
         </section>
+    }
+}
+
+/// Accord ou refus reçu hors ligne (téléphone, papier, en personne) : saisi par le personnel pour le titulaire qui a
+/// répondu. Le serveur trace qui l'a reçu ; un refus reçu hors ligne se saisit comme un accord (règle générale 5).
+#[component]
+fn AccordHorsLigne(groupe: Uuid, eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let titulaire = RwSignal::new(String::new());
+    let canal = RwSignal::new("telephone".to_string());
+    let date = RwSignal::new(String::new());
+    let refus = RwSignal::new(false);
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = move |_| match composer_accord_hors_ligne(
+        &titulaire.get_untracked(),
+        !refus.get_untracked(),
+        &date.get_untracked(),
+        &canal.get_untracked(),
+    ) {
+        Err(m) => erreur.set(Some(m.to_string())),
+        Ok(a) => {
+            erreur.set(None);
+            ecriture.lancer(async move {
+                session::client()
+                    .internat_accord_hors_ligne(groupe, eleve, &a)
+                    .await?;
+                Ok(if a.accord {
+                    "Accord reçu hors ligne enregistré.".to_string()
+                } else {
+                    "Refus reçu hors ligne enregistré.".to_string()
+                })
+            });
+        }
+    };
+    view! {
+        <details>
+            <summary>"Saisir une réponse reçue hors ligne"</summary>
+            <SelecteurTitulaire eleve=eleve id=format!("ah-t-{eleve}") libelle="Titulaire qui a répondu" valeur=titulaire/>
+            <Selection id=format!("ah-c-{eleve}") libelle="Canal" valeur=canal options=en_options(&CANAUX_ACCORD)/>
+            <ChampTexte id=format!("ah-d-{eleve}") libelle="Reçu le" valeur=date genre="date" requis=true/>
+            <Case id=format!("ah-r-{eleve}") libelle="C'est un refus" coche=refus/>
+            {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                on_click=Callback::new(envoyer)>
+                "Enregistrer la réponse"
+            </Bouton>
+        </details>
     }
 }

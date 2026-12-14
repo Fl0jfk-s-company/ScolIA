@@ -6,6 +6,8 @@
 //! d'un refus écrit par un CPE ou la direction, et jamais l'identité d'un titulaire qui s'oppose. Une sortie avec une
 //! personne qui récupère, une opposition, un correspondant ou un tiers se règlent avec l'établissement.
 
+use ent_types::internat_sorties::{AccordTitulaireDto, OppositionDto};
+use ent_types::internat_vie::ReponseGroupeDto;
 use ent_web_api::Enfant;
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte,
@@ -26,6 +28,9 @@ use super::modele_demandes::{
 use super::modele_famille::{
     composer_absence, composer_sortie, jours_correspondant, libelle_statut_correspondant,
     libelle_statut_tiers, resume_tiers, TYPES_SORTIE_FAMILLE,
+};
+use super::modele_groupes::{
+    libelle_etat_participant as libelle_etat_groupe, ton_etat_participant as ton_etat_groupe,
 };
 
 #[component]
@@ -68,6 +73,7 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
             Ok(id) => view! {
                 <Absences eleve=id/>
                 <Sorties eleve=id/>
+                <SortiesGroupe eleve=id/>
                 <Personnes eleve=id/>
             }.into_any(),
             Err(_) => view! { <p class="texte-attenue">"Choisissez un enfant."</p> }.into_any(),
@@ -143,6 +149,17 @@ fn Absences(eleve: Uuid) -> impl IntoView {
                                         {a.motif_refus_texte.clone().map(|m| view! { <span class="ui-liste__detail">{format!("Motif : {m}")}</span> })}
                                         {a.opposition.then(|| view! { <span class="ui-liste__detail">"Un titulaire s'oppose : la direction tranche."</span> })}
                                     </div>
+                                    {(annulable && !a.opposition).then(|| view! {
+                                        <div class="ui-liste__actions">
+                                            <BoutonConfirme id=format!("fa-op-{id}") libelle="M'y opposer" titre="Vous opposer à cette absence" danger=true
+                                                message="Si l'autre titulaire a annoncé cette absence, la direction tranchera : le plus restrictif l'emporte d'ici là. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_opposer_absence(id, &OppositionDto::default()).await?;
+                                                    Ok("Opposition enregistrée : la direction tranchera.".to_string())
+                                                }))/>
+                                        </div>
+                                    })}
                                     {annulable.then(|| view! {
                                         <div class="ui-liste__actions">
                                             <BoutonConfirme id=format!("fa-an-{id}") libelle="Annuler" titre="Annuler l'absence" danger=true
@@ -238,6 +255,35 @@ fn Sorties(eleve: Uuid) -> impl IntoView {
                                         {s.motif_refus_texte.clone().map(|m| view! { <span class="ui-liste__detail">{format!("Motif : {m}")}</span> })}
                                         {s.opposition.then(|| view! { <span class="ui-liste__detail">"Un titulaire s'oppose : la direction tranche."</span> })}
                                     </div>
+                                    {(s.statut == "demandee" && !s.accord_titulaire).then(|| view! {
+                                        <div class="ui-liste__actions" role="group" aria-label="Votre réponse">
+                                            <BoutonConfirme id=format!("fa-ok-{id}") libelle="Donner mon accord" titre="Donner votre accord"
+                                                message="Votre enfant pourra sortir aux dates demandées si l'établissement l'autorise. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_repondre_sortie(id, &AccordTitulaireDto { accord: true, motif_texte: None, avec_personne_id: None }).await?;
+                                                    Ok("Accord donné.".to_string())
+                                                }))/>
+                                            <BoutonConfirme id=format!("fa-ko-{id}") libelle="Refuser" titre="Refuser la sortie" danger=true
+                                                message="La sortie ne sera pas autorisée. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_repondre_sortie(id, &AccordTitulaireDto { accord: false, motif_texte: None, avec_personne_id: None }).await?;
+                                                    Ok("Refus enregistré.".to_string())
+                                                }))/>
+                                        </div>
+                                    })}
+                                    {(annulable && !s.opposition).then(|| view! {
+                                        <div class="ui-liste__actions">
+                                            <BoutonConfirme id=format!("fa-ops-{id}") libelle="M'y opposer" titre="Vous opposer à cette sortie" danger=true
+                                                message="La direction tranchera : le plus restrictif l'emporte d'ici là. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_opposer_sortie(id, &OppositionDto::default()).await?;
+                                                    Ok("Opposition enregistrée : la direction tranchera.".to_string())
+                                                }))/>
+                                        </div>
+                                    })}
                                     {annulable.then(|| view! {
                                         <div class="ui-liste__actions">
                                             <BoutonConfirme id=format!("fa-ans-{id}") libelle="Annuler" titre="Annuler la sortie" danger=true
@@ -307,6 +353,64 @@ fn Personnes(eleve: Uuid) -> impl IntoView {
                                         <span class="ui-liste__detail">{r}</span>
                                         <span class="ui-liste__detail">{libelle_statut_tiers(&t.statut)}</span>
                                     </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Sorties de groupe de l'enfant : la famille ne voit que son enfant, jamais les autres participants. Une réponse
+/// (accord ou refus) se donne tant que le serveur l'attend (`peut_repondre`).
+#[component]
+fn SortiesGroupe(eleve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_groupes_eleve(eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <section class="classe-section" aria-labelledby="fa-grp">
+            <h2 id="fa-grp">"Sorties de groupe"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune sortie de groupe."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|g| {
+                            let (sortie, enfant) = (g.sortie_id, g.eleve_id);
+                            let repondre = g.peut_repondre;
+                            view! {
+                                <li class="ui-liste__element">
+                                    <div class="ui-liste__principal">
+                                        <span class="ui-liste__titre">{g.titre.clone()}</span>
+                                        <span class="ui-liste__detail">{format!("{} · du {} au {}", g.lieu, quand(g.debut), quand(g.fin))}</span>
+                                        <span class="ui-liste__detail"><Badge libelle=libelle_etat_groupe(&g.etat) ton=ton_etat_groupe(&g.etat)/></span>
+                                    </div>
+                                    {repondre.then(|| view! {
+                                        <div class="ui-liste__actions" role="group" aria-label="Votre réponse">
+                                            <BoutonConfirme id=format!("fa-gok-{sortie}") libelle="Donner mon accord" titre="Donner votre accord"
+                                                message="Votre enfant pourra participer à cette sortie. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_repondre_groupe(sortie, enfant, &ReponseGroupeDto { accord: true }).await?;
+                                                    Ok("Accord donné.".to_string())
+                                                }))/>
+                                            <BoutonConfirme id=format!("fa-gko-{sortie}") libelle="Refuser" titre="Refuser la sortie" danger=true
+                                                message="Votre enfant ne participera pas à cette sortie. Continuer ?"
+                                                desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().internat_repondre_groupe(sortie, enfant, &ReponseGroupeDto { accord: false }).await?;
+                                                    Ok("Refus enregistré.".to_string())
+                                                }))/>
+                                        </div>
+                                    })}
                                 </li>
                             }
                         }).collect_view()}
