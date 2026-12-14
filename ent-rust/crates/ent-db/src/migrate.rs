@@ -1044,6 +1044,26 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2771_examens_ex12_inscriptions"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
     m!("3022_postbac_pba2_unites"),
+    // Socle 36 (suivi social, psychologique, protection de l'enfance), lot SO0 (plage 2720–2739) : règle d'accès des
+    // familles, gel des notes cliniques, instantanés du dossier psychologue, clés composites. **Fin de tableau**,
+    // règle 38. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2720_suivi_so0_correctifs"),
+    // Socle 36, lot SO1 (2721 : niveaux, cercles, cellule protection, empêchements, paramètres, journal des accès ; **fin de tableau**, règle 38).
+    m!("2721_suivi_so1_niveaux_cercles"),
+    // Socle 36, lot SO2 (2722 : dossiers, rédacteurs, versions scellées, validations ; 2723 : information des titulaires, transmissions, retours, pièces ; **fin de tableau**, règle 38).
+    m!("2722_suivi_so2_ip_dossiers"),
+    m!("2723_suivi_so2_ip_transmission"),
+    // Socle 36, lot SO3 (2724 : préoccupations entrantes, prises, orientations, ajouts ; 2732 : escalade ; **fin de tableau**, règle 38).
+    m!("2724_suivi_so3_preoccupations"),
+    m!("2732_suivi_so3_escalade"),
+    m!("2725_suivi_so4_demandes_rdv"),
+    m!("2729_suivi_so11_conservation"),
+    // Socle 36, lot SO5 (2726 : psychologue, coordination ; derrière l'attestation du DPO ; **fin de tableau**, règle 38).
+    m!("2726_suivi_so5_psychologue"),
+    // Socle 36, lot SO6 (2727 : fonds social ; **fin de tableau**, règle 38).
+    m!("2727_suivi_so6_fonds_social"),
+    // Socle 36, lot SO7 (2728 : cellule de veille et GPDS ; **fin de tableau**, règle 38).
+    m!("2728_suivi_so7_cellule_veille"),
     // Socle 12, lot AS9a (2291 : dossier annuel d'assiduité, chronologie, trace de transmission d'un signalement ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2291_assiduite_as9_dossier"),
     // Socle 12, lot AS9b (2292 : alertes de suivi ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.

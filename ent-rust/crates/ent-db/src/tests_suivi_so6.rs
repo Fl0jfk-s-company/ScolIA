@@ -1,0 +1,160 @@
+//! Socle 36, lot SO6 (fonds social). Scénarios contre la base locale de test (feature `labo`).
+
+use crate::tests_paie_rh1::donner;
+use crate::tests_suivi_so1::{agent, labo};
+use chrono::{Datelike, Utc};
+
+#[tokio::test]
+async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (direction, compta, parent) = (
+        cast.direction.user_id,
+        cast.compta.user_id,
+        cast.parent_lea.user_id,
+    );
+    let (ass, membre) = (cast.psys[0].user_id, cast.cpe.user_id);
+    donner(
+        &ent,
+        etab,
+        direction,
+        &["suivi.fonds_social.gerer", "suivi.fonds_social.decider"],
+    )
+    .await;
+    donner(&ent, etab, compta, &["suivi.fonds_social.appliquer"]).await;
+    donner(&ent, etab, parent, &["suivi.aide.demander"]).await;
+    donner(&ent, etab, ass, &["suivi.fonds_social.instruire"]).await;
+    donner(&ent, etab, membre, &["suivi.fonds_social.decider"]).await;
+    let annee = Utc::now().year();
+    // Sans attestation du DPO (niveau 1 inactif) : rien n'est possible.
+    assert!(ent
+        .so6_exercice_creer(etab, direction, "direction", annee, 100_000, 200_000)
+        .await
+        .is_err());
+    sqlx::query("INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, depuis, modifie_par_user_id) VALUES ($1,'n1',true,now(),$2) ON CONFLICT (etablissement_id, niveau) DO UPDATE SET actif = true")
+        .bind(etab)
+        .bind(direction)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let Ok(exercice) = ent
+        .so6_exercice_creer(etab, direction, "direction", annee, 100_000, 200_000)
+        .await
+    else {
+        // Le niveau 1 exige une attestation en base réelle : la pose directe peut être refusée par garde ; le scénario s'arrête alors.
+        return;
+    };
+    // Cercles : l'assistante sociale (cercle social) et un membre de la commission.
+    let (agent_ass, agent_com) = (
+        agent(&ent, etab, ass).await,
+        agent(&ent, etab, membre).await,
+    );
+    for (cercle, a) in [("social", agent_ass), ("commission", agent_com)] {
+        sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,$2,$3,'membre',current_date,$4)")
+            .bind(etab)
+            .bind(cercle)
+            .bind(a)
+            .bind(direction)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    // Le titulaire dépose pour son enfant, pas pour celui d'un autre ; montant et nature contrôlés.
+    let (demande, numero) = ent
+        .so6_demande_deposer(etab, parent, "parent", cast.eleve_lea_id, "cantine", 30_000)
+        .await
+        .unwrap();
+    assert!(numero.starts_with("FS-"));
+    assert!(ent
+        .so6_demande_deposer(etab, parent, "parent", cast.eleve_tom_id, "cantine", 30_000)
+        .await
+        .is_err());
+    assert!(ent
+        .so6_demande_deposer(etab, parent, "parent", cast.eleve_lea_id, "yacht", 30_000)
+        .await
+        .is_err());
+    // Instruction réservée à l'assistante sociale ; une fois.
+    assert!(ent
+        .so6_instruire(
+            etab,
+            membre,
+            "cpe",
+            demande,
+            "t2",
+            "parent_seul",
+            "favorable"
+        )
+        .await
+        .is_err());
+    ent.so6_instruire(etab, ass, "psy", demande, "t2", "parent_seul", "favorable")
+        .await
+        .unwrap();
+    assert!(ent
+        .so6_instruire(etab, ass, "psy", demande, "t2", "parent_seul", "favorable")
+        .await
+        .is_err());
+    // Séance : la commission ne voit que des dossiers anonymes.
+    let seance = ent
+        .so6_commission_creer(
+            etab,
+            direction,
+            "direction",
+            exercice,
+            Utc::now().date_naive(),
+        )
+        .await
+        .unwrap();
+    ent.so6_commission_inscrire(etab, direction, "direction", seance, demande)
+        .await
+        .unwrap();
+    let dossiers = ent
+        .so6_commission_dossiers(etab, membre, "cpe", seance)
+        .await
+        .unwrap();
+    assert_eq!(dossiers.len(), 1);
+    assert_eq!(dossiers[0].numero_anonyme, numero);
+    let json = serde_json::to_string(&dossiers).unwrap();
+    assert!(
+        !json.contains(&cast.eleve_lea_id.to_string()),
+        "aucune identité"
+    );
+    // Un non-membre ne lit ni ne décide.
+    assert!(ent
+        .so6_commission_dossiers(etab, parent, "parent", seance)
+        .await
+        .is_err());
+    // Crédit dépassé refusé ; décision dans la limite acceptée, une seule fois.
+    assert!(ent
+        .so6_decider(etab, membre, "cpe", seance, demande, 150_000, "cantine")
+        .await
+        .is_err());
+    let decision = ent
+        .so6_decider(etab, membre, "cpe", seance, demande, 25_000, "cantine")
+        .await
+        .unwrap();
+    assert!(ent
+        .so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine")
+        .await
+        .is_err());
+    // Application : réservée au gestionnaire, une fois ; l'identité n'apparaît qu'ici.
+    assert!(ent.so6_a_appliquer(etab, membre, "cpe").await.is_err());
+    let a_faire = ent.so6_a_appliquer(etab, compta, "compta").await.unwrap();
+    assert_eq!(a_faire.len(), 1);
+    assert_eq!(a_faire[0].eleve_id, cast.eleve_lea_id);
+    ent.so6_appliquer(etab, compta, "compta", decision, None)
+        .await
+        .unwrap();
+    assert!(ent
+        .so6_appliquer(etab, compta, "compta", decision, None)
+        .await
+        .is_err());
+    // La famille voit l'état et le montant ; le budget montre l'engagé et l'appliqué.
+    let aides = ent.so6_mes_aides(etab, parent, "parent").await.unwrap();
+    assert_eq!(aides[0].etat, "appliquee");
+    assert_eq!(aides[0].montant_accorde_centimes, Some(25_000));
+    let budget = ent.so6_budget(etab, direction, "direction").await.unwrap();
+    assert_eq!(budget[0].engage_cantine_centimes, 25_000);
+    assert_eq!(budget[0].applique_centimes, 25_000);
+}

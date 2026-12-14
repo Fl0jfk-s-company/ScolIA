@@ -77,6 +77,7 @@ mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
@@ -264,6 +265,14 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use suivi::{
+    AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
+    DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
+    DossierProtectionDto, DureeConservationDto, EcheanceDto, EntretienDto, LigneDemandeDto,
+    LignePreoccupationDto, MaDemandeDto, MembreCercleDto, MonAideDto, NiveauSuiviDto, RdvAgendaDto,
+    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
+    StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

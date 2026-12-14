@@ -101,6 +101,18 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("personnels/mon-espace") view=modules::personnels_moi::PageMonEspace/>
                     <Route path=path!("paie/calculs") view=modules::paie_calculs::PageCalculsPaie/>
                     <Route path=path!("paie/campagne") view=modules::paie_campagne::PageCampagnePaie/>
+                    <Route path=path!("suivi/protection") view=modules::suivi_protection::PageProtection/>
+                    <Route path=path!("suivi/configuration") view=modules::suivi_protection::PageSuiviConfiguration/>
+                    <Route path=path!("suivi/preoccupations") view=modules::suivi_protection::PagePreoccupations/>
+                    <Route path=path!("suivi/file") view=modules::suivi_protection::PageFilePreoccupations/>
+                    <Route path=path!("suivi/parler") view=modules::suivi_protection::PageParler/>
+                    <Route path=path!("suivi/demandes") view=modules::suivi_protection::PageDemandes/>
+                    <Route path=path!("suivi/conservation") view=modules::suivi_protection::PageConservation/>
+                    <Route path=path!("suivi/fonds-social") view=modules::suivi_protection::PageFondsSocial/>
+                    <Route path=path!("suivi/aides") view=modules::suivi_protection::PageMesAides/>
+                    <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
+                    <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
+                    <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
                     <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                     <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                     <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>

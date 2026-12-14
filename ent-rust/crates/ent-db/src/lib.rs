@@ -446,6 +446,20 @@ pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
+/// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
+pub mod suivi_so1;
+/// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
+pub mod suivi_so2;
+/// Socle 36, lot SO3 : préoccupations entrantes, prise en charge, orientation, escalade.
+pub mod suivi_so3;
+/// Socle 36, lot SO4 : demandes « parler à quelqu'un » et rendez-vous.
+pub mod suivi_so4;
+pub mod suivi_so5;
+pub mod suivi_so6;
+pub mod suivi_so7;
+pub mod suivi_so9;
+/// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
+pub mod suivi_so11;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -1083,6 +1097,8 @@ mod tests_sante;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s0;
 #[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s1;
@@ -1250,6 +1266,24 @@ mod tests_postbac_pba5;
 mod tests_postbac_pba1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]

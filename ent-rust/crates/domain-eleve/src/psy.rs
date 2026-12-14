@@ -93,8 +93,10 @@ pub fn plan_creer_entretien_psy(cmd: CreerEntretienPsy) -> Result<EntretienPsy, 
     if cmd.duree_minutes < 5 || cmd.duree_minutes > 240 {
         return Err(DomainError::EntretienPsyInvalide);
     }
+    // Socle 36, SO0 (DSOC-06, R-SOC5) : plus de contenu clinique dans la base principale. L'entretien se saisit sans
+    // note (date, durée, nature) jusqu'au cabinet (N-2) ; une note est refusée, jamais écartée en silence.
     let note = cmd.note_confidentielle.trim().to_string();
-    if note.is_empty() || note.len() > 8000 {
+    if !note.is_empty() {
         return Err(DomainError::EntretienPsyInvalide);
     }
     Ok(EntretienPsy {
@@ -206,8 +208,9 @@ pub fn plan_creer_rdv_psy(cmd: CreerRdvPsy) -> Result<RdvPsy, DomainError> {
     if motif.len() > 500 {
         return Err(DomainError::RdvPsyInvalide);
     }
+    // Socle 36, SO0 (DSOC-06) : la note interne est gelée comme les notes d'entretien.
     let note = cmd.note_interne.trim().to_string();
-    if note.len() > 4000 {
+    if !note.is_empty() {
         return Err(DomainError::RdvPsyInvalide);
     }
     Ok(RdvPsy {
@@ -301,8 +304,13 @@ pub fn plan_upsert_dossier_psy(cmd: UpsertDossierPsy) -> Result<DossierPsy, Doma
     }
     let axes = trim_dossier_field(cmd.axes_suivi, 4000)?;
     let contacts = trim_dossier_field(cmd.contacts_externes, 2000)?;
+    // Socle 36, SO0 (DSOC-06) : la note clinique du dossier est gelée ; elle ne s'écrit plus ici (le contenu hérité
+    // reste lisible du seul psychologue jusqu'au cabinet). Une note envoyée est refusée.
     let note = trim_dossier_field(cmd.note_confidentielle, 8000)?;
-    if axes.is_empty() && contacts.is_empty() && note.is_empty() && !cmd.suivi_actif {
+    if !note.is_empty() {
+        return Err(DomainError::DossierPsyInvalide);
+    }
+    if axes.is_empty() && contacts.is_empty() && !cmd.suivi_actif {
         return Err(DomainError::DossierPsyInvalide);
     }
     Ok(DossierPsy {
@@ -347,7 +355,7 @@ mod tests {
             jour: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
             kind: EntretienPsyKind::Orientation,
             duree_minutes: 45,
-            note_confidentielle: "projet 3e pro".into(),
+            note_confidentielle: String::new(),
             signale_famille: true,
             actor_user_id: Uuid::new_v4(),
         })
@@ -386,7 +394,7 @@ mod tests {
             heure_fin: NaiveTime::from_hms_opt(14, 45, 0).unwrap(),
             kind: EntretienPsyKind::Famille,
             motif: "point orientation".into(),
-            note_interne: "préparer dossier".into(),
+            note_interne: String::new(),
             signale_famille: true,
             actor_user_id: Uuid::new_v4(),
         })
@@ -430,7 +438,7 @@ mod tests {
             eleve_id: Uuid::new_v4(),
             axes_suivi: "anxiété scolaire · orientation".into(),
             contacts_externes: "CMP Dr X".into(),
-            note_confidentielle: "hypothèse clinique".into(),
+            note_confidentielle: String::new(),
             suivi_actif: true,
             signale_famille: true,
             actor_user_id: Uuid::new_v4(),
@@ -441,5 +449,56 @@ mod tests {
         assert!(v.contacts_externes.is_empty());
         assert_eq!(v.axes_suivi, "anxiété scolaire · orientation");
         assert!(v.suivi_actif);
+    }
+
+    /// Socle 36, SO0 (DSOC-06, R-SOC5) : aucune note clinique ne s'écrit plus dans la base principale.
+    #[test]
+    fn notes_cliniques_gelees() {
+        let entretien = |note: &str| {
+            plan_creer_entretien_psy(CreerEntretienPsy {
+                etablissement_id: Uuid::new_v4(),
+                eleve_id: Uuid::new_v4(),
+                jour: NaiveDate::from_ymd_opt(2026, 10, 13).unwrap(),
+                kind: EntretienPsyKind::Individuel,
+                duree_minutes: 30,
+                note_confidentielle: note.into(),
+                signale_famille: false,
+                actor_user_id: Uuid::new_v4(),
+            })
+        };
+        assert!(entretien("").is_ok(), "un entretien se saisit sans note");
+        assert_eq!(entretien("une note").unwrap_err(), DomainError::EntretienPsyInvalide);
+
+        let rdv = |note: &str| {
+            plan_creer_rdv_psy(CreerRdvPsy {
+                etablissement_id: Uuid::new_v4(),
+                eleve_id: Uuid::new_v4(),
+                jour: NaiveDate::from_ymd_opt(2026, 10, 20).unwrap(),
+                heure_debut: NaiveTime::from_hms_opt(14, 0, 0).unwrap(),
+                heure_fin: NaiveTime::from_hms_opt(14, 45, 0).unwrap(),
+                kind: EntretienPsyKind::Individuel,
+                motif: String::new(),
+                note_interne: note.into(),
+                signale_famille: false,
+                actor_user_id: Uuid::new_v4(),
+            })
+        };
+        assert!(rdv("").is_ok());
+        assert_eq!(rdv("à préparer").unwrap_err(), DomainError::RdvPsyInvalide);
+
+        let dossier = |note: &str| {
+            plan_upsert_dossier_psy(UpsertDossierPsy {
+                etablissement_id: Uuid::new_v4(),
+                eleve_id: Uuid::new_v4(),
+                axes_suivi: "orientation".into(),
+                contacts_externes: String::new(),
+                note_confidentielle: note.into(),
+                suivi_actif: true,
+                signale_famille: false,
+                actor_user_id: Uuid::new_v4(),
+            })
+        };
+        assert!(dossier("").is_ok());
+        assert_eq!(dossier("hypothèse").unwrap_err(), DomainError::DossierPsyInvalide);
     }
 }

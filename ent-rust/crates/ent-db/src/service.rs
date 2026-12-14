@@ -6382,6 +6382,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
+    /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
+    /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
+    /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
+    pub(crate) async fn famille_autorisee_psy(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let ok: bool = sqlx::query_scalar("SELECT ent_sui_famille_autorisee($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ok)
+    }
+
     pub async fn eleves_lies(
         &self,
         etablissement_id: Uuid,
@@ -16106,12 +16126,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: entretien.id,
                 eleve_id: Some(entretien.eleve_id),
-                payload: json!({
-                    "kind": entretien.kind.as_str(),
-                    "jour": entretien.jour.to_string(),
-                    "duree_minutes": entretien.duree_minutes,
-                    "signale_famille": entretien.signale_famille,
-                }),
+                // Socle 36, SO0 (DSOC-04, R-SOC16) : événement muet, ni nature, ni jour, ni durée.
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16144,10 +16160,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16219,10 +16232,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(dossier.eleve_id),
-                payload: json!({
-                    "suivi_actif": dossier.suivi_actif,
-                    "signale_famille": dossier.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16245,10 +16255,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -16317,10 +16324,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if parsed != Role::Parent {
                 return Err(EntDbError::Forbidden);
             }
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -16342,71 +16346,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "pdf",
-                    "octets": bytes.len(),
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
         Ok(bytes)
-    }
-
-    /// Envoie le courrier d'orientation PDF aux parents (SMTP dry-run / live).
-    pub async fn envoyer_courrier_orientation_psy_for_actor(
-        &self,
-        etablissement_id: Uuid,
-        actor_user_id: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-    ) -> Result<usize, EntDbError> {
-        self.exiger_module_sante(etablissement_id).await?;
-        if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
-            .await?
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        let dossier = self
-            .psy
-            .get_dossier(etablissement_id, eleve_id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
-        // Socle 8 N0a (E4) : plus de pièce jointe (suivi psychologique, C3) ; le courrier reste
-        // téléchargeable après authentification par la route dédiée.
-        let (_bytes, sujet, corps) = self
-            .build_courrier_orientation_psy_pdf(etablissement_id, eleve_id)
-            .await?;
-        let n = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "courrier_psy",
-                &sujet,
-                &corps,
-                "psy_dossier",
-                dossier.id,
-                Some(actor_user_id),
-                vec![],
-            )
-            .await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id,
-                type_name: types::PSY_COURRIER.to_string(),
-                aggregate: AggregateKind::Psy,
-                aggregate_id: dossier.id,
-                eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "smtp",
-                    "mails": n,
-                }),
-                actor_user_id: Some(actor_user_id.to_string()),
-            })
-            .await?;
-        Ok(n)
     }
 
     pub async fn creer_rdv_psy_for_actor(
@@ -16441,14 +16385,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: rdv.id,
                 eleve_id: Some(rdv.eleve_id),
-                payload: json!({
-                    "kind": rdv.kind.as_str(),
-                    "jour": rdv.jour.to_string(),
-                    "heure_debut": rdv.heure_debut.format("%H:%M").to_string(),
-                    "heure_fin": rdv.heure_fin.format("%H:%M").to_string(),
-                    "statut": rdv.statut.as_str(),
-                    "signale_famille": rdv.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16495,10 +16432,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: updated.id,
                 eleve_id: Some(updated.eleve_id),
-                payload: json!({
-                    "statut": updated.statut.as_str(),
-                    "action": "statut",
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16531,10 +16465,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
