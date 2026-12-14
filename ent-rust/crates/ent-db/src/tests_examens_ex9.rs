@@ -89,5 +89,5 @@ async fn ex9_fraude_rapport_signatures_suites() {
     // Garde SQL : les faits ne se réécrivent pas, rien ne se supprime.
     assert!(sqlx::query("UPDATE ent_exa_fraude SET constat = 'autre' WHERE id = $1").bind(id).execute(pool).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_exa_fraude WHERE id = $1").bind(id).execute(pool).await.is_err());
-    assert!(sqlx::query("UPDATE ent_exa_fraude SET etat = 'clos' WHERE id = $1").bind(id).execute(pool).await.is_err());
+    assert!(sqlx::query("UPDATE ent_exa_fraude SET etat = 'rapporte', clos_le = NULL, decision = NULL, decision_motif = NULL, clos_par = NULL WHERE id = $1").bind(id).execute(pool).await.is_err());
 }
