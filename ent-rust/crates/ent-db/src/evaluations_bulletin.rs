@@ -1051,80 +1051,6 @@ fn nettoyer_nom(s: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn noms_et_empreinte() {
-        assert_eq!(nettoyer_nom("Élève/../4B"), "l-ve----4b");
-        assert_eq!(nettoyer_nom("///"), "x");
-        assert_eq!(empreinte(b"abc").len(), 64);
-    }
-
-    fn contenu_test(n: usize) -> BulletinContenuDto {
-        BulletinContenuDto {
-            etablissement: "Collège Saint-Étienne".into(),
-            eleve_nom: "Élève".into(),
-            eleve_prenom: "Hélène".into(),
-            classe: "4ᵉ B".into(),
-            periode_code: "T1".into(),
-            periode_libelle: "Trimestre 1".into(),
-            date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
-            date_fin: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
-            arrondi: "centième".into(),
-            lignes: (0..n)
-                .map(|i| BulletinLigneDto {
-                    matiere: format!("Matière {i:02} — Français œuvres"),
-                    coef: 1.5,
-                    moyenne: Some(12.5),
-                    moyenne_classe: Some(11.0),
-                    min: Some(4.0),
-                    max: Some(19.5),
-                    appreciation: Some(
-                        "Élève sérieux, à l'écoute ; progrès réguliers en français, œuvre soignée. \
-                         Poursuivre l'effort et soigner la présentation des évaluations écrites."
-                            .into(),
-                    ),
-                })
-                .collect(),
-            moyenne_generale: Some(12.5),
-            moyenne_generale_classe: Some(11.0),
-            appreciation_generale: Some("Très bon trimestre — félicitations méritées.".into()),
-            conseil: Some(BulletinConseilDto {
-                appreciation: "Ensemble très satisfaisant.".into(),
-                mention: Some("felicitations".into()),
-                decision_code: Some("passage".into()),
-                avis_orientation: Some("Seconde générale".into()),
-            }),
-            absences: 3,
-            absences_non_justifiees: 1,
-            retards: 2,
-            version: 2,
-            motif: Some("Correction d'une note saisie à tort".into()),
-        }
-    }
-
-    #[test]
-    fn bulletin_pdf_accents_lisibles_et_tableau_sur_trois_pages() {
-        use ent_pdf::releve::{texte, texte_des_pages, verifier_structure};
-        let pdf = rendre_bulletin_pdf(&contenu_test(40));
-        verifier_structure(&pdf);
-        let t = texte(&pdf).replace('\n', " ");
-        assert!(t.contains("Collège Saint-Étienne — Bulletin scolaire"), "{t}");
-        assert!(t.contains("Élève : Hélène Élève · Classe : 4ᵉ B"), "{t}");
-        assert!(t.contains("Décision : Passage") && t.contains("Mention : Félicitations"));
-        assert!(t.contains("Vie scolaire : 3 absence(s) dont 1 non justifiée(s), 2 retard(s)"));
-        let pages = texte_des_pages(&pdf);
-        assert!(pages.len() >= 3, "{} pages", pages.len());
-        for p in &pages {
-            assert!(p.contains("Matière\nCoef."), "en-tête du tableau répété");
-        }
-        // Rendu déterministe : l'empreinte d'un même instantané ne bouge pas.
-        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40)));
-    }
-}
-
 // ───────────────────────────── Demande d'explication (socle 23, BUL-260) ─────────────────────────────
 
 const CIBLES_DEMANDE: [&str; 4] = ["appreciation", "mention", "moyenne", "autre"];
@@ -1328,5 +1254,79 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(demande_de(ligne))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noms_et_empreinte() {
+        assert_eq!(nettoyer_nom("Élève/../4B"), "l-ve----4b");
+        assert_eq!(nettoyer_nom("///"), "x");
+        assert_eq!(empreinte(b"abc").len(), 64);
+    }
+
+    fn contenu_test(n: usize) -> BulletinContenuDto {
+        BulletinContenuDto {
+            etablissement: "Collège Saint-Étienne".into(),
+            eleve_nom: "Élève".into(),
+            eleve_prenom: "Hélène".into(),
+            classe: "4ᵉ B".into(),
+            periode_code: "T1".into(),
+            periode_libelle: "Trimestre 1".into(),
+            date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            date_fin: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+            arrondi: "centième".into(),
+            lignes: (0..n)
+                .map(|i| BulletinLigneDto {
+                    matiere: format!("Matière {i:02} — Français œuvres"),
+                    coef: 1.5,
+                    moyenne: Some(12.5),
+                    moyenne_classe: Some(11.0),
+                    min: Some(4.0),
+                    max: Some(19.5),
+                    appreciation: Some(
+                        "Élève sérieux, à l'écoute ; progrès réguliers en français, œuvre soignée. \
+                         Poursuivre l'effort et soigner la présentation des évaluations écrites."
+                            .into(),
+                    ),
+                })
+                .collect(),
+            moyenne_generale: Some(12.5),
+            moyenne_generale_classe: Some(11.0),
+            appreciation_generale: Some("Très bon trimestre — félicitations méritées.".into()),
+            conseil: Some(BulletinConseilDto {
+                appreciation: "Ensemble très satisfaisant.".into(),
+                mention: Some("felicitations".into()),
+                decision_code: Some("passage".into()),
+                avis_orientation: Some("Seconde générale".into()),
+            }),
+            absences: 3,
+            absences_non_justifiees: 1,
+            retards: 2,
+            version: 2,
+            motif: Some("Correction d'une note saisie à tort".into()),
+        }
+    }
+
+    #[test]
+    fn bulletin_pdf_accents_lisibles_et_tableau_sur_trois_pages() {
+        use ent_pdf::releve::{texte, texte_des_pages, verifier_structure};
+        let pdf = rendre_bulletin_pdf(&contenu_test(40));
+        verifier_structure(&pdf);
+        let t = texte(&pdf).replace('\n', " ");
+        assert!(t.contains("Collège Saint-Étienne — Bulletin scolaire"), "{t}");
+        assert!(t.contains("Élève : Hélène Élève · Classe : 4ᵉ B"), "{t}");
+        assert!(t.contains("Décision : Passage") && t.contains("Mention : Félicitations"));
+        assert!(t.contains("Vie scolaire : 3 absence(s) dont 1 non justifiée(s), 2 retard(s)"));
+        let pages = texte_des_pages(&pdf);
+        assert!(pages.len() >= 3, "{} pages", pages.len());
+        for p in &pages {
+            assert!(p.contains("Matière\nCoef."), "en-tête du tableau répété");
+        }
+        // Rendu déterministe : l'empreinte d'un même instantané ne bouge pas.
+        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40)));
     }
 }
