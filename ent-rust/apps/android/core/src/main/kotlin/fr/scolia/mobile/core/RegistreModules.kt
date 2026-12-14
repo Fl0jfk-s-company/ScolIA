@@ -10,6 +10,7 @@ object RegistreModules {
         DECLARATION_DOCUMENTS,
         DECLARATION_ECRIRE_FAMILLE,
         DECLARATION_EXAMENS,
+        DECLARATION_FACTURES,
         DECLARATION_FIN_SEANCE,
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,

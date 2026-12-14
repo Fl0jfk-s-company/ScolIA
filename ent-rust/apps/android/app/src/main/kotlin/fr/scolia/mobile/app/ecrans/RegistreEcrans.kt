@@ -12,6 +12,7 @@ object RegistreEcrans {
         ecranDocuments,
         ecranEcrireFamille,
         ecranExamens,
+        ecranFactures,
         ecranFinSeance,
         ecranPersonnesAutorisees,
         ecranNotifications,
