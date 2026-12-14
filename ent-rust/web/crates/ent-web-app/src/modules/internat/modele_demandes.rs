@@ -3,11 +3,15 @@
 //! qui peut trancher, élèves protégés jamais nommés).
 
 use chrono::{DateTime, Utc};
-use ent_types::internat_rentree::{CapaciteUniteDto, TableauRentreeLigneDto};
+use ent_types::internat_rentree::{
+    AcceptationChambreDto, CapaciteUniteDto, ChambreProposeeDto, ClotureDto, PlaceAccepteeDto,
+    TableauRentreeLigneDto,
+};
 use ent_types::internat_securite::PresentNuitDto;
 use ent_types::internat_sorties::{AbsenceDto, SortieDto};
 use ent_types::internat_vie::{EvenementDto, LiaisonDto};
 use ent_web_ui::TonEtat;
+use uuid::Uuid;
 
 use crate::noyau::temps::a_paris;
 
@@ -294,6 +298,46 @@ pub fn texte_liaison(l: &LiaisonDto) -> String {
     }
 }
 
+/// Les places d'une chambre proposée, telles que le serveur attend leur acceptation (accessibilité : réglée à part).
+pub fn acceptation(annee_id: Uuid, c: &ChambreProposeeDto) -> AcceptationChambreDto {
+    AcceptationChambreDto {
+        annee_id,
+        places: c
+            .places
+            .iter()
+            .map(|p| PlaceAccepteeDto {
+                eleve_id: p.eleve_id,
+                lit_id: p.lit_id,
+                besoin_accessibilite: c.accessible_pmr,
+            })
+            .collect(),
+    }
+}
+
+/// « Chambre 12 (garçons, 2 déjà logés, 3 places proposées) ».
+pub fn resume_chambre(c: &ChambreProposeeDto) -> String {
+    format!(
+        "Chambre {} ({}{}, {} déjà logé(s), {} place(s) proposée(s))",
+        c.chambre_code,
+        c.public,
+        if c.accessible_pmr { ", accessible" } else { "" },
+        c.deja_occupes,
+        c.places.len()
+    )
+}
+
+/// Message après une clôture d'année.
+pub fn message_cloture_annee(c: &ClotureDto) -> String {
+    if c.deja_close {
+        "L'année était déjà close : rien n'a changé.".to_string()
+    } else {
+        format!(
+            "Année close : {} affectation(s) terminée(s), {} séjour(s) resynchronisé(s).",
+            c.affectations_closes, c.sejours_resynchronises
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,5 +530,40 @@ mod tests {
             ..p
         };
         assert_eq!(nom_participant(&p2), "Élève protégé");
+    }
+
+    #[test]
+    fn acceptation_et_clôture() {
+        use ent_types::internat_rentree::PlaceProposeeDto;
+        let c = ChambreProposeeDto {
+            chambre_id: Uuid::from_u128(1),
+            chambre_code: "12".into(),
+            public: "garcons".into(),
+            accessible_pmr: true,
+            deja_occupes: 1,
+            places: vec![PlaceProposeeDto {
+                eleve_id: Uuid::from_u128(2),
+                nom: None,
+                prenom: None,
+                niveau: None,
+                lit_id: Uuid::from_u128(3),
+                lit_numero: 1,
+                raisons: vec![],
+            }],
+        };
+        let a = acceptation(Uuid::from_u128(9), &c);
+        assert_eq!(a.places.len(), 1);
+        assert!(a.places[0].besoin_accessibilite);
+        assert!(resume_chambre(&c).contains("accessible"));
+        let mut r = ClotureDto {
+            annee_id: Uuid::from_u128(9),
+            fin: chrono::NaiveDate::from_ymd_opt(2027, 7, 4).unwrap(),
+            affectations_closes: 40,
+            sejours_resynchronises: 3,
+            deja_close: false,
+        };
+        assert!(message_cloture_annee(&r).contains("40 affectation"));
+        r.deja_close = true;
+        assert!(message_cloture_annee(&r).contains("déjà close"));
     }
 }

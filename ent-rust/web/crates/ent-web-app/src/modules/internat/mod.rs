@@ -10,12 +10,14 @@
 //! serveur juge (périmètre, état de l'appel, élèves protégés jamais nommés). Un appel clos ne se corrige pas ici
 //! (une correction demande un motif codé, R-IT17). Logique pure : `modele.rs`.
 
+pub mod confirme;
 pub mod demandes;
 pub mod modele;
 pub mod modele_demandes;
 pub mod nuit;
 pub mod presents;
 pub mod rentree;
+pub mod rentree_gestes;
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};

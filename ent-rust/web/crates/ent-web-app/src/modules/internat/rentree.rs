@@ -6,7 +6,7 @@
 //! ce sont des gestes lourds qui demandent une confirmation propre.
 
 use chrono::NaiveDate;
-use ent_web_ui::{Badge, EnTetePage, Selection, Squelette, Statistique};
+use ent_web_ui::{Badge, EnTetePage, LienBouton, Selection, Squelette, Statistique, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -30,6 +30,11 @@ pub fn PageRentreeInternat() -> impl IntoView {
             titre="Rentrée de l'internat".to_string()
             sous_titre="Les lits disponibles et l'état de chaque interne : logé, à reconduire, installation à réserver.".to_string()
         />
+        <p>
+            <LienBouton href="/web/internat/rentree/gestes".to_string() variante=Variante::Secondaire>
+                "Reconduire, répartir, clore l'année"
+            </LienBouton>
+        </p>
         {move || match jour.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(j) => view! { <BlocCapacite jour=j/> <BlocTableau/> }.into_any(),
