@@ -645,6 +645,8 @@ jobs:
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
+        env:
+          CARGO_BUILD_JOBS: 2   # 2026-12-14 : trois fois « runner reçoit un signal d'arrêt » à l'édition de liens d'ent-api (mémoire)
         run: cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
