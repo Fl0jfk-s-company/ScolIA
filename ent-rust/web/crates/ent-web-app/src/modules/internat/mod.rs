@@ -13,10 +13,12 @@
 pub mod confirme;
 pub mod demandes;
 pub mod exercices;
+pub mod famille;
 pub mod groupes;
 pub mod modele;
 pub mod modele_demandes;
 pub mod modele_exercices;
+pub mod modele_famille;
 pub mod modele_groupes;
 pub mod nuit;
 pub mod presents;

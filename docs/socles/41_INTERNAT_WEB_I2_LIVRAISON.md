@@ -19,3 +19,15 @@ Statut : implémenté et testé en unitaire (logique pure) ; non validé en navi
 - `/web/internat/nuit` : sorties courtes encore attendues, faits de liaison avec le jour, événements déclarés ; chaque bloc dit sa propre erreur. Un événement hors de la portée de l'acteur n'apparaît que comme accusé minimal ; le texte libre de liaison n'est montré que s'il est rendu par le serveur.
 - `/web/internat/rentree` : capacité des lits par unité à la date du jour et tableau de rentrée par année (logé, à reconduire, installation à réserver).
 - Toujours non couvert : saisie de la liaison et des événements, demande de sortie par la famille, correspondants et tiers, sorties de groupe, répartition, reconductions et clôture d'année, exercices d'évacuation.
+
+## PR 2 : gestes et saisie
+
+Chaque geste qui engage passe par une confirmation (`BoutonConfirme`) ; le serveur reste juge des droits, des accords et des périmètres.
+
+- `/web/internat/rentree/gestes` : reconductions (aucune tacite), répartition proposée puis acceptée chambre par chambre, clôture d'année (confirmation, ne se défait pas).
+- `/web/internat/saisie` : fait de liaison (élève choisi parmi les présents, code, texte sans information de santé) et déclaration d'événement ; sur `/web/internat/nuit`, gestes « à revoir », « signaler au professeur principal », transmettre un événement, demander une intervention.
+- `/web/internat/groupes` et `/groupes/:id` : sorties de groupe (brouillon, soumission, décision de la direction avec motif codé, annulation, invitation d'un élève, appels de départ et de retour, clôture avec bilan).
+- `/web/internat/exercices` : exercices à faire par bâtiment, registre sur douze mois, enregistrement (évacuation, confinement, alerte réelle).
+- `/web/famille/internat` : la famille annonce une absence (régularisation avec motif si la nuit est passée), demande une sortie seule, annule, voit correspondants et tiers autorisés en lecture. Entrée de menu pour les comptes famille.
+
+Non couvert, à traiter plus tard : désigner ou suspendre un correspondant et poser un tiers autorisé (demandent un sélecteur de personnes autorisées du socle 4), opposition d'un titulaire et réponse aux accords de sorties de groupe côté famille, accord hors ligne, remplacement d'un accompagnateur, masquer un fait de liaison (motif codé), temps du soir (étude, activités), vigilances, réservations d'installation côté famille, saisie des vœux de rentrée.
