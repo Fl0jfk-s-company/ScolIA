@@ -10,7 +10,10 @@
 //! serveur juge (périmètre, état de l'appel, élèves protégés jamais nommés). Un appel clos ne se corrige pas ici
 //! (une correction demande un motif codé, R-IT17). Logique pure : `modele.rs`.
 
+pub mod demandes;
 pub mod modele;
+pub mod modele_demandes;
+pub mod presents;
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
@@ -58,6 +61,10 @@ pub fn PageInternat() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(n) => view! {
                 <p class="texte-attenue">{format!("Nuit du {}", date_longue(n))}</p>
+                <nav aria-label="Autres écrans de l'internat" class="ui-actions">
+                    <LienBouton href="/web/internat/demandes".to_string() variante=Variante::Secondaire>"Absences et sorties à traiter"</LienBouton>
+                    <LienBouton href="/web/internat/presents".to_string() variante=Variante::Secondaire>"Présents de la nuit"</LienBouton>
+                </nav>
                 <SectionOuverture nuit=n version=version/>
                 <SectionAppels nuit=n version=version/>
                 <SectionCas nuit=n/>

@@ -8,6 +8,8 @@ use ent_types::internat_nuit::{
     AppelDto, AppelOuvertureDto, AppelVueDto, CasDto, ClotureResultatDto, PointageResultatDto,
     PointageSaisieDto, ToutPresentSaisieDto, ValidationResultatDto,
 };
+use ent_types::internat_securite::PresentsNuitDto;
+use ent_types::internat_sorties::{AbsenceDto, DecisionDto, SortieDto, TrancheDto};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -87,6 +89,84 @@ impl ApiClient {
     /// `GET /internat/cas?nuit=` : les cas de la nuit.
     pub async fn internat_cas(&self, nuit: NaiveDate) -> Result<Vec<CasDto>, ApiError> {
         self.appel(Methode::Get, &format!("/internat/cas?nuit={nuit}"), None)
+            .await
+    }
+
+    /// `GET /internat/absences/a-traiter` : absences annoncées à décider ou à arbitrer.
+    pub async fn internat_absences_a_traiter(&self) -> Result<Vec<AbsenceDto>, ApiError> {
+        self.appel(Methode::Get, "/internat/absences/a-traiter", None)
+            .await
+    }
+
+    /// `GET /internat/sorties/a-traiter` : sorties demandées, retards en attente, blocages.
+    pub async fn internat_sorties_a_traiter(&self) -> Result<Vec<SortieDto>, ApiError> {
+        self.appel(Methode::Get, "/internat/sorties/a-traiter", None)
+            .await
+    }
+
+    /// `POST /internat/absences/{id}/decision`.
+    pub async fn internat_decider_absence(
+        &self,
+        id: Uuid,
+        corps: &DecisionDto,
+    ) -> Result<AbsenceDto, ApiError> {
+        let v = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/internat/absences/{id}/decision"),
+            Some(v),
+        )
+        .await
+    }
+
+    /// `POST /internat/sorties/{id}/decision`.
+    pub async fn internat_decider_sortie(
+        &self,
+        id: Uuid,
+        corps: &DecisionDto,
+    ) -> Result<SortieDto, ApiError> {
+        let v = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/internat/sorties/{id}/decision"),
+            Some(v),
+        )
+        .await
+    }
+
+    /// `POST /internat/absences/{id}/arbitrage` : la direction tranche une opposition.
+    pub async fn internat_trancher_absence(
+        &self,
+        id: Uuid,
+        corps: &TrancheDto,
+    ) -> Result<AbsenceDto, ApiError> {
+        let v = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/internat/absences/{id}/arbitrage"),
+            Some(v),
+        )
+        .await
+    }
+
+    /// `POST /internat/sorties/{id}/arbitrage`.
+    pub async fn internat_trancher_sortie(
+        &self,
+        id: Uuid,
+        corps: &TrancheDto,
+    ) -> Result<SortieDto, ApiError> {
+        let v = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/internat/sorties/{id}/arbitrage"),
+            Some(v),
+        )
+        .await
+    }
+
+    /// `GET /internat/securite/presents` : la liste des présents de nuit, horodatée.
+    pub async fn internat_presents(&self) -> Result<PresentsNuitDto, ApiError> {
+        self.appel(Methode::Get, "/internat/securite/presents", None)
             .await
     }
 }
