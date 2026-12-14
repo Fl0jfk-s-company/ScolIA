@@ -132,6 +132,6 @@ suspend fun ApiClient.financesFamille(): EspaceFinancesFamille =
     get(FacturesFamille.CHEMIN, EspaceFinancesFamille.serializer())
 
 /** Mes factures (socle 24) : lecture seule, pour les familles. */
-val MODULE_FACTURES = Module("FACTURES", "Mes factures", 197, "liste")
+val MODULE_FACTURES = Module("FACTURES", "Mes factures", 198, "liste")
 
 val DECLARATION_FACTURES = declarer(MODULE_FACTURES) { it.profil == Profil.FAMILLE }

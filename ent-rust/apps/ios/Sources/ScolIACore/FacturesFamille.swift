@@ -136,7 +136,7 @@ public extension ApiClient {
 
 extension Module {
     /// Mes factures (socle 24) : lecture seule, pour les familles.
-    public static let factures = Module(id: "factures", titre: "Mes factures", ordre: 197, symbole: "eurosign.circle")
+    public static let factures = Module(id: "factures", titre: "Mes factures", ordre: 198, symbole: "eurosign.circle")
 }
 
 extension DeclarationModule {
