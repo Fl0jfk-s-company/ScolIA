@@ -163,7 +163,7 @@ impl PgEnt {
         if !NATURES_ENTRETIEN.contains(&nature) || !(5..=480).contains(&duree_minutes) {
             return Err(refus("nature ou durée invalide"));
         }
-        let aujourdhui = Utc::now().date_naive();
+        let aujourdhui = domain_eleve::horloge::jour_paris();
         if le > aujourdhui || le < aujourdhui - Duration::days(60) {
             return Err(refus("jour invalide : pas dans le futur, 60 jours au plus"));
         }

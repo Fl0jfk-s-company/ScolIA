@@ -304,7 +304,7 @@ impl PgEnt {
             "SELECT s.id, s.eleve_id, s.motif_code, s.ouverte_le, \
                     (SELECT r.referent_user_id FROM ent_sui_veille_referent r WHERE r.etablissement_id = s.etablissement_id AND r.situation_id = s.id ORDER BY r.le DESC, r.id DESC LIMIT 1), \
                     (SELECT count(*) FROM ent_sui_veille_action a WHERE a.etablissement_id = s.etablissement_id AND a.situation_id = s.id AND a.faite_le IS NULL), \
-                    (SELECT count(*) FROM ent_sui_veille_action a WHERE a.etablissement_id = s.etablissement_id AND a.situation_id = s.id AND a.faite_le IS NULL AND a.echeance < current_date) \
+                    (SELECT count(*) FROM ent_sui_veille_action a WHERE a.etablissement_id = s.etablissement_id AND a.situation_id = s.id AND a.faite_le IS NULL AND a.echeance < ent_aujourdhui_etab(s.etablissement_id)) \
                FROM ent_sui_veille_situation s \
               WHERE s.etablissement_id = $1 AND NOT EXISTS (SELECT 1 FROM ent_sui_veille_cloture c WHERE c.etablissement_id = s.etablissement_id AND c.situation_id = s.id) \
               ORDER BY s.ouverte_le, s.id LIMIT 300",
