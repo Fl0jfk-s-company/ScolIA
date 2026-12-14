@@ -8,8 +8,8 @@ import kotlinx.serialization.builtins.ListSerializer
 // Sources : `ent-types/src/evaluations.rs` (`BulletinDto`, `BulletinDetailDto`, `BulletinContenuDto`), routes
 // `GET /evaluations/eleves/{id}/bulletins` et `GET /evaluations/bulletins/{id}` : la famille ne reçoit que les
 // versions **publiées** (le serveur juge le lien parent-enfant et le droit de recevoir les bulletins). **Lecture
-// seule** : rien n'est recalculé, aucun cache hors ligne (données d'élève). Le PDF et la demande d'explication
-// restent sur le web.
+// seule** : rien n'est recalculé, aucun cache hors ligne (données d'élève). Le PDF est rendu dans l'appli ; la demande
+// d'explication (BUL-260) passe par `POST /evaluations/bulletins/{id}/demandes` (la réponse du personnel est lue ici).
 
 @Serializable
 data class BulletinEleve(
@@ -57,11 +57,53 @@ data class ContenuBulletin(
 @Serializable
 data class DetailBulletin(val bulletin: BulletinEleve, val contenu: ContenuBulletin)
 
+@Serializable
+data class DemandeExplication(
+    val id: String,
+    @SerialName("bulletin_id") val bulletinId: String = "",
+    val cible: String = "autre",
+    val matiere: String? = null,
+    val message: String = "",
+    val etat: String = "ouverte",
+    val reponse: String? = null,
+    @SerialName("cree_le") val creeLe: String? = null,
+)
+
+@Serializable
+data class SaisieDemandeExplication(val cible: String, val matiere: String? = null, val message: String)
+
 /** Logique d'écran pure (testée hors Android). Le serveur décide de tout ; l'appli n'affiche que le bulletin figé. */
 object BulletinsScolaires {
     const val PREFIXE_CHEMINS = "/evaluations/"
 
-    const val MENTION_WEB = "La demande d'explication sur une appréciation se fait pour l'instant sur le web."
+    const val LONGUEUR_MESSAGE = 1000
+    const val LONGUEUR_MATIERE = 120
+
+    /** Les objets d'une demande (mêmes valeurs que le serveur). */
+    val CIBLES = listOf(
+        "appreciation" to "Une appréciation",
+        "mention" to "La mention",
+        "moyenne" to "Une moyenne",
+        "autre" to "Autre chose",
+    )
+
+    fun libelleCible(c: String): String = CIBLES.firstOrNull { it.first == c }?.second ?: "Autre chose"
+
+    /** Corps à envoyer, ou `null` si le message est vide ou trop long (le serveur juge de toute façon). */
+    fun composer(cible: String, matiere: String, message: String): SaisieDemandeExplication? {
+        val m = message.trim()
+        if (m.isEmpty() || m.length > LONGUEUR_MESSAGE) return null
+        val k = if (CIBLES.any { it.first == cible }) cible else "autre"
+        return SaisieDemandeExplication(k, matiere.trim().take(LONGUEUR_MATIERE).ifEmpty { null }, m)
+    }
+
+    /** Ligne d'état d'une demande : en attente, ou réponse du personnel. */
+    fun etat(d: DemandeExplication): String = if (d.etat == "repondue") "Réponse reçue" else "En attente de réponse"
+
+    fun intitule(d: DemandeExplication): String =
+        libelleCible(d.cible) + (d.matiere?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+
+    const val MENTION_SANTE = "Ne donnez pas d'information de santé dans ce message."
 
     const val MESSAGE_PDF_ILLISIBLE = "Le bulletin n'a pas pu être affiché."
 
@@ -112,6 +154,19 @@ suspend fun ApiClient.detailBulletin(id: String): DetailBulletin =
 
 /** `GET /evaluations/bulletins/{id}/pdf` : octets du PDF, en mémoire seulement ; le serveur juge le droit (404 neutre sinon). */
 suspend fun ApiClient.bulletinPdf(id: String): ByteArray = getOctets(BulletinsScolaires.pdf(id))
+
+/** `GET /evaluations/bulletins/{id}/demandes` : mes demandes d'explication sur ce bulletin, et les réponses. */
+suspend fun ApiClient.demandesBulletin(id: String): List<DemandeExplication> =
+    get("/evaluations/bulletins/${ApiClient.seg(id)}/demandes", ListSerializer(DemandeExplication.serializer()))
+
+/** `POST /evaluations/bulletins/{id}/demandes` : pose une demande (clé d'idempotence rejouée en cas de doute). */
+suspend fun ApiClient.demanderExplication(id: String, corps: SaisieDemandeExplication, cle: String? = null): DemandeExplication =
+    post(
+        "/evaluations/bulletins/${ApiClient.seg(id)}/demandes",
+        json.encodeToString(SaisieDemandeExplication.serializer(), corps),
+        DemandeExplication.serializer(),
+        cle = cle,
+    )
 
 // ---------- Module (registre) ----------
 

@@ -180,6 +180,8 @@ mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v0;
 #[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_demande;
+#[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1_revue;

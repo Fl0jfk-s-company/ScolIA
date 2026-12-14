@@ -299,6 +299,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
                     <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
                     <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
+                    <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>
                     // Socle 21, lot V10 : pilotage, évaluations communes, charge d'évaluations.
                     <Route path=path!("evaluations/pilotage") view=modules::evaluations_pilotage::PagePilotage/>
                     <Route path=path!("evaluations/communes") view=modules::evaluations_pilotage::PageCommunes/>

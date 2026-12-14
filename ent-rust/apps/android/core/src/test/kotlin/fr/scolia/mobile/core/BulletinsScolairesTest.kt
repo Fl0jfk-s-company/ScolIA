@@ -64,4 +64,22 @@ class BulletinsScolairesTest {
         )
         assertEquals("—", BulletinsScolaires.note(null))
     }
+
+    @Test
+    fun demande_d_explication_composition_et_appels() = runTest {
+        assertEquals(null, BulletinsScolaires.composer("mention", "", "   "))
+        assertEquals(null, BulletinsScolaires.composer("mention", "", "x".repeat(1001)))
+        val c = BulletinsScolaires.composer("inconnue", " Français ", " Pourquoi ? ")!!
+        assertEquals(SaisieDemandeExplication("autre", "Français", "Pourquoi ?"), c)
+        assertEquals(null, BulletinsScolaires.composer("mention", "  ", "ok")!!.matiere)
+        val rep = """{"id":"d1","bulletin_id":"b2","eleve_id":"e1","cible":"appreciation","matiere":"Français","message":"Pourquoi ?","etat":"repondue","reponse":"Voici.","repondu_le":null,"cree_le":"2026-04-21T08:00:00Z"}"""
+        val s = FauxServeur(mapOf(
+            "GET /evaluations/bulletins/b2/demandes" to ReponseHttp(200, "[$rep]"),
+            "POST /evaluations/bulletins/b2/demandes" to ReponseHttp(200, rep),
+        ))
+        val l = client(s).demandesBulletin("b2")
+        assertEquals("Réponse reçue", BulletinsScolaires.etat(l[0]))
+        assertEquals("Une appréciation · Français", BulletinsScolaires.intitule(l[0]))
+        assertEquals("d1", client(s).demanderExplication("b2", c).id)
+    }
 }

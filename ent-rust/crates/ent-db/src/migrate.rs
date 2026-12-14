@@ -1092,6 +1092,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2774_examens_ex15_ceremonie"),
     // Socle 42 voyages (731 : date limite d'inscription et modalités de paiement ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("731_sortie_inscription_paiement"),
+    // Socle 23, lot B12 (2465 : demande d'explication sur un bulletin publié ; **fin de tableau**, règle 38). Fonction avec son `search_path`.
+    m!("2465_bulletins_demandes_explication"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

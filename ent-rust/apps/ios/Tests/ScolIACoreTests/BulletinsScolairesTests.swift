@@ -63,4 +63,22 @@ final class BulletinsScolairesTests: XCTestCase {
         ])
         XCTAssertEqual(BulletinsScolaires.note(nil), "—")
     }
+
+    func testDemandeDExplication() async throws {
+        XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: "   "))
+        XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: String(repeating: "x", count: 1001)))
+        let c = try XCTUnwrap(BulletinsScolaires.composer(cible: "inconnue", matiere: " Français ", message: " Pourquoi ? "))
+        XCTAssertEqual(c, SaisieDemandeExplication(cible: "autre", matiere: "Français", message: "Pourquoi ?"))
+        XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "  ", message: "ok")?.matiere)
+        let rep = #"{"id":"d1","bulletin_id":"b2","eleve_id":"e1","cible":"appreciation","matiere":"Français","message":"Pourquoi ?","etat":"repondue","reponse":"Voici.","repondu_le":null,"cree_le":"2026-04-21T08:00:00Z"}"#
+        let s = FauxServeur([
+            "GET /evaluations/bulletins/b2/demandes": (200, "[\(rep)]"),
+            "POST /evaluations/bulletins/b2/demandes": (200, rep),
+        ])
+        let l = try await client(s).demandesBulletin("b2")
+        XCTAssertEqual(BulletinsScolaires.etat(l[0]), "Réponse reçue")
+        XCTAssertEqual(BulletinsScolaires.intitule(l[0]), "Une appréciation · Français")
+        let d = try await client(s).demanderExplication("b2", c)
+        XCTAssertEqual(d.id, "d1")
+    }
 }
