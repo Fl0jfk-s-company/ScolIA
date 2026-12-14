@@ -11,6 +11,8 @@ object RegistreModules {
         DECLARATION_ECRIRE_FAMILLE,
         DECLARATION_EXAMENS,
         DECLARATION_FIN_SEANCE,
+        DECLARATION_INTERNAT_FAMILLE,
+        DECLARATION_INTERNAT_NUIT,
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,
         declarationRencontres,

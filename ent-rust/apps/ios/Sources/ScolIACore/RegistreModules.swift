@@ -9,6 +9,8 @@ public enum RegistreModules {
             .ecrireFamille,
             .examens,
             .finSeance,
+            .internatFamille,
+            .internatNuit,
             .personnesAutorisees,
             declarationNotifications,
             declarationRencontres,
