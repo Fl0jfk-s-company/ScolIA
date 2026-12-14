@@ -129,8 +129,46 @@ jobs:
       - name: Clippy (bloquant sur les avertissements)
         run: |
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
           cargo clippy --locked -p ent-types --all-targets -- -D warnings
+
+  backend-lint-labo:
+    name: Backend — clippy avec la feature labo
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "ent-rust -> target"
+          shared-key: backend-lint-labo
+      - name: Clippy labo (bloquant sur les avertissements)
+        run: cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
+
+  backend-build:
+    name: Backend — compilation production, séparation L4
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "ent-rust -> target"
+          shared-key: backend-build
       - name: "Compilation (profil production, SANS la feature labo)"
         run: cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -259,7 +297,7 @@ jobs:
   tests-labo:
     name: Backend — tests avec labo (tranche ${{ matrix.tranche }}/20)
     # Après clippy aussi : une PR qui échoue à clippy ne brûle plus ~400 min de runner en tests inutiles.
-    needs: [backend-archive, backend-lint]
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     runs-on: ubuntu-latest
     # 90 min (et non 60) : les tranches grossissent à chaque lot ; la tranche 1 du run 306 a passé ses 161 tests en 59 min 10 s puis a été coupée.
     timeout-minutes: 90
@@ -316,7 +354,7 @@ jobs:
   # de couverture ne regarde que les journaux `execution-labo*` et `execution-sans-labo*`.
   tests-rls-stricte:
     name: Backend — suites de domaine en RLS stricte (tranche ${{ matrix.tranche }}/12)
-    needs: [backend-archive, backend-lint]
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     if: github.ref == 'refs/heads/ENT'    # règle 27 : seul ENT rejoue la RLS stricte (les mêmes tests tournent en mode normal dans tests-labo)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -368,7 +406,7 @@ jobs:
 
   tests-sans-labo:
     name: Backend — tests sans la feature labo (404 labo / register, /login sans mot de passe)
-    needs: [backend-archive, backend-lint]
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     runs-on: ubuntu-latest
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     services:
@@ -415,7 +453,7 @@ jobs:
     # Nom conservé : c'est le contrôle que la règle 6 de PILOTAGE.md attend.
     name: Backend (clippy, compilation, tests)
     if: always() && github.event.pull_request.draft != true
-    needs: [backend-lint, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
+    needs: [backend-lint, backend-lint-labo, backend-build, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -490,9 +528,9 @@ jobs:
         if: always()
         run: |
           set -eu
-          echo "lint=${{ needs.backend-lint.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
+          echo "lint=${{ needs.backend-lint.result }} lint-labo=${{ needs.backend-lint-labo.result }} build=${{ needs.backend-build.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
           complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
-          for r in "${{ needs.backend-lint.result }}" "${{ needs.portee.result }}"; do
+          for r in "${{ needs.backend-lint.result }}" "${{ needs.backend-lint-labo.result }}" "${{ needs.backend-build.result }}" "${{ needs.portee.result }}"; do
             if [ "$r" != "success" ]; then
               echo "::error::un job requis n'est pas vert ($r) — voir les jobs ci-dessus"
               exit 1
