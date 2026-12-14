@@ -2,8 +2,8 @@ import Foundation
 
 // Bulletins scolaires de l'enfant, côté famille (socle 23, lot B12 « mes bulletins »), miroir de `BulletinsScolaires.kt`.
 // Sources : `ent-types/src/evaluations.rs`, routes `GET /evaluations/eleves/{id}/bulletins` et `GET /evaluations/bulletins/{id}` :
-// la famille ne reçoit que les versions **publiées**. **Lecture seule**, rien en cache hors ligne ; le PDF et la demande
-// d'explication restent sur le web.
+// la famille ne reçoit que les versions **publiées**. **Lecture seule** (hors la demande d'explication, BUL-260), rien en
+// cache hors ligne ; le PDF est rendu dans l'appli.
 
 public struct BulletinEleve: Decodable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -51,11 +51,60 @@ public struct DetailBulletin: Decodable, Equatable, Sendable {
     public let contenu: ContenuBulletin
 }
 
+public struct DemandeExplication: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let bulletinId: String?
+    public let cible: String?
+    public let matiere: String?
+    public let message: String?
+    public let etat: String?
+    public let reponse: String?
+    public let creeLe: String?
+    public init(id: String, bulletinId: String? = nil, cible: String? = "autre", matiere: String? = nil, message: String? = nil, etat: String? = "ouverte", reponse: String? = nil, creeLe: String? = nil) {
+        self.id = id; self.bulletinId = bulletinId; self.cible = cible; self.matiere = matiere; self.message = message
+        self.etat = etat; self.reponse = reponse; self.creeLe = creeLe
+    }
+}
+
+public struct SaisieDemandeExplication: Encodable, Equatable, Sendable {
+    public let cible: String
+    public let matiere: String?
+    public let message: String
+}
+
 /// Logique d'écran pure (testée hors iOS). Le serveur décide de tout ; l'appli n'affiche que le bulletin figé.
 public enum BulletinsScolaires {
     public static let prefixeChemins = "/evaluations/"
 
-    public static let mentionWeb = "La demande d'explication sur une appréciation se fait pour l'instant sur le web."
+    public static let longueurMessage = 1000
+    public static let longueurMatiere = 120
+    public static let mentionSante = "Ne donnez pas d'information de santé dans ce message."
+
+    /// Les objets d'une demande (mêmes valeurs que le serveur).
+    public static let cibles: [(code: String, libelle: String)] = [
+        ("appreciation", "Une appréciation"), ("mention", "La mention"), ("moyenne", "Une moyenne"), ("autre", "Autre chose"),
+    ]
+
+    public static func libelleCible(_ c: String?) -> String { cibles.first { $0.code == c }?.libelle ?? "Autre chose" }
+
+    /// Corps à envoyer, ou `nil` si le message est vide ou trop long (le serveur juge de toute façon).
+    public static func composer(cible: String, matiere: String, message: String) -> SaisieDemandeExplication? {
+        let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if m.isEmpty || m.count > longueurMessage { return nil }
+        let k = cibles.contains { $0.code == cible } ? cible : "autre"
+        let mat = String(matiere.trimmingCharacters(in: .whitespacesAndNewlines).prefix(longueurMatiere))
+        return SaisieDemandeExplication(cible: k, matiere: mat.isEmpty ? nil : mat, message: m)
+    }
+
+    public static func etat(_ d: DemandeExplication) -> String { d.etat == "repondue" ? "Réponse reçue" : "En attente de réponse" }
+
+    public static func intitule(_ d: DemandeExplication) -> String {
+        let m = d.matiere?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return libelleCible(d.cible) + (m.isEmpty ? "" : " · \(m)")
+    }
+
+    /// Même bulletin, même objet, même message : même clé tant que l'issue est incertaine (aucune demande en double).
+    public static func intention(_ id: String, _ c: SaisieDemandeExplication) -> String { "bulletin-demande:\(id):\(c.cible):\(c.message)" }
 
     public static let messagePdfIllisible = "Le bulletin n'a pas pu être affiché."
 
@@ -121,6 +170,12 @@ public extension ApiClient {
     func bulletinPdf(_ id: String) async throws -> Data { try await envoyer("GET", "/evaluations/bulletins/\(seg(id))/pdf", corps: nil) }
     /// `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant.
     func detailBulletin(_ id: String) async throws -> DetailBulletin { try await get("/evaluations/bulletins/\(seg(id))") }
+    /// `GET /evaluations/bulletins/{id}/demandes` : mes demandes d'explication sur ce bulletin, et les réponses.
+    func demandesBulletin(_ id: String) async throws -> [DemandeExplication] { try await get("/evaluations/bulletins/\(seg(id))/demandes") }
+    /// `POST /evaluations/bulletins/{id}/demandes` : pose une demande ; `cle` rejouée par l'appelant en cas de doute.
+    func demanderExplication(_ id: String, _ corps: SaisieDemandeExplication, cle: String? = nil) async throws -> DemandeExplication {
+        try decoder(try await envoyer("POST", "/evaluations/bulletins/\(seg(id))/demandes", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
 }
 
 // MARK: - Module (registre)

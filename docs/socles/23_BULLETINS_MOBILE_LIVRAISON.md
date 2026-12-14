@@ -8,6 +8,6 @@ Module **Bulletins** (ordre 206, famille et élève), Android (`BulletinsScolair
 - **Profil élève** : un compte élève lit ses propres bulletins (`me.eleveId`) ; une famille choisit l'enfant.
 - Le serveur juge le lien parent-enfant et le droit de recevoir les bulletins. Rien en cache hors ligne.
 
-Non couvert : la **demande d'explication** (BUL-260, adressée au professeur principal et tracée). Aucune route ni table n'existe encore côté serveur (`bul_demande`, prévue au §24 de la conception) : c'est un lot serveur, web et mobile à part ; l'écran renvoie vers le web en attendant. Le glossaire reste aussi sur le web.
+La **demande d'explication** (BUL-260) est couverte depuis le lot `23_BULLETINS_EXPLICATION_LIVRAISON.md` (serveur, web, mobile) : la famille ou l'élève pose une question sur le bulletin publié (formulaire avec confirmation, clé d'idempotence) et lit la réponse du personnel dans l'écran du bulletin. Le glossaire reste sur le web.
 
 Vérifié localement : relecture seule (pas de Gradle ni de Xcode dans l'environnement) ; tests `BulletinsScolairesTest.kt` et `BulletinsScolairesTests.swift` pour la CI.

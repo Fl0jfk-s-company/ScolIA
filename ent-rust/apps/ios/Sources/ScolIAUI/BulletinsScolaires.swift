@@ -4,7 +4,7 @@ import ScolIACore
 import SwiftUI
 
 /// Bulletins scolaires de l'enfant (socle 23), miroir de `BulletinsScolaires.kt`, en lecture seule : les versions publiées,
-/// puis le bulletin figé. Le PDF et la demande d'explication se font sur le web. Rien en cache hors ligne.
+/// puis le bulletin figé. Le PDF s'ouvre dans l'appli ; une demande d'explication peut être posée. Rien en cache hors ligne.
 struct EcranBulletins: View {
     let modele: AppModele
     /// Compte élève : ses propres bulletins ; `nil` pour une famille, qui choisit l'enfant.
@@ -44,7 +44,6 @@ struct EcranBulletins: View {
                     .buttonStyle(.plain)
                 }
             }
-            Section { Text(BulletinsScolaires.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 }
@@ -77,11 +76,78 @@ private struct DetailBulletinEcran: View {
             }
             Section {
                 NavigationLink("Voir le bulletin en PDF") { PdfBulletin(modele: modele, id: id) }
-                Text(BulletinsScolaires.mentionWeb).font(.footnote).foregroundStyle(.secondary)
             }
+            DemandesBulletin(modele: modele, id: id)
         }
         .navigationTitle("Bulletin")
         .masqueSiCapture()
+    }
+}
+
+/// Mes demandes d'explication sur ce bulletin, leurs réponses, et le formulaire pour en poser une (avec confirmation).
+private struct DemandesBulletin: View {
+    let modele: AppModele
+    let id: String
+    @State private var cible = "appreciation"
+    @State private var matiere = ""
+    @State private var message = ""
+    @State private var confirmer = false
+    @State private var envoi = false
+    @State private var erreur: String?
+    @State private var version = 0
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "bulletin-demandes-\(id)-\(version)", charger: {
+            Lecture(valeur: try await modele.client!.demandesBulletin(id), horsLigne: false, horodatage: Date())
+        }) { demandes, _ in
+            Section("Une question sur ce bulletin ?") {
+                ForEach(demandes) { d in
+                    VStack(alignment: .leading) {
+                        Ligne(titre: BulletinsScolaires.intitule(d), detail: BulletinsScolaires.etat(d))
+                        if let m = d.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
+                        if let r = d.reponse, !r.isEmpty { Text("Réponse : \(r)") }
+                    }
+                }
+            }
+        }
+        Section {
+            Picker("Objet", selection: $cible) {
+                ForEach(BulletinsScolaires.cibles, id: \.code) { Text($0.libelle).tag($0.code) }
+            }
+            TextField("Matière (facultatif)", text: $matiere)
+            TextField("Votre question", text: $message, axis: .vertical).lineLimit(3...8)
+            Text(BulletinsScolaires.mentionSante).font(.footnote).foregroundStyle(.secondary)
+            if let e = erreur { MessageErreur(texte: e) }
+            Button("Envoyer la demande") { confirmer = true }
+                .disabled(envoi || BulletinsScolaires.composer(cible: cible, matiere: matiere, message: message) == nil)
+        }
+        .confirmationDialog("Envoyer cette demande ?", isPresented: $confirmer, titleVisibility: .visible) {
+            Button("Envoyer") { Task { await envoyer() } }
+        } message: {
+            Text("Elle sera lue par l'établissement, qui vous répondra ici.")
+        }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        guard let c = BulletinsScolaires.composer(cible: cible, matiere: matiere, message: message) else { return }
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            _ = try await modele.cles.executer(BulletinsScolaires.intention(id, c)) { (k: String) async throws -> DemandeExplication in
+                try await modele.client!.demanderExplication(id, c, cle: k)
+            }
+            message = ""
+            matiere = ""
+            version += 1
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            erreur = error.localizedDescription
+        }
     }
 }
 
