@@ -20,6 +20,7 @@ pub mod calendrier_structure;
 pub mod campagnes;
 pub mod changements_edt;
 pub mod classes;
+pub mod coffre_documents;
 pub mod competences;
 pub mod competences_suivi;
 pub mod comptabilite;
