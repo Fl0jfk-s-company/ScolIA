@@ -108,7 +108,7 @@ jobs:
     name: Backend — clippy, compilation production, séparation L4
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     defaults:
       run:
         working-directory: ent-rust
@@ -370,7 +370,7 @@ jobs:
     name: Backend — tests sans la feature labo (404 labo / register, /login sans mot de passe)
     needs: [backend-archive, backend-lint]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     services:
       postgres:
         image: postgres:18
@@ -569,7 +569,7 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
