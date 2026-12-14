@@ -9,13 +9,17 @@ object RegistreModules {
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
         DECLARATION_DOCUMENTS,
         DECLARATION_ECRIRE_FAMILLE,
+        DECLARATION_EXAMENS,
         DECLARATION_FIN_SEANCE,
         DECLARATION_PARLER,
         DECLARATION_PERSONNES_AUTORISEES,
         declarationNotifications,
         declarationRencontres,
+        DossierAssiduiteModule.declaration,
+        DispensesPresenceModule.declaration,
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
+        Orientation.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

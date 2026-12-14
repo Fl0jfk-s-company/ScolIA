@@ -8,11 +8,15 @@ enum RegistreEcrans {
         ecransHistoriques + [
             ecranDocuments,
             ecranEcrireFamille,
+            ecranExamens,
             ecranFinSeance,
             ecranParler,
             ecranPersonnesAutorisees,
             ecranNotifications,
+            ecranOrientation,
             ecranRencontres,
+            ecranDossierAssiduite,
+            ecranDispensesPresence,
             ecranRetards,
             EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
         ]
