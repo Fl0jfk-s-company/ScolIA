@@ -366,7 +366,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_synthese_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("valeurs successives d'une synthèse de période, sans eleve_id : l'extrait d'un élève lit la synthèse par sa fiche, jamais cette table seule"),
     // Socle 27, G1 : règles de conservation décidées par l'établissement ; le catalogue est dans le code.
-    t("ent_bul_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_avis_professeur", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_conseil", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("cns_conseil_transition", "evaluations_pedagogie", Portee::Etablissement).perso(),
@@ -566,6 +565,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
+    t("ent_bul_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
