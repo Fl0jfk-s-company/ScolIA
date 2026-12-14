@@ -26,9 +26,9 @@ final class BulletinsScolairesTests: XCTestCase {
        "absences":3,"absences_non_justifiees":1,"retards":2}}
     """
 
-    func testModulePourLaFamilleSeulement() {
+    func testModulePourLaFamilleEtLEleve() {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.bulletins))
-        XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.bulletins))
+        XCTAssertTrue(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.bulletins))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "cahier.ecrire", portee: "mes_classes")]).contient(.bulletins))
     }
 
@@ -39,6 +39,13 @@ final class BulletinsScolairesTests: XCTestCase {
         XCTAssertEqual(BulletinsScolaires.titre(l[0]), "Bulletin (version 2)")
         XCTAssertEqual(BulletinsScolaires.titre(l[1]), "Bulletin")
         XCTAssertEqual(BulletinsScolaires.detail(l[0]), "Publié le 20/04/2026")
+    }
+
+    func testPdfEnOctets() async throws {
+        XCTAssertEqual(BulletinsScolaires.pdf("b2"), "/evaluations/bulletins/b2/pdf")
+        let s = FauxServeur(["GET /evaluations/bulletins/b2/pdf": (200, "%PDF-1.4")])
+        let d = try await client(s).bulletinPdf("b2")
+        XCTAssertTrue(CoffreDocuments.estPdf(d))
     }
 
     func testDetailEtSynthese() async throws {

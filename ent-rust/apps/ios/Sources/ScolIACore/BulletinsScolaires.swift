@@ -55,7 +55,12 @@ public struct DetailBulletin: Decodable, Equatable, Sendable {
 public enum BulletinsScolaires {
     public static let prefixeChemins = "/evaluations/"
 
-    public static let mentionWeb = "Le bulletin au format PDF et la demande d'explication se font sur le web."
+    public static let mentionWeb = "La demande d'explication sur une appréciation se fait pour l'instant sur le web."
+
+    public static let messagePdfIllisible = "Le bulletin n'a pas pu être affiché."
+
+    /// Le bulletin en PDF (copie figée de la version publiée).
+    public static func pdf(_ id: String) -> String { "/evaluations/bulletins/\(id)/pdf" }
 
     /// `12,5` ; `—` sans note (un chiffre n'est jamais inventé).
     public static func note(_ n: Double?) -> String {
@@ -112,6 +117,8 @@ public enum BulletinsScolaires {
 public extension ApiClient {
     /// `GET /evaluations/eleves/{id}/bulletins` : versions publiées pour la famille.
     func bulletinsEleve(_ eleveId: String) async throws -> [BulletinEleve] { try await get("/evaluations/eleves/\(seg(eleveId))/bulletins") }
+    /// `GET /evaluations/bulletins/{id}/pdf` : octets du PDF, en mémoire seulement ; le serveur juge le droit (404 neutre sinon).
+    func bulletinPdf(_ id: String) async throws -> Data { try await envoyer("GET", "/evaluations/bulletins/\(seg(id))/pdf", corps: nil) }
     /// `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant.
     func detailBulletin(_ id: String) async throws -> DetailBulletin { try await get("/evaluations/bulletins/\(seg(id))") }
 }
@@ -119,10 +126,10 @@ public extension ApiClient {
 // MARK: - Module (registre)
 
 extension Module {
-    /// Bulletins scolaires (socle 23) : bulletins publiés des enfants ; lecture, pour les familles.
+    /// Bulletins scolaires (socle 23) : bulletins publiés des enfants ; lecture, pour les familles et les élèves.
     public static let bulletins = Module(id: "bulletins", titre: "Bulletins", ordre: 206, symbole: "doc.text")
 }
 
 extension DeclarationModule {
-    public static let bulletins = DeclarationModule(.bulletins) { $0.profil == .famille }
+    public static let bulletins = DeclarationModule(.bulletins) { $0.profil == .famille || $0.profil == .eleve }
 }

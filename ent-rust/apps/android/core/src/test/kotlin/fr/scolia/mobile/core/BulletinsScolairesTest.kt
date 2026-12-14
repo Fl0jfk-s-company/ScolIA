@@ -23,9 +23,9 @@ class BulletinsScolairesTest {
         "absences":3,"absences_non_justifiees":1,"retards":2,"version":2,"motif":null}}"""
 
     @Test
-    fun module_pour_la_famille_seulement() {
+    fun module_pour_la_famille_et_l_eleve() {
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_BULLETINS))
-        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_BULLETINS))
+        assertTrue(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_BULLETINS))
         assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_BULLETINS))
     }
 
@@ -37,6 +37,13 @@ class BulletinsScolairesTest {
         assertEquals("Bulletin (version 2)", BulletinsScolaires.titre(l[0]))
         assertEquals("Bulletin", BulletinsScolaires.titre(l[1]))
         assertEquals("Publié le 20/04/2026", BulletinsScolaires.detail(l[0]))
+    }
+
+    @Test
+    fun pdf_en_octets() = runTest {
+        assertEquals("/evaluations/bulletins/b2/pdf", BulletinsScolaires.pdf("b2"))
+        val s = FauxServeur(mapOf("GET /evaluations/bulletins/b2/pdf" to ReponseHttp(200, "%PDF-1.4", octets = "%PDF-1.4".toByteArray())))
+        assertTrue(CoffreDocuments.estPdf(client(s).bulletinPdf("b2")))
     }
 
     @Test

@@ -61,7 +61,12 @@ data class DetailBulletin(val bulletin: BulletinEleve, val contenu: ContenuBulle
 object BulletinsScolaires {
     const val PREFIXE_CHEMINS = "/evaluations/"
 
-    const val MENTION_WEB = "Le bulletin au format PDF et la demande d'explication se font sur le web."
+    const val MENTION_WEB = "La demande d'explication sur une appréciation se fait pour l'instant sur le web."
+
+    const val MESSAGE_PDF_ILLISIBLE = "Le bulletin n'a pas pu être affiché."
+
+    /** Le bulletin en PDF (copie figée de la version publiée), téléchargé en octets par `bulletinPdf`. */
+    fun pdf(id: String) = "/evaluations/bulletins/${ApiClient.seg(id)}/pdf"
 
     /** `12,5` ; `—` sans note (un chiffre n'est jamais inventé). */
     fun note(n: Double?): String = if (n == null) "—" else "%.2f".format(java.util.Locale.FRANCE, n).trimEnd('0').trimEnd(',')
@@ -105,9 +110,12 @@ suspend fun ApiClient.bulletinsEleve(eleveId: String): List<BulletinEleve> =
 suspend fun ApiClient.detailBulletin(id: String): DetailBulletin =
     get("/evaluations/bulletins/${ApiClient.seg(id)}", DetailBulletin.serializer())
 
+/** `GET /evaluations/bulletins/{id}/pdf` : octets du PDF, en mémoire seulement ; le serveur juge le droit (404 neutre sinon). */
+suspend fun ApiClient.bulletinPdf(id: String): ByteArray = getOctets(BulletinsScolaires.pdf(id))
+
 // ---------- Module (registre) ----------
 
-/** Bulletins scolaires (socle 23) : bulletins publiés des enfants ; lecture, pour les familles. */
+/** Bulletins scolaires (socle 23) : bulletins publiés des enfants ; lecture, pour les familles et les élèves. */
 val MODULE_BULLETINS = Module("BULLETINS", "Bulletins", 206, "valide")
 
-val DECLARATION_BULLETINS = declarer(MODULE_BULLETINS) { it.profil == Profil.FAMILLE }
+val DECLARATION_BULLETINS = declarer(MODULE_BULLETINS) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }
