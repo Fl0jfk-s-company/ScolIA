@@ -121,6 +121,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_asd_situation", &["id"]),
     r("ent_asd_vigilance", &["id"], "drapeau de vigilance posé par une personne (un seul vivant par élève, déclencheur) : décision sur la fiche, ne suit pas la fusion"),
     d("ent_bilan_cycle", &["id"]),
+    r("ent_bul_demande", &["id"], "demande d'explication sur un bulletin publié (socle 23, BUL-260) : élève immuable (déclencheur), rien ne se supprime, seule la réponse s'ajoute une fois ; reste sur la fiche concernée, lisible via la fusion"),
     r("ent_bulletin", &["id"], "bulletin émis : document figé (contenu et élève immuables)"),
     d("ent_campagne_destinataire", &["campagne_id", "user_id"]),
     d("ent_carnet_entree", &["id"]),
