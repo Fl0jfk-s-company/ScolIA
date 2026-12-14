@@ -692,7 +692,7 @@ fn specs_domaine_documents() -> Vec<Spec> {
     vec![
             // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
             // SO0 (R-SOC32) : la psychologue ne lit pas le dossier de tous les élèves, donc pas leurs documents.
-            lire("documents-liste", "/eleves/{eleve}/documents", TOUS, &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]),
+            lire("documents-liste", "/eleves/{eleve}/documents", &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]),
             lire("document-fichier", "/documents/{doc}/fichier",
                 &[Admin, Direction, Administratif, Parent, Eleve], &[]),
             // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
