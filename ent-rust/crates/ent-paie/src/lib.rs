@@ -17,6 +17,7 @@ pub mod catalogue;
 pub mod codes;
 pub mod controles;
 pub mod empreinte;
+pub mod majorations;
 pub mod montant;
 pub mod referentiel;
 pub mod types;

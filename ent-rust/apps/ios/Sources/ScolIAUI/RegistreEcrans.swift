@@ -12,6 +12,7 @@ enum RegistreEcrans {
             ecranFinSeance,
             ecranPersonnesAutorisees,
             ecranNotifications,
+            ecranOrientation,
             ecranRencontres,
             ecranDossierAssiduite,
             ecranDispensesPresence,

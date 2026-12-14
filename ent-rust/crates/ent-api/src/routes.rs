@@ -897,7 +897,19 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex6::routes());
     let r = r.merge(crate::examens_ex7::routes());
     let r = r.merge(crate::examens_ex8::routes());
+    let r = r.merge(crate::examens_ex11::routes());
+    let r = r.merge(crate::examens_ex10::routes());
+    let r = r.merge(crate::examens_ex9::routes());
     let r = r.merge(crate::examens_ex12::routes());
+    let r = r.merge(crate::suivi_so1::routes());
+    let r = r.merge(crate::suivi_so2::routes());
+    let r = r.merge(crate::suivi_so3::routes());
+    let r = r.merge(crate::suivi_so4::routes());
+    let r = r.merge(crate::suivi_so5::routes());
+    let r = r.merge(crate::suivi_so6::routes());
+    let r = r.merge(crate::suivi_so7::routes());
+    let r = r.merge(crate::suivi_so9::routes());
+    let r = r.merge(crate::suivi_so11::routes());
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
     let r = r.merge(crate::orientation_or1::routes());
@@ -1023,6 +1035,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh16::routes());
     // Socle 49 (paie), lot RH12b : lancer, consulter, valider (avec dépôt des bulletins), annuler un calcul (`paie_rh12.rs`).
     let r = r.merge(crate::paie_rh12::routes());
+    // Socle 49 (paie), module temps et variables (RH3b, RH4a, RH4b, RH4c) : `paie_rh_temps.rs`.
+    let r = r.merge(crate::paie_rh_temps::routes());
+    // Socle 49 (paie), recette parallèle (RH5, RH22) : `paie_rh22.rs`.
+    let r = r.merge(crate::paie_rh22::routes());
+    // Socle 49 (paie), RH12c : du mois arrêté au calcul : `paie_rh12c.rs`.
+    let r = r.merge(crate::paie_rh12c::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -9384,22 +9402,16 @@ async fn pdf_courrier_orientation_psy(
     pdf_response(bytes, &format!("courrier-orientation-{eleve_id}.pdf"))
 }
 
+/// Socle 36, SO0 (DSOC-02, R-SOC15) : le courrier d'orientation ne part plus par courriel (le contenu psychologique d'un
+/// mineur n'a pas à transiter par un prestataire de messagerie). Route conservée pour les anciens clients : 410.
 async fn envoyer_courrier_orientation_psy(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(eleve_id): Path<Uuid>,
+    _session: EntSession,
+    Path(_eleve_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let n = state
-        .ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
-        .await
-        .map_err(map_db)?;
-    Ok(Json(serde_json::json!({ "mails": n })))
+    Err((
+        StatusCode::GONE,
+        "l'envoi du courrier d'orientation par courriel est supprimé ; une communication explicite dans l'ENT le remplacera".into(),
+    ))
 }
 
 async fn list_fils(

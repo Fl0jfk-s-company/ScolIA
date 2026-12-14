@@ -28,6 +28,14 @@ pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
+pub const RECETTE_PAIE: &str = "/web/paie/recette";
+/// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
+pub const VARIABLES_PAIE: &str = "/web/paie/variables";
+/// Mes variables de paie (socle 49, RH4b) : le salarié voit les siennes et les conteste.
+pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
+/// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
+pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
@@ -501,6 +509,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MON_ESPACE_SALARIE,
             NomIcone::Personne,
         ));
+        v.push(entree(
+            "Mes variables de paie",
+            MES_VARIABLES_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
+        v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && (moteur.peut_gerer_variables_paie() || moteur.peut_arreter_paie()) {
+        v.push(entree(
+            "Variables de paie",
+            VARIABLES_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
+        v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
@@ -766,6 +792,7 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 RENDEZ_VOUS,
@@ -797,6 +824,7 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES,
@@ -824,6 +852,7 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
             ],
@@ -884,6 +913,7 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES

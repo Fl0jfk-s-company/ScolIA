@@ -58,6 +58,16 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // héritées en clair restent lisibles et sont reprises par `rechiffrer_champs_sensibles`.
     ("ent_eleve_dispositif", &["libelle"]),
     ("ent_inc_besoin_signale", &["texte"]),
+    // Socle 36, lot SO2 : texte d'une version d'information préoccupante ou de signalement (toujours scellé ; clé de l'usage).
+    ("ent_ip_version", &["texte"]),
+    // Socle 36, lot SO3 : texte d'une préoccupation et de ses compléments (toujours scellé).
+    ("ent_sui_preoccupation", &["texte"]),
+    ("ent_sui_preoccupation_ajout", &["texte"]),
+    // Socle 36, lot SO4 : message facultatif d'une demande d'élève et réponses du destinataire (toujours scellés).
+    ("ent_sui_demande", &["message"]),
+    ("ent_sui_demande_suite", &["texte"]),
+    // Socle 36, lot SO5 : communication du psychologue à un titulaire (toujours scellée).
+    ("ent_sui_communication", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),

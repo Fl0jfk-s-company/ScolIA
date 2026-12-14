@@ -72,14 +72,21 @@ mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod orientation;
+mod orientation_affelnet;
+mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
     TypeActiviteOri,
 };
+pub use orientation_affelnet::{
+    CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+};
+pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
@@ -88,7 +95,10 @@ mod dispenses_presence;
 mod dossier_annuel;
 mod paie_rh;
 mod paie_rh12;
+mod paie_rh12c;
+mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_temps;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
@@ -197,9 +207,10 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
-    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
-    PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DemandeFonds,
+    DemandeFondsCommission, DispositifAide, DossierBourse, DossierBourseFamille, EcheanceBourse,
+    EcheanceBourseFamille, EchelonPilotage, FondsBourse, PilotageBourses, PrimeBourse,
+    PrimeFamille, QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -257,6 +268,14 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use suivi::{
+    AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
+    DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
+    DossierProtectionDto, DureeConservationDto, EcheanceDto, EntretienDto, LigneDemandeDto,
+    LignePreoccupationDto, MaDemandeDto, MembreCercleDto, MonAideDto, NiveauSuiviDto, RdvAgendaDto,
+    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
+    StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
+};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

@@ -85,6 +85,9 @@ pub mod examens_ex6;
 pub mod examens_ex7;
 pub mod examens_ex8;
 pub mod examens_ex12;
+pub mod examens_ex11;
+pub mod examens_ex10;
+pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
 pub mod orientation_or1;
@@ -167,6 +170,7 @@ pub mod competences_c7;
 pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod bourses_b2;
+pub mod bourses_b5;
 pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
@@ -221,6 +225,8 @@ mod tests_bourses_b0;
 mod tests_bourses_b1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bourses_b5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b6;
 #[cfg(all(test, feature = "labo"))]
@@ -443,6 +449,20 @@ pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
+/// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
+pub mod suivi_so1;
+/// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
+pub mod suivi_so2;
+/// Socle 36, lot SO3 : préoccupations entrantes, prise en charge, orientation, escalade.
+pub mod suivi_so3;
+/// Socle 36, lot SO4 : demandes « parler à quelqu'un » et rendez-vous.
+pub mod suivi_so4;
+pub mod suivi_so5;
+pub mod suivi_so6;
+pub mod suivi_so7;
+pub mod suivi_so9;
+/// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
+pub mod suivi_so11;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -460,12 +480,14 @@ mod paie_rh3;
 mod paie_rh3b;
 mod paie_rh4;
 mod paie_rh4b;
+mod paie_rh22;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
 mod paie_rh11;
 mod paie_rh12;
+mod paie_rh12c;
 mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
@@ -952,6 +974,8 @@ mod tests_notifications_n2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022_bis;
@@ -1080,6 +1104,8 @@ mod tests_sante;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s0;
 #[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so0;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s1;
@@ -1147,6 +1173,12 @@ mod tests_examens_ex7;
 mod tests_examens_ex8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex14;
 #[cfg(all(test, feature = "labo"))]
@@ -1248,6 +1280,24 @@ mod tests_postbac_pba1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so11;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba7;
@@ -1270,6 +1320,8 @@ mod tests_paie_rh4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh4b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh22;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_moi;
@@ -1281,6 +1333,8 @@ mod tests_paie_rh21;
 mod tests_paie_rh11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh16;
 #[cfg(all(test, feature = "labo"))]
