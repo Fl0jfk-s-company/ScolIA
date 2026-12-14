@@ -30,6 +30,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/accueil/remises", get(remises).post(remettre))
         .route("/accueil/visites/{id}/depart", post(depart))
+        .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
+        .route("/accueil/alerte/{id}/lever", post(lever_alerte))
+        .route("/accueil/alerte/presents", get(presents_alerte))
+        .route("/accueil/alerte/pointages", post(pointer_alerte))
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,4 +199,56 @@ async fn remises(
         .await
         .map_err(map_db)?;
     Ok(sans_cache(r))
+}
+
+async fn declencher_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<AlerteSaisieDto>,
+) -> Res<(StatusCode, Json<AlerteDto>)> {
+    let a = s
+        .ent
+        .declencher_alerte_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(a)))
+}
+
+async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDto>> {
+    Ok(Json(
+        s.ent
+            .lever_alerte_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn alerte_ouverte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let a = s
+        .ent
+        .alerte_ouverte_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(a))
+}
+
+async fn presents_alerte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let p = s
+        .ent
+        .presents_alerte_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(p))
+}
+
+async fn pointer_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<PointageSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .pointer_eleve_alerte_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
 }
