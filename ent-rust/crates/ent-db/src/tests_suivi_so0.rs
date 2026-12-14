@@ -278,7 +278,7 @@ async fn so0_notes_gelees_registre_sans_export_et_cles_composites() {
     // Par la base : le déclencheur tient même si le service est contourné.
     let ecrit = sqlx::query(
         "INSERT INTO ent_psy_entretien (id, etablissement_id, eleve_id, jour, kind, duree_minutes, note_confidentielle, created_by_user_id)
-         VALUES ($1, $2, $3, current_date, 'individuel', 30, 'enc:v1:contournement', $4)",
+         VALUES ($1, $2, $3, ent_aujourdhui_etab($2), 'individuel', 30, 'enc:v1:contournement', $4)",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
@@ -290,7 +290,7 @@ async fn so0_notes_gelees_registre_sans_export_et_cles_composites() {
     // Clé composite : un élève d'un autre établissement ne se référence pas.
     let autre = sqlx::query(
         "INSERT INTO ent_psy_entretien (id, etablissement_id, eleve_id, jour, kind, duree_minutes, note_confidentielle, created_by_user_id)
-         VALUES ($1, $2, $3, current_date, 'individuel', 30, '', $4)",
+         VALUES ($1, $2, $3, ent_aujourdhui_etab($2), 'individuel', 30, '', $4)",
     )
     .bind(Uuid::new_v4())
     .bind(Uuid::new_v4())

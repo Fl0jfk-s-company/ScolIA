@@ -84,7 +84,7 @@ async fn pastille_occupation_et_statistiques_sans_contenu() {
         .is_err());
     // Statistiques : petits effectifs masqués.
     let s = ent
-        .so9_statistiques(etab, direction, "direction", Utc::now().date_naive().year())
+        .so9_statistiques(etab, direction, "direction", domain_eleve::horloge::jour_paris().year())
         .await
         .unwrap();
     assert_eq!(s.entretiens, None);

@@ -52,7 +52,7 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         agent(&ent, etab, membre).await,
     );
     for (cercle, a) in [("social", agent_ass), ("commission", agent_com)] {
-        sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,$2,$3,'membre',current_date,$4)")
+        sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,$2,$3,'membre',ent_aujourdhui_etab($1),$4)")
             .bind(etab)
             .bind(cercle)
             .bind(a)
@@ -102,7 +102,7 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
             direction,
             "direction",
             exercice,
-            Utc::now().date_naive(),
+            domain_eleve::horloge::jour_paris(),
         )
         .await
         .unwrap();

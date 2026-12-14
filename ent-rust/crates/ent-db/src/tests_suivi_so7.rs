@@ -3,7 +3,7 @@
 use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::{agent, labo};
-use chrono::{Duration, Utc};
+use chrono::Duration;
 
 #[tokio::test]
 async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
@@ -44,7 +44,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
     // Membres de la cellule : la direction et le CPE ; la psychologue n'en est pas.
     for u in [direction, cpe] {
         let a = agent(&ent, etab, u).await;
-        sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,'veille',$2,'membre',current_date,$3)")
+        sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,'veille',$2,'membre',ent_aujourdhui_etab($1),$3)")
             .bind(etab)
             .bind(a)
             .bind(direction)
@@ -82,7 +82,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
         .await
         .unwrap();
     // Actions codées : responsable membre ; une action en retard se voit au tableau ; faite une fois.
-    let hier = Utc::now().date_naive() - Duration::days(1);
+    let hier = domain_eleve::horloge::jour_paris() - Duration::days(1);
     assert!(ent
         .so7_action_ajouter(etab, cpe, "cpe", situation, "hypnose", cpe, hier)
         .await
@@ -109,7 +109,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
         .is_err());
     // Réunion : relevé codé, figé une fois tenue.
     let reunion = ent
-        .so7_reunion_creer(etab, direction, "direction", Utc::now().date_naive())
+        .so7_reunion_creer(etab, direction, "direction", domain_eleve::horloge::jour_paris())
         .await
         .unwrap();
     assert!(ent
