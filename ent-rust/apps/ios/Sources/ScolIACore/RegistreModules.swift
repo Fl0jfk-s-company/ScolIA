@@ -10,6 +10,7 @@ public enum RegistreModules {
             .examens,
             .finSeance,
             .personnesAutorisees,
+            .surveillanceExamen,
             declarationNotifications,
             declarationRencontres,
             DossierAssiduiteModule.declaration,

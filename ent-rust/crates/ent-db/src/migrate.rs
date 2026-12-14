@@ -1090,6 +1090,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2773_examens_ex14_certifications"),
     // Socle 38 examens, lot EX15 (2774, cérémonie de remise : invités, accord, opposition ; **fin de tableau**, règle 38).
     m!("2774_examens_ex15_ceremonie"),
+    // Socle 38 examens, lot EX16 (2775, centre d'examen : listes reçues, chaîne des sujets nationaux, purge, journal de lecture des aménagements ; **fin de tableau**, règle 38).
+    m!("2775_examens_ex16_centre"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

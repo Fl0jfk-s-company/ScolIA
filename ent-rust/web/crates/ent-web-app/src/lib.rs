@@ -90,6 +90,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
                     <Route path=path!("edt/remplacements") view=modules::remplacements::PageRemplacements/>
                     <Route path=path!("changements-edt") view=modules::changements_edt::PageChangementsEdt/>
+                    <Route path=path!("examens/centre") view=modules::examens_centre::PageCentreExamen/>
+                    <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
                     <Route path=path!("examens/certifications-passages") view=modules::examens_certifs::PageCertificationsGestion/>
                     <Route path=path!("examens/mes-certifications") view=modules::examens_certifs::PageMesCertifications/>
                     <Route path=path!("examens/ceremonies") view=modules::examens_certifs::PageCeremonies/>

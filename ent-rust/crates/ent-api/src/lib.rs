@@ -153,6 +153,7 @@ mod suivi_so9;
 mod suivi_so11;
 mod examens_ex14;
 mod examens_ex15;
+mod examens_ex16;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;

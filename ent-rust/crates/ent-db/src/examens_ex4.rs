@@ -57,6 +57,8 @@ pub struct SurveillanceVue {
 #[derive(Debug, Clone, Serialize)]
 pub struct MaSurveillance {
     pub id: Uuid,
+    /// La salle de l'épreuve : sert à l'appel, à l'émargement et aux incidents depuis l'appli mobile (EXA-421).
+    pub salle_epreuve_id: Uuid,
     pub epreuve_id: Uuid,
     pub libelle_epreuve: String,
     pub salle: String,
@@ -146,8 +148,8 @@ impl PgEnt {
     /// Les surveillances de la personne connectée, depuis la veille (EXA-155) : aucune liste de candidats.
     pub async fn examens_mes_surveillances_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<MaSurveillance>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, Uuid, String, String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT x.id, e.id, e.libelle, r.libelle, x.role, e.debut, s.fin_prevue
+        let l: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT x.id, x.salle_epreuve_id, e.id, e.libelle, r.libelle, x.role, e.debut, s.fin_prevue
                FROM ent_exa_surveillance x
                JOIN ent_exa_salle s ON s.etablissement_id = x.etablissement_id AND s.id = x.salle_epreuve_id
                JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id AND e.etat = 'prevue'
@@ -155,7 +157,7 @@ impl PgEnt {
               WHERE x.etablissement_id = $1 AND x.user_id = $2 AND s.fin_prevue >= now() - interval '1 day' ORDER BY e.debut, x.id LIMIT 200")
             .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, epreuve_id, libelle_epreuve, salle, role, debut, fin)| MaSurveillance { id, epreuve_id, libelle_epreuve, salle, role, debut, fin }).collect())
+        Ok(l.into_iter().map(|(id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin)| MaSurveillance { id, salle_epreuve_id, epreuve_id, libelle_epreuve, salle, role, debut, fin }).collect())
     }
 
     /// Déclare une indisponibilité (EXA-156) : soi-même, ou un gestionnaire pour une autre personne. Aucun motif.

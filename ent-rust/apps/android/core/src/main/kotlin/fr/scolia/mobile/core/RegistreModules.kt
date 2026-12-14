@@ -12,6 +12,7 @@ object RegistreModules {
         DECLARATION_EXAMENS,
         DECLARATION_FIN_SEANCE,
         DECLARATION_PERSONNES_AUTORISEES,
+        DECLARATION_SURVEILLANCE_EXAMEN,
         declarationNotifications,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
