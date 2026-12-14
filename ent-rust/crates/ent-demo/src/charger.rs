@@ -880,3 +880,157 @@ pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uu
     }
     Ok((cours_crees, services))
 }
+
+/// Palier 10 : grille horaire du jeu, version d'emploi du temps « de démonstration » et publication (fichier 06). Les
+/// créneaux des classes sont posés ; ceux des groupes de spécialités attendent leurs groupes (palier suivant). La
+/// publication prend effet au début de l'année (forçage motivé, direction) pour que l'historique du jeu ait ses séances.
+/// Rejouable (une version de ce libellé existe : rien). Retourne `(placements posés, créneaux de groupe laissés)`.
+pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+    use ent_db::edt_versions::{NouveauPlacement, PositionPlacement};
+    use ent_db::CreneauGrilleSaisie;
+    const LIBELLE: &str = "EDT de démonstration 2026-2027";
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let t = jeu.tables.get("06_edt_creneaux").ok_or(ErreurDemo::Lecture("06_edt_creneaux".into()))?;
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?;
+
+    let versions = ent.edt_versions(&acteur, annee.id).await.map_err(etape("versions d'EDT"))?;
+    let existante = versions.iter().find(|v| v.libelle == LIBELLE).cloned();
+    if existante.as_ref().is_some_and(|v| v.publiee_le.is_some()) {
+        return Ok((0, 0));
+    }
+
+    // Droits de publication : rôle « EDT (démo) » pour l'admin (publier, forcer l'effet au début de l'année).
+    {
+        use ent_auth::{Action, Portee};
+        use ent_db::{Droit, RoleSaisie};
+        const NOM: &str = "EDT (démo)";
+        let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+        let role = match roles.iter().find(|r| r.nom == NOM) {
+            Some(r) => r.id,
+            None => {
+                let droits = [Action::EdtGerer, Action::EdtPublier, Action::EdtForcerConflit]
+                    .into_iter()
+                    .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
+                    .collect();
+                ent.creer_role_for_actor(
+                    etab,
+                    admin,
+                    "admin",
+                    RoleSaisie { nom: NOM.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+                )
+                .await
+                .map_err(etape("rôle EDT"))?
+                .id
+            }
+        };
+        let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+    }
+    if let Some(v) = existante {
+        return publier_edt(ent, &acteur, v.id, annee.date_debut).await.map(|_| (0, 0));
+    }
+
+    // Grille : les horaires du jeu (codes M1…S4 du fichier 06).
+    let mut grille: Vec<CreneauGrilleSaisie> = Vec::new();
+    let (cc, cd, cf) = (t.colonne("creneau"), t.colonne("debut"), t.colonne("fin"));
+    for i in 0..cc.len() {
+        if grille.iter().any(|g| g.code == cc[i]) {
+            continue;
+        }
+        let h = |s: &str| chrono::NaiveTime::parse_from_str(s, "%H:%M").map_err(refus);
+        grille.push(CreneauGrilleSaisie {
+            code: cc[i].into(),
+            libelle: format!("Créneau {}", cc[i]),
+            demi_journee: if cc[i].starts_with('M') { "matin" } else { "apres_midi" }.into(),
+            heure_debut: h(cd[i])?,
+            heure_fin: h(cf[i])?,
+        });
+    }
+    grille.sort_by_key(|g| g.heure_debut);
+    ent.ref_definir_grille(&acteur, None, &grille).await.map_err(etape("grille horaire"))?;
+
+    let classes = ent
+        .referentiel_classes("admin", etab, Some(annee.id), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
+    let matieres = ent.list_matieres(etab).await.map_err(refus)?;
+    let salles = ent.list_salles_for_actor(etab, "admin").await.map_err(refus)?;
+    let cours = ent
+        .structure_cours_liste(&acteur, Some(annee.id), None, None, false, false)
+        .await
+        .map_err(etape("cours"))?;
+
+    let version = ent
+        .edt_version_creer(&acteur, annee.id, LIBELLE, None, None)
+        .await
+        .map_err(etape("version d'EDT"))?;
+    let (cl, cg, cm, cs, cj) = (
+        t.colonne("classe"),
+        t.colonne("groupe"),
+        t.colonne("matiere"),
+        t.colonne("salle"),
+        t.colonne("jour"),
+    );
+    let (mut poses, mut groupes) = (0, 0);
+    for i in 0..cl.len() {
+        if cl[i].is_empty() {
+            let _ = cg[i];
+            groupes += 1;
+            continue;
+        }
+        let classe = classes.iter().find(|c| c.code == cl[i]).ok_or(ErreurDemo::Manifeste)?;
+        let matiere = matieres.iter().find(|m| m.code == cm[i]).ok_or(ErreurDemo::Manifeste)?;
+        let c = cours
+            .iter()
+            .find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id))
+            .ok_or(ErreurDemo::Manifeste)?;
+        let jour: i16 = match cj[i] {
+            "lundi" => 1,
+            "mardi" => 2,
+            "mercredi" => 3,
+            "jeudi" => 4,
+            "vendredi" => 5,
+            "samedi" => 6,
+            _ => return Err(ErreurDemo::Manifeste),
+        };
+        let lieux = salles.iter().find(|s| s.code == cs[i]).map(|s| vec![s.id]).unwrap_or_default();
+        let cmd = NouveauPlacement {
+            version_id: version.id,
+            cours_id: c.id,
+            position: PositionPlacement {
+                jour_semaine: jour,
+                creneau_debut_code: cc[i].into(),
+                duree_creneaux: 1,
+                semaine_type: "toutes".into(),
+                lieux,
+            },
+        };
+        ent.edt_placement_creer(&acteur, cmd).await.map_err(etape("placement d'EDT"))?;
+        poses += 1;
+    }
+    publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
+    Ok((poses, groupes))
+}
+
+async fn publier_edt(ent: &PgEnt, acteur: &Acteur<'_>, version: Uuid, debut: NaiveDate) -> Result<(), ErreurDemo> {
+    use ent_db::edt_publication::CmdPublier;
+    let r = ent
+        .edt_publier(
+            acteur,
+            &CmdPublier {
+                version_id: version,
+                a_partir_du: Some(debut),
+                forcer_effet_immediat: Some("Chargement de la démonstration (jeu fictif)".into()),
+                deux_temps: Some(false),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(etape("publication de l'EDT"))?;
+    if !r.applique && !r.diffusee {
+        eprintln!("publication non appliquée : {:?}", r.bloquants);
+        return Err(ErreurDemo::Manifeste);
+    }
+    Ok(())
+}
