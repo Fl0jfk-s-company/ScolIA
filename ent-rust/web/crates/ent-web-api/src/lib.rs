@@ -114,6 +114,7 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod portail;
+mod publications;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;

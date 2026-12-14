@@ -256,6 +256,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("securite/mes-comptes") view=modules::individu::PageMesComptes/>
                     <Route path=path!("notifications") view=modules::notifications::PagePreferencesNotification/>
                     <Route path=path!("campagnes") view=modules::campagnes::PageCampagnes/>
+                    <Route path=path!("publications") view=modules::publications::PagePublications/>
+                    <Route path=path!("informations") view=modules::publications::PageInformations/>
                     <Route path=path!("rencontres") view=modules::rendez_vous::PageRencontres/>
                     <Route path=path!("rendez-vous") view=modules::rendez_vous::PageRendezVous/>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>

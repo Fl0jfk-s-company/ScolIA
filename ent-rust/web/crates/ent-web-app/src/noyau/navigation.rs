@@ -173,6 +173,9 @@ pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
+/// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
+pub const PUBLICATIONS: &str = "/web/publications";
+pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
 pub const FORMULAIRES: &str = "/web/formulaires";
@@ -653,6 +656,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_lancer_campagne() {
         v.push(entree("Campagnes", CAMPAGNES, NomIcone::Annonce));
     }
+    if moteur.peut_publier() {
+        v.push(entree("Publications", PUBLICATIONS, NomIcone::Annonce));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree("Informations", INFORMATIONS, NomIcone::Annonce));
+    }
     if moteur.peut_gerer_rencontres() {
         v.push(entree("Rencontres", RENCONTRES, NomIcone::Agenda));
     }
@@ -904,6 +913,7 @@ mod tests {
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,
@@ -970,6 +980,7 @@ mod tests {
                 MES_DOCUMENTS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 VOYAGES,
                 MESSAGES
             ]
@@ -1277,6 +1288,7 @@ mod tests {
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
                 INTERNAT_FAMILLE,

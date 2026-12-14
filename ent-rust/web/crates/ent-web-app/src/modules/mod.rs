@@ -82,6 +82,7 @@ pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
 pub mod protections;
+pub mod publications;
 pub mod recherche;
 pub mod recuperation;
 pub mod referentiel_admin;

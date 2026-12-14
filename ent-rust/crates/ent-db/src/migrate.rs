@@ -1094,6 +1094,15 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("731_sortie_inscription_paiement"),
     // Socle 23, lot B12 (2465 : demande d'explication sur un bulletin publié ; **fin de tableau**, règle 38). Fonction avec son `search_path`.
     m!("2465_bulletins_demandes_explication"),
+    // Socle 17 (annonces), lot AN0 (plage 2340–2359) : aperçu à échéance, longueurs en caractères, RESTRICT sur les
+    // destinataires. Règle 38 : fin de tableau. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2340_annonces_an0"),
+    m!("2341_annonces_an0_campagne_retrait"),
+    // Socle 17, lot AN1a : brique `publications` (2341 ayant servi au retrait de campagne en AN0, les numéros du §27
+    // sont décalés d'un cran). Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2342_publications_an1a_socle"),
+    // Socle 17, lot AN2a : validation à quatre yeux, programmation, expiration, épingle, corrections par version.
+    m!("2343_publications_an2a_cycle"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

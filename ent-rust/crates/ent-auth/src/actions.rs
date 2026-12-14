@@ -2505,7 +2505,6 @@ impl Action {
             | Self::FacturationLire
             | Self::BoursesGerer
             | Self::EdtGerer
-            | Self::AnnoncesPublier
             | Self::RepasGerer
             | Self::RepasScanner
             | Self::InternatGerer
@@ -2537,7 +2536,9 @@ impl Action {
             => &[Portee::Etablissement],
             // Socle 34, lot S2a : un professeur envoie à l'infirmerie les élèves de ses classes et de ses groupes ; la
             // vie scolaire voit qui est à l'infirmerie parmi les élèves de sa portée.
-            Self::SanteEnvoyer | Self::SanteMouvementsLire => &[
+            // Socle 17, lot AN0 (PD-05) : annoncer à ses classes, à ses groupes ou à un périmètre désigné ; seul un
+            // droit d'établissement atteint tout l'établissement.
+            Self::AnnoncesPublier | Self::SanteEnvoyer | Self::SanteMouvementsLire => &[
                 Portee::Etablissement,
                 Portee::MesClasses,
                 Portee::MesGroupes,
@@ -4519,7 +4520,9 @@ mod tests {
             for (action, ancien) in oracle {
                 let nouveau = modele.contains(&(action, Portee::Etablissement));
                 assert_eq!(nouveau, ancien(role), "{role:?} × {}", action.code());
-                assert_eq!(action.portees_admises(), &[Portee::Etablissement]);
+                if action != AnnoncesPublier {
+                    assert_eq!(action.portees_admises(), &[Portee::Etablissement]);
+                }
             }
         }
     }
