@@ -4,7 +4,7 @@ use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::labo;
 use crate::tests_suivi_so4::eleve_compte;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 
 #[tokio::test]
 async fn entretiens_suivis_consentements_et_communications_derriere_le_niveau_1() {
@@ -21,7 +21,7 @@ async fn entretiens_suivis_consentements_et_communications_derriere_le_niveau_1(
     donner(&ent, etab, psy, &["suivi.psy.saisir"]).await;
     donner(&ent, etab, parent_lea, &["suivi.communication.lire"]).await;
     donner(&ent, etab, parent_tom, &["suivi.communication.lire"]).await;
-    let aujourdhui = Utc::now().date_naive();
+    let aujourdhui = domain_eleve::horloge::jour_paris();
     // Sans attestation du DPO (niveau 1 inactif) : rien n'est possible.
     assert!(ent
         .so5_entretien_enregistrer(etab, psy, "psy", lea, aujourdhui, 30, "individuel")

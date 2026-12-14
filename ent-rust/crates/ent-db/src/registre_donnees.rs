@@ -996,7 +996,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_exa_anonymat_levee", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_exa_calendrier_date", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_exa_candidat", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("ent_exa_ccf_critere", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_exa_ccf_critere", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "grille de la situation (libellé, maximum, ordre), figée avec la situation : pas d'horodatage propre"),
     t("ent_exa_ccf_evaluateur", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_ccf_evaluation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_ccf_evaluation_critere", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
