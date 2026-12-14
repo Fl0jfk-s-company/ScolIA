@@ -8,8 +8,11 @@ use ent_types::internat_rentree::{
     TableauRentreeLigneDto,
 };
 use ent_types::internat_securite::PresentNuitDto;
+use ent_types::internat_securite::PresentsNuitDto;
 use ent_types::internat_sorties::{AbsenceDto, SortieDto};
-use ent_types::internat_vie::{EvenementDto, LiaisonDto};
+use ent_types::internat_vie::{
+    EvenementDto, EvenementSaisieDto, LiaisonDto, LiaisonSaisieDto, ParticipantEvenementSaisieDto,
+};
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
@@ -338,6 +341,120 @@ pub fn message_cloture_annee(c: &ClotureDto) -> String {
     }
 }
 
+/// Natures d'événement proposées (codes du serveur).
+pub const NATURES_EVENEMENT: [(&str, &str); 7] = [
+    ("incident", "Incident"),
+    ("comportement", "Comportement"),
+    ("intrusion", "Intrusion"),
+    ("alarme", "Alarme"),
+    ("malaise", "Malaise"),
+    ("degradation", "Dégradation"),
+    ("objet_dangereux", "Objet dangereux"),
+];
+
+pub const NIVEAUX_EVENEMENT: [(&str, &str); 3] = [
+    ("information", "Information"),
+    ("important", "Important"),
+    ("critique", "Critique"),
+];
+
+/// Rôles d'un élève dans un événement.
+pub const ROLES_PARTICIPANT: [(&str, &str); 4] = [
+    ("present", "Présent"),
+    ("temoin", "Témoin"),
+    ("victime", "Victime"),
+    ("auteur_presume", "Auteur présumé"),
+];
+
+/// Élèves de la nuit, pour choisir sur qui porte un fait ou un événement : `(identifiant, libellé)`. Un élève protégé
+/// est retrouvé par son lit, jamais nommé.
+pub fn options_eleves(p: &PresentsNuitDto) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = p
+        .zones
+        .iter()
+        .flat_map(|z| z.lignes.iter())
+        .map(|l| {
+            (
+                l.eleve_id.to_string(),
+                format!(
+                    "{} ({})",
+                    nom_eleve(&l.prenom, &l.nom, l.protege),
+                    lieu_present(l)
+                ),
+            )
+        })
+        .collect();
+    v.sort_by(|a, b| a.1.cmp(&b.1));
+    v
+}
+
+const LIMITE_TEXTE: usize = 1000;
+
+/// Fait de liaison à envoyer : un élève et un code sont requis ; le texte libre est facultatif et borné.
+pub fn composer_liaison(
+    eleve: &str,
+    code: &str,
+    texte: &str,
+) -> Result<LiaisonSaisieDto, &'static str> {
+    let eleve_id = Uuid::parse_str(eleve).map_err(|_| "Choisissez l'élève.")?;
+    if code.trim().is_empty() {
+        return Err("Choisissez le code du fait.");
+    }
+    let t = texte.trim();
+    if t.chars().count() > LIMITE_TEXTE {
+        return Err("Le texte est limité à 1 000 caractères.");
+    }
+    Ok(LiaisonSaisieDto {
+        eleve_id,
+        code: code.trim().to_string(),
+        texte: (!t.is_empty()).then(|| t.to_string()),
+        nuit: None,
+    })
+}
+
+/// Événement à déclarer : nature et niveau requis ; un élève concerné est facultatif (avec son rôle).
+pub fn composer_evenement(
+    nature: &str,
+    niveau: &str,
+    complement: &str,
+    eleve: &str,
+    role: &str,
+) -> Result<EvenementSaisieDto, &'static str> {
+    if !NATURES_EVENEMENT.iter().any(|(c, _)| *c == nature) {
+        return Err("Choisissez la nature de l'événement.");
+    }
+    if !NIVEAUX_EVENEMENT.iter().any(|(c, _)| *c == niveau) {
+        return Err("Choisissez le niveau.");
+    }
+    let t = complement.trim();
+    if t.chars().count() > LIMITE_TEXTE {
+        return Err("Le complément est limité à 1 000 caractères.");
+    }
+    let participants = if eleve.trim().is_empty() {
+        Vec::new()
+    } else {
+        let eleve_id = Uuid::parse_str(eleve).map_err(|_| "Élève inconnu.")?;
+        if !ROLES_PARTICIPANT.iter().any(|(c, _)| *c == role) {
+            return Err("Choisissez le rôle de l'élève.");
+        }
+        vec![ParticipantEvenementSaisieDto {
+            eleve_id: Some(eleve_id),
+            user_id: None,
+            role: role.to_string(),
+        }]
+    };
+    Ok(EvenementSaisieDto {
+        nature: nature.to_string(),
+        niveau: Some(niveau.to_string()),
+        a: None,
+        zone_id: None,
+        chambre_id: None,
+        mesures_code: None,
+        participants,
+        complement: (!t.is_empty()).then(|| t.to_string()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,5 +682,26 @@ mod tests {
         assert!(message_cloture_annee(&r).contains("40 affectation"));
         r.deja_close = true;
         assert!(message_cloture_annee(&r).contains("déjà close"));
+    }
+
+    #[test]
+    fn composition_des_saisies_de_nuit() {
+        let id = Uuid::from_u128(4).to_string();
+        assert!(composer_liaison("", "calme", "").is_err());
+        assert!(composer_liaison(&id, " ", "").is_err());
+        assert!(composer_liaison(&id, "calme", &"x".repeat(1001)).is_err());
+        let l = composer_liaison(&id, "calme", "  RAS  ").unwrap();
+        assert_eq!(l.texte.as_deref(), Some("RAS"));
+        assert!(composer_liaison(&id, "calme", " ").unwrap().texte.is_none());
+
+        assert!(composer_evenement("zzz", "important", "", "", "").is_err());
+        assert!(composer_evenement("incident", "zzz", "", "", "").is_err());
+        let e = composer_evenement("malaise", "critique", " vertige ", "", "").unwrap();
+        assert!(e.participants.is_empty());
+        assert_eq!(e.complement.as_deref(), Some("vertige"));
+        assert!(composer_evenement("incident", "important", "", &id, "zzz").is_err());
+        let e = composer_evenement("incident", "important", "", &id, "temoin").unwrap();
+        assert_eq!(e.participants.len(), 1);
+        assert!(composer_evenement("incident", "important", "", "pas-un-uuid", "temoin").is_err());
     }
 }

@@ -88,6 +88,7 @@ mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
 pub mod internat_rentree;
+pub mod internat_saisie;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh6;

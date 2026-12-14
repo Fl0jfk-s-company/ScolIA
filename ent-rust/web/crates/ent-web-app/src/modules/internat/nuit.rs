@@ -6,14 +6,17 @@
 //! sorties). Le serveur rend l'accusé minimal d'un événement hors de la portée de l'acteur : l'écran n'en montre que ça.
 
 use chrono::NaiveDate;
-use ent_web_ui::{Badge, EnTetePage, Squelette};
+use ent_types::internat_vie::LiaisonGesteDto;
+use ent_web_ui::{Badge, Bouton, EnTetePage, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 
+use super::confirme::BoutonConfirme;
 use super::modele_demandes::{
     libelle_niveau_evenement, libelle_type_sortie, nom_eleve, nom_participant, quand,
     texte_liaison, titre_evenement, ton_niveau_evenement,
@@ -76,13 +79,16 @@ fn BlocSorties(nuit: NaiveDate) -> impl IntoView {
 
 #[component]
 fn BlocLiaison(nuit: NaiveDate) -> impl IntoView {
-    let r =
-        LocalResource::new(
-            move || async move { session::client().internat_liaison_nuit(nuit).await },
-        );
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let r = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_liaison_nuit(nuit).await }
+    });
     view! {
         <section class="classe-section" aria-labelledby="nu-lia">
             <h2 id="nu-lia">"Liaison avec le jour"</h2>
+            <RetourEcriture ecriture=ecriture/>
             {move || match r.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement de la liaison…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| r.refetch())/> }.into_any(),
@@ -91,6 +97,15 @@ fn BlocLiaison(nuit: NaiveDate) -> impl IntoView {
                     <ul class="ui-liste">
                         {l.into_iter().map(|f| {
                             let texte = texte_liaison(&f);
+                            let fait_id = f.id;
+                            let geste = move |code: &'static str, libelle: &'static str| {
+                                let g = LiaisonGesteDto { geste: code.to_string(), motif_code: None };
+                                ecriture.lancer(async move {
+                                    session::client().internat_geste_liaison(fait_id, &g).await?;
+                                    Ok(format!("Fait mis à jour : {libelle}."))
+                                });
+                            };
+                            let a_revoir = f.a_revoir;
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
@@ -99,6 +114,18 @@ fn BlocLiaison(nuit: NaiveDate) -> impl IntoView {
                                         {f.a_revoir.then(|| view! { <span class="ui-liste__detail"><Badge libelle="À revoir"/></span> })}
                                         {f.signale_pp.then(|| view! { <span class="ui-liste__detail"><Badge libelle="Signalé au professeur principal"/></span> })}
                                         {f.masque.then(|| view! { <span class="ui-liste__detail">"Masqué par le CPE."</span> })}
+                                    </div>
+                                    <div class="ui-liste__actions" role="group" aria-label="Gestes sur ce fait">
+                                        <Bouton variante=Variante::Secondaire
+                                            desactive=Signal::derive(move || ecriture.en_cours.get())
+                                            on_click=Callback::new(move |_| if a_revoir { geste("lever_a_revoir", "plus à revoir") } else { geste("a_revoir", "à revoir") })>
+                                            {if a_revoir { "Retirer « à revoir »" } else { "Marquer à revoir" }}
+                                        </Bouton>
+                                        <Bouton variante=Variante::Secondaire
+                                            desactive=Signal::derive(move || ecriture.en_cours.get())
+                                            on_click=Callback::new(move |_| geste("signaler_pp", "signalé au professeur principal"))>
+                                            "Signaler au professeur principal"
+                                        </Bouton>
                                     </div>
                                 </li>
                             }
@@ -112,12 +139,16 @@ fn BlocLiaison(nuit: NaiveDate) -> impl IntoView {
 
 #[component]
 fn BlocEvenements(nuit: NaiveDate) -> impl IntoView {
-    let r = LocalResource::new(move || async move {
-        session::client().internat_evenements_nuit(nuit).await
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let r = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_evenements_nuit(nuit).await }
     });
     view! {
         <section class="classe-section" aria-labelledby="nu-eve">
             <h2 id="nu-eve">"Événements de la nuit"</h2>
+            <RetourEcriture ecriture=ecriture/>
             {move || match r.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des événements…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| r.refetch())/> }.into_any(),
@@ -129,6 +160,10 @@ fn BlocEvenements(nuit: NaiveDate) -> impl IntoView {
                             let niveau = libelle_niveau_evenement(&e.niveau);
                             let ton = ton_niveau_evenement(&e.niveau);
                             let heure = quand(e.a);
+                            let id = e.id;
+                            let minimal = e.accuse_minimal;
+                            let deja_transmis = e.transmis_13_le.is_some();
+                            let deja_demandee = e.intervention_demandee_le.is_some();
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
@@ -149,6 +184,28 @@ fn BlocEvenements(nuit: NaiveDate) -> impl IntoView {
                                         }).collect_view()}
                                         {e.avertissement.clone().map(|a| view! { <span class="ui-liste__detail">{a}</span> })}
                                     </div>
+                                    {(!minimal).then(|| view! {
+                                        <div class="ui-liste__actions" role="group" aria-label="Suites de l'événement">
+                                            {(!deja_transmis).then(|| view! {
+                                                <BoutonConfirme id=format!("nu-tr-{id}") libelle="Transmettre" titre="Transmettre l'événement"
+                                                    message="L'événement sera transmis à la vie scolaire de jour. Continuer ?"
+                                                    desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                        session::client().internat_transmettre_evenement(id).await?;
+                                                        Ok("Événement transmis.".to_string())
+                                                    }))/>
+                                            })}
+                                            {(!deja_demandee).then(|| view! {
+                                                <BoutonConfirme id=format!("nu-iv-{id}") libelle="Demander une intervention" titre="Demander une intervention"
+                                                    message="Une intervention sera demandée pour cet événement. Continuer ?" danger=true
+                                                    desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                        session::client().internat_demander_intervention(id).await?;
+                                                        Ok("Intervention demandée.".to_string())
+                                                    }))/>
+                                            })}
+                                        </div>
+                                    })}
                                 </li>
                             }
                         }).collect_view()}

@@ -18,6 +18,7 @@ pub mod nuit;
 pub mod presents;
 pub mod rentree;
 pub mod rentree_gestes;
+pub mod saisie;
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
@@ -70,6 +71,7 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/presents".to_string() variante=Variante::Secondaire>"Présents de la nuit"</LienBouton>
                     <LienBouton href="/web/internat/nuit".to_string() variante=Variante::Secondaire>"La nuit en un coup d'œil"</LienBouton>
                     <LienBouton href="/web/internat/rentree".to_string() variante=Variante::Secondaire>"Rentrée"</LienBouton>
+                    <LienBouton href="/web/internat/saisie".to_string() variante=Variante::Secondaire>"Saisie de la nuit"</LienBouton>
                 </nav>
                 <SectionOuverture nuit=n version=version/>
                 <SectionAppels nuit=n version=version/>
