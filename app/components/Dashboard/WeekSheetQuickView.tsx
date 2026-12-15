@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { calendarDateKeyParis } from "@/app/lib/domain-planning-dates";
@@ -31,8 +31,6 @@ type BirthdayPerson = {
   weekend?: string;
 };
 
-/** Au-delà, « + N autres » (rare : on préfère tout afficher sans clic). */
-const MAX_BIRTHDAYS_COLLAPSED = 8;
 
 function addDays(key: string, days: number): string {
   const [y, m, d] = key.split("-").map(Number);
@@ -112,6 +110,35 @@ function toPeople(day: DayBirthdays | undefined, prefix: string, weekend?: strin
   ];
 }
 
+const FIT_MIN = 0.8;
+const FIT_MAX = 1.5;
+
+/** Vrai si une colonne doit défiler pour tout montrer. */
+function gridOverflows(grid: HTMLElement): boolean {
+  return Array.from(grid.querySelectorAll<HTMLElement>("[data-day-body]")).some(
+    (el) => el.scrollHeight > el.clientHeight + 1,
+  );
+}
+
+/**
+ * Agrandit le contenu de la semaine autant que la hauteur le permet (grand écran = texte plus gros),
+ * et le réduit un peu si une colonne déborde (petit portable). Recherche par dichotomie sur `zoom`.
+ */
+function fitGrid(grid: HTMLElement) {
+  let lo = FIT_MIN;
+  let hi = FIT_MAX;
+  grid.style.zoom = String(hi);
+  if (!gridOverflows(grid)) return;
+  for (let i = 0; i < 7; i += 1) {
+    const mid = (lo + hi) / 2;
+    grid.style.zoom = String(mid);
+    if (gridOverflows(grid)) hi = mid;
+    else lo = mid;
+  }
+  // Petite marge : évite un débordement d'un pixel après la fin de l'animation d'ouverture.
+  grid.style.zoom = String(Math.max(FIT_MIN, lo * 0.97));
+}
+
 function useIsMobile(): boolean {
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
@@ -128,79 +155,57 @@ function EventRow({ ev, past }: { ev: WeekSheetEvent; past: boolean }) {
   const start = ev.startTime?.trim() || "";
   const end = ev.endTime?.trim();
   const hasEnd = !!end && parseTimeToMinutes(end) !== null;
-  const tooltip = [
-    start ? `${start}${hasEnd ? ` – ${end}` : ""}` : null,
-    ev.title,
-    ev.location ? `📍 ${ev.location}` : null,
-    ev.notes || null,
-  ]
-    .filter(Boolean)
-    .join("\n");
   return (
-    <li
-      title={tooltip}
-      className={`flex gap-2 rounded-lg px-1.5 py-1 transition hover:bg-stone-100 ${past ? "opacity-45" : ""}`}
-    >
-      <span className="w-9 shrink-0 pt-px text-right text-[10.5px] font-bold leading-tight tabular-nums text-[var(--dash-mid)]">
+    <li className={`flex gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-stone-100 ${past ? "opacity-45" : ""}`}>
+      <span className="w-12 shrink-0 pt-px text-right text-[13px] font-bold leading-tight tabular-nums text-[var(--dash-mid)]">
         {start || "·"}
-        {hasEnd ? <span className="block font-medium text-stone-400">{end}</span> : null}
+        {hasEnd ? <span className="block text-[12px] font-medium text-stone-400">{end}</span> : null}
       </span>
-      <span className="min-w-0 flex-1 border-l border-stone-200 pl-2">
-        <span className="block break-words text-[12px] font-semibold leading-snug text-[var(--dash-ink)]">
+      <span className="min-w-0 flex-1 border-l-2 border-stone-200 pl-2.5">
+        <span className="block break-words text-[14.5px] font-semibold leading-snug text-[var(--dash-ink)]">
           {ev.title}
         </span>
         {ev.location ? (
-          <span className="block break-words text-[10.5px] leading-tight text-stone-500">📍 {ev.location}</span>
+          <span className="mt-0.5 block break-words text-[12.5px] leading-tight text-stone-500">📍 {ev.location}</span>
+        ) : null}
+        {ev.notes ? (
+          <span className="mt-0.5 block break-words text-[12.5px] leading-snug text-stone-500">{ev.notes}</span>
         ) : null}
       </span>
     </li>
   );
 }
 
+/** Tous les anniversaires du jour, en pastilles qui se replient sur la largeur : jamais de « + autres ». */
 function DayBirthdaysBox({ people, highlight }: { people: BirthdayPerson[]; highlight: boolean }) {
-  const [expanded, setExpanded] = useState(false);
   if (people.length === 0) return null;
-  const shown = expanded ? people : people.slice(0, MAX_BIRTHDAYS_COLLAPSED);
-  const hidden = people.length - shown.length;
   return (
     <div
-      className={`mx-1.5 mt-1.5 shrink-0 rounded-xl px-2 py-1.5 ${
+      className={`rounded-xl px-2.5 py-2 ${
         highlight
-          ? "bg-gradient-to-r from-amber-100 via-rose-100 to-violet-100 ring-1 ring-rose-200"
-          : "bg-rose-50/70"
+          ? "bg-gradient-to-br from-amber-100 via-rose-100 to-violet-100 ring-1 ring-rose-200"
+          : "bg-rose-50 ring-1 ring-rose-100"
       }`}
     >
-      <ul className={`space-y-px ${expanded ? "max-h-40 overflow-y-auto [scrollbar-width:thin]" : ""}`}>
-        {shown.map((p) => (
+      <p className="mb-1.5 text-[12px] font-black uppercase tracking-wide text-rose-700">
+        🎂 {people.length} anniversaire{people.length > 1 ? "s" : ""}
+      </p>
+      <ul className="flex flex-wrap gap-1.5">
+        {people.map((p) => (
           <li
             key={p.key}
-            className="flex min-w-0 gap-1 text-[11px] leading-snug"
-            title={[p.name, p.detail, p.weekend ? `(${p.weekend})` : ""].filter(Boolean).join(" · ")}
+            className="inline-flex max-w-full items-baseline gap-1.5 rounded-lg bg-white/85 px-2 py-1 text-[13.5px] leading-tight shadow-sm"
           >
-            <span aria-hidden className="shrink-0">
-              🎂
-            </span>
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1">
-              <span className="font-semibold text-[var(--dash-ink)]">{p.name}</span>
-              {p.detail ? <span className="truncate text-[10px] text-stone-500">{p.detail}</span> : null}
-              {p.weekend ? (
-                <span className="rounded bg-white/80 px-1 text-[9px] font-bold uppercase text-rose-600">
-                  {p.weekend}
-                </span>
-              ) : null}
-            </span>
+            <span className="font-semibold text-[var(--dash-ink)]">{p.name}</span>
+            {p.detail ? <span className="text-[12px] text-stone-500">{p.detail}</span> : null}
+            {p.weekend ? (
+              <span className="rounded bg-rose-100 px-1 text-[10.5px] font-bold uppercase text-rose-700">
+                {p.weekend}
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>
-      {hidden > 0 || expanded ? (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="mt-0.5 text-[10px] font-bold text-rose-700 hover:underline"
-        >
-          {expanded ? "Réduire" : `+ ${hidden} autre${hidden > 1 ? "s" : ""}`}
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -215,6 +220,7 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [mobileDayKey, setMobileDayKey] = useState<WeekDayKey | null>(null);
   const [now, setNow] = useState(() => nowMinutesParis());
+  const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setMounted(true), []);
 
@@ -313,6 +319,26 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
     ? "minmax(0, 1fr)"
     : view.days.map((d) => (d.isToday ? "minmax(0, 1.35fr)" : "minmax(0, 1fr)")).join(" ");
 
+  // Ajuste la taille du texte à la place disponible, à chaque changement de contenu ou de fenêtre.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!open || loading || !grid) return;
+    fitGrid(grid);
+    let frame = 0;
+    const refit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitGrid(grid));
+    };
+    // Recalcul une fois l'ouverture animée terminée, puis à chaque redimensionnement.
+    const settle = window.setTimeout(refit, 300);
+    window.addEventListener("resize", refit);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+      window.removeEventListener("resize", refit);
+    };
+  }, [open, loading, error, data, peopleByDay, isMobile, selectedMobileKey]);
+
   const subtitle =
     data?.weekLabel?.trim() || (view.hasSheetDate ? `Semaine du ${shortDate(view.weekStart)}` : null);
   const todayRaw = new Date().toLocaleDateString("fr-FR", {
@@ -359,10 +385,10 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
                   📰
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-base font-black leading-tight text-[var(--dash-ink)] sm:text-lg">
+                  <p className="truncate text-lg font-black leading-tight text-[var(--dash-ink)] sm:text-xl">
                     {subtitle || "Feuille de semaine"}
                   </p>
-                  <p className="truncate text-xs font-medium text-stone-500">
+                  <p className="truncate text-sm font-medium text-stone-500">
                     {todayLabel}
                     {totalEvents > 0 ? ` · ${totalEvents} rendez-vous dans la semaine` : ""}
                   </p>
@@ -370,7 +396,7 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {todayBirthdays > 0 ? (
-                  <span className="hidden items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-rose-100 px-3 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-200 sm:inline-flex">
+                  <span className="hidden items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-rose-100 px-3.5 py-1.5 text-sm font-bold text-rose-700 ring-1 ring-rose-200 sm:inline-flex">
                     🎂 {todayBirthdays} anniversaire{todayBirthdays > 1 ? "s" : ""} aujourd’hui
                   </span>
                 ) : null}
@@ -412,8 +438,8 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
                             : "bg-white text-[var(--dash-ink)] ring-1 ring-black/5"
                         } ${d.isToday && !active ? "ring-2 ring-[var(--dash-ink)]" : ""}`}
                       >
-                        <span className="block text-[10px] font-bold uppercase">{d.short}</span>
-                        <span className="block text-sm font-black leading-tight">{dayNumber(d.date)}</span>
+                        <span className="block text-[11.5px] font-bold uppercase">{d.short}</span>
+                        <span className="block text-base font-black leading-tight">{dayNumber(d.date)}</span>
                         {hasBirthday ? (
                           <span aria-label="anniversaire" className="absolute -right-1 -top-1.5 text-[11px]">
                             🎂
@@ -436,7 +462,7 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
                       Aucune feuille de semaine importée.
                     </p>
                   ) : null}
-                  <div className="grid min-h-0 flex-1 gap-2" style={{ gridTemplateColumns: gridColumns, gridTemplateRows: "minmax(0, 1fr)" }}>
+                  <div ref={gridRef} className="grid min-h-0 flex-1 gap-2" style={{ gridTemplateColumns: gridColumns, gridTemplateRows: "minmax(0, 1fr)" }}>
                     {visibleDays.map((d) => {
                       const people = peopleByDay[d.key] ?? [];
                       return (
@@ -447,38 +473,43 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
                           }`}
                         >
                           <header
-                            className={`flex shrink-0 items-center justify-between gap-1 px-3 py-2 ${
+                            className={`flex shrink-0 items-center justify-between gap-1 px-3 py-2.5 ${
                               d.isToday ? "bg-[var(--dash-ink)] text-white" : "border-b border-stone-100"
                             }`}
                           >
                             <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-                              <span className="text-xs font-black uppercase tracking-wide">
-                                {isMobile || d.isToday ? d.label : d.short}
+                              <span className="text-[15px] font-black uppercase tracking-wide">
+                                {d.label}
                               </span>
-                              <span className={`text-[11px] ${d.isToday ? "text-white/70" : "text-stone-400"}`}>
+                              <span className={`text-[13px] ${d.isToday ? "text-white/70" : "text-stone-400"}`}>
                                 {shortDate(d.date)}
                               </span>
                             </span>
                             {d.isToday ? (
-                              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">
+                              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">
                                 Aujourd’hui
                               </span>
                             ) : d.events.length > 0 ? (
-                              <span className="text-[10px] font-semibold text-stone-400">{d.events.length}</span>
+                              <span className="text-[12px] font-semibold text-stone-400">{d.events.length}</span>
                             ) : null}
                           </header>
-                          <DayBirthdaysBox people={people} highlight={d.isToday} />
-                          {d.events.length === 0 ? (
-                            <p className="flex flex-1 items-center justify-center p-3 text-[11px] text-stone-300">
-                              Rien de prévu
-                            </p>
-                          ) : (
-                            <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5 [scrollbar-width:thin]">
-                              {d.events.map((ev) => (
-                                <EventRow key={ev.id} ev={ev} past={d.isToday && isPast(ev, now)} />
-                              ))}
-                            </ul>
-                          )}
+                          <div
+                            data-day-body
+                            className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2 [scrollbar-width:thin]"
+                          >
+                            <DayBirthdaysBox people={people} highlight={d.isToday} />
+                            {d.events.length === 0 ? (
+                              <p className="flex flex-1 items-center justify-center p-3 text-[13px] text-stone-300">
+                                Rien de prévu
+                              </p>
+                            ) : (
+                              <ul className="space-y-0.5">
+                                {d.events.map((ev) => (
+                                  <EventRow key={ev.id} ev={ev} past={d.isToday && isPast(ev, now)} />
+                                ))}
+                              </ul>
+                            )}
+                          </div>
                         </section>
                       );
                     })}
