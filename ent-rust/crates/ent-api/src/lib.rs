@@ -37,6 +37,7 @@ mod dto;
 pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
+mod mobile_appareils;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -527,6 +528,8 @@ mod tests_recherche_p5;
 mod tests_palette_p6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_mobile_mb4b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_contrat_mobile;
 #[cfg(all(test, feature = "labo"))]

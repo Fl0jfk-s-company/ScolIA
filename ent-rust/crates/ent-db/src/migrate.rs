@@ -1022,6 +1022,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3900_echanges_parametres"),
     m!("3901_echanges_reception_lot"),
     m!("3902_echanges_enregistrements"),
+    // Socle 11, lot MB4b (2221, plage 2220–2239) : appareils mobiles liés à un compte (clé publique, révocation). Règle 38 :
+    // **fin de tableau** ; numéro sous le tag : `MIGRATION_TAG` inchangé.
+    m!("2221_mob_mb4_appareils"),
     // Socle 22, lot C7a (2451 : échelles propres à un élément, motif interne d'un « non évaluable » ; **fin de tableau**, règle 38).
     m!("2451_competences_c7a_echelles_motifs"),
     // Socle 38 examens, lot EX1 (2760, référentiels, calendrier daté, règles ; **fin de tableau**, règle 38). Plage 2760–2779

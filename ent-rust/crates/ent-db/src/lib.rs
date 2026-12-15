@@ -298,6 +298,7 @@ mod mail_repo;
 mod sms_repo;
 mod push_repo;
 pub mod idempotence;
+pub mod mobile_appareil;
 mod bank_repo;
 mod msg_repo;
 mod journal_limite;
