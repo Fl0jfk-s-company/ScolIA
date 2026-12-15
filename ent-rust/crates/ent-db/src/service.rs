@@ -20298,9 +20298,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 let portee = self
                     .eleves_autorises(etablissement_id, actor_user_id, role, Action::ElevesLire)
                     .await?;
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await?
-                    || matches!(&portee, Some(ids) if ids.is_empty())
-                {
+                // Sans aucun droit `eleves.lire` (ou sur une portée vide), `eleves_autorises` renvoie un ensemble vide :
+                // refus. Une portée limitée (mes classes, désignés) reste servie, dans cette portée seulement.
+                if matches!(&portee, Some(ids) if ids.is_empty()) {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
