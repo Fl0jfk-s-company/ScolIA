@@ -58,6 +58,7 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi) |
 | Mon compte | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (révoquer un autre appareil), `POST /auth/logout` ; ajout d'une passkey (mot de passe actuel) tant qu'il n'y en a aucune |
 | Matériel (personnel ; socle 44, M6) | `GET /materiel/biens/scan?etiquette=`, `POST /materiel/interventions` (**confirmation** avant envoi, clé d'idempotence rejouée si l'issue est incertaine), `GET /materiel/interventions`. Scan du code `MAT:<étiquette>` (zxing / AVFoundation) ou saisie ; panne sur un bien ou sur un lieu. Prêts, inventaire, réservations et file de suivi : web. |
+| Orientation (élève et famille ; socle 37) | `GET /orientation/eleves/{id}/rencontres`, `GET /orientation/eleves/{id}/entretiens`, `POST /orientation/rencontres/{id}/reponse` (famille : confirmer la date proposée ou la décliner avec un motif, clé d'idempotence). Rencontre obligatoire (3e, 2de) et entretiens d'orientation ; jamais les points abordés, les suites seulement si l'équipe les a partagées (R-OR20). Vœux, carnet : web. Fixtures : `contrat/mobile/orientation/`. **Non compilé ici** : vérifié par la CI mobile. |
 | Formulaires (famille, élève ; socle 18) | `GET /frm/a-repondre`, `GET /frm/{id}/eleves/{eleve_id}`, `POST /frm/{id}/repondre` (**confirmation** avant envoi, clé d'idempotence rejouée si l'issue est incertaine). Questions affichées selon les conditions du serveur ; texte, nombre, échelle, date, heure, choix, oui/non, prise de connaissance. **Grilles, classements et accords (autorisations) : sur le web** ; si l'une est obligatoire, l'envoi est refusé avec ce message. Jamais en cache hors ligne. |
 | Mise à jour requise (426) | aucune : écran bloquant, lien vers le magasin d'applis |
 
@@ -131,6 +132,21 @@ Interface prête (`FournisseurPush`), implémentation par défaut inactive. À l
 - **Bandeaux** (MB2) : « Session courte » quand la session n'a pas été ouverte par passkey (le serveur lui donne la durée du web, MB0) ; « Téléphone sans verrouillage » quand l'appareil n'a ni code ni biométrie (l'appli ne peut alors pas se verrouiller).
 - **Build Debug et passkeys** : le build Debug a l'identifiant `fr.scolia.mobile.debug` ; une passkey native n'y fonctionne que si `assetlinks.json` déclare aussi ce paquet et son empreinte de signature debug (M1). Sans cela, se connecter au labo par mot de passe.
 - **Invitation** (lien ou QR) : le code est lu et validé, jamais mémorisé ni envoyé, tant que le serveur n'a pas de route d'activation (M2 ci-dessous).
+
+## 8 ter. Ajouter un module mobile (registres, 2026-12-12)
+
+Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un module = **des fichiers neufs**, plus au plus une ligne alphabétique dans chaque registre :
+
+| Quoi | Android | iOS |
+|---|---|---|
+| Identité (id, titre, ordre, icône) et règle de visibilité | `core/.../<Module>.kt` : `val MODULE_X = Module(...)` + `declarer(MODULE_X) { c -> ... }` | `ScolIACore/<Module>.swift` : `static let` dans une extension de `Module` + `DeclarationModule(...)` |
+| Registre des déclarations | une ligne dans `RegistreModules.kt` | une ligne dans `RegistreModules.swift` |
+| Écran | `EcranDeclare(MODULE_X) { m, c, ouvrir -> ... }` dans le fichier du module | `EcranDeclare(.x) { ctx in ... }` dans le fichier du module |
+| Registre des écrans | une ligne dans `RegistreEcrans.kt` | une ligne dans `RegistreEcrans.swift` |
+| Icône | nom neutre (`liste`, `calendrier`, `personne`…) résolu dans `Racine.kt` ; un nom neuf = une ligne | `symbole` SF Symbols dans la déclaration |
+| Routes et clés ignorées | `contrat/mobile/routes.d/<module>.txt`, `cles_ignorees.d/<module>.txt` | idem (mêmes fichiers) |
+
+Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
 
 ## 9. API manquantes ou à adapter pour le mobile
 

@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/series/{serie_id}/valider", post(serie_valider))
         .route("/voyages/tableau", get(tableau))
         .route("/voyages/famille", get(famille))
+        .route("/voyages/famille/{id}", get(famille_detail))
         .route("/voyages/{id}", get(detail).put(modifier))
         .route("/voyages/{id}/commandes/{commande}", post(commande))
         .route("/voyages/{id}/porteur", put(porteur))
@@ -160,6 +161,19 @@ async fn famille(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec
     Ok(Json(
         s.ent
             .voyages_famille(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn famille_detail(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ent_db::voyages_repo::VoyageFamilleDetail>> {
+    Ok(Json(
+        s.ent
+            .voyage_famille_detail(&acteur(&session), id)
             .await
             .map_err(map_db)?,
     ))

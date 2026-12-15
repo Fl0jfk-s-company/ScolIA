@@ -48,7 +48,14 @@ pub struct Positionner {
     pub statut: String,
     /// Code du niveau de l'échelle de l'année (ex. `satisfaisante`) ; obligatoire pour `positionne`, interdit sinon.
     pub niveau: Option<String>,
+    /// Motif **interne** d'un « non évaluable » (CC-17) : obligatoire pour `non_evaluable`, interdit sinon, jamais montré à la
+    /// famille ni à l'élève. Codes : [`MOTIFS_NON_EVALUABLE`].
+    #[serde(default)]
+    pub motif: Option<String>,
 }
+
+/// Motifs codés d'un « non évaluable » (lot C7a, migration 2451).
+pub const MOTIFS_NON_EVALUABLE: [&str; 3] = ["allophone_premiere_annee", "adaptation_dispositif", "autre"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PositionnementVue {
@@ -63,6 +70,10 @@ pub struct PositionnementVue {
     pub statut: String,
     pub niveau_code: Option<String>,
     pub niveau_libelle: Option<String>,
+    /// Échelle sur laquelle le niveau est exprimé (`maitrise`, `atteinte`, `cecrl`, `lsl`, `acquis`…).
+    pub echelle_code: Option<String>,
+    /// Motif interne d'un « non évaluable » : personnel seulement (CC-17).
+    pub motif_non_evaluable: Option<String>,
     pub source: String,
     pub version: i32,
     pub auteur_user_id: Option<Uuid>,
@@ -97,6 +108,12 @@ impl PgEnt {
         if (cmd.statut == "positionne") != cmd.niveau.is_some() {
             return Err(refus(RefusMetier::Invalide, "un niveau si et seulement si l'élève est positionné (aucun statut n'est converti en niveau)"));
         }
+        match (cmd.statut.as_str(), cmd.motif.as_deref()) {
+            ("non_evaluable", Some(m)) if MOTIFS_NON_EVALUABLE.contains(&m) => {}
+            ("non_evaluable", _) => return Err(refus(RefusMetier::Invalide, "un « non évaluable » porte un motif interne codé (allophone_premiere_annee, adaptation_dispositif, autre)")),
+            (_, Some(_)) => return Err(refus(RefusMetier::Invalide, "le motif ne s'applique qu'à un « non évaluable »")),
+            _ => {}
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let date = cmd.date.unwrap_or(jour);
@@ -130,7 +147,7 @@ impl PgEnt {
         let niveau_id = match cmd.niveau.as_deref() {
             None => None,
             Some(code) => {
-                let echelle = c2_echelle_de_l_eleve(&mut tx, etab, cmd.eleve_id, date).await?;
+                let echelle = c2_echelle_de_l_element(&mut tx, etab, cmd.element_id, cmd.eleve_id, date).await?;
                 let n: Option<(Uuid,)> = sqlx::query_as(
                     "SELECT n.id FROM ref_cmp_echelle_niveau n JOIN ref_cmp_echelle e ON e.id = n.echelle_id WHERE e.code = $1 AND n.code = $2",
                 )
@@ -158,12 +175,13 @@ impl PgEnt {
         let (id, type_evt) = match vivant {
             Some(r) => {
                 let (id, v): (Uuid, i32) = (r.get("id"), r.get::<i32, _>("version") + 1);
-                sqlx::query("UPDATE cmp_positionnement SET niveau_id = $3, statut = $4, version = $5, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+                sqlx::query("UPDATE cmp_positionnement SET niveau_id = $3, statut = $4, version = $5, motif_non_evaluable_code = $6, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(id)
                     .bind(niveau_id)
                     .bind(&cmd.statut)
                     .bind(v)
+                    .bind(cmd.motif.as_deref())
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
@@ -172,8 +190,8 @@ impl PgEnt {
             None => {
                 let id = Uuid::new_v4();
                 sqlx::query(
-                    "INSERT INTO cmp_positionnement (id, etablissement_id, eleve_id, element_id, date_positionnement, niveau_id, statut, source, auteur_user_id)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'observation', $8)",
+                    "INSERT INTO cmp_positionnement (id, etablissement_id, eleve_id, element_id, date_positionnement, niveau_id, statut, source, auteur_user_id, motif_non_evaluable_code)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'observation', $8, $9)",
                 )
                 .bind(id)
                 .bind(etab)
@@ -183,6 +201,7 @@ impl PgEnt {
                 .bind(niveau_id)
                 .bind(&cmd.statut)
                 .bind(acteur)
+                .bind(cmd.motif.as_deref())
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
@@ -338,6 +357,21 @@ async fn c2_exiger_periode_ouverte(conn: &mut PgConnection, etab: Uuid, date: Na
     }
 }
 
+/// Échelle de positionnement d'un élément : celle que le référentiel lui impose (CECRL, LSL, acquis : lot C7a), à défaut
+/// celle de l'année du niveau de l'élève.
+pub(crate) async fn c2_echelle_de_l_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
+    let propre: Option<String> = sqlx::query_scalar("SELECT echelle_code FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = $2")
+        .bind(etab)
+        .bind(element_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    match propre {
+        Some(e) => Ok(e),
+        None => c2_echelle_de_l_eleve(conn, etab, eleve_id, date).await,
+    }
+}
+
 /// Échelle de positionnement de l'année du niveau de l'élève à cette date : celle choisie par l'établissement
 /// (`cmp_parametre_annee`), à défaut « maîtrise ».
 async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
@@ -380,12 +414,13 @@ async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: 
 async fn c2_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, personnel: bool) -> Result<PositionnementVue, EntDbError> {
     let r = sqlx::query(
         "SELECT p.id, p.eleve_id, p.element_id, p.date_positionnement, p.statut, p.source, p.version, p.auteur_user_id,
-                p.publie_le, p.annule_le, e.code AS element_code, e.libelle_officiel, e.libelle_famille, e.retire_le,
+                p.publie_le, p.annule_le, p.motif_non_evaluable_code, ech.code AS echelle_code, e.code AS element_code, e.libelle_officiel, e.libelle_famille, e.retire_le,
                 c.code AS composante, n.code AS niveau_code, n.libelle AS niveau_libelle
            FROM cmp_positionnement p
            JOIN cmp_element e ON e.etablissement_id = p.etablissement_id AND e.id = p.element_id
            LEFT JOIN ref_cmp_composante c ON c.id = e.composante_id
            LEFT JOIN ref_cmp_echelle_niveau n ON n.id = p.niveau_id
+           LEFT JOIN ref_cmp_echelle ech ON ech.id = n.echelle_id
           WHERE p.etablissement_id = $1 AND p.id = $2",
     )
     .bind(etab)
@@ -408,6 +443,9 @@ async fn c2_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, personnel: bool) 
         statut: r.get("statut"),
         niveau_code: r.get("niveau_code"),
         niveau_libelle: r.get("niveau_libelle"),
+        echelle_code: r.get("echelle_code"),
+        // Le motif d'un « non évaluable » est interne (CC-17) : jamais montré à la famille ni à l'élève.
+        motif_non_evaluable: if personnel { r.get("motif_non_evaluable_code") } else { None },
         source: r.get("source"),
         version: r.get("version"),
         // L'auteur n'est pas montré à la famille ni à l'élève.

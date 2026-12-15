@@ -883,6 +883,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 22, lot C2, première partie (2444 : positionnements historisés, source « observation » ; **fin de tableau**, règle 38).
     // Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2444_competences_c2_positionnements"),
+    // Socle 25, lot P2 (5504, plage 5500–5599 du socle 25) : mandats électroniques et papier, versions, preuves, défis
+    // (**fin de tableau**, règle 38). Ses fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("5504_paiements_p2_mandats"),
     // Socle 22, lot C3a (2446 : synthèses de période et leur historique ; **fin de tableau**, règle 38 ; 2445 réservé à la suite de C2).
     m!("2446_competences_c3_syntheses"),
     // Socle 40 (restauration), lot R1 (plage 2800–2819) : services (horaires, jours d'ouverture), points de service,
@@ -902,6 +905,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2462_conseils_b2_preparation"),
     // Socle 23, lot B3 (2463 : séance, examens, historique, délégués sortis ; **fin de tableau**, règle 38).
     m!("2463_conseils_b3_seance"),
+    // Socle 23, lot B4 (2464 : procès-verbal et synthèse des délégués ; **fin de tableau**, règle 38).
+    m!("2464_conseils_b4_pv"),
     // Socle 49 (paie), lot RH1a (plage 2980–2999 : employeur, salariés à NIR et IBAN scellés, demandes d'IBAN, journal en ajout seul ; **fin de tableau**,
     // règle 38). Sous 3808 : `MIGRATION_TAG` inchangé.
     m!("2981_paie_rh1_salaries"),
@@ -909,6 +914,37 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2984_paie_rh2a_contrats"),
     m!("2985_paie_rh2b_essai_ruptures"),
     m!("2986_paie_rh3a_compteurs_regime"),
+    m!("2987_paie_rh3b_acquisition_heures"),
+    m!("2988_paie_rh4a_periode_variables"),
+    m!("2989_paie_rh4bc_decisions_arret"),
+    // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
+    m!("2980_paie_rh11_referentiels"),
+    // Socle 49 (paie), lot RH12b (2996 : profils de cotisation, calculs, bulletins rejouables, cumuls ; **fin de tableau**, règle 38).
+    // Ses fonctions portent leur `search_path` ; sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2996_paie_rh12b_calculs"),
+    // Socle 49 (paie), lots RH5 et RH22 (2998 : comparaison avec le résultat officiel, écarts expliqués, import en ajout seul).
+    m!("2998_paie_rh22_recette_parallele"),
+    // Socle 49 (paie), valeurs légales du temps de travail au référentiel daté, en attente de validation (2999).
+    m!("2999_paie_parametres_legaux"),
+    // Valeurs publiques 2026 du SMIC, du plafond de la Sécurité sociale et des taux de cotisations, en attente de validation (3066).
+    m!("3066_paie_parametres_publics_2026"),
+    // Socle 49 (paie), RH12c : liaison des natures d'absence avec le traitement de paie (3067).
+    m!("3067_paie_rh12c_liaison_absences"),
+    // Socle 49 (paie), RH13a : méthode de retenue par nature, relevés d'IJSS, valeurs légales du maintien (3068).
+    m!("3068_paie_rh13a_absences_maintien"),
+    // Socle 49 (paie), RH13b : indemnité de congés payés et provision (3069).
+    m!("3069_paie_rh13b_conges_provision"),
+    // Socle 49 (paie), RH13c : arrêts déclarés, base du maintien légal au bulletin (3070).
+    m!("3070_paie_rh13c_arrets"),
+    // Socle 49 (paie), RH19b : taxe sur les salaires (3071).
+    m!("3071_paie_rh19b_taxe_salaires"),
+    // Socle 49 (paie), RH13d : maintien de salaire conventionnel (3072).
+    m!("3072_paie_rh13d_maintien_conventionnel"),
+    // Socle 49 (paie), RH13e : annualisation et régularisation (3073).
+    m!("3073_paie_rh13e_annualisation"),
+    m!("2993_paie_rh7_sst"),
+    m!("2994_paie_rh21_campagne"),
+    m!("2995_paie_rh6b_echeances"),
     // Socle 33 (visio), lot VI1 (plage 2660–2679) : salles, sessions, participations, invités, journal en ajout seul,
     // réglages (2660). **Fin de tableau**, règle 38. Sa fonction porte son `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2660_visio_vi1_salles"),
@@ -916,6 +952,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3708_documents_courrier"),
     // Socle 14, lot AC2 (2281 : remises d'élèves et refus ; après 2280, dont il réutilise la fonction d'ajout seul).
     m!("2281_accueil_ac2_remises"),
+    // Socle 14, lot AC4 (2282 : alertes de mise en sûreté et pointages ; après 2280, dont il réutilise la fonction d'ajout seul).
+    m!("2282_accueil_ac4_alertes"),
     // Socle 51 (post-bac), lot PBA5 (3026 : boursiers, dispenses, demandes de justificatif, liste CROUS figée à la signature ; **fin de
     // tableau**, règle 38). Sous 3808 : `MIGRATION_TAG` inchangé.
     m!("3026_postbac_pba5_crous"),
@@ -935,6 +973,15 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 51, PBA6 (correctif) : trace en ajout seul des exceptions individuelles (3029) ; PBA7 : contrats d'apprentissage en lecture, maîtres, liens (3030 ; **fin de tableau**, règle 38).
     m!("3029_postbac_pba6_exception_trace"),
     m!("3030_postbac_pba7_contrats"),
+    // Socle 51, lots PBA9 (3031 : visites, livret, entretiens tripartites, alertes) et PBA10 (3032 : dérogations, avis d'aptitude, référents ; **fin de tableau**, règle 38).
+    m!("3031_postbac_pba9_suivi_livret"),
+    m!("3032_postbac_pba10_mineurs_referents"),
+    // Socle 51, lot PBA8 (3037 : échanges CFA, exports figés, imports en proposition ; **fin de tableau**, règle 38).
+    m!("3037_postbac_pba8_echanges_cfa"),
+    // Socle 51, lots PBA14 (3036 : zone de reprise transitoire) et PBA13 (3038 : indicateurs publiés en ajout seul ; **fin de tableau**, règle 38).
+    m!("3036_postbac_pba14_reprise"),
+    m!("3038_postbac_pba13_indicateurs"),
+    m!("3039_postbac_pba8_evaluations"),
     // Socle 47, lot PI3 (2943 : calculs, valeurs, file à recalculer ; 2944 : instantanés figés ; **fin de tableau**, règle 38).
     m!("2943_pil_calcul_valeurs"),
     m!("2944_pil_instantane"),
@@ -957,8 +1004,19 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2965_cg1_analytique"),
     // Socle 48, lot CG2 : 2966 budget en versions (brouillon, proposé, voté ; lignes par compte de charge ou de produit).
     m!("2966_cg2_budget"),
-    // Socle 49 (paie), lot RH11 (2980 : référentiels datés et sourcés ; **fin de tableau**, règle 38). Sa fonction porte son `search_path`.
-    m!("2980_paie_rh11_referentiels"),
+    // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
+    m!("3060_paie_rh16_lecture"),
+    // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2610_bourses_b0_campagnes_dossiers"),
+    // Socle 26, lot B1 (2611 : motif codé des refus et annulations ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2611_bourses_b1_motif_code"),
+    // Socle 26, lot B2 (2612 : pièces justificatives d'un dossier de bourse ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2612_bourses_b2_pieces"),
+    // Socle 26, lot B5 (2520 : fonds social et fonds des cantines, demandes, historique en ajout seul ; **fin de tableau**, règle 38). Plage 2520–2539 du socle 26. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2520_bourses_b5_fonds_social"),
+    // Socle 26, lots B6, B7 et B7b (2521 : aides locales et quotient familial ; 2522 : primes et recours ; **fin de tableau**, règle 38). Plage 2520–2539. Numéros sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2521_bourses_b6_aides_locales_quotient"),
+    m!("2522_bourses_b7_primes_recours"),
     // Socle 9 (interopérabilité), plage 3900–3999 : lot X1b (moteur d'échanges : paramétrage, réception et lots,
     // enregistrements). **Fin de tableau**, règle 38. Numéros sous 6434 : `MIGRATION_TAG` inchangé.
     m!("3900_echanges_parametres"),
@@ -967,6 +1025,105 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 11, lot MB4b (2221, plage 2220–2239) : appareils mobiles liés à un compte (clé publique, révocation). Règle 38 :
     // **fin de tableau** ; numéro sous le tag : `MIGRATION_TAG` inchangé.
     m!("2221_mob_mb4_appareils"),
+    // Socle 22, lot C7a (2451 : échelles propres à un élément, motif interne d'un « non évaluable » ; **fin de tableau**, règle 38).
+    m!("2451_competences_c7a_echelles_motifs"),
+    // Socle 38 examens, lot EX1 (2760, référentiels, calendrier daté, règles ; **fin de tableau**, règle 38). Plage 2760–2779
+    // du socle 38. Ses fonctions portent leur `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2760_examens_ex1_referentiels"),
+    // Socle 38 examens, lot EX2 (2761, sessions, épreuves, publics, candidats ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2761_examens_ex2_sessions_epreuves"),
+    // Socle 38 examens, lot EX3 (2762, salles d'épreuve, places, voisins séparés ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2762_examens_ex3_salles_places"),
+    // Socle 38 examens, lot EX5 (2764, décisions d'aménagement et mesures appliquées ; **fin de tableau**, règle 38).
+    m!("2764_examens_ex5_amenagements"),
+    // Socle 38 examens, lot EX4 (2763, surveillances, indisponibilités ; **fin de tableau**, règle 38).
+    m!("2763_examens_ex4_surveillances"),
+    // Socle 37 orientation, lot OR1 (2740, paramètres, calendrier daté, types d'activité, catalogue, fiche Avenir ; **fin de tableau**, règle 38).
+    m!("2740_orientation_or1_referentiels"),
+    // Socle 37 orientation, lot OR2 (2742, plan par niveau, activités, public, encadrants, participations ; **fin de tableau**, règle 38).
+    m!("2742_orientation_or2_plan_activites"),
+    m!("2744_orientation_or3_entretiens_rencontres"),
+    m!("2745_orientation_or4_carnet"),
+    m!("2746_orientation_or5_affelnet"),
+    m!("2748_orientation_or7_parcoursup"),
+    m!("2750_orientation_or8_admission_suivi"),
+    m!("2752_orientation_or9_devenir"),
+    // Socle 38 examens, lot EX6 (2765, émargement, incidents ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2765_examens_ex6_jour_j"),
+    // Socle 38 examens, lot EX7 (2766, sujets confidentiels, auteurs, journal d'accès, impressions ; **fin de tableau**, règle 38).
+    m!("2766_examens_ex7_sujets"),
+    // Socle 30, lot CH3a (2602 : brouillons d'action, paramètres, éléments, événements en ajout seul ; **fin de tableau**, règle 38).
+    m!("2602_brouillons_action"),
+    // Socle 30 (assistant IA), lot CH1 (plage 2600–2619) : réglages de l'IA de l'établissement, désactivée par défaut (2600). **Fin de
+    // tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2600_ia_reglages"),
+    // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2613_bourses_b4_echeances"),
+    // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2290_assiduite_as7_retards"),
+    // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
+    m!("2767_examens_ex8_copies"),
+    // Socle 38 examens, lot EX9 (2768 ; **fin de tableau**, règle 38).
+    m!("2768_examens_ex9_fraude"),
+    // Socle 38 examens, lot EX10 (2769 ; **fin de tableau**, règle 38).
+    m!("2769_examens_ex10_oraux"),
+    // Socle 38 examens, lot EX11 (2770 ; **fin de tableau**, règle 38).
+    m!("2770_examens_ex11_ccf"),
+    // Socle 38 examens, lot EX12 (2771, inscriptions nationales, confirmations signées, corrections ; **fin de tableau**, règle 38).
+    m!("2771_examens_ex12_inscriptions"),
+    // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
+    m!("3022_postbac_pba2_unites"),
+    // Socle 36 (suivi social, psychologique, protection de l'enfance), lot SO0 (plage 2720–2739) : règle d'accès des
+    // familles, gel des notes cliniques, instantanés du dossier psychologue, clés composites. **Fin de tableau**,
+    // règle 38. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2720_suivi_so0_correctifs"),
+    // Socle 36, lot SO1 (2721 : niveaux, cercles, cellule protection, empêchements, paramètres, journal des accès ; **fin de tableau**, règle 38).
+    m!("2721_suivi_so1_niveaux_cercles"),
+    // Socle 36, lot SO2 (2722 : dossiers, rédacteurs, versions scellées, validations ; 2723 : information des titulaires, transmissions, retours, pièces ; **fin de tableau**, règle 38).
+    m!("2722_suivi_so2_ip_dossiers"),
+    m!("2723_suivi_so2_ip_transmission"),
+    // Socle 36, lot SO3 (2724 : préoccupations entrantes, prises, orientations, ajouts ; 2732 : escalade ; **fin de tableau**, règle 38).
+    m!("2724_suivi_so3_preoccupations"),
+    m!("2732_suivi_so3_escalade"),
+    m!("2725_suivi_so4_demandes_rdv"),
+    m!("2729_suivi_so11_conservation"),
+    // Socle 36, lot SO5 (2726 : psychologue, coordination ; derrière l'attestation du DPO ; **fin de tableau**, règle 38).
+    m!("2726_suivi_so5_psychologue"),
+    // Socle 36, lot SO6 (2727 : fonds social ; **fin de tableau**, règle 38).
+    m!("2727_suivi_so6_fonds_social"),
+    // Socle 36, lot SO7 (2728 : cellule de veille et GPDS ; **fin de tableau**, règle 38).
+    m!("2728_suivi_so7_cellule_veille"),
+    // Socle 12, lot AS9a (2291 : dossier annuel d'assiduité, chronologie, trace de transmission d'un signalement ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2291_assiduite_as9_dossier"),
+    // Socle 12, lot AS9b (2292 : alertes de suivi ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2292_assiduite_as9b_alertes_suivi"),
+    // Socle 12, lot AS10 (2293 : journal des opérations d'appel hors ligne ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2293_assiduite_as10_operations_hors_ligne"),
+    // Socle 12, lot AS8 (2294 : dispenses de présence et demandes de dispense ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2294_assiduite_as8_dispenses"),
+    // Socle 38 examens, lot EX14 (2773, certifications : passages et attestations ; **fin de tableau**, règle 38).
+    m!("2773_examens_ex14_certifications"),
+    // Socle 38 examens, lot EX15 (2774, cérémonie de remise : invités, accord, opposition ; **fin de tableau**, règle 38).
+    m!("2774_examens_ex15_ceremonie"),
+    // Socle 42 voyages (731 : date limite d'inscription et modalités de paiement ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("731_sortie_inscription_paiement"),
+    // Socle 23, lot B12 (2465 : demande d'explication sur un bulletin publié ; **fin de tableau**, règle 38). Fonction avec son `search_path`.
+    m!("2465_bulletins_demandes_explication"),
+    // Socle 17 (annonces), lot AN0 (plage 2340–2359) : aperçu à échéance, longueurs en caractères, RESTRICT sur les
+    // destinataires. Règle 38 : fin de tableau. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2340_annonces_an0"),
+    m!("2341_annonces_an0_campagne_retrait"),
+    // Socle 17, lot AN1a : brique `publications` (2341 ayant servi au retrait de campagne en AN0, les numéros du §27
+    // sont décalés d'un cran). Fin de tableau (règle 38), sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2342_publications_an1a_socle"),
+    // Socle 17, lot AN2a : validation à quatre yeux, programmation, expiration, épingle, corrections par version.
+    m!("2343_publications_an2a_cycle"),
+    // Socle 38 examens, lot EX16 (2775, centre d'examen : listes reçues, chaîne des sujets nationaux, purge, journal de lecture des aménagements ; **fin de tableau**, règle 38).
+    m!("2775_examens_ex16_centre"),
+    // Socle 49 (paie), RH19c : écritures comptables de la paie en brouillard (3074) et comptes de paie au plan (3075).
+    // Elles lisent la comptabilité générale (`ent_cg_*`, 2961 à 2966) : fin de tableau (règle 38), sous 6434, `MIGRATION_TAG` inchangé.
+    m!("3074_paie_rh19c_ecritures"),
+    m!("3075_paie_comptes_plan"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

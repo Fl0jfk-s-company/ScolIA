@@ -1,0 +1,6 @@
+/* Mon espace du personnel (socle 6, P11f). Classes préfixées `moi-`. */
+.moi-section { margin-block: 1.5rem; }
+.moi-formulaire { display: grid; gap: 1rem; max-width: 28rem; }
+.moi-liste { list-style: none; padding: 0; margin: 0; }
+.moi-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); }
+.moi-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }

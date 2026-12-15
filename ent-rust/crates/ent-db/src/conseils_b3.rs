@@ -58,14 +58,14 @@ fn texte_optionnel(
     }
 }
 
-struct Seance {
-    ctx: Contexte,
+pub(crate) struct Seance {
+    pub(crate) ctx: Contexte,
 }
 
 impl PgEnt {
     /// `conseils.tenir` puis rôle dans la séance : le président effectif, ou le secrétaire quand `president_seul` est faux.
     /// Verrouille le conseil en partage ; l'état lu ne bouge plus jusqu'à la fin de la transaction.
-    async fn exiger_seance(
+    pub(crate) async fn exiger_seance(
         &self,
         tx: &mut PgConnection,
         etab: Uuid,

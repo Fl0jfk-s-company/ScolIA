@@ -195,7 +195,7 @@ pub struct ReglerParametre {
 }
 
 impl PgEnt {
-    async fn c1_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn c1_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -631,6 +631,17 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                // L'échelle propre d'un élément (CECRL, LSL, acquis : lot C7a) suit l'élément dans la nouvelle version.
+                sqlx::query(
+                    "INSERT INTO cmp_element_echelle (etablissement_id, element_id, echelle_code, defini_par)
+                     SELECT etablissement_id, $3, echelle_code, defini_par FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = $2",
+                )
+                .bind(etab)
+                .bind(ancien)
+                .bind(neuf)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
                 passage.insert(ancien, neuf);
             }
             restantes = suite;
@@ -881,7 +892,7 @@ async fn c1_version_ligne(conn: &mut PgConnection, etab: Uuid, version_id: Uuid)
         .ok_or_else(introuvable)
 }
 
-async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uuid) -> Result<(), EntDbError> {
     let (_, etat) = c1_version_ligne(conn, etab, version_id).await?;
     if etat == "brouillon" {
         Ok(())
@@ -890,7 +901,7 @@ async fn c1_exiger_brouillon(conn: &mut PgConnection, etab: Uuid, version_id: Uu
     }
 }
 
-async fn c1_version_de_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid) -> Result<Uuid, EntDbError> {
+pub(crate) async fn c1_version_de_element(conn: &mut PgConnection, etab: Uuid, element_id: Uuid) -> Result<Uuid, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as("SELECT version_id FROM cmp_element WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(element_id)

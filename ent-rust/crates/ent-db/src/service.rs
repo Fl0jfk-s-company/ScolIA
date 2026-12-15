@@ -6382,6 +6382,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
+    /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
+    /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
+    /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
+    pub(crate) async fn famille_autorisee_psy(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let ok: bool = sqlx::query_scalar("SELECT ent_sui_famille_autorisee($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ok)
+    }
+
     pub async fn eleves_lies(
         &self,
         etablissement_id: Uuid,
@@ -13297,6 +13317,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     pub async fn list_annonces_for_actor(
         &self,
         etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
         role: &str,
         limit: i64,
     ) -> Result<Vec<Annonce>, EntDbError> {
@@ -13304,7 +13325,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.annonces.list(etablissement_id, limit).await?)
+        // PD-04 : les aperçus ne sont visibles que de leur auteur.
+        Ok(self.annonces.list(etablissement_id, lecteur_user_id, limit).await?)
     }
 
     /// Annonces visibles par la famille d'un élève (ciblage classe respecté).
@@ -13319,11 +13341,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = self
             .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
             .await?;
+        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if matches!(parsed, Role::Parent) {
+            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
+            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
+            let communicant: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT l.id FROM ent_eleve_lien_communicant l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .await?;
+            if communicant.is_none() {
+                return Ok(Vec::new());
+            }
+        }
+        let eleve_majeur = if matches!(parsed, Role::Eleve) {
+            let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+            let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::documents_coffre::majeurs_parmi(&mut c, etablissement_id, &[eleve_id], jour)
+                .await?
+                .contains(&eleve_id)
+        } else {
+            false
+        };
         // M0b (D18) : par identifiant de classe (affectations du jour), pas par libellé.
         let classes = self.classes_de_eleve(etablissement_id, eleve_id).await?;
         Ok(self
             .annonces
-            .list_visibles_famille(etablissement_id, &classes, eleve.classe.as_deref(), 100)
+            .list_visibles_famille(
+                etablissement_id,
+                &classes,
+                eleve.classe.as_deref(),
+                100,
+                // PD-02 : un compte élève mineur ne lit que les annonces « tous » ; un majeur (PD-07)
+                // lit celles qui lui sont adressées.
+                matches!(parsed, Role::Eleve) && !eleve_majeur,
+            )
             .await?)
     }
 
@@ -14552,27 +14608,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<VoeuInscription, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
@@ -14583,22 +14620,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::FiliereInvalide)?;
         let planned = plan_poser_voeu(cmd)?;
-        let saved = self.filieres.upsert_voeu(&planned).await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id: saved.etablissement_id,
-                type_name: types::VOEU.to_string(),
-                aggregate: AggregateKind::Voeu,
-                aggregate_id: saved.id,
-                eleve_id: Some(saved.eleve_id),
-                payload: json!({
-                    "filiere_id": saved.filiere_id,
-                    "rang": saved.rang,
-                    "annee_scolaire": saved.annee_scolaire,
-                }),
-                actor_user_id: Some(saved.created_by_user_id.to_string()),
-            })
-            .await?;
+        // OD2 : l'écriture, le journal et l'événement partent dans une seule transaction.
+        let mut tx = TenantTx::begin(self.pool(), planned.etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let saved = crate::filiere_repo::PgFiliereRepo::upsert_voeu_conn(&mut tx, &planned).await?;
+        journal_voeu(&mut tx, &saved, "voeu_pose", "Vœu posé").await?;
+        tx.publier(MetierEventDraft {
+            etablissement_id: saved.etablissement_id,
+            type_name: types::VOEU.to_string(),
+            aggregate: AggregateKind::Voeu,
+            aggregate_id: saved.id,
+            eleve_id: Some(saved.eleve_id),
+            payload: json!({
+                "filiere_id": saved.filiere_id,
+                "rang": saved.rang,
+                "annee_scolaire": saved.annee_scolaire,
+            }),
+            actor_user_id: Some(saved.created_by_user_id.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(saved)
     }
 
@@ -14651,39 +14691,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<(), EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(etablissement_id, actor_user_id)
-                .await?;
-            if linked != Some(eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let deleted = self
-            .filieres
-            .delete_voeu(etablissement_id, eleve_id, voeu_id)
-            .await?;
-        if !deleted {
-            return Err(DomainError::NotFound.into());
-        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let ligne: Option<(Uuid, i16, String)> = sqlx::query_as(
+            "DELETE FROM ent_voeu_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 RETURNING filiere_id, rang, annee_scolaire",
+        )
+        .bind(etablissement_id).bind(eleve_id).bind(voeu_id)
+        .fetch_optional(&mut *tx).await.map_err(crate::ref_commun::db)?
+        .map(|(f, r, a): (Uuid, i16, String)| (f, r, a));
+        let (filiere_id, rang, annee) = ligne.ok_or(DomainError::NotFound)?;
+        sqlx::query(
+            "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+             VALUES ($1,$2,$3,'voeux','voeu_retire','Vœu retiré',$4,false,$5, now())",
+        )
+        .bind(Uuid::new_v4()).bind(etablissement_id).bind(eleve_id)
+        .bind(json!({ "voeu_id": voeu_id, "filiere_id": filiere_id, "rang": rang, "annee_scolaire": annee }))
+        .bind(actor_user_id)
+        .execute(&mut *tx).await.map_err(crate::ref_commun::db)?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(())
     }
 
@@ -14959,17 +14990,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .find(|m| m.id == n.matiere_id)
                     .map(|m| m.code.clone())
                     .unwrap_or_else(|| "?".into());
-                let note_20 = if n.sur > 0.0 {
-                    n.valeur * 20.0 / n.sur
-                } else {
-                    n.valeur
-                };
+                // EX0 (XD2, XD3) : seules les notes publiées sont lues (`list_for_eleve`) et
+                // elles sortent telles quelles, avec leur barème, sans recalcul sur 20.
                 lignes.push(LigneNotanet {
                     ine: e.ine.clone().unwrap_or_default(),
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
                     matiere,
-                    note_sur_20: note_20,
+                    note: n.valeur,
+                    sur: n.sur,
                 });
             }
         }
@@ -16133,12 +16162,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: entretien.id,
                 eleve_id: Some(entretien.eleve_id),
-                payload: json!({
-                    "kind": entretien.kind.as_str(),
-                    "jour": entretien.jour.to_string(),
-                    "duree_minutes": entretien.duree_minutes,
-                    "signale_famille": entretien.signale_famille,
-                }),
+                // Socle 36, SO0 (DSOC-04, R-SOC16) : événement muet, ni nature, ni jour, ni durée.
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16171,10 +16196,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16246,10 +16268,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(dossier.eleve_id),
-                payload: json!({
-                    "suivi_actif": dossier.suivi_actif,
-                    "signale_famille": dossier.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16272,10 +16291,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -16344,10 +16360,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if parsed != Role::Parent {
                 return Err(EntDbError::Forbidden);
             }
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -16369,71 +16382,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "pdf",
-                    "octets": bytes.len(),
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
         Ok(bytes)
-    }
-
-    /// Envoie le courrier d'orientation PDF aux parents (SMTP dry-run / live).
-    pub async fn envoyer_courrier_orientation_psy_for_actor(
-        &self,
-        etablissement_id: Uuid,
-        actor_user_id: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-    ) -> Result<usize, EntDbError> {
-        self.exiger_module_sante(etablissement_id).await?;
-        if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
-            .await?
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        let dossier = self
-            .psy
-            .get_dossier(etablissement_id, eleve_id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
-        // Socle 8 N0a (E4) : plus de pièce jointe (suivi psychologique, C3) ; le courrier reste
-        // téléchargeable après authentification par la route dédiée.
-        let (_bytes, sujet, corps) = self
-            .build_courrier_orientation_psy_pdf(etablissement_id, eleve_id)
-            .await?;
-        let n = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "courrier_psy",
-                &sujet,
-                &corps,
-                "psy_dossier",
-                dossier.id,
-                Some(actor_user_id),
-                vec![],
-            )
-            .await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id,
-                type_name: types::PSY_COURRIER.to_string(),
-                aggregate: AggregateKind::Psy,
-                aggregate_id: dossier.id,
-                eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "smtp",
-                    "mails": n,
-                }),
-                actor_user_id: Some(actor_user_id.to_string()),
-            })
-            .await?;
-        Ok(n)
     }
 
     pub async fn creer_rdv_psy_for_actor(
@@ -16468,14 +16421,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: rdv.id,
                 eleve_id: Some(rdv.eleve_id),
-                payload: json!({
-                    "kind": rdv.kind.as_str(),
-                    "jour": rdv.jour.to_string(),
-                    "heure_debut": rdv.heure_debut.format("%H:%M").to_string(),
-                    "heure_fin": rdv.heure_fin.format("%H:%M").to_string(),
-                    "statut": rdv.statut.as_str(),
-                    "signale_famille": rdv.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16522,10 +16468,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: updated.id,
                 eleve_id: Some(updated.eleve_id),
-                payload: json!({
-                    "statut": updated.statut.as_str(),
-                    "action": "statut",
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16558,10 +16501,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -18766,7 +18706,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// ni l'historique bancaire, ni les mandats SEPA, et ne peut ni créer ni
     /// révoquer de mandat (RS3-01 : le chemin historique `/facturation/*` ne
     /// filtrait pas `est_payeur`, contrairement au chemin `/finances/*`).
-    async fn foyer_ids_parent(
+    pub(crate) async fn foyer_ids_parent(
         &self,
         etablissement_id: Uuid,
         parent_user_id: Uuid,
@@ -20268,9 +20208,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Copilote — répond à une question du personnel en **lecture seule**.
     ///
     /// Déterministe : intention → requête sur les tables centrales, toujours
-    /// filtrée par `etablissement_id`. Le rôle est vérifié **par intention** ;
-    /// une question interdite renvoie une réponse `refusee = true` (pas d'erreur
-    /// HTTP) pour que l'UI l'affiche simplement.
+    /// filtrée par `etablissement_id`. Socle 30, lot CH0 : **un seul moteur de droits** (D-017 :
+    /// `a_action_etablissement` et `eleves_autorises`, rôles attribués et délégations compris), une classe
+    /// résolue **par identifiant**, des listes plafonnées et un journal sans contenu. Le refus est
+    /// signalé par `refusee = true` (le routeur répond alors 403, corps inchangé).
     pub async fn copilote_repondre(
         &self,
         etablissement_id: Uuid,
@@ -20281,6 +20222,58 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+        let (reponse, volume) = self
+            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+            .await?;
+        self.copilote_journaliser(
+            etablissement_id,
+            actor_user_id,
+            &reponse.intention,
+            volume,
+            reponse.refusee,
+        )
+        .await;
+        self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
+            .await?;
+        Ok(reponse)
+    }
+
+    /// Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
+    async fn copilote_tracer_pi0(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        reponse: &ReponseCopilote,
+    ) -> Result<(), EntDbError> {
+        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        sqlx::query(
+            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(actor_user_id)
+        .bind(&reponse.intention)
+        .bind(reponse.refusee)
+        .bind(nb_nommes)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::internat_nuit::db)?;
+        tx.commit().await.map_err(crate::internat_nuit::db)?;
+        Ok(())
+    }
+
+    /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
+    async fn copilote_calculer(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        use crate::copilote_garde::{ClasseResolue, COPILOTE_PLAFOND_LISTE};
+        let mut volume = 0i64;
         let reponse = match copilote::analyser(question) {
             copilote::Intention::Capacites => ReponseCopilote::new(
                 "capacites",
@@ -20300,24 +20293,61 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 json!({ "capacites": copilote::CAPACITES }),
             ),
             copilote::Intention::Effectif { classe } => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesLire).await? {
+                // DI-01 : moteur D-017 ; DI-02 : l'effectif d'une classe n'est donné que si tous ses élèves
+                // sont dans la portée de la personne ; sinon réponse identique à « classe inconnue ».
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::ElevesLire)
+                    .await?;
+                // Sans aucun droit `eleves.lire` (ou sur une portée vide), `eleves_autorises` renvoie un ensemble vide :
+                // refus. Une portée limitée (mes classes, désignés) reste servie, dans cette portée seulement.
+                if matches!(&portee, Some(ids) if ids.is_empty()) {
                     ReponseCopilote::refus("effectif", question)
                 } else {
                     match classe {
-                        Some(c) => {
-                            let n = self
-                                .eleves_en_classe_au(etablissement_id, &c, jour)
-                                .await?
-                                .len();
-                            ReponseCopilote::new(
-                                "effectif",
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, &c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Ambigue(choix) => ReponseCopilote::new(
+                                "precision",
                                 question,
-                                format!("Effectif {c} : {n} élève(s) au {jour}."),
-                                json!({ "classe": c, "effectif": n, "au": jour.to_string() }),
-                            )
-                        }
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            ),
+                            ClasseResolue::Aucune => self.copilote_classe_introuvable(question, &c),
+                            ClasseResolue::Une { id, code } => {
+                                let eleves = self
+                                    .copilote_eleves_de_classe(etablissement_id, id, jour)
+                                    .await?;
+                                let dans_la_portee = match &portee {
+                                    None => true,
+                                    // Une classe vide n'est pas « toute dans la portée » : on ne distingue pas, pour un
+                                    // personnel à portée limitée, une classe vide d'une classe hors portée (DI-02).
+                                    Some(ids) => !eleves.is_empty() && eleves.iter().all(|e| ids.contains(e)),
+                                };
+                                if !dans_la_portee {
+                                    self.copilote_classe_introuvable(question, &c)
+                                } else {
+                                    let n = eleves.len();
+                                    volume = 1;
+                                    ReponseCopilote::new(
+                                        "effectif",
+                                        question,
+                                        format!("Effectif {code} : {n} élève(s) au {jour}."),
+                                        json!({ "classe": code, "classe_id": id, "effectif": n, "au": jour.to_string() }),
+                                    )
+                                }
+                            }
+                        },
+                        // Effectif global : un nombre, jamais une liste.
                         None => {
                             let n = self.eleves.count_actifs_au(etablissement_id, jour).await?;
+                            volume = 1;
                             ReponseCopilote::new(
                                 "effectif",
                                 question,
@@ -20329,68 +20359,113 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await? {
+                let portee = self
+                    .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
+                    .await?;
+                if !self.a_action_quelconque(etablissement_id, actor_user_id, role, Action::AbsencesLire).await?
+                    || matches!(&portee, Some(ids) if ids.is_empty())
+                {
                     ReponseCopilote::refus("absences_non_justifiees", question)
                 } else {
-                    let depuis = jour - chrono::Duration::days(i64::from(jours));
-                    let rows = self
-                        .absences
-                        .count_a_traiter_par_eleve_depuis(
-                            etablissement_id,
-                            depuis,
-                            classe.as_deref(),
-                            jour,
-                        )
-                        .await?;
-                    // Revue finale socle 1 : même portée que `absences.lire` (professeur :
-                    // ses élèves) ; avant, le copilote listait tout l'établissement.
-                    let rows = match self
-                        .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
-                        .await?
-                    {
-                        None => rows,
-                        Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                    // DI-07 : la classe est résolue par identifiant (année en cours) avant toute lecture.
+                    let classe_code = match &classe {
+                        None => Ok(None),
+                        Some(c) => match self
+                            .copilote_resoudre_classe(etablissement_id, c, jour)
+                            .await?
+                        {
+                            ClasseResolue::Une { code, .. } => Ok(Some(code)),
+                            ClasseResolue::Aucune => Err(self.copilote_classe_introuvable(question, c)),
+                            ClasseResolue::Ambigue(choix) => Err(ReponseCopilote::new(
+                                "precision",
+                                question,
+                                format!("Plusieurs classes correspondent à « {c} » : laquelle ?"),
+                                json!({
+                                    "choix": choix
+                                        .iter()
+                                        .map(|(id, code, libelle)| json!({ "classe_id": id, "code": code, "libelle": libelle }))
+                                        .collect::<Vec<_>>()
+                                }),
+                            )),
+                        },
                     };
-                    let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
-                    let contexte = match &classe {
-                        Some(c) => format!("classe {c}, "),
-                        None => String::new(),
-                    };
-                    let detail = rows
-                        .iter()
-                        .take(5)
-                        .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let eleves: Vec<_> = rows
-                        .iter()
-                        .map(|(id, nom, prenom, n)| {
-                            json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
-                        })
-                        .collect();
-                    let mut msg = format!(
-                        "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal.",
-                        rows.len()
-                    );
-                    if !detail.is_empty() {
-                        msg.push_str(&format!(" Détail : {detail}."));
+                    match classe_code {
+                        Err(r) => r,
+                        Ok(classe_code) => {
+                            let depuis = jour - chrono::Duration::days(i64::from(jours));
+                            let rows = self
+                                .absences
+                                .count_a_traiter_par_eleve_depuis(
+                                    etablissement_id,
+                                    depuis,
+                                    classe_code.as_deref(),
+                                    jour,
+                                )
+                                .await?;
+                            // Même portée que `absences.lire` (D-017).
+                            let rows = match &portee {
+                                None => rows,
+                                Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
+                            };
+                            let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
+                            let contexte = match &classe_code {
+                                Some(c) => format!("classe {c}, "),
+                                None => String::new(),
+                            };
+                            let nb_eleves = rows.len();
+                            // DI-05 : plafond de la liste nominative ; le reste se lit à l'écran des absences.
+                            let servis = nb_eleves.min(COPILOTE_PLAFOND_LISTE);
+                            let autres = nb_eleves - servis;
+                            volume = servis as i64;
+                            let detail = rows
+                                .iter()
+                                .take(5)
+                                .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let eleves: Vec<_> = rows
+                                .iter()
+                                .take(COPILOTE_PLAFOND_LISTE)
+                                .map(|(id, nom, prenom, n)| {
+                                    json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
+                                })
+                                .collect();
+                            let mut msg = format!(
+                                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                            );
+                            if !detail.is_empty() {
+                                msg.push_str(&format!(" Détail : {detail}."));
+                            }
+                            if autres > 0 {
+                                msg.push_str(&format!(
+                                    " Et {autres} autre(s) élève(s) : ouvrez la liste des absences."
+                                ));
+                            }
+                            ReponseCopilote::new(
+                                "absences_non_justifiees",
+                                question,
+                                msg,
+                                json!({
+                                    "classe": classe_code,
+                                    "jours": jours,
+                                    "depuis": depuis.to_string(),
+                                    "total": total,
+                                    "eleves": eleves,
+                                    "autres": autres,
+                                    "lien": if autres > 0 { Some("/web/absences") } else { None },
+                                }),
+                            )
+                        }
                     }
-                    ReponseCopilote::new(
-                        "absences_non_justifiees",
-                        question,
-                        msg,
-                        json!({
-                            "classe": classe,
-                            "jours": jours,
-                            "depuis": depuis.to_string(),
-                            "total": total,
-                            "eleves": eleves,
-                        }),
-                    )
                 }
             }
             copilote::Intention::Impayes => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire).await? {
+                // DI-01 (D-017) ; DI-06 : un compteur et un montant, aucun nom de famille tant que le port de
+                // lecture du socle 24 (confidentialité de foyer) n'existe pas.
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::FacturationLire)
+                    .await?
+                {
                     ReponseCopilote::refus("impayes", question)
                 } else {
                     let list = self
@@ -20404,6 +20479,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             reste += *reste_facture;
                         }
                     }
+                    volume = 1;
                     ReponseCopilote::new(
                         "impayes",
                         question,
@@ -20416,13 +20492,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
             copilote::Intention::SansCompte => {
-                if !self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer).await? {
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .await?
+                {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
                         .list_eleves_sans_compte_for_actor(etablissement_id, actor_user_id, role)
                         .await?
                         .len();
+                    volume = 1;
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
@@ -20442,6 +20522,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Err(e) => return Err(e),
                     Ok(v) => {
                         let n = v.len();
+                        volume = 1;
                         ReponseCopilote::new(
                             "alertes_cpe",
                             question,
@@ -20452,23 +20533,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
         };
-        // Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
-        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
-        sqlx::query(
-            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        Ok((reponse, volume))
+    }
+
+    /// Réponse commune à une classe inconnue **et** à une classe hors de la portée de la personne : les deux
+    /// cas ne se distinguent pas (aucune énumération des classes).
+    fn copilote_classe_introuvable(&self, question: &str, classe: &str) -> ReponseCopilote {
+        ReponseCopilote::new(
+            "classe_introuvable",
+            question,
+            format!("Je ne trouve pas de classe « {classe} » dans votre périmètre cette année."),
+            json!({ "classe": null }),
         )
-        .bind(Uuid::new_v4())
-        .bind(etablissement_id)
-        .bind(actor_user_id)
-        .bind(&reponse.intention)
-        .bind(reponse.refusee)
-        .bind(nb_nommes)
-        .execute(&mut *tx)
-        .await
-        .map_err(crate::internat_nuit::db)?;
-        tx.commit().await.map_err(crate::internat_nuit::db)?;
-        Ok(reponse)
     }
 }
 
@@ -20669,3 +20745,25 @@ mod tests_reglage_pool {
     }
 }
 
+
+
+/// OD1 (socle 37) : la famille et l'élève n'écrivent plus de vœux hors du circuit du conseil (fiche de dialogue, socle 23).
+fn refus_voeux_famille(role: Role) -> EntDbError {
+    if matches!(role, Role::Parent | Role::Eleve) {
+        EntDbError::Refus(RefusMetier::Interdit, "La saisie des vœux passe par la fiche de dialogue.")
+    } else {
+        EntDbError::Forbidden
+    }
+}
+
+async fn journal_voeu(conn: &mut sqlx::PgConnection, v: &VoeuInscription, action: &str, libelle: &str) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+         VALUES ($1,$2,$3,'voeux',$4,$5,$6,false,$7, now())",
+    )
+    .bind(Uuid::new_v4()).bind(v.etablissement_id).bind(v.eleve_id).bind(action).bind(libelle)
+    .bind(json!({ "voeu_id": v.id, "filiere_id": v.filiere_id, "rang": v.rang, "annee_scolaire": v.annee_scolaire }))
+    .bind(v.created_by_user_id)
+    .execute(conn).await.map_err(crate::ref_commun::db)?;
+    Ok(())
+}
