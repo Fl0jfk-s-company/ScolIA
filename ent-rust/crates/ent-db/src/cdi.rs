@@ -397,8 +397,8 @@ pub(crate) async fn journaliser_exemplaire(
     motif: Option<&str>,
 ) -> Result<(), EntDbError> {
     sqlx::query(
-        "INSERT INTO ent_exemplaire_fait (id, etablissement_id, exemplaire_id, type, avant, apres, acteur_user_id, motif)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO ent_exemplaire_fait (id, etablissement_id, exemplaire_id, type, avant, apres, acteur_user_id, motif, a)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
