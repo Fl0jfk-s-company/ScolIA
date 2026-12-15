@@ -3051,8 +3051,19 @@ async fn copilote_ch0_portee_classe_et_journal() {
     };
     let etab = cast.etablissement_id;
 
+    // La classe 4B est résolue d'abord (par identifiant) : le rôle du professeur la désigne explicitement, de façon
+    // déterministe même si d'autres scénarios de la base partagée donnent au professeur des créneaux dans d'autres classes.
+    let rep_4b = ent
+        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .await
+        .expect("4B");
+    let classe_4b: Uuid = rep_4b.donnees["classe_id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .expect("identifiant de la 4B");
+
     // D-017 : le profil « professeur » n'a pas `eleves.lire` par défaut (refus de l'effectif) ; un rôle paramétré le lui
-    // ouvre sur « mes classes » seulement.
+    // ouvre sur la seule classe 4B.
     let sans_droit = ent
         .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 4B ?")
         .await
@@ -3064,13 +3075,13 @@ async fn copilote_ch0_portee_classe_et_journal() {
             cast.admin.user_id,
             "admin",
             crate::droits_repo::RoleSaisie {
-                nom: format!("Effectif de mes classes {}", uuid::Uuid::new_v4().simple()),
+                nom: format!("Effectif de la 4B {}", uuid::Uuid::new_v4().simple()),
                 description: None,
                 modele: None,
                 droits: vec![crate::droits_repo::Droit {
                     action: ent_auth::Action::ElevesLire,
-                    portee: ent_auth::Portee::MesClasses,
-                    cibles: vec![],
+                    portee: ent_auth::Portee::Designes,
+                    cibles: vec![classe_4b],
                 }],
             },
         )
