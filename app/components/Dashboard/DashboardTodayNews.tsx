@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useIsOrgAdmin } from "@/app/hooks/useIsOrgAdmin";
 import { dash } from "@/app/lib/dashboard-brand";
@@ -19,6 +19,45 @@ type Props = {
   variant?: "chip" | "sidebar";
 };
 
+const BIRTHDAY_SLIDE_ID = "anniversaires-du-jour";
+
+/** Prénoms (ou noms) des personnes fêtées aujourd'hui ; liste vide si aucun ou si non autorisé. */
+function useTodayBirthdayNames(): string[] {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/anniversaires", { cache: "no-store", credentials: "include", signal: ctrl.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          eleves?: { prenom: string; nom: string }[];
+          personnels?: { prenom: string; nom: string }[];
+        };
+        const people = [...(json.personnels ?? []), ...(json.eleves ?? [])];
+        setNames(people.map((p) => (p.prenom || p.nom || "").trim()).filter(Boolean));
+      })
+      .catch(() => {
+        /* silencieux : réservé aux comptes internes */
+      });
+    return () => ctrl.abort();
+  }, []);
+  return names;
+}
+
+function birthdaySlide(names: string[]): DashboardTodayNewsItem | null {
+  if (names.length === 0) return null;
+  const shown = names.slice(0, 3).join(", ");
+  const more = names.length > 3 ? ` et ${names.length - 3} autre${names.length - 3 > 1 ? "s" : ""}` : "";
+  return {
+    id: BIRTHDAY_SLIDE_ID,
+    title:
+      names.length === 1
+        ? `🎂 Anniversaire de ${names[0]} aujourd’hui`
+        : `🎂 ${names.length} anniversaires aujourd’hui`,
+    time: names.length === 1 ? "Cliquez pour voir ceux de la semaine" : `${shown}${more}`,
+  };
+}
+
 function isPdfFile(file: File): boolean {
   const type = (file.type || "").toLowerCase();
   const name = (file.name || "").toLowerCase();
@@ -35,6 +74,14 @@ export default function DashboardTodayNews({
   variant = "chip",
 }: Props) {
   const isOrgAdmin = useIsOrgAdmin();
+  const birthdayNames = useTodayBirthdayNames();
+  const hasBirthdays = birthdayNames.length > 0;
+  /** Actualités du jour + une diapositive « anniversaires » en tête quand il y en a. */
+  const slides = useMemo(() => {
+    const slide = birthdaySlide(birthdayNames);
+    const news = hasCurrentWeek ? items : [];
+    return slide ? [slide, ...news] : news;
+  }, [birthdayNames, hasCurrentWeek, items]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [index, setIndex] = useState(0);
   const [importing, setImporting] = useState(false);
@@ -47,15 +94,15 @@ export default function DashboardTodayNews({
 
   useEffect(() => {
     setIndex(0);
-  }, [items.map((i) => i.id).join("|")]);
+  }, [slides.map((i) => i.id).join("|")]);
 
   useEffect(() => {
-    if (items.length <= 1 || paused) return;
+    if (slides.length <= 1 || paused) return;
     const t = window.setInterval(() => {
-      setIndex((i) => (i + 1) % items.length);
+      setIndex((i) => (i + 1) % slides.length);
     }, 5200);
     return () => window.clearInterval(t);
-  }, [items.length, paused]);
+  }, [slides.length, paused]);
 
   useEffect(() => {
     if (!success) return;
@@ -119,8 +166,8 @@ export default function DashboardTodayNews({
     [onWeekSheetUpdated],
   );
 
-  const current = items[index];
-  const empty = !loading && (!hasCurrentWeek || items.length === 0);
+  const current = slides[index] ?? slides[0];
+  const empty = !loading && slides.length === 0;
   const meta = [current?.time, current?.location].filter(Boolean).join(" · ");
   const statusLine = importing
     ? "Analyse du PDF…"
@@ -204,11 +251,11 @@ export default function DashboardTodayNews({
   ) : null;
 
   const chipControls =
-    items.length > 1 || isOrgAdmin ? (
+    slides.length > 1 || isOrgAdmin ? (
       <div className="flex shrink-0 flex-col items-end justify-center gap-1 self-stretch">
-        {items.length > 1 ? (
+        {slides.length > 1 ? (
           <div className="flex items-center gap-1">
-            {items.map((item, i) => (
+            {slides.map((item, i) => (
               <button
                 key={item.id}
                 type="button"
@@ -242,22 +289,35 @@ export default function DashboardTodayNews({
         aria-label="Actualité du jour"
       >
         {fileInput}
-        {isOrgAdmin ? (
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileRef.current?.click()}
-            className="mt-0.5 shrink-0 text-xl leading-none transition hover:scale-105 disabled:opacity-50"
-            title="Importer la feuille de semaine (PDF)"
-            aria-label="Importer un PDF d'actualités"
-          >
-            📰
-          </button>
-        ) : (
-          <span className="mt-0.5 shrink-0 text-xl leading-none" aria-hidden>
-            📰
-          </span>
-        )}
+        <span className="relative mt-0.5 shrink-0">
+          {isOrgAdmin ? (
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileRef.current?.click()}
+              className="text-xl leading-none transition hover:scale-105 disabled:opacity-50"
+              title="Importer la feuille de semaine (PDF)"
+              aria-label="Importer un PDF d'actualités"
+            >
+              📰
+            </button>
+          ) : (
+            <span className="text-xl leading-none" aria-hidden>
+              📰
+            </span>
+          )}
+          {hasBirthdays ? (
+            <button
+              type="button"
+              onClick={() => setQuickViewOpen(true)}
+              className="absolute -bottom-2 -right-2.5 flex h-4 min-w-4 items-center justify-center gap-px rounded-full bg-rose-500 px-[3px] text-[8.5px] font-black leading-none text-white shadow ring-2 ring-white transition hover:scale-110"
+              title={`${birthdayNames.length} anniversaire${birthdayNames.length > 1 ? "s" : ""} aujourd’hui — voir la semaine`}
+              aria-label={`${birthdayNames.length} anniversaire${birthdayNames.length > 1 ? "s" : ""} aujourd’hui, voir la semaine`}
+            >
+              🎂{birthdayNames.length > 1 ? birthdayNames.length : ""}
+            </button>
+          ) : null}
+        </span>
         <button
           type="button"
           onClick={() => setQuickViewOpen(true)}
@@ -266,8 +326,12 @@ export default function DashboardTodayNews({
           onFocus={() => setHovered(true)}
           onBlur={() => setHovered(false)}
           className="min-w-0 flex-1 cursor-pointer overflow-hidden rounded-lg text-left text-[15px] transition hover:bg-white/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dash-primary)]"
-          title={error || success || "Voir la feuille de semaine"}
-          aria-label="Voir la feuille de semaine"
+          title={
+            error ||
+            success ||
+            (hasBirthdays ? "Voir la feuille de semaine et les anniversaires" : "Voir la feuille de semaine")
+          }
+          aria-label={hasBirthdays ? "Voir la feuille de semaine et les anniversaires" : "Voir la feuille de semaine"}
           aria-haspopup="dialog"
         >
           {/* Titre 2 lignes (2.75em) + méta (~0.83em à 10px) : hauteur figée même à 1 ligne */}

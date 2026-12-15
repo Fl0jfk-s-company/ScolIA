@@ -31,7 +31,8 @@ type BirthdayPerson = {
   weekend?: string;
 };
 
-const MAX_BIRTHDAYS_COLLAPSED = 3;
+/** Au-delà, « + N autres » (rare : on préfère tout afficher sans clic). */
+const MAX_BIRTHDAYS_COLLAPSED = 8;
 
 function addDays(key: string, days: number): string {
   const [y, m, d] = key.split("-").map(Number);
@@ -145,11 +146,11 @@ function EventRow({ ev, past }: { ev: WeekSheetEvent; past: boolean }) {
         {hasEnd ? <span className="block font-medium text-stone-400">{end}</span> : null}
       </span>
       <span className="min-w-0 flex-1 border-l border-stone-200 pl-2">
-        <span className="line-clamp-3 text-[12px] font-semibold leading-snug text-[var(--dash-ink)]">
+        <span className="block break-words text-[12px] font-semibold leading-snug text-[var(--dash-ink)]">
           {ev.title}
         </span>
         {ev.location ? (
-          <span className="block truncate text-[10.5px] leading-tight text-stone-500">📍 {ev.location}</span>
+          <span className="block break-words text-[10.5px] leading-tight text-stone-500">📍 {ev.location}</span>
         ) : null}
       </span>
     </li>
@@ -329,7 +330,7 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
       {open ? (
         <motion.div
           key="week-sheet-quick-view"
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-stone-900/40 p-2 backdrop-blur-[2px] sm:p-6 print:hidden"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-stone-900/40 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -342,14 +343,14 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
             role="dialog"
             aria-modal="true"
             aria-label="Feuille de semaine"
-            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-6xl flex-col overflow-hidden rounded-3xl bg-[#f7f7f4] shadow-2xl ring-1 ring-black/5 sm:max-h-[calc(100dvh-3rem)]"
+            className="flex h-[calc(100dvh-1rem)] w-full max-w-[min(96vw,110rem)] flex-col overflow-hidden rounded-3xl bg-[#f7f7f4] shadow-2xl ring-1 ring-black/5 sm:h-[calc(100dvh-2rem)]"
             initial={{ opacity: 0, y: 10, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.98 }}
             transition={{ duration: 0.18 }}
           >
             {/* En-tête */}
-            <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5">
+            <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-2.5 pt-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   aria-hidden
@@ -386,7 +387,7 @@ export default function WeekSheetQuickView({ open, onClose }: Props) {
               </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col px-3 pb-3 sm:px-5 sm:pb-5">
+            <div className="flex min-h-0 flex-1 flex-col px-3 pb-3 sm:px-4 sm:pb-4">
               {data && !loading && !view.isCurrentWeek && totalEvents > 0 ? (
                 <p className="mb-2 shrink-0 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
                   Ce n’est pas la semaine en cours : dernière feuille importée.
