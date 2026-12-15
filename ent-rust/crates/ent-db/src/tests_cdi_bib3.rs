@@ -446,6 +446,14 @@ async fn la_famille_ne_voit_aucun_titre() {
     );
     ouvrir_cdi(&ent, etab, dir).await;
     let codes = fonds(&ent, etab, dir, 1, "livre").await;
+    // La fiche personne de l'élève du cast n'est pas garantie par le labo : on la crée si elle manque.
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Élève', 'CDI', $3) ON CONFLICT DO NOTHING")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     let p_eleve: Uuid = sqlx::query_scalar(
         "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2",
     )
