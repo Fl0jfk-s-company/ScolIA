@@ -1144,8 +1144,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2913_cdi_reservations"),
     // Socle 45, lot BIB4 : séries de classe et attributions (2914). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2914_cdi_series"),
-    // Socle 19, lot AG4 (2384 : rendez-vous individuels ; **fin de tableau**, règle 38).
-    m!("2384_agenda_rdv"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

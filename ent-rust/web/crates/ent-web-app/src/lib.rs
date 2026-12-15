@@ -214,7 +214,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/suivi/:id") view=modules::cahier::PageSuiviRendus/>
                     <Route path=path!("agenda") view=modules::cahier::PageAgenda/>
                     <Route path=path!("mon-agenda") view=modules::agenda::PageMonAgenda/>
-                    <Route path=path!("mes-rendez-vous") view=modules::agenda::rdv::PageMesRendezVous/>
                     <Route path=path!("salles") view=modules::agenda::salles::PageSalles/>
                     <Route path=path!("voyages") view=modules::voyages::PageVoyages/>
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
