@@ -90,6 +90,7 @@ pub mod examens_ex10;
 pub mod examens_ex9;
 pub mod examens_ex14;
 pub mod examens_ex15;
+pub mod examens_ex16;
 pub mod orientation_or1;
 pub mod orientation_or2;
 pub mod orientation_or3;
@@ -498,6 +499,11 @@ mod paie_rh21;
 mod paie_rh11;
 mod paie_rh12;
 mod paie_rh12c;
+mod paie_rh13a;
+mod paie_rh13b;
+mod paie_rh13e;
+mod paie_rh19b;
+mod paie_rh19c;
 mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
@@ -1194,6 +1200,8 @@ mod tests_examens_ex14;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex16;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
@@ -1346,7 +1354,17 @@ mod tests_paie_rh12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13e;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]

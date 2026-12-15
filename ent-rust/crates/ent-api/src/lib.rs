@@ -43,7 +43,12 @@ pub mod mobile_domaines;
 mod moteur_documents;
 mod paie_rh12;
 mod paie_rh12c;
+mod paie_rh13a;
+mod paie_rh13b;
+mod paie_rh13e;
 mod paie_rh16;
+mod paie_rh19b;
+mod paie_rh19c;
 mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
@@ -153,6 +158,7 @@ mod suivi_so9;
 mod suivi_so11;
 mod examens_ex14;
 mod examens_ex15;
+mod examens_ex16;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;
@@ -551,6 +557,16 @@ mod tests_comptabilite;
 mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13e;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh22;
 #[cfg(all(test, feature = "labo"))]

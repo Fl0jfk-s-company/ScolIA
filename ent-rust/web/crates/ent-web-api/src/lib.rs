@@ -62,6 +62,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens_centre;
 mod examens_certifs_ceremonie;
 mod finances;
 mod finances_comptes;
@@ -74,6 +75,9 @@ mod journee_vs;
 mod materiel;
 mod orientation;
 mod orientation_affelnet;
+mod orientation_devenir;
+mod orientation_param;
+mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
@@ -86,6 +90,14 @@ pub use orientation::{
 };
 pub use orientation_affelnet::{
     CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+};
+pub use orientation_devenir::{
+    AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
+};
+pub use orientation_param::{ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ParametresOri};
+pub use orientation_parcoursup::{
+    AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
+    ValeurFicheOri, VoeuPsupOri,
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
@@ -105,6 +117,7 @@ pub mod internat_temps;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
+mod paie_rh13;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;
@@ -181,6 +194,10 @@ pub use ent_types::sante::{
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
+pub use examens_centre::{
+    ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
+    ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
+};
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
@@ -219,9 +236,9 @@ pub use apprentissage_suivi::{
 };
 pub use bourses::{
     AideFamille, AidesFamille, AttributionAide, CampagneBourse, DemandeFonds,
-    DemandeFondsCommission, DispositifAide, DossierBourse, DossierBourseFamille, EcheanceBourse,
-    EcheanceBourseFamille, EchelonPilotage, FondsBourse, PilotageBourses, PrimeBourse,
-    PrimeFamille, QuotientBourse, RecoursBourse,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse,
+    PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};

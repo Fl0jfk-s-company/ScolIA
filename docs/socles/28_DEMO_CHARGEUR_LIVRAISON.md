@@ -39,3 +39,11 @@ Reste (paliers suivants) : fiches agents et engagements du personnel (le compte 
 ## Reste à coder
 
 Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06), rôles paie et RGPD, puis les fichiers de vie scolaire.
+
+## Palier 10 : grille horaire et emploi du temps publié
+
+`charger_edt` : rôle « EDT (démo) » (gérer, publier, forcer l'effet), grille horaire du jeu (M1…S4, horaires du fichier 06), version « EDT de démonstration 2026-2027 », 618 placements de classes (le fichier 06 compte 708 créneaux), publication. Rejouable (version déjà publiée : rien ; version restée en brouillon : republiée).
+
+**Constat** : malgré le forçage motivé demandé au début de l'année, les 17 784 séances générées commencent au lendemain de l'exécution (2026-12-15) et non à la rentrée : le moteur ne génère pas de séances dans le passé. Les données d'historique du jeu qui visent une séance passée (appel, absences datées avant le chargement) ne pourront donc pas s'y rattacher telles quelles ; à traiter au palier de la vie scolaire (rattachement par date ou chargement via les services d'appel).
+
+**Reste** : les 90 créneaux de groupes de spécialités (08b, 13) attendent la création des groupes et de leurs membres.

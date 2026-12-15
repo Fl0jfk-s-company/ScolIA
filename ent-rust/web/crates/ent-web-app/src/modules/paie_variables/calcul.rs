@@ -12,9 +12,44 @@ use crate::noyau::session;
 /// Traitements permis : (code, libellé).
 pub const TRAITEMENTS: [(&str, &str); 3] = [
     ("non_remuneree", "Absence non rémunérée (retenue)"),
-    ("arret", "Arrêt (retenue, maintien et IJSS à venir)"),
+    (
+        "arret",
+        "Arrêt (retenue, maintien légal si la règle le prévoit)",
+    ),
     ("conge", "Congé"),
 ];
+
+/// Méthodes de retenue : (code, libellé). Choix de l'employeur sur avis de l'expert paie (À CONFIRMER).
+pub const METHODES: [(&str, &str); 3] = [
+    ("heures_reelles", "Heures réelles"),
+    ("jours_ouvres", "Jours ouvrés"),
+    ("jours_calendaires", "Jours calendaires"),
+];
+
+/// Maintien de salaire : (code, libellé).
+pub const MAINTIENS: [(&str, &str); 3] = [
+    ("aucun", "Aucun maintien"),
+    ("legal", "Maintien légal (d'après les arrêts déclarés)"),
+    (
+        "conventionnel",
+        "Maintien conventionnel EPNL (valeurs à saisir au référentiel)",
+    ),
+];
+
+pub fn libelle_maintien(code: &str) -> &'static str {
+    match code {
+        "legal" => "maintien légal",
+        "conventionnel" => "maintien conventionnel",
+        _ => "sans maintien",
+    }
+}
+
+pub fn libelle_methode(code: &str) -> &'static str {
+    METHODES
+        .iter()
+        .find(|t| t.0 == code)
+        .map_or("Méthode inconnue", |t| t.1)
+}
 
 pub fn libelle_traitement(code: &str) -> &'static str {
     TRAITEMENTS
@@ -67,6 +102,31 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
             Ok("Nature d'absence liée.".to_string())
         });
     });
+    let regles = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().paie_regles_absence().await }
+    });
+    let nature_regle = RwSignal::new(String::new());
+    let methode = RwSignal::new("heures_reelles".to_string());
+    let maintien = RwSignal::new("aucun".to_string());
+    let regler = Callback::new(move |_| {
+        let (n, m, t) = (
+            nature_regle.get_untracked(),
+            methode.get_untracked(),
+            maintien.get_untracked(),
+        );
+        if !nature_valide(&n) {
+            return;
+        }
+        nature_regle.set(String::new());
+        ecriture.lancer(async move {
+            session::client()
+                .paie_definir_regle_absence(n.trim(), &m, &t)
+                .await?;
+            version.update(|v| *v += 1);
+            Ok("Règle de la nature enregistrée.".to_string())
+        });
+    });
     let calculer = Callback::new(move |_| {
         ecriture.lancer(async move {
             let c = session::client().paie_calculer_periode(periode).await?;
@@ -76,6 +136,14 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
             ))
         });
     });
+    let options_methodes: Vec<(String, String)> = METHODES
+        .iter()
+        .map(|t| (t.0.to_string(), t.1.to_string()))
+        .collect();
+    let options_maintiens: Vec<(String, String)> = MAINTIENS
+        .iter()
+        .map(|t| (t.0.to_string(), t.1.to_string()))
+        .collect();
     let options: Vec<(String, String)> = TRAITEMENTS
         .iter()
         .map(|t| (t.0.to_string(), t.1.to_string()))
@@ -117,6 +185,26 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
             <div class="rh-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=lier>"Lier cette nature"</Bouton>
             </div>
+            <h4 class="vs-section-titre">"Retenue des absences en jours"</h4>
+            <p class="texte-attenue">"Une absence comptée en jours n'est calculée que si sa nature a une méthode de retenue. À faire valider par l'expert paie."</p>
+            {move || match regles.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des règles…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| regles.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune règle" message="Aucune méthode de retenue n'est encore choisie."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="rh-liste">
+                        {l.into_iter().map(|x| view! {
+                            <li class="rh-carte"><strong>{x.nature_code.clone()}</strong>" : "{libelle_methode(&x.methode_retenue)}" · "{libelle_maintien(&x.maintien)}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <ChampTexte id="pv-nature-regle" libelle="Nature d'absence" valeur=nature_regle/>
+            <Selection id="pv-methode" libelle="Méthode de retenue" valeur=methode options=options_methodes requis=true/>
+            <Selection id="pv-maintien" libelle="Maintien de salaire" valeur=maintien options=options_maintiens requis=true/>
+            <div class="rh-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=regler>"Enregistrer la règle"</Bouton>
+            </div>
         </section>
     }
 }
@@ -133,6 +221,10 @@ mod tests {
         assert!(!nature_valide("a"));
         assert!(!nature_valide("1abc"));
         assert_eq!(libelle_traitement("conge"), "Congé");
+        assert_eq!(libelle_methode("jours_ouvres"), "Jours ouvrés");
+        assert_eq!(libelle_methode("x"), "Méthode inconnue");
+        assert_eq!(libelle_maintien("conventionnel"), "maintien conventionnel");
+        assert_eq!(libelle_maintien("aucun"), "sans maintien");
         assert_eq!(libelle_traitement("x"), "Traitement inconnu");
         assert!(phrase_pret(0).starts_with("Aucune"));
         assert_eq!(

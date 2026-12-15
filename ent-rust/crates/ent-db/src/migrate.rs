@@ -930,6 +930,18 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3066_paie_parametres_publics_2026"),
     // Socle 49 (paie), RH12c : liaison des natures d'absence avec le traitement de paie (3067).
     m!("3067_paie_rh12c_liaison_absences"),
+    // Socle 49 (paie), RH13a : méthode de retenue par nature, relevés d'IJSS, valeurs légales du maintien (3068).
+    m!("3068_paie_rh13a_absences_maintien"),
+    // Socle 49 (paie), RH13b : indemnité de congés payés et provision (3069).
+    m!("3069_paie_rh13b_conges_provision"),
+    // Socle 49 (paie), RH13c : arrêts déclarés, base du maintien légal au bulletin (3070).
+    m!("3070_paie_rh13c_arrets"),
+    // Socle 49 (paie), RH19b : taxe sur les salaires (3071).
+    m!("3071_paie_rh19b_taxe_salaires"),
+    // Socle 49 (paie), RH13d : maintien de salaire conventionnel (3072).
+    m!("3072_paie_rh13d_maintien_conventionnel"),
+    // Socle 49 (paie), RH13e : annualisation et régularisation (3073).
+    m!("3073_paie_rh13e_annualisation"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),
@@ -1103,6 +1115,12 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2342_publications_an1a_socle"),
     // Socle 17, lot AN2a : validation à quatre yeux, programmation, expiration, épingle, corrections par version.
     m!("2343_publications_an2a_cycle"),
+    // Socle 38 examens, lot EX16 (2775, centre d'examen : listes reçues, chaîne des sujets nationaux, purge, journal de lecture des aménagements ; **fin de tableau**, règle 38).
+    m!("2775_examens_ex16_centre"),
+    // Socle 49 (paie), RH19c : écritures comptables de la paie en brouillard (3074) et comptes de paie au plan (3075).
+    // Elles lisent la comptabilité générale (`ent_cg_*`, 2961 à 2966) : fin de tableau (règle 38), sous 6434, `MIGRATION_TAG` inchangé.
+    m!("3074_paie_rh19c_ecritures"),
+    m!("3075_paie_comptes_plan"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

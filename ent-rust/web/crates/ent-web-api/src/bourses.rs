@@ -706,3 +706,25 @@ impl ApiClient {
         .await
     }
 }
+
+/// Demande au fonds social ou au fonds des cantines, telle que la famille la lit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeFondsFamille {
+    pub eleve_prenom: String,
+    pub reference: String,
+    pub nature_libelle: String,
+    pub cible_libelle: String,
+    /// `en_cours`, `accordee`, `refusee` ou `annulee`.
+    pub etat: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: Option<i64>,
+    pub motif_libelle: Option<String>,
+    pub annee_scolaire: String,
+}
+
+impl ApiClient {
+    /// `GET /moi/aides/fonds`.
+    pub async fn bourses_mes_demandes_fonds(&self) -> Result<Vec<DemandeFondsFamille>, ApiError> {
+        self.appel(Methode::Get, "/moi/aides/fonds", None).await
+    }
+}
