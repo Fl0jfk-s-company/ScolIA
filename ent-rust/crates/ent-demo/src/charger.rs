@@ -1215,3 +1215,62 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
     }
     Ok((n_groupes, n_membres, n_cours))
 }
+
+/// Palier 12 : rôle « Paie et RH (démo) » (aucun profil n'a ces droits par défaut, D-017), attribué à la gestionnaire RH
+/// et paie et à la direction (cheffe d'établissement). Les données de paie (fichiers 50 à 52) viennent au palier suivant.
+/// Rejouable. Retourne le nombre de rôles créés.
+pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+    use ent_auth::{Action, Portee};
+    use ent_db::{Droit, RoleSaisie};
+    const NOM: &str = "Paie et RH (démo)";
+    let mut n = 0;
+    let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+    let role = match roles.iter().find(|r| r.nom == NOM) {
+        Some(r) => r.id,
+        None => {
+            let droits = [
+                Action::RhDossierLire,
+                Action::RhDossierGerer,
+                Action::RhContratPreparer,
+                Action::RhContratSigner,
+                Action::RhEcheancesLire,
+                Action::RhRegistreLire,
+                Action::PaieRemunerationsGerer,
+                Action::PaieLireRemunerations,
+                Action::PaieVariablesGerer,
+                Action::PaieVariablesDecider,
+                Action::PaieArreter,
+                Action::PaieExporter,
+                Action::PaieBulletinsLire,
+                Action::PaieLireAgrege,
+                Action::PaieCalculer,
+                Action::PaieValider,
+            ]
+            .into_iter()
+            .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
+            .collect();
+            n += 1;
+            ent.creer_role_for_actor(
+                etab,
+                admin,
+                "admin",
+                RoleSaisie { nom: NOM.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+            )
+            .await
+            .map_err(etape("rôle paie"))?
+            .id
+        }
+    };
+    let pers = jeu.tables.get("07_personnels").ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (pid, pfon) = (pers.colonne("id"), pers.colonne("fonction"));
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    for motif in ["Gestionnaire (RH et paie)", "Cheffe d'établissement"] {
+        let Some(i) = pfon.iter().position(|f| *f == motif) else { continue };
+        let Some(j) = cs.iter().position(|s| *s == pid[i]) else { continue };
+        let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion"))?.user_id;
+        let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, u, None).await;
+    }
+    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+    Ok(n)
+}
