@@ -1,5 +1,7 @@
 # Orientation (socle 37, OR3) : rencontre obligatoire et entretiens d'orientation de l'élève ou de l'enfant.
-# Seule écriture mobile : la réponse de la famille à la date proposée. Vœux et carnet : web (D-003).
+# Écritures mobiles : réponse de la famille à la date proposée ; carnet de l'élève. Vœux : web (D-003).
 GET /orientation/eleves/{id}/rencontres
 GET /orientation/eleves/{id}/entretiens
 POST /orientation/rencontres/{id}/reponse
+GET /orientation/carnet
+POST /orientation/carnet
