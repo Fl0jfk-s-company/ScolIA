@@ -1014,6 +1014,7 @@ mod tests_notifications_n2;
 mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n4;
+mod tests_notifications_n12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
