@@ -97,6 +97,9 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 48, lot CG7a : compte émetteur des virements et fichier de virement généré (scellés à l'écriture).
     ("ent_cg_virement_emetteur", &["iban_chiffre", "bic_chiffre", "titulaire_chiffre"]),
     ("ent_cg_lot_paiement", &["fichier_chiffre"]),
+    // Socle 19, lot AG4 : motif libre d'un rendez-vous et suite rédigée par l'hôte (privée à son service).
+    ("ent_agenda_rdv", &["motif_detail"]),
+    ("ent_agenda_rdv_suite", &["texte"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).

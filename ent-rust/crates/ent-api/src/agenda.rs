@@ -63,6 +63,19 @@ pub fn routes() -> Router<AppState> {
             "/agenda/reservations/{id}/decision",
             post(reservation_decider),
         )
+        // Lot AG4 : rendez-vous individuels.
+        .route("/agenda/rdv", get(rdv_miens).post(rdv_proposer))
+        .route("/agenda/rdv/demandes", post(rdv_demander))
+        .route("/agenda/rdv/{id}", get(rdv_lire))
+        .route("/agenda/rdv/{id}/fiche", get(rdv_fiche))
+        .route("/agenda/rdv/{id}/creneaux", post(rdv_creneaux))
+        .route("/agenda/rdv/{id}/refuser", post(rdv_refuser))
+        .route("/agenda/rdv/{id}/choisir", post(rdv_choisir))
+        .route("/agenda/rdv/{id}/annuler", post(rdv_annuler))
+        .route("/agenda/rdv/{id}/empechement", post(rdv_empechement))
+        .route("/agenda/rdv/{id}/marquer", post(rdv_marquer))
+        .route("/agenda/rdv/{id}/suite", post(rdv_suite))
+        .route("/agenda/rdv/{id}/participants", post(rdv_participant))
         .route("/agenda/disponibilites", post(disponibilites))
         .route("/agenda/creneau-commun", post(creneau_commun))
 }
@@ -525,6 +538,168 @@ async fn creneau_commun(
 ) -> Res<Json<Vec<PlageCommune>>> {
     s.ent
         .agenda_creneau_commun(&acteur(&se), &b.personnes, b.du, b.au, b.duree_min)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+// ───────────────────────── Lot AG4 : rendez-vous individuels ─────────────────────────
+
+async fn rdv_miens(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RdvVue>>> {
+    s.ent
+        .agenda_rdv_miens(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_proposer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(p): Json<ProposerRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_proposer(&acteur(&se), p)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_demander(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<DemanderRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_demander(&acteur(&se), d)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_lire(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_fiche(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FicheRdv>> {
+    s.ent
+        .agenda_rdv_fiche(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_creneaux(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(p): Json<ProposerCreneaux>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_proposer_creneaux(&acteur(&se), id, p)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_refuser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<MotifRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_refuser(&acteur(&se), id, m)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_choisir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ChoixCreneau>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_choisir(&acteur(&se), id, c)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_annuler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    m: Option<Json<MotifRdv>>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_annuler(&acteur(&se), id, m.map(|Json(m)| m))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_empechement(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<MotifRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_empechement(&acteur(&se), id, m)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_marquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<MarquerRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_marquer(&acteur(&se), id, m)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rdv_suite(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(t): Json<SuiteRdv>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_rdv_noter_suite(&acteur(&se), id, t)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn rdv_participant(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(p): Json<AjouterParticipantRdv>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_rdv_ajouter_participant(&acteur(&se), id, p)
         .await
         .map(Json)
         .map_err(map_db)
