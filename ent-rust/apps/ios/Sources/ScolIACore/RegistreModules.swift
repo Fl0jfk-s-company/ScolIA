@@ -5,9 +5,11 @@ import Foundation
 public enum RegistreModules {
     public static let declarations: [DeclarationModule] =
         ModulesHistoriques.declarations + [
+            .annonces,
             .cantine,
             .competences,
             .disciplineFamille,
+            .bourses,
             .bulletins,
             .aFaire,
             .documents,

@@ -168,7 +168,7 @@ fn ListeCoffre(lignes: Vec<LigneCoffreDto>) -> impl IntoView {
 
 /// Geste du personnel sur une mise à disposition.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Geste {
+pub enum Geste {
     Retirer,
     Rendre,
 }
@@ -321,7 +321,7 @@ fn ListeNonOuverts(
 }
 
 #[component]
-fn ListeAccuses(
+pub fn ListeAccuses(
     accuses: Vec<AccuseDto>,
     classer: bool,
     geste: Callback<(Uuid, Geste)>,

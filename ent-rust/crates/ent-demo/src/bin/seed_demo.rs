@@ -135,6 +135,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_groupes(&ent, &jeu, etab, admin).await {
+                        Ok((g, m, c)) => println!("groupes de spécialités : {g} groupe(s), {m} membre(s), {c} cours"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_edt(&ent, &jeu, etab, admin).await {
                         Ok((p, g)) => println!("emploi du temps : {p} placement(s) publié(s) ; {g} créneau(x) de groupe en attente des groupes"),
                         Err(e) => {

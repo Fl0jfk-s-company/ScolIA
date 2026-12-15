@@ -961,6 +961,10 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
         .await
         .map_err(etape("cours"))?;
 
+    let groupes_vues = ent
+        .structure_groupes_liste(&acteur, Some(annee.id), None, None, false, Some(annee.date_debut))
+        .await
+        .map_err(etape("groupes"))?;
     let version = ent
         .edt_version_creer(&acteur, annee.id, LIBELLE, None, None)
         .await
@@ -974,17 +978,25 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
     );
     let (mut poses, mut groupes) = (0, 0);
     for i in 0..cl.len() {
-        if cl[i].is_empty() {
-            let _ = cg[i];
-            groupes += 1;
-            continue;
-        }
-        let classe = classes.iter().find(|c| c.code == cl[i]).ok_or(ErreurDemo::Manifeste)?;
-        let matiere = matieres.iter().find(|m| m.code == cm[i]).ok_or(ErreurDemo::Manifeste)?;
-        let c = cours
-            .iter()
-            .find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id))
-            .ok_or(ErreurDemo::Manifeste)?;
+        let c = if cl[i].is_empty() {
+            // Créneau d'un groupe de spécialité : son cours existe si `charger_groupes` est passé avant.
+            let Some(g) = groupes_vues.iter().find(|g| g.code == cg[i]) else {
+                groupes += 1;
+                continue;
+            };
+            let Some(c) = cours.iter().find(|c| c.groupe_id == Some(g.id)) else {
+                groupes += 1;
+                continue;
+            };
+            c
+        } else {
+            let classe = classes.iter().find(|c| c.code == cl[i]).ok_or(ErreurDemo::Manifeste)?;
+            let matiere = matieres.iter().find(|m| m.code == cm[i]).ok_or(ErreurDemo::Manifeste)?;
+            cours
+                .iter()
+                .find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id))
+                .ok_or(ErreurDemo::Manifeste)?
+        };
         let jour: i16 = match cj[i] {
             "lundi" => 1,
             "mardi" => 2,
@@ -1033,4 +1045,173 @@ async fn publier_edt(ent: &PgEnt, acteur: &Acteur<'_>, version: Uuid, debut: Nai
         return Err(ErreurDemo::Manifeste);
     }
     Ok(())
+}
+
+/// Palier 11 : groupes de spécialités (fichiers 08b et 13). Un groupe d'enseignement par (niveau, code), ses membres
+/// (dès le début de l'année), un cours par groupe et le professeur qui le tient. Les créneaux de ces cours sont posés par
+/// `charger_edt` (à lancer après). Rejouable. Retourne `(groupes, membres ajoutés, cours de groupe)`.
+pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize, usize), ErreurDemo> {
+    use ent_db::structure_cours::CoursSaisie;
+    use ent_db::structure_composition::CompositionSaisie;
+    use ent_db::structure_groupes::GroupeSaisie;
+    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    let g8 = jeu.tables.get("08b_groupes_specialites").ok_or(ErreurDemo::Lecture("08b".into()))?;
+    let g13 = jeu.tables.get("13_eleves_specialites").ok_or(ErreurDemo::Lecture("13".into()))?;
+    let eleves = jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
+    let libelle_annee = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let annee = annees.into_iter().find(|a| a.libelle == libelle_annee).ok_or(ErreurDemo::Manifeste)?;
+
+    let matieres = ent.list_matieres(etab).await.map_err(refus)?;
+    let classes_ref = ent
+        .referentiel_classes("admin", etab, Some(annee.id), chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
+    let mut groupes = ent
+        .structure_groupes_liste(&acteur, Some(annee.id), None, None, false, Some(annee.date_debut))
+        .await
+        .map_err(etape("groupes"))?;
+    let mut cours = ent
+        .structure_cours_liste(&acteur, Some(annee.id), None, None, false, false)
+        .await
+        .map_err(etape("cours"))?;
+    let (mut n_groupes, mut n_membres, mut n_cours) = (0, 0, 0);
+    let mut profs: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let (gn, gc, gl, gp, gh) = (
+        g8.colonne("niveau"),
+        g8.colonne("code"),
+        g8.colonne("libelle"),
+        g8.colonne("enseignant_id"),
+        g8.colonne("heures_hebdo"),
+    );
+    let mut ids: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    for i in 0..gn.len() {
+        let cle = format!("{}|{}", gn[i], gc[i]);
+        // Classes d'origine : celles du même niveau (un cours sans classe d'origine ne se publie pas dans l'EDT).
+        let origines: Vec<Uuid> = jeu
+            .tables
+            .get("03_classes")
+            .map(|t| {
+                t.colonne("code")
+                    .into_iter()
+                    .zip(t.colonne("niveau"))
+                    .filter(|(_, n)| *n == gn[i])
+                    .filter_map(|(c, _)| classes_ref.iter().find(|x| x.code == c).map(|x| x.id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let groupe = match groupes.iter().find(|g| g.code == cle) {
+            Some(g) => g.clone(),
+            None => {
+                let g = ent
+                    .structure_groupe_creer(
+                        &acteur,
+                        GroupeSaisie {
+                            code: cle.clone(),
+                            libelle: Some(gl[i].into()),
+                            nature: "enseignement".into(),
+                            classes: origines.clone(),
+                            offre_id: None,
+                            capacite: None,
+                            capacite_bloquante: false,
+                            annee_id: Some(annee.id),
+                            ouvert_le: Some(annee.date_debut),
+                            ouvre_droits: None,
+                        },
+                    )
+                    .await
+                    .map_err(etape("groupe"))?;
+                n_groupes += 1;
+                groupes.push(g.clone());
+                g
+            }
+        };
+        ids.insert(cle, groupe.id);
+        let prefixe = gc[i].split('-').next().unwrap_or("");
+        let matiere = matieres.iter().find(|m| m.code == prefixe).map(|m| m.id);
+        let c = match cours.iter().find(|c| c.groupe_id == Some(groupe.id)) {
+            Some(c) => c.clone(),
+            None => {
+                let c = ent
+                    .structure_cours_creer(
+                        &acteur,
+                        CoursSaisie {
+                            classe_id: None,
+                            groupe_id: Some(groupe.id),
+                            matiere_id: matiere,
+                            libelle: Some(gl[i].into()),
+                            offre_id: None,
+                            heures_hebdo: gh[i].replace(',', ".").parse().ok(),
+                            semaines: None,
+                            ouvert_le: None,
+                        },
+                    )
+                    .await
+                    .map_err(etape("cours de groupe"))?;
+                n_cours += 1;
+                cours.push(c.clone());
+                c
+            }
+        };
+        if c.nb_services == 0 {
+            let prof = match profs.get(gp[i]) {
+                Some(u) => *u,
+                None => {
+                    let j = cs.iter().position(|s| *s == gp[i]).ok_or(ErreurDemo::Manifeste)?;
+                    let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?.user_id;
+                    profs.insert(gp[i].to_string(), u);
+                    u
+                }
+            };
+            ent.structure_cours_pourvoir(&acteur, c.id, prof, false)
+                .await
+                .map_err(etape("service du professeur de groupe"))?;
+        }
+    }
+
+    // Membres : élève du jeu (fichier 13) -> numéro interne (fichier 11) -> élève créé.
+    let (e_id, e_num) = (eleves.colonne("id"), eleves.colonne("numero_interne"));
+    let (m_el, m_ni, m_co) = (g13.colonne("eleve_id"), g13.colonne("niveau"), g13.colonne("groupe_code"));
+    let mut par_groupe: std::collections::BTreeMap<String, Vec<Uuid>> = std::collections::BTreeMap::new();
+    let mut crees: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
+    for i in 0..m_el.len() {
+        let badge = e_id.iter().position(|x| *x == m_el[i]).map(|k| e_num[k]).ok_or(ErreurDemo::Manifeste)?;
+        let eleve = match crees.get(badge) {
+            Some(u) => *u,
+            None => {
+                let r = ent
+                    .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+                    .await
+                    .map_err(etape("recherche d'élève"))?;
+                let e = r
+                    .iter()
+                    .find(|e| e.numero_badge.as_deref() == Some(badge))
+                    .ok_or(ErreurDemo::Manifeste)?;
+                crees.insert(badge.to_string(), e.id);
+                e.id
+            }
+        };
+        par_groupe.entry(format!("{}|{}", m_ni[i], m_co[i])).or_default().push(eleve);
+    }
+    for (cle, entrants) in par_groupe {
+        let gid = *ids.get(&cle).ok_or(ErreurDemo::Manifeste)?;
+        let r = ent
+            .structure_composition_modifier(
+                &acteur,
+                gid,
+                CompositionSaisie {
+                    entrants,
+                    sortants: vec![],
+                    date_effet: Some(annee.date_debut),
+                    motif_code: Some("rentree".into()),
+                    apercu: false,
+                },
+            )
+            .await
+            .map_err(etape("composition du groupe"))?;
+        n_membres += r.entrants.len();
+    }
+    Ok((n_groupes, n_membres, n_cours))
 }
