@@ -1154,6 +1154,18 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("6436_audit_majorite_precision_29_fevrier"),
     // Socle 9, lot X2a : correspondances confirmées, mémoire de la source (empreintes). **Fin de tableau**, règle 38.
     m!("3903_echanges_correspondance"),
+    // Socle 22, lot C7b (2452 : éléments adaptés d'un dispositif, rattachés à l'élément ordinaire ; **fin de tableau**, règle 38).
+    m!("2452_competences_c7b_elements_adaptes"),
+    // Socle 8, lot N12 (3811 : suivi d'un élève par un personnel ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("3811_ntf_personnels"),
+    // Socle 41, lot I7a (2831 : bilan de la semaine, brouillon puis publié, lignes figées à la publication ; **fin de
+    // tableau**, règle 38). Ses deux fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé (sous 6434).
+    m!("2831_internat_i7_bilan"),
+    // Socle 4, lot A3a (plage 4000–4099 : adresses structurées, foyers datés, résidence de l'élève ; **fin de tableau**, règle 38).
+    m!("4000_foyer_adresse"),
+    m!("4001_eleve_residence"),
+    // Lot A4a (qualité juridique du lien, décisions sur l'autorité ; **fin de tableau**, règle 38).
+    m!("4002_lien_decision_autorite"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

@@ -20,6 +20,7 @@ pub mod destinataires;
 pub mod expedition;
 pub mod gabarits;
 pub mod liens;
+pub mod personnels;
 pub mod reglages;
 pub mod temps;
 pub mod service;
