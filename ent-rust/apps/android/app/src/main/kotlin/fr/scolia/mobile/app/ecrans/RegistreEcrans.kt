@@ -21,6 +21,7 @@ object RegistreEcrans {
         ecranFinSeance,
         ecranInternatFamille,
         ecranInternatNuit,
+        ecranParler,
         ecranPersonnesAutorisees,
         ecranSorties,
         ecranSurveillanceExamen,
