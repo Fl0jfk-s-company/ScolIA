@@ -74,7 +74,7 @@ fn parent(c: &LaboCast, user: Uuid) -> Acteur<'static> {
 
 /// Le `n`-ième jour ouvré à venir (jamais le même jour pour deux `n` différents), à `h` heures UTC.
 fn creneau(n: i64, h: u32, minutes: i64) -> CreneauPropose {
-    let mut j = Utc::now().date_naive();
+    let mut j = domain_eleve::horloge::jour_paris();
     let mut restant = n;
     while restant > 0 {
         j += Duration::days(1);
