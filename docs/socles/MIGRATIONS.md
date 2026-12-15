@@ -887,6 +887,8 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2944** `pil_instantane` (socle 47, lot PI3 : instantanés figés et leurs lignes, jamais modifiés ni supprimés ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5 pour 2943 et 2944.
 
+**2946** `pil_tableaux` (socle 47, lot PI2 : modèles de tableau de bord par profil, tuiles, épingles personnelles ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +3.
+
 ### Socle 44, lot M1 (2026-12-05)
 
 **4400** `materiel_m1` : inventaire, prêts et retours, demandes d'intervention (`ent_materiel_bien`, `ent_materiel_pret`, `ent_materiel_journal` et `ent_materiel_intervention_suivi` en ajout seul, `ent_materiel_intervention`) ; RLS posée ; additive. Plage du socle 44 : 4400–4499 (règle « 4000 + 100 × socle − 0 » du registre : 3000 + 100 × socle ; renumérotée de 743 lors du versement).
