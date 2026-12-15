@@ -23,6 +23,7 @@ object RegistreModules {
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
+        DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
