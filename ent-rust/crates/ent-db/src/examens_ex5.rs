@@ -175,6 +175,9 @@ impl PgEnt {
                 "SELECT r.code, m.valeur::float8, m.statut FROM ent_exa_amenagement_mesure m JOIN ent_exa_mesure_ref r ON r.etablissement_id = m.etablissement_id AND r.id = m.mesure_ref_id
                   WHERE m.etablissement_id = $1 AND m.decision_id = $2 ORDER BY r.code")
                 .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+            // EXA-485 : chaque lecture d'une décision d'aménagement est journalisée (lecteur, date), jamais le contenu.
+            sqlx::query("INSERT INTO ent_exa_amenagement_lecture (id, etablissement_id, decision_id, lecteur_id) VALUES ($1, $2, $3, $4)")
+                .bind(Uuid::new_v4()).bind(etab).bind(id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
             v.push(DecisionVue { id, eleve_id, examen_code, session_libelle, autorite, decide_le, valable_jusqu_au, recours_depose_le, recours_issue, remplacee,
                                  mesures: m.into_iter().map(|(code, valeur, statut)| MesureDecisionVue { code, valeur, statut }).collect() });
         }

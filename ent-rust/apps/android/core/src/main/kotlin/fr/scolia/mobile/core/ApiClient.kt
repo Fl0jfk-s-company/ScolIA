@@ -344,6 +344,11 @@ class ApiClient(
     suspend fun mesDeclarations(): List<MaDeclaration> =
         get("/rgpd/violations/declarations", ListSerializer(MaDeclaration.serializer()))
 
+    /** `POST` dont la réponse n'a pas de corps (204) : l'issue se lit au code de statut ; clé d'idempotence rejouée en cas de doute. */
+    internal suspend fun postSansReponse(chemin: String, corps: String? = null, cle: String? = null) {
+        envoyer("POST", chemin, corps, true, cle)
+    }
+
     // ---------- Mécanique ----------
 
     /** GET brut (JSON texte), utilisé par le cache hors ligne. */
@@ -374,6 +379,11 @@ class ApiClient(
         authentifie: Boolean = true,
         cle: String? = null,
     ): T = decoder(envoyer("PUT", chemin, corps, authentifie, cle), ser)
+
+    /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
+    internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
+        envoyer(methode, chemin, corps, true, cle)
+    }
 
     fun <T> decoder(texte: String, ser: KSerializer<T>): T =
         try {

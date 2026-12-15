@@ -114,6 +114,41 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger::charger_compta(&ent, &jeu, etab, admin).await {
+                        Ok((n, sans)) => println!("comptabilité : {n} élément(s) créé(s) ; comptes sans parent dans le plan livré : {sans:?}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_sante(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("santé : {n} élément(s) créé(s) (module N-1 actif)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_enseignements(&ent, &jeu, etab, admin).await {
+                        Ok((c, s)) => println!("enseignements : {c} cours, {s} service(s) de professeur"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_groupes(&ent, &jeu, etab, admin).await {
+                        Ok((g, m, c)) => println!("groupes de spécialités : {g} groupe(s), {m} membre(s), {c} cours"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger::charger_edt(&ent, &jeu, etab, admin).await {
+                        Ok((p, g)) => println!("emploi du temps : {p} placement(s) publié(s) ; {g} créneau(x) de groupe en attente des groupes"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_familles(&ent, &jeu, etab).await {
                         Ok((f, c, l, e)) => println!(
                             "foyers {f}, comptes famille {c}, liens {l}, comptes élèves {e}"

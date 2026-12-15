@@ -23,9 +23,11 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MonContrat
 import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.JourAlternance
 import fr.scolia.mobile.core.alertesApprentissage
 import fr.scolia.mobile.core.contratsSuivis
 import fr.scolia.mobile.core.mesContratsApprentissage
+import fr.scolia.mobile.core.monCalendrierAlternance
 import fr.scolia.mobile.core.monLivret
 
 // Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le formateur voit
@@ -52,6 +54,14 @@ fun EcranApprentissage(modele: AppModele, profil: Profil) {
 @Composable
 private fun MesContrats(modele: AppModele) {
     val client = modele.client!!
+    val aujourdhui = java.time.LocalDate.now()
+    Text("Mon calendrier d'alternance (30 jours)", style = MaterialTheme.typography.titleSmall)
+    Chargeur("apprentissage-calendrier-$aujourdhui", modele::sessionPerdue, {
+        directe(sansOracle<List<JourAlternance>>(emptyList()) { client.monCalendrierAlternance(aujourdhui.toString(), aujourdhui.plusDays(30).toString()) })
+    }) { jours, _ ->
+        if (jours.isEmpty()) Text("Aucun calendrier publié pour le moment.")
+        jours.forEach { j -> Ligne(dateFr(j.jour), null, droite = Apprentissage.libelleLieu(j.lieu)) }
+    }
     Chargeur("apprentissage-mes-contrats", modele::sessionPerdue, { directe(sansOracle<List<MonContrat>>(emptyList()) { client.mesContratsApprentissage() }) }) { liste, _ ->
         if (liste.isEmpty()) Text("Aucun contrat d'apprentissage.")
         liste.forEach { c -> UnContrat(modele, c) }

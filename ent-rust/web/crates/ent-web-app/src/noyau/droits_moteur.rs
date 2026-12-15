@@ -115,6 +115,46 @@ impl DroitsMoteur {
         self.a("rh.parametrer")
     }
 
+    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    pub fn peut_lire_calculs_paie(&self) -> bool {
+        self.a("paie.bulletins.lire")
+    }
+
+    /// Lancer et annuler un calcul de paie (`paie.calculer`, socle 49).
+    pub fn peut_calculer_paie(&self) -> bool {
+        self.a("paie.calculer")
+    }
+
+    /// Valider un calcul de paie, par un autre compte que celui qui l'a lancé (`paie.valider`, socle 49).
+    pub fn peut_valider_paie(&self) -> bool {
+        self.a("paie.valider")
+    }
+
+    /// Collecter, poser et valider les variables de paie du mois (`paie.variables.gerer`, socle 49).
+    pub fn peut_gerer_variables_paie(&self) -> bool {
+        self.a("paie.variables.gerer")
+    }
+
+    /// Décider une prime ou une indemnité (`paie.variables.decider`, direction ; jamais pour soi, socle 49).
+    pub fn peut_decider_variables_paie(&self) -> bool {
+        self.a("paie.variables.decider")
+    }
+
+    /// Arrêter ou rouvrir les variables du mois (`paie.arreter`, socle 49).
+    pub fn peut_arreter_paie(&self) -> bool {
+        self.a("paie.arreter")
+    }
+
+    /// Déclarer, annuler les heures complémentaires et supplémentaires (`rh.temps.gerer`, socle 49).
+    pub fn peut_gerer_temps_rh(&self) -> bool {
+        self.a("rh.temps.gerer")
+    }
+
+    /// Valider ou refuser une heure déclarée (`rh.temps.valider`, socle 49).
+    pub fn peut_valider_temps_rh(&self) -> bool {
+        self.a("rh.temps.valider")
+    }
+
     /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
     pub fn peut_gerer_sst(&self) -> bool {
         self.a("rh.sst.gerer")
@@ -130,6 +170,11 @@ impl DroitsMoteur {
         self.a("documents.courrier.gerer")
     }
 
+    /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
+    pub fn peut_emettre_documents(&self) -> bool {
+        self.a("documents.emettre")
+    }
+
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
     pub fn peut_gerer_personnels(&self) -> bool {
         self.a("personnels.gerer")
@@ -143,6 +188,11 @@ impl DroitsMoteur {
     /// Préparer et lancer des campagnes (quelle que soit la portée : le serveur borne le ciblage).
     pub fn peut_lancer_campagne(&self) -> bool {
         self.a("campagnes.lancer")
+    }
+
+    /// Publier des informations de l'établissement (socle 17, quelle que soit la portée : le serveur borne le ciblage).
+    pub fn peut_publier(&self) -> bool {
+        self.a("annonces.publier")
     }
 
     /// Organiser les rencontres parents-professeurs (portée établissement).

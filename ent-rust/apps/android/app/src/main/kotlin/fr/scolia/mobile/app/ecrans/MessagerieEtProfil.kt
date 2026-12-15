@@ -177,6 +177,8 @@ fun EcranProfil(modele: AppModele, c: EtatConnexion.Connecte) {
         }
         SectionMesAutresComptes(modele, c.me.email) // transverse individu (MesAutresComptes.kt)
         if (c.espace.profil == Profil.PERSONNEL) SectionMonEspaceRh(modele) // socle 49, RH-S1 (MonEspaceRh.kt)
+        if (c.espace.profil == Profil.PERSONNEL) SectionMesBulletins(modele) // socle 49, RH16 (MesBulletins.kt)
+        if (c.espace.profil == Profil.PERSONNEL) SectionMesVariablesPaie(modele) // socle 49, RH-M1 (MesVariablesPaie.kt)
         Titre("Appareils connectés")
         Chargeur("sessions", modele::sessionPerdue, { Lecture(client.sessions(), false, System.currentTimeMillis()) }) { sessions, recharger ->
             sessions.forEach { s ->

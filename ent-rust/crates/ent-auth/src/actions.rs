@@ -364,6 +364,56 @@ pub enum Action {
     PilotageLire,
     /// Socle 47, lot PI1 : paramétrer le pilotage (masquer un indicateur, relever le seuil k, périodes).
     PilotageParametrer,
+    /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauLire,
+    /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauGerer,
+    /// Socle 36, lot SO1 : suivi social : attester l'avis du DPO avant l'activation d'un niveau. AUCUN rôle par défaut (R-SOC1).
+    SuiviNiveauAttester,
+    /// Socle 36, lot SO1 : suivi social : destinataires (CRIP, parquet), délais, adultes de confiance. AUCUN rôle par défaut (R-SOC1).
+    SuiviParametrer,
+    /// Socle 36, lot SO1 : suivi social : composer la cellule protection, déclarer un empêchement. AUCUN rôle par défaut (R-SOC1).
+    SuiviCelluleProtectionGerer,
+    /// Socle 36, lot SO1 : suivi social : composer les cercles psy, social, veille et commission. AUCUN rôle par défaut (R-SOC1).
+    SuiviCerclesGerer,
+    /// Socle 36, lot SO1 : suivi social : lire le journal des accès d'un cercle (titulaire, DPO). AUCUN rôle par défaut (R-SOC1).
+    SuiviJournalLire,
+    /// Socle 36, lot SO2 : suivi social : ouvrir et rédiger une information préoccupante, y joindre des pièces. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpRediger,
+    /// Socle 36, lot SO2 : suivi social : valider une information préoccupante (passkey) et consigner l'information des titulaires. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpValider,
+    /// Socle 36, lot SO2 : suivi social : transmettre une information préoccupante à la CRIP, déposer l'accusé et les retours, clore. AUCUN rôle par défaut (R-SOC1).
+    SuiviIpTransmettre,
+    /// Socle 36, lot SO2 : suivi social : lire les informations préoccupantes et signalements de l'établissement (cellule protection). AUCUN rôle par défaut (R-SOC1).
+    SuiviIpLire,
+    /// Socle 36, lot SO2 : suivi social : ouvrir et rédiger un signalement au procureur. AUCUN rôle par défaut (R-SOC1).
+    SuiviSignalementRediger,
+    /// Socle 36, lot SO2 : suivi social : transmettre un signalement au procureur (passkey). AUCUN rôle par défaut (R-SOC1).
+    SuiviSignalementTransmettre,
+    /// Socle 36, lot SO3 : suivi social : signaler une préoccupation sur un élève (tout le personnel).
+    SuiviPreoccupationSignaler,
+    /// Socle 36, lot SO3 : suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées.
+    SuiviPreoccupationTraiter,
+    /// Demander à parler à quelqu'un, pour soi ou pour un camarade (élève ; SOC-150, SOC-152).
+    SuiviDemandeEmettre,
+    /// Recevoir et répondre aux demandes d'élèves qui vous sont adressées (SOC-153).
+    SuiviDemandeTraiter,
+    /// Proposer et tenir des rendez-vous avec des élèves (SOC-154, SOC-156).
+    SuiviRdvGerer,
+    /// Conservation : durées, revue des échéances et destruction décidée par un humain (SOC-242).
+    SuiviConservationGerer,
+    SuiviPsySaisir,
+    SuiviAccesMajeurGerer,
+    SuiviCommunicationLire,
+    SuiviFondsInstruire,
+    SuiviFondsGerer,
+    SuiviFondsDecider,
+    SuiviFondsAppliquer,
+    SuiviAideDemander,
+    SuiviVeilleInscrire,
+    SuiviVeilleLire,
+    SuiviPastilleLire,
+    SuiviStatistiquesLire,
     VisioEntrer,
     /// Socle 33, lot VI1c : tenir une salle (ouvrir la session, admettre, exclure, fermer) comme hôte.
     VisioAnimer,
@@ -970,7 +1020,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 399] = [
+    pub const TOUTES: [Action; 430] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1327,6 +1377,38 @@ impl Action {
         Action::ApprentissageCalendrier,
         Action::PilotageLire,
         Action::PilotageParametrer,
+        // Socle 36, lot SO1 (sans rôle par défaut).
+        Action::SuiviNiveauLire,
+        Action::SuiviNiveauGerer,
+        Action::SuiviNiveauAttester,
+        Action::SuiviParametrer,
+        Action::SuiviCelluleProtectionGerer,
+        Action::SuiviCerclesGerer,
+        Action::SuiviJournalLire,
+        Action::SuiviIpRediger,
+        Action::SuiviIpValider,
+        Action::SuiviIpTransmettre,
+        Action::SuiviIpLire,
+        Action::SuiviSignalementRediger,
+        Action::SuiviSignalementTransmettre,
+        Action::SuiviPreoccupationSignaler,
+        Action::SuiviPreoccupationTraiter,
+        Action::SuiviDemandeEmettre,
+        Action::SuiviDemandeTraiter,
+        Action::SuiviRdvGerer,
+        Action::SuiviConservationGerer,
+        Action::SuiviPsySaisir,
+        Action::SuiviAccesMajeurGerer,
+        Action::SuiviCommunicationLire,
+        Action::SuiviFondsInstruire,
+        Action::SuiviFondsGerer,
+        Action::SuiviFondsDecider,
+        Action::SuiviFondsAppliquer,
+        Action::SuiviAideDemander,
+        Action::SuiviVeilleInscrire,
+        Action::SuiviVeilleLire,
+        Action::SuiviPastilleLire,
+        Action::SuiviStatistiquesLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
         Action::PostbacCrous,
         Action::PostbacCrousSigner,
@@ -1571,6 +1653,37 @@ impl Action {
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
+            Self::SuiviNiveauLire => "suivi.niveau.lire",
+            Self::SuiviNiveauGerer => "suivi.niveau.gerer",
+            Self::SuiviNiveauAttester => "suivi.niveau.attester",
+            Self::SuiviParametrer => "suivi.parametrer",
+            Self::SuiviCelluleProtectionGerer => "suivi.cellule_protection.gerer",
+            Self::SuiviCerclesGerer => "suivi.cercles.gerer",
+            Self::SuiviJournalLire => "suivi.journal.lire",
+            Self::SuiviIpRediger => "suivi.ip.rediger",
+            Self::SuiviIpValider => "suivi.ip.valider",
+            Self::SuiviIpTransmettre => "suivi.ip.transmettre",
+            Self::SuiviIpLire => "suivi.ip.lire",
+            Self::SuiviSignalementRediger => "suivi.signalement.rediger",
+            Self::SuiviSignalementTransmettre => "suivi.signalement.transmettre",
+            Self::SuiviPreoccupationSignaler => "suivi.preoccupation.signaler",
+            Self::SuiviPreoccupationTraiter => "suivi.preoccupation.traiter",
+            Self::SuiviDemandeEmettre => "suivi.demande.emettre",
+            Self::SuiviDemandeTraiter => "suivi.demande.traiter",
+            Self::SuiviRdvGerer => "suivi.rdv.gerer",
+            Self::SuiviConservationGerer => "suivi.conservation.gerer",
+            Self::SuiviPsySaisir => "suivi.psy.saisir",
+            Self::SuiviAccesMajeurGerer => "suivi.acces_majeur.gerer",
+            Self::SuiviCommunicationLire => "suivi.communication.lire",
+            Self::SuiviFondsInstruire => "suivi.fonds_social.instruire",
+            Self::SuiviFondsGerer => "suivi.fonds_social.gerer",
+            Self::SuiviFondsDecider => "suivi.fonds_social.decider",
+            Self::SuiviFondsAppliquer => "suivi.fonds_social.appliquer",
+            Self::SuiviAideDemander => "suivi.aide.demander",
+            Self::SuiviVeilleInscrire => "suivi.veille.inscrire",
+            Self::SuiviVeilleLire => "suivi.veille.lire",
+            Self::SuiviPastilleLire => "suivi.pastille.lire",
+            Self::SuiviStatistiquesLire => "suivi.statistiques.lire",
             Self::PostbacCrous => "postbac.crous",
             Self::PostbacUnites => "postbac.unites",
             Self::PostbacCpge => "postbac.cpge",
@@ -1978,6 +2091,37 @@ impl Action {
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
+            Self::SuiviNiveauLire => "Suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement",
+            Self::SuiviNiveauGerer => "Suivi social : activer ou désactiver un niveau (attestation du DPO exigée)",
+            Self::SuiviNiveauAttester => "Suivi social : attester l'avis du DPO avant l'activation d'un niveau",
+            Self::SuiviParametrer => "Suivi social : destinataires (CRIP, parquet), délais, adultes de confiance",
+            Self::SuiviCelluleProtectionGerer => "Suivi social : composer la cellule protection, déclarer un empêchement",
+            Self::SuiviCerclesGerer => "Suivi social : composer les cercles psy, social, veille et commission",
+            Self::SuiviJournalLire => "Suivi social : lire le journal des accès d'un cercle (titulaire, DPO)",
+            Self::SuiviIpRediger => "Suivi social : ouvrir et rédiger une information préoccupante, y joindre des pièces",
+            Self::SuiviIpValider => "Suivi social : valider une information préoccupante (passkey) et consigner l'information des titulaires",
+            Self::SuiviIpTransmettre => "Suivi social : transmettre une information préoccupante à la CRIP, déposer l'accusé et les retours, clore",
+            Self::SuiviIpLire => "Suivi social : lire les informations préoccupantes et signalements de l'établissement (cellule protection)",
+            Self::SuiviSignalementRediger => "Suivi social : ouvrir et rédiger un signalement au procureur",
+            Self::SuiviSignalementTransmettre => "Suivi social : transmettre un signalement au procureur (passkey)",
+            Self::SuiviPreoccupationSignaler => "Suivi social : signaler une préoccupation sur un élève (tout le personnel)",
+            Self::SuiviPreoccupationTraiter => "Suivi social : recevoir, prendre en charge et orienter les préoccupations qui vous sont adressées",
+            Self::SuiviDemandeEmettre => "Suivi social : demander à parler à quelqu'un (élève)",
+            Self::SuiviDemandeTraiter => "Suivi social : recevoir et répondre aux demandes des élèves qui vous sont adressées",
+            Self::SuiviRdvGerer => "Suivi social : proposer et tenir des rendez-vous avec des élèves",
+            Self::SuiviConservationGerer => "Suivi social : fixer les durées de conservation et détruire à l'échéance",
+            Self::SuiviPsySaisir => "Suivi psychologique : entretiens, suivis, consentements et communications (sans note clinique)",
+            Self::SuiviAccesMajeurGerer => "Suivi social : élève majeur, ouvrir ou retirer l'accès d'un titulaire à ses communications",
+            Self::SuiviCommunicationLire => "Suivi social : lire les communications du psychologue adressées au titulaire",
+            Self::SuiviFondsInstruire => "Fonds social : instruire les demandes d'aide (assistante sociale du cercle social)",
+            Self::SuiviFondsGerer => "Fonds social : ouvrir les exercices, composer les séances et suivre le budget",
+            Self::SuiviFondsDecider => "Fonds social : décider en commission (dossiers anonymes) ou, pour le chef, en urgence",
+            Self::SuiviFondsAppliquer => "Fonds social : appliquer les décisions accordées (gestionnaire)",
+            Self::SuiviAideDemander => "Fonds social : demander une aide pour son enfant (titulaire)",
+            Self::SuiviVeilleInscrire => "Cellule de veille : inscrire une situation, désigner le référent, ajouter des actions, tenir les réunions (membres du cercle)",
+            Self::SuiviVeilleLire => "Cellule de veille : lire le tableau des situations et le relevé des réunions (membres du cercle)",
+            Self::SuiviPastilleLire => "Suivi social : savoir qu'un suivi est en cours (fonction seule, jamais la nature ni le contenu)",
+            Self::SuiviStatistiquesLire => "Suivi social : lire les agrégats de l'année (petits effectifs masqués)",
             Self::PostbacUnites => "Post-bac : unités (BTS, CPGE, UFA, CFA), CFA partenaires, sous-publics et périodisation",
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
@@ -2371,7 +2515,6 @@ impl Action {
             | Self::FacturationLire
             | Self::BoursesGerer
             | Self::EdtGerer
-            | Self::AnnoncesPublier
             | Self::RepasGerer
             | Self::RepasScanner
             | Self::InternatGerer
@@ -2403,7 +2546,9 @@ impl Action {
             => &[Portee::Etablissement],
             // Socle 34, lot S2a : un professeur envoie à l'infirmerie les élèves de ses classes et de ses groupes ; la
             // vie scolaire voit qui est à l'infirmerie parmi les élèves de sa portée.
-            Self::SanteEnvoyer | Self::SanteMouvementsLire => &[
+            // Socle 17, lot AN0 (PD-05) : annoncer à ses classes, à ses groupes ou à un périmètre désigné ; seul un
+            // droit d'établissement atteint tout l'établissement.
+            Self::AnnoncesPublier | Self::SanteEnvoyer | Self::SanteMouvementsLire => &[
                 Portee::Etablissement,
                 Portee::MesClasses,
                 Portee::MesGroupes,
@@ -2475,6 +2620,37 @@ impl Action {
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],
             Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
+            Self::SuiviNiveauLire
+            | Self::SuiviNiveauGerer
+            | Self::SuiviNiveauAttester
+            | Self::SuiviParametrer
+            | Self::SuiviCelluleProtectionGerer
+            | Self::SuiviCerclesGerer
+            | Self::SuiviJournalLire
+            | Self::SuiviIpRediger
+            | Self::SuiviIpValider
+            | Self::SuiviIpTransmettre
+            | Self::SuiviIpLire
+            | Self::SuiviSignalementRediger
+            | Self::SuiviSignalementTransmettre
+            | Self::SuiviPreoccupationSignaler
+            | Self::SuiviPreoccupationTraiter
+            | Self::SuiviDemandeEmettre
+            | Self::SuiviDemandeTraiter
+            | Self::SuiviRdvGerer
+            | Self::SuiviConservationGerer
+            | Self::SuiviPsySaisir
+            | Self::SuiviAccesMajeurGerer
+            | Self::SuiviCommunicationLire
+            | Self::SuiviFondsInstruire
+            | Self::SuiviFondsGerer
+            | Self::SuiviFondsDecider
+            | Self::SuiviFondsAppliquer
+            | Self::SuiviAideDemander
+            | Self::SuiviVeilleInscrire
+            | Self::SuiviVeilleLire
+            | Self::SuiviPastilleLire
+            | Self::SuiviStatistiquesLire => &[Portee::Etablissement],
             Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
@@ -2791,6 +2967,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
     socle_38_examens(role, &mut d);
+    socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
     socle_27_rgpd(role, &mut d);
     socle_34_sante_s1(role, &mut d);
@@ -2896,15 +3073,19 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     if role.can_trancher_justificatif() {
         d.push(etab(AbsencesJustifier));
     }
+    // Socle 36, SO0 (DSOC-08, R-SOC32) : le psychologue ne lit ni le dossier de tous les élèves ni leur journal
+    // (sanctions, santé indirecte) ; son périmètre est celui de ses suivis, ouvert par `suivi.eleve` et `psy.*`.
     if role.can_read_all_eleves() {
-        d.push(etab(DossierLire));
+        if role != Role::Psy {
+            d.push(etab(DossierLire));
+        }
         // RP1-07 : la comptabilité n'a aucun besoin de la vie scolaire ni du suivi
         // (journal, alertes CPE, dispenses, conseils, sorties, internat, chronologie).
         if role != Role::Compta {
             d.push(etab(SuiviEleve));
         }
     }
-    if (role.can_read_all_eleves() || role.can_manage_eleves()) && role != Role::Compta {
+    if (role.can_read_all_eleves() || role.can_manage_eleves()) && !matches!(role, Role::Compta | Role::Psy) {
         d.push(etab(JournalLire));
     }
     if matches!(
@@ -3437,6 +3618,65 @@ fn socle_16_messagerie(role: Role, d: &mut Vec<(Action, Portee)>) {
 }
 
 /// Socle 19 (agenda, réservation de lieux), lots AG1 et AG3. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
+/// Socle 36 (suivi social, protection de l'enfance), lot SO3 : tout le personnel peut **signaler** une préoccupation (R-SOC10,
+/// SOC-120) ; la psychologue et l'infirmière **traitent** celles qui leur sont adressées. Tous les autres droits du socle 36 n'ont
+/// aucun rôle par défaut (R-SOC1) : la cellule protection et les cercles s'obtiennent par désignation.
+/// Droits du socle 36 propres aux comptes hors personnel (élève, parent) : `modele_par_defaut` ne couvre que le personnel
+/// (garde-fou 1), ces comptes n'ont pas de rôle paramétré ; leurs droits de suivi (émettre une demande, lire les
+/// communications du psychologue…) viennent de ce modèle.
+pub fn suivi_defaut_hors_personnel(role: Role, action: Action) -> bool {
+    let mut d = Vec::new();
+    socle_36_suivi(role, &mut d);
+    d.iter().any(|(a, _)| *a == action)
+}
+
+fn socle_36_suivi(role: Role, d: &mut Vec<(Action, Portee)>) {
+    d.push((Action::SuiviPreoccupationSignaler, Portee::Etablissement));
+    if matches!(role, Role::Psy | Role::Infirmerie) {
+        d.push((Action::SuiviPreoccupationTraiter, Portee::Etablissement));
+    }
+    // Demandes « parler à quelqu'un » : l'élève demande ; psychologue, infirmerie et vie scolaire répondent ; la psychologue tient ses rendez-vous.
+    if role == Role::Eleve {
+        d.push((Action::SuiviDemandeEmettre, Portee::Etablissement));
+    }
+    if matches!(role, Role::Psy | Role::Infirmerie | Role::Cpe) {
+        d.push((Action::SuiviDemandeTraiter, Portee::Etablissement));
+    }
+    if role == Role::Psy {
+        d.push((Action::SuiviRdvGerer, Portee::Etablissement));
+        d.push((Action::SuiviPsySaisir, Portee::Etablissement));
+    }
+    // Communications du psychologue : le titulaire les lit ; l'élève (majeur) ouvre ou retire l'accès d'un titulaire.
+    if role == Role::Parent {
+        d.push((Action::SuiviCommunicationLire, Portee::Etablissement));
+        d.push((Action::SuiviAideDemander, Portee::Etablissement));
+    }
+    // Fonds social : la direction ouvre les exercices et décide en urgence ; le gestionnaire applique ; l'instruction revient à
+    // l'assistante sociale (rôle paramétrable, membre du cercle social).
+    if role == Role::Direction {
+        d.push((Action::SuiviFondsGerer, Portee::Etablissement));
+        d.push((Action::SuiviFondsDecider, Portee::Etablissement));
+    }
+    if role == Role::Compta {
+        d.push((Action::SuiviFondsAppliquer, Portee::Etablissement));
+    }
+    // Liaisons : la pastille « suivi en cours » va à la vie scolaire et à la direction ; les agrégats à la direction.
+    if matches!(role, Role::Cpe | Role::Direction) {
+        d.push((Action::SuiviPastilleLire, Portee::Etablissement));
+    }
+    if role == Role::Direction {
+        d.push((Action::SuiviStatistiquesLire, Portee::Etablissement));
+    }
+    // Cellule de veille : le droit seul ne suffit pas, l'appartenance au cercle « veille » est exigée côté serveur.
+    if matches!(role, Role::Direction | Role::Cpe | Role::Psy | Role::Infirmerie) {
+        d.push((Action::SuiviVeilleInscrire, Portee::Etablissement));
+        d.push((Action::SuiviVeilleLire, Portee::Etablissement));
+    }
+    if role == Role::Eleve {
+        d.push((Action::SuiviAccesMajeurGerer, Portee::Etablissement));
+    }
+}
+
 fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     let etab = |a: Action| (a, Portee::Etablissement);
@@ -4292,7 +4532,9 @@ mod tests {
             for (action, ancien) in oracle {
                 let nouveau = modele.contains(&(action, Portee::Etablissement));
                 assert_eq!(nouveau, ancien(role), "{role:?} × {}", action.code());
-                assert_eq!(action.portees_admises(), &[Portee::Etablissement]);
+                if action != AnnoncesPublier {
+                    assert_eq!(action.portees_admises(), &[Portee::Etablissement]);
+                }
             }
         }
     }
@@ -4933,8 +5175,6 @@ mod oracle_a1 {
             "suivi.eleve@etablissement",
         ]),
         ("psy", &[
-            "dossier.lire@etablissement",
-            "journal.lire@etablissement",
             "psy.lire@etablissement",
             "psy.saisir@etablissement",
             "referentiel.lire@etablissement",
@@ -5432,7 +5672,7 @@ mod f1_droits_fins {
     /// profil historique ne les détient par défaut (rôle paramétré, D-017).
     #[test]
     fn pba5_droits_postbac_vides_par_defaut() {
-        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles] {
+        for a in [Action::PostbacCrous, Action::PostbacCrousSigner, Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::SuiviNiveauLire, Action::SuiviNiveauGerer, Action::SuiviNiveauAttester, Action::SuiviParametrer, Action::SuiviCelluleProtectionGerer, Action::SuiviCerclesGerer, Action::SuiviJournalLire, Action::SuiviIpRediger, Action::SuiviIpValider, Action::SuiviIpTransmettre, Action::SuiviIpLire, Action::SuiviSignalementRediger, Action::SuiviSignalementTransmettre] {
             assert_eq!(Action::parse(a.code()), Some(a));
             assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
             for r in [
