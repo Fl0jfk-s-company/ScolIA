@@ -352,6 +352,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
     t("brs_recours", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
+    t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_niveau", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (élément, niveau), figée avec la version publiée"),
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
