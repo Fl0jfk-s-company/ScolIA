@@ -19,7 +19,11 @@ import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.LecteurHorsLigne
+import fr.scolia.mobile.core.InvitationAgentAcceptation
+import fr.scolia.mobile.core.InvitationAgentAcceptee
+import fr.scolia.mobile.core.InvitationAgentApercu
 import fr.scolia.mobile.core.LecteurRattachement
+import fr.scolia.mobile.core.ParcoursInvitation
 import fr.scolia.mobile.core.PasskeyChallenge
 import fr.scolia.mobile.core.Rattachement
 import fr.scolia.mobile.core.ServiceConnexion
@@ -68,6 +72,15 @@ private class Preferences(context: Context) {
         set(v) = p.edit().putString("email", v).apply()
 }
 
+/** Invitation d'agent ouverte par un lien (MB3c) : le jeton ne vit qu'en mémoire, jamais sur disque. */
+data class InvitationEnCours(
+    val jeton: String,
+    val apercu: InvitationAgentApercu? = null,
+    val acceptee: InvitationAgentAcceptee? = null,
+) {
+    override fun toString() = "InvitationEnCours(<masqué>)"
+}
+
 /** État global de l'appli : établissement actif, session, verrou. */
 class AppModele(app: Application) : AndroidViewModel(app) {
     private val prefs = Preferences(app)
@@ -84,6 +97,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     var occupe by mutableStateOf(false)
         private set
     var erreur by mutableStateOf<String?>(null)
+    var invitation by mutableStateOf<InvitationEnCours?>(null)
+        private set
     /** M5 (MB1) : aucun code ni biométrie sur l'appareil ; la coquille l'affiche en bandeau. */
     var appareilSansVerrou by mutableStateOf(false)
     val dernierEmail: String? get() = prefs.dernierEmail
@@ -197,8 +212,31 @@ class AppModele(app: Application) : AndroidViewModel(app) {
                 // M2 (MB1) : le code d'invitation n'est ni gardé ni envoyé tant que le serveur n'a pas de route
                 // d'activation par invitation ; l'activation du compte se fait sur le web (lien reçu).
                 choisir(ok)
+                // MB3c : un lien d'invitation d'agent (jeton de forme exacte) ouvre l'écran d'acceptation.
+                ok.invitation?.takeIf { ParcoursInvitation.jetonValide(it) }?.let { ouvrirInvitation(it.trim()) }
             }
         }
+    }
+
+    /** Aperçu sans effet de l'invitation ; toute invitation non valide reçoit la même réponse du serveur. */
+    fun ouvrirInvitation(jeton: String) {
+        invitation = InvitationEnCours(jeton)
+        action {
+            val a = client!!.consulterInvitationAgent(jeton)
+            invitation = InvitationEnCours(jeton, apercu = a)
+        }
+    }
+
+    /** Nouvelle identité : sans session. Identité existante : avec la session de ce compte et confirmation explicite. */
+    fun accepterInvitation(corps: InvitationAgentAcceptation) = action {
+        val inv = invitation ?: return@action
+        val r = client!!.accepterInvitationAgent(corps, authentifie = corps.confirmerRattachement)
+        invitation = inv.copy(acceptee = r)
+    }
+
+    fun fermerInvitation() {
+        invitation = null
+        erreur = null
     }
 
     fun choisir(r: Rattachement) {

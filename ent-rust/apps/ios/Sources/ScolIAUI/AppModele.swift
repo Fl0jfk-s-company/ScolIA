@@ -19,6 +19,8 @@ public final class AppModele {
     public var erreur: String?
     /// 426 `appli.trop_ancienne` (§5.3) : dès qu'une réponse le dit, seul l'écran de mise à jour s'affiche.
     public var miseAJourRequise: String?
+    /// Invitation d'agent ouverte par un lien (MB3c) : le jeton ne vit qu'en mémoire, jamais sur disque.
+    public private(set) var invitation: InvitationEnCours?
     /// M5 (MB1) : aucun code sur l'appareil ; la coquille l'affiche en bandeau.
     public var appareilSansVerrou = false
     public private(set) var client: ApiClient?
@@ -122,8 +124,35 @@ public final class AppModele {
                 }
                 self.rattachements = self.rattachements.filter { $0.id != r.id } + [r]
                 self.choisir(r)
+                // MB3c : un lien d'invitation d'agent (jeton de forme exacte) ouvre l'écran d'acceptation.
+                if let j = r.invitation?.trimmingCharacters(in: .whitespacesAndNewlines), ParcoursInvitation.jetonValide(j) {
+                    self.ouvrirInvitation(j)
+                }
             }
         }
+    }
+
+    /// Aperçu sans effet de l'invitation ; toute invitation non valide reçoit la même réponse du serveur.
+    public func ouvrirInvitation(_ jeton: String) {
+        invitation = InvitationEnCours(jeton: jeton)
+        action {
+            let a = try await self.client!.consulterInvitationAgent(jeton: jeton)
+            self.invitation = InvitationEnCours(jeton: jeton, apercu: a)
+        }
+    }
+
+    /// Nouvelle identité : sans session. Identité existante : avec la session de ce compte et confirmation explicite.
+    public func accepterInvitation(_ corps: InvitationAgentAcceptation) {
+        action {
+            guard let inv = self.invitation else { return }
+            let r = try await self.client!.accepterInvitationAgent(jeton: inv.jeton, corps, authentifie: corps.confirmerRattachement)
+            self.invitation = InvitationEnCours(jeton: inv.jeton, apercu: inv.apercu, acceptee: r)
+        }
+    }
+
+    public func fermerInvitation() {
+        invitation = nil
+        erreur = nil
     }
 
     public func choisir(_ r: Rattachement) {
@@ -235,6 +264,17 @@ public final class AppModele {
         }
     }
 }
+/// Invitation d'agent en cours d'acceptation (MB3c). Le jeton n'apparaît jamais dans `description`.
+public struct InvitationEnCours: Sendable, CustomStringConvertible {
+    public let jeton: String
+    public var apercu: InvitationAgentApercu?
+    public var acceptee: InvitationAgentAcceptee?
+    public init(jeton: String, apercu: InvitationAgentApercu? = nil, acceptee: InvitationAgentAcceptee? = nil) {
+        self.jeton = jeton; self.apercu = apercu; self.acceptee = acceptee
+    }
+    public var description: String { "InvitationEnCours(<masqué>)" }
+}
+
 /// Texte partagé entre fils, protégé par un verrou.
 final class Boite: @unchecked Sendable {
     private let verrou = NSLock()

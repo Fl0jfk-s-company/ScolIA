@@ -133,7 +133,7 @@ public struct InvitationAgentAcceptee: Codable, Sendable, Equatable {
 }
 
 /// Ce que la personne invitée renseigne pour accepter. Jamais journalisé (mot de passe, jeton).
-public struct InvitationAgentAcceptation: Sendable, CustomStringConvertible {
+public struct InvitationAgentAcceptation: Sendable, Equatable, CustomStringConvertible {
     public var motDePasse: String?
     public var email: String?
     public var nomAffiche: String?
