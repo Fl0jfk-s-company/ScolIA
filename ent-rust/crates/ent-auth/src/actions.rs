@@ -1022,11 +1022,7 @@ pub enum Portee {
 }
 
 impl Action {
-<<<<<<< HEAD
-    pub const TOUTES: [Action; 385] = [
-=======
-    pub const TOUTES: [Action; 428] = [
->>>>>>> origin/ENT
+    pub const TOUTES: [Action; 431] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,

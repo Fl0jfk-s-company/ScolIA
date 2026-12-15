@@ -72,11 +72,15 @@ fn parent(c: &LaboCast, user: Uuid) -> Acteur<'static> {
     }
 }
 
-/// Un jour ouvré dans `n` jours (au moins), à `h` heures UTC.
+/// Le `n`-ième jour ouvré à venir (jamais le même jour pour deux `n` différents), à `h` heures UTC.
 fn creneau(n: i64, h: u32, minutes: i64) -> CreneauPropose {
-    let mut j = (Utc::now() + Duration::days(n)).date_naive();
-    while j.weekday().number_from_monday() > 5 {
+    let mut j = Utc::now().date_naive();
+    let mut restant = n;
+    while restant > 0 {
         j += Duration::days(1);
+        if j.weekday().number_from_monday() <= 5 {
+            restant -= 1;
+        }
     }
     let debut: DateTime<Utc> = j.and_hms_opt(h, 0, 0).unwrap().and_utc();
     CreneauPropose {
