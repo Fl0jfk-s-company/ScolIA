@@ -3051,6 +3051,9 @@ async fn copilote_ch0_portee_classe_et_journal() {
     };
     let etab = cast.etablissement_id;
 
+    // Professeur neuf (aucun créneau, aucun rôle hérité d'autres scénarios de la base partagée) : sa portée ne dépend que
+    // du rôle posé ci-dessous.
+    let prof = crate::tests_messagerie_m1::nouvel_utilisateur(&ent, etab, Role::Prof.as_str(), "ProfCopilote").await;
     // La classe 4B est résolue d'abord (par identifiant) : le rôle du professeur la désigne explicitement, de façon
     // déterministe même si d'autres scénarios de la base partagée donnent au professeur des créneaux dans d'autres classes.
     let rep_4b = ent
@@ -3065,7 +3068,7 @@ async fn copilote_ch0_portee_classe_et_journal() {
     // D-017 : le profil « professeur » n'a pas `eleves.lire` par défaut (refus de l'effectif) ; un rôle paramétré le lui
     // ouvre sur la seule classe 4B.
     let sans_droit = ent
-        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 4B ?")
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 4B ?")
         .await
         .expect("prof sans droit");
     assert!(sans_droit.refusee, "sans `eleves.lire`, l'effectif est refusé");
@@ -3087,17 +3090,17 @@ async fn copilote_ch0_portee_classe_et_journal() {
         )
         .await
         .expect("rôle effectif de mes classes");
-    ent.attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, cast.prof.user_id, None)
+    ent.attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, prof, None)
         .await
         .expect("attribution au professeur");
 
     // DI-02 : le professeur de 4B ne voit pas l'effectif de la 5A ; la réponse ne se distingue pas d'une classe inconnue.
     let hors = ent
-        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 5A ?")
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 5A ?")
         .await
         .expect("5A hors portée");
     let inconnue = ent
-        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 3Z ?")
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 3Z ?")
         .await
         .expect("classe inconnue");
     assert_eq!(hors.intention, "classe_introuvable");
