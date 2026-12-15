@@ -6,6 +6,28 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-15 (mardi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
+
+**Sur ENT.** ENT = **02f9df24** (grappe 14 : PR 485, 574, 575, 599, 597, versée par la PR 601, 16 h 56 UTC). **Pas de verdict sur cette tête** : son run « ENT Rust » est en file. **Dernier run « ENT Rust » vert : a6dc516e** (grappe 13 : PR 596, 561, 571, 394, 445, 12 h 13 UTC). Depuis hier soir, six grappes sont versées (9 à 14) ; leurs têtes ont donné trois verts (419a3424 grappe 12, a6dc516e grappe 13, et la 14 en attente) et quatre rouges : 9f215b2e (grappe 9), 32112ee2 (grappe 10), 66f5f046 (grappe 11), 4e2637d6 (grappe 13 corrigée, 13 h 02 UTC). Causes relevées : le job « en-têtes de sécurité et parité des droits » du frontend (grappe 11) et l'archive nextest du frontend (4e2637d6, sans journal : perte de runner). Les grappes 9 à 11 sont entrées dans ENT avant d'avoir un run complet vert sur ENT lui-même ; elles ont été réparées en avant (commits « Grappe N : … » des fils des grappes). La grappe 14 a aussi retiré deux PR (440 et 504) par des « Revert » avant le versement.
+
+Versées depuis hier soir (une quarantaine de PR en six grappes) : paie (RH12c, RH22, journal RH, migrations 3069 à 3075), examens (EX10), séparation des droits (psychologue, journal), copilote (effectif de classe, portée limitée), famille (Internat, Informations, factures, bulletins), publications AN, post-bac (CPGE, prêts de séries), mobile, visio (394, 445).
+
+**Prêt mais pas encore sur ENT** : 87 PR ouvertes vers ENT, quarante-sept hors brouillon (contre quatre-vingt-douze hier : le débit a repris).
+
+**En cours** : aucun fil de code actif ; le fil des grappes travaille par vagues.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-08 Scaleway, F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : les grappes 9 à 11 ont coûté plusieurs heures de correctifs et ENT a été rouge sur quatre têtes sur sept ; le débit est revenu (six grappes en 24 h, après zéro hier). Reste la fragilité de l'archive frontend (pertes de runner) et du job des en-têtes de sécurité. Premier verdict à relever demain : le run de la grappe 14.
+
+---
+
 ## 2026-12-14 (lundi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
