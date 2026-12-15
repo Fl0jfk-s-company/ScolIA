@@ -383,7 +383,7 @@ async fn pastilles_dependant_du_temps_a_un_jour_explicite() {
     let etab = cast.etablissement_id;
     ent.activer_module_sante_test(etab).await;
     let infirmiere = cast.infirmieres[0].clone();
-    // Né le 29 février 2008 : majeur le 28 février 2026 (règle du calendrier).
+    // Né le 29 février 2008 : majeur le 1er mars 2026 (décision du 2026-12-11 : 29 février => 1er mars).
     let e = eleve(&ent, etab, "Léap", NaiveDate::from_ymd_opt(2008, 2, 29).unwrap()).await;
     let jour = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
     ent.enregistrer_pai_for_actor(
@@ -404,10 +404,10 @@ async fn pastilles_dependant_du_temps_a_un_jour_explicite() {
     )
     .await
     .unwrap();
-    ent.reconstruire_indicateurs(etab, None, Some(jour(2026, 2, 27))).await.unwrap();
-    assert_eq!(projection(&ent, e.id).await, ["majorite_proche", "pai_actif", "protocole", "sans_ine"], "veille de la majorité");
     ent.reconstruire_indicateurs(etab, None, Some(jour(2026, 2, 28))).await.unwrap();
-    assert_eq!(projection(&ent, e.id).await, ["majeur", "pai_actif", "protocole", "sans_ine"], "majeur le 28 février 2026");
+    assert_eq!(projection(&ent, e.id).await, ["majorite_proche", "pai_actif", "protocole", "sans_ine"], "veille de la majorité");
+    ent.reconstruire_indicateurs(etab, None, Some(jour(2026, 3, 1))).await.unwrap();
+    assert_eq!(projection(&ent, e.id).await, ["majeur", "pai_actif", "protocole", "sans_ine"], "majeur le 1er mars 2026");
     ent.reconstruire_indicateurs(etab, None, Some(jour(2026, 7, 1))).await.unwrap();
     assert_eq!(projection(&ent, e.id).await, ["majeur", "sans_ine"], "PAI échu le 30 juin");
     // Idempotence : un second passage ne change rien.

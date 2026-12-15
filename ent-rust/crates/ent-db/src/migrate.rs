@@ -1144,13 +1144,19 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2913_cdi_reservations"),
     // Socle 45, lot BIB4 : séries de classe et attributions (2914). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("2914_cdi_series"),
+    // Audit 2026-12-11, constat R1 : six vues passent en `security_invoker`. **Fin de tableau**, règle 38 ;
+    // `MIGRATION_TAG` **passe à 6435**.
+    m!("6435_audit_vues_security_invoker"),
+    // Audit 2026-12-11 (passe 2), P2-1 : majorité (précision de la date, 29 février). **Fin de tableau**, règle 38 ;
+    // `MIGRATION_TAG` **passe à 6436**.
+    m!("6436_audit_majorite_precision_29_fevrier"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
 /// appelant (orchestrateur, PRA, support) sache quel schéma tourne réellement.
 /// Le test `migration_tag_suit_la_derniere_migration` échoue si on ajoute un
 /// fichier sans mettre à jour cette constante.
-pub const MIGRATION_TAG: &str = "6434_inclusion_in8b_modeles_traduits";
+pub const MIGRATION_TAG: &str = "6436_audit_majorite_precision_29_fevrier";
 
 /// Clé advisory dédiée au chantier ENT (évite les courses CREATE TABLE en tests parallèles).
 const ENT_MIGRATE_LOCK: i64 = 0x454E_545F_4D49_4752; // "ENT_MIGR"
