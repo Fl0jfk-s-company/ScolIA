@@ -735,7 +735,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cpge_inscription_journal", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_cpge_inscription_parallele", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_cpge_trinome", "structure_scolaire", Portee::Etablissement),
-    t("ent_cpge_trinome_membre", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_cpge_trinome_membre", "dossier_eleve", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "période datée (du, au) : l'appartenance au trinôme porte ses propres dates"),
     t("ent_creneau_rdv", "emploi_du_temps_structure", Portee::Etablissement).perso().neutralise(N_RDV),
     t("ent_delegation", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_delegation_droit", "identite_acces", Portee::Etablissement).perso().export(),
