@@ -81,6 +81,7 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 2, lot E7 : motif d'une confidentialité renforcée, valeurs des versions d'identité sensibles
     // non courantes (une ligne scellée par champ).
     ("ent_eleve_confidentialite", &["motif_scelle"]),
+    ("ent_eleve_lien_decision", &["motif_scelle"]),
     ("ent_eleve_identite_scellee", &["valeur_scellee"]),
     ("ent_personne_version", &["valeurs_anterieures"]),
     (
