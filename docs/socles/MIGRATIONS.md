@@ -952,6 +952,20 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **3039** `postbac_pba8_evaluations` (socle 51, lot PBA8, PBA-212 : nature « evaluations » des exports figés et table `ent_apprentissage_export_evaluation`, moyenne par matière sur la période figée à l'arrêt ; RLS posée dans la migration). Compte RLS : +1 (calculé au registre).
 **2612** `bourses_b2_pieces` (table `brs_piece` : lien en ajout seul entre un dossier et un document de l'élève, retrait daté, jamais de suppression). Ajoutée **à la fin** de `migrate.rs` (règle 38), après 2611 ; `MIGRATION_TAG` inchangé. Compteurs (règle 28) : `tests_rls.rs` **+1**, registre des données **+1** (`brs_piece`, personnelle et exportée), `Action::TOUTES` inchangé, sources de routes inchangées (routes dans `bourses_b0.rs` d'ent-api).
 
+### Socle 48, lot CG5 (2026-12-12)
+**2967** `cg5_fournisseurs` (réglages des achats par entité, catégories d'achat, fournisseurs avec tiers « fournisseur », contacts, coordonnées bancaires scellées avec empreinte HMAC et double validation, vigilance ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 dans le tableau de `migrate.rs` (règle 38). Compteur RLS (règle 28) : +6. `ent_cg_fournisseur_banque` rejoint `CHAMPS_CHIFFRES`. Additive et rejouable.
+
+### Socle 48, lot CG3 (2026-12-12)
+**2968** `cg3_demandes` (catalogue d'articles, demandes d'achat avec lignes HT/TVA, devis joints, validations en ajout seul ; garde de transitions et de figement des lignes hors brouillon ; gestes ajoutés à la liste fermée du journal en relisant la contrainte courante). Précède 2980 (règle 38). Compteur RLS (règle 28) : +5. Droits `achats.demander`, `achats.valider`, `achats.commander` (aucun rôle par défaut, D-017) : `Action::TOUTES` +3. Additive et rejouable.
+
+### Socle 48, lot CG4 (2026-12-12)
+**2969** `cg4_commandes` (contrats et échéancier, commandes, lignes figées, demandes réunies, engagements budgétaires et leurs mouvements en ajout seul ; la garde des demandes accepte « commandée » vers « validée » à l'annulation d'une commande) et **2970** `cg4_receptions` (réceptions et lignes en ajout seul, écarts, alerte de surlivraison). Précèdent 2980 (règle 38). Compteur RLS (règle 28) : +9. Droit `achats.receptionner` (aucun rôle par défaut, D-017) : `Action::TOUTES` +1. Gestes ajoutés à la liste fermée du journal en relisant la contrainte courante. Additives et rejouables.
+
+### Socle 48, lot CG6 (2026-12-12)
+**2971** `cg6_factures` (factures et avoirs fournisseurs numérotés FF-/AVF-, lignes figées en ajout seul, rapprochements à trois voies, litiges et leurs échanges, décisions de bon à payer ; fonction `ent_cg_fusion_autorisee` et gardes des commandes, contrats et factures qui n'acceptent un changement de fournisseur que pour une fusion ; gestes du journal ajoutés à la contrainte par lecture de la contrainte courante). Jamais de suppression.
+
+### Socle 48, lot CG7a (2026-12-12)
+**2972** `cg7a_paiements` (compte émetteur des virements à IBAN scellé, lots de paiement numérotés LP- avec leurs états, séparation des tâches par contraintes et garde de transitions, lignes de lot en ajout seul, paiements en ajout seul ; gestes du journal ajoutés à la contrainte par lecture de la contrainte courante). Un lot validé ou généré est annulé à la restauration d'une sauvegarde (neutralisation).
 **2987** `paie_rh3b_acquisition_heures` (règles d'acquisition paramétrées, index d'idempotence des mouvements, heures du salarié, régularisation d'annualisation ; gestes du journal RH étendus par la fonction `ent_rh_journal_autoriser`, qui fusionne avec la liste en place). +3 tables RLS.
 
 **2988** `paie_rh4a_periode_variables` (période de paie par employeur et mois, rubriques de variable, décisions en ajout seul, variables idempotentes par fait/version/rubrique, annulation sans suppression, période arrêtée = variables figées par déclencheurs). +4 tables RLS.

@@ -1645,7 +1645,7 @@ async fn exercice_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<E
 
 /// Valide une écriture en brouillard : contrôles de service (messages clairs), puis numéro, empreinte, état. Les gardes de base
 /// (déclencheurs de 2964) répètent les contrôles : aucune validation ne leur échappe.
-async fn valider_une(
+pub(crate) async fn valider_une(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
