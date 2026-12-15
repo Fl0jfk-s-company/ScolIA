@@ -4,11 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-// ---------- Orientation (socle 37), lecture seule pour l'élève et la famille ----------
+// ---------- Orientation (socle 37) : lecture pour l'élève et la famille, réponse de la famille à la rencontre ----------
 // Sources : `ent-api/src/orientation_or3.rs` (`/orientation/eleves/{id}/rencontres`, `/orientation/eleves/{id}/entretiens`).
 // L'élève et la famille suivent la rencontre obligatoire (3e, 2de) et les entretiens d'orientation. Le serveur juge tout : la
 // famille ne lit jamais les points abordés, seulement les suites que l'équipe a choisi de partager (R-OR20). Les réponses,
-// la saisie des vœux et le carnet restent sur le web (D-003).
+// la saisie des vœux et le carnet restent sur le web (D-003) ; seule la réponse de la famille à la date proposée se fait ici.
 
 /** `GET /orientation/eleves/{id}/rencontres` : la rencontre obligatoire de l'élève. */
 @Serializable
@@ -35,6 +35,10 @@ data class EntretienOrientation(
     @SerialName("tenu_le") val tenuLe: String? = null,
 )
 
+/** `POST /orientation/rencontres/{id}/reponse` : la famille accepte la date proposée, ou la décline avec un motif obligatoire. */
+@Serializable
+data class ReponseRencontreBody(val accepte: Boolean, val motif: String? = null)
+
 /** Libellés et règle de visibilité (identiques au web, `ent-web-app/src/modules/orientation/modele.rs`). */
 object Orientation {
     val MODULE = Module("ORIENTATION", "Orientation", 197, "liste")
@@ -60,14 +64,28 @@ object Orientation {
         else -> etat
     }
 
+    /** Seule une rencontre dont une date est proposée appelle une réponse, et seule la famille la donne. */
+    fun repondable(r: RencontreOrientation, profil: Profil) = profil == Profil.FAMILLE && r.etat == "proposee"
+
+    /** Un refus porte un motif de 500 caractères au plus (le serveur juge aussi). */
+    fun motifValide(motif: String): Boolean = motif.trim().let { it.isNotEmpty() && it.length <= 500 }
+
     /** Les suites ne s'affichent que si l'équipe les a partagées. */
     fun suitesVisibles(e: EntretienOrientation): String? = e.suitesConvenues?.takeIf { e.suitesPubliees && it.isNotBlank() }
 }
 
-// ---------- Appels (lecture seule) ----------
+// ---------- Appels ----------
 
 suspend fun ApiClient.rencontresOrientation(eleve: String): List<RencontreOrientation> =
     get("/orientation/eleves/${ApiClient.q(eleve)}/rencontres", ListSerializer(RencontreOrientation.serializer()))
 
 suspend fun ApiClient.entretiensOrientation(eleve: String): List<EntretienOrientation> =
     get("/orientation/eleves/${ApiClient.q(eleve)}/entretiens", ListSerializer(EntretienOrientation.serializer()))
+
+/** `POST /orientation/rencontres/{id}/reponse` (204). `cle` rejouée après une coupure : aucune double réponse. */
+suspend fun ApiClient.repondreRencontreOrientation(id: String, accepte: Boolean, motif: String? = null, cle: String? = null) {
+    envoyerSansReponse(
+        "POST", "/orientation/rencontres/${ApiClient.seg(id)}/reponse",
+        json.encodeToString(ReponseRencontreBody.serializer(), ReponseRencontreBody(accepte, motif?.trim()?.takeIf { it.isNotEmpty() })), cle,
+    )
+}

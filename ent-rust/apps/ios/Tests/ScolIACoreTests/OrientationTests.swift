@@ -1,7 +1,7 @@
 import XCTest
 @testable import ScolIACore
 
-/// Orientation (socle 37, lecture seule) : miroir de `OrientationTest.kt`.
+/// Orientation (socle 37) : miroir de `OrientationTest.kt`.
 final class OrientationTests: XCTestCase {
     func me(_ role: String, eleve: String? = nil) -> Me {
         Me(userId: "u", email: "x", etablissementId: "e", role: role, eleveId: eleve, passkeyCount: 1, portee: "complete")
@@ -24,5 +24,27 @@ final class OrientationTests: XCTestCase {
         XCTAssertNil(Orientation.suitesVisibles(l[0]))
         XCTAssertEqual(Orientation.libelleRencontre("proposee"), "Proposée : à confirmer")
         XCTAssertEqual(CheminsOrientation.rencontres("e 1"), "/orientation/eleves/e%201/rencontres")
+    }
+
+    func testReponseDeLaFamilleALaRencontre() async throws {
+        let s = FauxServeur(["POST /orientation/rencontres/r%201/reponse": (204, "")])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        try await c.repondreRencontreOrientation("r 1", accepte: true, cle: "k1")
+        try await c.repondreRencontreOrientation("r 1", accepte: false, motif: "  Absent ce jour-là  ", cle: "k2")
+        XCTAssertEqual(s.recues.count, 2)
+        let j0 = try JSONSerialization.jsonObject(with: s.recues[0].corps!) as! [String: Any]
+        XCTAssertEqual(j0["accepte"] as? Bool, true)
+        let j1 = try JSONSerialization.jsonObject(with: s.recues[1].corps!) as! [String: Any]
+        XCTAssertEqual(j1["motif"] as? String, "Absent ce jour-là")
+    }
+
+    func testSeuleLaFamilleRepondAUneDateProposee() {
+        let proposee = RencontreOrientation(id: "r", etat: "proposee")
+        XCTAssertTrue(Orientation.repondable(proposee, profil: .famille))
+        XCTAssertFalse(Orientation.repondable(proposee, profil: .eleve))
+        XCTAssertFalse(Orientation.repondable(RencontreOrientation(id: "r", etat: "confirmee"), profil: .famille))
+        XCTAssertFalse(Orientation.motifValide("   "))
+        XCTAssertTrue(Orientation.motifValide("Indisponible"))
+        XCTAssertFalse(Orientation.motifValide(String(repeating: "x", count: 501)))
     }
 }

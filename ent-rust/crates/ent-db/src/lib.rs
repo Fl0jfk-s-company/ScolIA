@@ -292,6 +292,7 @@ mod carnet_repo;
 mod cahier_texte_repo;
 mod continuum_repo;
 mod copilote;
+mod copilote_garde;
 mod edt_repo;
 mod document_repo;
 mod eleve_compte_repo;

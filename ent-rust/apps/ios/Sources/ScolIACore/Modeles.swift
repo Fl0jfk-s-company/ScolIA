@@ -76,6 +76,78 @@ public struct PasskeyChallenge: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: Invitation d'un agent (MB3b ; `ent-types/src/personnels.rs`)
+
+/// Aperçu sans effet d'une invitation d'agent : ne la consomme pas.
+public struct InvitationAgentApercu: Codable, Sendable, Equatable {
+    public let etablissementId: String
+    public let canal: String
+    public let profil: String
+    public let expireLe: String
+    public let identiteExistante: Bool
+    public let avantArrivee: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case canal, profil
+        case etablissementId = "etablissement_id"
+        case expireLe = "expire_le"
+        case identiteExistante = "identite_existante"
+        case avantArrivee = "avant_arrivee"
+    }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        etablissementId = try c.decode(String.self, forKey: .etablissementId)
+        canal = try c.decode(String.self, forKey: .canal)
+        profil = try c.decode(String.self, forKey: .profil)
+        expireLe = try c.decode(String.self, forKey: .expireLe)
+        identiteExistante = try c.decodeIfPresent(Bool.self, forKey: .identiteExistante) ?? false
+        avantArrivee = try c.decodeIfPresent(Bool.self, forKey: .avantArrivee) ?? false
+    }
+}
+
+/// Issue de l'acceptation. Aucune session n'est ouverte : la personne se connecte ensuite.
+public struct InvitationAgentAcceptee: Codable, Sendable, Equatable {
+    /// `compte_cree` ou `identite_rattachee`.
+    public let resultat: String
+    public let etablissementId: String
+    public let passkeyAEnroler: Bool
+    public let avantArrivee: Bool
+    public let casquettes: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case resultat, casquettes
+        case etablissementId = "etablissement_id"
+        case passkeyAEnroler = "passkey_a_enroler"
+        case avantArrivee = "avant_arrivee"
+    }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        resultat = try c.decode(String.self, forKey: .resultat)
+        etablissementId = try c.decode(String.self, forKey: .etablissementId)
+        passkeyAEnroler = try c.decodeIfPresent(Bool.self, forKey: .passkeyAEnroler) ?? false
+        avantArrivee = try c.decodeIfPresent(Bool.self, forKey: .avantArrivee) ?? false
+        casquettes = try c.decodeIfPresent([String].self, forKey: .casquettes) ?? []
+    }
+}
+
+/// Ce que la personne invitée renseigne pour accepter. Jamais journalisé (mot de passe, jeton).
+public struct InvitationAgentAcceptation: Sendable, CustomStringConvertible {
+    public var motDePasse: String?
+    public var email: String?
+    public var nomAffiche: String?
+    /// Identité existante : confirmation explicite du rattachement, jamais implicite.
+    public var confirmerRattachement: Bool
+
+    public init(motDePasse: String? = nil, email: String? = nil, nomAffiche: String? = nil, confirmerRattachement: Bool = false) {
+        self.motDePasse = motDePasse; self.email = email; self.nomAffiche = nomAffiche
+        self.confirmerRattachement = confirmerRattachement
+    }
+
+    public var description: String { "InvitationAgentAcceptation(confirmerRattachement: \(confirmerRattachement))" }
+}
+
 /// Session ouverte. Le jeton n'apparaît jamais dans `description`.
 public struct AuthSession: Codable, Sendable, CustomStringConvertible {
     public let token: String

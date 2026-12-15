@@ -21,7 +21,7 @@ use ent_visio::port::{DemandeJeton, JetonMedia, ServeurMedia};
 use ent_visio::regles::{
     controler_entree, entree_pour, nom_media, DemandeEntree, VALIDITE_JETON_SECONDES,
 };
-use ent_visio::{Contexte, Qualite, RoleSalle};
+use ent_visio::{CauseFermeture, Contexte, Qualite, RoleSalle};
 use uuid::Uuid;
 
 /// Résultat d'une demande d'entrée.
@@ -253,6 +253,46 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Le rendez-vous est annulé ou n'est plus réservé (R-VI3) : si sa salle a une session ouverte, on la ferme (cause
+    /// `contexte_annule`, sorties de tous) puis on coupe la salle côté serveur média. À appeler **après** l'annulation
+    /// réussie ; l'appelant a déjà contrôlé les droits. Sans salle ni session ouverte, rien à faire (`false`). L'état en
+    /// base fait foi : un serveur média injoignable n'annule pas la fermeture (les jetons expirent en 2 minutes).
+    pub async fn visio_fermer_rdv_annule_a(
+        &self,
+        etab: Uuid,
+        creneau_id: Uuid,
+        serveur: &(dyn ServeurMedia + Sync),
+        maintenant: DateTime<Utc>,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let salle: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, cle_media FROM ent_visio_salle WHERE etablissement_id = $1 AND contexte = $2 AND contexte_id = $3",
+        )
+        .bind(etab)
+        .bind(Contexte::Rdv.code())
+        .bind(creneau_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let Some((salle_id, cle_media)) = salle else {
+            return Ok(false);
+        };
+        let Some(session) = self.visio_session_ouverte(etab, salle_id).await? else {
+            return Ok(false);
+        };
+        self.visio_fermer_session_a(
+            etab,
+            session,
+            CauseFermeture::ContexteAnnule,
+            None,
+            maintenant,
+        )
+        .await?;
+        let _ = serveur.fermer(&nom_media(cle_media));
+        Ok(true)
     }
 
     /// La session ouverte de la salle, s'il y en a une.
