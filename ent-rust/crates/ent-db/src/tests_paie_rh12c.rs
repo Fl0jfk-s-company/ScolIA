@@ -321,7 +321,8 @@ async fn apercu_et_blocages_du_mois_arrete() {
         .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
         .await
         .unwrap();
-    assert_eq!(a.blocages.len(), 1, "{:?}", a.blocages);
+    // Reste la variable sans traitement et l'absence d'un salarié sans contrat (le maintien et les jours se calculent sur le contrat).
+    assert_eq!(a.blocages.len(), 2, "{:?}", a.blocages);
     ent.paie_definir_regle_absence_a(
         c.etab,
         c.gest,
@@ -336,8 +337,10 @@ async fn apercu_et_blocages_du_mois_arrete() {
         .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
         .await
         .unwrap();
+    // Sans contrat ce mois-là, le maintien légal ne se calcule pas : le blocage du contrat passe d'abord (le maintien est couvert par
+    // `tests_paie_rh13a`).
     assert!(
-        a.blocages.join(" | ").contains("maintien légal"),
+        a.blocages.join(" | ").contains("sans contrat"),
         "{:?}",
         a.blocages
     );
