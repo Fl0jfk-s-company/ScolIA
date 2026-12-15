@@ -269,7 +269,8 @@ async fn apercu_et_blocages_du_mois_arrete() {
     };
     lier("maladie", "arret").await;
     lier("sans_solde", "non_remuneree").await;
-    // Les deux natures sont liées : reste l'absence en jours sans méthode, et la variable sans traitement.
+    // Les deux natures sont liées : reste l'absence en jours sans méthode, la variable sans traitement, et (RH13a) l'absence d'un
+    // salarié sans contrat ce mois-là.
     let a = ent
         .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
         .await
@@ -277,7 +278,8 @@ async fn apercu_et_blocages_du_mois_arrete() {
     let texte = a.blocages.join(" | ");
     assert!(!texte.contains("à lier"), "{texte}");
     assert!(texte.contains("méthode de retenue"), "{texte}");
-    assert_eq!(a.blocages.len(), 2, "{texte}");
+    assert!(texte.contains("sans contrat"), "{texte}");
+    assert_eq!(a.blocages.len(), 3, "{texte}");
     // Une règle « jours ouvrés » fixe la méthode ; un maintien légal sans arrêt déclaré (ou sans valeurs validées) bloque, jamais ignoré.
     let regle = |m: &str, t_: &str| DefinirRegleBody {
         methode_retenue: m.into(),
