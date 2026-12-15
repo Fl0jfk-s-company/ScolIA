@@ -210,6 +210,7 @@ mod inclusion_in7b;
 mod inclusion_in8a;
 mod inclusion_in8d;
 mod inclusion_in9;
+mod cdi;
 mod competences_c1;
 mod competences_c2;
 mod competences_c7;

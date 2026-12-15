@@ -1128,6 +1128,14 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Elles lisent la comptabilité générale (`ent_cg_*`, 2961 à 2966) : fin de tableau (règle 38), sous 6434, `MIGRATION_TAG` inchangé.
     m!("3074_paie_rh19c_ecritures"),
     m!("3075_paie_comptes_plan"),
+    // Socle 45 (CDI), lot BIB0–BIB1 (plage 2900–2919) : paramètres, autorités, sujets, séries, notices (2900) ;
+    // localisations, compteur, exemplaires et faits (2901). **Fin de tableau**, règle 38. Numéros sous 6434 :
+    // `MIGRATION_TAG` inchangé. Leurs fonctions portent leur `search_path`.
+    m!("2900_cdi_catalogue"),
+    m!("2901_cdi_exemplaires"),
+    // Socle 45, lot BIB2 : catégories, règles et cartes à jeton (2902) ; prêts et faits de prêt (2903). **Fin de tableau**.
+    m!("2902_cdi_emprunteurs"),
+    m!("2903_cdi_prets"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
