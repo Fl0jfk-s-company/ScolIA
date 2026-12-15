@@ -5,8 +5,9 @@ import { getDb } from "@/db/index";
 import { eleve, personnel, personnelAttr, user, userRole } from "@/db/schema";
 import { drizzleEleveActifPourListes } from "@/app/lib/eleve-actif-scope";
 import {
+  anniversaireDaysByMonthDay,
   anniversaireMonthDays,
-  isAnniversaireToday,
+  birthMonthDay,
   primaryInternalRole,
 } from "@/app/lib/anniversaires-date";
 import { INTRANET_ROLE_OPTIONS } from "@/app/lib/intranet-roles";
@@ -38,15 +39,40 @@ export async function listAnniversairesDuJour(
   todayKey: string,
   opts: { includeEleves?: boolean } = {},
 ): Promise<AnniversairesDuJour> {
-  const mds = anniversaireMonthDays(todayKey);
-  if (mds.length === 0) return { eleves: [], personnels: [] };
+  const byDay = await listAnniversairesDesJours(etablissementId, [todayKey], opts);
+  return byDay[todayKey] ?? { eleves: [], personnels: [] };
+}
+
+/**
+ * Même règle que `listAnniversairesDuJour`, pour plusieurs jours (YYYY-MM-DD) en une seule série
+ * de requêtes. Renvoie une entrée par jour demandé valide (listes vides comprises).
+ */
+export async function listAnniversairesDesJours(
+  etablissementId: string,
+  dayKeys: readonly string[],
+  opts: { includeEleves?: boolean } = {},
+): Promise<Record<string, AnniversairesDuJour>> {
+  const result: Record<string, AnniversairesDuJour> = {};
+  for (const key of dayKeys) {
+    if (anniversaireMonthDays(key).length > 0) result[key] = { eleves: [], personnels: [] };
+  }
+  /** "MM-DD" de naissance -> jours demandés où on le fête. */
+  const daysByMd = anniversaireDaysByMonthDay(dayKeys);
+  const mds = [...daysByMd.keys()];
+  if (mds.length === 0) return result;
+  const daysOf = (md: string | null | undefined): string[] => (md ? daysByMd.get(md) ?? [] : []);
   const db = getDb();
 
   const eleveRows =
     opts.includeEleves === false
       ? []
       : await db
-          .select({ prenom: eleve.prenom, nom: eleve.nom, classe: eleve.classe })
+          .select({
+            prenom: eleve.prenom,
+            nom: eleve.nom,
+            classe: eleve.classe,
+            md: sql<string>`to_char(${eleve.dateNaissance}, 'MM-DD')`,
+          })
           .from(eleve)
           .where(
             and(
@@ -72,6 +98,7 @@ export async function listAnniversairesDuJour(
       name: user.name,
       firstName: user.firstName,
       lastName: user.lastName,
+      md: sql<string>`to_char(${user.dateNaissance}, 'MM-DD')`,
     })
     .from(user)
     .where(
@@ -148,7 +175,9 @@ export async function listAnniversairesDuJour(
 
   const seen = new Set<string>();
   const seenNames = new Set<string>();
-  const out: { prenom: string; nom: string; fonction: string }[] = [];
+  const push = (md: string | null | undefined, p: { prenom: string; nom: string; fonction: string }) => {
+    for (const day of daysOf(md)) result[day].personnels.push(p);
+  };
 
   for (const a of accountRows) {
     const keys = userKeys(a);
@@ -162,7 +191,7 @@ export async function listAnniversairesDuJour(
     const nom = (a.lastName ?? "").trim();
     const prenom = (a.firstName ?? "").trim() || (nom ? "" : (a.name ?? "").trim());
     const fonction = (fiche?.jobTitle ?? "").trim() || roleLabel(primaryInternalRole(rolesByUser.get(a.id) ?? []));
-    if (prenom || nom) out.push({ prenom, nom, fonction });
+    if (prenom || nom) push(a.md, { prenom, nom, fonction });
   }
 
   for (const f of persRows) {
@@ -170,21 +199,24 @@ export async function listAnniversairesDuJour(
     if (!f.birth) continue;
     // Feuille texte encodée "s:YYYY-MM-DD" (cf. ent-attr-codec).
     const raw = f.birth.startsWith("s:") ? f.birth.slice(2) : f.birth;
-    if (!isAnniversaireToday(raw, todayKey)) continue;
+    const md = birthMonthDay(raw);
+    if (daysOf(md).length === 0) continue;
     const keys = ficheKeys(f);
     if (keys.some((k) => seen.has(k) || datedKeys.has(k))) continue;
     if (isFicheDuplicateByName(personNameKey(f.firstName, f.lastName), seenNames)) continue;
     const nom = f.lastName.trim();
     const prenom = f.firstName.trim() || (nom ? "" : f.displayName.trim());
-    if (prenom || nom) out.push({ prenom, nom, fonction: (f.jobTitle ?? "").trim() });
+    if (prenom || nom) push(md, { prenom, nom, fonction: (f.jobTitle ?? "").trim() });
   }
 
-  out.sort((a, b) => cmp(a.nom, b.nom) || cmp(a.prenom, b.prenom));
-
-  return {
-    eleves: eleveRows
-      .map((r) => ({ prenom: r.prenom, nom: r.nom, classe: r.classe ?? "" }))
-      .sort((a, b) => cmp(a.classe, b.classe) || cmp(a.nom, b.nom) || cmp(a.prenom, b.prenom)),
-    personnels: out,
-  };
+  for (const r of eleveRows) {
+    for (const day of daysOf(r.md)) {
+      result[day].eleves.push({ prenom: r.prenom, nom: r.nom, classe: r.classe ?? "" });
+    }
+  }
+  for (const day of Object.values(result)) {
+    day.personnels.sort((a, b) => cmp(a.nom, b.nom) || cmp(a.prenom, b.prenom));
+    day.eleves.sort((a, b) => cmp(a.classe, b.classe) || cmp(a.nom, b.nom) || cmp(a.prenom, b.prenom));
+  }
+  return result;
 }

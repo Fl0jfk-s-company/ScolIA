@@ -33,6 +33,18 @@ export function anniversaireMonthDays(todayKey: string): string[] {
   return [md];
 }
 
+/**
+ * Pour plusieurs jours (YYYY-MM-DD) : "MM-DD" de naissance -> jours où on le fête.
+ * Les jours invalides et les doublons sont ignorés.
+ */
+export function anniversaireDaysByMonthDay(dayKeys: readonly string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const key of new Set(dayKeys)) {
+    for (const md of anniversaireMonthDays(key)) out.set(md, [...(out.get(md) ?? []), key]);
+  }
+  return out;
+}
+
 export function isAnniversaireToday(birth: string | null | undefined, todayKey: string): boolean {
   const md = birthMonthDay(birth);
   return md !== null && anniversaireMonthDays(todayKey).includes(md);
