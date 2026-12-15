@@ -48,6 +48,7 @@ mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
+mod documents_coffre;
 mod documents_courrier;
 mod dossier;
 mod droits_moteur;
@@ -93,6 +94,14 @@ mod alertes_suivi;
 mod appel_hors_ligne;
 mod dispenses_presence;
 mod dossier_annuel;
+pub mod internat;
+pub mod internat_exercices;
+pub mod internat_famille;
+pub mod internat_groupes;
+pub mod internat_personnes;
+pub mod internat_rentree;
+pub mod internat_saisie;
+pub mod internat_temps;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -105,6 +114,7 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod portail;
+mod publications;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
@@ -145,6 +155,7 @@ pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
+pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,

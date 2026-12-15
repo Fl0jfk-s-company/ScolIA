@@ -565,6 +565,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_brouillon_element", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_evenement", "conformite", Portee::Etablissement).perso(),
     t("ent_brouillon_parametre", "conformite", Portee::Etablissement).perso(),
+    t("ent_bul_demande", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
@@ -1554,6 +1555,14 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_psy_dossier_instantane", "sante", Portee::Etablissement).perso().sante(),
     t("ent_psy_entretien", "sante", Portee::Etablissement).perso().sante(),
     t("ent_psy_rdv", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_pub_audience_critere", "communication_technique", Portee::Etablissement),
+    t("ent_pub_destinataire", "communication_technique", Portee::Etablissement).perso().export(),
+    t("ent_pub_journal", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_pub_lecture", "communication_technique", Portee::Etablissement).perso().export(),
+    t("ent_pub_publication", "communication_technique", Portee::Etablissement),
+    t("ent_pub_rubrique", "communication_technique", Portee::Etablissement),
+    t("ent_pub_trame", "communication_technique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "trames fournies par ScolIA, évoluent par migration, jamais modifiées par un établissement"),
+    t("ent_pub_version", "communication_technique", Portee::Etablissement),
     // MB0 (DS5, F5) : la personne reçoit les métadonnées de ses appareils (plateforme, dates, état), jamais le
     // jeton ni son empreinte ; à la restauration, tous les appareils actifs sont révoqués (plus aucun envoi).
     t("ent_push_device", "communication_technique", Portee::Etablissement)

@@ -46,6 +46,8 @@ pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
+/// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
+pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 pub const APPEL: &str = "/web/appel";
@@ -120,6 +122,10 @@ pub const MON_AGENDA: &str = "/web/mon-agenda";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Internat (socle 41, lot I2) : appels de la nuit et cas ; le serveur juge le périmètre.
+pub const INTERNAT: &str = "/web/internat";
+/// Socle 41 : l'internat de mon enfant (absences, sorties, correspondants).
+pub const INTERNAT_FAMILLE: &str = "/web/famille/internat";
 /// Évaluations, conseils, bulletins (S2-7).
 pub const EVALUATIONS: &str = "/web/evaluations";
 /// Pilotage des évaluations (socle 21, V10) : direction ; évaluations communes : personnel qui lit ou saisit des notes.
@@ -167,6 +173,9 @@ pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
+/// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
+pub const PUBLICATIONS: &str = "/web/publications";
+pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
 pub const FORMULAIRES: &str = "/web/formulaires";
@@ -558,6 +567,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Passkey,
         ));
     }
+    // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
+    if droits.personnel || droits.portail_famille || droits.mes_absences {
+        v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
+    }
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
@@ -643,6 +656,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_lancer_campagne() {
         v.push(entree("Campagnes", CAMPAGNES, NomIcone::Annonce));
     }
+    if moteur.peut_publier() {
+        v.push(entree("Publications", PUBLICATIONS, NomIcone::Annonce));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree("Informations", INFORMATIONS, NomIcone::Annonce));
+    }
     if moteur.peut_gerer_rencontres() {
         v.push(entree("Rencontres", RENCONTRES, NomIcone::Agenda));
     }
@@ -653,6 +672,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // familles et les élèves voient les sorties où l'enfant est inscrit.
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
+    }
+    // Socle 41 : appels de la nuit à l'internat.
+    if moteur.a("internat.lire") || moteur.a("internat.appel") {
+        v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Internat de mon enfant",
+            INTERNAT_FAMILLE,
+            NomIcone::Ecole,
+        ));
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
@@ -793,6 +823,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 RENDEZ_VOUS,
@@ -825,6 +856,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES,
@@ -853,6 +885,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
             ],
@@ -876,11 +909,14 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -914,6 +950,7 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES
@@ -940,8 +977,10 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 VOYAGES,
                 MESSAGES
             ]
@@ -1245,11 +1284,14 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
