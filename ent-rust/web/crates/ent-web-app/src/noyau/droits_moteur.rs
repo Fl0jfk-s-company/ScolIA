@@ -185,6 +185,11 @@ impl DroitsMoteur {
         self.a("campagnes.lancer")
     }
 
+    /// Publier des informations de l'établissement (socle 17, quelle que soit la portée : le serveur borne le ciblage).
+    pub fn peut_publier(&self) -> bool {
+        self.a("annonces.publier")
+    }
+
     /// Organiser les rencontres parents-professeurs (portée établissement).
     pub fn peut_gerer_rencontres(&self) -> bool {
         self.a_etablissement("rencontres.gerer")

@@ -107,6 +107,7 @@ pub mod personnels_revue;
 pub mod personnels_services;
 pub mod portail;
 pub mod propositions;
+pub mod publications;
 pub mod recherche;
 pub mod referentiel;
 pub mod referentiel_admin;

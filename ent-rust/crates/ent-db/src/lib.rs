@@ -127,6 +127,8 @@ pub mod documents_natures;
 /// Socle 7, lot D4 : coffre (responsable, élève, agent), accusés, export, bascule à la majorité, retrait sur suspension.
 pub mod documents_coffre;
 pub mod documents_courrier;
+pub mod publications;
+pub mod publications_an2a;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
@@ -179,6 +181,8 @@ pub mod competences_c3;
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bulletins_demande;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations_v1;
 #[cfg(all(test, feature = "labo"))]
@@ -233,6 +237,12 @@ mod tests_bourses_b6;
 mod tests_brouillons;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_annonces_an0;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r0;
 #[cfg(all(test, feature = "labo"))]

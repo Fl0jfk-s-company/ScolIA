@@ -933,6 +933,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
+    let r = r.merge(crate::publications_an1a::routes());
+    let r = r.merge(crate::publications_an2a::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
@@ -5295,15 +5298,12 @@ async fn publier_annonce(
         cible_classe: body.cible_classe,
         actor_user_id: session.user_id,
     };
+    // PD-01 : la confirmation immédiate est retirée de la route — l'aperçu chiffré (D8) est
+    // le seul chemin ; `confirmer` n'est conservé que pour répondre clairement aux anciens clients.
     if body.confirmer {
-        let a = state
-            .ent
-            .publier_annonce_for_actor(&session.role, cmd)
-            .await
-            .map_err(map_db)?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(serde_json::to_value(AnnonceDto::from(&a)).unwrap_or_default()),
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "la publication directe n'existe plus : créez l'aperçu puis confirmez-le".to_string(),
         ));
     }
     let apercu = state
@@ -5312,6 +5312,8 @@ async fn publier_annonce(
         .await
         .map_err(map_db)?;
     let mut v = serde_json::to_value(AnnonceDto::from(&apercu.annonce)).unwrap_or_default();
+    // Hors `AnnonceDto` : le contrat mobile des listes reste inchangé.
+    v["apercu_expire_le"] = serde_json::to_value(apercu.annonce.apercu_expire_le).unwrap_or_default();
     v["nb_eleves"] = apercu.nb_eleves.into();
     v["nb_responsables"] = apercu.nb_responsables.into();
     v["nb_eleves_sans_responsable"] = apercu.nb_eleves_sans_responsable.into();
@@ -5357,7 +5359,7 @@ async fn list_annonces(
 ) -> Result<Json<Vec<AnnonceDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_annonces_for_actor(session.etablissement_id, &session.role, 100)
+        .list_annonces_for_actor(session.etablissement_id, session.user_id, &session.role, 100)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(AnnonceDto::from).collect()))

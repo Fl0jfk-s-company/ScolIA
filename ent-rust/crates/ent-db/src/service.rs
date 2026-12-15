@@ -13317,6 +13317,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     pub async fn list_annonces_for_actor(
         &self,
         etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
         role: &str,
         limit: i64,
     ) -> Result<Vec<Annonce>, EntDbError> {
@@ -13324,7 +13325,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.annonces.list(etablissement_id, limit).await?)
+        // PD-04 : les aperçus ne sont visibles que de leur auteur.
+        Ok(self.annonces.list(etablissement_id, lecteur_user_id, limit).await?)
     }
 
     /// Annonces visibles par la famille d'un élève (ciblage classe respecté).
@@ -13339,11 +13341,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = self
             .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
             .await?;
+        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if matches!(parsed, Role::Parent) {
+            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
+            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
+            let communicant: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT l.id FROM ent_eleve_lien_communicant l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .await?;
+            if communicant.is_none() {
+                return Ok(Vec::new());
+            }
+        }
+        let eleve_majeur = if matches!(parsed, Role::Eleve) {
+            let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+            let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::documents_coffre::majeurs_parmi(&mut c, etablissement_id, &[eleve_id], jour)
+                .await?
+                .contains(&eleve_id)
+        } else {
+            false
+        };
         // M0b (D18) : par identifiant de classe (affectations du jour), pas par libellé.
         let classes = self.classes_de_eleve(etablissement_id, eleve_id).await?;
         Ok(self
             .annonces
-            .list_visibles_famille(etablissement_id, &classes, eleve.classe.as_deref(), 100)
+            .list_visibles_famille(
+                etablissement_id,
+                &classes,
+                eleve.classe.as_deref(),
+                100,
+                // PD-02 : un compte élève mineur ne lit que les annonces « tous » ; un majeur (PD-07)
+                // lit celles qui lui sont adressées.
+                matches!(parsed, Role::Eleve) && !eleve_majeur,
+            )
             .await?)
     }
 
