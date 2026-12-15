@@ -284,6 +284,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_internat_absence", &["id"], "absence d'internat annoncée par la famille (statut, décision, régularisation) : engagement daté et tracé, jamais supprimé, il reste sur la fiche concernée"),
     d("ent_internat_affectation", &["id"]),
     r("ent_internat_appel_attendu", &["appel_id", "eleve_id"], "liste figée d'un appel de nuit (ajout seul) : ce qu'on croyait à l'heure de l'appel, elle reste sur la fiche pour laquelle elle a été figée"),
+    r("ent_internat_bilan", &["id"], "bilan hebdomadaire de l'internat (brouillon, puis publié et figé par une personne) : il reste sur la fiche pour laquelle il a été relu et publié"),
     r("ent_internat_cas", &["id"], "cas de nuit (non retrouvé, retour tardif) : procédure, étapes et issue datées, jamais supprimés, ils restent sur la fiche concernée"),
     r("ent_internat_correspondant", &["id"], "correspondant d'internat désigné par la famille (personne, jours, suspension) : désignation datée qui reste sur la fiche pour laquelle elle a été faite"),
     r("ent_internat_derogation", &["id"], "dérogation de la direction en ajout seul : décision datée qui reste sur la fiche pour laquelle elle a été prise"),

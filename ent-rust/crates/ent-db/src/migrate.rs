@@ -1158,6 +1158,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2452_competences_c7b_elements_adaptes"),
     // Socle 8, lot N12 (3811 : suivi d'un élève par un personnel ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
     m!("3811_ntf_personnels"),
+    // Socle 41, lot I7a (2831 : bilan de la semaine, brouillon puis publié, lignes figées à la publication ; **fin de
+    // tableau**, règle 38). Ses deux fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé (sous 6434).
+    m!("2831_internat_i7_bilan"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

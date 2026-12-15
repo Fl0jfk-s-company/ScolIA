@@ -450,6 +450,9 @@ pub mod types {
     pub const INTERNAT_INSTALLATION_ANNULEE: &str = "internat.installation_annulee";
     /// Année de l'internat close : date de fin posée, compteurs.
     pub const INTERNAT_ANNEE_CLOSE: &str = "internat.annee_close";
+    // Socle 41, lot I7a : bilan de la semaine. Identifiants, dates et compteurs ; jamais de texte.
+    /// Bilan hebdomadaire publié aux titulaires par une personne (INT-204) : semaine, nombre de lignes.
+    pub const INTERNAT_BILAN_HEBDOMADAIRE: &str = "internat.bilan_hebdomadaire";
     pub const DISPENSE_VS: &str = "vs.dispense";
     pub const DISPENSE_VS_CLOTURE: &str = "vs.dispense_cloture";
     pub const JOURNAL_ENTREE: &str = "journal.entree";

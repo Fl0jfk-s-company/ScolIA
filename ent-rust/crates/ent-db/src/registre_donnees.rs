@@ -1316,6 +1316,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_appel_attendu", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_rappel", "vie_pratique", Portee::Etablissement),
     // Passe 2 (M5) : la nature « interdiction_auteur » et la note de clôture révèlent la cause d'un blocage (donnée de protection).
+    t("ent_internat_bilan", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_bilan_ligne", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_cas", "vie_pratique", Portee::Etablissement).perso().export().hors_export(&["nature", "issue_note"]),
     t("ent_internat_cas_etape", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_chambre", "vie_pratique", Portee::Etablissement),
