@@ -339,6 +339,28 @@ pub enum Action {
     // ── Socle 51, lot PBA6 : alternance (`51_POST_BAC_APPRENTISSAGE.md` §22.1). AUCUN rôle par défaut. ──
     /// Apprentissage : tenir les calendriers d'alternance (création, exceptions individuelles, publication).
     ApprentissageCalendrier,
+    /// Paiements fournisseurs : préparer et soumettre les lots. AUCUN rôle par défaut.
+    PaiementsFournisseursPreparer,
+    /// Paiements fournisseurs : valider les lots, produire le fichier, constater la remise. AUCUN rôle par défaut.
+    PaiementsFournisseursValider,
+    /// Factures fournisseurs : déposer et saisir. AUCUN rôle par défaut.
+    FacturesFournisseursDeposer,
+    /// Factures fournisseurs : rapprocher, débloquer, litiges, fusion. AUCUN rôle par défaut.
+    FacturesFournisseursGerer,
+    /// Factures fournisseurs : bon à payer. AUCUN rôle par défaut.
+    FacturesFournisseursValider,
+    /// Achats : constater les réceptions et le service fait. AUCUN rôle par défaut.
+    AchatsReceptionner,
+    /// Achats : créer et soumettre des demandes d achat. AUCUN rôle par défaut.
+    AchatsDemander,
+    /// Achats : valider les demandes d achat (responsable de budget). AUCUN rôle par défaut.
+    AchatsValider,
+    /// Achats : passer et suivre les commandes. AUCUN rôle par défaut.
+    AchatsCommander,
+    /// Fournisseurs (socle 48, CG5) : fiches, contacts, vigilance, catégories d'achat, réglages. AUCUN rôle par défaut.
+    FournisseursGerer,
+    /// Fournisseurs : valider ou refuser un IBAN proposé par une autre personne (R-CG23, R-CG26). AUCUN rôle par défaut.
+    FournisseursIbanValider,
     // ── Socle 51, lot PBA5 : bourses et assiduité étudiante (`51_POST_BAC_APPRENTISSAGE.md` §11, §22.1). AUCUN rôle par défaut. ──
     /// Post-bac : déclarer les boursiers, demander des justificatifs d'assiduité, préparer la liste CROUS.
     PostbacCrous,
@@ -992,6 +1014,17 @@ pub enum Action {
     /// Socle 22, lot C1 (CMP-111, CMP-112) : régler, par niveau et pour l'année, le mode (notes, positionnements), l'échelle et la
     /// méthode de synthèse ; figés au premier arrêt des notes (R-C4). Direction.
     CompetencesParametrer,
+    /// Socle 45 (CDI), lot BIB0 : consulter le catalogue, les notices et les exemplaires (aucune donnée d'emprunteur).
+    CdiLire,
+    /// Socle 45, lot BIB0 (CDI-100 à CDI-103) : activer le module, régler le mode, déclarer les localisations.
+    CdiParametrer,
+    /// Socle 45, lot BIB1 (CDI-114 à CDI-125) : créer, modifier, fusionner et retirer des notices ; autorités, sujets, séries.
+    CdiCataloguer,
+    /// Socle 45, lot BIB1 (CDI-131 à CDI-135) : créer des exemplaires, changer localisation, état et statut.
+    CdiExemplaires,
+    /// Socle 45, lot BIB2 (CDI-150 à CDI-170) : cartes d'emprunteur, prêt, retour, prolongation au comptoir ; identité
+    /// minimale de l'emprunteur (R-CDI21). Jamais la direction par défaut : les lectures d'un élève ne la regardent pas (R-CDI1).
+    CdiPreter,
 }
 
 /// Sur quoi une action s'applique.
@@ -1016,7 +1049,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 428] = [
+    pub const TOUTES: [Action; 444] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1099,6 +1132,11 @@ impl Action {
         Action::OrientationParametrer,
         Action::CompetencesLire,
         Action::CompetencesParametrer,
+        Action::CdiLire,
+        Action::CdiParametrer,
+        Action::CdiCataloguer,
+        Action::CdiExemplaires,
+        Action::CdiPreter,
         // Transverse « individu » (2026-11-27) : hors des 53 historiques et hors de la fin du tableau (positions testées).
         Action::PersonnesIndividuRelier,
         Action::PersonnesIndividuLever,
@@ -1371,6 +1409,17 @@ impl Action {
         Action::BudgetVoter,
         // Socle 51, lot PBA6 (sans rôle par défaut).
         Action::ApprentissageCalendrier,
+        Action::PaiementsFournisseursPreparer,
+        Action::PaiementsFournisseursValider,
+        Action::FacturesFournisseursDeposer,
+        Action::FacturesFournisseursGerer,
+        Action::FacturesFournisseursValider,
+        Action::AchatsReceptionner,
+        Action::AchatsDemander,
+        Action::AchatsValider,
+        Action::AchatsCommander,
+        Action::FournisseursGerer,
+        Action::FournisseursIbanValider,
         Action::PilotageLire,
         Action::PilotageParametrer,
         // Socle 36, lot SO1 (sans rôle par défaut).
@@ -1501,6 +1550,11 @@ impl Action {
             Self::OrientationParametrer => "orientation.parametrer",
             Self::CompetencesLire => "competences.lire",
             Self::CompetencesParametrer => "competences.parametrer",
+            Self::CdiLire => "cdi.lire",
+            Self::CdiParametrer => "cdi.parametrer",
+            Self::CdiCataloguer => "cdi.cataloguer",
+            Self::CdiExemplaires => "cdi.exemplaires",
+            Self::CdiPreter => "cdi.preter",
             Self::AbsencesLire => "absences.lire",
             Self::AbsencesJustifier => "absences.justifier",
             Self::DossierLire => "dossier.lire",
@@ -1645,6 +1699,17 @@ impl Action {
             Self::BudgetPreparer => "budget.preparer",
             Self::BudgetVoter => "budget.voter",
             Self::ApprentissageCalendrier => "apprentissage.calendrier",
+            Self::PaiementsFournisseursPreparer => "paiements_fournisseurs.preparer",
+            Self::PaiementsFournisseursValider => "paiements_fournisseurs.valider",
+            Self::FacturesFournisseursDeposer => "factures_fournisseurs.deposer",
+            Self::FacturesFournisseursGerer => "factures_fournisseurs.gerer",
+            Self::FacturesFournisseursValider => "factures_fournisseurs.valider",
+            Self::AchatsReceptionner => "achats.receptionner",
+            Self::AchatsDemander => "achats.demander",
+            Self::AchatsValider => "achats.valider",
+            Self::AchatsCommander => "achats.commander",
+            Self::FournisseursGerer => "fournisseurs.gerer",
+            Self::FournisseursIbanValider => "fournisseurs.iban.valider",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
@@ -1935,6 +2000,11 @@ impl Action {
             Self::OrientationParametrer => "Paramétrer l'orientation de l'année (réglages, fiche Avenir, avis du chef)",
             Self::CompetencesLire => "Consulter le référentiel national et les référentiels de compétences de l'établissement",
             Self::CompetencesParametrer => "Régler le mode, l'échelle et la méthode de synthèse des compétences pour l'année",
+            Self::CdiLire => "Consulter le catalogue et les exemplaires du CDI",
+            Self::CdiParametrer => "Paramétrer le CDI (activation, mode, localisations)",
+            Self::CdiCataloguer => "Cataloguer : notices, auteurs, sujets et séries du CDI",
+            Self::CdiExemplaires => "Gérer les exemplaires du CDI (création, localisation, état, statut)",
+            Self::CdiPreter => "Prêter et rendre au comptoir du CDI (cartes, prêts, retours, prolongations)",
             Self::AbsencesLire => "Lire les absences et la vie scolaire",
             Self::AbsencesJustifier => "Traiter les justificatifs d'absence",
             Self::DossierLire => "Consulter le dossier de l'élève",
@@ -2079,6 +2149,17 @@ impl Action {
             Self::BudgetPreparer => "Préparer un budget : versions, lignes, proposition à l'instance",
             Self::BudgetVoter => "Enregistrer le vote d'un budget (la version votée est figée)",
             Self::ApprentissageCalendrier => "Apprentissage : calendriers d'alternance, exceptions individuelles, publication",
+            Self::PaiementsFournisseursPreparer => "Préparer les lots de paiement fournisseurs",
+            Self::PaiementsFournisseursValider => "Valider et remettre les lots de paiement fournisseurs",
+            Self::FacturesFournisseursDeposer => "Déposer les factures fournisseurs",
+            Self::FacturesFournisseursGerer => "Rapprocher, débloquer et gérer les litiges des factures fournisseurs",
+            Self::FacturesFournisseursValider => "Donner le bon à payer des factures fournisseurs",
+            Self::AchatsReceptionner => "Achats : réceptionner",
+            Self::AchatsDemander => "Achats : demander",
+            Self::AchatsValider => "Achats : valider les demandes",
+            Self::AchatsCommander => "Achats : commander",
+            Self::FournisseursGerer => "Tenir les fournisseurs : fiches, contacts, vigilance, propositions et contre-appels d'IBAN",
+            Self::FournisseursIbanValider => "Valider ou refuser l'IBAN d'un fournisseur proposé par une autre personne",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
             Self::SuiviNiveauLire => "Suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement",
@@ -2524,6 +2605,11 @@ impl Action {
             | Self::OrientationParametrer
             | Self::CompetencesLire
             | Self::CompetencesParametrer
+            | Self::CdiLire
+            | Self::CdiParametrer
+            | Self::CdiCataloguer
+            | Self::CdiExemplaires
+            | Self::CdiPreter
             | Self::SanteModuleLire
             | Self::SanteModuleGerer
             | Self::SanteModuleAttester
@@ -2600,6 +2686,17 @@ impl Action {
             | Self::BudgetPreparer
             | Self::BudgetVoter
             | Self::ApprentissageCalendrier
+            | Self::PaiementsFournisseursPreparer
+            | Self::PaiementsFournisseursValider
+            | Self::FacturesFournisseursDeposer
+            | Self::FacturesFournisseursGerer
+            | Self::FacturesFournisseursValider
+            | Self::AchatsReceptionner
+            | Self::AchatsDemander
+            | Self::AchatsValider
+            | Self::AchatsCommander
+            | Self::FournisseursGerer
+            | Self::FournisseursIbanValider
             | Self::PostbacCrous
             | Self::PostbacUnites
             | Self::PostbacCrousSigner
@@ -2954,6 +3051,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_07_documents(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
+    socle_45_cdi(role, &mut d);
     socle_38_examens(role, &mut d);
     socle_36_suivi(role, &mut d);
     socle_37_orientation(role, &mut d);
@@ -4208,6 +4306,26 @@ fn socle_37_orientation(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Direction {
         d.push((Action::OrientationParametrer, Portee::Etablissement));
+    }
+}
+
+/// Socle 45 (CDI), lots BIB0–BIB1 (`45_CDI.md` §21.1). Le catalogue se consulte par tout le personnel ; le paramétrage et
+/// le catalogage sont à la direction et à l'administration. Le **modèle de rôle « Documentaliste »** (D-017) reçoit
+/// `cdi.cataloguer`, `cdi.exemplaires` et `cdi.parametrer` par attribution dans l'établissement : la fonction
+/// `documentaliste` du socle 6 est un enseignant, elle n'a donc aucun droit de catalogage par défaut.
+fn socle_45_cdi(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction) {
+        for a in [Action::CdiParametrer, Action::CdiCataloguer, Action::CdiExemplaires] {
+            d.push((a, Portee::Etablissement));
+        }
+    }
+    // R-CDI1 : la direction ne lit pas les prêts d'un élève ; le comptoir est attribué au modèle « Documentaliste » et
+    // « Comptoir CDI ». L'administrateur technique le garde pour la mise en service.
+    if role == Role::Admin {
+        d.push((Action::CdiPreter, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Accueil | Role::Personnel) {
+        d.push((Action::CdiLire, Portee::Etablissement));
     }
 }
 
@@ -5775,5 +5893,44 @@ mod f1_droits_fins {
         assert!(modele_par_defaut(Role::Admin).iter().any(|(x, _)| *x == Action::IaParametrer));
         assert!(modele_par_defaut(Role::Direction).iter().any(|(x, _)| *x == Action::IaJournalLire));
         assert!(!modele_par_defaut(Role::Prof).iter().any(|(x, _)| *x == Action::IaJournalLire));
+    }
+}
+
+/// Socle 48, lots CG5 à CG7a : droits des achats, des fournisseurs, des factures fournisseurs et des paiements. D-017 : aucun rôle
+/// ne les détient par défaut ; ils n'admettent que l'établissement entier.
+#[cfg(test)]
+mod cg_achats_droits {
+    use super::*;
+
+    const DROITS: &[(Action, &str)] = &[
+        (Action::FournisseursGerer, "fournisseurs.gerer"),
+        (Action::FournisseursIbanValider, "fournisseurs.iban.valider"),
+        (Action::AchatsDemander, "achats.demander"),
+        (Action::AchatsValider, "achats.valider"),
+        (Action::AchatsCommander, "achats.commander"),
+        (Action::AchatsReceptionner, "achats.receptionner"),
+        (Action::FacturesFournisseursDeposer, "factures_fournisseurs.deposer"),
+        (Action::FacturesFournisseursGerer, "factures_fournisseurs.gerer"),
+        (Action::FacturesFournisseursValider, "factures_fournisseurs.valider"),
+        (Action::PaiementsFournisseursPreparer, "paiements_fournisseurs.preparer"),
+        (Action::PaiementsFournisseursValider, "paiements_fournisseurs.valider"),
+    ];
+
+    #[test]
+    fn droits_des_achats_vides_par_defaut() {
+        for (a, code) in DROITS {
+            assert_eq!(a.code(), *code);
+            assert_eq!(Action::parse(code), Some(*a));
+            assert_eq!(a.portees_admises(), &[Portee::Etablissement]);
+            assert!(!a.libelle().is_empty());
+            assert!(a.accordee_par().is_empty(), "{code} ne s'obtient par aucun autre droit");
+            assert!(Action::TOUTES.contains(a), "{code} figure dans TOUTES");
+            for r in [
+                Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie,
+                Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve,
+            ] {
+                assert!(!modele_par_defaut(r).iter().any(|(x, _)| x == a), "{r:?} ne détient pas {code} par défaut");
+            }
+        }
     }
 }

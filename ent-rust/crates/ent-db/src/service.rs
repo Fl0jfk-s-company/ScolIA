@@ -882,6 +882,9 @@ impl PgEnt {
             "pool de connexions"
         );
         let mut options: sqlx::postgres::PgConnectOptions = database_url.parse()?;
+        // Pas de compilation JIT : sur des requêtes courtes mais à gros plan (accès aux cours, périmètre d'un professeur),
+        // PostgreSQL compilait ~1,5 s de code pour une exécution de ~40 ms. Une application transactionnelle n'en tire rien.
+        options = options.options([("jit", "off")]);
         if reglage.delai_requete_ms > 0 {
             options = options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
         }

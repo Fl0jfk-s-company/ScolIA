@@ -51,3 +51,7 @@ Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06)
 ## Palier 11 : groupes de spécialités
 
 `charger_groupes` (à lancer avant `charger_edt`) : 18 groupes d'enseignement (niveau|code, fichier 08b) avec leurs classes d'origine (celles du même niveau : un cours de groupe sans classe d'origine est un bloquant de publication, `cours_sans_classe`), 354 membres dès le début de l'année (fichier 13, via le numéro interne des élèves), un cours par groupe et son professeur. `charger_edt` pose alors les 708 créneaux du fichier 06 (618 classes + 90 groupes). Rejouable (tout à zéro au second passage).
+
+## Palier 12 : rôle paie et RH
+
+`charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.

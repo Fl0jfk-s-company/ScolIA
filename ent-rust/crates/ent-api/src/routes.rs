@@ -955,6 +955,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    let r = r.merge(crate::comptabilite_achats::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::finances_grilles::routes());
@@ -980,6 +981,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in8a::routes());
     let r = r.merge(crate::inclusion_in8d::routes());
     let r = r.merge(crate::inclusion_in9::routes());
+    let r = r.merge(crate::cdi::routes());
     let r = r.merge(crate::competences_c1::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());

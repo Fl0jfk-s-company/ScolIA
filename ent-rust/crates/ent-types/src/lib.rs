@@ -35,6 +35,7 @@ pub mod communication;
 pub mod competences;
 pub mod competences_suivi;
 pub mod comptabilite;
+pub mod comptabilite_achats;
 pub mod conseils;
 pub mod demandes;
 pub mod discipline;

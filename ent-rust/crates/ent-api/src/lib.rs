@@ -90,6 +90,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod comptabilite_achats;
 mod paie_rh;
 mod materiel;
 mod messagerie_m2_m4;
@@ -210,6 +211,7 @@ mod inclusion_in7b;
 mod inclusion_in8a;
 mod inclusion_in8d;
 mod inclusion_in9;
+mod cdi;
 mod competences_c1;
 mod competences_c2;
 mod competences_c7;
@@ -556,6 +558,8 @@ mod tests_sante_module;
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]

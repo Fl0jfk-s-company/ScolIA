@@ -167,6 +167,10 @@ pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
 pub mod inclusion_in9;
+pub mod cdi;
+pub mod cdi_pret;
+pub mod cdi_reservation;
+pub mod cdi_serie;
 pub mod competences_c1;
 pub mod competences_c2;
 pub mod competences_c7;
@@ -252,6 +256,14 @@ mod tests_competences_c3;
 mod tests_competences_suivi_parite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
@@ -488,6 +500,11 @@ mod comptabilite_analytique;
 mod comptabilite_budget;
 mod comptabilite_faits;
 mod comptabilite_fec;
+mod comptabilite_commandes;
+mod comptabilite_factures;
+mod comptabilite_paiements;
+mod comptabilite_demandes;
+mod comptabilite_fournisseurs;
 mod comptabilite_plan;
 mod paie_rh3;
 mod paie_rh3b;
@@ -1128,6 +1145,8 @@ mod tests_inclusion_in0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_pool_jit;
+#[cfg(all(test, feature = "labo"))]
 mod tests_sante_s2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s2b;
@@ -1331,6 +1350,8 @@ mod tests_postbac_pba13_14;
 mod tests_paie_rh2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]

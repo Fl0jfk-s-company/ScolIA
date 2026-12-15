@@ -1004,6 +1004,13 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2965_cg1_analytique"),
     // Socle 48, lot CG2 : 2966 budget en versions (brouillon, proposé, voté ; lignes par compte de charge ou de produit).
     m!("2966_cg2_budget"),
+    // Socle 48, lot CG5 : 2967 fournisseurs (fiches, contacts, catégories d'achat, IBAN scellés à double validation, vigilance, réglages).
+    m!("2967_cg5_fournisseurs"),
+    m!("2968_cg3_demandes"),
+    m!("2969_cg4_commandes"),
+    m!("2970_cg4_receptions"),
+    m!("2971_cg6_factures"),
+    m!("2972_cg7a_paiements"),
     // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
     m!("3060_paie_rh16_lecture"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
@@ -1124,6 +1131,19 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Elles lisent la comptabilité générale (`ent_cg_*`, 2961 à 2966) : fin de tableau (règle 38), sous 6434, `MIGRATION_TAG` inchangé.
     m!("3074_paie_rh19c_ecritures"),
     m!("3075_paie_comptes_plan"),
+    // Socle 45 (CDI), lot BIB0–BIB1 (plage 2900–2919) : paramètres, autorités, sujets, séries, notices (2900) ;
+    // localisations, compteur, exemplaires et faits (2901). **Fin de tableau**, règle 38. Numéros sous 6434 :
+    // `MIGRATION_TAG` inchangé. Leurs fonctions portent leur `search_path`.
+    m!("2900_cdi_catalogue"),
+    m!("2901_cdi_exemplaires"),
+    // Socle 45, lot BIB2 : catégories, règles et cartes à jeton (2902) ; prêts et faits de prêt (2903). **Fin de tableau**.
+    m!("2902_cdi_emprunteurs"),
+    m!("2903_cdi_prets"),
+    // Socle 45, lot BIB3 : réservations de notices (2913, réserve 2913–2918). **Fin de tableau**, règle 38. Sous 6434 :
+    // `MIGRATION_TAG` inchangé. Sa fonction porte son `search_path`.
+    m!("2913_cdi_reservations"),
+    // Socle 45, lot BIB4 : séries de classe et attributions (2914). **Fin de tableau**, règle 38. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2914_cdi_series"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
@@ -1506,6 +1526,9 @@ pub(crate) async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Resu
         // qui portent déjà une action budgétaire (le journal est en ajout seul). 2966, rejoué juste après, repose la liste
         // définitive et complète ; la première pose de 2965 reste couverte par `apply_all` sur base neuve.
         "2965_cg1_analytique",
+        // Même cause pour 2966 (CG2) : sa liste fermée ne porte pas les gestes d'achats que 2967 (CG5) y ajoute ; 2967, qui
+        // relit la contrainte courante avant d'y ajouter les siens, reste rejouée.
+        "2966_cg2_budget",
     ];
     // Connexion détachée : fermée en fin de fonction, ce qui libère le verrou de session même en cas d'erreur.
     let mut verrou = pool.acquire().await?.detach();
