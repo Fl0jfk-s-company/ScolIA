@@ -8,6 +8,7 @@ public enum RegistreModules {
             .cantine,
             .competences,
             .disciplineFamille,
+            .bourses,
             .bulletins,
             .aFaire,
             .documents,

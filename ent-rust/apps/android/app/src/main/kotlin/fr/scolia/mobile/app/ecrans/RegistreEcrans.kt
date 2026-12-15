@@ -12,6 +12,7 @@ object RegistreEcrans {
         ecranCantine,
         ecranCompetences,
         ecranDisciplineFamille,
+        ecranBourses,
         ecranBulletins,
         ecranAFaire,
         ecranDocuments,
