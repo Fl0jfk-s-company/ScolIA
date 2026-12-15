@@ -1353,6 +1353,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_liste_chambre", "vie_pratique", Portee::Etablissement),
     t("ent_internat_lit", "vie_pratique", Portee::Etablissement),
     t("ent_internat_nuit_exceptionnelle", "vie_pratique", Portee::Etablissement).perso().export(),
+    t("ent_internat_nuit_mois", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_nuit_non_servie", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres_vie", "vie_pratique", Portee::Etablissement),
     t("ent_internat_perte_droit_fait", "vie_pratique", Portee::Etablissement).perso(),
