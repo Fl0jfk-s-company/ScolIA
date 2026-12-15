@@ -3040,6 +3040,101 @@ async fn copilote_repond_et_respecte_les_roles() {
     assert_eq!(rep_vide.donnees["effectif"].as_i64(), Some(0));
 }
 
+/// Socle 30, CH0 (DI-01, DI-02, DI-03, DI-05, DI-07) : un professeur ne lit l'effectif d'une classe que dans sa
+/// portée (réponse identique à « classe inconnue » sinon), une classe est résolue par identifiant, la liste
+/// nominative est plafonnée et chaque question laisse une trace **sans contenu**.
+#[tokio::test]
+async fn copilote_ch0_portee_classe_et_journal() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip scénario: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = cast.etablissement_id;
+
+    // D-017 : le profil « professeur » n'a pas `eleves.lire` par défaut (refus de l'effectif) ; un rôle paramétré le lui
+    // ouvre sur « mes classes » seulement.
+    let sans_droit = ent
+        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 4B ?")
+        .await
+        .expect("prof sans droit");
+    assert!(sans_droit.refusee, "sans `eleves.lire`, l'effectif est refusé");
+    let role = ent
+        .creer_role_for_actor(
+            etab,
+            cast.admin.user_id,
+            "admin",
+            crate::droits_repo::RoleSaisie {
+                nom: format!("Effectif de mes classes {}", uuid::Uuid::new_v4().simple()),
+                description: None,
+                modele: None,
+                droits: vec![crate::droits_repo::Droit {
+                    action: ent_auth::Action::ElevesLire,
+                    portee: ent_auth::Portee::MesClasses,
+                    cibles: vec![],
+                }],
+            },
+        )
+        .await
+        .expect("rôle effectif de mes classes");
+    ent.attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, cast.prof.user_id, None)
+        .await
+        .expect("attribution au professeur");
+
+    // DI-02 : le professeur de 4B ne voit pas l'effectif de la 5A ; la réponse ne se distingue pas d'une classe inconnue.
+    let hors = ent
+        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 5A ?")
+        .await
+        .expect("5A hors portée");
+    let inconnue = ent
+        .copilote_repondre(etab, cast.prof.user_id, Role::Prof.as_str(), "combien d'élèves en 3Z ?")
+        .await
+        .expect("classe inconnue");
+    assert_eq!(hors.intention, "classe_introuvable");
+    assert_eq!(inconnue.intention, "classe_introuvable");
+    assert!(hors.donnees["effectif"].is_null(), "aucun effectif hors portée");
+    assert_eq!(hors.donnees, inconnue.donnees);
+
+    // DI-07 : la classe est retrouvée par son code, quelle que soit l'écriture (« 4 b », « 4B »).
+    let rep = ent
+        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .await
+        .expect("4B");
+    assert_eq!(rep.donnees["effectif"].as_i64(), Some(3));
+    assert!(rep.donnees["classe_id"].is_string(), "la classe est résolue par identifiant");
+
+    // DI-05 : le plafond ne dépasse jamais 50 lignes et signale le reste.
+    let abs = ent
+        .copilote_repondre(etab, cast.cpe.user_id, Role::Cpe.as_str(), "absences non justifiées depuis 30 jours")
+        .await
+        .expect("absences");
+    assert!(abs.donnees["eleves"].as_array().map(|a| a.len() <= 50).unwrap_or(false));
+    assert!(abs.donnees["autres"].as_i64().is_some());
+
+    // DI-06 : les impayés ne contiennent aucun nom.
+    let imp = ent
+        .copilote_repondre(etab, cast.compta.user_id, Role::Compta.as_str(), "factures impayées")
+        .await
+        .expect("impayés");
+    assert!(imp.donnees.get("eleves").is_none() && imp.donnees.get("familles").is_none());
+
+    // DI-03 : le journal garde l'intention et le volume, jamais la question ni un nom.
+    let lignes: Vec<(String, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT action, libelle, payload FROM ent_journal_modif
+          WHERE etablissement_id = $1 AND domaine = 'copilote' AND actor_user_id = $2",
+    )
+    .bind(etab)
+    .bind(cast.prof.user_id)
+    .fetch_all(ent.pool())
+    .await
+    .expect("lecture du journal");
+    assert!(lignes.len() >= 2, "une ligne par question : {}", lignes.len());
+    for (_, libelle, payload) in &lignes {
+        let texte = format!("{libelle} {payload}");
+        assert!(!texte.contains("5A") && !texte.contains("3Z"), "aucun contenu de question : {texte}");
+        assert!(payload.get("intention").is_some() && payload.get("volume").is_some());
+    }
+}
+
 /// Réinitialisation de mot de passe par jeton : usage unique, révocation des
 /// sessions, ancien mot de passe invalide, e-mail inconnu sans fuite.
 #[tokio::test]
