@@ -116,6 +116,7 @@ pub mod internat_temps;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
+mod paie_rh13;
 mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_temps;

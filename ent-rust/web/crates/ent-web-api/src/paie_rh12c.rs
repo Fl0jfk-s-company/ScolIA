@@ -2,6 +2,7 @@
 
 use ent_types::paie_rh::CalculPaieDto;
 use ent_types::paie_rh12c::{ApercuPeriodeDto, LiaisonAbsenceDto};
+use ent_types::paie_rh13a::RegleAbsenceDto;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -44,6 +45,27 @@ impl ApiClient {
             Methode::Post,
             &format!("/paie/periodes/{periode}/calcul"),
             Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /paie/regles-absences` : méthode de retenue et maintien de chaque nature d'absence.
+    pub async fn paie_regles_absence(&self) -> Result<Vec<RegleAbsenceDto>, ApiError> {
+        self.appel(Methode::Get, "/paie/regles-absences", None)
+            .await
+    }
+
+    /// `PUT /paie/regles-absences/{nature}` : définit la règle d'une nature.
+    pub async fn paie_definir_regle_absence(
+        &self,
+        nature: &str,
+        methode_retenue: &str,
+        maintien: &str,
+    ) -> Result<RegleAbsenceDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/paie/regles-absences/{nature}"),
+            Some(json!({ "methode_retenue": methode_retenue, "maintien": maintien })),
         )
         .await
     }

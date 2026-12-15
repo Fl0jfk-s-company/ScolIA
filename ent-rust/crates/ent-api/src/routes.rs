@@ -1044,6 +1044,16 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh22::routes());
     // Socle 49 (paie), RH12c : du mois arrêté au calcul : `paie_rh12c.rs`.
     let r = r.merge(crate::paie_rh12c::routes());
+    // Socle 49 (paie), RH13a : règles des absences, IJSS, maintien : `paie_rh13a.rs`.
+    let r = r.merge(crate::paie_rh13a::routes());
+    // Socle 49 (paie), RH13b : indemnité de congés payés, provision : `paie_rh13b.rs`.
+    let r = r.merge(crate::paie_rh13b::routes());
+    // Socle 49 (paie), RH13e : annualisation et régularisation : `paie_rh13e.rs`.
+    let r = r.merge(crate::paie_rh13e::routes());
+    // Socle 49 (paie), RH19b : journal de paie, taxe sur les salaires : `paie_rh19b.rs`.
+    let r = r.merge(crate::paie_rh19b::routes());
+    // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.
+    let r = r.merge(crate::paie_rh19c::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))

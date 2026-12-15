@@ -930,6 +930,22 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("3066_paie_parametres_publics_2026"),
     // Socle 49 (paie), RH12c : liaison des natures d'absence avec le traitement de paie (3067).
     m!("3067_paie_rh12c_liaison_absences"),
+    // Socle 49 (paie), RH13a : méthode de retenue par nature, relevés d'IJSS, valeurs légales du maintien (3068).
+    m!("3068_paie_rh13a_absences_maintien"),
+    // Socle 49 (paie), RH13b : indemnité de congés payés et provision (3069).
+    m!("3069_paie_rh13b_conges_provision"),
+    // Socle 49 (paie), RH13c : arrêts déclarés, base du maintien légal au bulletin (3070).
+    m!("3070_paie_rh13c_arrets"),
+    // Socle 49 (paie), RH19b : taxe sur les salaires (3071).
+    m!("3071_paie_rh19b_taxe_salaires"),
+    // Socle 49 (paie), RH13d : maintien de salaire conventionnel (3072).
+    m!("3072_paie_rh13d_maintien_conventionnel"),
+    // Socle 49 (paie), RH13e : annualisation et régularisation (3073).
+    m!("3073_paie_rh13e_annualisation"),
+    // Socle 49 (paie), RH19c : écritures comptables de la paie en brouillard (3074).
+    m!("3074_paie_rh19c_ecritures"),
+    // Socle 49 (paie), RH19c : comptes de paie manquants au plan des entités existantes (3075).
+    m!("3075_paie_comptes_plan"),
     m!("2993_paie_rh7_sst"),
     m!("2994_paie_rh21_campagne"),
     m!("2995_paie_rh6b_echeances"),

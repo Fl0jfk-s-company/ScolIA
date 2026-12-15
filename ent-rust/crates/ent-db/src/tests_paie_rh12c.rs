@@ -11,6 +11,7 @@ use crate::tests_paie_rh1::*;
 use chrono::NaiveDate;
 use ent_types::paie_rh::*;
 use ent_types::paie_rh12c::*;
+use ent_types::paie_rh13a::*;
 use uuid::Uuid;
 
 fn jour(m: u32, d: u32) -> NaiveDate {
@@ -242,22 +243,75 @@ async fn apercu_et_blocages_du_mois_arrete() {
     assert_eq!(a.salaries_avec_variables, 1);
     let texte = a.blocages.join(" | ");
     assert!(texte.contains("maladie"), "{texte}");
-    assert!(texte.contains("jours"), "{texte}");
+    assert!(texte.contains("sans_solde"), "{texte}");
     assert!(texte.contains("mission_sortie"), "{texte}");
     en_conflit(
         ent.paie_calculer_periode_a(c.etab, c.gest, SEC, p.id, t(7, 11))
             .await,
     );
-    // La liaison de la nature enlève son blocage, pas les deux autres.
-    ent.paie_definir_liaison_absence_a(
+    let lier = |nature: &'static str, t_: &'static str| {
+        let ent = &ent;
+        let c = &c;
+        async move {
+            ent.paie_definir_liaison_absence_a(
+                c.etab,
+                c.gest,
+                SEC,
+                nature,
+                &DefinirLiaisonBody {
+                    traitement: t_.into(),
+                },
+                t(7, 12),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    lier("maladie", "arret").await;
+    lier("sans_solde", "non_remuneree").await;
+    // Les deux natures sont liées : reste l'absence en jours sans méthode, et la variable sans traitement.
+    let a = ent
+        .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
+        .await
+        .unwrap();
+    let texte = a.blocages.join(" | ");
+    assert!(!texte.contains("à lier"), "{texte}");
+    assert!(texte.contains("méthode de retenue"), "{texte}");
+    assert_eq!(a.blocages.len(), 2, "{texte}");
+    // Une règle « jours ouvrés » fixe la méthode ; un maintien légal sans arrêt déclaré (ou sans valeurs validées) bloque, jamais ignoré.
+    let regle = |m: &str, t_: &str| DefinirRegleBody {
+        methode_retenue: m.into(),
+        maintien: t_.into(),
+    };
+    interdit(
+        ent.paie_definir_regle_absence_a(
+            c.etab,
+            c.valid,
+            COMPTA,
+            "sans_solde",
+            &regle("jours_ouvres", "aucun"),
+            t(7, 13),
+        )
+        .await,
+    );
+    invalide(
+        ent.paie_definir_regle_absence_a(
+            c.etab,
+            c.gest,
+            SEC,
+            "sans_solde",
+            &regle("hasard", "aucun"),
+            t(7, 13),
+        )
+        .await,
+    );
+    ent.paie_definir_regle_absence_a(
         c.etab,
         c.gest,
         SEC,
-        "maladie",
-        &DefinirLiaisonBody {
-            traitement: "arret".into(),
-        },
-        t(7, 12),
+        "sans_solde",
+        &regle("jours_ouvres", "aucun"),
+        t(7, 13),
     )
     .await
     .unwrap();
@@ -265,7 +319,24 @@ async fn apercu_et_blocages_du_mois_arrete() {
         .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
         .await
         .unwrap();
-    let texte = a.blocages.join(" | ");
-    assert!(!texte.contains("à lier"), "{texte}");
-    assert_eq!(a.blocages.len(), 2, "{texte}");
+    assert_eq!(a.blocages.len(), 1, "{:?}", a.blocages);
+    ent.paie_definir_regle_absence_a(
+        c.etab,
+        c.gest,
+        SEC,
+        "maladie",
+        &regle("heures_reelles", "legal"),
+        t(7, 14),
+    )
+    .await
+    .unwrap();
+    let a = ent
+        .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
+        .await
+        .unwrap();
+    assert!(
+        a.blocages.join(" | ").contains("maintien légal"),
+        "{:?}",
+        a.blocages
+    );
 }
