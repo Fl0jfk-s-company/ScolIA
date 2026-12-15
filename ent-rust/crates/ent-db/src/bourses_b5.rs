@@ -195,6 +195,21 @@ pub struct MotiverDemande {
     pub motif_code: String,
 }
 
+/// Ce que la famille lit de la demande au fonds de son enfant : référence, état, somme et motif codé (jamais la commission).
+#[derive(Debug, Clone, Serialize)]
+pub struct DemandeFondsFamilleVue {
+    pub eleve_prenom: String,
+    pub reference: String,
+    pub nature_libelle: String,
+    pub cible_libelle: String,
+    /// `en_cours`, `accordee`, `refusee` ou `annulee` : « déposée » et « en commission » se lisent « en cours ».
+    pub etat: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: Option<i64>,
+    pub motif_libelle: Option<String>,
+    pub annee_scolaire: String,
+}
+
 impl PgEnt {
     pub async fn bourses_fonds_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerFonds) -> Result<FondsVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
@@ -624,6 +639,52 @@ async fn b5_evenement(conn: &mut PgConnection, etab: Uuid, id: Uuid, acteur: Uui
     })
     .await?;
     Ok(())
+}
+
+impl PgEnt {
+    /// Demandes au fonds des enfants de la personne connectée (parent avec autorité ou payeur, élève majeur).
+    pub async fn bourses_mes_demandes_fonds_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DemandeFondsFamilleVue>, EntDbError> {
+        if !matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(&format!(
+            "SELECT e.prenom, x.reference, f.nature, f.annee_scolaire, x.cible, x.statut,
+                    x.montant_demande_centimes, x.montant_accorde_centimes, x.motif_code
+               FROM brs_fonds_demande x
+               JOIN brs_fonds f ON f.etablissement_id = x.etablissement_id AND f.id = x.fonds_id
+               JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+              WHERE x.etablissement_id = $1 AND {}
+              ORDER BY f.annee_scolaire DESC, x.cree_le DESC LIMIT 200",
+            crate::bourses_b6::LIEN_FAMILLE
+        ))
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let statut: String = r.get("statut");
+                let cible: String = r.get("cible");
+                let nature: String = r.get("nature");
+                let motif: Option<String> = r.get("motif_code");
+                DemandeFondsFamilleVue {
+                    eleve_prenom: r.get("prenom"),
+                    reference: r.get("reference"),
+                    nature_libelle: nature_libelle(&nature).to_string(),
+                    cible_libelle: cible_libelle(&cible).to_string(),
+                    etat: if matches!(statut.as_str(), "deposee" | "commission") { "en_cours".to_string() } else { statut },
+                    montant_demande_centimes: r.get("montant_demande_centimes"),
+                    montant_accorde_centimes: r.get("montant_accorde_centimes"),
+                    motif_libelle: motif_libelle(motif.as_deref()).map(str::to_string),
+                    annee_scolaire: r.get("annee_scolaire"),
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
