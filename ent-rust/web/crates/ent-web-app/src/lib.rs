@@ -26,6 +26,12 @@ use leptos_router::{
     path,
 };
 
+/// Groupe de routes sans mise en page propre : il laisse passer la page de la route enfant.
+#[component]
+fn GroupeRoutes() -> impl IntoView {
+    view! { <leptos_router::components::Outlet/> }
+}
+
 /// Document HTML complet rendu par le serveur.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
@@ -318,29 +324,33 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("evaluations/eleves/:id/detail") view=modules::evaluations_famille::PageReleveExplique/>
                     <Route path=path!("evaluations/fin-de-periode") view=modules::evaluations_periode::PageFinDePeriode/>
                     <Route path=path!("evaluations/corrections") view=modules::evaluations_periode::PageCorrections/>
-                    <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
-                    <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
-                    <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
-                    <Route path=path!("referentiel/classes") view=modules::referentiel_admin::PageClassesAdmin/>
-                    <Route path=path!("referentiel/calendrier") view=modules::referentiel_admin::PageCalendrier/>
-                    <Route path=path!("referentiel/grille") view=modules::referentiel_admin::PageGrille/>
-                    <Route path=path!("referentiel/offre") view=modules::matieres_offre::PageMatieresOffre/>
-                    <Route path=path!("referentiel/cours") view=modules::cours_enseignement::PageCours/>
-                    <Route path=path!("referentiel/groupes") view=modules::groupes_structure::PageGroupes/>
-                    <Route path=path!("referentiel/calendrier-annee") view=modules::calendrier_structure::PageCalendrierAnnee/>
-                    <Route path=path!("referentiel/enseignements-controle") view=modules::enseignements_eleve::PageControleEnseignements/>
-                    <Route path=path!("referentiel/offre-gestion") view=modules::offre_gestion::PageOffreGestion/>
-                    <Route path=path!("referentiel/regles-choix") view=modules::offre_gestion::PageReglesChoix/>
-                    <Route path=path!("referentiel/semaines") view=modules::semaines_structure::PageSemaines/>
-                    <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
-                    <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
-                    <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
-                    <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
-                    <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>
-                    <Route path=path!("direction/roles") view=modules::roles::PageRoles/>
-                    <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
-                    <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
-                    <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                    // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
+                    // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
+                    <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
+                        <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
+                        <Route path=path!("referentiel/structure") view=modules::referentiel_admin::PageStructure/>
+                        <Route path=path!("referentiel/classes") view=modules::referentiel_admin::PageClassesAdmin/>
+                        <Route path=path!("referentiel/calendrier") view=modules::referentiel_admin::PageCalendrier/>
+                        <Route path=path!("referentiel/grille") view=modules::referentiel_admin::PageGrille/>
+                        <Route path=path!("referentiel/offre") view=modules::matieres_offre::PageMatieresOffre/>
+                        <Route path=path!("referentiel/cours") view=modules::cours_enseignement::PageCours/>
+                        <Route path=path!("referentiel/groupes") view=modules::groupes_structure::PageGroupes/>
+                        <Route path=path!("referentiel/calendrier-annee") view=modules::calendrier_structure::PageCalendrierAnnee/>
+                        <Route path=path!("referentiel/enseignements-controle") view=modules::enseignements_eleve::PageControleEnseignements/>
+                        <Route path=path!("referentiel/offre-gestion") view=modules::offre_gestion::PageOffreGestion/>
+                        <Route path=path!("referentiel/regles-choix") view=modules::offre_gestion::PageReglesChoix/>
+                        <Route path=path!("referentiel/semaines") view=modules::semaines_structure::PageSemaines/>
+                        <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
+                        <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
+                        <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
+                        <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
+                        <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>
+                        <Route path=path!("direction/roles") view=modules::roles::PageRoles/>
+                        <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
+                        <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
+                        <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                    </ParentRoute>
                 </ParentRoute>
             </Routes>
             <ent_web_ui::ZoneNotifications/>
