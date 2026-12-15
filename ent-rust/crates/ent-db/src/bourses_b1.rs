@@ -10,6 +10,7 @@ use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::ref_commun::db;
 use crate::sante_s1::refus;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -78,6 +79,66 @@ pub struct DossierFamilleVue {
     pub decide_le: Option<DateTime<Utc>>,
 }
 
+/// Avis de décision aux responsables de l'élève et à l'élève majeur : **aucun montant ni motif** dans le texte (il est lu dans
+/// l'ENT, derrière les droits). Idempotent par événement. Appelée dans la transaction de la décision.
+pub(crate) async fn notifier_decision(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    eleve: Uuid,
+    evenement: Uuid,
+    accord: bool,
+) -> Result<(), EntDbError> {
+    let prenom: Option<(String,)> = sqlx::query_as("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(eleve)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    let prenom = prenom.map(|p| p.0).unwrap_or_default();
+    let destinataires: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT user_id, true FROM (
+            SELECT DISTINCT l.user_id FROM ent_eleve_lien_sollicitable l
+             WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL AND (l.est_payeur OR l.autorite_parentale)) r
+         UNION
+         SELECT ec.user_id, false FROM ent_eleve_compte ec JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
+          WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
+            AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let titre = if accord { "Bourse : décision" } else { "Bourse : réponse à la demande" };
+    let corps = format!("La décision sur la demande de bourse de {prenom} est disponible. Ouvrez « Bourses » pour la lire.");
+    let maintenant = Utc::now();
+    for (user, lien) in destinataires {
+        notifier_personne(
+            conn,
+            EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: user,
+                kind: "bourse_decision",
+                titre,
+                corps: &corps,
+                eleve_id: Some(eleve),
+                notification_id: None,
+                source_type: "systeme",
+                source_id: dossier,
+                cle_dedup: format!("bourse:{dossier}:decision"),
+                droit_requis: lien.then_some("lien"),
+                regroupable: false,
+                canaux_voulus: &["email", "push"],
+            },
+            evenement,
+            maintenant,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 impl PgEnt {
     /// Dossiers de bourse des élèves dont la personne connectée est responsable, ou d'elle-même si elle est élève majeure.
     pub async fn bourses_mes_dossiers_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<DossierFamilleVue>, EntDbError> {
@@ -98,7 +159,7 @@ impl PgEnt {
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = d.etablissement_id AND ec.eleve_id = d.eleve_id AND ec.user_id = $2
-                                   AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))
+                                   AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))
               ORDER BY c.annee_scolaire DESC, e.nom, e.prenom, d.id
               LIMIT 200",
         )

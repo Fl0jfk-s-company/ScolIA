@@ -1,0 +1,23 @@
+name: PostgreSQL de CI rapide
+description: >-
+  Coupe les garanties de durabilité du PostgreSQL de service (conteneur jetable, détruit à la fin du job) :
+  fsync, synchronous_commit, full_page_writes. Aucune incidence sur les règles, les RLS ni les résultats
+  des tests ; seul le coût des écritures disque baisse. Jamais pour une base qui compte.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PGURL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
+      run: |
+        set -u
+        # Non bloquant : sans ce réglage la CI reste correcte, seulement plus lente.
+        reglage() {
+          for r in fsync=off synchronous_commit=off full_page_writes=off; do
+            psql "$PGURL" -v ON_ERROR_STOP=1 -qc "ALTER SYSTEM SET ${r%%=*} = '${r#*=}'" || return 1
+          done
+          psql "$PGURL" -v ON_ERROR_STOP=1 -qc "SELECT pg_reload_conf()" || return 1
+          sleep 1
+          psql "$PGURL" -Atc "SELECT 'fsync=' || current_setting('fsync') || ' synchronous_commit=' || current_setting('synchronous_commit') || ' full_page_writes=' || current_setting('full_page_writes')"
+        }
+        reglage || echo "::warning::réglage rapide de PostgreSQL non appliqué (CI plus lente, résultats inchangés)"

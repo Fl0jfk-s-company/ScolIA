@@ -29,6 +29,14 @@ const NON_JOUEES: &[(&str, &str)] = &[
         "cérémonie WebAuthn : demande un authentificateur réel (MB4)",
     ),
     (
+        "POST /invitations/personnel/consulter",
+        "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
+    ),
+    (
+        "POST /invitations/personnel/accepter",
+        "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
+    ),
+    (
         "POST /auth/passkey/register/finish",
         "cérémonie WebAuthn : demande un authentificateur réel (MB4)",
     ),

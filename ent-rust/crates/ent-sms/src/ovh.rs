@@ -331,12 +331,25 @@ fn serde_json_minimal(message: &str, to: &str, sender: &str, no_stop: bool) -> S
 const GSM_BASE: &str = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
 const GSM_EXT: &str = "^{}\\[~]|€\u{c}";
 
+/// Place d'un caractère dans un SMS 7 bits (GSM 03.38) : 1 septet pour l'alphabet de base, 2 pour l'extension
+/// (euro, crochets, accolades…), `None` hors alphabet (le message passe alors en 16 bits). Source unique pour le
+/// choix du codage et pour le décompte des segments du socle 8 (lot N4, `ntf::sms`).
+pub fn unites_gsm7(c: char) -> Option<usize> {
+    if GSM_BASE.contains(c) {
+        Some(1)
+    } else if GSM_EXT.contains(c) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
 /// Codage choisi selon le texte (socle 8 N0b, i) : `7bit` quand tous les caractères sont dans
 /// l'alphabet GSM, sinon `8bit` — un « ç » majuscule, un guillemet français ou une apostrophe
 /// typographique ne sont plus déformés par un `7bit` forcé. Hypothèse à confirmer à l'essai
 /// OVH : le fournisseur choisit alors lui-même l'encodage 16 bits (voir N5).
 pub fn codage_pour(message: &str) -> &'static str {
-    if message.chars().all(|c| GSM_BASE.contains(c) || GSM_EXT.contains(c)) {
+    if message.chars().all(|c| unites_gsm7(c).is_some()) {
         "7bit"
     } else {
         "8bit"

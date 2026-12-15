@@ -163,7 +163,7 @@ class CapacitesTest {
     @Test
     fun sans_droit_le_personnel_n_a_que_le_socle() {
         val e = Capacites.espacePour(me("direction"), emptyList())
-        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.AESH, Module.PROFIL), e.modules)
+        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.AESH, MODULE_A_FAIRE, MODULE_ANNONCES, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
     }
 
     @Test
@@ -203,7 +203,7 @@ class CapacitesTest {
     fun saisie_de_notes_par_la_grille_avec_le_droit() {
         // Palier « notes eva » : la saisie passe par `/eva/*` (l'ancienne `POST /eleves/{id}/notes` reste fermée, 410).
         val e = Capacites.espacePour(me("x"), listOf(Droit("notes.saisir", "designes", listOf("c1"))))
-        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.SAISIE_NOTES, Module.PROFIL), e.modules)
+        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, Module.SAISIE_NOTES, MODULE_A_FAIRE, MODULE_ANNONCES, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
         // Sans le droit, pas d'écran (le serveur refuserait de toute façon).
         assertFalse(Capacites.espacePour(me("x"), listOf(Droit("notes.lire", "etablissement"))).contient(Module.SAISIE_NOTES))
     }

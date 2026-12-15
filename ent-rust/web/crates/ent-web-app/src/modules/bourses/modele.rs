@@ -23,6 +23,204 @@ pub fn libelle_mode(mode: &str) -> &'static str {
     }
 }
 
+/// Montant saisi en euros (« 450 », « 450,5 », « 450.50 ») vers des centimes entiers, jamais de flottant. 0,01 € à 5 000 €.
+pub fn centimes_depuis(saisie: &str) -> Result<i64, String> {
+    let t = saisie.trim().replace(',', ".").replace(' ', "");
+    let (entier, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
+    let valide = !entier.is_empty()
+        && entier.chars().all(|c| c.is_ascii_digit())
+        && frac.len() <= 2
+        && frac.chars().all(|c| c.is_ascii_digit());
+    if !valide {
+        return Err("Montant en euros, par exemple 450 ou 450,50.".to_string());
+    }
+    let centimes = entier
+        .parse::<i64>()
+        .map_err(|_| "Montant trop grand.".to_string())?
+        * 100
+        + format!("{frac:0<2}").parse::<i64>().unwrap_or(0);
+    if (1..=500_000).contains(&centimes) {
+        Ok(centimes)
+    } else {
+        Err("Le montant annuel est compris entre 0,01 € et 5 000 €.".to_string())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ErreurMontant {
+    Format,
+    Hors,
+}
+
+/// Montant saisi en euros vers des centimes entiers, de 1 centime à `max` centimes.
+pub fn centimes_borne(saisie: &str, max: i64) -> Result<i64, ErreurMontant> {
+    let t = saisie.trim().replace(',', ".").replace(' ', "");
+    let (entier, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
+    let valide = !entier.is_empty()
+        && entier.chars().all(|c| c.is_ascii_digit())
+        && frac.len() <= 2
+        && frac.chars().all(|c| c.is_ascii_digit());
+    if !valide {
+        return Err(ErreurMontant::Format);
+    }
+    let centimes = entier
+        .parse::<i64>()
+        .map_err(|_| ErreurMontant::Hors)?
+        .saturating_mul(100)
+        + format!("{frac:0<2}").parse::<i64>().unwrap_or(0);
+    if (1..=max).contains(&centimes) {
+        Ok(centimes)
+    } else {
+        Err(ErreurMontant::Hors)
+    }
+}
+
+/// Motifs codés proposés pour un refus ou une annulation (mêmes codes que le serveur).
+pub const MOTIFS_CODES: [(&str, &str); 8] = [
+    ("", "Aucun (texte libre seul)"),
+    ("plafond_depasse", "Ressources au-dessus du plafond"),
+    ("depot_tardif", "Dépôt après la date limite"),
+    ("pieces_manquantes", "Pièces manquantes"),
+    ("hors_conditions", "Conditions non remplies"),
+    ("doublon", "Dossier en double"),
+    ("changement_de_situation", "Changement de situation"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+];
+
+/// Financeurs, dépenses visées, primes et motifs (mêmes codes que le serveur).
+pub const FINANCEURS: [(&str, &str); 5] = [
+    ("region", "Région"),
+    ("departement", "Département"),
+    ("commune", "Commune"),
+    ("etablissement", "Établissement"),
+    ("autre", "Autre financeur"),
+];
+pub const CIBLES_AIDE: [(&str, &str); 6] = [
+    ("restauration", "Restauration"),
+    ("internat", "Internat"),
+    ("scolarite", "Scolarité"),
+    ("voyage", "Voyage scolaire"),
+    ("equipement", "Équipement"),
+    ("autre", "Autre dépense"),
+];
+pub const PRIMES: [(&str, &str); 4] = [
+    ("internat", "Prime d'internat"),
+    ("equipement", "Prime d'équipement"),
+    ("reprise_etudes", "Prime de reprise d'études"),
+    ("merite", "Bourse au mérite"),
+];
+pub const MOTIFS_ANNULATION: [(&str, &str); 5] = [
+    ("changement_de_situation", "Changement de situation"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+    ("depart_de_l_etablissement", "Départ de l'établissement"),
+    ("doublon", "Doublon"),
+    ("autre", "Autre motif"),
+];
+pub const MOTIFS_RECOURS: [(&str, &str); 4] = [
+    ("erreur_de_l_administration", "Erreur de l'administration"),
+    ("pieces_nouvelles", "Pièces nouvelles"),
+    ("changement_de_situation", "Changement de situation"),
+    ("autre", "Autre motif"),
+];
+
+/// Liste de choix `(code, libellé)` pour un composant de sélection.
+pub fn options(table: &[(&str, &str)]) -> Vec<(String, String)> {
+    table
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect()
+}
+
+/// Durée en heures lue en jours et heures (« 2 j 5 h »).
+pub fn duree_lisible(heures: i64) -> String {
+    let h = heures.max(0);
+    if h < 24 {
+        format!("{h} h")
+    } else {
+        format!("{} j {} h", h / 24, h % 24)
+    }
+}
+
+/// Cibles d'une aide du fonds (mêmes codes que le serveur).
+pub const CIBLES_FONDS: [(&str, &str); 5] = [
+    ("restauration", "Restauration"),
+    ("internat", "Internat"),
+    ("scolarite", "Scolarité"),
+    ("voyage", "Voyage scolaire"),
+    ("autre", "Autre dépense"),
+];
+
+/// Motifs codés d'un refus ou d'une annulation au fonds (mêmes codes que le serveur ; jamais de texte libre).
+pub const MOTIFS_FONDS: [(&str, &str); 8] = [
+    ("situation_familiale", "Situation familiale"),
+    (
+        "ressources_insuffisantes",
+        "Ressources insuffisantes du foyer",
+    ),
+    ("plafond_du_fonds", "Plafond du fonds atteint"),
+    ("hors_conditions", "Hors des conditions du fonds"),
+    ("pieces_manquantes", "Pièces manquantes"),
+    ("doublon", "Demande en double"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+    ("autre", "Autre motif"),
+];
+
+pub fn libelle_statut_fonds(statut: &str) -> &'static str {
+    match statut {
+        "deposee" => "Déposée",
+        "commission" => "En commission",
+        "accordee" => "Accordée",
+        "refusee" => "Refusée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn ton_statut_fonds(statut: &str) -> TonEtat {
+    match statut {
+        "accordee" => TonEtat::Ok,
+        "deposee" | "commission" => TonEtat::Info,
+        "refusee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// Part du plafond déjà accordée, en pourcentage entier borné à 100 (arithmétique entière, jamais de flottant).
+pub fn pourcentage_engage(accorde: i64, plafond: i64) -> i64 {
+    if plafond <= 0 {
+        return 0;
+    }
+    (accorde.saturating_mul(100) / plafond).clamp(0, 100)
+}
+
+pub fn libelle_statut_personnel(statut: &str) -> &'static str {
+    match statut {
+        "demande" => "Demande",
+        "instruction" => "En instruction",
+        "accordee" => "Accordée",
+        "refusee" => "Refusée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn libelle_statut_echeance(statut: &str) -> &'static str {
+    match statut {
+        "prevue" => "À verser",
+        "versee" => "Versée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn ton_echeance(statut: &str) -> TonEtat {
+    match statut {
+        "versee" => TonEtat::Ok,
+        "prevue" => TonEtat::Info,
+        _ => TonEtat::Neutre,
+    }
+}
+
 pub const NOMS_TRIMESTRES: [&str; 3] = ["1er trimestre", "2e trimestre", "3e trimestre"];
 
 #[cfg(test)]
@@ -30,10 +228,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn les_montants_en_euros_deviennent_des_centimes_exacts() {
+        assert_eq!(centimes_depuis("450"), Ok(45_000));
+        assert_eq!(centimes_depuis("450,5"), Ok(45_050));
+        assert_eq!(centimes_depuis(" 1 234.56 "), Ok(123_456));
+        assert_eq!(centimes_depuis("5000"), Ok(500_000));
+        for mauvais in [
+            "", "0", "0,00", "5000,01", "12,345", "-3", "abc", "1,2,3", ",5",
+        ] {
+            assert!(centimes_depuis(mauvais).is_err(), "{mauvais}");
+        }
+    }
+
+    #[test]
+    fn les_durees_se_lisent_en_jours_et_heures() {
+        assert_eq!(duree_lisible(5), "5 h");
+        assert_eq!(duree_lisible(53), "2 j 5 h");
+        assert_eq!(duree_lisible(-3), "0 h");
+        assert_eq!(options(&PRIMES).len(), 4);
+    }
+
+    #[test]
+    fn le_fonds_se_lit_en_pourcentage_entier() {
+        assert_eq!(pourcentage_engage(25_000, 100_000), 25);
+        assert_eq!(pourcentage_engage(100_000, 100_000), 100);
+        assert_eq!(pourcentage_engage(1, 0), 0);
+        assert_eq!(pourcentage_engage(200_000, 100_000), 100);
+        assert_eq!(ton_statut_fonds("commission"), TonEtat::Info);
+        assert_eq!(libelle_statut_fonds("refusee"), "Refusée");
+    }
+
+    #[test]
     fn le_ton_suit_le_statut() {
         assert_eq!(ton_statut("accordee"), TonEtat::Ok);
         assert_eq!(ton_statut("refusee"), TonEtat::Mal);
         assert_eq!(ton_statut("autre"), TonEtat::Neutre);
+    }
+
+    #[test]
+    fn une_echeance_se_lit_en_toutes_lettres() {
+        assert_eq!(libelle_statut_echeance("prevue"), "À verser");
+        assert_eq!(libelle_statut_echeance("versee"), "Versée");
+        assert_eq!(ton_echeance("versee"), TonEtat::Ok);
+        assert_eq!(ton_echeance("annulee"), TonEtat::Neutre);
     }
 
     #[test]

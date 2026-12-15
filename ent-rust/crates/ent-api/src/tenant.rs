@@ -49,16 +49,24 @@ pub fn mode_tenant() -> ModeTenant {
 
 /// `ENT_TRUST_PROXY=1` : la requête arrive d'un proxy de confiance qui pose
 /// lui-même les en-têtes `X-Forwarded-*` (même règle que la garde par IP).
-pub(crate) fn proxy_de_confiance() -> bool {
-    std::env::var("ENT_TRUST_PROXY")
-        .map(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false)
+///
+/// Audit 2026-12-11 : même analyse que pour l'IP cliente (`client_ip::ConfianceProxy`) : `N` sauts ou une liste de CIDR
+/// sont des valeurs valides de `ENT_TRUST_PROXY` ; l'ancienne lecture (`1|true|yes|on` seulement) ignorait
+/// `X-Forwarded-Host` dès que la variable valait `2` ou une liste de CIDR (hôte interne du proxy → hôte inconnu).
+/// En liste de CIDR, la socket doit appartenir à la liste (`pair`), comme pour l'IP.
+pub(crate) fn proxy_de_confiance(pair: Option<std::net::IpAddr>) -> bool {
+    use crate::client_ip::ConfianceProxy;
+    match ConfianceProxy::depuis_env() {
+        ConfianceProxy::Aucune => false,
+        ConfianceProxy::Sauts(_) => true,
+        c @ ConfianceProxy::Cidrs(_) => pair.is_some_and(|ip| c.approuve(ip)),
+    }
 }
 
 /// Nom d'hôte brut de la requête. `X-Forwarded-Host` (première valeur) n'est lu
 /// que derrière un proxy de confiance : sinon un client pourrait choisir son
 /// établissement. Repli : `Host`, puis l'autorité de l'URI (HTTP/2).
-fn hote_brut(headers: &HeaderMap, uri: &Uri) -> Option<String> {
+fn hote_brut(headers: &HeaderMap, uri: &Uri, pair: Option<std::net::IpAddr>) -> Option<String> {
     let lire = |nom: &str| {
         headers
             .get(nom)
@@ -68,7 +76,7 @@ fn hote_brut(headers: &HeaderMap, uri: &Uri) -> Option<String> {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
-    if proxy_de_confiance() {
+    if proxy_de_confiance(pair) {
         if let Some(h) = lire("x-forwarded-host") {
             return Some(h);
         }
@@ -88,8 +96,9 @@ impl TenantHote {
         state: &AppState,
         headers: &HeaderMap,
         uri: &Uri,
+        pair: Option<std::net::IpAddr>,
     ) -> Result<Self, (StatusCode, String)> {
-        let etablissement_id = match hote_brut(headers, uri) {
+        let etablissement_id = match hote_brut(headers, uri, pair) {
             Some(h) => state.ent.resoudre_domaine(&h).await.map_err(|e| {
                 crate::routes::erreur_infra(&e).unwrap_or((
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -144,7 +153,11 @@ pub async fn resoudre_tenant(
     if EXEMPTES.contains(&req.uri().path()) {
         return next.run(req).await;
     }
-    let tenant = match TenantHote::resoudre(&state, req.headers(), req.uri()).await {
+    let pair = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip());
+    let tenant = match TenantHote::resoudre(&state, req.headers(), req.uri(), pair).await {
         Ok(t) => t,
         Err(e) => return e.into_response(),
     };
@@ -166,7 +179,11 @@ impl FromRequestParts<AppState> for TenantHote {
             return Ok(*t);
         }
         // Hors middleware (ne devrait pas arriver avec `app()`) : on résout ici.
-        let t = Self::resoudre(state, &parts.headers, &parts.uri).await?;
+        let pair = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0.ip());
+        let t = Self::resoudre(state, &parts.headers, &parts.uri, pair).await?;
         if t.etablissement_id.is_none() && mode_tenant() == ModeTenant::Strict {
             return Err(hote_inconnu());
         }

@@ -1661,3 +1661,88 @@ async fn faits_finances_comptabilises_une_fois() {
     // Droit : la lecture seule ne comptabilise pas.
     assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }
+
+/// Socle 26, lot B3 : l'accord d'un dossier de bourse (`mode = deduction`) se déduit de la facture ; un dossier en mode
+/// `famille` ne déduit rien ; l'ancienne source (`ent_eleve_bourse`) se tait dès qu'un dossier existe pour l'année.
+#[tokio::test]
+async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
+    use crate::bourses_b0::{AccorderDossier, CreerCampagne, OuvrirDossier};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let bt = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_bourse_type (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, 'Bourse B3')")
+        .bind(bt)
+        .bind(etab)
+        .bind(format!("B3{}", &bt.simple().to_string()[..8]))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Barème de l'ancienne source : 4 000 € ; l'accord du dossier : 1 200 €.
+    ent.poser_bareme_bourse_for_actor(
+        etab,
+        u,
+        r,
+        &BaremeBourseBody { annee_scolaire: ANNEE.into(), bourse_type_id: bt, echelon: "4".into(), montant_annuel_centimes: 400_000 },
+    )
+    .await
+    .unwrap();
+    let f = foyer(&ent, etab, "Foyer B3").await;
+    let deduit = eleve(&ent, etab, "B3Deduit", d(2016, 1, 1), "demi_pension").await;
+    let famille = eleve(&ent, etab, "B3Famille", d(2016, 2, 2), "demi_pension").await;
+    payeur_personne(&ent, etab, deduit, "Martin", f, 100).await;
+    payeur_personne(&ent, etab, famille, "Martin2", f, 100).await;
+    for el in [deduit, famille] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_bourse (id, etablissement_id, eleve_id, bourse_type_id, echelon, avec_procuration, status, date_debut)
+             VALUES ($1, $2, $3, $4, '4', true, 'acceptee', '2030-09-01')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(el)
+        .bind(bt)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let camp = ent
+        .bourses_campagne_creer_for_actor(
+            etab,
+            u,
+            r,
+            CreerCampagne { annee_scolaire: ANNEE.into(), libelle: "B3".into(), ouverture: jour, cloture_prevue: jour + Duration::days(30) },
+        )
+        .await
+        .unwrap();
+    for (el, mode, montant) in [(deduit, "deduction", 120_000), (famille, "famille", 120_000)] {
+        let dos = ent
+            .bourses_dossier_ouvrir_for_actor(etab, u, r, OuvrirDossier { campagne_id: camp.id, eleve_id: el, reference_externe: None })
+            .await
+            .unwrap();
+        ent.bourses_dossier_accorder_for_actor(
+            etab,
+            u,
+            r,
+            dos.id,
+            AccorderDossier { version: dos.version, echelon: 3, montant_annuel_centimes: montant, mode_versement: mode.into() },
+        )
+        .await
+        .unwrap();
+    }
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    for el in [deduit, famille] {
+        crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let l = lignes_foyer(&ent, etab, f).await;
+    let bourse_de = |el: Uuid| -> i64 {
+        l.iter().filter(|x| x.0.contains(&el.to_string()) && x.0.contains(":bourse:")).map(|x| x.1).sum()
+    };
+    assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
+    assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
+}
