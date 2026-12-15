@@ -5,17 +5,32 @@ import Foundation
 public enum RegistreModules {
     public static let declarations: [DeclarationModule] =
         ModulesHistoriques.declarations + [
+            .annonces,
+            .cantine,
+            .competences,
+            .disciplineFamille,
+            .bourses,
+            .bulletins,
+            .aFaire,
             .documents,
             .ecrireFamille,
             .examens,
+            .factures,
             .finSeance,
+            .internatFamille,
+            .internatNuit,
+            .parler,
             .personnesAutorisees,
+            .sorties,
+            .surveillanceExamen,
+            .suiviPersonnel,
             declarationNotifications,
             declarationRencontres,
             DossierAssiduiteModule.declaration,
             DispensesPresenceModule.declaration,
             RetardsModule.declaration,
             Apprentissage.declaration,
+            Orientation.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
