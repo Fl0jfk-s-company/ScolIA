@@ -3137,7 +3137,7 @@ async fn copilote_ch0_portee_classe_et_journal() {
           WHERE etablissement_id = $1 AND domaine = 'copilote' AND actor_user_id = $2",
     )
     .bind(etab)
-    .bind(cast.prof.user_id)
+    .bind(prof)
     .fetch_all(ent.pool())
     .await
     .expect("lecture du journal");
