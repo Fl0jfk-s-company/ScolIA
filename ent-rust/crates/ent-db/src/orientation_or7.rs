@@ -187,7 +187,7 @@ impl PgEnt {
         let e = eleve.ok_or_else(introuvable)?;
         match self.ori_acces_eleve(conn, etab, acteur, role, e).await? {
             Acces::Famille => {
-                let mineur: bool = sqlx::query_scalar("SELECT COALESCE((SELECT date_naissance + interval '18 years' > ent_aujourdhui_etab($1) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2), false)")
+                let mineur: bool = sqlx::query_scalar("SELECT COALESCE((SELECT NOT ent_eleve_est_majeur(date_naissance, date_naissance_precision, date_naissance_statut, ent_aujourdhui_etab($1)) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2), false)")
                     .bind(etab).bind(e).fetch_one(&mut *conn).await.map_err(db)?;
                 if mineur { Ok((e, Lecteur::Famille)) } else { Err(introuvable()) }
             }

@@ -35,6 +35,26 @@ data class EntretienOrientation(
     @SerialName("tenu_le") val tenuLe: String? = null,
 )
 
+/** `GET /orientation/carnet` : une entrée du carnet d'orientation de l'élève. */
+@Serializable
+data class EntreeCarnetOrientation(
+    val id: String,
+    val nature: String,
+    val titre: String,
+    val contenu: String? = null,
+    /** `privee`, `partagee_equipe` ou `partagee_famille`. */
+    val visibilite: String,
+    @SerialName("modifie_le") val modifieLe: String,
+    val commentaires: List<CommentaireCarnetOrientation> = emptyList(),
+)
+
+@Serializable
+data class CommentaireCarnetOrientation(val id: String, val texte: String, @SerialName("cree_le") val creeLe: String)
+
+/** `POST /orientation/carnet` : l'élève écrit dans son carnet. */
+@Serializable
+data class NouvelleEntreeCarnetBody(val nature: String, val titre: String, val contenu: String? = null, val visibilite: String)
+
 /** `POST /orientation/rencontres/{id}/reponse` : la famille accepte la date proposée, ou la décline avec un motif obligatoire. */
 @Serializable
 data class ReponseRencontreBody(val accepte: Boolean, val motif: String? = null)
@@ -64,6 +84,21 @@ object Orientation {
         else -> etat
     }
 
+    /** Natures proposées à la saisie mobile ; « formation » et « document » exigent un choix du catalogue : web. */
+    val NATURES_CARNET = listOf("reflexion" to "Une réflexion", "interet" to "Un centre d'intérêt", "retour_activite" to "Retour sur une activité")
+    val VISIBILITES_CARNET = listOf("privee" to "Moi seul", "partagee_equipe" to "L'équipe éducative", "partagee_famille" to "Ma famille")
+
+    fun libelleNatureCarnet(c: String) = NATURES_CARNET.firstOrNull { it.first == c }?.second ?: when (c) {
+        "document" -> "Un document"
+        "formation" -> "Une formation"
+        else -> c
+    }
+
+    fun libelleVisibiliteCarnet(c: String) = VISIBILITES_CARNET.firstOrNull { it.first == c }?.second ?: c
+
+    /** Le carnet s'écrit par l'élève (titre de 200 caractères au plus, contenu de 4000) ; le serveur juge aussi. */
+    fun entreeValide(titre: String, contenu: String) = titre.trim().let { it.isNotEmpty() && it.length <= 200 } && contenu.trim().length <= 4000
+
     /** Seule une rencontre dont une date est proposée appelle une réponse, et seule la famille la donne. */
     fun repondable(r: RencontreOrientation, profil: Profil) = profil == Profil.FAMILLE && r.etat == "proposee"
 
@@ -88,4 +123,13 @@ suspend fun ApiClient.repondreRencontreOrientation(id: String, accepte: Boolean,
         "POST", "/orientation/rencontres/${ApiClient.seg(id)}/reponse",
         json.encodeToString(ReponseRencontreBody.serializer(), ReponseRencontreBody(accepte, motif?.trim()?.takeIf { it.isNotEmpty() })), cle,
     )
+}
+
+/** `GET /orientation/carnet` : pour l'élève, son carnet ; pour la famille (`eleve` renseigné), ce que l'élève lui partage. */
+suspend fun ApiClient.carnetOrientation(eleve: String? = null): List<EntreeCarnetOrientation> =
+    get(if (eleve == null) "/orientation/carnet" else "/orientation/carnet?eleve_id=${ApiClient.q(eleve)}", ListSerializer(EntreeCarnetOrientation.serializer()))
+
+/** `POST /orientation/carnet` (201). `cle` rejouée après une coupure : aucune entrée en double. */
+suspend fun ApiClient.ecrireCarnetOrientation(corps: NouvelleEntreeCarnetBody, cle: String? = null) {
+    envoyerSansReponse("POST", "/orientation/carnet", json.encodeToString(NouvelleEntreeCarnetBody.serializer(), corps), cle)
 }

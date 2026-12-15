@@ -270,6 +270,36 @@ pub fn croisement_permis(
     Ok(())
 }
 
+/// Profils de tableau de bord (`47_PILOTAGE.md` §10.2). Les familles et les élèves n'ont aucun tableau de pilotage.
+pub const PROFILS_TABLEAU: [&str; 8] = ["direction", "adjoint", "cpe", "secretariat", "gestion", "professeur", "inclusion", "dpo"];
+/// Largeurs permises sur la grille de 12 colonnes.
+pub const LARGEURS_TUILE: [i16; 4] = [4, 6, 8, 12];
+pub const TUILES_MAX: usize = 20;
+pub const EPINGLES_MAX: usize = 12;
+
+pub fn profil_tableau_valide(code: &str) -> bool {
+    PROFILS_TABLEAU.contains(&code)
+}
+
+/// Composition par défaut d'un profil (indicateurs du catalogue V1 déjà semés) : `(code d'indicateur, largeur)`. Un profil dont les
+/// indicateurs ne sont pas encore au catalogue reçoit un tableau vide, jamais une tuile à zéro (R-PI26).
+pub fn modele_par_defaut(profil: &str) -> Vec<(&'static str, i16)> {
+    match profil {
+        "direction" => vec![("effectifs.au_jour", 4), ("assiduite.taux_absence", 4), ("effectifs.prevision_rentree", 4), ("inscriptions.entonnoir", 6), ("assiduite.eleves_seuil_r131_7", 6)],
+        "cpe" => vec![("assiduite.taux_absence", 6), ("assiduite.retards", 6), ("assiduite.eleves_seuil_r131_7", 4), ("assiduite.delai_regularisation", 4)],
+        "secretariat" => vec![("effectifs.au_jour", 8), ("effectifs.entrees", 4), ("effectifs.sorties", 4), ("inscriptions.entonnoir", 4)],
+        "professeur" => vec![("assiduite.taux_absence", 6)],
+        _ => Vec::new(),
+    }
+}
+
+/// Valide une composition : au plus `TUILES_MAX` tuiles, largeurs de la grille, pas deux fois la même tuile.
+pub fn composition_valide(tuiles: &[(String, i16)]) -> bool {
+    tuiles.len() <= TUILES_MAX
+        && tuiles.iter().all(|(c, l)| !c.trim().is_empty() && c.len() <= 80 && LARGEURS_TUILE.contains(l))
+        && tuiles.iter().enumerate().all(|(i, (c, _))| tuiles.iter().skip(i + 1).all(|(d, _)| d != c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,5 +423,18 @@ mod tests {
         );
         assert_eq!(croisement_permis(Sensibilite::S2, &[niv], &[]), Err(ErreurPilotage::ReserveAuService));
         assert!(axe_interdit_partout("motif_medical") && !axe_interdit_partout("niv"));
+    }
+
+    #[test]
+    fn composition_et_modeles_par_defaut() {
+        assert!(composition_valide(&[("a".into(), 4), ("b".into(), 12)]));
+        assert!(!composition_valide(&[("a".into(), 5)]));
+        assert!(!composition_valide(&[("a".into(), 4), ("a".into(), 6)]));
+        assert!(!composition_valide(&(0..21).map(|i| (format!("c{i}"), 4)).collect::<Vec<_>>()));
+        for p in PROFILS_TABLEAU {
+            let m: Vec<(String, i16)> = modele_par_defaut(p).into_iter().map(|(c, l)| (c.to_string(), l)).collect();
+            assert!(composition_valide(&m), "{p}");
+        }
+        assert!(profil_tableau_valide("cpe") && !profil_tableau_valide("famille"));
     }
 }

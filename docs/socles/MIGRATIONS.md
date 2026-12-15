@@ -98,7 +98,7 @@ Migration **295** `eleve_identite_jour_etablissement` (déclencheur de projectio
 | 302–309 | socle 3 I2 (campagnes, dossiers) | `ent-socle-inscriptions-i2` | en cours |
 | 330–339 | socle 5 S0–S1 (structure, objet « cours ») | `ent-socle-structure-s0-s1` | en cours |
 | 3800–3899 | socle 8 notifications (conception) | — | réservé |
-| 3900–3999 | socle 9 interopérabilité (conception) | `ent-socle-interop-conception` | réservé |
+| 3900–3999 | socle 9 interopérabilité (conception) | `ent-socle-interop-conception` | **3900–3903 consommées** (code) : 3900 paramétrage (profil, degrés, connecteurs, canaux), 3901 réceptions, lots, étapes (colonne `analyse_statut`, `analyse` est un mot réservé), 3902 enregistrements et rejets, 3903 correspondances confirmées et empreintes de la mémoire de la source ; en fin de tableau (règle 38) ; 3904–3914 attribuées, le reste réservé |
 
 ## Mise à jour du 2026-11-08 (conception du socle 9)
 | Plage | Attribution | Branche | État |
@@ -887,6 +887,8 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 **2944** `pil_instantane` (socle 47, lot PI3 : instantanés figés et leurs lignes, jamais modifiés ni supprimés ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5 pour 2943 et 2944.
 
+**2946** `pil_tableaux` (socle 47, lot PI2 : modèles de tableau de bord par profil, tuiles, épingles personnelles ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +3.
+
 ### Socle 44, lot M1 (2026-12-05)
 
 **4400** `materiel_m1` : inventaire, prêts et retours, demandes d'intervention (`ent_materiel_bien`, `ent_materiel_pret`, `ent_materiel_journal` et `ent_materiel_intervention_suivi` en ajout seul, `ent_materiel_intervention`) ; RLS posée ; additive. Plage du socle 44 : 4400–4499 (règle « 4000 + 100 × socle − 0 » du registre : 3000 + 100 × socle ; renumérotée de 743 lors du versement).
@@ -911,6 +913,11 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ## Mise à jour du 2026-12-10 (paie, lot RH12b, `claude/project-thread-1vbhod`)
 **2996** `paie_rh12b_calculs` (profils de cotisation datés `ent_paie_profil`, calculs mensuels `ent_paie_calcul` à machine d'états gardée par déclencheur, bulletins `ent_paie_bulletin`, `_ligne`, `_variable`, `_reference` en ajout seul, cumuls `ent_paie_cumul`). Ajoutée **à la fin** de `migrate.rs` après 2980 (règle 38). Plage 2980–2999 : 2980, 2981 et 2996 consommées. Compteurs (règle 28) : **+7 tables avec RLS** (`tests_rls.rs` +7) ; registre des données +7 (domaine `paie_rh`) ; **+2 actions** (`paie.calculer`, `paie.valider` ; `Action::TOUTES` 379 → 381). `MIGRATION_TAG` inchangé.
+### Audit de sécurité (2026-12-11)
+**6435** `audit_vues_security_invoker` (constat R1 de l'audit : `ALTER VIEW … SET (security_invoker = true)` sur six vues — `ent_dossier_orphelins_v`, `ent_eleve_lien_actif`, `ent_eleve_lien_communicant`, `ent_eleve_lien_sollicitable`, `ent_inscription_offre_occupation`, `ent_personne_divergence_compte_v` — pour que la RLS d'établissement s'applique avec les droits de l'appelant). Idempotente, sans effet sur les colonnes, sans nouvelle table. Au-dessus de 6434 ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6435**.
+
+**6436** `audit_majorite_precision_29_fevrier` (constat P2-1 de la passe 2 : `ent_eleve_majorite_le` donne le 1er mars pour un 29 février ; nouvelle fonction `ent_eleve_est_majeur(naissance, précision, statut, jour)` qui remplace les 14 calculs `date_naissance + 18 ans` bruts ; date imprécise, contestée ou inconnue => mineur). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6436**. Sans table.
+
 ### Socle 26, lot B0 (2026-12-06)
 **2610** `bourses_b0_campagnes_dossiers` (campagnes par année scolaire, dossiers de bourse avec statuts `demande` / `instruction` / `accordee` / `refusee` / `annulee`, un seul dossier actif par élève et par campagne, historique en ajout seul ; gardes : jamais de suppression, élève et campagne figés, refusé et annulé définitifs, accordé seulement annulable, version +1). Plage 2600–2619 du socle 26. Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé. 3 tables d'établissement avec RLS (+3 au compteur du test RLS). `brs_dossier` est classée `Reste` au registre de fusion des élèves.
 

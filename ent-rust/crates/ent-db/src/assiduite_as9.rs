@@ -447,7 +447,7 @@ impl PgEnt {
                                 AND (l.est_payeur OR l.autorite_parentale))
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                  WHERE ec.etablissement_id = e.etablissement_id AND ec.eleve_id = e.id AND ec.user_id = $3
-                                   AND e.date_naissance IS NOT NULL AND e.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))",
+                                   AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui())))",
         )
         .bind(etab)
         .bind(eleve)
