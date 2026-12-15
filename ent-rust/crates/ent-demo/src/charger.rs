@@ -1382,12 +1382,12 @@ pub async fn charger_notes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
             .map_err(etape("périodes du cours"))?;
         if let Some(p) = periodes.iter().find(|p| p.date_debut <= body.date_eval && body.date_eval <= p.date_fin) {
             let cle = (cours_id, p.id);
-            if !existantes.contains_key(&cle) {
+            if let std::collections::hash_map::Entry::Vacant(vide) = existantes.entry(cle) {
                 let g = ent
                     .eva_v3_grille_for_actor(etab, prof, &role, cours_id, p.id, jour, maintenant)
                     .await
                     .map_err(etape("évaluations existantes"))?;
-                existantes.insert(cle, g.evaluations.into_iter().map(|e| (e.titre, e.date_eval)).collect());
+                vide.insert(g.evaluations.into_iter().map(|e| (e.titre, e.date_eval)).collect());
             }
             if existantes[&cle].iter().any(|(t, d)| *t == body.titre && *d == body.date_eval) {
                 continue;
