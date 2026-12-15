@@ -1119,6 +1119,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2342_publications_an1a_socle"),
     // Socle 17, lot AN2a : validation à quatre yeux, programmation, expiration, épingle, corrections par version.
     m!("2343_publications_an2a_cycle"),
+    // Socle 38 examens, lot EX16 (2775, centre d'examen : listes reçues, chaîne des sujets nationaux, purge, journal de lecture des aménagements ; **fin de tableau**, règle 38).
+    m!("2775_examens_ex16_centre"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

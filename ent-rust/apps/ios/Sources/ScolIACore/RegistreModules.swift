@@ -19,6 +19,7 @@ public enum RegistreModules {
             .internatNuit,
             .personnesAutorisees,
             .sorties,
+            .surveillanceExamen,
             declarationNotifications,
             declarationRencontres,
             DossierAssiduiteModule.declaration,

@@ -21,6 +21,7 @@ object RegistreModules {
         DECLARATION_INTERNAT_NUIT,
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
+        DECLARATION_SURVEILLANCE_EXAMEN,
         declarationNotifications,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
