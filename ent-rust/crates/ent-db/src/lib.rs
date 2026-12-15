@@ -1144,6 +1144,8 @@ mod tests_inclusion_in0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_pool_jit;
+#[cfg(all(test, feature = "labo"))]
 mod tests_sante_s2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s2b;
