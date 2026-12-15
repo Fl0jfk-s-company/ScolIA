@@ -6,8 +6,9 @@
 //! par le relais `/web/api` ; le contenu ne transite jamais par le code de l'écran.
 
 use ent_types::documents_coffre::{
-    AccuseDto, FiltreCoffreDto, LigneCoffreDto, MiseADispositionDto, MotifDto, NonOuvertDto,
-    RetraitDto,
+    AccuseDto, DestinataireDto, DestinatairePossibleDto, FiltreCoffreDto, FiltreRegistreDto,
+    LigneCoffreDto, LigneRegistreDto, MettreADispositionDto, MiseADispositionDto, MotifDto,
+    NonOuvertDto, RetraitDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -41,6 +42,33 @@ pub fn requete_coffre(f: &FiltreCoffreDto) -> String {
     }
 }
 
+/// Chaîne de requête du registre (paramètres vides omis, valeurs encodées).
+pub fn requete_registre(f: &FiltreRegistreDto) -> String {
+    let mut p: Vec<String> = Vec::new();
+    if let Some(e) = f.eleve_id {
+        p.push(format!("eleve_id={e}"));
+    }
+    if let Some(n) = f
+        .nature_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        p.push(format!("nature_code={}", encoder_requete(n)));
+    }
+    if let Some(e) = f.etat.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        p.push(format!("etat={}", encoder_requete(e)));
+    }
+    if let Some(l) = f.limite {
+        p.push(format!("limite={l}"));
+    }
+    if p.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", p.join("&"))
+    }
+}
+
 /// Adresse du PDF d'une mise à disposition (ouverture : le serveur journalise le premier accès).
 pub fn lien_fichier_coffre(mise_a_disposition_id: Uuid) -> String {
     format!("{PREFIXE_RELAIS}/documents/coffre/{mise_a_disposition_id}/fichier")
@@ -59,6 +87,44 @@ impl ApiClient {
     pub async fn coffre_liste(&self, f: &FiltreCoffreDto) -> Result<Vec<LigneCoffreDto>, ApiError> {
         let chemin = format!("/documents/coffre{}", requete_coffre(f));
         self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /documents/registre` : les documents émis (titre neutre hors droit du domaine).
+    pub async fn coffre_registre(
+        &self,
+        f: &FiltreRegistreDto,
+    ) -> Result<Vec<LigneRegistreDto>, ApiError> {
+        let chemin = format!("/documents/registre{}", requete_registre(f));
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /documents/{id}/destinataires` : les destinataires possibles (aide ; le serveur relit les droits à l'envoi).
+    pub async fn coffre_destinataires(
+        &self,
+        document_id: Uuid,
+    ) -> Result<Vec<DestinatairePossibleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/documents/{document_id}/destinataires"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /documents/{id}/mises-a-disposition` : mettre un document émis à disposition d'un destinataire.
+    pub async fn coffre_mettre_a_disposition(
+        &self,
+        document_id: Uuid,
+        destinataire: DestinataireDto,
+    ) -> Result<MiseADispositionDto, ApiError> {
+        let corps = serde_json::to_value(MettreADispositionDto { destinataire })
+            .unwrap_or_else(|_| json!({}));
+        self.appel(
+            Methode::Post,
+            &format!("/documents/{document_id}/mises-a-disposition"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `GET /documents/{id}/accuses` : qui a reçu et ouvert le document (personnel, registre des documents).
@@ -144,6 +210,33 @@ mod tests {
             ..FiltreCoffreDto::default()
         };
         assert_eq!(requete_coffre(&g), format!("?eleve_id={e}"));
+    }
+
+    #[test]
+    fn le_registre_filtre_par_eleve_et_encode_les_valeurs() {
+        assert_eq!(requete_registre(&FiltreRegistreDto::default()), "");
+        let e = Uuid::from_u128(3);
+        let f = FiltreRegistreDto {
+            eleve_id: Some(e),
+            nature_code: Some(" eleve.certificat ".into()),
+            etat: Some("".into()),
+            limite: Some(50),
+        };
+        assert_eq!(
+            requete_registre(&f),
+            format!("?eleve_id={e}&nature_code=eleve.certificat&limite=50")
+        );
+    }
+
+    #[test]
+    fn le_destinataire_part_au_format_du_serveur() {
+        let e = Uuid::from_u128(5);
+        let v = serde_json::to_value(MettreADispositionDto {
+            destinataire: DestinataireDto::Eleve(e),
+        })
+        .unwrap();
+        assert_eq!(v["destinataire"]["type"], "eleve");
+        assert_eq!(v["destinataire"]["id"], e.to_string());
     }
 
     #[test]
