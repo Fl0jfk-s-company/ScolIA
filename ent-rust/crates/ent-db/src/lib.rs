@@ -474,6 +474,8 @@ pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
+pub mod postbac_pba4;
+pub mod postbac_ref;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
 /// Socle 36, lot SO2 : information préoccupante et signalement au procureur.
@@ -1318,6 +1320,8 @@ mod tests_postbac_pba5;
 mod tests_postbac_pba1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so1;
 #[cfg(all(test, feature = "labo"))]

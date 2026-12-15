@@ -82,6 +82,7 @@ mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
+mod postbac;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
@@ -296,6 +297,11 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use postbac::{
+    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
+    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
+    UnitePostbac,
+};
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
     DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,

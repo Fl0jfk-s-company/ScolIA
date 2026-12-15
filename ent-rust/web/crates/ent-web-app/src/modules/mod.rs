@@ -84,6 +84,7 @@ pub mod personnels_missions;
 pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
+pub mod postbac;
 pub mod protections;
 pub mod publications;
 pub mod recherche;
