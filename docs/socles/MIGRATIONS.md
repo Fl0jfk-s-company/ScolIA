@@ -98,7 +98,7 @@ Migration **295** `eleve_identite_jour_etablissement` (déclencheur de projectio
 | 302–309 | socle 3 I2 (campagnes, dossiers) | `ent-socle-inscriptions-i2` | en cours |
 | 330–339 | socle 5 S0–S1 (structure, objet « cours ») | `ent-socle-structure-s0-s1` | en cours |
 | 3800–3899 | socle 8 notifications (conception) | — | réservé |
-| 3900–3999 | socle 9 interopérabilité (conception) | `ent-socle-interop-conception` | réservé |
+| 3900–3999 | socle 9 interopérabilité (conception) | `ent-socle-interop-conception` | **3900–3903 consommées** (code) : 3900 paramétrage (profil, degrés, connecteurs, canaux), 3901 réceptions, lots, étapes (colonne `analyse_statut`, `analyse` est un mot réservé), 3902 enregistrements et rejets, 3903 correspondances confirmées et empreintes de la mémoire de la source ; en fin de tableau (règle 38) ; 3904–3914 attribuées, le reste réservé |
 
 ## Mise à jour du 2026-11-08 (conception du socle 9)
 | Plage | Attribution | Branche | État |

@@ -1150,6 +1150,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Audit 2026-12-11 (passe 2), P2-1 : majorité (précision de la date, 29 février). **Fin de tableau**, règle 38 ;
     // `MIGRATION_TAG` **passe à 6436**.
     m!("6436_audit_majorite_precision_29_fevrier"),
+    // Socle 9, lot X2a : correspondances confirmées, mémoire de la source (empreintes). **Fin de tableau**, règle 38.
+    m!("3903_echanges_correspondance"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
