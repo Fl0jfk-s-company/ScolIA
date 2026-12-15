@@ -1,8 +1,8 @@
 import Foundation
 
-// Orientation (socle 37), lecture seule pour l'élève et la famille. Miroir de `Orientation.kt` : la rencontre obligatoire (3e, 2de)
+// Orientation (socle 37) : lecture pour l'élève et la famille, réponse de la famille à la rencontre. Miroir de `Orientation.kt` : la rencontre obligatoire (3e, 2de)
 // et les entretiens d'orientation. La famille ne lit jamais les points abordés, seulement les suites que l'équipe a partagées
-// (R-OR20). Réponses, vœux et carnet restent sur le web (D-003). Décodé avec `.convertFromSnakeCase`.
+// (R-OR20). Seule écriture : la réponse de la famille à la date proposée ; vœux et carnet restent sur le web (D-003). Décodé avec `.convertFromSnakeCase`.
 
 public struct RencontreOrientation: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -48,6 +48,11 @@ public struct EntretienOrientation: Decodable, Equatable, Identifiable, Sendable
     }
 }
 
+struct ReponseRencontreBody: Encodable, Sendable {
+    let accepte: Bool
+    let motif: String?
+}
+
 public extension Module {
     static let orientation = Module(id: "orientation", titre: "Orientation", ordre: 197, symbole: "list.bullet")
 }
@@ -55,11 +60,19 @@ public extension Module {
 public enum CheminsOrientation {
     public static func rencontres(_ eleve: String) -> String { "/orientation/eleves/\(seg(eleve))/rencontres" }
     public static func entretiens(_ eleve: String) -> String { "/orientation/eleves/\(seg(eleve))/entretiens" }
+    public static func reponse(_ rencontre: String) -> String { "/orientation/rencontres/\(seg(rencontre))/reponse" }
 }
 
 public extension ApiClient {
     func rencontresOrientation(_ eleve: String) async throws -> [RencontreOrientation] { try await get(CheminsOrientation.rencontres(eleve)) }
     func entretiensOrientation(_ eleve: String) async throws -> [EntretienOrientation] { try await get(CheminsOrientation.entretiens(eleve)) }
+
+    /// `POST /orientation/rencontres/{id}/reponse` (204) : la famille accepte la date proposée, ou la décline avec un motif.
+    func repondreRencontreOrientation(_ id: String, accepte: Bool, motif: String? = nil, cle: String? = nil) async throws {
+        let m = motif?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let corps = try Self.encodeur.encode(ReponseRencontreBody(accepte: accepte, motif: (m?.isEmpty ?? true) ? nil : m))
+        _ = try await envoyer("POST", CheminsOrientation.reponse(id), corps: corps, cle: cle)
+    }
 }
 
 public enum Orientation {
@@ -88,6 +101,15 @@ public enum Orientation {
         case "annule": return "Annulé"
         default: return etat
         }
+    }
+
+    /// Seule une rencontre dont une date est proposée appelle une réponse, et seule la famille la donne.
+    public static func repondable(_ r: RencontreOrientation, profil: Profil) -> Bool { profil == .famille && r.etat == "proposee" }
+
+    /// Un refus porte un motif de 500 caractères au plus (le serveur juge aussi).
+    public static func motifValide(_ motif: String) -> Bool {
+        let m = motif.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !m.isEmpty && m.count <= 500
     }
 
     /// Les suites ne s'affichent que si l'équipe les a partagées.

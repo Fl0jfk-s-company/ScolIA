@@ -51,4 +51,26 @@ class OrientationTest {
         assertFalse(d.visiblePour(ctx(Profil.PERSONNEL)))
         assertTrue(RegistreModules.declarations.any { it.module == Orientation.MODULE })
     }
+
+    @Test
+    fun reponse_de_la_famille_a_la_rencontre() = runTest {
+        val s = FauxServeur(mapOf("POST /orientation/rencontres/r%201/reponse" to ReponseHttp(204, "")))
+        val c = client(s)
+        c.repondreRencontreOrientation("r 1", true, null, "k1")
+        c.repondreRencontreOrientation("r 1", false, "  Je suis absent ce jour-là  ", "k2")
+        assertEquals(2, s.recues.size)
+        assertTrue(s.recues[0].corps!!.contains("\"accepte\":true"))
+        assertTrue(s.recues[1].corps!!.contains("\"motif\":\"Je suis absent ce jour-là\""))
+    }
+
+    @Test
+    fun seule_la_famille_repond_a_une_date_proposee() {
+        val proposee = RencontreOrientation(id = "r", etat = "proposee")
+        assertTrue(Orientation.repondable(proposee, Profil.FAMILLE))
+        assertFalse(Orientation.repondable(proposee, Profil.ELEVE))
+        assertFalse(Orientation.repondable(RencontreOrientation(id = "r", etat = "confirmee"), Profil.FAMILLE))
+        assertFalse(Orientation.motifValide("   "))
+        assertTrue(Orientation.motifValide("Indisponible"))
+        assertFalse(Orientation.motifValide("x".repeat(501)))
+    }
 }
