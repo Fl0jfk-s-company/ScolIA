@@ -179,8 +179,11 @@ pub(crate) fn aggregate_str(a: AggregateKind) -> &'static str {
         AggregateKind::Documents => "documents",
         AggregateKind::Espace => "espace",
         AggregateKind::Discipline => "discipline",
+        AggregateKind::Examen => "examen",
+        AggregateKind::Orientation => "orientation",
         AggregateKind::Accueil => "accueil",
         AggregateKind::Conseil => "conseil",
+        AggregateKind::Apprentissage => "apprentissage",
     }
 }
 
@@ -255,8 +258,11 @@ pub(crate) fn parse_aggregate(s: &str) -> AggregateKind {
         "documents" => AggregateKind::Documents,
         "espace" => AggregateKind::Espace,
         "discipline" => AggregateKind::Discipline,
+        "examen" => AggregateKind::Examen,
+        "orientation" => AggregateKind::Orientation,
         "accueil" => AggregateKind::Accueil,
         "conseil" => AggregateKind::Conseil,
+        "apprentissage" => AggregateKind::Apprentissage,
         _ => AggregateKind::Eleve,
     }
 }

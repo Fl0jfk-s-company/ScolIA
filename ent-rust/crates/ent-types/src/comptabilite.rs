@@ -358,3 +358,101 @@ pub struct RealiseDto {
     pub charges_non_reparties_centimes: i64,
     pub produits_non_repartis_centimes: i64,
 }
+
+// ── Budget (lot CG2, §10) ───────────────────────────────────────────────────────────────────────────────────────
+
+/// Corps de `POST /comptabilite/budgets` (`budget.preparer`) : crée la première version d'un exercice, ou une **décision modificative**
+/// (nouvelle version copiée de la dernière version votée) quand l'exercice a déjà un budget voté.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerBudgetBody {
+    pub exercice_id: Uuid,
+    pub libelle: String,
+    /// Première version seulement : copier le réalisé de l'exercice précédent (comptes de charge et de produit) comme point de départ.
+    #[serde(default)]
+    pub partir_du_realise_precedent: bool,
+}
+
+/// Corps de `PUT /comptabilite/budgets/{id}/lignes` (`budget.preparer`) : fixe le montant d'un compte (0 retire la ligne).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LigneBudgetBody {
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+}
+
+/// Corps de `POST /comptabilite/budgets/{id}/voter` (`budget.voter`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoterBudgetBody {
+    pub date_vote: NaiveDate,
+    /// Instance qui a voté (conseil d'administration de l'OGEC, de l'EPLE…).
+    pub instance: String,
+    /// Référence de la délibération (socle 46), facultative.
+    #[serde(default)]
+    pub deliberation_ref: Option<String>,
+}
+
+/// Une version de budget, sans ses lignes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetDto {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub version: i32,
+    /// `initial` ou `rectificatif`.
+    pub nature: String,
+    /// `brouillon`, `propose` ou `vote`.
+    pub etat: String,
+    pub libelle: String,
+    pub date_vote: Option<NaiveDate>,
+    pub instance: Option<String>,
+    pub deliberation_ref: Option<String>,
+    pub total_charges_centimes: i64,
+    pub total_produits_centimes: i64,
+}
+
+/// Ligne d'un budget : un compte de charge ou de produit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneBudgetDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub classe: i16,
+    pub montant_centimes: i64,
+    pub commentaire: Option<String>,
+}
+
+/// Une version et ses lignes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetDetailDto {
+    pub budget: BudgetDto,
+    pub lignes: Vec<LigneBudgetDto>,
+}
+
+/// Suivi d'un compte : budget voté, réalisé sur les écritures **validées**, disponible, taux et alerte (80 % puis 100 %).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviBudgetLigneDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub classe: i16,
+    pub vote_centimes: i64,
+    pub realise_centimes: i64,
+    /// Voté − réalisé (négatif : dépassement).
+    pub disponible_centimes: i64,
+    /// Réalisé / voté en pour cent entier ; `None` sans montant voté.
+    pub taux_pour_cent: Option<i64>,
+    /// `ok`, `alerte_80` (au moins 80 %), `depasse` (au moins 100 %) ou `hors_budget` (réalisé sans ligne votée).
+    pub niveau: String,
+}
+
+/// Suivi d'un exercice sur son budget courant (dernière version votée).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviBudgetDto {
+    pub budget: Option<BudgetDto>,
+    pub lignes: Vec<SuiviBudgetLigneDto>,
+    pub vote_charges_centimes: i64,
+    pub realise_charges_centimes: i64,
+    pub vote_produits_centimes: i64,
+    pub realise_produits_centimes: i64,
+}

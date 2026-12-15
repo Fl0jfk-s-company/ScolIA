@@ -691,7 +691,8 @@ fn domaine_psy() {
 fn specs_domaine_documents() -> Vec<Spec> {
     vec![
             // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
-            lire("documents-liste", "/eleves/{eleve}/documents", TOUS, STAFF_HORS_PROF),
+            // SO0 (R-SOC32) : la psychologue ne lit pas le dossier de tous les élèves, donc pas leurs documents.
+            lire("documents-liste", "/eleves/{eleve}/documents", &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]),
             lire("document-fichier", "/documents/{doc}/fichier",
                 &[Admin, Direction, Administratif, Parent, Eleve], &[]),
             // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
@@ -1435,6 +1436,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/inscriptions/invitations/accepter"),
     // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
+    // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
+    // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}/livret"),
+    ("POST", "/apprentissage/maitre/{jeton}/livret"),
+    ("GET", "/apprentissage/maitre/{jeton}/visites"),
+    ("POST", "/apprentissage/maitre/{jeton}/visites/{id}/confirmer"),
+    ("GET", "/apprentissage/maitre/{jeton}/entretiens"),
+    ("POST", "/apprentissage/maitre/{jeton}/entretiens/{id}/signer"),
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];
@@ -2076,7 +2085,8 @@ fn specs_domaine_annuaire_et_vie_scolaire_famille() -> Vec<Spec> {
                 STAFF_HORS_PROF) },
             // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
             // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
-            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Psy, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy]),
+            // Socle 36, SO0 (R-SOC32) : la psychologue ne lit pas le journal de vie scolaire.
+            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere]),
             // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
     ]
 }

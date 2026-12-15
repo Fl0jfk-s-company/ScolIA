@@ -207,4 +207,94 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `GET /comptabilite/budgets?exercice=…` : les versions du budget d'un exercice.
+    pub async fn cg_budgets(&self, exercice: Uuid) -> Result<Vec<BudgetDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/budgets?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/budgets` : première version, ou décision modificative.
+    pub async fn cg_creer_budget(&self, b: &CreerBudgetBody) -> Result<BudgetDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/budgets", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /comptabilite/budgets/{id}`.
+    pub async fn cg_budget(&self, id: Uuid) -> Result<BudgetDetailDto, ApiError> {
+        self.appel(Methode::Get, &format!("/comptabilite/budgets/{id}"), None)
+            .await
+    }
+
+    /// `GET /comptabilite/budgets/suivi?exercice=…` : voté, réalisé, disponible, taux.
+    pub async fn cg_budget_suivi(&self, exercice: Uuid) -> Result<SuiviBudgetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/budgets/suivi?exercice={exercice}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/budgets/{id}/lignes` : fixe le montant d'un compte (0 retire la ligne).
+    pub async fn cg_budget_ligne(
+        &self,
+        id: Uuid,
+        b: &LigneBudgetBody,
+    ) -> Result<BudgetDetailDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/budgets/{id}/lignes"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/budgets/{id}/proposer`.
+    pub async fn cg_budget_proposer(&self, id: Uuid) -> Result<BudgetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/proposer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/budgets/{id}/renvoyer` : retour en brouillon.
+    pub async fn cg_budget_renvoyer(&self, id: Uuid) -> Result<BudgetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/renvoyer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/budgets/{id}/voter`.
+    pub async fn cg_budget_voter(
+        &self,
+        id: Uuid,
+        b: &VoterBudgetBody,
+    ) -> Result<BudgetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/voter"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `DELETE /comptabilite/budgets/{id}` : supprime un brouillon.
+    pub async fn cg_budget_supprimer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/comptabilite/budgets/{id}"),
+            None,
+        )
+        .await
+    }
 }

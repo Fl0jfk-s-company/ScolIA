@@ -14,6 +14,8 @@ import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.EntreeCache
+import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.LecteurHorsLigne
@@ -105,6 +107,40 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+
+    /**
+     * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
+     * (R-AS32). Lu au démarrage, réécrit après chaque geste ou envoi.
+     */
+    val journalAppel = JournalAppelHorsLigne()
+
+    fun enregistrerJournalAppel() {
+        if (journalAppel.nbEnAttente() == 0) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        val minuit = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        cache.ecrire(CLE_JOURNAL_APPEL, EntreeCache(journalAppel.exporter(), maintenant, minuit))
+    }
+
+    private fun relireJournalAppel() {
+        val e = cache.lire(CLE_JOURNAL_APPEL) ?: return
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+            return
+        }
+        try {
+            journalAppel.importer(e.json)
+        } catch (x: Exception) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+        }
+    }
+
+    private fun effacerJournalAppel() {
+        journalAppel.toutEffacer()
+        cache.effacer(CLE_JOURNAL_APPEL)
+    }
     var lecteur: LecteurHorsLigne? = null
         private set
     private var service: ServiceConnexion? = null
@@ -121,6 +157,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     init {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
+        relireJournalAppel()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
             configurer(it)
@@ -219,6 +256,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             s?.deconnexion() // révocation côté serveur au mieux (le jeton est lu avant effacement)
             coffre.effacer()
+            effacerJournalAppel()
             cache.toutEffacer()
             MemoirePushPrefs(getApplication(), r.baseUrl).effacer()
         }
@@ -285,12 +323,14 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     fun deconnexion() = action {
+        effacerJournalAppel()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
     }
 
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
+        effacerJournalAppel()
         service?.oublier()
         etat = EtatConnexion.Deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
@@ -316,3 +356,5 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"

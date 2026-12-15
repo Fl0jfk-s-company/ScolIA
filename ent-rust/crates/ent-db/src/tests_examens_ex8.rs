@@ -1,0 +1,105 @@
+//! Socle 38 examens, lot EX8 : copies, répartition, anonymat, éprouvés contre PostgreSQL.
+
+use super::tests_sante_s3::{interdit, labo, refus};
+use crate::examens_ex2::{CiblePublic, NouvelleEpreuve, NouvelleSession};
+use crate::examens_ex3::NouvelleSalle;
+use crate::examens_ex6::{Emargement, Sortie};
+use crate::service::{EntDbError, RefusMetier};
+use chrono::{DateTime, NaiveDate, Utc};
+use uuid::Uuid;
+
+fn conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
+    matches!(r, Err(EntDbError::Refus(RefusMetier::Conflit, _)))
+}
+
+#[tokio::test]
+async fn ex8_copies_repartition_anonymat() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (adm, cpe, par, prof) = (cast.administratif.user_id, cast.cpe.user_id, cast.parent_lea.user_id, cast.prof.user_id);
+    let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
+    ent.referentiel_annee_courante_assuree(etab).await.unwrap();
+    let pool = ent.pool_verif();
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    let (debut_an, fin_an): (NaiveDate, NaiveDate) = sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab).fetch_one(pool).await.unwrap();
+    let midi = DateTime::<Utc>::from_naive_utc_and_offset(jour.and_hms_opt(11, 0, 0).unwrap(), Utc);
+    let sid = ent.examens_session_creer_for_actor(etab, adm, "administratif", NouvelleSession {
+        annee_id: None, nature: "interne".into(), gabarit_code: None, titre: format!("C-{}", &Uuid::new_v4().simple().to_string()[..8]),
+        du: jour.max(debut_an), au: jour.min(fin_an).max(jour.max(debut_an)), responsable_user_id: None, regle_notes: None }).await.unwrap();
+    let ep = ent.examens_epreuve_ajouter_for_actor(etab, adm, "administratif", sid, NouvelleEpreuve {
+        matiere_id: None, libelle: "Français".into(), nature: "ecrit".into(), debut: midi, duree_minutes: 60, materiel: None, anonymat: Some(true) }).await.unwrap();
+    for e in [lea, tom] {
+        ent.examens_public_ajouter_for_actor(etab, adm, "administratif", ep, CiblePublic { niveau_id: None, classe_id: None, groupe_id: None, eleve_id: Some(e) }).await.unwrap();
+    }
+    let site = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_site (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, 'Site EX8')").bind(site).bind(etab).bind(format!("EX8-{}", &site.simple().to_string()[..8])).execute(pool).await.unwrap();
+    let salle_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_salle (id, etablissement_id, code, libelle, capacite, actif, site_id, created_by_user_id) VALUES ($1, $2, $3, 'Salle EX8', 30, true, $4, $5)")
+        .bind(salle_id).bind(etab).bind(format!("EX8-{}", &salle_id.simple().to_string()[..8])).bind(site).bind(adm).execute(pool).await.unwrap();
+    let salle = ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id, capacite_utile: Some(10), a_part: false, responsable_user_id: None }).await.unwrap();
+    ent.examens_placement_appliquer_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    let cands = ent.examens_candidats_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert_eq!(cands.len(), 2);
+
+    // Droits : seule la gestion ouvre, répartit, suit et lève.
+    for (u, r) in [(cpe, "cpe"), (par, "parent"), (prof, "prof")] {
+        assert!(interdit(ent.examens_copies_ouvrir_for_actor(etab, u, r, ep).await), "{r}");
+        assert!(interdit(ent.examens_copies_for_actor(etab, u, r, ep).await), "{r}");
+        assert!(interdit(ent.examens_copies_repartir_for_actor(etab, u, r, ep, vec![prof]).await), "{r}");
+        assert!(interdit(ent.examens_anonymat_lever_for_actor(etab, u, r, ep).await), "{r}");
+    }
+    assert!(interdit(ent.examens_mes_copies_for_actor(etab, par, "parent", ep).await));
+
+    // Aucune copie tant qu'aucune n'est rendue ; puis deux rendues.
+    assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 0);
+    for c in &cands {
+        ent.examens_emarger_for_actor(etab, adm, "administratif", c.id, Emargement { statut: "present".into(), heure: None }).await.unwrap();
+        ent.examens_sortie_for_actor(etab, adm, "administratif", c.id, Sortie { heure: None, copie_rendue: true, abandon: false }).await.unwrap();
+    }
+    assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 2);
+    assert_eq!(ent.examens_copies_ouvrir_for_actor(etab, adm, "administratif", ep).await.unwrap(), 0, "idempotent");
+    let comptage = ent.examens_copies_comptage_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(comptage.iter().any(|c| c.salle_epreuve_id == salle && c.presents == 2 && c.copies == 2));
+
+    // Anonymat : numéros à six chiffres distincts, aucune identité, même pour la gestion.
+    let l = ent.examens_copies_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert_eq!(l.len(), 2);
+    assert!(l.iter().all(|c| c.eleve_id.is_none() && c.numero_anonyme.as_deref().is_some_and(|n| n.len() == 6) && c.etat == "rendue"));
+    assert_ne!(l[0].numero_anonyme, l[1].numero_anonyme);
+    assert!(conflit(ent.examens_anonymat_lever_for_actor(etab, adm, "administratif", ep).await), "copies non corrigées");
+
+    // Répartition : un correcteur non membre du personnel est refusé ; deux correcteurs se partagent équitablement.
+    assert!(refus(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![par]).await));
+    assert!(refus(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![]).await));
+    assert_eq!(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![prof, cpe]).await.unwrap(), 2);
+    assert_eq!(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![prof, cpe]).await.unwrap(), 0);
+    let mienne = ent.examens_mes_copies_for_actor(etab, prof, "prof", ep).await.unwrap();
+    let sienne = ent.examens_mes_copies_for_actor(etab, cpe, "cpe", ep).await.unwrap();
+    assert_eq!((mienne.len(), sienne.len()), (1, 1));
+    assert!(mienne[0].eleve_id.is_none(), "le correcteur ne voit pas l'élève");
+    assert!(mienne[0].numero_anonyme.is_some());
+    assert!(ent.examens_mes_copies_for_actor(etab, adm, "administratif", ep).await.unwrap().is_empty());
+
+    // Correction : seul le correcteur désigné déclare ; réaffectation tant que non corrigée.
+    let (cm, cs) = (mienne[0].id, sienne[0].id);
+    assert!(interdit(ent.examens_copie_corrigee_for_actor(etab, cpe, cm).await), "pas la copie d'un autre");
+    assert!(interdit(ent.examens_copie_corrigee_for_actor(etab, par, cm).await));
+    ent.examens_copie_reaffecter_for_actor(etab, adm, "administratif", cs, prof).await.unwrap();
+    assert!(refus(ent.examens_copie_reaffecter_for_actor(etab, adm, "administratif", cs, par).await));
+    ent.examens_copie_corrigee_for_actor(etab, prof, cm).await.unwrap();
+    assert!(conflit(ent.examens_copie_corrigee_for_actor(etab, prof, cm).await));
+    assert!(conflit(ent.examens_copie_reaffecter_for_actor(etab, adm, "administratif", cm, cpe).await), "corrigée : plus de réaffectation");
+    assert!(conflit(ent.examens_anonymat_lever_for_actor(etab, adm, "administratif", ep).await), "il reste une copie à corriger");
+    ent.examens_copie_corrigee_for_actor(etab, prof, cs).await.unwrap();
+
+    // Copie perdue : définitive ; puis levée de l'anonymat, une fois, qui montre les identités.
+    ent.examens_copie_perdue_for_actor(etab, adm, "administratif", cs).await.unwrap();
+    assert!(conflit(ent.examens_copie_perdue_for_actor(etab, adm, "administratif", cs).await));
+    assert!(sqlx::query("DELETE FROM ent_exa_copie").execute(pool).await.is_err());
+    assert!(sqlx::query("UPDATE ent_exa_copie SET numero_anonyme = '000000' WHERE id = $1").bind(cm).execute(pool).await.is_err(), "numéro figé");
+    ent.examens_anonymat_lever_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(conflit(ent.examens_anonymat_lever_for_actor(etab, adm, "administratif", ep).await));
+    let l = ent.examens_copies_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(l.iter().all(|c| c.eleve_id.is_some()), "identités visibles après la levée");
+    assert!(ent.examens_mes_copies_for_actor(etab, prof, "prof", ep).await.unwrap().iter().all(|c| c.eleve_id.is_some()));
+}

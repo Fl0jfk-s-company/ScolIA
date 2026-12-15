@@ -61,6 +61,13 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/balance", get(balance))
+        .route("/comptabilite/budgets", get(budgets).post(creer_budget))
+        .route("/comptabilite/budgets/suivi", get(suivi_budget))
+        .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
+        .route("/comptabilite/budgets/{id}/lignes", put(ligne_budget))
+        .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
+        .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))
+        .route("/comptabilite/budgets/{id}/voter", post(voter_budget))
 }
 
 #[derive(Deserialize)]
@@ -411,6 +418,132 @@ async fn realise(
     Ok(Json(
         st.ent
             .cg_realise_a(s.etablissement_id, s.user_id, &s.role, f.exercice, &f.axe)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Budget (lot CG2) ────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Les versions du budget d'un exercice (`budget.lire`).
+async fn budgets(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExercice>,
+) -> Res<Json<Vec<BudgetDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_budgets_a(s.etablissement_id, s.user_id, &s.role, f.exercice)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Crée la première version, ou une décision modificative copiée de la dernière version votée (`budget.preparer`).
+async fn creer_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerBudgetBody>,
+) -> Res<(StatusCode, Json<BudgetDto>)> {
+    let dto = st
+        .ent
+        .cg_creer_budget_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// Suivi voté / réalisé / disponible d'un exercice sur son budget courant.
+async fn suivi_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExercice>,
+) -> Res<Json<SuiviBudgetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_suivi_a(s.etablissement_id, s.user_id, &s.role, f.exercice)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BudgetDetailDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_detail_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Supprime un brouillon.
+async fn supprimer_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .cg_budget_supprimer_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fixe le montant d'un compte dans un brouillon (0 retire la ligne).
+async fn ligne_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LigneBudgetBody>,
+) -> Res<Json<BudgetDetailDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_ligne_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn proposer_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BudgetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_proposer_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn renvoyer_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<BudgetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_renvoyer_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Enregistre le vote d'une version proposée (`budget.voter`) : elle est figée.
+async fn voter_budget(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<VoterBudgetBody>,
+) -> Res<Json<BudgetDto>> {
+    Ok(Json(
+        st.ent
+            .cg_budget_voter_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
             .await
             .map_err(map_db)?,
     ))

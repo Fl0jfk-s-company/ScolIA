@@ -142,6 +142,27 @@ async fn comptabilite_http_sans_session_et_sans_droit() {
             "/comptabilite/faits/finances".into(),
             Some(json!({ "du": "2026-09-01", "au": "2026-09-30" })),
         ),
+        ("GET", format!("/comptabilite/budgets?{exercice}"), None),
+        (
+            "POST",
+            "/comptabilite/budgets".into(),
+            Some(json!({ "exercice_id": id, "libelle": "Budget" })),
+        ),
+        ("GET", format!("/comptabilite/budgets/suivi?{exercice}"), None),
+        ("GET", format!("/comptabilite/budgets/{id}"), None),
+        ("DELETE", format!("/comptabilite/budgets/{id}"), None),
+        (
+            "PUT",
+            format!("/comptabilite/budgets/{id}/lignes"),
+            Some(json!({ "compte_numero": "606100", "montant_centimes": 100 })),
+        ),
+        ("POST", format!("/comptabilite/budgets/{id}/proposer"), None),
+        ("POST", format!("/comptabilite/budgets/{id}/renvoyer"), None),
+        (
+            "POST",
+            format!("/comptabilite/budgets/{id}/voter"),
+            Some(json!({ "date_vote": "2026-12-01", "instance": "CA" })),
+        ),
     ];
     for (m, u, c) in &routes {
         assert_eq!(

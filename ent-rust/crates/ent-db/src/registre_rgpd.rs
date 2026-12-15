@@ -61,7 +61,7 @@ pub const TRAITEMENTS_BASE: &[TraitementBase] = &[
         libelle: "Scolarité et dossier de l'élève",
         finalite: "Tenir le dossier de l'élève, sa scolarité, ses responsables et ses coordonnées, pour assurer l'instruction et le suivi.",
         personnes: &["élèves", "responsables légaux"],
-        domaines: &["dossier_eleve", "dossier_personnes", "structure_scolaire"],
+        domaines: &["dossier_eleve", "dossier_personnes", "structure_scolaire", "echanges"],
         lecture: &[DossierLire, ElevesLire, ResponsablesLire, ResponsablesAdressesLire],
         module: None,
     },

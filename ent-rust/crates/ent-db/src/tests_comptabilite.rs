@@ -646,3 +646,93 @@ async fn analytique_axes_fixes_repartition_et_realise() {
         .unwrap();
     invalide(ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![e2.id] }, t(10, 2)).await);
 }
+
+/// Budget en versions (§10, migration 2966) : brouillon, lignes sur comptes 6 et 7, proposition, vote par une autre personne, version
+/// figée, décision modificative, suivi voté / réalisé / disponible avec alerte à 80 %.
+#[tokio::test]
+async fn budget_versions_vote_et_suivi() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    donner(&ent, c.etab, c.sec, &["budget.preparer"]).await;
+    donner(&ent, c.etab, c.compta, &["budget.voter"]).await;
+    let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
+    let a = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 5), fam.id, 90_00, 10_00), false, t(9, 13)).await.unwrap();
+    let b = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), d(2026, 10, 6), fam.id, 45_50, 0), false, t(9, 13)).await.unwrap();
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: vec![a.id, b.id] }, t(9, 14)).await.unwrap();
+
+    // Droits : voter ne permet pas de préparer ; un professeur n'a rien.
+    let corps = CreerBudgetBody { exercice_id: c.exercice, libelle: "Budget 2026-2027".into(), partir_du_realise_precedent: false };
+    assert!(matches!(ent.cg_creer_budget_a(c.etab, c.compta, COMPTA, &corps, t(9, 15)).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.cg_budgets_a(c.etab, cast.prof.user_id, "prof", c.exercice).await, Err(EntDbError::Forbidden)));
+    invalide(ent.cg_creer_budget_a(c.etab, c.sec, SEC, &CreerBudgetBody { libelle: " ".into(), ..corps.clone() }, t(9, 15)).await);
+    invalide(ent.cg_creer_budget_a(c.etab, c.sec, SEC, &CreerBudgetBody { exercice_id: Uuid::new_v4(), ..corps.clone() }, t(9, 15)).await);
+
+    let v1 = ent.cg_creer_budget_a(c.etab, c.sec, SEC, &corps, t(9, 15)).await.unwrap();
+    assert_eq!((v1.version, v1.nature.as_str(), v1.etat.as_str()), (1, "initial", "brouillon"));
+    // Une seule version en cours par exercice.
+    en_conflit(ent.cg_creer_budget_a(c.etab, c.sec, SEC, &corps, t(9, 15)).await);
+    let ligne = |num: &str, m: i64| LigneBudgetBody { compte_numero: num.into(), montant_centimes: m, commentaire: None };
+    invalide(ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("512000", 5_000), t(9, 16)).await);
+    invalide(ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", -1), t(9, 16)).await);
+    invalide(ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("999999", 1), t(9, 16)).await);
+    // Un budget sans ligne ne se propose pas.
+    invalide(ent.cg_budget_proposer_a(c.etab, c.sec, SEC, v1.id, t(9, 16)).await);
+    ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", 16_000), t(9, 16)).await.unwrap();
+    ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("606100", 100_000), t(9, 16)).await.unwrap();
+    // Écraser un montant ne crée pas de doublon ; 0 retire la ligne.
+    ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", 17_000), t(9, 16)).await.unwrap();
+    ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", 16_000), t(9, 16)).await.unwrap();
+    let det = ent.cg_budget_detail_a(c.etab, c.sec, SEC, v1.id).await.unwrap();
+    assert_eq!(det.lignes.len(), 2);
+    assert_eq!((det.budget.total_charges_centimes, det.budget.total_produits_centimes), (100_000, 16_000));
+
+    // Proposé : lignes figées ; renvoyé en brouillon, elles se rouvrent.
+    ent.cg_budget_proposer_a(c.etab, c.sec, SEC, v1.id, t(9, 17)).await.unwrap();
+    en_conflit(ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", 1), t(9, 17)).await);
+    en_conflit(ent.cg_budget_supprimer_a(c.etab, c.sec, SEC, v1.id, t(9, 17)).await);
+    ent.cg_budget_renvoyer_a(c.etab, c.sec, SEC, v1.id, t(9, 17)).await.unwrap();
+    ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("606100", 120_000), t(9, 17)).await.unwrap();
+    // Un brouillon ne se vote pas ; le vote exige le droit, une instance et une date passée.
+    let vote = VoterBudgetBody { date_vote: d(2026, 12, 9), instance: "Conseil d'administration".into(), deliberation_ref: Some("CA-2026-12".into()) };
+    en_conflit(ent.cg_budget_voter_a(c.etab, c.compta, COMPTA, v1.id, &vote, t(9, 18)).await);
+    ent.cg_budget_proposer_a(c.etab, c.sec, SEC, v1.id, t(9, 18)).await.unwrap();
+    assert!(matches!(ent.cg_budget_voter_a(c.etab, c.sec, SEC, v1.id, &vote, t(9, 18)).await, Err(EntDbError::Forbidden)));
+    invalide(ent.cg_budget_voter_a(c.etab, c.compta, COMPTA, v1.id, &VoterBudgetBody { date_vote: d(2026, 12, 20), ..vote.clone() }, t(9, 18)).await);
+    invalide(ent.cg_budget_voter_a(c.etab, c.compta, COMPTA, v1.id, &VoterBudgetBody { instance: "  ".into(), ..vote.clone() }, t(9, 18)).await);
+    let v = ent.cg_budget_voter_a(c.etab, c.compta, COMPTA, v1.id, &vote, t(9, 18)).await.unwrap();
+    assert_eq!((v.etat.as_str(), v.date_vote), ("vote", Some(d(2026, 12, 9))));
+    // Version votée figée, y compris contre le SQL direct (garde de base).
+    en_conflit(ent.cg_budget_ligne_a(c.etab, c.sec, SEC, v1.id, &ligne("706100", 1), t(9, 19)).await);
+    assert!(sqlx::query("UPDATE ent_cg_budget_ligne SET montant_centimes = 1 WHERE etablissement_id = $1 AND budget_id = $2")
+        .bind(c.etab)
+        .bind(v1.id)
+        .execute(ent.pool_verif())
+        .await
+        .is_err());
+
+    // Suivi : 706100 voté 160 €, réalisé 145,50 € = 90 % : alerte à 80 % ; 606100 voté et non réalisé.
+    let suivi = ent.cg_budget_suivi_a(c.etab, c.sec, SEC, c.exercice).await.unwrap();
+    assert_eq!(suivi.budget.as_ref().map(|x| x.version), Some(1));
+    let l = suivi.lignes.iter().find(|l| l.compte_numero == "706100").unwrap();
+    assert_eq!((l.vote_centimes, l.realise_centimes, l.disponible_centimes), (16_000, 14_550, 1_450));
+    assert_eq!((l.taux_pour_cent, l.niveau.as_str()), (Some(90), "alerte_80"));
+    let l = suivi.lignes.iter().find(|l| l.compte_numero == "606100").unwrap();
+    assert_eq!((l.realise_centimes, l.niveau.as_str()), (0, "ok"));
+    // Le rabais (709000) n'a pas de ligne votée : réalisé négatif, jamais « hors budget ».
+    assert!(suivi.lignes.iter().any(|l| l.compte_numero == "709000" && l.realise_centimes == -1_000));
+
+    // Décision modificative : copie de la version votée, une seule à la fois, l'ancienne reste le budget courant.
+    let v2 = ent.cg_creer_budget_a(c.etab, c.sec, SEC, &CreerBudgetBody { libelle: "DM 1".into(), ..corps.clone() }, t(9, 20)).await.unwrap();
+    assert_eq!((v2.version, v2.nature.as_str(), v2.total_charges_centimes), (2, "rectificatif", 120_000));
+    en_conflit(ent.cg_creer_budget_a(c.etab, c.sec, SEC, &corps, t(9, 20)).await);
+    assert_eq!(ent.cg_budget_suivi_a(c.etab, c.sec, SEC, c.exercice).await.unwrap().budget.map(|x| x.version), Some(1));
+    ent.cg_budget_supprimer_a(c.etab, c.sec, SEC, v2.id, t(9, 20)).await.unwrap();
+    assert_eq!(ent.cg_budgets_a(c.etab, c.sec, SEC, c.exercice).await.unwrap().len(), 1);
+    // Journal des gestes en ajout seul.
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE etablissement_id = $1 AND action LIKE 'budget\\_%'")
+        .bind(c.etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(n >= 12, "{n}");
+}

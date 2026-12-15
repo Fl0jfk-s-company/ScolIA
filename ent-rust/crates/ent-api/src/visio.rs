@@ -44,6 +44,22 @@ fn serveur_media() -> Result<(String, LiveKit<TransportUreq>), (StatusCode, Stri
     Ok((url, LiveKit::new(config, TransportUreq::new())))
 }
 
+/// Le rendez-vous `creneau_id` vient d'être annulé : ferme sa salle de visio s'il y en a une ouverte (R-VI3).
+/// Sans serveur média configuré, personne n'a pu entrer : rien à faire. Une erreur ne remonte pas à l'annulation,
+/// déjà acquise ; elle est seulement journalisée.
+pub(crate) async fn fermer_salle_rdv_annule(s: &AppState, etab: Uuid, creneau_id: Uuid) {
+    let Ok((_, media)) = serveur_media() else {
+        return;
+    };
+    if let Err(e) = s
+        .ent
+        .visio_fermer_rdv_annule_a(etab, creneau_id, &media, Utc::now())
+        .await
+    {
+        tracing::warn!(error = ?e, "fermeture de la salle de visio d'un rendez-vous annulé");
+    }
+}
+
 #[derive(Debug, Serialize)]
 struct EntreeDto {
     /// `attente` ou `admis`.

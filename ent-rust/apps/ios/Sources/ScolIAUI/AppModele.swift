@@ -28,6 +28,31 @@ public final class AppModele {
     @ObservationIgnored public let cles = ClesIntention()
     public private(set) var lecteur: LecteurHorsLigne?
 
+    /// AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
+    /// (R-AS32). Relu au démarrage, réécrit après chaque geste ou envoi.
+    public var journalAppel = JournalAppelHorsLigne()
+    private static let cleJournalAppel = "appel.hors_ligne.journal"
+
+    public func enregistrerJournalAppel() {
+        guard journalAppel.nbEnAttente() > 0, let data = try? journalAppel.exporter() else {
+            cache.effacer(Self.cleJournalAppel)
+            return
+        }
+        let maintenant = Date()
+        let minuit = Calendar.current.startOfDay(for: maintenant).addingTimeInterval(24 * 3600)
+        cache.ecrire(Self.cleJournalAppel, EntreeCache(json: data, horodatage: maintenant, expire: minuit))
+    }
+
+    private func relireJournalAppel() {
+        guard let e = cache.lire(Self.cleJournalAppel) else { return }
+        if e.echue(Date()) || (try? journalAppel.importer(e.json)) == nil { cache.effacer(Self.cleJournalAppel) }
+    }
+
+    private func effacerJournalAppel() {
+        journalAppel.toutEffacer()
+        cache.effacer(Self.cleJournalAppel)
+    }
+
     @ObservationIgnored private var service: ServiceConnexion?
     /// Utilisateur courant lisible hors du fil principal (clé du cache hors ligne).
     @ObservationIgnored private let utilisateur = Boite()
@@ -53,6 +78,7 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
+        relireJournalAppel()
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()
@@ -144,6 +170,7 @@ public final class AppModele {
         let s = actif?.id == r.id ? service : nil
         let coffre = CoffreKeychain(etablissement: r.id)
         let c = cache
+        effacerJournalAppel()
         Task {
             await s?.deconnexion() // lit le jeton avant de l'effacer
             coffre.effacer()
@@ -205,6 +232,7 @@ public final class AppModele {
     }
 
     public func deconnexion() {
+        effacerJournalAppel()
         action {
             await self.service?.deconnexion()
             self.etat = .deconnecte
@@ -213,6 +241,7 @@ public final class AppModele {
 
     /// Session refusée (révoquée à distance, expirée) : tout est oublié localement.
     public func sessionPerdue() {
+        effacerJournalAppel()
         service?.oublier()
         etat = .deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
