@@ -453,6 +453,9 @@ pub mod types {
     // Socle 41, lot I7a : bilan de la semaine. Identifiants, dates et compteurs ; jamais de texte.
     /// Bilan hebdomadaire publié aux titulaires par une personne (INT-204) : semaine, nombre de lignes.
     pub const INTERNAT_BILAN_HEBDOMADAIRE: &str = "internat.bilan_hebdomadaire";
+    // Socle 41, lot I9a : nuits du mois transmises au 24. Identifiants, mois et compteurs ; jamais de montant ni de cause.
+    /// Nuits du mois calculées pour la facturation : mois, élèves, versions ajoutées.
+    pub const INTERNAT_NUITS_MOIS: &str = "internat.nuits_mois";
     pub const DISPENSE_VS: &str = "vs.dispense";
     pub const DISPENSE_VS_CLOTURE: &str = "vs.dispense_cloture";
     pub const JOURNAL_ENTREE: &str = "journal.entree";

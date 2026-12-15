@@ -301,6 +301,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_internat_lecture_sensible", &["id"], "journal des lectures sensibles de l'internat en ajout seul : trace d'accès, elle reste sur la fiche lue"),
     r("ent_internat_liaison", &["id"], "fait de liaison jour / nuit codé (jamais supprimé, masquage tracé) : il reste sur la fiche concernée"),
     r("ent_internat_nuit_exceptionnelle", &["id"], "nuit exceptionnelle datée (élève accueilli une nuit de plus) : décision qui reste sur la fiche pour laquelle elle a été prise"),
+    r("ent_internat_nuit_mois", &["id"], "quantités mensuelles transmises à la facturation (versions en ajout seul) : calcul daté qui reste sur la fiche pour laquelle il a été fait"),
     r("ent_internat_perte_droit_fait", &["id"], "faits de perte de droit sur un lien en ajout seul : date immuable de la perte, elle reste sur la fiche concernée"),
     r("ent_internat_preoccupation", &["id"], "ouverture du circuit de préoccupation sans aucun contenu (adulte, élève, instant) en ajout seul : trace qui reste sur la fiche concernée"),
     d("ent_internat_presence", &["id"]),
