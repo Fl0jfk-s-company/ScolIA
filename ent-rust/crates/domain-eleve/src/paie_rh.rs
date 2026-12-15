@@ -347,6 +347,134 @@ pub fn controler_periode(
     a
 }
 
+// ───────────────────────── Recette parallèle (RH5, RH22) : comparaison avec le résultat officiel ─────────────────────────
+
+/// Écart toléré sur une ligne de cotisation (K-RH2 : 0,01 €). Les totaux (K-RH1, K-RH3) se comparent au centime : aucune tolérance.
+pub const TOLERANCE_LIGNE_CENTIMES: i64 = 1;
+
+/// Une ligne d'un bulletin, d'un côté ou de l'autre de la comparaison.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LigneCmp {
+    pub rubrique: String,
+    pub base_centimes: i64,
+    pub montant_sal_centimes: i64,
+    pub montant_pat_centimes: i64,
+}
+
+/// Les montants d'un bulletin que la recette compare.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BulletinCmp {
+    pub brut_centimes: i64,
+    pub net_social_centimes: i64,
+    pub net_imposable_centimes: i64,
+    pub pas_centimes: i64,
+    pub net_a_payer_centimes: i64,
+    pub lignes: Vec<LigneCmp>,
+}
+
+/// Un écart constaté : `critere` vaut `K-RH1`, `K-RH2` ou `K-RH3` ; `champ` est le montant ou `rubrique.base|sal|pat`
+/// (la rubrique seule quand elle manque d'un côté).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EcartCalc {
+    pub critere: &'static str,
+    pub champ: String,
+    pub scolia: Option<i64>,
+    pub officiel: Option<i64>,
+}
+
+impl EcartCalc {
+    /// Écart en centimes (officiel moins ScolIA) ; absent quand une valeur manque d'un côté.
+    pub fn ecart(&self) -> Option<i64> {
+        Some(self.officiel? - self.scolia?)
+    }
+}
+
+fn cumuler(l: &[LigneCmp]) -> std::collections::BTreeMap<&str, (i64, i64, i64)> {
+    let mut m = std::collections::BTreeMap::new();
+    for x in l {
+        let e = m.entry(x.rubrique.as_str()).or_insert((0, 0, 0));
+        e.0 += x.base_centimes;
+        e.1 += x.montant_sal_centimes;
+        e.2 += x.montant_pat_centimes;
+    }
+    m
+}
+
+/// Compare un bulletin de ScolIA et le bulletin officiel du même salarié. Ordre stable : net à payer (K-RH1), brut, net social,
+/// net imposable, PAS (K-RH3), puis les lignes par rubrique (K-RH2). Une rubrique présente d'un seul côté est un écart.
+pub fn comparer_bulletins(scolia: &BulletinCmp, officiel: &BulletinCmp) -> Vec<EcartCalc> {
+    let mut v = Vec::new();
+    let mut total = |critere: &'static str, champ: &str, s: i64, o: i64| {
+        if s != o {
+            v.push(EcartCalc {
+                critere,
+                champ: champ.to_string(),
+                scolia: Some(s),
+                officiel: Some(o),
+            });
+        }
+    };
+    total(
+        "K-RH1",
+        "net_a_payer",
+        scolia.net_a_payer_centimes,
+        officiel.net_a_payer_centimes,
+    );
+    total(
+        "K-RH3",
+        "brut",
+        scolia.brut_centimes,
+        officiel.brut_centimes,
+    );
+    total(
+        "K-RH3",
+        "net_social",
+        scolia.net_social_centimes,
+        officiel.net_social_centimes,
+    );
+    total(
+        "K-RH3",
+        "net_imposable",
+        scolia.net_imposable_centimes,
+        officiel.net_imposable_centimes,
+    );
+    total("K-RH3", "pas", scolia.pas_centimes, officiel.pas_centimes);
+    let (a, b) = (cumuler(&scolia.lignes), cumuler(&officiel.lignes));
+    let mut codes: Vec<&str> = a.keys().chain(b.keys()).copied().collect();
+    codes.sort_unstable();
+    codes.dedup();
+    for r in codes {
+        match (a.get(r), b.get(r)) {
+            (Some(s), Some(o)) => {
+                for (nom, sv, ov) in [("base", s.0, o.0), ("sal", s.1, o.1), ("pat", s.2, o.2)] {
+                    if (sv - ov).abs() > TOLERANCE_LIGNE_CENTIMES {
+                        v.push(EcartCalc {
+                            critere: "K-RH2",
+                            champ: format!("{r}.{nom}"),
+                            scolia: Some(sv),
+                            officiel: Some(ov),
+                        });
+                    }
+                }
+            }
+            (Some(s), None) => v.push(EcartCalc {
+                critere: "K-RH2",
+                champ: r.to_string(),
+                scolia: Some(s.1 + s.2),
+                officiel: None,
+            }),
+            (None, Some(o)) => v.push(EcartCalc {
+                critere: "K-RH2",
+                champ: r.to_string(),
+                scolia: None,
+                officiel: Some(o.1 + o.2),
+            }),
+            (None, None) => {}
+        }
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,5 +698,77 @@ mod tests {
         );
         let petit = var(s, "prime", "retenue", "centimes", 14_000);
         assert!(controler_periode(&[petit], &[c], SEUILS).is_empty());
+    }
+
+    fn bul(net: i64, lignes: Vec<LigneCmp>) -> BulletinCmp {
+        BulletinCmp {
+            brut_centimes: 250_000,
+            net_social_centimes: 200_000,
+            net_imposable_centimes: 205_000,
+            pas_centimes: 10_000,
+            net_a_payer_centimes: net,
+            lignes,
+        }
+    }
+
+    fn lig(r: &str, base: i64, sal: i64, pat: i64) -> LigneCmp {
+        LigneCmp {
+            rubrique: r.into(),
+            base_centimes: base,
+            montant_sal_centimes: sal,
+            montant_pat_centimes: pat,
+        }
+    }
+
+    #[test]
+    fn bulletins_identiques_sans_ecart() {
+        let l = vec![lig("vieillesse", 250_000, 17_000, 21_000)];
+        assert!(comparer_bulletins(&bul(190_000, l.clone()), &bul(190_000, l)).is_empty());
+    }
+
+    #[test]
+    fn net_a_payer_au_centime_et_lignes_a_un_centime() {
+        let s = bul(190_000, vec![lig("vieillesse", 250_000, 17_000, 21_000)]);
+        let o = bul(190_001, vec![lig("vieillesse", 250_000, 17_001, 21_002)]);
+        let e = comparer_bulletins(&s, &o);
+        // K-RH1 : un centime suffit ; K-RH2 : un centime est toléré, deux ne le sont pas.
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert_eq!(
+            (e[0].critere, e[0].champ.as_str(), e[0].ecart()),
+            ("K-RH1", "net_a_payer", Some(1))
+        );
+        assert_eq!(
+            (e[1].critere, e[1].champ.as_str(), e[1].ecart()),
+            ("K-RH2", "vieillesse.pat", Some(2))
+        );
+    }
+
+    #[test]
+    fn totaux_k_rh3_et_rubrique_manquante() {
+        let mut o = bul(190_000, vec![lig("csg", 1, 100, 0)]);
+        o.brut_centimes += 5;
+        o.pas_centimes -= 1;
+        let s = bul(190_000, vec![lig("vieillesse", 1, 100, 0)]);
+        let e = comparer_bulletins(&s, &o);
+        let noms: Vec<_> = e.iter().map(|x| (x.critere, x.champ.as_str())).collect();
+        assert_eq!(
+            noms,
+            [
+                ("K-RH3", "brut"),
+                ("K-RH3", "pas"),
+                ("K-RH2", "csg"),
+                ("K-RH2", "vieillesse")
+            ]
+        );
+        assert_eq!(e[2].scolia, None);
+        assert_eq!(e[3].officiel, None);
+        assert_eq!(e[2].ecart(), None);
+    }
+
+    #[test]
+    fn lignes_dupliquees_cumulees() {
+        let s = bul(1, vec![lig("prime", 0, 100, 0), lig("prime", 0, 50, 0)]);
+        let o = bul(1, vec![lig("prime", 0, 150, 0)]);
+        assert!(comparer_bulletins(&s, &o).is_empty());
     }
 }

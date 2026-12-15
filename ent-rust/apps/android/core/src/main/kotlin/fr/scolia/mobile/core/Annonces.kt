@@ -84,6 +84,6 @@ suspend fun ApiClient.accuserLecture(id: String, cle: String? = null): AccuseLec
     post(Annonces.lue(id), "{}", AccuseLecture.serializer(), cle = cle)
 
 /** Informations (socle 17) : le fil des publications adressées à la personne. Tous les profils. */
-val MODULE_ANNONCES = Module("ANNONCES", "Informations", 198, "message")
+val MODULE_ANNONCES = Module("ANNONCES", "Informations", 199, "message")
 
 val DECLARATION_ANNONCES = declarer(MODULE_ANNONCES) { true }

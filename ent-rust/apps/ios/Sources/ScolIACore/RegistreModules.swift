@@ -6,17 +6,27 @@ public enum RegistreModules {
     public static let declarations: [DeclarationModule] =
         ModulesHistoriques.declarations + [
             .annonces,
+            .cantine,
+            .competences,
+            .disciplineFamille,
+            .bulletins,
+            .aFaire,
             .documents,
             .ecrireFamille,
             .examens,
+            .factures,
             .finSeance,
+            .internatFamille,
+            .internatNuit,
             .personnesAutorisees,
+            .sorties,
             declarationNotifications,
             declarationRencontres,
             DossierAssiduiteModule.declaration,
             DispensesPresenceModule.declaration,
             RetardsModule.declaration,
             Apprentissage.declaration,
+            Orientation.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

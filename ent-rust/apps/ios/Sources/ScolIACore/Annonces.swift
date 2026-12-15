@@ -96,7 +96,7 @@ public extension ApiClient {
 
 extension Module {
     /// Informations (socle 17) : le fil des publications adressées à la personne. Tous les profils.
-    public static let annonces = Module(id: "annonces", titre: "Informations", ordre: 198, symbole: "megaphone")
+    public static let annonces = Module(id: "annonces", titre: "Informations", ordre: 199, symbole: "megaphone")
 }
 
 extension DeclarationModule {

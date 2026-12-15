@@ -29,9 +29,9 @@ pub(crate) fn premier_du_mois(d: NaiveDate) -> NaiveDate {
     d.with_day(1).unwrap_or(d)
 }
 
-type LignePeriode = (Uuid, Uuid, NaiveDate, String);
+pub(crate) type LignePeriode = (Uuid, Uuid, NaiveDate, String);
 
-fn periode_dto(l: LignePeriode) -> PeriodeDto {
+pub(crate) fn periode_dto(l: LignePeriode) -> PeriodeDto {
     PeriodeDto {
         id: l.0,
         employeur_id: l.1,
