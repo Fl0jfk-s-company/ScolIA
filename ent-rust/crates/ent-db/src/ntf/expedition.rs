@@ -9,6 +9,7 @@
 use super::catalogue::{nature, nature_de_kind_ancien};
 use super::contrat::*;
 use super::destinataires::reclasser;
+use super::gabarits::{rendre, Choix, Valeurs};
 use crate::notifications::{db, notifier_personne_cibles, EnvoiAPlanifier};
 use crate::service::EntDbError;
 use crate::tenant_tx::TenantTx;
@@ -27,40 +28,46 @@ pub struct BilanAvis {
 /// Lot maximal d'avis traités par passage et par établissement.
 const LOT: i64 = 200;
 
-fn jour_fr(j: NaiveDate) -> String {
-    j.format("%d/%m/%Y").to_string()
-}
-
-/// Paramètres de texte d'un avis qui s'ajoutent au prénom et au jour (socle 12, AS5) : demi-journée et sens
-/// d'une décision. Valeurs codées, jamais de texte libre ; une valeur inconnue se rend vide.
+/// Valeurs codées d'un avis qui s'ajoutent au prénom et au jour (socle 12, AS5) : demi-journée et sens d'une
+/// décision. Valeurs codées, jamais de texte libre ; une valeur inconnue se rend vide ou « modifiée ».
 #[derive(Debug, Clone, Default)]
 struct ParamsTexte {
     periode: Option<String>,
     decision: Option<String>,
 }
 
-fn periode_fr(p: Option<&str>) -> &'static str {
-    match p {
-        Some("matin") => " (matin)",
-        Some("apres_midi") => " (après-midi)",
-        _ => "",
-    }
-}
-
-fn decision_fr(d: Option<&str>) -> &'static str {
-    match d {
-        Some("justifiee") => "justifiée",
-        Some("non_justifiee") => "non justifiée",
-        _ => "modifiée",
-    }
-}
-
-fn rendre(texte: &str, prenom: &str, jour: Option<NaiveDate>, p: &ParamsTexte) -> String {
-    texte
-        .replace("{prenom}", prenom)
-        .replace("{jour}", &jour.map(jour_fr).unwrap_or_else(|| "ce jour".into()))
-        .replace("{periode}", periode_fr(p.periode.as_deref()))
-        .replace("{decision}", decision_fr(p.decision.as_deref()))
+/// Rend titre et corps d'un avis pour **une personne** : sa langue (`ent_personne_preference.langue`), français
+/// si elle n'en a pas ou si la nature n'est pas traduite (lot N4, R-N30 : rendu au dernier moment).
+async fn rendre_pour(
+    tx: &mut sqlx::PgConnection,
+    etablissement_id: Uuid,
+    personne_id: Option<Uuid>,
+    n: &NatureAvisDecl,
+    prenom: &str,
+    jour: Option<NaiveDate>,
+    p: &ParamsTexte,
+) -> Result<(String, String), EntDbError> {
+    let langue: Option<String> = match personne_id {
+        Some(pid) => sqlx::query_scalar(
+            "SELECT langue FROM ent_personne_preference WHERE etablissement_id = $1 AND personne_id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(pid)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .flatten(),
+        None => None,
+    };
+    let valeurs = Valeurs {
+        prenom: Some(prenom.to_string()),
+        jour,
+        periode: p.periode.clone(),
+        decision: p.decision.clone(),
+    };
+    let r = rendre(n, Choix::depuis_preference(langue.as_deref(), false), &valeurs)
+        .map_err(|e| EntDbError::Configuration(format!("gabarit {} : {e}", n.code)))?;
+    Ok((r.titre, r.corps))
 }
 
 async fn params_texte(
@@ -169,8 +176,6 @@ pub async fn expedier_avis_dus(
             None => String::new(),
         };
         let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
-        let titre = rendre(n.gabarit.titre, &prenom, jour, &pt);
-        let corps = rendre(n.gabarit.corps, &prenom, jour, &pt);
         let destinataires: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
             "SELECT id, compte_id, personne_id FROM ent_ntf_destinataire
               WHERE etablissement_id = $1 AND avis_id = $2 AND retenu AND statut = 'a_remettre' ORDER BY created_at, id",
@@ -212,6 +217,7 @@ pub async fn expedier_avis_dus(
                 bilan.annulees += 1;
                 continue;
             }
+            let (titre, corps) = rendre_pour(&mut tx, etablissement_id, Some(personne), n, &prenom, jour, &pt).await?;
             // Canaux externes et instants décidés à la création de l'avis (joignabilité, préférences, heures
             // calmes, résumé, plancher, dédoublonnage) : l'ancien moteur n'en décide plus rien (façade).
             let externes: Vec<(String, DateTime<Utc>, String)> = sqlx::query_as(
@@ -430,14 +436,15 @@ pub async fn reserver_remises_sans_compte(
             None => String::new(),
         };
         let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
+        let (sujet, corps) = rendre_pour(&mut tx, etablissement_id, Some(personne_id), n, &prenom, jour, &pt).await?;
         prises.push(RemiseDirecte {
             remise_id,
             etablissement_id,
             eleve_id,
             kind: kind_pour(n.code),
             destination: adresse,
-            sujet: rendre(n.gabarit.titre, &prenom, jour, &pt),
-            corps: rendre(n.gabarit.corps, &prenom, jour, &pt),
+            sujet,
+            corps,
         });
     }
     tx.commit().await.map_err(db)?;

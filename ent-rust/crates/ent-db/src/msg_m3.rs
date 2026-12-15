@@ -1714,6 +1714,18 @@ impl PgEnt {
         if !b.actif {
             return Err(refus("boîte inactive"));
         }
+        // La personne présumée doit être une fiche de **cet** établissement : jamais un identifiant libre du client.
+        if let Some(personne) = s.appelant_personne_id {
+            let (existe,): (bool,) =
+                sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2)")
+                    .bind(etab)
+                    .bind(personne)
+                    .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                    .await?;
+            if !existe {
+                return Err(EntDbError::Domain(DomainError::NotFound));
+            }
+        }
         let (mut fil, msg) = domain_eleve::plan_ouvrir_fil(domain_eleve::OuvrirFil {
             etablissement_id: etab,
             eleve_id: s.eleve_id,

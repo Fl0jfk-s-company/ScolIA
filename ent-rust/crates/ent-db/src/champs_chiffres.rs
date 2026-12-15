@@ -26,6 +26,8 @@ const USAGE_DERIVATION: &str = "champs-sensibles:v1";
 /// Champs chiffrés : `(table, colonnes)`. Toutes ont une clé primaire `id UUID`.
 pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ("ent_fac_sepa_mandat", &["iban", "bic", "titulaire"]),
+    // Socle 25, lot P2 : versions (avenants) d'un mandat, toujours scellées.
+    ("ent_fin_mandat_version", &["iban", "bic", "titulaire"]),
     ("ent_foyer_iban_histo", &["iban", "bic", "titulaire"]),
     ("ent_mandat_sepa_demande", &["iban", "bic", "titulaire"]),
     (
@@ -56,6 +58,16 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // héritées en clair restent lisibles et sont reprises par `rechiffrer_champs_sensibles`.
     ("ent_eleve_dispositif", &["libelle"]),
     ("ent_inc_besoin_signale", &["texte"]),
+    // Socle 36, lot SO2 : texte d'une version d'information préoccupante ou de signalement (toujours scellé ; clé de l'usage).
+    ("ent_ip_version", &["texte"]),
+    // Socle 36, lot SO3 : texte d'une préoccupation et de ses compléments (toujours scellé).
+    ("ent_sui_preoccupation", &["texte"]),
+    ("ent_sui_preoccupation_ajout", &["texte"]),
+    // Socle 36, lot SO4 : message facultatif d'une demande d'élève et réponses du destinataire (toujours scellés).
+    ("ent_sui_demande", &["message"]),
+    ("ent_sui_demande_suite", &["texte"]),
+    // Socle 36, lot SO5 : communication du psychologue à un titulaire (toujours scellée).
+    ("ent_sui_communication", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),
@@ -80,6 +92,11 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 49, lot RH1a : NIR et IBAN d'un salarié, IBAN d'une demande en attente (toujours scellés à l'écriture).
     ("ent_rh_salarie", &["nir_chiffre", "iban_chiffre"]),
     ("ent_rh_salarie_iban_demande", &["iban_chiffre"]),
+    // Socle 48, lot CG5 : IBAN, BIC et titulaire d'un fournisseur (toujours scellés à l'écriture).
+    ("ent_cg_fournisseur_banque", &["iban_chiffre", "bic_chiffre", "titulaire_chiffre"]),
+    // Socle 48, lot CG7a : compte émetteur des virements et fichier de virement généré (scellés à l'écriture).
+    ("ent_cg_virement_emetteur", &["iban_chiffre", "bic_chiffre", "titulaire_chiffre"]),
+    ("ent_cg_lot_paiement", &["fichier_chiffre"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).
@@ -128,6 +145,15 @@ impl ChampsSensibles {
 
     fn aad(table: &str, colonne: &str, id: Uuid) -> Vec<u8> {
         format!("ent-champ:v1:{table}.{colonne}:{id}").into_bytes()
+    }
+
+    /// Empreinte HMAC-SHA256 (hexadécimale) d'une valeur sensible, dépendante du secret serveur : permet de reconnaître le
+    /// même IBAN sans le déchiffrer ni le stocker en clair (socle 25, lot P2).
+    pub fn empreinte(&self, usage: &str, valeur: &str) -> Result<String, DomainError> {
+        let Some(b) = &self.boite else {
+            return Err(DomainError::Infrastructure);
+        };
+        b.hmac_hex(usage, valeur.as_bytes()).map_err(|_| DomainError::Infrastructure)
     }
 
     /// Chiffre une valeur pour `(table, colonne, id)`. Vide → vide.

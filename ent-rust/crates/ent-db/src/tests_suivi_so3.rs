@@ -1,0 +1,232 @@
+//! Socle 36, lot SO3 (préoccupations entrantes). Scénarios contre la base locale de test (feature `labo`).
+
+use super::*;
+use crate::tests_paie_rh1::donner;
+use crate::tests_suivi_so1::{agent, labo};
+
+/// Cellule : direction (titulaire), administratif (délégué), CPE (membre) ; le prof signale seulement.
+async fn preparer(ent: &PgEnt, cast: &LaboCast) {
+    let etab = cast.etablissement_id;
+    let cellule = [
+        "suivi.cellule_protection.gerer",
+        "suivi.ip.lire",
+        "suivi.ip.rediger",
+        "suivi.preoccupation.traiter",
+    ];
+    for u in [
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.cpe.user_id,
+    ] {
+        donner(ent, etab, u, &cellule).await;
+    }
+    donner(
+        ent,
+        etab,
+        cast.prof.user_id,
+        &["suivi.preoccupation.signaler"],
+    )
+    .await;
+    let dir = cast.direction.user_id;
+    let a_chef = agent(ent, etab, dir).await;
+    let a_del = agent(ent, etab, cast.administratif.user_id).await;
+    let a_cpe = agent(ent, etab, cast.cpe.user_id).await;
+    ent.suivi_cercle_ajouter(etab, dir, "direction", "protection", a_chef, "titulaire")
+        .await
+        .unwrap();
+    ent.suivi_cercle_ajouter(etab, dir, "direction", "protection", a_del, "delegue")
+        .await
+        .unwrap();
+    ent.suivi_cercle_ajouter(etab, dir, "direction", "protection", a_cpe, "membre")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn l_emetteur_ne_voit_que_le_statut_et_le_destinataire_prend_et_oriente() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    let (prof, cpe) = (cast.prof.user_id, cast.cpe.user_id);
+    let pre = ent
+        .preoccupation_signaler(
+            etab,
+            prof,
+            "prof",
+            cast.eleve_lea_id,
+            "direct",
+            None,
+            "protection",
+            None,
+            false,
+            "Elle a dit : « je ne veux plus rentrer ».",
+        )
+        .await
+        .unwrap();
+    // L'émetteur voit un statut, jamais le texte ni l'orientation.
+    let st = ent
+        .preoccupations_mes_statuts(etab, prof, "prof")
+        .await
+        .unwrap();
+    assert_eq!(st.len(), 1);
+    assert!(st[0].prise_en_compte_le.is_none());
+    assert!(ent
+        .preoccupations_file(etab, prof, "prof", true)
+        .await
+        .is_err());
+    assert!(ent
+        .preoccupation_lire(etab, prof, "prof", pre)
+        .await
+        .is_err());
+    // Le destinataire lit, prend, oriente vers une information préoccupante : un dossier s'ouvre avec le texte en version 1.
+    let d = ent.preoccupation_lire(etab, cpe, "cpe", pre).await.unwrap();
+    assert!(d.texte.contains("je ne veux plus rentrer"));
+    ent.preoccupation_prendre(etab, cpe, "cpe", pre)
+        .await
+        .unwrap();
+    assert!(
+        ent.preoccupation_prendre(etab, cpe, "cpe", pre)
+            .await
+            .is_err(),
+        "prise une seule fois"
+    );
+    let st = ent
+        .preoccupations_mes_statuts(etab, prof, "prof")
+        .await
+        .unwrap();
+    assert!(st[0].prise_en_compte_le.is_some());
+    let dossier = ent
+        .preoccupation_orienter(etab, cpe, "cpe", pre, "ip", None)
+        .await
+        .unwrap();
+    assert!(dossier.is_some());
+    assert_eq!(
+        ent.preoccupation_lire(etab, cpe, "cpe", pre)
+            .await
+            .unwrap()
+            .dossier_id,
+        dossier
+    );
+    // Une préoccupation ne s'oriente qu'une fois.
+    assert!(ent
+        .preoccupation_orienter(etab, cpe, "cpe", pre, "veille", None)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn sans_suite_exige_un_motif_et_les_ajouts_sont_separes() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    let (prof, cpe) = (cast.prof.user_id, cast.cpe.user_id);
+    let a = ent
+        .preoccupation_signaler(
+            etab,
+            prof,
+            "prof",
+            cast.eleve_tom_id,
+            "appel",
+            None,
+            "protection",
+            None,
+            false,
+            "Absent depuis trois jours.",
+        )
+        .await
+        .unwrap();
+    let b = ent
+        .preoccupation_signaler(
+            etab,
+            prof,
+            "prof",
+            cast.eleve_tom_id,
+            "direct",
+            None,
+            "protection",
+            None,
+            true,
+            "Marques aux bras.",
+        )
+        .await
+        .unwrap();
+    assert!(ent
+        .preoccupation_orienter(etab, cpe, "cpe", a, "sans_suite", None)
+        .await
+        .is_err());
+    assert!(ent
+        .preoccupation_orienter(etab, cpe, "cpe", a, "ip", Some("sans_objet"))
+        .await
+        .is_err());
+    // L'émetteur complète sa propre préoccupation, mais ne regroupe pas.
+    ent.preoccupation_ajouter(
+        etab,
+        prof,
+        "prof",
+        a,
+        Some("Il est revenu ce matin."),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(ent
+        .preoccupation_ajouter(etab, prof, "prof", a, None, None, Some(b))
+        .await
+        .is_err());
+    // Le destinataire regroupe et corrige l'élève ; un seul ajout à la fois.
+    ent.preoccupation_ajouter(etab, cpe, "cpe", a, None, None, Some(b))
+        .await
+        .unwrap();
+    ent.preoccupation_ajouter(etab, cpe, "cpe", a, None, Some(cast.eleve_lea_id), None)
+        .await
+        .unwrap();
+    assert!(ent
+        .preoccupation_ajouter(
+            etab,
+            cpe,
+            "cpe",
+            a,
+            Some("x"),
+            Some(cast.eleve_lea_id),
+            None
+        )
+        .await
+        .is_err());
+    let d = ent.preoccupation_lire(etab, cpe, "cpe", a).await.unwrap();
+    assert_eq!(d.complements.len(), 1);
+    assert_eq!(d.regroupee_avec, vec![b]);
+    ent.preoccupation_orienter(etab, cpe, "cpe", a, "sans_suite", Some("deja_connu"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn escalade_idempotente_et_rien_n_est_echu() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    preparer(&ent, &cast).await;
+    ent.preoccupation_signaler(
+        etab,
+        cast.prof.user_id,
+        "prof",
+        cast.eleve_lea_id,
+        "direct",
+        None,
+        "protection",
+        None,
+        false,
+        "Récent.",
+    )
+    .await
+    .unwrap();
+    // Rien n'est échu : aucun palier, et le rappel ne change rien.
+    assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
+    assert_eq!(ent.preoccupations_escalader(etab).await.unwrap(), 0);
+}
