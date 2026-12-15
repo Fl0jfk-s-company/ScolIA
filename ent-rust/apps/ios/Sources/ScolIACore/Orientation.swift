@@ -48,6 +48,54 @@ public struct EntretienOrientation: Decodable, Equatable, Identifiable, Sendable
     }
 }
 
+public struct CommentaireCarnetOrientation: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let texte: String
+    public let creeLe: String
+    public init(id: String, texte: String, creeLe: String) { self.id = id; self.texte = texte; self.creeLe = creeLe }
+}
+
+/// `GET /orientation/carnet` : une entrée du carnet d'orientation de l'élève.
+public struct EntreeCarnetOrientation: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let nature: String
+    public let titre: String
+    public let contenu: String?
+    /// `privee`, `partagee_equipe` ou `partagee_famille`.
+    public let visibilite: String
+    public let modifieLe: String
+    public let commentaires: [CommentaireCarnetOrientation]
+
+    enum CodingKeys: String, CodingKey { case id, nature, titre, contenu, visibilite, modifieLe, commentaires }
+
+    public init(id: String, nature: String, titre: String, contenu: String? = nil, visibilite: String, modifieLe: String, commentaires: [CommentaireCarnetOrientation] = []) {
+        self.id = id; self.nature = nature; self.titre = titre; self.contenu = contenu; self.visibilite = visibilite
+        self.modifieLe = modifieLe; self.commentaires = commentaires
+    }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        nature = try c.decode(String.self, forKey: .nature)
+        titre = try c.decode(String.self, forKey: .titre)
+        contenu = try c.decodeIfPresent(String.self, forKey: .contenu)
+        visibilite = try c.decode(String.self, forKey: .visibilite)
+        modifieLe = try c.decode(String.self, forKey: .modifieLe)
+        commentaires = try c.decodeIfPresent([CommentaireCarnetOrientation].self, forKey: .commentaires) ?? []
+    }
+}
+
+/// `POST /orientation/carnet` : l'élève écrit dans son carnet.
+public struct NouvelleEntreeCarnet: Encodable, Equatable, Sendable {
+    public let nature: String
+    public let titre: String
+    public let contenu: String?
+    public let visibilite: String
+    public init(nature: String, titre: String, contenu: String? = nil, visibilite: String) {
+        self.nature = nature; self.titre = titre; self.contenu = contenu; self.visibilite = visibilite
+    }
+}
+
 struct ReponseRencontreBody: Encodable, Sendable {
     let accepte: Bool
     let motif: String?
@@ -60,12 +108,22 @@ public extension Module {
 public enum CheminsOrientation {
     public static func rencontres(_ eleve: String) -> String { "/orientation/eleves/\(seg(eleve))/rencontres" }
     public static func entretiens(_ eleve: String) -> String { "/orientation/eleves/\(seg(eleve))/entretiens" }
+    public static func carnet(_ eleve: String?) -> String { eleve.map { "/orientation/carnet?eleve_id=\(seg($0))" } ?? "/orientation/carnet" }
+    public static let carnetEcriture = "/orientation/carnet"
     public static func reponse(_ rencontre: String) -> String { "/orientation/rencontres/\(seg(rencontre))/reponse" }
 }
 
 public extension ApiClient {
     func rencontresOrientation(_ eleve: String) async throws -> [RencontreOrientation] { try await get(CheminsOrientation.rencontres(eleve)) }
     func entretiensOrientation(_ eleve: String) async throws -> [EntretienOrientation] { try await get(CheminsOrientation.entretiens(eleve)) }
+
+    /// `GET /orientation/carnet` : pour l'élève, son carnet ; pour la famille (`eleve` renseigné), ce que l'élève lui partage.
+    func carnetOrientation(_ eleve: String? = nil) async throws -> [EntreeCarnetOrientation] { try await get(CheminsOrientation.carnet(eleve)) }
+
+    /// `POST /orientation/carnet` (201). `cle` rejouée après une coupure : aucune entrée en double.
+    func ecrireCarnetOrientation(_ entree: NouvelleEntreeCarnet, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", CheminsOrientation.carnetEcriture, corps: try Self.encodeur.encode(entree), cle: cle)
+    }
 
     /// `POST /orientation/rencontres/{id}/reponse` (204) : la famille accepte la date proposée, ou la décline avec un motif.
     func repondreRencontreOrientation(_ id: String, accepte: Bool, motif: String? = nil, cle: String? = nil) async throws {
@@ -101,6 +159,31 @@ public enum Orientation {
         case "annule": return "Annulé"
         default: return etat
         }
+    }
+
+    /// Natures proposées à la saisie mobile ; « formation » et « document » exigent un choix du catalogue : web.
+    public static let naturesCarnet: [(code: String, libelle: String)] = [
+        ("reflexion", "Une réflexion"), ("interet", "Un centre d'intérêt"), ("retour_activite", "Retour sur une activité"),
+    ]
+    public static let visibilitesCarnet: [(code: String, libelle: String)] = [
+        ("privee", "Moi seul"), ("partagee_equipe", "L'équipe éducative"), ("partagee_famille", "Ma famille"),
+    ]
+
+    public static func libelleNatureCarnet(_ c: String) -> String {
+        if let n = naturesCarnet.first(where: { $0.code == c }) { return n.libelle }
+        switch c {
+        case "document": return "Un document"
+        case "formation": return "Une formation"
+        default: return c
+        }
+    }
+
+    public static func libelleVisibiliteCarnet(_ c: String) -> String { visibilitesCarnet.first { $0.code == c }?.libelle ?? c }
+
+    /// Le carnet s'écrit par l'élève (titre de 200 caractères au plus, contenu de 4000) ; le serveur juge aussi.
+    public static func entreeValide(titre: String, contenu: String) -> Bool {
+        let t = titre.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !t.isEmpty && t.count <= 200 && contenu.trimmingCharacters(in: .whitespacesAndNewlines).count <= 4000
     }
 
     /// Seule une rencontre dont une date est proposée appelle une réponse, et seule la famille la donne.
