@@ -167,6 +167,30 @@ class ApiClient(
             authentifie = false,
         )
 
+    /**
+     * Aperçu d'une invitation d'agent (lien `/invitation-personnel?token=…`). Public : le jeton est la preuve ; toute
+     * invitation non valide reçoit la même réponse 400, que l'appli affiche telle quelle sans en déduire la cause.
+     */
+    suspend fun consulterInvitationAgent(jeton: String): InvitationAgentApercu =
+        post(
+            "/invitations/personnel/consulter",
+            json.encodeToString(InvitationAgentJeton.serializer(), InvitationAgentJeton(jeton)),
+            InvitationAgentApercu.serializer(),
+            authentifie = false,
+        )
+
+    /**
+     * Accepte l'invitation. Nouvelle identité : sans session. Identité existante : `authentifie = true` (session de ce
+     * compte) et `confirmerRattachement`.
+     */
+    suspend fun accepterInvitationAgent(corps: InvitationAgentAcceptation, authentifie: Boolean = false): InvitationAgentAcceptee =
+        post(
+            "/invitations/personnel/accepter",
+            json.encodeToString(InvitationAgentAcceptation.serializer(), corps),
+            InvitationAgentAcceptee.serializer(),
+            authentifie = authentifie,
+        )
+
     suspend fun me(): Me = get("/auth/me", Me.serializer())
 
     suspend fun mesDroits(): List<Droit> = get("/roles/mes-droits", ListSerializer(Droit.serializer()))
