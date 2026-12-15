@@ -3,8 +3,12 @@
 
 #[macro_use]
 mod masque;
+pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+mod apprentissage_contrats;
+mod apprentissage_maitre;
+mod apprentissage_suivi;
 mod auth;
 pub mod client_ip;
 pub mod flux_limite;
@@ -13,6 +17,7 @@ mod personnels;
 mod personnels_delegations;
 mod personnels_depart;
 mod personnels_export;
+mod paiements_mandats;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_equipes;
@@ -34,6 +39,18 @@ pub mod enveloppe;
 pub mod idempotence;
 #[cfg(feature = "labo")]
 mod mobile_labo;
+pub mod mobile_domaines;
+mod moteur_documents;
+mod paie_rh12;
+mod paie_rh12c;
+mod paie_rh13a;
+mod paie_rh13b;
+mod paie_rh13e;
+mod paie_rh16;
+mod paie_rh19b;
+mod paie_rh19c;
+mod paie_rh22;
+mod paie_rh_temps;
 mod ical;
 mod finances;
 mod finances_comptes;
@@ -41,6 +58,7 @@ mod finances_grilles;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod documents_coffre;
 mod documents_courrier;
 mod documents_verif;
 mod internat;
@@ -71,7 +89,10 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod paie_rh;
 mod materiel;
+mod messagerie_m2_m4;
+mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
@@ -114,9 +135,44 @@ mod evaluations_v10;
 mod evaluations_v11;
 mod evaluations_v3f;
 mod evaluations_v16;
+mod examens_ex1;
+mod examens_ex2;
+mod examens_ex3;
+mod examens_ex4;
+mod examens_ex5;
+mod examens_ex6;
+mod examens_ex7;
+mod examens_ex8;
+mod examens_ex11;
+mod examens_ex10;
+mod examens_ex9;
+mod examens_ex12;
+mod suivi_so1;
+mod suivi_so2;
+mod suivi_so3;
+mod suivi_so4;
+mod suivi_so5;
+mod suivi_so6;
+mod suivi_so7;
+mod suivi_so9;
+mod suivi_so11;
+mod examens_ex14;
+mod examens_ex15;
+mod examens_ex16;
+mod orientation_or1;
+mod orientation_or2;
+mod orientation_or3;
+mod orientation_or4;
+mod orientation_or5;
+mod orientation_or7;
+mod orientation_or8;
+mod orientation_or9;
+mod orientation_or10;
 mod evaluations_v15;
 mod agenda;
 mod communication_s28;
+mod publications_an1a;
+mod publications_an2a;
 mod accords_s18;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
@@ -155,7 +211,13 @@ mod inclusion_in8d;
 mod inclusion_in9;
 mod competences_c1;
 mod competences_c2;
+mod competences_c7;
 mod competences_c3;
+mod bourses_b0;
+mod paie_rh6;
+mod paie_moi;
+mod paie_rh7;
+mod paie_rh21;
 pub mod tenant;
 mod ui;
 
@@ -434,6 +496,10 @@ mod tests_l3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_flux_m12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m3_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_m2_m4_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
@@ -487,6 +553,24 @@ mod tests_sante_module;
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh12c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh13e;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh19c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh22;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh_temps;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure;
 #[cfg(all(test, feature = "labo"))]

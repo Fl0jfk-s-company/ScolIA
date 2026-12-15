@@ -226,3 +226,54 @@ async fn les_parametres_de_l_annee_sont_bornes_journalises_et_figes() {
         .is_err());
     assert!(sqlx::query("DELETE FROM cmp_parametre_annee_journal WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
 }
+
+/// Parité avec le web : les listes fermées et les bornes affichées par l'écran sont celles du serveur.
+#[test]
+fn c1_parite_listes_et_bornes_avec_ent_types() {
+    use ent_types::competences as t;
+    assert_eq!(crate::competences_c1::MODES, t::MODES);
+    assert_eq!(crate::competences_c1::ECHELLES, t::ECHELLES);
+    assert_eq!(crate::competences_c1::METHODES, t::METHODES);
+    assert_eq!(crate::competences_c1::NATURES, t::NATURES);
+    assert_eq!(crate::competences_c1::CODE_MAX, t::CODE_MAX);
+    assert_eq!(crate::competences_c1::LIBELLE_REFERENTIEL_MAX, t::LIBELLE_REFERENTIEL_MAX);
+    assert_eq!(crate::competences_c1::LIBELLE_ELEMENT_MAX, t::LIBELLE_ELEMENT_MAX);
+}
+
+/// Parité avec le web : le JSON des vues du serveur se relit dans les types d'`ent-types`, et les commandes du web se
+/// relisent dans celles du serveur (aucun champ ne se perd d'un côté ou de l'autre).
+#[test]
+fn c1_parite_json_avec_ent_types() {
+    use crate::competences_c1::{ElementVue, ParametreVue, ReferentielVue, VersionDetail, VersionVue};
+    use ent_types::competences as t;
+    let v = VersionVue { id: Uuid::new_v4(), numero: 2, etat: "brouillon".into(), valable_du: None, valable_au: None, publie_le: None, nb_elements: 1 };
+    let e = ElementVue {
+        id: Uuid::new_v4(),
+        parent_id: None,
+        nature: "item".into(),
+        code: "c1".into(),
+        libelle_officiel: "Lire".into(),
+        libelle_famille: Some("Lire".into()),
+        composante: Some("fra".into()),
+        adapte: false,
+        ordre: 0,
+        retire_le: None,
+        niveaux: vec![Uuid::new_v4()],
+    };
+    let r = ReferentielVue { id: Uuid::new_v4(), origine: "etablissement".into(), code: "FR".into(), libelle: "Français".into(), matiere_id: None, diplome_code: None, versions: vec![v.clone()] };
+    let d = VersionDetail { referentiel_id: r.id, version: v, elements: vec![e] };
+    let p = ParametreVue { annee_id: Uuid::new_v4(), niveau_id: Uuid::new_v4(), mode: "notes".into(), echelle_code: "maitrise".into(), methode_synthese: "meilleur".into(), seuil_elements: 2, ouverture_bilan_jours: 30, fige: false, version: 1 };
+    let r2: t::ReferentielDto = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&r2).unwrap(), serde_json::to_value(&r).unwrap());
+    let d2: t::VersionDetailDto = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&d2).unwrap(), serde_json::to_value(&d).unwrap());
+    let p2: t::ParametreDto = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&p2).unwrap(), serde_json::to_value(&p).unwrap());
+    // Commandes : le web écrit, le serveur relit.
+    let n = t::NouveauReferentielDto { code: "FR".into(), libelle: "Français".into(), matiere_id: None, diplome_code: None };
+    let _: CreerReferentiel = serde_json::from_value(serde_json::to_value(&n).unwrap()).unwrap();
+    let n = t::NouvelElementDto { parent_id: None, nature: "item".into(), code: "c1".into(), libelle_officiel: "Lire".into(), libelle_famille: None, composante: Some("fra".into()), ordre: None, niveaux: vec![] };
+    let _: AjouterElement = serde_json::from_value(serde_json::to_value(&n).unwrap()).unwrap();
+    let n = t::ReglageParametreDto { annee_id: Uuid::new_v4(), niveau_id: Uuid::new_v4(), mode: "notes".into(), echelle_code: "maitrise".into(), methode_synthese: "meilleur".into(), seuil_elements: Some(2), ouverture_bilan_jours: Some(30) };
+    let _: ReglerParametre = serde_json::from_value(serde_json::to_value(&n).unwrap()).unwrap();
+}

@@ -1,0 +1,182 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.MessageErreur
+import fr.scolia.mobile.app.ui.MiseAJour
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MODULE_SURVEILLANCE_EXAMEN
+import fr.scolia.mobile.core.MaSurveillance
+import fr.scolia.mobile.core.SurveillanceExamens
+import fr.scolia.mobile.core.appelSalleExamen
+import fr.scolia.mobile.core.emargerCandidat
+import fr.scolia.mobile.core.mesSurveillancesExamen
+import fr.scolia.mobile.core.signalerIncidentExamen
+import fr.scolia.mobile.core.sortieCandidat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/**
+ * Surveillance d'examen (socle 38, EX16) : mes surveillances, l'appel de la salle (pointage, sortie), le signalement d'un
+ * incident. Les mesures d'aménagement s'affichent par code, jamais avec leur motif. Aucun cache hors ligne dans ce lot : un
+ * geste qui n'est pas parti le dit, et rejoué il ne se crée pas deux fois (clé d'idempotence).
+ */
+@Composable
+fun EcranSurveillanceExamen(modele: AppModele) {
+    val client = modele.client!!
+    var salle by remember { mutableStateOf<MaSurveillance?>(null) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Surveillance d'examen")
+        val choisie = salle
+        if (choisie == null) {
+            Chargeur("surveillances", modele::sessionPerdue, {
+                Lecture(SurveillanceExamens.ordonner(client.mesSurveillancesExamen()), false, System.currentTimeMillis())
+            }) { l, _ ->
+                if (l.isEmpty()) Text("Aucune surveillance à venir.", Modifier.testTag("exa-aucune"))
+                l.forEach { s ->
+                    Card(Modifier.fillMaxWidth().testTag("exa-surv-${s.id}")) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(SurveillanceExamens.titre(s), style = MaterialTheme.typography.titleMedium)
+                            Text(SurveillanceExamens.detail(s), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = { salle = s }, Modifier.heightIn(min = 48.dp).testTag("exa-ouvrir-${s.id}")) { Text("Ouvrir la salle") }
+                        }
+                    }
+                }
+            }
+        } else {
+            OutlinedButton(onClick = { salle = null }, Modifier.heightIn(min = 48.dp).testTag("exa-retour")) { Text("Mes surveillances") }
+            SalleExamen(modele, choisie)
+        }
+    }
+}
+
+@Composable
+private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var resultat by remember { mutableStateOf<String?>(null) }
+    var nature by remember { mutableStateOf("malaise") }
+    var description by remember { mutableStateOf("") }
+    var tente by remember { mutableStateOf(false) }
+    var copie by remember { mutableStateOf(true) }
+    val portee = rememberCoroutineScope()
+
+    fun gerer(e: Exception) {
+        when (e) {
+            is ErreurApi.NonAuthentifie -> modele.sessionPerdue()
+            is ErreurApi.AppliTropAncienne -> MiseAJour.exiger(e.message)
+            is ErreurApi.HorsLigne -> erreur = "Pas de réseau : le geste n'est pas parti. Réessaie, il ne sera pas enregistré deux fois."
+            else -> erreur = e.message
+        }
+    }
+
+    fun agir(message: String, bloc: suspend () -> Unit) {
+        portee.launch {
+            try { erreur = null; bloc(); resultat = message; version++ } catch (x: CancellationException) { throw x } catch (x: Exception) { gerer(x) }
+        }
+    }
+
+    Text(SurveillanceExamens.titre(s), style = MaterialTheme.typography.titleLarge)
+    val r = resultat
+    if (r != null) {
+        Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("exa-resultat")) {
+            Text(r, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    MessageErreur(erreur)
+
+    Titre("Appel")
+    Chargeur("appel-${s.salleEpreuveId}-$version", modele::sessionPerdue, {
+        Lecture(SurveillanceExamens.ordonnerAppel(client.appelSalleExamen(s.salleEpreuveId)), false, System.currentTimeMillis())
+    }) { l, _ ->
+        Text(SurveillanceExamens.resume(l), Modifier.testTag("exa-resume"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(copie, { copie = it }, Modifier.testTag("exa-copie"))
+            Text("La copie est rendue à la sortie")
+        }
+        l.forEach { c ->
+            Column(Modifier.testTag("exa-cand-${c.candidatId}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Table ${c.numeroTable} · ${SurveillanceExamens.nomComplet(c)}", style = MaterialTheme.typography.titleMedium)
+                Text(SurveillanceExamens.libelleStatut(c.statut), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.mesures.isNotEmpty()) {
+                    Text("À appliquer : " + c.mesures.joinToString(", ") { SurveillanceExamens.libelleMesure(it) }, Modifier.testTag("exa-mesures-${c.candidatId}"))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SurveillanceExamens.STATUTS.forEach { (code, libelle) ->
+                        FilterChip(
+                            selected = c.statut == code,
+                            onClick = { agir("${SurveillanceExamens.nomComplet(c)} : ${libelle.lowercase()}.") { modele.cles.executer(SurveillanceExamens.intentionEmargement(c.candidatId, code)) { k -> client.emargerCandidat(c.candidatId, code, k) } } },
+                            label = { Text(libelle) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("exa-statut-${c.candidatId}-$code"),
+                        )
+                    }
+                }
+                if (SurveillanceExamens.peutSortir(c)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { agir("${SurveillanceExamens.nomComplet(c)} est sorti(e).") { modele.cles.executer(SurveillanceExamens.intentionSortie(c.candidatId, false)) { k -> client.sortieCandidat(c.candidatId, copie, false, k) } } }, Modifier.heightIn(min = 48.dp).testTag("exa-sortie-${c.candidatId}")) { Text("Sortie") }
+                        OutlinedButton(onClick = { agir("Abandon de ${SurveillanceExamens.nomComplet(c)} enregistré.") { modele.cles.executer(SurveillanceExamens.intentionSortie(c.candidatId, true)) { k -> client.sortieCandidat(c.candidatId, copie, true, k) } } }, Modifier.heightIn(min = 48.dp).testTag("exa-abandon-${c.candidatId}")) { Text("Abandon") }
+                    }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+
+    Titre("Signaler un incident")
+    SurveillanceExamens.NATURES_INCIDENT.forEach { (code, libelle) ->
+        FilterChip(selected = nature == code, onClick = { nature = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp).testTag("exa-nature-$code"))
+    }
+    val e = SurveillanceExamens.erreurIncident(description)
+    OutlinedTextField(
+        description, { description = it }, label = { Text("Ce qui s'est passé") },
+        isError = tente && e != null, supportingText = { if (tente && e != null) Text(e) },
+        minLines = 3, modifier = Modifier.fillMaxWidth().testTag("exa-description"),
+    )
+    Button(
+        onClick = {
+            tente = true
+            if (e == null) {
+                val corps = SurveillanceExamens.corpsIncident(s.salleEpreuveId, nature, description)
+                agir("Incident signalé.") { modele.cles.executer(SurveillanceExamens.intentionIncident(corps)) { k -> client.signalerIncidentExamen(s.epreuveId, corps, k) }; description = ""; tente = false }
+            }
+        },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exa-incident-envoyer"),
+    ) { Text("Signaler") }
+}
+
+/** Écran du module (registre). */
+val ecranSurveillanceExamen = EcranDeclare(MODULE_SURVEILLANCE_EXAMEN) { m, _, _ -> EcranSurveillanceExamen(m) }

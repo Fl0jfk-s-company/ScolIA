@@ -7,9 +7,11 @@
 //! Pattern : `plan_*` (invariants + événement) puis apply (repo + bus).
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
+pub mod brouillon;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod publication;
 mod carnet;
 mod champs;
 mod continuum;

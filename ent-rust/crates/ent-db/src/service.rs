@@ -6382,6 +6382,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
+    /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
+    /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
+    /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
+    pub(crate) async fn famille_autorisee_psy(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let ok: bool = sqlx::query_scalar("SELECT ent_sui_famille_autorisee($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ok)
+    }
+
     pub async fn eleves_lies(
         &self,
         etablissement_id: Uuid,
@@ -13297,6 +13317,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     pub async fn list_annonces_for_actor(
         &self,
         etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
         role: &str,
         limit: i64,
     ) -> Result<Vec<Annonce>, EntDbError> {
@@ -13304,7 +13325,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.annonces.list(etablissement_id, limit).await?)
+        // PD-04 : les aperçus ne sont visibles que de leur auteur.
+        Ok(self.annonces.list(etablissement_id, lecteur_user_id, limit).await?)
     }
 
     /// Annonces visibles par la famille d'un élève (ciblage classe respecté).
@@ -13319,11 +13341,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = self
             .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
             .await?;
+        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if matches!(parsed, Role::Parent) {
+            // PD-03 : un responsable visé par une interdiction de communication (ou dont le lien
+            // est suspendu / échu) ne reçoit plus les annonces de l'établissement.
+            let communicant: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT l.id FROM ent_eleve_lien_communicant l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 LIMIT 1",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+            .await?;
+            if communicant.is_none() {
+                return Ok(Vec::new());
+            }
+        }
+        let eleve_majeur = if matches!(parsed, Role::Eleve) {
+            let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+            let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::documents_coffre::majeurs_parmi(&mut c, etablissement_id, &[eleve_id], jour)
+                .await?
+                .contains(&eleve_id)
+        } else {
+            false
+        };
         // M0b (D18) : par identifiant de classe (affectations du jour), pas par libellé.
         let classes = self.classes_de_eleve(etablissement_id, eleve_id).await?;
         Ok(self
             .annonces
-            .list_visibles_famille(etablissement_id, &classes, eleve.classe.as_deref(), 100)
+            .list_visibles_famille(
+                etablissement_id,
+                &classes,
+                eleve.classe.as_deref(),
+                100,
+                // PD-02 : un compte élève mineur ne lit que les annonces « tous » ; un majeur (PD-07)
+                // lit celles qui lui sont adressées.
+                matches!(parsed, Role::Eleve) && !eleve_majeur,
+            )
             .await?)
     }
 
@@ -14552,27 +14608,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<VoeuInscription, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
@@ -14583,22 +14620,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::FiliereInvalide)?;
         let planned = plan_poser_voeu(cmd)?;
-        let saved = self.filieres.upsert_voeu(&planned).await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id: saved.etablissement_id,
-                type_name: types::VOEU.to_string(),
-                aggregate: AggregateKind::Voeu,
-                aggregate_id: saved.id,
-                eleve_id: Some(saved.eleve_id),
-                payload: json!({
-                    "filiere_id": saved.filiere_id,
-                    "rang": saved.rang,
-                    "annee_scolaire": saved.annee_scolaire,
-                }),
-                actor_user_id: Some(saved.created_by_user_id.to_string()),
-            })
-            .await?;
+        // OD2 : l'écriture, le journal et l'événement partent dans une seule transaction.
+        let mut tx = TenantTx::begin(self.pool(), planned.etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let saved = crate::filiere_repo::PgFiliereRepo::upsert_voeu_conn(&mut tx, &planned).await?;
+        journal_voeu(&mut tx, &saved, "voeu_pose", "Vœu posé").await?;
+        tx.publier(MetierEventDraft {
+            etablissement_id: saved.etablissement_id,
+            type_name: types::VOEU.to_string(),
+            aggregate: AggregateKind::Voeu,
+            aggregate_id: saved.id,
+            eleve_id: Some(saved.eleve_id),
+            payload: json!({
+                "filiere_id": saved.filiere_id,
+                "rang": saved.rang,
+                "annee_scolaire": saved.annee_scolaire,
+            }),
+            actor_user_id: Some(saved.created_by_user_id.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(saved)
     }
 
@@ -14651,39 +14691,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<(), EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(etablissement_id, actor_user_id)
-                .await?;
-            if linked != Some(eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let deleted = self
-            .filieres
-            .delete_voeu(etablissement_id, eleve_id, voeu_id)
-            .await?;
-        if !deleted {
-            return Err(DomainError::NotFound.into());
-        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let ligne: Option<(Uuid, i16, String)> = sqlx::query_as(
+            "DELETE FROM ent_voeu_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 RETURNING filiere_id, rang, annee_scolaire",
+        )
+        .bind(etablissement_id).bind(eleve_id).bind(voeu_id)
+        .fetch_optional(&mut *tx).await.map_err(crate::ref_commun::db)?
+        .map(|(f, r, a): (Uuid, i16, String)| (f, r, a));
+        let (filiere_id, rang, annee) = ligne.ok_or(DomainError::NotFound)?;
+        sqlx::query(
+            "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+             VALUES ($1,$2,$3,'voeux','voeu_retire','Vœu retiré',$4,false,$5, now())",
+        )
+        .bind(Uuid::new_v4()).bind(etablissement_id).bind(eleve_id)
+        .bind(json!({ "voeu_id": voeu_id, "filiere_id": filiere_id, "rang": rang, "annee_scolaire": annee }))
+        .bind(actor_user_id)
+        .execute(&mut *tx).await.map_err(crate::ref_commun::db)?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(())
     }
 
@@ -14959,17 +14990,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .find(|m| m.id == n.matiere_id)
                     .map(|m| m.code.clone())
                     .unwrap_or_else(|| "?".into());
-                let note_20 = if n.sur > 0.0 {
-                    n.valeur * 20.0 / n.sur
-                } else {
-                    n.valeur
-                };
+                // EX0 (XD2, XD3) : seules les notes publiées sont lues (`list_for_eleve`) et
+                // elles sortent telles quelles, avec leur barème, sans recalcul sur 20.
                 lignes.push(LigneNotanet {
                     ine: e.ine.clone().unwrap_or_default(),
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
                     matiere,
-                    note_sur_20: note_20,
+                    note: n.valeur,
+                    sur: n.sur,
                 });
             }
         }
@@ -16133,12 +16162,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: entretien.id,
                 eleve_id: Some(entretien.eleve_id),
-                payload: json!({
-                    "kind": entretien.kind.as_str(),
-                    "jour": entretien.jour.to_string(),
-                    "duree_minutes": entretien.duree_minutes,
-                    "signale_famille": entretien.signale_famille,
-                }),
+                // Socle 36, SO0 (DSOC-04, R-SOC16) : événement muet, ni nature, ni jour, ni durée.
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16171,10 +16196,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16246,10 +16268,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(dossier.eleve_id),
-                payload: json!({
-                    "suivi_actif": dossier.suivi_actif,
-                    "signale_famille": dossier.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16272,10 +16291,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -16344,10 +16360,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if parsed != Role::Parent {
                 return Err(EntDbError::Forbidden);
             }
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -16369,71 +16382,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "pdf",
-                    "octets": bytes.len(),
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
         Ok(bytes)
-    }
-
-    /// Envoie le courrier d'orientation PDF aux parents (SMTP dry-run / live).
-    pub async fn envoyer_courrier_orientation_psy_for_actor(
-        &self,
-        etablissement_id: Uuid,
-        actor_user_id: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-    ) -> Result<usize, EntDbError> {
-        self.exiger_module_sante(etablissement_id).await?;
-        if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
-            .await?
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        let dossier = self
-            .psy
-            .get_dossier(etablissement_id, eleve_id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
-        // Socle 8 N0a (E4) : plus de pièce jointe (suivi psychologique, C3) ; le courrier reste
-        // téléchargeable après authentification par la route dédiée.
-        let (_bytes, sujet, corps) = self
-            .build_courrier_orientation_psy_pdf(etablissement_id, eleve_id)
-            .await?;
-        let n = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "courrier_psy",
-                &sujet,
-                &corps,
-                "psy_dossier",
-                dossier.id,
-                Some(actor_user_id),
-                vec![],
-            )
-            .await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id,
-                type_name: types::PSY_COURRIER.to_string(),
-                aggregate: AggregateKind::Psy,
-                aggregate_id: dossier.id,
-                eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "smtp",
-                    "mails": n,
-                }),
-                actor_user_id: Some(actor_user_id.to_string()),
-            })
-            .await?;
-        Ok(n)
     }
 
     pub async fn creer_rdv_psy_for_actor(
@@ -16468,14 +16421,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: rdv.id,
                 eleve_id: Some(rdv.eleve_id),
-                payload: json!({
-                    "kind": rdv.kind.as_str(),
-                    "jour": rdv.jour.to_string(),
-                    "heure_debut": rdv.heure_debut.format("%H:%M").to_string(),
-                    "heure_fin": rdv.heure_fin.format("%H:%M").to_string(),
-                    "statut": rdv.statut.as_str(),
-                    "signale_famille": rdv.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16522,10 +16468,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: updated.id,
                 eleve_id: Some(updated.eleve_id),
-                payload: json!({
-                    "statut": updated.statut.as_str(),
-                    "action": "statut",
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16558,10 +16501,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -18766,7 +18706,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// ni l'historique bancaire, ni les mandats SEPA, et ne peut ni créer ni
     /// révoquer de mandat (RS3-01 : le chemin historique `/facturation/*` ne
     /// filtrait pas `est_payeur`, contrairement au chemin `/finances/*`).
-    async fn foyer_ids_parent(
+    pub(crate) async fn foyer_ids_parent(
         &self,
         etablissement_id: Uuid,
         parent_user_id: Uuid,
@@ -20669,3 +20609,25 @@ mod tests_reglage_pool {
     }
 }
 
+
+
+/// OD1 (socle 37) : la famille et l'élève n'écrivent plus de vœux hors du circuit du conseil (fiche de dialogue, socle 23).
+fn refus_voeux_famille(role: Role) -> EntDbError {
+    if matches!(role, Role::Parent | Role::Eleve) {
+        EntDbError::Refus(RefusMetier::Interdit, "La saisie des vœux passe par la fiche de dialogue.")
+    } else {
+        EntDbError::Forbidden
+    }
+}
+
+async fn journal_voeu(conn: &mut sqlx::PgConnection, v: &VoeuInscription, action: &str, libelle: &str) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+         VALUES ($1,$2,$3,'voeux',$4,$5,$6,false,$7, now())",
+    )
+    .bind(Uuid::new_v4()).bind(v.etablissement_id).bind(v.eleve_id).bind(action).bind(libelle)
+    .bind(json!({ "voeu_id": v.id, "filiere_id": v.filiere_id, "rang": v.rang, "annee_scolaire": v.annee_scolaire }))
+    .bind(v.created_by_user_id)
+    .execute(conn).await.map_err(crate::ref_commun::db)?;
+    Ok(())
+}
