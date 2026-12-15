@@ -154,7 +154,7 @@ impl PgEnt {
             return Err(refus("maintien : aucun ou legal"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ancien: Option<(String, String)> = sqlx::query_as(
+        let _ancien: Option<(String, String)> = sqlx::query_as(
             "SELECT methode_retenue, maintien FROM ent_paie_maintien_regle WHERE etablissement_id = $1 AND nature_code = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -185,12 +185,8 @@ impl PgEnt {
             "regle_absence_definie",
             None,
             None,
-            Some(&format!(
-                "{nature} : {} → {} / {}",
-                ancien.map_or("aucune".to_string(), |a| format!("{} / {}", a.0, a.1)),
-                s.methode_retenue,
-                s.maintien
-            )),
+            // Le détail du journal tient en 40 caractères `[a-z0-9_.-]` : la nature seule, le reste est dans la règle.
+            Some(&nature[..nature.len().min(40)]),
             maintenant,
         )
         .await?;
@@ -301,9 +297,9 @@ impl PgEnt {
             Some(salarie),
             Some(id),
             Some(if s.subrogation {
-                "avec subrogation"
+                "avec_subrogation"
             } else {
-                "sans subrogation"
+                "sans_subrogation"
             }),
             maintenant,
         )

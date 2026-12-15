@@ -68,7 +68,7 @@ WITH v (code, cle, valeur, unite, source_texte) AS (
     VALUES
     ('cp_taux_dixieme', '', 100000, 'millioniemes', 'Code du travail, art. L3141-24 : l''indemnité de congés est au moins égale au dixième de la rémunération brute totale de la période de référence.'),
     ('cp_jours_droit_annuel', '', 30, 'nombre', 'Code du travail, art. L3141-3 : 2,5 jours ouvrables de congés par mois de travail, soit 30 jours ouvrables par an.'),
-    ('cp_diviseur_jour_ouvrable', '', 26, 'nombre', 'À CONFIRMER : usage de 26 jours ouvrables par mois pour valoriser un jour de congé en maintien de salaire (art. L3141-24, I, méthode du maintien) ; à faire valider par l''expert paie.')
+    ('cp_diviseur_jour_ouvrable', '', 26, 'nombre', 'À CONFIRMER : usage de 26 jours ouvrables par mois pour valoriser un jour de congé en maintien de salaire (art. L3141-24, I, méthode du maintien), à faire valider par l''expert paie.')
 )
 INSERT INTO public.ent_paie_parametre
     (id, code, cle, idcc, version, valeur, unite, du, au, source_texte, source_url, etat, saisi_par, saisi_le)

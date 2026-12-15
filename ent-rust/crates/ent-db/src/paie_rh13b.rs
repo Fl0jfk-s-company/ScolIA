@@ -349,7 +349,7 @@ impl PgEnt {
             "provision_cp_calculee",
             None,
             Some(id),
-            Some(&format!("{nb} salarié(s)")),
+            Some(&format!("{nb}_salaries")),
             maintenant,
         )
         .await?;

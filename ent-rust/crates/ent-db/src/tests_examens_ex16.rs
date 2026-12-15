@@ -500,7 +500,7 @@ async fn ex16_journal_de_lecture_des_amenagements_et_donnees_eleve() {
 
     // Une décision d'aménagement d'examen existe pour Léa ; sa lecture par la gestion est journalisée.
     let decision = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_exa_amenagement_decision (id, etablissement_id, eleve_id, examen_code, session_libelle, autorite, decide_le, saisie_par) VALUES ($1, $2, $3, 'dnb', 'DNB', 'MDPH', current_date, $4)")
+    sqlx::query("INSERT INTO ent_exa_amenagement_decision (id, etablissement_id, eleve_id, examen_code, session_libelle, autorite, decide_le, saisie_par) VALUES ($1, $2, $3, 'dnb', 'DNB', 'MDPH', ent_aujourdhui_etab($2), $4)")
         .bind(decision).bind(etab).bind(lea).bind(adm).execute(pool).await.unwrap();
     assert!(interdit(
         ent.examens_decisions_for_actor(etab, prof, "prof", lea)

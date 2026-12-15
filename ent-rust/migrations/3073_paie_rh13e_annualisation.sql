@@ -62,7 +62,7 @@ SELECT ent_rls_poser(ARRAY['ent_paie_annualisation', 'ent_paie_regularisation'])
 
 WITH v (code, cle, valeur, unite, source_texte) AS (
     VALUES
-    ('annualisation_heures_annuelles', '', 160700, 'nombre', 'À CONFIRMER : durée annuelle de travail de 1 607 heures (35 heures hebdomadaires, journée de solidarité comprise), Code du travail art. L3121-27 et L3133-7 ; à faire valider par l''expert paie, la convention collective pouvant prévoir une autre base.')
+    ('annualisation_heures_annuelles', '', 160700, 'nombre', 'À CONFIRMER : durée annuelle de travail de 1 607 heures (35 heures hebdomadaires, journée de solidarité comprise), Code du travail art. L3121-27 et L3133-7, à faire valider par l''expert paie, la convention collective pouvant prévoir une autre base.')
 )
 INSERT INTO public.ent_paie_parametre
     (id, code, cle, idcc, version, valeur, unite, du, au, source_texte, source_url, etat, saisi_par, saisi_le)
