@@ -44,7 +44,7 @@ pub(crate) const LIBELLE_ELEMENT_MAX: usize = 300;
 const NIVEAUX_MAX: usize = 20;
 const ELEMENTS_MAX: i64 = 2000;
 
-fn code_valide(c: &str) -> bool {
+pub(crate) fn code_valide(c: &str) -> bool {
     !c.is_empty() && c.len() <= CODE_MAX && c.chars().all(|x| x.is_ascii_alphanumeric() || matches!(x, '.' | '_' | '-'))
 }
 
@@ -649,6 +649,25 @@ impl PgEnt {
                 return Err(refus(RefusMetier::Conflit, "hiérarchie du référentiel incohérente"));
             }
         }
+        // Le rattachement d'un élément adapté (lot C7b) à son élément ordinaire suit les deux éléments copiés.
+        for (ancien, neuf) in &passage {
+            let ordinaire: Option<Uuid> = sqlx::query_scalar("SELECT ordinaire_element_id FROM cmp_element_adapte_de WHERE etablissement_id = $1 AND element_id = $2")
+                .bind(etab)
+                .bind(ancien)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+            if let Some(nouveau_ordinaire) = ordinaire.and_then(|o| passage.get(&o)) {
+                sqlx::query("INSERT INTO cmp_element_adapte_de (etablissement_id, element_id, ordinaire_element_id, cree_par) VALUES ($1, $2, $3, $4)")
+                    .bind(etab)
+                    .bind(neuf)
+                    .bind(nouveau_ordinaire)
+                    .bind(acteur)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+        }
         c1_journal(&mut tx, etab, referentiel_id, Some(nouvelle), None, "brouillon_ouvert", acteur).await?;
         let v = c1_version_detail(&mut tx, etab, nouvelle).await?;
         tx.commit().await.map_err(db)?;
@@ -841,7 +860,7 @@ fn c1_parametre(r: &sqlx::postgres::PgRow) -> ParametreVue {
     }
 }
 
-fn c1_famille(f: &Option<String>) -> Result<Option<String>, EntDbError> {
+pub(crate) fn c1_famille(f: &Option<String>) -> Result<Option<String>, EntDbError> {
     match f.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
         None => Ok(None),
         Some(t) if texte_ligne(t, 1, LIBELLE_ELEMENT_MAX) => Ok(Some(t.to_string())),
@@ -949,7 +968,7 @@ async fn c1_poser_niveaux(conn: &mut PgConnection, etab: Uuid, element: Uuid, ni
     Ok(())
 }
 
-async fn c1_element(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ElementVue, EntDbError> {
+pub(crate) async fn c1_element(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ElementVue, EntDbError> {
     let r = sqlx::query(
         "SELECT e.id, e.parent_id, e.nature, e.code, e.libelle_officiel, e.libelle_famille, c.code AS composante, e.adapte, e.ordre, e.retire_le
            FROM cmp_element e LEFT JOIN ref_cmp_composante c ON c.id = e.composante_id

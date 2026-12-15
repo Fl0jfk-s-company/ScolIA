@@ -47,4 +47,24 @@ final class OrientationTests: XCTestCase {
         XCTAssertTrue(Orientation.motifValide("Indisponible"))
         XCTAssertFalse(Orientation.motifValide(String(repeating: "x", count: 501)))
     }
+
+    func testCarnetLectureEtEcriture() async throws {
+        let s = FauxServeur([
+            "GET /orientation/carnet": (200, #"[{"id":"c1","annee_id":"a","nature":"reflexion","titre":"Mon projet","contenu":"Santé","formation_id":null,"activite_id":null,"visibilite":"partagee_equipe","version":1,"cree_le":"2026-12-01T10:00:00Z","modifie_le":"2026-12-01T10:00:00Z","commentaires":[{"id":"k1","auteur_user_id":"u","texte":"Bien vu","cree_le":"2026-12-02T10:00:00Z"}]}]"#),
+            "GET /orientation/carnet?eleve_id=e%201": (200, "[]"),
+            "POST /orientation/carnet": (201, #"{"id":"c2"}"#),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let l = try await c.carnetOrientation()
+        XCTAssertEqual(Orientation.libelleVisibiliteCarnet(l[0].visibilite), "L'équipe éducative")
+        XCTAssertEqual(l[0].commentaires.first?.texte, "Bien vu")
+        let vide = try await c.carnetOrientation("e 1")
+        XCTAssertTrue(vide.isEmpty)
+        try await c.ecrireCarnetOrientation(NouvelleEntreeCarnet(nature: "interet", titre: "Métiers du soin", visibilite: "privee"), cle: "k9")
+        let j = try JSONSerialization.jsonObject(with: s.recues.last!.corps!) as! [String: Any]
+        XCTAssertEqual(j["visibilite"] as? String, "privee")
+        XCTAssertFalse(Orientation.entreeValide(titre: "  ", contenu: ""))
+        XCTAssertTrue(Orientation.entreeValide(titre: "Titre", contenu: ""))
+        XCTAssertFalse(Orientation.entreeValide(titre: String(repeating: "x", count: 201), contenu: ""))
+    }
 }

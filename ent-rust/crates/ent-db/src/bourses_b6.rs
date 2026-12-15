@@ -296,7 +296,7 @@ pub(crate) const LIEN_FAMILLE: &str = "(EXISTS (SELECT 1 FROM ent_eleve_lien_act
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id AND ec.user_id = $2
-                                   AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))";
+                                   AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))";
 
 impl PgEnt {
     // ── Aides locales (B6) ──

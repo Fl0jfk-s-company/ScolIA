@@ -174,6 +174,7 @@ pub mod cdi_serie;
 pub mod competences_c1;
 pub mod competences_c2;
 pub mod competences_c7;
+pub mod competences_c7b;
 pub mod bourses_b0;
 pub mod bourses_b1;
 pub mod bourses_b2;
@@ -228,6 +229,8 @@ mod tests_competences_c1;
 mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c7b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bourses_b0;
 #[cfg(all(test, feature = "labo"))]
@@ -455,6 +458,7 @@ mod internat_cas;
 mod internat_hebergement;
 mod internat_nuit;
 mod internat_reactions;
+mod internat_bilan;
 mod internat_rentree;
 mod internat_repo;
 mod accueil_ac0;
@@ -470,6 +474,7 @@ pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_repo;
 pub mod pilotage_pi1;
+pub mod pilotage_pi2;
 pub mod pilotage_pi3;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
@@ -1013,6 +1018,8 @@ mod tests_notifications_n3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_n12;
+#[cfg(all(test, feature = "labo"))]
 mod tests_d022;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022_bis;
@@ -1313,6 +1320,8 @@ mod tests_paie_rh1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi2;
+#[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba5;
@@ -1394,6 +1403,8 @@ mod tests_paie_rh19b;
 mod tests_paie_rh19c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i8;
 #[cfg(all(test, feature = "labo"))]
