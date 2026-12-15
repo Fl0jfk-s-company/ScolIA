@@ -108,7 +108,51 @@ jobs:
     name: Backend — clippy, compilation production, séparation L4
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust -> target"
+          shared-key: backend-lint
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+      - name: Clippy (bloquant sur les avertissements)
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked -p ent-types --all-targets -- -D warnings
+
+  backend-lint-labo:
+    name: Backend — clippy avec la feature labo
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid
     defaults:
       run:
         working-directory: ent-rust
@@ -121,12 +165,61 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "ent-rust -> target"
-          shared-key: backend-lint
-      - name: Clippy (bloquant sur les avertissements)
+          shared-key: backend-lint-labo
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
         run: |
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
-          cargo clippy --locked -p ent-types --all-targets -- -D warnings
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+      - name: Clippy labo (bloquant sur les avertissements)
+        run: cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
+
+  backend-build:
+    name: Backend — compilation production, séparation L4
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "ent-rust -> target"
+          shared-key: backend-build
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: "Compilation (profil production, SANS la feature labo)"
         run: cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -161,6 +254,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-archive
       - name: cargo-nextest (version épinglée, binaire vérifié par install-action)
@@ -250,7 +347,8 @@ jobs:
 
   tests-labo:
     name: Backend — tests avec labo (tranche ${{ matrix.tranche }}/20)
-    needs: backend-archive
+    # Après clippy aussi : une PR qui échoue à clippy ne brûle plus ~400 min de runner en tests inutiles.
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     runs-on: ubuntu-latest
     # 90 min (et non 60) : les tranches grossissent à chaque lot ; la tranche 1 du run 306 a passé ses 161 tests en 59 min 10 s puis a été coupée.
     timeout-minutes: 90
@@ -267,12 +365,13 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust   # conteneur jetable, accessible au seul runner
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test   # gate_open fail-closed (1b5b1b47) : POST /auth/register des tests L2 exige un env non productif
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -306,7 +405,7 @@ jobs:
   # de couverture ne regarde que les journaux `execution-labo*` et `execution-sans-labo*`.
   tests-rls-stricte:
     name: Backend — suites de domaine en RLS stricte (tranche ${{ matrix.tranche }}/12)
-    needs: backend-archive
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     if: github.ref == 'refs/heads/ENT'    # règle 27 : seul ENT rejoue la RLS stricte (les mêmes tests tournent en mode normal dans tests-labo)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -323,13 +422,14 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
       ENT_RLS_MODE: strict
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -357,9 +457,9 @@ jobs:
 
   tests-sans-labo:
     name: Backend — tests sans la feature labo (404 labo / register, /login sans mot de passe)
-    needs: backend-archive
+    needs: [backend-archive, backend-lint, backend-lint-labo, backend-build]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     services:
       postgres:
         image: postgres:18
@@ -369,12 +469,13 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: test
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -403,7 +504,7 @@ jobs:
     # Nom conservé : c'est le contrôle que la règle 6 de PILOTAGE.md attend.
     name: Backend (clippy, compilation, tests)
     if: always() && github.event.pull_request.draft != true
-    needs: [backend-lint, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
+    needs: [backend-lint, backend-lint-labo, backend-build, backend-archive, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -413,7 +514,7 @@ jobs:
           pattern: "{inventaire,execution-*}"
           path: ${{ runner.temp }}/resultats
       - name: Aucun test ne disparaît (tout test listé est exécuté, une seule fois)
-        if: always() && needs.backend-archive.result == 'success'
+        if: always() && needs.backend-archive.result == 'success' && needs.tests-labo.result != 'skipped' && needs.tests-sans-labo.result != 'skipped'
         run: |
           python3 -I - "$RUNNER_TEMP/resultats" <<'PY'
           import re, sys, glob, collections
@@ -478,9 +579,9 @@ jobs:
         if: always()
         run: |
           set -eu
-          echo "lint=${{ needs.backend-lint.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
+          echo "lint=${{ needs.backend-lint.result }} lint-labo=${{ needs.backend-lint-labo.result }} build=${{ needs.backend-build.result }} archive=${{ needs.backend-archive.result }} labo=${{ needs.tests-labo.result }} sans-labo=${{ needs.tests-sans-labo.result }} rls-stricte=${{ needs.tests-rls-stricte.result }} portee=${{ needs.portee.result }} frontend=${{ needs.frontend.result }} (frontend requis : ${{ needs.portee.outputs.frontend }})"
           complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
-          for r in "${{ needs.backend-lint.result }}" "${{ needs.portee.result }}"; do
+          for r in "${{ needs.backend-lint.result }}" "${{ needs.backend-lint-labo.result }}" "${{ needs.backend-build.result }}" "${{ needs.portee.result }}"; do
             if [ "$r" != "success" ]; then
               echo "::error::un job requis n'est pas vert ($r) — voir les jobs ci-dessus"
               exit 1
@@ -557,7 +658,7 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
@@ -576,8 +677,29 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
+      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
@@ -588,10 +710,58 @@ jobs:
           cargo clippy --locked -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate -- -D warnings
       - name: Tests unitaires (design system, client API, modèle d'appel)
         run: cargo test --locked -p ent-web-ui -p ent-web-api -p ent-web-app --features ent-web-app/ssr
+
+  # En-têtes de sécurité et parité des droits SANS la feature labo : sorti de frontend-lint (2026-12-14), car l'étape
+  # y était tuée quatre fois de suite (« signal d'arrêt », exit 143) après ~28 min de compilation cumulée sur le même
+  # runner (disque ou mémoire). Un runner neuf n'y compile que ce qu'il faut.
+  frontend-entetes:
+    name: Frontend — en-têtes de sécurité et parité des droits (sans labo)
+    needs: portee
+    if: needs.portee.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+      LEPTOS_OUTPUT_NAME: ent-web
+      LEPTOS_SITE_PKG_DIR: pkg
+    defaults:
+      run:
+        working-directory: ent-rust/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/web -> target"
+          shared-key: frontend-entetes
+      - name: Fichier d'échange de 12 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
+        run: |
+          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
+          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
+          sleep 1
+          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        run: cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite
+        # Un essai à -j2 ; tué par earlyoom : un seul nouvel essai à -j1.
+        run: |
+          essai() { cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
+          essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
   # du paquet envoyé au navigateur. Indépendant du serveur natif (compilé dans frontend-build-serveur).
@@ -615,6 +785,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-wasm
       - name: Outils Leptos (versions épinglées, D-010)
@@ -659,6 +833,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-serveur
       - name: Outils Leptos (versions épinglées, D-010)
@@ -728,6 +906,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Cache en écriture par ENT seulement : les PR le lisent (branche de base) sans écrire le leur.
+          # Avec ~90 PR, un cache par branche saturait la limite de 10 Go du dépôt et s'évinçait en permanence.
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-archive
       - uses: taiki-e/install-action@v2
@@ -758,12 +940,12 @@ jobs:
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
-          # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
-          timeout 30m bash -c archive || {
+          timeout 55m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 30m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 55m bash -c archive
           }
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
@@ -795,7 +977,7 @@ jobs:
   # qu'avant, répartis en tranches (un fil et un PostgreSQL éphémère par tranche, comme tests-labo).
   frontend-tests:
     name: Frontend — tests (tranche ${{ matrix.tranche }}/6)
-    needs: frontend-archive
+    needs: [frontend-archive, frontend-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -811,7 +993,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U ent_ci -d ent_ci_test" --health-interval 5s --health-timeout 5s --health-retries 20 --tmpfs /var/lib/postgresql:rw,size=3g
     env:
       ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
       ENT_ENV: lab
@@ -821,6 +1003,7 @@ jobs:
         working-directory: ent-rust/web
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -847,18 +1030,18 @@ jobs:
   # Synthèse : nom et condition conservés (le job `backend` et la règle 27 lisent ce résultat).
   frontend:
     name: Frontend Leptos (clippy, tests, build, tests contre le backend)
-    needs: [portee, frontend-lint, frontend-build-wasm, frontend-build-serveur, frontend-archive, frontend-tests]
+    needs: [portee, frontend-lint, frontend-entetes, frontend-build-wasm, frontend-build-serveur, frontend-archive, frontend-tests]
     if: always() && needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v8
-        if: always() && needs.frontend-archive.result == 'success'
+        if: always() && needs.frontend-archive.result == 'success' && needs.frontend-tests.result != 'skipped'
         with:
           pattern: "{inventaire-frontend,execution-frontend-*}"
           path: ${{ runner.temp }}/resultats
       - name: Aucun test du frontend ne disparaît (tout test listé est exécuté, une seule fois)
-        if: always() && needs.frontend-archive.result == 'success'
+        if: always() && needs.frontend-archive.result == 'success' && needs.frontend-tests.result != 'skipped'
         run: |
           python3 -I - "$RUNNER_TEMP/resultats" <<'PY'
           import re, sys, glob, collections, os
@@ -899,8 +1082,9 @@ jobs:
           sys.exit(0 if ok else 1)
           PY
       - run: |
-          echo "lint=${{ needs.frontend-lint.result }} wasm=${{ needs.frontend-build-wasm.result }} serveur=${{ needs.frontend-build-serveur.result }} archive=${{ needs.frontend-archive.result }} tests=${{ needs.frontend-tests.result }}"
+          echo "lint=${{ needs.frontend-lint.result }} entetes=${{ needs.frontend-entetes.result }} wasm=${{ needs.frontend-build-wasm.result }} serveur=${{ needs.frontend-build-serveur.result }} archive=${{ needs.frontend-archive.result }} tests=${{ needs.frontend-tests.result }}"
           [ "${{ needs.frontend-lint.result }}" = "success" ] || { echo "::error::frontend-lint n'est pas vert (${{ needs.frontend-lint.result }})"; exit 1; }
+          [ "${{ needs.frontend-entetes.result }}" = "success" ] || { echo "::error::frontend-entetes n'est pas vert (${{ needs.frontend-entetes.result }})"; exit 1; }
           complet=${{ (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/')) }}
           for r in "${{ needs.frontend-build-wasm.result }}" "${{ needs.frontend-build-serveur.result }}" "${{ needs.frontend-archive.result }}" "${{ needs.frontend-tests.result }}"; do
             if [ "$complet" = "true" ]; then

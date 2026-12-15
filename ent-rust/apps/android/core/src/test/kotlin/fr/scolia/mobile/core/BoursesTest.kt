@@ -25,9 +25,9 @@ class BoursesTest {
 
     @Test
     fun module_pour_la_famille_seulement() {
-        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.BOURSES))
-        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(Module.BOURSES))
-        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("bourses.gerer", "etablissement"))).contient(Module.BOURSES))
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_BOURSES))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_BOURSES))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("bourses.gerer", "etablissement"))).contient(MODULE_BOURSES))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
     }
 

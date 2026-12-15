@@ -54,6 +54,15 @@ public struct AidesFamille: Decodable, Equatable, Sendable {
 }
 
 /// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
+public extension Module {
+    /// Bourses et aides (socle 26) : décisions, primes, aides locales et fonds des enfants, en lecture seule. Famille seulement.
+    static let bourses = Module(id: "bourses", titre: "Bourses", ordre: 106, symbole: "eurosign.circle")
+}
+
+public extension DeclarationModule {
+    static let bourses = DeclarationModule(.bourses) { $0.profil == .famille }
+}
+
 public enum Bourses {
     public static let nomsTrimestres = ["1er trimestre", "2e trimestre", "3e trimestre"]
 

@@ -2,6 +2,8 @@
 import ScolIACore
 import SwiftUI
 
+let ecranBourses = EcranDeclare(.bourses) { EcranBourses(modele: $0.modele) }
+
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
 /// Bourses et aides (socle 26), miroir de `Bourses.kt` : décisions de bourse, primes et aides locales des enfants, en lecture

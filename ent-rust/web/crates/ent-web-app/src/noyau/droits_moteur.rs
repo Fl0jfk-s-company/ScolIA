@@ -100,6 +100,66 @@ impl DroitsMoteur {
         self.a("services.gerer")
     }
 
+    /// Lire le tableau des échéances RH (`rh.echeances.lire`, socle 49).
+    pub fn peut_lire_echeances_rh(&self) -> bool {
+        self.a("rh.echeances.lire")
+    }
+
+    /// Tenir les dossiers RH : marquer une échéance faite, recalculer (`rh.dossier.gerer`, socle 49).
+    pub fn peut_gerer_dossiers_rh(&self) -> bool {
+        self.a("rh.dossier.gerer")
+    }
+
+    /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
+    pub fn peut_parametrer_paie(&self) -> bool {
+        self.a("rh.parametrer")
+    }
+
+    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    pub fn peut_lire_calculs_paie(&self) -> bool {
+        self.a("paie.bulletins.lire")
+    }
+
+    /// Lancer et annuler un calcul de paie (`paie.calculer`, socle 49).
+    pub fn peut_calculer_paie(&self) -> bool {
+        self.a("paie.calculer")
+    }
+
+    /// Valider un calcul de paie, par un autre compte que celui qui l'a lancé (`paie.valider`, socle 49).
+    pub fn peut_valider_paie(&self) -> bool {
+        self.a("paie.valider")
+    }
+
+    /// Collecter, poser et valider les variables de paie du mois (`paie.variables.gerer`, socle 49).
+    pub fn peut_gerer_variables_paie(&self) -> bool {
+        self.a("paie.variables.gerer")
+    }
+
+    /// Décider une prime ou une indemnité (`paie.variables.decider`, direction ; jamais pour soi, socle 49).
+    pub fn peut_decider_variables_paie(&self) -> bool {
+        self.a("paie.variables.decider")
+    }
+
+    /// Arrêter ou rouvrir les variables du mois (`paie.arreter`, socle 49).
+    pub fn peut_arreter_paie(&self) -> bool {
+        self.a("paie.arreter")
+    }
+
+    /// Déclarer, annuler les heures complémentaires et supplémentaires (`rh.temps.gerer`, socle 49).
+    pub fn peut_gerer_temps_rh(&self) -> bool {
+        self.a("rh.temps.gerer")
+    }
+
+    /// Valider ou refuser une heure déclarée (`rh.temps.valider`, socle 49).
+    pub fn peut_valider_temps_rh(&self) -> bool {
+        self.a("rh.temps.valider")
+    }
+
+    /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
+    pub fn peut_gerer_sst(&self) -> bool {
+        self.a("rh.sst.gerer")
+    }
+
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
@@ -125,6 +185,11 @@ impl DroitsMoteur {
         self.a("campagnes.lancer")
     }
 
+    /// Publier des informations de l'établissement (socle 17, quelle que soit la portée : le serveur borne le ciblage).
+    pub fn peut_publier(&self) -> bool {
+        self.a("annonces.publier")
+    }
+
     /// Organiser les rencontres parents-professeurs (portée établissement).
     pub fn peut_gerer_rencontres(&self) -> bool {
         self.a_etablissement("rencontres.gerer")
@@ -138,6 +203,16 @@ impl DroitsMoteur {
     /// Consulter la comptabilité (la gestion implique la lecture, comme côté serveur).
     pub fn peut_lire_facturation(&self) -> bool {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
+    }
+
+    /// Scanner les passages au self (socle 40, R0).
+    pub fn peut_scanner_repas(&self) -> bool {
+        self.a_etablissement("repas.scanner") || self.a_etablissement("repas.gerer")
+    }
+
+    /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
+    pub fn peut_gerer_repas(&self) -> bool {
+        self.a_etablissement("repas.gerer")
     }
 
     /// Générer, émettre, prélever, relancer, exporter (S2-9).

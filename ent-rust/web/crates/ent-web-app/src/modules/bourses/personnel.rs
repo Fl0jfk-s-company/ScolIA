@@ -2,7 +2,7 @@
 //! instruction, accord (échelon, montant annuel, mode de versement), refus et annulation motivés.
 
 use chrono::NaiveDate;
-use ent_web_api::{ApiError, CampagneBourse, DossierBourse, FiltreListeEleves};
+use ent_web_api::{ApiError, CampagneBourse, DossierBourse, EcheanceBourse, FiltreListeEleves};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, Variante,
@@ -12,7 +12,8 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    centimes_depuis, euros, libelle_mode, libelle_statut_personnel, ton_statut, MOTIFS_CODES,
+    centimes_borne, centimes_depuis, euros, libelle_mode, libelle_statut_echeance,
+    libelle_statut_personnel, ton_echeance, ton_statut, MOTIFS_CODES, NOMS_TRIMESTRES,
 };
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -48,6 +49,8 @@ fn Contenu() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| campagnes.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
+        <p><a href=super::ADRESSE_AIDES>"Aides locales, quotient familial et pilotage →"</a></p>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {
@@ -280,7 +283,11 @@ fn Dossier(dossier: DossierBourse, ecriture: Ecriture) -> impl IntoView {
                     })>"Passer en instruction"</Bouton>
                 })}
             </div>
+            {(dossier.statut == "accordee" && dossier.mode_versement.as_deref() == Some("famille"))
+                .then(|| view! { <Echeances dossier=id/> })}
             {ouvert.then(|| view! { <Accord id=id version=version ecriture=ecriture/> })}
+            {(dossier.statut == "accordee").then(|| view! { <Primes dossier=id ecriture=ecriture/> })}
+            {(dossier.statut == "refusee").then(|| view! { <Recours dossier=id ecriture=ecriture/> })}
             {(ouvert || annulable).then(|| view! { <Motiver id=id version=version annulable=dossier.statut == "accordee" ecriture=ecriture/> })}
         </article>
     }
@@ -379,6 +386,226 @@ fn Motiver(id: Uuid, version: i32, annulable: bool, ecriture: Ecriture) -> impl 
                         <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(false))>"Refuser"</Bouton>
                     })}
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(true))>"Annuler le dossier"</Bouton>
+                </div>
+            </div>
+        </details>
+    }
+}
+
+/// Échéances de versement d'un accord versé à la famille : génération (une fois), puis versement daté avec référence.
+#[component]
+fn Echeances(dossier: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().bourses_echeances(dossier).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <section class="pile" aria-label="Versements à la famille">
+            <h4>"Versements à la famille"</h4>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des versements…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <p>"Les trois versements trimestriels ne sont pas encore générés."</p>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().bourses_generer_echeances(dossier).await?;
+                                Ok("Versements générés.".to_string())
+                            });
+                        })>"Générer les trois versements"</Bouton>
+                    </div>
+                }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|e| view! { <Echeance echeance=e ecriture=ecriture/> }).collect_view().into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Echeance(echeance: EcheanceBourse, ecriture: Ecriture) -> impl IntoView {
+    let id = echeance.id;
+    let nom = NOMS_TRIMESTRES
+        .get((echeance.trimestre.max(1) - 1) as usize)
+        .copied()
+        .unwrap_or("Trimestre");
+    let a_verser = echeance.statut == "prevue";
+    let date = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let r = reference.get_untracked();
+        let Ok(d) = date.get_untracked().parse::<NaiveDate>() else {
+            erreur.set(Some("Date au format AAAA-MM-JJ.".to_string()));
+            return;
+        };
+        if r.trim().is_empty() {
+            erreur.set(Some(
+                "La référence du versement est obligatoire (virement, chèque).".to_string(),
+            ));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .bourses_verser_echeance(id, d, r.trim())
+                .await?;
+            Ok("Versement enregistré.".to_string())
+        });
+    };
+    view! {
+        <div class="carte">
+            <p>
+                <strong>{nom}</strong>" : "{euros(echeance.montant_centimes)}" "
+                <Badge libelle=libelle_statut_echeance(&echeance.statut) ton=ton_echeance(&echeance.statut)/>
+            </p>
+            {echeance.versee_le.map(|d| view! {
+                <p>"Versée le "{d.format("%d/%m/%Y").to_string()}{echeance.reference_versement.clone().map(|r| format!(" — {r}"))}</p>
+            })}
+            {a_verser.then(|| view! {
+                <details>
+                    <summary>"Enregistrer le versement"</summary>
+                    <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                        <ChampTexte id=format!("brs-vdate-{id}") libelle="Date du versement" valeur=date aide="AAAA-MM-JJ" requis=true/>
+                        <ChampTexte id=format!("brs-vref-{id}") libelle="Référence (virement, chèque)" valeur=reference requis=true/>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
+                        </div>
+                    </form>
+                </details>
+            })}
+        </div>
+    }
+}
+
+#[component]
+fn Primes(dossier: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().bourses_primes(dossier).await });
+    let nature = RwSignal::new("internat".to_string());
+    let montant = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match centimes_borne(&montant.get_untracked(), 200_000) {
+            Err(_) => erreur.set(Some(
+                "Montant en euros, au plus 2 000 € (cumul avec la bourse sous 4 000 €)."
+                    .to_string(),
+            )),
+            Ok(c) => {
+                erreur.set(None);
+                let n = nature.get_untracked();
+                ecriture.lancer(async move {
+                    session::client()
+                        .bourses_attribuer_prime(dossier, &n, c)
+                        .await?;
+                    Ok("Prime accordée.".to_string())
+                });
+            }
+        }
+    };
+    view! {
+        <details>
+            <summary>"Primes"</summary>
+            {move || match liste.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>{l.into_iter().map(|p| {
+                        let (pid, active) = (p.id, p.statut == "accordee");
+                        view! {
+                            <li>
+                                {p.nature_libelle.clone()}" : "<strong>{euros(p.montant_centimes)}</strong>
+                                {p.motif_libelle.clone().map(|m| format!(" — annulée ({m})"))}
+                                {active.then(|| view! {
+                                    " "<Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_annuler_prime(pid, "erreur_de_saisie").await?;
+                                            Ok("Prime annulée (erreur de saisie).".to_string())
+                                        });
+                                    })>"Annuler (erreur de saisie)"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id=format!("brs-pn-{dossier}") libelle="Prime" valeur=nature options=super::modele::options(&super::modele::PRIMES)/>
+                <ChampTexte id=format!("brs-pm-{dossier}") libelle="Montant (€)" valeur=montant inputmode="decimal" requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Accorder la prime"</Bouton>
+                </div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn Recours(dossier: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().bourses_recours(dossier).await });
+    let nature = RwSignal::new("contestation".to_string());
+    let motif = RwSignal::new("pieces_nouvelles".to_string());
+    let natures = vec![
+        (
+            "contestation".to_string(),
+            "Contestation du refus".to_string(),
+        ),
+        (
+            "changement_de_situation".to_string(),
+            "Changement de situation".to_string(),
+        ),
+    ];
+    view! {
+        <details>
+            <summary>"Recours"</summary>
+            {move || match liste.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>{l.into_iter().map(|r| {
+                        let (rid, version, ouvert) = (r.id, r.version, r.statut == "depose");
+                        view! {
+                            <li>
+                                {format!("{} — {}", r.motif_libelle, match r.statut.as_str() {
+                                    "depose" => "en cours",
+                                    "accepte" => "accepté, nouveau dossier ouvert",
+                                    _ => "rejeté",
+                                })}
+                                {ouvert.then(|| view! {
+                                    " "<Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_decider_recours(rid, version, true).await?;
+                                            Ok("Recours accepté : un nouveau dossier est ouvert.".to_string())
+                                        });
+                                    })>"Accepter"</Bouton>
+                                    " "<Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().bourses_decider_recours(rid, version, false).await?;
+                                            Ok("Recours rejeté.".to_string())
+                                        });
+                                    })>"Rejeter"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}</ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            <div class="fgc-formulaire">
+                <Selection id=format!("brs-rn-{dossier}") libelle="Nature" valeur=nature options=natures/>
+                <Selection id=format!("brs-rm-{dossier}") libelle="Motif" valeur=motif options=super::modele::options(&super::modele::MOTIFS_RECOURS)/>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        let (n, m) = (nature.get_untracked(), motif.get_untracked());
+                        ecriture.lancer(async move {
+                            session::client().bourses_deposer_recours(dossier, &n, &m).await?;
+                            Ok("Recours déposé.".to_string())
+                        });
+                    })>"Déposer un recours"</Bouton>
                 </div>
             </div>
         </details>

@@ -110,7 +110,7 @@ class ContratMb2Test {
     }
 
     private fun routes(): List<Regex> =
-        File(dossier, "routes.txt").readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.map { Regex(gabaritVersRegex(it)) }
+        ContratListes.lignes(dossier, "routes").map { Regex(gabaritVersRegex(it)) }
 
     private fun dansLaListe(r: RequeteHttp, liste: List<Regex>): Boolean {
         val ligne = "${r.methode} ${r.url.removePrefix(FauxServeur.BASE)}"

@@ -1,0 +1,271 @@
+//! Socle 49 (paie), lot RH12c : du mois arrêté au calcul (feature `labo`).
+//!
+//! | Règle | Test |
+//! |---|---|
+//! | liaison d'une nature d'absence à un traitement : droit, valeurs permises, remplacement, journal | `liaison_des_natures_d_absence` |
+//! | un mois non arrêté ne se calcule pas ; une absence non liée, en jours, ou une variable sans traitement de paie bloquent et se listent | `apercu_et_blocages_du_mois_arrete` |
+
+use super::*;
+use crate::tests_agenda_ag0::labo;
+use crate::tests_paie_rh1::*;
+use chrono::NaiveDate;
+use ent_types::paie_rh::*;
+use ent_types::paie_rh12c::*;
+use uuid::Uuid;
+
+fn jour(m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, m, d).unwrap()
+}
+
+#[tokio::test]
+async fn liaison_des_natures_d_absence() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &["paie.calculer", "paie.bulletins.lire"],
+    )
+    .await;
+    let corps = |t: &str| DefinirLiaisonBody {
+        traitement: t.into(),
+    };
+    interdit(
+        ent.paie_definir_liaison_absence_a(
+            c.etab,
+            c.valid,
+            COMPTA,
+            "maladie",
+            &corps("arret"),
+            t(7, 9),
+        )
+        .await,
+    );
+    invalide(
+        ent.paie_definir_liaison_absence_a(
+            c.etab,
+            c.gest,
+            SEC,
+            "maladie",
+            &corps("autre"),
+            t(7, 9),
+        )
+        .await,
+    );
+    invalide(
+        ent.paie_definir_liaison_absence_a(
+            c.etab,
+            c.gest,
+            SEC,
+            "Maladie!",
+            &corps("arret"),
+            t(7, 9),
+        )
+        .await,
+    );
+    let l = ent
+        .paie_definir_liaison_absence_a(c.etab, c.gest, SEC, "maladie", &corps("arret"), t(7, 9))
+        .await
+        .unwrap();
+    assert_eq!(
+        (l.nature_code.as_str(), l.traitement.as_str()),
+        ("maladie", "arret")
+    );
+    ent.paie_definir_liaison_absence_a(
+        c.etab,
+        c.gest,
+        SEC,
+        "maladie",
+        &corps("non_remuneree"),
+        t(7, 10),
+    )
+    .await
+    .unwrap();
+    ent.paie_definir_liaison_absence_a(
+        c.etab,
+        c.gest,
+        SEC,
+        "conges_payes",
+        &corps("conge"),
+        t(7, 11),
+    )
+    .await
+    .unwrap();
+    let liste = ent
+        .paie_liaisons_absence_a(c.etab, c.gest, SEC)
+        .await
+        .unwrap();
+    assert_eq!(
+        liste
+            .iter()
+            .map(|x| (x.nature_code.as_str(), x.traitement.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("conges_payes", "conge"), ("maladie", "non_remuneree")]
+    );
+    interdit(ent.paie_liaisons_absence_a(c.etab, c.valid, COMPTA).await);
+}
+
+async fn variable(
+    ent: &PgEnt,
+    c: &Cadre,
+    periode: Uuid,
+    salarie: Uuid,
+    code: &str,
+    origine: &str,
+    unite: &str,
+    quantite: i64,
+) {
+    let rubrique = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_rh_rubrique (id, etablissement_id, code, libelle, origine, unite) VALUES ($1, $2, $3, $3, $4, $5)",
+    )
+    .bind(rubrique)
+    .bind(c.etab)
+    .bind(code)
+    .bind(origine)
+    .bind(unite)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_rh_variable (id, etablissement_id, periode_id, salarie_id, rubrique_id, quantite, mois_fait, source_type, \
+         etat, cree_par_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 'manuelle', 'validee', $8)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(periode)
+    .bind(salarie)
+    .bind(rubrique)
+    .bind(quantite)
+    .bind(jour(12, 1))
+    .bind(c.gest)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn apercu_et_blocages_du_mois_arrete() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &[
+            "paie.calculer",
+            "paie.bulletins.lire",
+            "paie.variables.gerer",
+        ],
+    )
+    .await;
+    let s = salarie(&ent, &c, agent_de(&ent, c.etab, cast.prof.user_id).await).await;
+    let p = ent
+        .rh_ouvrir_periode_a(
+            c.etab,
+            c.gest,
+            SEC,
+            &OuvrirPeriodeBody {
+                employeur_id: c.employeur,
+                mois: jour(12, 1),
+            },
+            t(7, 9),
+        )
+        .await
+        .unwrap();
+    // Période ouverte : ni aperçu ni calcul.
+    en_conflit(ent.paie_apercu_periode_a(c.etab, c.gest, SEC, p.id).await);
+    en_conflit(
+        ent.paie_calculer_periode_a(c.etab, c.gest, SEC, p.id, t(7, 10))
+            .await,
+    );
+    interdit(
+        ent.paie_apercu_periode_a(c.etab, c.valid, COMPTA, p.id)
+            .await,
+    );
+    assert!(matches!(
+        ent.paie_apercu_periode_a(c.etab, c.gest, SEC, Uuid::new_v4())
+            .await,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    ));
+    variable(
+        &ent,
+        &c,
+        p.id,
+        s.id,
+        "absp_maladie_h",
+        "absence",
+        "heure",
+        7_000,
+    )
+    .await;
+    variable(
+        &ent,
+        &c,
+        p.id,
+        s.id,
+        "absp_sans_solde_j",
+        "absence",
+        "jour",
+        1_000,
+    )
+    .await;
+    variable(
+        &ent,
+        &c,
+        p.id,
+        s.id,
+        "mission_sortie",
+        "mission",
+        "centimes",
+        5_000,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE ent_rh_periode SET etat = 'arretee', arretee_le = now(), arretee_par_user_id = $3 WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(c.etab)
+    .bind(p.id)
+    .bind(c.valid)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let a = ent
+        .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
+        .await
+        .unwrap();
+    assert_eq!(a.salaries_avec_variables, 1);
+    let texte = a.blocages.join(" | ");
+    assert!(texte.contains("maladie"), "{texte}");
+    assert!(texte.contains("jours"), "{texte}");
+    assert!(texte.contains("mission_sortie"), "{texte}");
+    en_conflit(
+        ent.paie_calculer_periode_a(c.etab, c.gest, SEC, p.id, t(7, 11))
+            .await,
+    );
+    // La liaison de la nature enlève son blocage, pas les deux autres.
+    ent.paie_definir_liaison_absence_a(
+        c.etab,
+        c.gest,
+        SEC,
+        "maladie",
+        &DefinirLiaisonBody {
+            traitement: "arret".into(),
+        },
+        t(7, 12),
+    )
+    .await
+    .unwrap();
+    let a = ent
+        .paie_apercu_periode_a(c.etab, c.gest, SEC, p.id)
+        .await
+        .unwrap();
+    let texte = a.blocages.join(" | ");
+    assert!(!texte.contains("à lier"), "{texte}");
+    assert_eq!(a.blocages.len(), 2, "{texte}");
+}

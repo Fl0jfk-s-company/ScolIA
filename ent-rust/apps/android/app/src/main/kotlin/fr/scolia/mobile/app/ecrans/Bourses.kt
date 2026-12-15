@@ -18,8 +18,11 @@ import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.Bourses
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MODULE_BOURSES
 import fr.scolia.mobile.core.mesAides
 import fr.scolia.mobile.core.mesBourses
+
+val ecranBourses = EcranDeclare(MODULE_BOURSES) { m, _, _ -> EcranBourses(m) }
 
 /**
  * Bourses et aides (socle 26) : décisions de bourse, primes et aides locales des enfants, en lecture seule. Le serveur ne

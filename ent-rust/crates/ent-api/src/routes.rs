@@ -548,6 +548,8 @@ pub fn router() -> Router<AppState> {
         .route("/exports/lsl", get(export_lsl))
         .route("/exports/lsun", get(export_lsun))
         .route("/exports/onde", get(export_onde))
+        .route("/exports/officiels/notanet-travail", get(export_notanet))
+        // Ancien chemin conservé (EX0 XD1) : même gestionnaire, même droit `exports.officiels`.
         .route("/exports/notanet", get(export_notanet))
         .route("/exports/parcoursup", get(export_parcoursup))
         .route(
@@ -887,6 +889,38 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::evaluations_v3f::routes());
     // Socle 21, lot V16 : enseignements externes (relances, journal) et contrôle du baccalauréat (`evaluations_v16.rs`).
     let r = r.merge(crate::evaluations_v16::routes());
+    let r = r.merge(crate::examens_ex1::routes());
+    let r = r.merge(crate::examens_ex2::routes());
+    let r = r.merge(crate::examens_ex3::routes());
+    let r = r.merge(crate::examens_ex4::routes());
+    let r = r.merge(crate::examens_ex5::routes());
+    let r = r.merge(crate::examens_ex6::routes());
+    let r = r.merge(crate::examens_ex7::routes());
+    let r = r.merge(crate::examens_ex8::routes());
+    let r = r.merge(crate::examens_ex11::routes());
+    let r = r.merge(crate::examens_ex10::routes());
+    let r = r.merge(crate::examens_ex9::routes());
+    let r = r.merge(crate::examens_ex12::routes());
+    let r = r.merge(crate::suivi_so1::routes());
+    let r = r.merge(crate::suivi_so2::routes());
+    let r = r.merge(crate::suivi_so3::routes());
+    let r = r.merge(crate::suivi_so4::routes());
+    let r = r.merge(crate::suivi_so5::routes());
+    let r = r.merge(crate::suivi_so6::routes());
+    let r = r.merge(crate::suivi_so7::routes());
+    let r = r.merge(crate::suivi_so9::routes());
+    let r = r.merge(crate::suivi_so11::routes());
+    let r = r.merge(crate::examens_ex14::routes());
+    let r = r.merge(crate::examens_ex15::routes());
+    let r = r.merge(crate::orientation_or1::routes());
+    let r = r.merge(crate::orientation_or2::routes());
+    let r = r.merge(crate::orientation_or3::routes());
+    let r = r.merge(crate::orientation_or4::routes());
+    let r = r.merge(crate::orientation_or5::routes());
+    let r = r.merge(crate::orientation_or7::routes());
+    let r = r.merge(crate::orientation_or8::routes());
+    let r = r.merge(crate::orientation_or9::routes());
+    let r = r.merge(crate::orientation_or10::routes());
     // Socle 21, lot V15 : secrétariat des bulletins (`evaluations_v15.rs`).
     let r = r.merge(crate::evaluations_v15::routes());
     // Socle 2, lot E5 : propositions et paramétrage des champs (`eleve_propositions.rs`).
@@ -899,6 +933,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
+    let r = r.merge(crate::publications_an1a::routes());
+    let r = r.merge(crate::publications_an2a::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
@@ -917,6 +954,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
+    let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::finances_grilles::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
@@ -945,6 +984,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
     let r = r.merge(crate::bourses_b0::routes());
+    let r = r.merge(crate::paie_rh6::routes());
+    let r = r.merge(crate::paie_rh7::routes());
+    let r = r.merge(crate::paie_moi::routes());
+    let r = r.merge(crate::paie_rh21::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
@@ -975,6 +1018,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
     let r = r.merge(crate::personnels_export::routes());
+    // Mandats SEPA électroniques et papier (socle 25, lot P2 : `paiements_mandats.rs`).
+    let r = r.merge(crate::paiements_mandats::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
@@ -982,8 +1027,23 @@ pub fn router() -> Router<AppState> {
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
+    let r = r.merge(crate::apprentissage_suivi::routes());
+    let r = r.merge(crate::apprentissage_contrats::routes());
+    // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
+    let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
     let r = r.merge(crate::mobile_domaines::routes());
+    // Socle 49 (paie), lot RH16 : mes bulletins (`paie_rh16.rs`).
+    let r = r.merge(crate::paie_rh16::routes());
+    // Socle 49 (paie), lot RH12b : lancer, consulter, valider (avec dépôt des bulletins), annuler un calcul (`paie_rh12.rs`).
+    let r = r.merge(crate::paie_rh12::routes());
+    // Socle 49 (paie), module temps et variables (RH3b, RH4a, RH4b, RH4c) : `paie_rh_temps.rs`.
+    let r = r.merge(crate::paie_rh_temps::routes());
+    // Socle 49 (paie), recette parallèle (RH5, RH22) : `paie_rh22.rs`.
+    let r = r.merge(crate::paie_rh22::routes());
+    // Socle 49 (paie), RH12c : du mois arrêté au calcul : `paie_rh12c.rs`.
+    let r = r.merge(crate::paie_rh12c::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -5228,15 +5288,12 @@ async fn publier_annonce(
         cible_classe: body.cible_classe,
         actor_user_id: session.user_id,
     };
+    // PD-01 : la confirmation immédiate est retirée de la route — l'aperçu chiffré (D8) est
+    // le seul chemin ; `confirmer` n'est conservé que pour répondre clairement aux anciens clients.
     if body.confirmer {
-        let a = state
-            .ent
-            .publier_annonce_for_actor(&session.role, cmd)
-            .await
-            .map_err(map_db)?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(serde_json::to_value(AnnonceDto::from(&a)).unwrap_or_default()),
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "la publication directe n'existe plus : créez l'aperçu puis confirmez-le".to_string(),
         ));
     }
     let apercu = state
@@ -5245,6 +5302,8 @@ async fn publier_annonce(
         .await
         .map_err(map_db)?;
     let mut v = serde_json::to_value(AnnonceDto::from(&apercu.annonce)).unwrap_or_default();
+    // Hors `AnnonceDto` : le contrat mobile des listes reste inchangé.
+    v["apercu_expire_le"] = serde_json::to_value(apercu.annonce.apercu_expire_le).unwrap_or_default();
     v["nb_eleves"] = apercu.nb_eleves.into();
     v["nb_responsables"] = apercu.nb_responsables.into();
     v["nb_eleves_sans_responsable"] = apercu.nb_eleves_sans_responsable.into();
@@ -5290,7 +5349,7 @@ async fn list_annonces(
 ) -> Result<Json<Vec<AnnonceDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_annonces_for_actor(session.etablissement_id, &session.role, 100)
+        .list_annonces_for_actor(session.etablissement_id, session.user_id, &session.role, 100)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(AnnonceDto::from).collect()))
@@ -7239,6 +7298,8 @@ async fn export_notanet(
     session: EntSession,
     Query(q): Query<ExportLslQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let classe = q.classe.clone();
+    let periode_id = q.periode_id;
     let csv = state
         .ent
         .exporter_notanet_csv_for_actor(
@@ -7253,14 +7314,28 @@ async fn export_notanet(
         )
         .await
         .map_err(map_db)?;
-    tracer_acces(&state, &session, "export", "notanet", "Export Notanet").await?;
+    // EX0 XD4 : trace bloquante du périmètre et du nombre de lignes (qui et quand : journal).
+    let lignes = csv.lines().count().saturating_sub(1);
+    tracer_acces(
+        &state,
+        &session,
+        "export",
+        "notanet_travail",
+        &format!(
+            "Export de travail Notanet (non transmis) : classe {}, période {}, {} ligne(s)",
+            classe, periode_id, lignes
+        ),
+    )
+    .await?;
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
         .header(
             header::CONTENT_DISPOSITION,
-            "attachment; filename=\"export-notanet.csv\"",
+            "attachment; filename=\"export-notanet-travail.csv\"",
         )
+        // Rapport : un fichier de travail, jamais une transmission (R-EX22).
+        .header("X-Ent-Export", format!("travail-non-transmis; lignes={lignes}"))
         .body(Body::from(csv))
         .map_err(|e| erreur_interne(&e))
 }
@@ -9329,22 +9404,16 @@ async fn pdf_courrier_orientation_psy(
     pdf_response(bytes, &format!("courrier-orientation-{eleve_id}.pdf"))
 }
 
+/// Socle 36, SO0 (DSOC-02, R-SOC15) : le courrier d'orientation ne part plus par courriel (le contenu psychologique d'un
+/// mineur n'a pas à transiter par un prestataire de messagerie). Route conservée pour les anciens clients : 410.
 async fn envoyer_courrier_orientation_psy(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(eleve_id): Path<Uuid>,
+    _session: EntSession,
+    Path(_eleve_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let n = state
-        .ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
-        .await
-        .map_err(map_db)?;
-    Ok(Json(serde_json::json!({ "mails": n })))
+    Err((
+        StatusCode::GONE,
+        "l'envoi du courrier d'orientation par courriel est supprimé ; une communication explicite dans l'ENT le remplacera".into(),
+    ))
 }
 
 async fn list_fils(
