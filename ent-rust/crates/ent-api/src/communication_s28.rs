@@ -419,11 +419,13 @@ async fn annuler_reservation(
     body: Option<Json<AnnulerBody>>,
 ) -> Res<Json<LignePlanning>> {
     let motif = body.and_then(|Json(b)| b.motif);
-    ent(&s)
+    let ligne = ent(&s)
         .annuler_reservation(se.etablissement_id, se.user_id, &se.role, id, motif.as_deref())
         .await
-        .map(Json)
-        .map_err(map_db)
+        .map_err(map_db)?;
+    // Socle 33 (R-VI3) : la salle de visio du rendez-vous annulé ne reste pas ouverte.
+    crate::visio::fermer_salle_rdv_annule(&s, se.etablissement_id, id).await;
+    Ok(Json(ligne))
 }
 
 #[derive(Deserialize)]

@@ -178,13 +178,15 @@ final class ContratMb2Tests: XCTestCase {
         let c = client(s)
         _ = try? await c.passkeyLoginStart(email: "persona@ent.test")
         _ = try? await c.passkeyLoginFinish(token: "t", credential: [:])
+        _ = try? await c.consulterInvitationAgent(jeton: String(repeating: "ab", count: 48))
+        _ = try? await c.accepterInvitationAgent(jeton: String(repeating: "ab", count: 48), InvitationAgentAcceptation(motDePasse: "x"))
         _ = try? await c.passkeyRegisterStart()
         try? await c.passkeyRegisterFinish(token: "t", credential: [:], nom: "iPhone", motDePasse: "x")
         for chemin in [Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierClasse("4B"),
                        Chemins.cahier("e1"), Chemins.notes("e1"), Chemins.fils, Chemins.enfants] {
             _ = try? await c.getBrut(chemin)
         }
-        XCTAssertEqual(s.recues.count, 11)
+        XCTAssertEqual(s.recues.count, 13)
         let hors = s.recues.map(Self.ligne).filter { l in !liste.contains(where: { Self.correspond($0, l) }) }
         XCTAssertTrue(hors.isEmpty, "requêtes hors de routes.txt : \(hors)")
     }

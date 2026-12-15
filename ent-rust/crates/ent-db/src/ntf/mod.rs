@@ -22,4 +22,5 @@ pub mod reglages;
 pub mod temps;
 pub mod service;
 pub mod sms;
+pub mod sms_garde;
 pub mod traductions;

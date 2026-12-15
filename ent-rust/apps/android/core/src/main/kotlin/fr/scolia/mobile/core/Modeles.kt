@@ -40,6 +40,52 @@ data class PasskeyLoginStartBody(
 @Serializable
 data class PasskeyLoginFinishBody(val token: String, val credential: JsonObject)
 
+// ---------- Invitation d'un agent (MB3b ; `ent-types/src/personnels.rs`) ----------
+
+/** Corps de `POST /invitations/personnel/consulter` : le jeton du lien (96 caractères hexadécimaux). */
+@Serializable
+data class InvitationAgentJeton(val token: String) {
+    override fun toString() = "InvitationAgentJeton(token=<masqué>)"
+}
+
+/** Aperçu sans effet : ne consomme pas l'invitation. */
+@Serializable
+data class InvitationAgentApercu(
+    @SerialName("etablissement_id") val etablissementId: String,
+    val canal: String,
+    val profil: String,
+    @SerialName("expire_le") val expireLe: String,
+    @SerialName("identite_existante") val identiteExistante: Boolean = false,
+    @SerialName("avant_arrivee") val avantArrivee: Boolean = false,
+)
+
+/**
+ * Corps de `POST /invitations/personnel/accepter`. Nouvelle identité : `motDePasse` (et `email`, `nomAffiche` pour une
+ * invitation par QR code). Identité existante : session ouverte puis `confirmerRattachement = true`, jamais implicite.
+ */
+@Serializable
+data class InvitationAgentAcceptation(
+    val token: String,
+    @SerialName("mot_de_passe") val motDePasse: String? = null,
+    val email: String? = null,
+    @SerialName("nom_affiche") val nomAffiche: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault @SerialName("confirmer_rattachement") val confirmerRattachement: Boolean = false,
+) {
+    override fun toString() = "InvitationAgentAcceptation(confirmerRattachement=$confirmerRattachement)"
+}
+
+/** Issue de l'acceptation. Aucune session n'est ouverte : la personne se connecte ensuite. */
+@Serializable
+data class InvitationAgentAcceptee(
+    /** `compte_cree` ou `identite_rattachee`. */
+    val resultat: String,
+    @SerialName("etablissement_id") val etablissementId: String,
+    @SerialName("passkey_a_enroler") val passkeyAEnroler: Boolean = false,
+    @SerialName("avant_arrivee") val avantArrivee: Boolean = false,
+    val casquettes: List<String> = emptyList(),
+)
+
 /** Session ouverte : jeton opaque à envoyer en `Authorization: Bearer`. */
 @Serializable
 data class AuthSession(
