@@ -453,6 +453,8 @@ async fn participants_actifs(
     .map_err(db)
 }
 
+mod campagne;
+
 impl PgEnt {
     async fn rdv_relation(
         &self,
