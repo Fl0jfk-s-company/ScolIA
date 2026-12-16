@@ -922,7 +922,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
         &c,
         d(2026, 10, 5),
         "REF123",
-        vec![lod("512000", 120_50, 0), lod("706100", 0, 120_50)],
+        vec![lod("512000", 12_050, 0), lod("706100", 0, 12_050)],
     )
     .await;
     let e2 = od_validee(
@@ -1063,7 +1063,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
         (2, 2, 3),
         "{auto:?}"
     );
-    let m120 = mouvement_du(&ent, &c, b.id, 120_50).await;
+    let m120 = mouvement_du(&ent, &c, b.id, 12_050).await;
     assert_eq!(m120.etat, "rapproche");
     assert_eq!(mouvement_du(&ent, &c, b.id, -40_00).await.etat, "rapproche");
     // Rejouer ne change rien ; un mouvement rapproché ne se rapproche pas deux fois.
@@ -1287,7 +1287,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
     assert_eq!(etat.etat, "prepare");
     assert_eq!(
         etat.solde_releve_centimes,
-        100_000 + 120_50 + 80_00 - 40_00 + 50_00 - 5_00 + 1_00
+        100_000 + 12_050 + 8_000 - 4_000 + 5000 - 500 + 100
     );
     assert_eq!(etat.solde_comptable_centimes, 100_000 + 29_350);
     assert_eq!(
