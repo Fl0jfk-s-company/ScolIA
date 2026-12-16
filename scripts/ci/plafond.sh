@@ -6,11 +6,11 @@
 # seul le processus fautif est ralenti puis tué (code 137) : le runner survit, cargo échoue proprement et l'étape
 # réessaie à -j1.
 #
-#   MemoryHigh : au-delà, le noyau pousse le cgroup vers l'échange (ralentit sans tuer).
-#   MemoryMax  : plafond dur de mémoire vive ; on laisse ~2 Go au système et à l'agent du runner.
+#   Pas de MemoryHigh : il ralentit le cgroup sans fin (essai du 16-12 : processus figé, jamais tué).
+#   MemoryMax  : plafond dur de mémoire vive ; on laisse ~3 Go au système et à l agent du runner.
 #   MemorySwapMax : l'échange que le cgroup peut utiliser.
 #
-# Usage : scripts/ci/plafond.sh commande [arguments…]   (variables PLAFOND_HAUT / PLAFOND_MAX / PLAFOND_ECHANGE)
+# Usage : scripts/ci/plafond.sh commande [arguments…]   (variables PLAFOND_MAX / PLAFOND_ECHANGE)
 set -euo pipefail
 [ "$#" -gt 0 ] || { echo "usage: $0 commande [args…]" >&2; exit 2; }
 if ! command -v systemd-run >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
@@ -19,5 +19,5 @@ if ! command -v systemd-run >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
 fi
 exec sudo -E env "PATH=$PATH" systemd-run --scope --quiet --collect \
   --uid="$(id -u)" --gid="$(id -g)" \
-  -p "MemoryHigh=${PLAFOND_HAUT:-11G}" -p "MemoryMax=${PLAFOND_MAX:-13G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-10G}" \
+  -p "MemoryMax=${PLAFOND_MAX:-12G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-6G}" \
   -- "$@"

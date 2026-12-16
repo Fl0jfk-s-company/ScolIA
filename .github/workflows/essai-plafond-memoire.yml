@@ -26,7 +26,7 @@ jobs:
       - name: "2 - plafond atteint, processus tué, runner vivant"
         run: |
           set +e
-          PLAFOND_HAUT=3G PLAFOND_MAX=4G PLAFOND_ECHANGE=2G scripts/ci/plafond.sh python3 -c "
+          PLAFOND_MAX=2G PLAFOND_ECHANGE=1G scripts/ci/plafond.sh python3 -c "
           b=[]
           for i in range(60):
               b.append(bytearray(250*1024*1024))
