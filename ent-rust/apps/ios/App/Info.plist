@@ -44,6 +44,10 @@
 	<string>La caméra sert uniquement à lire le QR code de rattachement remis par l'établissement et les étiquettes du matériel à signaler.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID protège l'accès à vos données scolaires sur ce téléphone.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le micro sert uniquement à dicter un texte à l'assistant ; le son reste sur l'appareil et n'est jamais envoyé.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>La reconnaissance vocale se fait sur l'appareil, sans envoi du son, pour dicter un texte à l'assistant.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

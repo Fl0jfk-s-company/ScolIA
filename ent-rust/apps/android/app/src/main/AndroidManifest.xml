@@ -7,6 +7,9 @@
     <!-- Lecture du QR code de rattachement, demandée au moment du scan. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Dictée de l'assistant : reconnaissance vocale **sur l'appareil** seulement, aucun son n'est envoyé ; permission demandée au premier usage. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Données d'élèves : pas de sauvegarde cloud ni de transfert d'appareil. -->
     <application

@@ -12,6 +12,7 @@ public enum RegistreModules {
             .bourses,
             .bulletins,
             .aFaire,
+            .assistant,
             .documents,
             .ecrireFamille,
             .examens,
