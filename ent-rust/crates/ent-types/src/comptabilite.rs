@@ -456,3 +456,253 @@ pub struct SuiviBudgetDto {
     pub vote_produits_centimes: i64,
     pub realise_produits_centimes: i64,
 }
+
+// ── Trésorerie (lot CG7b, §11) ──────────────────────────────────────────────────────────────────────────────────
+
+/// Corps de `POST /comptabilite/tresorerie/comptes` (`tresorerie.gerer`). L'IBAN n'est jamais conservé en clair : seule sa forme masquée et
+/// une empreinte (comparaison) le sont.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerCompteBancaireBody {
+    pub libelle: String,
+    /// Compte comptable `512…` de la même entité.
+    pub compte_numero: String,
+    pub iban: String,
+    #[serde(default)]
+    pub bic: Option<String>,
+    /// Point de départ du rapprochement : solde de la banque (et de la comptabilité) au début de ce jour.
+    pub date_depart: NaiveDate,
+    pub solde_depart_centimes: i64,
+}
+
+/// Un compte bancaire de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteBancaireDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub compte_numero: String,
+    pub iban_masque: String,
+    pub bic: Option<String>,
+    pub date_depart: NaiveDate,
+    pub solde_depart_centimes: i64,
+    pub actif: bool,
+    /// Solde du compte 512 dans les écritures validées (depuis le point de départ).
+    pub solde_comptable_centimes: i64,
+    pub nb_a_rapprocher: i64,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/comptes/{id}/releves` : le **contenu** du fichier (CAMT.053, OFX ou CSV `;`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImporterReleveBody {
+    /// `camt053`, `ofx` ou `csv`.
+    pub format: String,
+    pub contenu: String,
+}
+
+/// Résultat d'un import de relevé (idempotent : le même fichier réimporté renvoie le relevé existant).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleveDto {
+    pub id: Uuid,
+    pub format: String,
+    pub date_debut: NaiveDate,
+    pub date_fin: NaiveDate,
+    pub solde_initial_centimes: i64,
+    pub solde_final_centimes: i64,
+    pub nb_mouvements: i32,
+    pub nb_nouveaux: i32,
+    pub nb_avant_depart: i32,
+    pub deja_importe: bool,
+}
+
+/// Un mouvement du relevé : positif = encaissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouvementBancaireDto {
+    pub id: Uuid,
+    pub date_operation: NaiveDate,
+    pub date_valeur: Option<NaiveDate>,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    pub reference: Option<String>,
+    pub contrepartie: Option<String>,
+    /// `a_rapprocher`, `rapproche` ou `ignore`.
+    pub etat: String,
+    pub motif_ignore: Option<String>,
+}
+
+/// Corps de `POST …/mouvements/{id}/rapprocher` : les lignes d'écriture du compte 512 qui correspondent (leur somme = le montant).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RapprocherBody {
+    pub ligne_ids: Vec<Uuid>,
+}
+
+/// Corps portant un motif (ignorer un mouvement, défaire un rapprochement, annuler une opération de caisse…).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotifBody {
+    pub motif: String,
+}
+
+/// Une ligne d'écriture du compte bancaire, candidate (avec son score, 0 à 100) ou en attente de pointage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneBanqueDto {
+    pub ligne_id: Uuid,
+    pub ecriture_id: Uuid,
+    pub date_ecriture: NaiveDate,
+    pub piece_ref: Option<String>,
+    pub libelle: String,
+    /// Débit − crédit : positif = encaissement.
+    pub montant_centimes: i64,
+    pub score: i16,
+}
+
+/// Bilan d'un passage de rapprochement automatique.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapprochementAutoDto {
+    pub rapproches: i32,
+    /// Plusieurs candidats aussi bons : à trancher à la main.
+    pub ambigus: i32,
+    pub sans_candidat: i32,
+    /// Part des mouvements examinés rapprochés automatiquement, en pour cent entier.
+    pub taux_pour_cent: i32,
+}
+
+/// Corps de `POST …/etats` : prépare l'état du mois (`YYYY-MM-01`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparerEtatBody {
+    pub mois: NaiveDate,
+}
+
+/// État de rapprochement mensuel : soldes, éléments en attente de part et d'autre et écart inexpliqué (à zéro pour être signé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatRapprochementDto {
+    pub id: Uuid,
+    pub compte_bancaire_id: Uuid,
+    pub mois: NaiveDate,
+    pub solde_releve_centimes: i64,
+    pub solde_comptable_centimes: i64,
+    pub mouvements_en_attente_centimes: i64,
+    pub nb_mouvements_en_attente: i32,
+    pub ecritures_en_attente_centimes: i64,
+    pub nb_ecritures_en_attente: i32,
+    pub ecart_inexplique_centimes: i64,
+    /// `prepare` ou `signe`.
+    pub etat: String,
+    pub prepare_par: Uuid,
+    pub signe_par: Option<Uuid>,
+    pub empreinte: String,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/caisses` (`tresorerie.gerer`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerCaisseBody {
+    pub libelle: String,
+    /// Compte comptable `53…`.
+    pub compte_numero: String,
+    pub plafond_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaisseDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub compte_numero: String,
+    pub plafond_centimes: i64,
+    pub solde_theorique_centimes: i64,
+    pub au_dessus_du_plafond: bool,
+    pub actif: bool,
+}
+
+/// Corps de `POST …/caisses/{id}/operations`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationCaisseBody {
+    pub date_operation: NaiveDate,
+    /// `entree` ou `sortie`.
+    pub sens: String,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    #[serde(default)]
+    pub piece_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperationCaisseDto {
+    pub id: Uuid,
+    pub date_operation: NaiveDate,
+    pub sens: String,
+    pub montant_centimes: i64,
+    pub libelle: String,
+    pub piece_ref: Option<String>,
+    pub annulee: bool,
+    pub motif_annulation: Option<String>,
+}
+
+/// Corps de `POST …/caisses/{id}/comptages` : le montant réellement compté.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComptageCaisseBody {
+    pub date_comptage: NaiveDate,
+    pub solde_compte_centimes: i64,
+    /// Obligatoire quand le compté diffère du théorique.
+    #[serde(default)]
+    pub motif_ecart: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComptageCaisseDto {
+    pub id: Uuid,
+    pub date_comptage: NaiveDate,
+    pub solde_theorique_centimes: i64,
+    pub solde_compte_centimes: i64,
+    pub ecart_centimes: i64,
+    pub motif_ecart: Option<String>,
+    pub fait_par: Uuid,
+    pub verifie_par: Option<Uuid>,
+}
+
+/// Corps de `POST /comptabilite/tresorerie/previsions` : une entrée ou sortie attendue que la comptabilité ne connaît pas encore.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrevisionBody {
+    pub date_prevue: NaiveDate,
+    /// Positif : encaissement attendu ; négatif : décaissement attendu.
+    pub montant_centimes: i64,
+    /// `paie`, `subvention`, `impot`, `emprunt` ou `autre`.
+    pub nature: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrevisionDto {
+    pub id: Uuid,
+    pub date_prevue: NaiveDate,
+    pub montant_centimes: i64,
+    pub nature: String,
+    pub libelle: String,
+}
+
+/// Une semaine du prévisionnel de trésorerie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemainePrevisionDto {
+    pub debut: NaiveDate,
+    /// Échéances clients non lettrées (la première semaine reprend ce qui est en retard).
+    pub encaissements_clients_centimes: i64,
+    /// Échéances fournisseurs non lettrées (négatif).
+    pub decaissements_fournisseurs_centimes: i64,
+    /// Prévisions saisies à la main.
+    pub manuel_centimes: i64,
+    pub solde_fin_centimes: i64,
+}
+
+/// Prévisionnel de trésorerie sur N semaines à partir du solde comptable des comptes bancaires actifs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrevisionnelDto {
+    pub solde_depart_centimes: i64,
+    pub semaines: Vec<SemainePrevisionDto>,
+    /// Première semaine dont le solde de fin est négatif : alerte de trésorerie.
+    pub premiere_semaine_negative: Option<NaiveDate>,
+}

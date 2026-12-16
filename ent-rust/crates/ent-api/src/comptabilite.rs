@@ -6,7 +6,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_types::comptabilite::*;
@@ -63,11 +63,95 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/balance", get(balance))
         .route("/comptabilite/budgets", get(budgets).post(creer_budget))
         .route("/comptabilite/budgets/suivi", get(suivi_budget))
-        .route("/comptabilite/budgets/{id}", get(budget).delete(supprimer_budget))
+        .route(
+            "/comptabilite/budgets/{id}",
+            get(budget).delete(supprimer_budget),
+        )
         .route("/comptabilite/budgets/{id}/lignes", put(ligne_budget))
         .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
         .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))
         .route("/comptabilite/budgets/{id}/voter", post(voter_budget))
+        .route(
+            "/comptabilite/tresorerie/comptes",
+            get(comptes_bancaires).post(creer_compte_bancaire),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/desactiver",
+            post(desactiver_compte_bancaire),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/releves",
+            post(importer_releve),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/mouvements",
+            get(mouvements),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/lignes",
+            get(lignes_a_pointer),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/rapprocher-auto",
+            post(rapprocher_auto),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptes/{id}/etats",
+            get(etats_rapprochement).post(preparer_etat),
+        )
+        .route(
+            "/comptabilite/tresorerie/etats/{id}/signer",
+            post(signer_etat),
+        )
+        .route(
+            "/comptabilite/tresorerie/mouvements/{id}/candidats",
+            get(candidats),
+        )
+        .route(
+            "/comptabilite/tresorerie/mouvements/{id}/rapprocher",
+            post(rapprocher),
+        )
+        .route(
+            "/comptabilite/tresorerie/mouvements/{id}/defaire",
+            post(defaire_rapprochement),
+        )
+        .route(
+            "/comptabilite/tresorerie/mouvements/{id}/ignorer",
+            post(ignorer_mouvement),
+        )
+        .route(
+            "/comptabilite/tresorerie/mouvements/{id}/rouvrir",
+            post(rouvrir_mouvement),
+        )
+        .route(
+            "/comptabilite/tresorerie/caisses",
+            get(caisses).post(creer_caisse),
+        )
+        .route(
+            "/comptabilite/tresorerie/caisses/{id}/operations",
+            get(operations_caisse).post(operation_caisse),
+        )
+        .route(
+            "/comptabilite/tresorerie/caisses/{id}/comptages",
+            get(comptages_caisse).post(comptage_caisse),
+        )
+        .route(
+            "/comptabilite/tresorerie/operations/{id}/annuler",
+            post(annuler_operation_caisse),
+        )
+        .route(
+            "/comptabilite/tresorerie/comptages/{id}/verifier",
+            post(verifier_comptage),
+        )
+        .route(
+            "/comptabilite/tresorerie/previsions",
+            get(previsions).post(saisir_prevision),
+        )
+        .route(
+            "/comptabilite/tresorerie/previsions/{id}",
+            delete(retirer_prevision),
+        )
+        .route("/comptabilite/tresorerie/previsionnel", get(previsionnel))
 }
 
 #[derive(Deserialize)]
@@ -544,6 +628,389 @@ async fn voter_budget(
     Ok(Json(
         st.ent
             .cg_budget_voter_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Trésorerie (lot CG7b) ───────────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct FiltreMouvements {
+    etat: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FiltreSemaines {
+    semaines: Option<u32>,
+}
+
+async fn comptes_bancaires(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<CompteBancaireDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_comptes_bancaires_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn creer_compte_bancaire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerCompteBancaireBody>,
+) -> Res<(StatusCode, Json<CompteBancaireDto>)> {
+    let dto = st
+        .ent
+        .cg_creer_compte_bancaire_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn desactiver_compte_bancaire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CompteBancaireDto>> {
+    Ok(Json(
+        st.ent
+            .cg_desactiver_compte_bancaire_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Importe un relevé (contenu du fichier dans le corps JSON) ; idempotent.
+async fn importer_releve(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ImporterReleveBody>,
+) -> Res<(StatusCode, Json<ReleveDto>)> {
+    let dto = st
+        .ent
+        .cg_importer_releve_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((
+        if dto.deja_importe {
+            StatusCode::OK
+        } else {
+            StatusCode::CREATED
+        },
+        Json(dto),
+    ))
+}
+
+async fn mouvements(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(f): Query<FiltreMouvements>,
+) -> Res<Json<Vec<MouvementBancaireDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_mouvements_a(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                f.etat.as_deref(),
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lignes_a_pointer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneBanqueDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_lignes_a_pointer_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rapprocher_auto(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RapprochementAutoDto>> {
+    Ok(Json(
+        st.ent
+            .cg_rapprocher_auto_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn etats_rapprochement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<EtatRapprochementDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_etats_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn preparer_etat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PreparerEtatBody>,
+) -> Res<Json<EtatRapprochementDto>> {
+    Ok(Json(
+        st.ent
+            .cg_preparer_etat_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Signe l'état d'un mois (`tresorerie.signer`) : autre personne que le préparateur.
+async fn signer_etat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EtatRapprochementDto>> {
+    Ok(Json(
+        st.ent
+            .cg_signer_etat_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn candidats(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<LigneBanqueDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_candidats_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rapprocher(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RapprocherBody>,
+) -> Res<Json<MouvementBancaireDto>> {
+    Ok(Json(
+        st.ent
+            .cg_rapprocher_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn defaire_rapprochement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Res<Json<MouvementBancaireDto>> {
+    Ok(Json(
+        st.ent
+            .cg_defaire_rapprochement_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn ignorer_mouvement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Res<Json<MouvementBancaireDto>> {
+    Ok(Json(
+        st.ent
+            .cg_ignorer_mouvement_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rouvrir_mouvement(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<MouvementBancaireDto>> {
+    Ok(Json(
+        st.ent
+            .cg_rouvrir_mouvement_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn caisses(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CaisseDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_caisses_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn creer_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreerCaisseBody>,
+) -> Res<(StatusCode, Json<CaisseDto>)> {
+    let dto = st
+        .ent
+        .cg_creer_caisse_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn operations_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<OperationCaisseDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_operations_caisse_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn operation_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<OperationCaisseBody>,
+) -> Res<(StatusCode, Json<OperationCaisseDto>)> {
+    let dto = st
+        .ent
+        .cg_operation_caisse_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn annuler_operation_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .cg_annuler_operation_caisse_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn comptages_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ComptageCaisseDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_comptages_caisse_a(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn comptage_caisse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ComptageCaisseBody>,
+) -> Res<(StatusCode, Json<ComptageCaisseDto>)> {
+    let dto = st
+        .ent
+        .cg_comptage_caisse_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn verifier_comptage(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ComptageCaisseDto>> {
+    Ok(Json(
+        st.ent
+            .cg_verifier_comptage_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn previsions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PrevisionDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_previsions_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn saisir_prevision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<PrevisionBody>,
+) -> Res<(StatusCode, Json<PrevisionDto>)> {
+    let dto = st
+        .ent
+        .cg_saisir_prevision_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn retirer_prevision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .cg_retirer_prevision_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Prévisionnel de trésorerie (13 semaines par défaut, 52 au plus).
+async fn previsionnel(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreSemaines>,
+) -> Res<Json<PrevisionnelDto>> {
+    Ok(Json(
+        st.ent
+            .cg_previsionnel_a(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                f.semaines.unwrap_or(13),
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
