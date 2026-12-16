@@ -181,7 +181,7 @@ use ent_oidc::{
     valider_url, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
     UrlPolicy,
 };
-#[cfg(test)]
+#[allow(unused_imports)] // utilisé seulement par les tests (`tests_reglage_pool`)
 use std::time::Duration;
 use std::sync::Arc;
 use serde_json::json;
