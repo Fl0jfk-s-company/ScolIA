@@ -383,6 +383,10 @@ Plage imposée **2360–2379** ; 2360–2363 prises (FO0, FO1). Écrites : **236
 **Ordre d'application** : 2364 à 2366 suivent 2363 ; **2367 référence les tables de signature du socle 7 (3705) et est appliquée après elles**, en fin de tableau `MIGRATIONS`, comme les migrations d'AS5 (son numéro reste sous 3808). **`MIGRATION_TAG` inchangé** (`3808_ntf_gels_liens_a_prevenir`, règle 28 relue). Aucune migration existante modifiée (2366 remplace la fonction `ent_acc_decision_garde` et la contrainte d'actes de `ent_acc_journal` par de nouveaux objets, sans toucher 2362 ni 2363).
 
 
+## Mise à jour du 2026-12-13 (socle 18, lots FO4 et FO6, branche `claude/lot-base-nbh0h1`)
+**2368** `frm_anonymes_resultats` : confidentialité `anonyme` (contrainte remplacée), colonnes `texte_libre_anonyme`, `resultats_publies_le`, `resultats_publies_par` sur `ent_frm_formulaire`, garde de verrouillage, nouveaux actes de journal ; tables `ent_frm_participation` (jour seulement), `ent_frm_soumission_anonyme`, `ent_frm_valeur_anonyme` (sans aucune clé vers la participation), `ent_frm_export` (journal en ajout seul) ; RLS posée (+4 tables). Appliquée juste après 2366 ; numéro sous 3808, `MIGRATION_TAG` inchangé. **2369–2379 restent libres** (FO5 : usages déclarés ; FO8 ; FO13 : RLS stricte et retraits en 2378–2379).
+
+
 ## Mise à jour du 2026-11-17 (socle 2, lots E7 et E8, `ent-socle-2-code-e7e8`)
 Plage **290–299 épuisée** : **298** `eleve_protection_photo_coordonnees` (photos, refus de photo, coordonnées propres et leur vérification, valeurs d'identité scellées, gardes de `ent_eleve_confidentialite`, RLS) ; **299** `eleve_indicateurs` (catalogue du logiciel, projection des pastilles, fonctions de calcul, RLS). `MIGRATION_TAG` inchangé. Détail : `02_ELEVE_E7_E8_LIVRAISON.md`.
 

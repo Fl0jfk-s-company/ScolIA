@@ -135,7 +135,7 @@ pub(crate) async fn derniere_publiee(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn frm_journaliser(
+pub(crate) async fn frm_journaliser(
     conn: &mut PgConnection,
     etab: Uuid,
     acte: &str,
@@ -652,7 +652,7 @@ impl PgEnt {
     }
 
     /// Formulaire à modifier : droit de créer **et** auteur ou co-auteur. Tout autre : introuvable.
-    async fn frm_pour_edition(
+    pub(crate) async fn frm_pour_edition(
         &self,
         conn: &mut PgConnection,
         etab: Uuid,
@@ -676,7 +676,7 @@ impl PgEnt {
     }
 
     /// Formulaire à lire ou à gérer : auteur, co-auteur ou `formulaires.gerer`. Tout autre : introuvable.
-    async fn frm_pour_lecture(
+    pub(crate) async fn frm_pour_lecture(
         &self,
         conn: &mut PgConnection,
         etab: Uuid,
@@ -780,8 +780,13 @@ impl PgEnt {
             return Err(invalide("unité de réponse inconnue"));
         }
         let confid = n.confidentialite.as_deref().unwrap_or("nominatif");
-        if confid == "anonyme" {
-            return Err(invalide("le sondage anonyme n'est pas encore disponible (lot suivant) : aucune promesse d'anonymat n'est faite"));
+        if confid == "anonyme" && !matches!(n.unite.as_str(), "personne" | "eleve_lui_meme") {
+            return Err(invalide(
+                "un sondage anonyme se répond par personne (famille) ou par l'élève lui-même",
+            ));
+        }
+        if confid == "anonyme" && n.nature != "collecte" {
+            return Err(invalide("un sondage anonyme est un formulaire de collecte"));
         }
         if !CONFIDENTIALITES.contains(&confid) {
             return Err(invalide(
@@ -799,7 +804,7 @@ impl PgEnt {
                     "un formulaire confidentiel désigne le destinataire de ses réponses",
                 ))
             }
-            ("nominatif", Some(_)) => {
+            ("nominatif" | "anonyme", Some(_)) => {
                 return Err(invalide(
                     "un destinataire ne se désigne que pour un formulaire confidentiel",
                 ))
@@ -1634,6 +1639,18 @@ impl PgEnt {
         }
         let structure = charger_structure(&mut *tx, etab, f.id, version_id, numero, false).await?;
         controler_publication(&structure, &f.nature).map_err(invalide)?;
+        if f.confidentialite == "anonyme" {
+            let (libre,): (bool,) = sqlx::query_as(
+                "SELECT texte_libre_anonyme FROM ent_frm_formulaire WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(f.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db)?;
+            crate::frm_anonyme::controler_sondage_anonyme(&structure, &f.unite, &f.nature, libre)
+                .map_err(invalide)?;
+        }
         // Les accords liés doivent toujours être utilisables au moment de publier (FD-17 compris).
         for sec in &structure.sections {
             for q in sec.questions.iter().filter(|q| q.type_question == "accord") {
@@ -2058,6 +2075,10 @@ impl PgEnt {
             frm_publier_evt(&mut tx, etab, evenements::CLOS, id, None, user).await?;
         }
         tx.commit().await.map_err(db)?;
+        if clos && f.confidentialite == "anonyme" {
+            // Dernier lot : les réponses encore en file s'écrivent à la clôture (FRM-231).
+            self.frm_anonyme_ecrire(etab, id, true).await?;
+        }
         Ok(())
     }
 

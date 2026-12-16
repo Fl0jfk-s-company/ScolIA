@@ -106,4 +106,19 @@ final class FormulairesTests: XCTestCase {
         XCTAssertEqual(v[2]["nombre"] as? Double, 38.5)
         XCTAssertEqual(Formulaires.intention(formulaireId: "f1", corps), Formulaires.intention(formulaireId: "f1", Formulaires.corps(eleveId: "e1", try structure(), saisies)))
     }
+
+    func testSondageAnonymeSansEleveNiCle() async throws {
+        let s = FauxServeur([
+            "GET /frm/a-repondre": (200, #"[{"formulaire_id":"f9","titre":"Climat","eleve_id":"e1","echeance":null,"deja_repondu":false,"anonyme":true}]"#),
+            "POST /frm/f9/repondre-anonyme": (200, #"{"enregistre":true,"notice":"..."}"#),
+        ])
+        let c = client(s)
+        let a = try await c.formulairesARepondre()[0]
+        XCTAssertTrue(a.anonyme)
+        XCTAssertEqual(Formulaires.libelleEtat(a), "Sondage anonyme : à remplir")
+        let corps = Formulaires.corpsAnonyme(FrmReponseBody(eleveId: "e1", valeurs: [FrmValeurBody(questionId: "q1", optionIds: ["o-oui"])]))
+        let recu = try await c.repondreFormulaireAnonyme("f9", corps)
+        XCTAssertTrue(recu.anonyme)
+        XCTAssertTrue(Formulaires.libelleRecu(recu).contains("n'est pas reliée à votre nom"))
+    }
 }

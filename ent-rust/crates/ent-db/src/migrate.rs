@@ -1174,6 +1174,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2833_internat_i9_nuits_mois"),
     // Socle 19, lot AG4 (2384 : rendez-vous individuels ; **fin de tableau**, règle 38).
     m!("2384_agenda_rdv"),
+    // Socle 18, lots FO4 et FO6 (2368 : sondages anonymes, résultats et exports ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2368_frm_anonymes_resultats"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
