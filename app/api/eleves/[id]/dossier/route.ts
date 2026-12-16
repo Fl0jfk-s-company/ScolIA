@@ -1965,6 +1965,40 @@ export async function POST(req: Request, ctx: Ctx) {
     }
   }
 
+  if (action === "scolariser_preinscrit") {
+    if (!sections.has("scolarite") || !canEditStructure(roles, { orgAdmin, platformAdmin })) {
+      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
+    }
+    const { scolariserElevePreinscrit } = await import("@/app/lib/eleve-core/port");
+    const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
+    try {
+      const result = await scolariserElevePreinscrit(
+        {
+          etablissementId: etabId,
+          eleveId: id,
+          classe: String(body.classe ?? ""),
+          siteId: body.siteId?.trim() || null,
+        },
+        { actorUserId: authUserId },
+      );
+      await recordEleveAccessAudit({
+        etablissementId: etabId,
+        actorUserId: authUserId,
+        resourceType: "fiche_eleve",
+        resourceId: id,
+        eleveId: id,
+        action: "scolariser_preinscrit",
+        metadata: { statusAvant: row.status, ...result },
+      });
+      return NextResponse.json({ success: true, ...result });
+    } catch (error) {
+      if (error instanceof EleveCoreError) {
+        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
+      }
+      throw error;
+    }
+  }
+
   if (action === "sortie_etablissement" || action === "annuler_sortie") {
     if (!sections.has("scolarite") || !canEditStructure(roles, { orgAdmin, platformAdmin })) {
       return NextResponse.json({ error: "Non autorisé." }, { status: 403 });

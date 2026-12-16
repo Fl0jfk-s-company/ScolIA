@@ -971,6 +971,89 @@ export async function revertEleveToPreinscrit(
 }
 
 /**
+ * Scolarise un élève « préinscrit » dès cette année (arrivée en cours d’année) :
+ * statut « inscrit » + classe en cours de l’année. Il apparaît alors dans les classes,
+ * l’appel, la cantine, les sorties… Inverse de `revertEleveToPreinscrit`.
+ * Une scolarité prévue l’an prochain dans la même classe est ramenée sur l’année en cours
+ * (pas de doublon) ; une prévue dans une autre classe est laissée telle quelle.
+ */
+export async function scolariserElevePreinscrit(
+  opts: { etablissementId: string; eleveId: string; classe: string; siteId?: string | null },
+  write?: EleveCoreWriteOpts,
+): Promise<{ classe: string; scolariteId: string }> {
+  const classe = opts.classe.trim();
+  if (!classe) throw new EleveCoreError("INVALID_CLASSE", "Choisissez la classe de l’élève.");
+  const db = getDb();
+  const [before] = await db
+    .select({ status: eleve.status })
+    .from(eleve)
+    .where(and(eq(eleve.etablissementId, opts.etablissementId), eq(eleve.id, opts.eleveId)))
+    .limit(1);
+  if (!before) throw new EleveCoreError("ELEVE_NOT_FOUND", "Élève introuvable.");
+  if (before.status !== "preinscrit") {
+    throw new EleveCoreError(
+      "ELEVE_NOT_PREINSCRIT",
+      "Seul un élève en préinscription peut être scolarisé avec ce bouton.",
+    );
+  }
+
+  const currentAnneeId = await ensureCurrentAnneeId(opts.etablissementId);
+  const nextAnneeId = await ensureNextAnneeId(opts.etablissementId);
+  const dejaCetteAnnee = await findActiveSameYear({
+    etablissementId: opts.etablissementId,
+    eleveId: opts.eleveId,
+    anneeScolaireId: currentAnneeId,
+  });
+  if (!dejaCetteAnnee && nextAnneeId !== currentAnneeId) {
+    const [prevueAnProchain] = await db
+      .select({ id: eleveScolarite.id, classe: eleveScolarite.classe })
+      .from(eleveScolarite)
+      .where(
+        and(
+          eq(eleveScolarite.etablissementId, opts.etablissementId),
+          eq(eleveScolarite.eleveId, opts.eleveId),
+          eq(eleveScolarite.anneeScolaireId, nextAnneeId),
+          eq(eleveScolarite.statut, "prevue"),
+        ),
+      )
+      .limit(1);
+    if (prevueAnProchain && (prevueAnProchain.classe ?? "").trim() === classe) {
+      await db
+        .update(eleveScolarite)
+        .set({ anneeScolaireId: currentAnneeId, updatedAt: new Date() })
+        .where(eq(eleveScolarite.id, prevueAnProchain.id));
+    }
+  }
+
+  // Statut d’abord : les hooks de la classe (listes, internat, stages) voient un élève actif.
+  await applyEleveStatus(
+    { etablissementId: opts.etablissementId, eleveId: opts.eleveId, status: "inscrit" },
+    write,
+  );
+  try {
+    const { scolariteId } = await applyClasseCourante(
+      {
+        etablissementId: opts.etablissementId,
+        eleveId: opts.eleveId,
+        classe,
+        siteId: opts.siteId ?? null,
+        anneeScolaireId: currentAnneeId,
+        eleveStatus: "inscrit",
+      },
+      write,
+    );
+    return { classe, scolariteId };
+  } catch (error) {
+    // Pas d’élève « inscrit » sans classe : on revient en préinscription.
+    await applyEleveStatus(
+      { etablissementId: opts.etablissementId, eleveId: opts.eleveId, status: "preinscrit" },
+      write,
+    ).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
  * Sortie de l’établissement sans suppression : date de sortie + statut « ancien ».
  * La scolarité en cours est terminée : l’élève quitte classes, appel, internat…
  * Le dossier reste consultable (filtre « Ancien » de la liste des dossiers).

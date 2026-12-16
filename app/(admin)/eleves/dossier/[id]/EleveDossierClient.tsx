@@ -702,6 +702,23 @@ export default function EleveDossierClient({
     await postAction({ action: "revert_to_preinscrit" });
   }
 
+  async function scolariserPreinscrit() {
+    const classe = classeDraft.trim();
+    if (!classe) return;
+    const selected = (data?.meta.classOptions || []).find((o) => o.value === classe);
+    const ok = window.confirm(
+      `Scolariser cet élève dès maintenant en ${classe} ?\n\n` +
+        "Il n’est plus en préinscription : il apparaît dans sa classe, l’appel, la cantine " +
+        "et les sorties. Annulable avec « Repasser en préinscription ».",
+    );
+    if (!ok) return;
+    await postAction({
+      action: "scolariser_preinscrit",
+      classe,
+      siteId: selected?.siteId || undefined,
+    });
+  }
+
   async function confirmSortieEtablissement() {
     if (!sortieDraft) return;
     const ok = window.confirm(
@@ -1360,6 +1377,25 @@ export default function EleveDossierClient({
                           >
                             Repasser en préinscription
                           </button>
+                        </div>
+                      ) : null}
+                      {canEdit && e.status === "preinscrit" ? (
+                        <div className="flex flex-col items-end gap-1">
+                          <button
+                            type="button"
+                            disabled={busy || !classeDraft.trim()}
+                            onClick={() => void scolariserPreinscrit()}
+                            className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                          >
+                            {classeDraft.trim()
+                              ? `Scolariser l’élève en ${classeDraft.trim()}`
+                              : "Scolariser l’élève"}
+                          </button>
+                          <span className="text-[11px] text-slate-500">
+                            {classeDraft.trim()
+                              ? "Arrivée en cours d’année : il apparaîtra dans sa classe."
+                              : "Choisissez d’abord sa classe ci-dessus."}
+                          </span>
                         </div>
                       ) : null}
                       {canEdit && e.status === "inscrit" && sortieDraft !== null ? (

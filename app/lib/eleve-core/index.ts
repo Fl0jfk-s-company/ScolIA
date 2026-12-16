@@ -8,6 +8,7 @@ export {
   applyRegimeChange,
   applyEleveStatus,
   revertEleveToPreinscrit,
+  scolariserElevePreinscrit,
   sortirEleveEtablissement,
   annulerSortieEleve,
   openPrevueScolarite,

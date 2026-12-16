@@ -213,6 +213,99 @@ test("socle élève — retour en préinscription d’un élève scolarisé par 
   }
 });
 
+test("socle élève — scolariser un préinscrit arrivé en cours d’année", async (t) => {
+  if (!beginTestDatabase(t)) return;
+
+  const { getDb, closeDb } = await import("@/db/index");
+  const { applyClasseCourante, getEleve, revertEleveToPreinscrit, scolariserElevePreinscrit } =
+    await import("@/app/lib/eleve-core/port");
+  const { EleveCoreError } = await import("@/app/lib/eleve-core/invariants");
+  const { listElevesFromDb } = await import("@/app/lib/ent-core-db");
+
+  const db = getDb();
+  const [etab] = await db
+    .insert(etablissement)
+    .values({
+      slug: `test-scolariser-${randomUUID().slice(0, 8)}`,
+      name: "Tenant scolarisation préinscrit",
+      dataBucket: "scola-dev",
+    })
+    .returning({ id: etablissement.id });
+  const [[noe], [ines]] = await Promise.all([
+    db
+      .insert(eleve)
+      .values({
+        etablissementId: etab.id,
+        sourceKey: `test:${randomUUID()}`,
+        nom: "TESTSCO",
+        prenom: "Noé",
+        folderName: "TESTSCO Noé",
+        status: "preinscrit",
+      })
+      .returning({ id: eleve.id }),
+    db
+      .insert(eleve)
+      .values({
+        etablissementId: etab.id,
+        sourceKey: `test:${randomUUID()}`,
+        nom: "TESTSCO",
+        prenom: "Inès",
+        folderName: "TESTSCO Inès",
+        classe: "5E",
+        status: "inscrit",
+      })
+      .returning({ id: eleve.id }),
+  ]);
+
+  try {
+    // Préinscrit sans classe : classe obligatoire, aucun changement de statut.
+    await assert.rejects(
+      scolariserElevePreinscrit(
+        { etablissementId: etab.id, eleveId: noe.id, classe: "  " },
+        { skipHooks: true },
+      ),
+      (err: unknown) => err instanceof EleveCoreError && err.code === "INVALID_CLASSE",
+    );
+    assert.equal((await getEleve({ etablissementId: etab.id, eleveId: noe.id }))?.status, "preinscrit");
+
+    const res = await scolariserElevePreinscrit(
+      { etablissementId: etab.id, eleveId: noe.id, classe: "4E" },
+      { skipHooks: true },
+    );
+    assert.equal(res.classe, "4E");
+    const noeApres = await getEleve({ etablissementId: etab.id, eleveId: noe.id });
+    assert.equal(noeApres?.status, "inscrit");
+    assert.equal(noeApres?.classe, "4E");
+    assert.ok(noeApres?.scolariteId, "scolarité en cours posée");
+    const listes = await listElevesFromDb(etab.id, { status: "inscrit" });
+    assert.ok(listes.some((e) => e.id === noe.id), "visible dans les listes de classe");
+
+    // Aller-retour : une scolarisation annulée puis refaite ne laisse pas de doublon prévu.
+    await applyClasseCourante({ etablissementId: etab.id, eleveId: ines.id, classe: "5E" }, { skipHooks: true });
+    await revertEleveToPreinscrit({ etablissementId: etab.id, eleveId: ines.id }, { skipHooks: true });
+    await scolariserElevePreinscrit(
+      { etablissementId: etab.id, eleveId: ines.id, classe: "5E" },
+      { skipHooks: true },
+    );
+    const inesApres = await getEleve({ etablissementId: etab.id, eleveId: ines.id });
+    assert.equal(inesApres?.status, "inscrit");
+    assert.ok(inesApres?.scolariteId, "scolarité en cours");
+    assert.equal(inesApres?.prevue ?? null, null, "prévue N+1 ramenée sur l’année, pas de doublon");
+
+    // Déjà scolarisé : refus propre.
+    await assert.rejects(
+      scolariserElevePreinscrit(
+        { etablissementId: etab.id, eleveId: noe.id, classe: "4E" },
+        { skipHooks: true },
+      ),
+      (err: unknown) => err instanceof EleveCoreError && err.code === "ELEVE_NOT_PREINSCRIT",
+    );
+  } finally {
+    await db.delete(etablissement).where(eq(etablissement.id, etab.id));
+    await endTestDatabase(closeDb);
+  }
+});
+
 test("sortie de l’établissement sans suppression, puis annulation (intégration)", async (t) => {
   if (!beginTestDatabase(t)) return;
 
