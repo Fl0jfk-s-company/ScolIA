@@ -34,7 +34,7 @@ async fn vider(ent: &PgEnt) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
-        "ent_cg_rapprochement", "ent_cg_mouvement_bancaire", "ent_cg_releve", "ent_cg_etat_rapprochement", "ent_cg_compte_bancaire",
+        "ent_cg_rapprochement_bancaire", "ent_cg_mouvement_bancaire", "ent_cg_releve", "ent_cg_etat_rapprochement", "ent_cg_compte_bancaire",
         "ent_cg_caisse_comptage", "ent_cg_caisse_operation", "ent_cg_caisse", "ent_cg_prevision",
         "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_journal", "ent_cg_compte", "ent_cg_periode", "ent_cg_exercice", "ent_cg_geste", "ent_cg_entite",
@@ -1425,7 +1425,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
     assert!(sql_echoue(&ent, "DELETE FROM ent_cg_mouvement_bancaire")
         .await
         .contains("ajout seul"));
-    assert!(sql_echoue(&ent, "DELETE FROM ent_cg_rapprochement")
+    assert!(sql_echoue(&ent, "DELETE FROM ent_cg_rapprochement_bancaire")
         .await
         .contains("ne se supprime pas"));
     assert!(sql_echoue(

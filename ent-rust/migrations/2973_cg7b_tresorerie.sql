@@ -125,7 +125,7 @@ CREATE TRIGGER ent_cg_releve_ajout_seul BEFORE UPDATE OR DELETE ON public.ent_cg
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_tresorerie_ajout_seul();
 
 -- ───────────────────────── Rapprochement ─────────────────────────
-CREATE TABLE IF NOT EXISTS public.ent_cg_rapprochement (
+CREATE TABLE IF NOT EXISTS public.ent_cg_rapprochement_bancaire (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     compte_bancaire_id UUID NOT NULL,
@@ -138,18 +138,18 @@ CREATE TABLE IF NOT EXISTS public.ent_cg_rapprochement (
     defait_le TIMESTAMPTZ,
     defait_par_user_id UUID REFERENCES public.ent_user (id),
     motif_defait TEXT CHECK (motif_defait IS NULL OR length(btrim(motif_defait)) BETWEEN 1 AND 200),
-    CONSTRAINT ent_cg_rapprochement_etab_id_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT ent_cg_rapprochement_mouvement_fk FOREIGN KEY (etablissement_id, mouvement_id)
+    CONSTRAINT ent_cg_rapprochement_bancaire_etab_id_uq UNIQUE (etablissement_id, id),
+    CONSTRAINT ent_cg_rapprochement_bancaire_mouvement_fk FOREIGN KEY (etablissement_id, mouvement_id)
         REFERENCES public.ent_cg_mouvement_bancaire (etablissement_id, id) ON DELETE RESTRICT,
-    CONSTRAINT ent_cg_rapprochement_compte_fk FOREIGN KEY (etablissement_id, compte_bancaire_id)
+    CONSTRAINT ent_cg_rapprochement_bancaire_compte_fk FOREIGN KEY (etablissement_id, compte_bancaire_id)
         REFERENCES public.ent_cg_compte_bancaire (etablissement_id, id) ON DELETE RESTRICT,
-    CONSTRAINT ent_cg_rapprochement_defait_chk CHECK (
+    CONSTRAINT ent_cg_rapprochement_bancaire_defait_chk CHECK (
         (defait_le IS NULL) = (defait_par_user_id IS NULL) AND (defait_le IS NULL) = (motif_defait IS NULL))
 );
 -- Une ligne d'écriture n'est rapprochée qu'une fois à la fois (mouvement rapproché deux fois refusé).
-CREATE UNIQUE INDEX IF NOT EXISTS ent_cg_rapprochement_ligne_actif_uq ON public.ent_cg_rapprochement (etablissement_id, ligne_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ent_cg_rapprochement_bancaire_ligne_actif_uq ON public.ent_cg_rapprochement_bancaire (etablissement_id, ligne_id)
     WHERE defait_le IS NULL;
-CREATE INDEX IF NOT EXISTS ent_cg_rapprochement_mouvement_idx ON public.ent_cg_rapprochement (etablissement_id, mouvement_id);
+CREATE INDEX IF NOT EXISTS ent_cg_rapprochement_bancaire_mouvement_idx ON public.ent_cg_rapprochement_bancaire (etablissement_id, mouvement_id);
 
 CREATE TABLE IF NOT EXISTS public.ent_cg_etat_rapprochement (
     id UUID PRIMARY KEY,
@@ -230,8 +230,8 @@ BEGIN
     RETURN NEW;
 END
 $$ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp;
-DROP TRIGGER IF EXISTS ent_cg_rapprochement_garde ON public.ent_cg_rapprochement;
-CREATE TRIGGER ent_cg_rapprochement_garde BEFORE INSERT OR UPDATE OR DELETE ON public.ent_cg_rapprochement
+DROP TRIGGER IF EXISTS ent_cg_rapprochement_bancaire_garde ON public.ent_cg_rapprochement_bancaire;
+CREATE TRIGGER ent_cg_rapprochement_bancaire_garde BEFORE INSERT OR UPDATE OR DELETE ON public.ent_cg_rapprochement_bancaire
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_rapprochement_garde();
 
 -- Garde du mouvement : seules l'issue (état, motif, traitement) change ; « rapproché » exige que les lignes rapprochées somment au
@@ -250,7 +250,7 @@ BEGIN
         RAISE EXCEPTION 'mouvement bancaire : seule l''issue du traitement change';
     END IF;
     SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0), count(*) INTO v_somme, v_nb
-      FROM public.ent_cg_rapprochement r
+      FROM public.ent_cg_rapprochement_bancaire r
       JOIN public.ent_cg_ecriture_ligne l ON l.id = r.ligne_id
      WHERE r.etablissement_id = OLD.etablissement_id AND r.mouvement_id = OLD.id AND r.defait_le IS NULL;
     IF NEW.etat = 'rapproche' AND (v_nb = 0 OR v_somme <> NEW.montant_centimes) THEN
@@ -447,7 +447,7 @@ DROP TRIGGER IF EXISTS ent_cg_prevision_garde ON public.ent_cg_prevision;
 CREATE TRIGGER ent_cg_prevision_garde BEFORE UPDATE OR DELETE ON public.ent_cg_prevision
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_cg_prevision_garde();
 
-SELECT ent_rls_poser(ARRAY['ent_cg_compte_bancaire', 'ent_cg_releve', 'ent_cg_mouvement_bancaire', 'ent_cg_rapprochement',
+SELECT ent_rls_poser(ARRAY['ent_cg_compte_bancaire', 'ent_cg_releve', 'ent_cg_mouvement_bancaire', 'ent_cg_rapprochement_bancaire',
                            'ent_cg_etat_rapprochement', 'ent_cg_caisse', 'ent_cg_caisse_operation', 'ent_cg_caisse_comptage',
                            'ent_cg_prevision']);
 

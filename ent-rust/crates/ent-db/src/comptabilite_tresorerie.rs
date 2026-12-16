@@ -70,7 +70,7 @@ const LIGNES_LIBRES: &str = "SELECT l.id, e.id, e.date_ecriture, e.piece_ref, CO
        FROM ent_cg_ecriture_ligne l \
        JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
       WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture >= $3 \
-        AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement r WHERE r.etablissement_id = l.etablissement_id AND r.ligne_id = l.id \
+        AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r WHERE r.etablissement_id = l.etablissement_id AND r.ligne_id = l.id \
                            AND r.defait_le IS NULL)";
 
 type LigneBrute = (Uuid, Uuid, NaiveDate, Option<String>, String, i64);
@@ -155,7 +155,7 @@ async fn calculer(
     let m: (i64, i64) = sqlx::query_as(
         "SELECT COALESCE(sum(m.montant_centimes), 0)::BIGINT, count(*) FROM ent_cg_mouvement_bancaire m \
           WHERE m.etablissement_id = $1 AND m.compte_bancaire_id = $2 AND m.date_operation <= $3 \
-            AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement r \
+            AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r \
                               JOIN ent_cg_ecriture_ligne l ON l.id = r.ligne_id \
                               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
                              WHERE r.etablissement_id = m.etablissement_id AND r.mouvement_id = m.id AND r.defait_le IS NULL \
@@ -171,7 +171,7 @@ async fn calculer(
         "SELECT COALESCE(sum(l.debit_centimes - l.credit_centimes), 0)::BIGINT, count(*) FROM ent_cg_ecriture_ligne l \
            JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
           WHERE l.etablissement_id = $1 AND l.compte_id = $2 AND e.date_ecriture BETWEEN $3 AND $4 \
-            AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement r \
+            AND NOT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r \
                               JOIN ent_cg_mouvement_bancaire mv ON mv.etablissement_id = r.etablissement_id AND mv.id = r.mouvement_id \
                              WHERE r.etablissement_id = l.etablissement_id AND r.ligne_id = l.id AND r.defait_le IS NULL \
                                AND mv.date_operation <= $4)",
@@ -867,7 +867,7 @@ impl PgEnt {
             Some(_) => return Err(conflit("ce mouvement n'est pas rapproché")),
         }
         let signe: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_cg_rapprochement r \
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_rapprochement_bancaire r \
                               JOIN ent_cg_mouvement_bancaire m ON m.etablissement_id = r.etablissement_id AND m.id = r.mouvement_id \
                               JOIN ent_cg_ecriture_ligne l ON l.id = r.ligne_id \
                               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id \
@@ -887,7 +887,7 @@ impl PgEnt {
             ));
         }
         sqlx::query(
-            "UPDATE ent_cg_rapprochement SET defait_le = $3, defait_par_user_id = $4, motif_defait = $5 \
+            "UPDATE ent_cg_rapprochement_bancaire SET defait_le = $3, defait_par_user_id = $4, motif_defait = $5 \
               WHERE etablissement_id = $1 AND mouvement_id = $2 AND defait_le IS NULL",
         )
         .bind(etab)
@@ -1967,7 +1967,7 @@ async fn ecrire_rapprochement(
     le: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
     sqlx::query(
-        "INSERT INTO ent_cg_rapprochement (id, etablissement_id, compte_bancaire_id, mouvement_id, ligne_id, mode, score, rapproche_par_user_id, rapproche_le) \
+        "INSERT INTO ent_cg_rapprochement_bancaire (id, etablissement_id, compte_bancaire_id, mouvement_id, ligne_id, mode, score, rapproche_par_user_id, rapproche_le) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(Uuid::new_v4())

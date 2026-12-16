@@ -632,7 +632,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_mouvement_bancaire", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_periode", "comptabilite", Portee::Etablissement),
     t("ent_cg_prevision", "comptabilite", Portee::Etablissement).export(),
-    t("ent_cg_rapprochement", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_rapprochement_bancaire", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_releve", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_schema", "comptabilite", Portee::Etablissement),
     t("ent_cg_schema_ligne", "comptabilite", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne de schéma figée, en ajout seul avec la version"),
