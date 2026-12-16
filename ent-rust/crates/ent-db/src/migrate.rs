@@ -1180,6 +1180,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2368_frm_anonymes_resultats"),
     // Socle 18, lot FO8 (2371 : campagne de renouvellement de rentrée ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2371_acc_campagne_renouvellement"),
+    m!("2385_agenda_campagne"),
+    m!("2387_agenda_campagne_attente"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
