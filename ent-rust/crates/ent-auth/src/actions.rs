@@ -573,6 +573,12 @@ pub enum Action {
     AgendaLieuxGerer,
     /// Paramétrer les règles d'une salle (réservable toujours, sur validation, jamais ; délais, durée, horizon).
     AgendaLieuxParametrer,
+    /// Proposer et créer des rendez-vous individuels avec les familles (socle 19, AG4) : élèves de son périmètre.
+    AgendaRdvProposer,
+    /// Convoquer une famille (rendez-vous obligatoire) : CPE, direction.
+    AgendaRdvConvoquer,
+    /// Gérer les rendez-vous d'un service (reprogrammer, suivre) : secrétariat, direction, CPE.
+    AgendaRdvGererService,
     // ── S2-8 : communication complète ───────────────────────────────────────
     /// Préparer, prévisualiser et lancer des campagnes d'information (COM-05).
     CampagnesLancer,
@@ -1053,7 +1059,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 446] = [
+    pub const TOUTES: [Action; 449] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1163,6 +1169,9 @@ impl Action {
         Action::AgendaLieuxValider,
         Action::AgendaLieuxGerer,
         Action::AgendaLieuxParametrer,
+        Action::AgendaRdvProposer,
+        Action::AgendaRdvConvoquer,
+        Action::AgendaRdvGererService,
         Action::CampagnesLancer,
         Action::RencontresGerer,
         Action::FormulairesGerer,
@@ -1822,6 +1831,9 @@ impl Action {
             Self::AgendaLieuxValider => "agenda.lieux.valider",
             Self::AgendaLieuxGerer => "agenda.lieux.gerer",
             Self::AgendaLieuxParametrer => "agenda.lieux.parametrer",
+            Self::AgendaRdvProposer => "agenda.rdv.proposer",
+            Self::AgendaRdvConvoquer => "agenda.rdv.convoquer",
+            Self::AgendaRdvGererService => "agenda.rdv.gerer_service",
             Self::CampagnesLancer => "campagnes.lancer",
             Self::RencontresGerer => "rencontres.gerer",
             Self::FormulairesGerer => "formulaires.gerer",
@@ -2274,6 +2286,9 @@ impl Action {
             Self::AgendaLieuxValider => "Valider ou refuser les demandes de salles",
             Self::AgendaLieuxGerer => "Gérer toutes les réservations de salles",
             Self::AgendaLieuxParametrer => "Paramétrer les règles de réservation des salles",
+            Self::AgendaRdvProposer => "Proposer des rendez-vous aux familles",
+            Self::AgendaRdvConvoquer => "Convoquer une famille (rendez-vous obligatoire)",
+            Self::AgendaRdvGererService => "Gérer les rendez-vous d'un service",
             Self::CampagnesLancer => "Lancer des campagnes d'information (e-mail, SMS, push)",
             Self::RencontresGerer => "Organiser les rencontres parents-professeurs",
             Self::FormulairesGerer => "Créer et publier formulaires, autorisations et consentements",
@@ -2547,6 +2562,8 @@ impl Action {
             | Self::AgendaLieuxValider
             | Self::AgendaLieuxGerer
             | Self::AgendaLieuxParametrer
+            | Self::AgendaRdvConvoquer
+            | Self::AgendaRdvGererService
             | Self::RencontresGerer
             | Self::FormulairesGerer
             | Self::ConsentementsLire
@@ -3793,6 +3810,21 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(AgendaLieuxValider));
         d.push(etab(AgendaLieuxParametrer));
+    }
+    // Rendez-vous individuels (AG4) : proposer = tout le personnel enseignant et d'éducation ; le professeur
+    // dans ses classes ; convoquer : CPE, direction ; gérer un service : secrétariat, direction, CPE.
+    match role {
+        Role::Prof => d.push((AgendaRdvProposer, Portee::MesClasses)),
+        Role::Admin | Role::Direction | Role::Cpe | Role::Administratif | Role::Psy | Role::Infirmerie => {
+            d.push(etab(AgendaRdvProposer))
+        }
+        _ => {}
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(AgendaRdvConvoquer));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif) {
+        d.push(etab(AgendaRdvGererService));
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
         d.push(etab(AgendaEvenementsPublier));
