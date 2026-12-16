@@ -1231,8 +1231,8 @@ jobs:
     if: needs.portee.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Image officielle Swift (Docker Hub) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
-    container: swift:6.1-noble
+    # Image officielle Swift (miroir ECR Public, Docker Hub refuse les pulls anonymes) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
+    container: public.ecr.aws/docker/library/swift:6.1-noble
     defaults:
       run:
         # bash explicite : `-eo pipefail` (un `swift test` en échec derrière `tee` fait échouer le job).
