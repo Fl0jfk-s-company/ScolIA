@@ -395,11 +395,6 @@ class ApiClient(
         cle: String? = null,
     ): T = decoder(envoyer("POST", chemin, corps, authentifie, cle), ser)
 
-    /** `POST` dont la réponse n'a pas de corps (204) : seul le succès compte. */
-    internal suspend fun postSansReponse(chemin: String, corps: String = "", cle: String? = null) {
-        envoyer("POST", chemin, corps, true, cle)
-    }
-
     /** `PUT` : mêmes règles que `post` (clé d'idempotence rejouée tant que l'issue est incertaine). */
     internal suspend fun <T> put(
         chemin: String,

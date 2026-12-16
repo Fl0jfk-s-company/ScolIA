@@ -98,5 +98,5 @@ suspend fun ApiClient.confirmerBrouillon(id: String): IssueConfirmation =
     post("/ia/brouillons/${ApiClient.seg(id)}/confirmer", "", IssueConfirmation.serializer())
 
 suspend fun ApiClient.abandonnerBrouillon(id: String) {
-    postSansReponse("/ia/brouillons/${ApiClient.seg(id)}/abandonner")
+    postSansReponse("/ia/brouillons/${ApiClient.seg(id)}/abandonner", "")
 }
