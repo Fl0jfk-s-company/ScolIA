@@ -895,13 +895,14 @@ jobs:
     runs-on: ubuntu-latest
     # 4-12 : à froid (cache absent), l'archive dépasse 60 min sur un runner lent (annulée à 65 min, run 47341602277) ;
     # 120 min laissent le premier run finir et remplir le cache, les suivants repassent à ~30 min.
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
-      # 15-12 : encore « runner perdu » vers 58 min malgré -j2 + échange + earlyoom (run 49647177022) : -j1 d'emblée
-      # (la chaîne ent-db → ent-api est sérielle de toute façon) et earlyoom plus tôt (échange à moitié plein).
-      CARGO_BUILD_JOBS: "1"
+      # 15-12 : « runner perdu » vers 58 min à -j2 (run 49647177022) ; earlyoom plus tôt (échange à moitié plein).
+      # 16-12 : le premier essai à -j1 mangeait tout le budget à froid (55-60 min, grappe 610, run 49716828630) et le
+      # repli ne servait à rien : retour à -j2 borné à 40 min, repli à -j1 borné à 60 min, job borné à 150 min.
+      CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
     defaults:
@@ -958,9 +959,9 @@ jobs:
           # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
-          timeout 55m bash -c archive || {
+          timeout 40m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 55m bash -c archive
+            CARGO_BUILD_JOBS=1 timeout 60m bash -c archive
           }
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
