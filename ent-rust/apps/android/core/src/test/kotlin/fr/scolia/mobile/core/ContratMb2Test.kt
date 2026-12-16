@@ -96,6 +96,8 @@ class ContratMb2Test {
     /** Méthodes publiques d'[ApiClient] qui ne consomment pas une fixture, avec la raison. */
     private val horsFixtures = mapOf(
         "passkeyLoginFinish" to "cérémonie WebAuthn, non jouée par le banc serveur (MB4)",
+        "consulterInvitationAgent" to "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
+        "accepterInvitationAgent" to "jeton à usage unique, non rejouable : couvert par tests_personnels_p2 (MB3b)",
         "getBrut" to "lecture brute du cache hors ligne : chemins de la liste blanche (HorsLigne)",
         "get" to "primitive générique",
         "post" to "primitive générique (enrôlement passkey dans Session)",
@@ -183,6 +185,8 @@ class ContratMb2Test {
         val c = client(s)
         runCatching { c.passkeyLoginStart("persona@ent.test") }
         runCatching { c.passkeyLoginFinish(PasskeyLoginFinishBody("t", JsonObject(emptyMap()))) }
+        runCatching { c.consulterInvitationAgent("ab".repeat(48)) }
+        runCatching { c.accepterInvitationAgent(InvitationAgentAcceptation("ab".repeat(48), motDePasse = "x")) }
         runCatching { c.post("/auth/passkey/register/start", "{}", kotlinx.serialization.json.JsonElement.serializer()) }
         runCatching { c.post("/auth/passkey/register/finish", "{}", kotlinx.serialization.json.JsonElement.serializer()) }
         // Chemins mis en cache hors ligne (Chemins de Session) : lus par getBrut.
@@ -190,7 +194,7 @@ class ContratMb2Test {
             Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierClasse("4B"),
             Chemins.cahier("e1"), Chemins.notes("e1"), Chemins.FILS, Chemins.ENFANTS,
         )) runCatching { c.getBrut(chemin) }
-        assertEquals(11, s.recues.size)
+        assertEquals(13, s.recues.size)
         val hors = s.recues.filterNot { dansLaListe(it, liste) }.map { "${it.methode} ${it.url}" }
         assertTrue(hors.isEmpty(), "requêtes hors de routes.txt : $hors")
     }

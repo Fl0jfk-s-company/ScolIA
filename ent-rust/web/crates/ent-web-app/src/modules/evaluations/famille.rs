@@ -4,7 +4,8 @@
 
 use ent_types::evaluations::{ReleveEleveDto, VoeuAvisDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -12,7 +13,10 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::bulletins::telecharger_pdf;
-use super::modele::{libelle_code, moyenne_fr, nombre_fr, texte_resultat, AVIS};
+use super::modele::{
+    composer_demande, libelle_cible_demande, libelle_code, moyenne_fr, nombre_fr, texte_resultat,
+    AVIS, CIBLES_DEMANDE,
+};
 use super::{ChoixPeriode, RACINE};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -141,6 +145,7 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                                 <li class="jvs-ligne">
                                     <span>{format!("Version {} · {}", b.version, b.publie_le.map(|d| d.format("publié le %d/%m/%Y").to_string()).unwrap_or_else(|| b.statut.clone()))}</span>
                                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| telecharger_pdf(&bb, erreur))>"Télécharger le PDF"</Bouton>
+                                    <DemandesBulletin bulletin=b.id/>
                                 </li>
                             }
                         }).collect_view()}
@@ -210,5 +215,77 @@ fn LigneVoeu(voeu: VoeuAvisDto, responsable: bool, ecriture: Ecriture) -> impl I
                 </span>
             })}
         </li>
+    }
+}
+
+/// Demandes d'explication sur un bulletin publié : la liste de ses propres demandes avec les réponses, et le formulaire.
+/// Le serveur n'accepte que la famille ou l'élève qui peut lire le bulletin ; le message ne doit contenir aucune
+/// information de santé.
+#[component]
+fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().demandes_bulletin(bulletin).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let ouvert = RwSignal::new(false);
+    let cible = RwSignal::new(CIBLES_DEMANDE[0].0.to_string());
+    let matiere = RwSignal::new(String::new());
+    let message = RwSignal::new(String::new());
+    let erreur_saisie: RwSignal<Option<String>> = RwSignal::new(None);
+    let options: Vec<(String, String)> = CIBLES_DEMANDE
+        .iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect();
+    let envoyer = Callback::new(move |_| {
+        match composer_demande(
+            &cible.get_untracked(),
+            &matiere.get_untracked(),
+            &message.get_untracked(),
+        ) {
+            Ok(saisie) => {
+                erreur_saisie.set(None);
+                ecriture.lancer(async move {
+                    session::client()
+                        .demander_explication(bulletin, &saisie)
+                        .await?;
+                    message.set(String::new());
+                    matiere.set(String::new());
+                    ouvert.set(false);
+                    Ok("Votre demande est envoyée.".to_string())
+                });
+            }
+            Err(m) => erreur_saisie.set(Some(m)),
+        }
+    });
+    view! {
+        <div class="texte-attenue">
+            {move || match liste.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <ul>
+                        {l.into_iter().map(|d| view! {
+                            <li>
+                                {format!("{} : {}", libelle_cible_demande(&d.cible), d.message)}
+                                {d.reponse.map(|r| view! { <p>{format!("Réponse : {r}")}</p> })}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            {move || ouvert.get().then(|| view! {
+                <div>
+                    <Selection id=format!("dem-cible-{bulletin}") libelle="Sur quoi porte votre question ?" valeur=cible options=options.clone()/>
+                    <ZoneTexte id=format!("dem-matiere-{bulletin}") libelle="Matière (facultatif)" valeur=matiere/>
+                    <ZoneTexte id=format!("dem-message-{bulletin}") libelle="Votre question" valeur=message requis=true
+                        aide="N'écrivez aucune information de santé. Le professeur principal ou la direction vous répond."
+                        erreur=Signal::derive(move || erreur_saisie.get())/>
+                    <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Envoyer la demande"</Bouton>
+                </div>
+            })}
+            <RetourEcriture ecriture=ecriture/>
+        </div>
     }
 }

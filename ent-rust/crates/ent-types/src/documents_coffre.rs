@@ -100,3 +100,44 @@ pub struct MiseADispositionDto {
 pub struct RetraitDto {
     pub ouvert_avant: bool,
 }
+
+/// Filtres du registre des documents émis (`GET /documents/registre?eleve_id&nature_code&etat&limite`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreRegistreDto {
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    #[serde(default)]
+    pub nature_code: Option<String>,
+    #[serde(default)]
+    pub etat: Option<String>,
+    /// De 1 à 500 (100 par défaut).
+    #[serde(default)]
+    pub limite: Option<i64>,
+}
+
+/// Une ligne du registre : le titre véritable si le droit du domaine couvre le sujet, le titre neutre sinon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneRegistreDto {
+    pub document_id: Uuid,
+    pub nature_code: String,
+    #[serde(default)]
+    pub numero_affiche: Option<String>,
+    pub etat: String,
+    pub titre: String,
+    /// Le titre est neutre : le lecteur n'a pas le droit du domaine sur ce document.
+    pub titre_neutre_servi: bool,
+    pub sensibilite: String,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    pub version_courante: i32,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// Un destinataire possible d'une mise à disposition (`GET /documents/{id}/destinataires`) : une aide, jamais un droit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinatairePossibleDto {
+    pub destinataire: DestinataireDto,
+    pub libelle: String,
+    /// Le destinataire a un compte : le document arrivera dans son coffre.
+    pub au_coffre: bool,
+}

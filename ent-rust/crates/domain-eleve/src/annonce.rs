@@ -97,9 +97,20 @@ pub struct Annonce {
     /// Chiffres de l'aperçu (D8) : élèves et responsables joignables au moment de l'aperçu.
     pub apercu_nb_eleves: Option<i32>,
     pub apercu_nb_responsables: Option<i32>,
+    /// PD-06 : un aperçu n'est confirmable que jusqu'à cette échéance (24 h) ; au-delà, il faut le
+    /// refaire (le public a pu changer). `None` hors aperçu.
+    pub apercu_expire_le: Option<DateTime<Utc>>,
 }
 
+/// Durée de validité d'un aperçu d'annonce.
+pub const APERCU_VALIDITE_HEURES: i64 = 24;
+
 impl Annonce {
+    /// Un aperçu périmé n'est plus confirmable.
+    pub fn apercu_expire(&self, maintenant: DateTime<Utc>) -> bool {
+        self.apercu_expire_le.is_none_or(|e| e <= maintenant)
+    }
+
     /// Visibilité famille : « tous » et « parents » sont visibles par toutes les
     /// familles ; « classe » seulement par la classe ciblée ; « personnels »
     /// jamais.
@@ -130,13 +141,14 @@ pub fn plan_creer_annonce(cmd: CreerAnnonce) -> Result<Annonce, DomainError> {
     }
     let titre = cmd.titre.trim().to_string();
     let corps = cmd.corps.trim().to_string();
-    if titre.is_empty() || titre.len() > 200 {
+    if titre.is_empty() || titre.chars().count() > 200 {
         return Err(DomainError::AnnonceInvalide);
     }
-    if corps.is_empty() || corps.len() > 10_000 {
+    if corps.is_empty() || corps.chars().count() > 10_000 {
         return Err(DomainError::AnnonceInvalide);
     }
     let audience = AudienceAnnonce::parse(&cmd.audience).ok_or(DomainError::AnnonceInvalide)?;
+    let maintenant = Utc::now();
     let cible_classe = cmd
         .cible_classe
         .map(|c| c.trim().to_string())
@@ -156,11 +168,12 @@ pub fn plan_creer_annonce(cmd: CreerAnnonce) -> Result<Annonce, DomainError> {
             None
         },
         auteur_user_id: cmd.actor_user_id,
-        created_at: Utc::now(),
+        created_at: maintenant,
         statut: StatutAnnonce::Apercu,
         classe_id: None,
         apercu_nb_eleves: None,
         apercu_nb_responsables: None,
+        apercu_expire_le: Some(maintenant + chrono::Duration::hours(APERCU_VALIDITE_HEURES)),
     })
 }
 
@@ -196,6 +209,18 @@ mod tests {
         assert!(plan_creer_annonce(c).is_err());
         let mut c = cmd("tous", None);
         c.corps = String::new();
+        assert!(plan_creer_annonce(c).is_err());
+    }
+
+    #[test]
+    fn longueurs_en_caracteres_et_apercu_a_echeance() {
+        let mut c = cmd("tous", None);
+        c.titre = "é".repeat(200); // 400 octets, 200 caractères : accepté
+        let a = plan_creer_annonce(c).unwrap();
+        assert!(!a.apercu_expire(a.created_at));
+        assert!(a.apercu_expire(a.created_at + chrono::Duration::hours(25)));
+        let mut c = cmd("tous", None);
+        c.titre = "é".repeat(201);
         assert!(plan_creer_annonce(c).is_err());
     }
 

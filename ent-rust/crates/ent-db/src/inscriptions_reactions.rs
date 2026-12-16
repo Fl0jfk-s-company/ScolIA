@@ -123,7 +123,7 @@ pub async fn expedier_envois(
     // entier (avant : un échec au 40ᵉ message annulait la transaction et renvoyait les 39 premiers).
     let mut tx = pool.begin().await?;
     #[allow(clippy::type_complexity)] // une ligne de file : colonnes lues telles quelles, sans type métier à nommer
-    let lot: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, String, i32, Option<Uuid>, String)> =
+    let mut lot: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, String, i32, Option<Uuid>, String)> =
         sqlx::query_as(
             "SELECT id, etablissement_id, invitation_id, kind, destinataire, sujet, corps, tentatives,
                     accord_demande_id, cle
@@ -135,18 +135,52 @@ pub async fn expedier_envois(
                          AND i.etablissement_id = ent_inscription_envoi.etablissement_id
                          AND i.statut IN ('a_envoyer', 'non_envoyee', 'envoyee')
                          AND i.expire_le > now()))
-                -- Une demande d'accord annulée, répondue ou expirée ne part plus (ni son code).
-                AND (accord_demande_id IS NULL OR EXISTS (
-                      SELECT 1 FROM ent_inscription_accord_demande ad
-                       WHERE ad.id = ent_inscription_envoi.accord_demande_id
-                         AND ad.etablissement_id = ent_inscription_envoi.etablissement_id
-                         AND ad.etat = 'envoyee' AND ad.expire_le > now()))
               ORDER BY prochain_essai, created_at LIMIT $1
               FOR UPDATE SKIP LOCKED",
         )
         .bind(limite)
         .fetch_all(&mut *tx)
         .await?;
+    // Une demande d'accord annulée, répondue ou expirée ne part plus (ni son code). `ent_inscription_accord_demande`
+    // est sous RLS : la vérification se fait sous le contexte de l'établissement de chaque ligne (audit 2026-12-11,
+    // P2-5 : une jointure sans contexte ne rendrait plus rien en RLS stricte, et plus aucun lien d'accord ne partirait).
+    // Les lignes périmées ne bloquent pas la tête de file : elles sont repoussées d'un mois (statut inchangé).
+    let mut perimes: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut gardes = Vec::with_capacity(lot.len());
+    for l in lot.drain(..) {
+        let Some(dm) = l.8 else {
+            gardes.push(l);
+            continue;
+        };
+        let mut ctx = crate::tenant_tx::TenantTx::begin(pool, l.1).await?;
+        let (vivante,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_inscription_accord_demande
+                             WHERE id = $1 AND etablissement_id = $2 AND etat = 'envoyee' AND expire_le > now())",
+        )
+        .bind(dm)
+        .bind(l.1)
+        .fetch_one(&mut *ctx)
+        .await?;
+        if vivante {
+            gardes.push(l);
+        } else {
+            perimes.push((l.0, l.1));
+        }
+    }
+    lot = gardes;
+    if !perimes.is_empty() {
+        let ids: Vec<Uuid> = perimes.iter().map(|p| p.0).collect();
+        let etabs: Vec<Uuid> = perimes.iter().map(|p| p.1).collect();
+        sqlx::query(
+            "UPDATE ent_inscription_envoi e SET prochain_essai = now() + interval '30 days'
+               FROM unnest($1::uuid[], $2::uuid[]) AS r(id, etablissement_id)
+              WHERE e.id = r.id AND e.etablissement_id = r.etablissement_id",
+        )
+        .bind(&ids)
+        .bind(&etabs)
+        .execute(&mut *tx)
+        .await?;
+    }
     if !lot.is_empty() {
         let ids: Vec<Uuid> = lot.iter().map(|l| l.0).collect();
         let etabs: Vec<Uuid> = lot.iter().map(|l| l.1).collect();

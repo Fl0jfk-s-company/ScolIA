@@ -109,7 +109,7 @@ async fn comptes_et_familles(
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
            JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND m.role = 'parent' AND l.user_id IS NOT NULL
-            AND (e.date_naissance IS NULL OR e.date_naissance > ($3::date - interval '18 years'))
+            AND NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3::date)
             AND NOT EXISTS (SELECT 1 FROM ent_eleve_interdiction i
                              WHERE i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id
                                AND i.personne_id = l.personne_id AND i.levee_le IS NULL
