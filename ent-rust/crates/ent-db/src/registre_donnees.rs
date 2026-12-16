@@ -1179,7 +1179,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_frm_cible", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_frm_condition", "dossier_eleve", Portee::Etablissement).exc(Exception::SansHorodatage, "condition d'affichage (ligne fille de la question), figée avec la version publiée"),
     t("ent_frm_correction", "dossier_eleve", Portee::Etablissement).perso(),
-    t("ent_frm_export", "dossier_eleve", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "journal d'export en ajout seul (colonne `le`), sans aucune valeur de réponse"),
+    t("ent_frm_export", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_frm_formulaire", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_frm_journal", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_frm_ligne", "dossier_eleve", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne de grille (fille de la question), figée avec la version publiée"),
