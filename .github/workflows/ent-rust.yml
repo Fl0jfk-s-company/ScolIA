@@ -385,7 +385,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -442,7 +442,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -489,7 +489,7 @@ jobs:
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -1039,7 +1039,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
