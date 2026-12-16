@@ -150,9 +150,7 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: Clippy (bloquant sur les avertissements)
         run: |
           $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -195,9 +193,7 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: Clippy labo (bloquant sur les avertissements)
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
       - uses: ./.github/actions/arret-rapide
@@ -237,9 +233,7 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: "Compilation (profil production, SANS la feature labo)"
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -319,9 +313,7 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
           # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
@@ -727,9 +719,7 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
@@ -784,9 +774,7 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
@@ -906,9 +894,7 @@ jobs:
         # puis l'étape de build réessaie une fois à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: Build Leptos du serveur (release)
         run: |
           # Un essai à -j2 borné à 40 min ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
@@ -986,9 +972,7 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 2 -s 5 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo \"earlyoom non lancé (16-12) : il tuait clippy par SIGTERM ; le plafond cgroup de scripts/ci/plafond.sh protège le runner\"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
           # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
