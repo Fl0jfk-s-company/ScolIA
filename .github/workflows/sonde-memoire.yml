@@ -1,0 +1,38 @@
+# Sonde jetable (16-12) : pourquoi clippy labo est-il tué à ~5 min sous le plafond cgroup ?
+name: Sonde memoire
+on:
+  push:
+    branches: ["claude/ci-sonde-memoire"]
+    paths: [".github/workflows/sonde-memoire.yml"]
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ent-rust
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_MIN_STACK: "16777216"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.0"
+          components: clippy
+      - name: Echange 12 Go
+        working-directory: /
+        run: |
+          sudo fallocate -l 12G /mnt/ent-swapfile && sudo chmod 600 /mnt/ent-swapfile && sudo mkswap /mnt/ent-swapfile && sudo swapon /mnt/ent-swapfile
+          free -m; cat /sys/fs/cgroup/cgroup.controllers; grep -E "swapaccount|cgroup" /proc/cmdline || true
+      - name: clippy labo sous plafond, avec échantillonnage mémoire
+        run: |
+          set +e
+          ( while true; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used="$3" avail="$7} /Swap:/{print "swap="$3}' | tr '\n' ' ')"; sleep 10; done ) > "$RUNNER_TEMP/echant.txt" &
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
+          echo "SORTIE clippy: $?"
+          kill %1
+          echo "--- échantillons"; tail -40 "$RUNNER_TEMP/echant.txt"
+          echo "--- noyau (oom)"; sudo dmesg | grep -iE "oom|killed process|memory cgroup" | tail -15
+          echo "--- journal systemd"; sudo journalctl --since "-15min" --no-pager 2>/dev/null | grep -iE "oom|run-.*scope|Failed|Killing|memory" | tail -15
