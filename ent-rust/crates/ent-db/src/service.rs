@@ -1,71 +1,38 @@
-use crate::absence_repo::PgAbsenceRepo;
 use crate::appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat, PgAppelRepo};
-use crate::annonce_repo::PgAnnonceRepo;
-use crate::retard_repo::PgRetardRepo;
-use crate::competence_repo::{EvaluationLue, PgCompetenceRepo};
+use crate::competence_repo::EvaluationLue;
 use crate::auth_repo::{
     AssuranceSession, AuthUser, ClientSession, OptionsSession, PgAuthRepo, PorteeSession,
     SessionInfo, StaffMember,
 };
-use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow, PgPasskeyRepo};
+use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow};
 use crate::oidc_repo::{
-    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, PgOidcRepo,
+    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert,
 };
-use crate::carnet_repo::PgCarnetRepo;
-use crate::cahier_texte_repo::PgCahierTexteRepo;
 use crate::edt_repo::{jour_semaine_iso, EdtCreneau, PgEdtRepo};
-use crate::eleve_compte_repo::{EleveCompte, PgEleveCompteRepo};
+use crate::eleve_compte_repo::EleveCompte;
 use crate::eleve_repo::PgEleveRepo;
-use crate::tenant_tx::{RlsMode, TenantTx};
-use std::time::Duration;
+use crate::tenant_tx::TenantTx;
 use crate::event_store::PgEventStore;
-use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, PgFoyerRepo, UpdateLien};
-use crate::mail_repo::{InsertMailOutbox, MailOutboxRow, PgMailRepo};
-use crate::sms_repo::{InsertSmsOutbox, PgSmsRepo};
-use crate::push_repo::{InsertPushOutbox, PgPushRepo, PushDevice, RegisterPushDevice};
-use crate::bank_repo::{BankRapprochementRow, BankRepo};
-use crate::matiere_repo::{CreateMatiere, Matiere, PgMatiereRepo};
-use crate::migrate::apply_socle_migrations;
-use crate::continuum_repo::PgContinuumRepo;
-use crate::document_repo::PgDocumentRepo;
-use crate::motif_repo::{AbsenceMotif, PgMotifRepo};
+use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, UpdateLien};
+use crate::mail_repo::{InsertMailOutbox, MailOutboxRow};
+use crate::sms_repo::InsertSmsOutbox;
+use crate::push_repo::{InsertPushOutbox, PushDevice, RegisterPushDevice};
+use crate::bank_repo::BankRapprochementRow;
+use crate::matiere_repo::{CreateMatiere, Matiere};
+use crate::motif_repo::AbsenceMotif;
 use crate::fac_repo::PgFacRepo;
 use crate::facturation_service::{Acte, Chemin};
 use crate::infirmerie_repo::PgInfirmerieRepo;
-use crate::psy_repo::PgPsyRepo;
-use crate::msg_repo::{PgMsgRepo, PorteeFil};
+use crate::msg_repo::PorteeFil;
 use crate::messagerie_m0b::{
     FilOuvert, MessageEnvoye, OptionsEnvoiMessage, PageFils, ParamsListeFils,
 };
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
 const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
-use crate::note_repo::{Note, PgNoteRepo, SaisirNote};
-use crate::option_repo::PgOptionRepo;
+use crate::note_repo::{Note, SaisirNote};
 use crate::periode_repo::PgPeriodeRepo;
-use crate::repas_repo::PgRepasRepo;
-use crate::sortie_repo::PgSortieRepo;
-use crate::internat_repo::PgInternatRepo;
-use crate::dispense_vs_repo::PgDispenseVsRepo;
-use crate::journal_repo::PgJournalRepo;
-use crate::doc_signer_repo::PgDocSignerRepo;
-use crate::conseil_classe_repo::PgConseilClasseRepo;
-use crate::info_comp_repo::PgInfoCompRepo;
-use crate::vacances_repo::PgVacancesRepo;
-use crate::menu_cantine_repo::PgMenuCantineRepo;
-use crate::quotient_repo::PgQuotientRepo;
-use crate::tva_repo::PgTvaRepo;
-use crate::param_etab_repo::PgParamEtabRepo;
-use crate::salle_repo::PgSalleRepo;
-use crate::filiere_repo::PgFiliereRepo;
-use crate::inscription_repo::PgInscriptionRepo;
-use crate::iban_histo_repo::{IbanHisto, PgIbanHistoRepo};
-use crate::tarif_conso_repo::PgTarifConsoRepo;
-use crate::absence_rh_repo::PgAbsenceRhRepo;
-use crate::stage_repo::PgStageRepo;
-use crate::edt_contrainte_repo::PgEdtContrainteRepo;
-use crate::signal_repo::PgSignalRepo;
-use crate::url_guard::{assert_local_postgres_url, UrlGuardError};
+use crate::iban_histo_repo::IbanHisto;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
@@ -200,26 +167,26 @@ use ent_auth::{
 use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
-use ent_events::{types, AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
-use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, MailService, OutgoingMail};
-use ent_sms::{OutgoingSms, SmsService};
-use ent_push::{OutgoingPush, PushPlatform, PushService};
-use ent_bank::{plan_action_ligne, BankConnector, BankMatchAction, BankParseError};
-use ent_object::presign::{Disposition, LinkSpec, PresignError, Presigner};
-use ent_object::upload::{ErreurFichier, PolitiqueFichiers, UsageFichier};
+use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
+use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, OutgoingMail};
+use ent_sms::OutgoingSms;
+use ent_push::{OutgoingPush, PushPlatform};
+use ent_bank::{plan_action_ligne, BankMatchAction};
+use ent_object::presign::{Disposition, LinkSpec, PresignError};
+use ent_object::upload::{ErreurFichier, UsageFichier};
 use ent_object::{ObjectStore, ObjectStoreError};
 use crate::objets::cle_reprise;
 use ent_oidc::{
     build_authorization_url, discover, exchange_authorization_code, generate_pkce, random_token,
-    valider_url, HttpOidcTransport, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
+    valider_url, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
     UrlPolicy,
 };
-use std::sync::{Arc, RwLock};
+#[cfg(test)]
+use std::time::Duration;
+use std::sync::Arc;
 use serde_json::json;
 use crate::copilote::{self, ReponseCopilote};
-use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
-use thiserror::Error;
 use uuid::Uuid;
 
 /// Commande de provisionnement d'un compte personnel (staff).
@@ -365,163 +332,13 @@ pub struct CompteEleveProvisionne {
     pub lien_envoye: bool,
 }
 
-/// Contrôles de démarrage fail-closed (hors labo/test).
-struct RpConfigCheck;
-
-impl RpConfigCheck {
-    fn verifier() -> Result<(), EntDbError> {
-        PasskeyEngine::from_env()?;
-        SecretBox::from_env()?;
-        Ok(())
-    }
-}
 
 /// Contexte (AAD) du chiffrement du secret client OIDC.
 const OIDC_SECRET_AAD: &[u8] = b"ent_oidc_provider.client_secret";
 
-/// Nature d'un refus métier explicite (voir [`EntDbError::Refus`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusMetier {
-    /// Donnée invalide (HTTP 422).
-    Invalide,
-    /// État incompatible avec l'action (HTTP 409).
-    Conflit,
-    /// Action refusée par une règle métier (HTTP 403).
-    Interdit,
-}
+pub use ent_db_noyau::erreurs::{CauseRefusEcriture, EntDbError, RefusMetier};
+pub use ent_db_noyau::{PgEntCore, ReglagePool};
 
-/// Cause d'un refus de DROIT à l'écriture d'un résultat d'évaluation (socle 21). Une cause par règle : un refus de
-/// portée ne se présente jamais comme une période arrêtée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CauseRefusEcriture {
-    /// L'acteur n'est ni titulaire, ni co-enseignant, ni suppléant en saisie du cours et ne porte pas `notes.corriger`.
-    HorsDeVosCours,
-    /// La période de la classe de l'élève est arrêtée (ou fermée) : seule la direction corrige, avec un motif.
-    PeriodeArretee,
-    /// L'élève n'a ni classe ni période à la date de l'évaluation (verrouillé comme un élève arrêté, M8).
-    EleveSansPeriode,
-    /// Période OUVERTE : la saisie revient au professeur du cours ; un porteur de `notes.corriger` hors du cours ne
-    /// saisit pas à sa place (il corrige après l'arrêt, avec un motif).
-    SaisieReserveeAuProfesseur,
-}
-
-impl CauseRefusEcriture {
-    /// Message destiné à l'utilisateur (aucune donnée personnelle).
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::HorsDeVosCours => "ce cours n'est pas l'un de vos cours : vous ne pouvez pas y saisir de résultat",
-            Self::PeriodeArretee => "période arrêtée : seule la direction corrige, avec un motif écrit",
-            Self::EleveSansPeriode => {
-                "cet élève n'a ni classe ni période à la date de l'évaluation : saisie impossible (vérifiez son affectation à la classe à cette date)"
-            }
-            Self::SaisieReserveeAuProfesseur => {
-                "période ouverte : la saisie revient au professeur du cours ; la direction corrige après l'arrêt de la période, avec un motif écrit"
-            }
-        }
-    }
-}
-
-#[derive(Debug, Error)]
-pub enum EntDbError {
-    #[error(transparent)]
-    Url(#[from] UrlGuardError),
-    #[error(transparent)]
-    Sqlx(#[from] sqlx::Error),
-    #[error(transparent)]
-    Domain(#[from] DomainError),
-    #[error(transparent)]
-    Event(#[from] EventBusError),
-    #[error(transparent)]
-    Migrate(#[from] crate::migrate::MigrateError),
-    #[error(transparent)]
-    Auth(#[from] AuthError),
-    #[error(transparent)]
-    Passkey(#[from] PasskeyError),
-    #[error(transparent)]
-    Oidc(#[from] OidcError),
-    #[error(transparent)]
-    Secrets(#[from] SecretBoxError),
-    #[error("parcours SSO inconnu, expiré ou déjà utilisé")]
-    OidcStateInvalide,
-    #[error("aucun compte local rattaché à cette identité SSO (création par un administrateur requise)")]
-    OidcCompteInconnu,
-    #[error("fournisseur SSO introuvable ou désactivé")]
-    OidcProviderInconnu,
-    /// 2ᵉ facteur (passkey) requis pour ce compte
-    #[error("2ᵉ facteur (passkey) requis pour ce compte")]
-    PasskeyRequis,
-    /// Configuration de démarrage invalide (variable d'environnement) : refus de démarrer.
-    #[error("configuration invalide : {0}")]
-    Configuration(String),
-    #[error("accès refusé pour ce rôle")]
-    Forbidden,
-    /// Refus de droit à l'écriture d'un résultat, avec sa cause (socle 21). Interne à `ent-db` : l'écriture simple et les
-    /// lots V4 la rendent en `Forbidden` ; seule la saisie en lot (V3) la présente case par case.
-    #[error("{}", .0.message())]
-    RefusDroitEcriture(CauseRefusEcriture),
-    /// Saisie refusée par une règle du dossier élève (message sans donnée personnelle).
-    #[error("valeur invalide : {0}")]
-    SaisieInvalide(&'static str),
-    /// Opération du dossier élève incompatible avec l'état actuel.
-    #[error("opération en conflit : {0}")]
-    ConflitDossier(&'static str),
-    /// Même conflit, avec un détail construit (liste de domaines, de types d'événements) : le
-    /// message est destiné à l'utilisateur et ne contient aucune donnée personnelle.
-    #[error("opération en conflit : {0}")]
-    ConflitDossierDetail(String),
-    /// Refus métier explicite (S2-6) : le message est destiné à l'utilisateur.
-    #[error("{1}")]
-    Refus(RefusMetier, &'static str),
-    /// Mot de passe actuel absent ou incorrect (re-vérification d'une action sensible).
-    #[error("mot de passe actuel requis ou incorrect")]
-    MotDePasseActuelInvalide,
-    /// Envoi d'un lien impossible : la messagerie n'est pas prête (aucun secret n'est produit).
-    #[error("envoi impossible : la messagerie n'est pas configurée")]
-    EnvoiImpossible,
-    /// Lien de récupération de passkey inconnu, déjà utilisé, annulé ou expiré.
-    #[error("lien de récupération invalide ou expiré")]
-    RecuperationLienInvalide,
-    /// Finalisation demandée avant la fin du délai de sécurité (D-018).
-    #[error("délai de sécurité en cours")]
-    RecuperationDelaiEnCours(DateTime<Utc>),
-    /// Lien de changement d'e-mail inconnu, déjà utilisé, annulé ou expiré (RF-01).
-    #[error("lien de changement d'adresse invalide ou expiré")]
-    EmailLienInvalide,
-    /// Plafond de passkeys atteint pour ce compte.
-    #[error("limite de passkeys atteinte ({0} maximum)")]
-    PasskeyPlafond(i64),
-    /// Nom de passkey invalide (trop long ou caractères de contrôle).
-    #[error("nom de passkey invalide")]
-    PasskeyNomInvalide,
-    #[error("inventaire de sauvegarde d'un autre établissement refusé")]
-    InventairePorteeEtrangere,
-    #[error("code ou libellé matière vide")]
-    MatiereInvalide,
-    #[error("note hors barème")]
-    NoteInvalide,
-    #[error("appel déjà clos ou introuvable")]
-    AppelInvalide,
-    #[error("motif d'absence inconnu pour cet établissement")]
-    MotifInconnu,
-    #[error("code motif invalide")]
-    MotifInvalide,
-    #[error(transparent)]
-    Bank(#[from] BankParseError),
-    #[error(transparent)]
-    Object(#[from] ObjectStoreError),
-    #[error(transparent)]
-    EdtImport(#[from] EdtImportParseError),
-    #[error("fichier absent pour ce document")]
-    FichierAbsent,
-    /// Liens courts de fichiers non émissibles (secret de signature absent ou invalide : fail-closed).
-    #[error("liens de fichiers indisponibles")]
-    LiensIndisponibles,
-    /// D2 : fichier déposé refusé (type réel, taille, nom, fichier actif, antivirus).
-    #[error("{0}")]
-    Fichier(ErreurFichier),
-    #[error("import EDT refusé : conflits détectés")]
-    EdtImportConflicts,
-}
 
 /// Issue d'une tentative de connexion par mot de passe : soit une session est
 /// ouverte, soit un 2ᵉ facteur (passkey) est exigé avant toute session.
@@ -709,314 +526,46 @@ pub(crate) struct DroitsAppel {
     pub tout: bool,
 }
 
+/// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
+/// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
+/// `pg.mailer()`… s'écrivent comme avant.
 pub struct PgEnt {
-    pool: PgPool,
-    /// Tests en mode strict (`ENT_RLS_MODE=strict`) : pool du rôle propriétaire, réservé aux
-    /// vérifications et à la préparation des données ; le code testé passe par `pool` (rôle
-    /// applicatif sans BYPASSRLS, strict). Voir `tests_rls_stricte.rs`.
-    #[cfg(test)]
-    pub(crate) pool_verif: Option<PgPool>,
-    pub(crate) eleves: PgEleveRepo,
-    absences: PgAbsenceRepo,
-    periodes: PgPeriodeRepo,
-    pub(crate) foyers: PgFoyerRepo,
-    matieres: PgMatiereRepo,
-    notes: PgNoteRepo,
-    appels: PgAppelRepo,
-    motifs: PgMotifRepo,
-    signaux: PgSignalRepo,
-    pub(crate) eleve_comptes: PgEleveCompteRepo,
-    options: PgOptionRepo,
-    documents: PgDocumentRepo,
-    pub(crate) repas: PgRepasRepo,
-    continuum: PgContinuumRepo,
-    sorties: PgSortieRepo,
-    pub(crate) internat: PgInternatRepo,
-    dispenses_vs: PgDispenseVsRepo,
-    journal: PgJournalRepo,
-    docs_signer: PgDocSignerRepo,
-    conseils: PgConseilClasseRepo,
-    info_comp: PgInfoCompRepo,
-    vacances: PgVacancesRepo,
-    menus: PgMenuCantineRepo,
-    quotients: PgQuotientRepo,
-    tva: PgTvaRepo,
-    params: PgParamEtabRepo,
-    salles: PgSalleRepo,
-    filieres: PgFiliereRepo,
-    inscriptions: PgInscriptionRepo,
-    iban_histo: PgIbanHistoRepo,
-    tarifs: PgTarifConsoRepo,
-    pub(crate) absences_rh: PgAbsenceRhRepo,
-    stages: PgStageRepo,
-    edt_contraintes: PgEdtContrainteRepo,
-    annonces: PgAnnonceRepo,
-    retards: PgRetardRepo,
-    competences: PgCompetenceRepo,
-    carnet: PgCarnetRepo,
-    cahier_texte: PgCahierTexteRepo,
-    infirmerie: PgInfirmerieRepo,
-    psy: PgPsyRepo,
-    edt: PgEdtRepo,
-    pub(crate) messages: PgMsgRepo,
+    core: PgEntCore,
     facturation: PgFacRepo,
-    mail_outbox: PgMailRepo,
-    mailer: MailService,
-    sms_outbox: PgSmsRepo,
-    sms: SmsService,
-    push_devices: PgPushRepo,
-    push: PushService,
-    bank_repo: BankRepo,
-    bank: BankConnector,
-    objects: ObjectStore,
-    pub(crate) presigner: Presigner,
-    /// D2 : politique des fichiers déposés (signatures, tailles, antivirus).
-    pub(crate) uploads: PolitiqueFichiers,
-    auth: PgAuthRepo,
-    passkeys: PgPasskeyRepo,
-    passkey_engine: Option<PasskeyEngine>,
-    /// Coffre des secrets au repos (`ENT_SECRETS_KEY`). `None` seulement si la clé
-    /// est absente/invalide hors labo/test : `connect` refuse alors de démarrer.
-    secrets: Option<SecretBox>,
-    recup: crate::recuperation_repo::PgRecuperationRepo,
-    email_change: crate::email_change_repo::PgEmailChangeRepo,
-    oidc: PgOidcRepo,
-    oidc_transport: RwLock<Arc<dyn OidcTransport>>,
-    pub(crate) events: PgEventStore,
-    brain: Option<BrainP0>,
-    /// Un envoi `DryRun` compte comme réussi (labo / tests uniquement).
-    mail_dry_run_accepte: bool,
+    infirmerie: PgInfirmerieRepo,
 }
 
-/// `ENT_DATABASE_MIGRATION_URL` (non vide) : URL du rôle propriétaire pour les migrations.
-fn migration_url_from_env() -> Option<String> {
-    std::env::var("ENT_DATABASE_MIGRATION_URL")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
-/// Réglage du pool applicatif (audit R-05) : taille, délai d'attente d'une connexion et
-/// durée maximale d'une requête, par variables d'environnement. Valeurs hors bornes ou
-/// illisibles → refus de démarrer (jamais un repli silencieux).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReglagePool {
-    pub max_connexions: u32,
-    pub delai_acquisition: Duration,
-    /// `0` = pas de limite (déconseillé).
-    pub delai_requete_ms: u64,
-}
-
-impl ReglagePool {
-    pub const MAX_DEFAUT: u32 = 20;
-    pub const ACQUISITION_DEFAUT_S: u64 = 5;
-    pub const REQUETE_DEFAUT_MS: u64 = 30_000;
-
-    /// `lire(nom)` rend la valeur de la variable (testable sans toucher l'environnement).
-    pub fn depuis(lire: impl Fn(&str) -> Option<String>) -> Result<Self, EntDbError> {
-        fn nombre(
-            lire: &impl Fn(&str) -> Option<String>,
-            nom: &str,
-            defaut: u64,
-            min: u64,
-            max: u64,
-        ) -> Result<u64, EntDbError> {
-            let Some(v) = lire(nom).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) else {
-                return Ok(defaut);
-            };
-            v.parse::<u64>()
-                .ok()
-                .filter(|n| (min..=max).contains(n))
-                .ok_or_else(|| {
-                    EntDbError::Configuration(format!(
-                        "{nom} doit être un entier entre {min} et {max}"
-                    ))
-                })
-        }
-        Ok(Self {
-            max_connexions: nombre(&lire, "ENT_DB_POOL_MAX", Self::MAX_DEFAUT as u64, 1, 200)? as u32,
-            delai_acquisition: Duration::from_secs(nombre(
-                &lire,
-                "ENT_DB_ACQUIRE_TIMEOUT_SECS",
-                Self::ACQUISITION_DEFAUT_S,
-                1,
-                120,
-            )?),
-            delai_requete_ms: nombre(
-                &lire,
-                "ENT_DB_STATEMENT_TIMEOUT_MS",
-                Self::REQUETE_DEFAUT_MS,
-                0,
-                600_000,
-            )?,
-        })
-    }
-
-    pub fn depuis_env() -> Result<Self, EntDbError> {
-        Self::depuis(|n| std::env::var(n).ok())
+impl std::ops::Deref for PgEnt {
+    type Target = PgEntCore;
+    fn deref(&self) -> &PgEntCore {
+        &self.core
     }
 }
+
+impl std::ops::DerefMut for PgEnt {
+    fn deref_mut(&mut self) -> &mut PgEntCore {
+        &mut self.core
+    }
+}
+
 
 impl PgEnt {
-    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1.
+    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1 (voir `PgEntCore::connect`).
     pub async fn connect(database_url: &str) -> Result<Self, EntDbError> {
-        assert_local_postgres_url(database_url)?;
-        // Fail-closed hors labo/test (socle 1, A5/A7) : configuration WebAuthn
-        // (rp_id + origines https) et clé de chiffrement des secrets obligatoires.
-        if !ent_auth::env_non_prod() {
-            RpConfigCheck::verifier()?;
-        }
-        // B-04 : le mode RLS est validé et journalisé ; hors labo, seul `strict` démarre.
-        let mode_rls = RlsMode::verifier_demarrage(
-            std::env::var("ENT_RLS_MODE").ok().as_deref(),
-            ent_auth::env_non_prod(),
-        )
-        .map_err(EntDbError::Configuration)?;
-        tracing::info!(mode = ?mode_rls, "mode RLS effectif (ENT_RLS_MODE)");
-        // R-05 : taille du pool, délai d'acquisition et durée maximale d'une requête.
-        let reglage = ReglagePool::depuis_env()?;
-        tracing::info!(
-            max = reglage.max_connexions,
-            acquisition_s = reglage.delai_acquisition.as_secs(),
-            requete_ms = reglage.delai_requete_ms,
-            "pool de connexions"
-        );
-        let mut options: sqlx::postgres::PgConnectOptions = database_url.parse()?;
-        // Pas de compilation JIT : sur des requêtes courtes mais à gros plan (accès aux cours, périmètre d'un professeur),
-        // PostgreSQL compilait ~1,5 s de code pour une exécution de ~40 ms. Une application transactionnelle n'en tire rien.
-        options = options.options([("jit", "off")]);
-        if reglage.delai_requete_ms > 0 {
-            options = options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
-        }
-        let pool = PgPoolOptions::new()
-            .max_connections(reglage.max_connexions)
-            .acquire_timeout(reglage.delai_acquisition)
-            .connect_with(options)
-            .await?;
-        let mut ent = Self::from_pool(pool);
-        // Production : le stockage d'objets est S3 ou rien (F-013, PRA §18.4) ; sans
-        // configuration S3 complète le démarrage échoue au lieu de retomber sur le disque.
-        if !ent_auth::env_non_prod() {
-            ent.objects = ObjectStore::from_env_strict(false)?;
-        }
-        Ok(ent)
+        Ok(Self::depuis_noyau(PgEntCore::connect(database_url).await?))
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
+        Self::depuis_noyau(PgEntCore::from_pool(pool))
+    }
+
+    fn depuis_noyau(core: PgEntCore) -> Self {
+        let pool = core.pool.clone();
         Self {
-            eleves: PgEleveRepo::new(pool.clone()),
-            absences: PgAbsenceRepo::new(pool.clone()),
-            periodes: PgPeriodeRepo::new(pool.clone()),
-            foyers: PgFoyerRepo::new(pool.clone()),
-            matieres: PgMatiereRepo::new(pool.clone()),
-            notes: PgNoteRepo::new(pool.clone()),
-            appels: PgAppelRepo::new(pool.clone()),
-            motifs: PgMotifRepo::new(pool.clone()),
-            signaux: PgSignalRepo::new(pool.clone()),
-            eleve_comptes: PgEleveCompteRepo::new(pool.clone()),
-            options: PgOptionRepo::new(pool.clone()),
-            documents: PgDocumentRepo::new(pool.clone()),
-            repas: PgRepasRepo::new(pool.clone()),
-            continuum: PgContinuumRepo::new(pool.clone()),
-            sorties: PgSortieRepo::new(pool.clone()),
-            internat: PgInternatRepo::new(pool.clone()),
-            dispenses_vs: PgDispenseVsRepo::new(pool.clone()),
-            journal: PgJournalRepo::new(pool.clone()),
-            docs_signer: PgDocSignerRepo::new(pool.clone()),
-            conseils: PgConseilClasseRepo::new(pool.clone()),
-            info_comp: PgInfoCompRepo::new(pool.clone()),
-            vacances: PgVacancesRepo::new(pool.clone()),
-            menus: PgMenuCantineRepo::new(pool.clone()),
-            quotients: PgQuotientRepo::new(pool.clone()),
-            tva: PgTvaRepo::new(pool.clone()),
-            params: PgParamEtabRepo::new(pool.clone()),
-            salles: PgSalleRepo::new(pool.clone()),
-            filieres: PgFiliereRepo::new(pool.clone()),
-            inscriptions: PgInscriptionRepo::new(pool.clone()),
-            iban_histo: PgIbanHistoRepo::new(pool.clone()),
-            tarifs: PgTarifConsoRepo::new(pool.clone()),
-            absences_rh: PgAbsenceRhRepo::new(pool.clone()),
-            stages: PgStageRepo::new(pool.clone()),
-            edt_contraintes: PgEdtContrainteRepo::new(pool.clone()),
-            annonces: PgAnnonceRepo::new(pool.clone()),
-            retards: PgRetardRepo::new(pool.clone()),
-            competences: PgCompetenceRepo::new(pool.clone()),
-            carnet: PgCarnetRepo::new(pool.clone()),
-            cahier_texte: PgCahierTexteRepo::new(pool.clone()),
-            infirmerie: PgInfirmerieRepo::new(pool.clone()),
-            psy: PgPsyRepo::new(pool.clone()),
-            edt: PgEdtRepo::new(pool.clone()),
-            messages: PgMsgRepo::new(pool.clone()),
             facturation: PgFacRepo::new(pool.clone()),
-            mail_outbox: PgMailRepo::new(pool.clone()),
-            mailer: MailService::from_env(),
-            sms_outbox: PgSmsRepo::new(pool.clone()),
-            sms: SmsService::from_env(),
-            push_devices: PgPushRepo::new(pool.clone()),
-            push: PushService::from_env(),
-            bank_repo: BankRepo::new(pool.clone()),
-            bank: BankConnector::from_env(),
-            objects: ObjectStore::from_env(),
-            presigner: Presigner::from_env(),
-            uploads: PolitiqueFichiers::depuis_env(),
-            auth: PgAuthRepo::new(pool.clone()),
-            passkeys: PgPasskeyRepo::new(pool.clone()),
-            passkey_engine: match PasskeyEngine::from_env() {
-                Ok(e) => Some(e),
-                Err(err) => {
-                    tracing::warn!(error = %err, "WebAuthn indisponible : passkeys désactivées (fail-closed)");
-                    None
-                }
-            },
-            secrets: SecretBox::from_env().ok(),
-            recup: crate::recuperation_repo::PgRecuperationRepo::new(pool.clone()),
-            email_change: crate::email_change_repo::PgEmailChangeRepo::new(pool.clone()),
-            oidc: PgOidcRepo::new(pool.clone()),
-            oidc_transport: RwLock::new(Arc::new(HttpOidcTransport::from_env())),
-            events: PgEventStore::new(pool.clone()),
-            pool,
-            #[cfg(test)]
-            pool_verif: None,
-            brain: None,
-            mail_dry_run_accepte: cfg!(feature = "labo"),
+            infirmerie: PgInfirmerieRepo::new(pool),
+            core,
         }
-    }
-
-    /// Lab : force dry-run SMTP / SMS / push + banque + objet mémoire.
-    pub fn install_mail_dry_run(&mut self) {
-        self.mailer = MailService::dry_run_only();
-        // Mode lab/test explicite : un reçu `DryRun` vaut envoi réussi.
-        self.mail_dry_run_accepte = true;
-        self.sms = SmsService::dry_run_only();
-        self.push = PushService::dry_run_only();
-        self.bank = BankConnector::dry_run_only();
-        // Labo : respecte ENT_OBJECT_BACKEND (disk | memory | s3) / ENT_OBJECT_DIR / ENT_OBJECT_MEMORY ;
-        // sans choix explicite, la mémoire (aucun fichier laissé sur disque).
-        self.objects = ObjectStore::from_env();
-        let choix_explicite = std::env::var("ENT_OBJECT_BACKEND").is_ok_and(|v| !v.trim().is_empty());
-        if !(self.objects.is_memory() || self.objects.is_s3() || (self.objects.is_disk() && choix_explicite)) {
-            self.objects = ObjectStore::memory_only();
-        }
-    }
-
-    /// Tests (labo uniquement) : messagerie « prête » mais qui n'envoie rien de
-    /// confirmé. `live = false` → reçus `DryRun` ; `live = true` → tentative SMTP
-    /// vers un port local fermé (reçu `Failed`). `accepter_dry_run = false`
-    /// reproduit le comportement de production (un `DryRun` n'est pas un envoi).
-    #[cfg(feature = "labo")]
-    pub fn installer_mailer_de_test(&mut self, live: bool, accepter_dry_run: bool) {
-        self.mailer = MailService::with_config(
-            ent_mail::SmtpConfig {
-                from: "ent-test@example.test".into(),
-                auth_user: "ent-test".into(),
-                pass: "x".into(),
-                host: "127.0.0.1".into(),
-                port: 1,
-                secure: false,
-            },
-            live,
-        );
-        self.mail_dry_run_accepte = accepter_dry_run;
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
@@ -1029,51 +578,6 @@ impl PgEnt {
             limite,
         )
         .await?)
-    }
-
-    pub fn mailer(&self) -> &MailService {
-        &self.mailer
-    }
-
-    pub fn sms(&self) -> &SmsService {
-        &self.sms
-    }
-
-    pub fn push(&self) -> &PushService {
-        &self.push
-    }
-
-    pub fn bank(&self) -> &BankConnector {
-        &self.bank
-    }
-
-    /// Remplace le magasin d'objets (tests et labo : fournisseur simulé, panne injectée).
-    pub fn installer_objets(&mut self, objets: ObjectStore) {
-        self.objects = objets;
-    }
-
-    pub fn objects(&self) -> &ObjectStore {
-        &self.objects
-    }
-
-    /// Émetteur de liens courts (jetons HMAC locaux ou URL SigV4).
-    pub fn presigner(&self) -> &Presigner {
-        &self.presigner
-    }
-
-    /// D2 : remplace la politique des fichiers déposés (tests, branchement d'un antivirus).
-    pub fn installer_politique_fichiers(&mut self, politique: PolitiqueFichiers) {
-        self.uploads = politique;
-    }
-
-    /// D2 : politique courante (tailles maximales, analyseur).
-    pub fn politique_fichiers(&self) -> &PolitiqueFichiers {
-        &self.uploads
-    }
-
-    /// Remplace l'émetteur de liens (tests / démarrage explicite).
-    pub fn installer_presigner(&mut self, presigner: Presigner) {
-        self.presigner = presigner;
     }
 
     pub async fn set_user_telephone(
@@ -1090,40 +594,6 @@ impl PgEnt {
         email: &str,
     ) -> Result<(), EntDbError> {
         Ok(self.auth.set_email(user_id, email).await?)
-    }
-
-    /// Applique les migrations. Si `ENT_DATABASE_MIGRATION_URL` est définie (rôle
-    /// **propriétaire** des tables, C4), elles passent par une connexion dédiée,
-    /// fermée ensuite : le rôle applicatif (`ENT_DATABASE_URL`) n'a alors aucun
-    /// droit DDL. Sinon : comportement historique (migrations via le pool applicatif).
-    pub async fn migrate(&self) -> Result<(), EntDbError> {
-        // Tests en mode strict : les migrations passent par le propriétaire (le rôle applicatif n'a pas de DDL).
-        #[cfg(test)]
-        if let Some(proprietaire) = &self.pool_verif {
-            apply_socle_migrations(proprietaire).await?;
-            return Ok(());
-        }
-        match migration_url_from_env() {
-            Some(url) => {
-                assert_local_postgres_url(&url)?;
-                let owner_pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;
-                let r = apply_socle_migrations(&owner_pool).await;
-                owner_pool.close().await;
-                r?;
-            }
-            None => {
-                // Pas de durée maximale de requête pour les migrations (R-05) : une
-                // reprise de données longue ne doit pas être coupée par `statement_timeout`.
-                let options = (*self.pool.connect_options())
-                    .clone()
-                    .options([("statement_timeout", "0")]);
-                let mig = PgPoolOptions::new().max_connections(2).connect_with(options).await?;
-                let r = apply_socle_migrations(&mig).await;
-                mig.close().await;
-                r?;
-            }
-        }
-        Ok(())
     }
 
     /// Sonde de disponibilité (readiness) : la base répond.
