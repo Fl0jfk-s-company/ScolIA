@@ -180,6 +180,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "ent-rust -> target"
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-lint-labo
       - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
@@ -222,6 +223,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "ent-rust -> target"
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-build
       - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
