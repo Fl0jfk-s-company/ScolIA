@@ -542,6 +542,10 @@ async fn run_api() {
                     if let Err(e) = ent.agenda_reviser_rdv_liens(chrono::Utc::now(), None).await {
                         tracing::warn!(error = %e, "revue des rendez-vous individuels en échec");
                     }
+                    // AGD-208 : place libérée proposée au premier de la liste d'attente d'une campagne.
+                    if let Err(e) = ent.agenda_campagne_attente_servir(chrono::Utc::now(), None).await {
+                        tracing::warn!(error = %e, "liste d'attente des campagnes en échec");
+                    }
                     // D-058 : un cours rétabli dans la salle fait tomber la réservation.
                     if let Err(e) = ent
                         .agenda_reviser_reservations_edt(chrono::Utc::now(), None)

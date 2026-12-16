@@ -66,6 +66,7 @@ pub fn routes() -> Router<AppState> {
         // Lot AG4 : rendez-vous individuels.
         .route("/agenda/rdv", get(rdv_miens).post(rdv_proposer))
         .route("/agenda/rdv/demandes", post(rdv_demander))
+        .route("/agenda/rdv/hotes", get(rdv_hotes))
         .route("/agenda/rdv/{id}", get(rdv_lire))
         .route("/agenda/rdv/{id}/fiche", get(rdv_fiche))
         .route("/agenda/rdv/{id}/creneaux", post(rdv_creneaux))
@@ -76,6 +77,18 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/rdv/{id}/marquer", post(rdv_marquer))
         .route("/agenda/rdv/{id}/suite", post(rdv_suite))
         .route("/agenda/rdv/{id}/participants", post(rdv_participant))
+        // Lot AG5 (tranche 1) : campagnes de rendez-vous.
+        .route("/agenda/campagnes", get(campagnes_liste).post(campagne_creer))
+        .route("/agenda/campagnes/{id}", get(campagne_lire))
+        .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
+        .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
+        .route("/agenda/campagnes/{id}/statut/{action}", post(campagne_statut))
+        .route("/agenda/campagnes/{id}/creneaux", get(campagne_creneaux))
+        .route("/agenda/campagnes/{id}/attente", post(attente_inscrire))
+        .route("/agenda/attentes", get(attentes_liste))
+        .route("/agenda/attentes/{id}/retirer", post(attente_retirer))
+        .route("/agenda/campagne-creneaux/{id}/reserver", post(campagne_reserver))
+        .route("/agenda/campagne-creneaux/{id}/bloquer", post(campagne_bloquer))
         .route("/agenda/disponibilites", post(disponibilites))
         .route("/agenda/creneau-commun", post(creneau_commun))
 }
@@ -702,5 +715,146 @@ async fn rdv_participant(
         .agenda_rdv_ajouter_participant(&acteur(&se), id, p)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+// ───────────────────────── Lot AG5 (tranche 1) : campagnes de rendez-vous ─────────────────────────
+
+#[derive(Deserialize)]
+struct EleveParam {
+    eleve_id: Uuid,
+}
+
+async fn campagnes_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<CampagneVue>>> {
+    s.ent.agenda_campagnes(&acteur(&se)).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_creer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(n): Json<NouvelleCampagne>,
+) -> Res<Json<CampagneVue>> {
+    s.ent.agenda_campagne_creer(&acteur(&se), n).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CampagneVue>> {
+    s.ent.agenda_campagne_lire(&acteur(&se), id).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_hote(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(h): Json<AjouterHoteCampagne>,
+) -> Res<Json<CampagneVue>> {
+    s.ent
+        .agenda_campagne_ajouter_hote(&acteur(&se), id, h)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_generer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(g): Json<GenererCreneaux>,
+) -> Res<Json<i64>> {
+    s.ent.agenda_campagne_generer(&acteur(&se), id, g).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_statut(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, action)): Path<(Uuid, String)>,
+) -> Res<Json<CampagneVue>> {
+    s.ent
+        .agenda_campagne_statut(&acteur(&se), id, &action)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_creneaux(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<EleveParam>,
+) -> Res<Json<Vec<CreneauCampagneVue>>> {
+    s.ent
+        .agenda_campagne_creneaux(&acteur(&se), id, q.eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_reserver(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(r): Json<ReserverCreneau>,
+) -> Res<Json<RdvVue>> {
+    s.ent
+        .agenda_campagne_reserver(&acteur(&se), id, r)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagne_bloquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<BloquerCreneau>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_campagne_bloquer(&acteur(&se), id, b.bloque)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn rdv_hotes(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<EleveParam>,
+) -> Res<Json<Vec<HoteRdvVue>>> {
+    s.ent
+        .agenda_rdv_hotes_possibles(&acteur(&se), q.eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn attente_inscrire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(i): Json<InscrireAttente>,
+) -> Res<Json<AttenteVue>> {
+    s.ent
+        .agenda_campagne_attente_inscrire(&acteur(&se), id, i)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn attentes_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AttenteVue>>> {
+    s.ent.agenda_campagne_attentes(&acteur(&se)).await.map(Json).map_err(map_db)
+}
+
+async fn attente_retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_campagne_attente_retirer(&acteur(&se), id)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
