@@ -36,3 +36,4 @@ jobs:
           echo "--- échantillons"; tail -40 "$RUNNER_TEMP/echant.txt"
           echo "--- noyau (oom)"; sudo dmesg | grep -iE "oom|killed process|memory cgroup" | tail -15
           echo "--- journal systemd"; sudo journalctl --since "-15min" --no-pager 2>/dev/null | grep -iE "oom|run-.*scope|Failed|Killing|memory" | tail -15
+# relance avec plafond.sh
