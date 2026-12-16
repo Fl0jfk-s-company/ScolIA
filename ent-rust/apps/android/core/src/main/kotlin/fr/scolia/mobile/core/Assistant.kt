@@ -74,6 +74,6 @@ suspend fun ApiClient.rechercherDocuments(corps: QuestionDocumentBody): ReponseD
 // ---------- Module (registre) ----------
 
 /** Assistant (socle 30) : questions sur les documents de l'établissement. Personnel autorisé à utiliser l'assistant. */
-val MODULE_ASSISTANT = Module("ASSISTANT", "Assistant", 230, "message")
+val MODULE_ASSISTANT = Module("ASSISTANT", "Assistant", 236, "message")
 
 val DECLARATION_ASSISTANT = declarer(MODULE_ASSISTANT) { c -> c.profil == Profil.PERSONNEL && c.aEtablissement("ia.utiliser") }
