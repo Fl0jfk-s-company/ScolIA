@@ -419,6 +419,8 @@ mod tests_agenda_ag3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag5;
+#[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0b;

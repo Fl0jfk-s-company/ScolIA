@@ -8,7 +8,7 @@ use ent_auth::Role;
 use ent_types::agenda::*;
 use uuid::Uuid;
 
-async fn nettoyer_rdv(ent: &PgEnt, etab: Uuid) {
+pub(crate) async fn nettoyer_rdv(ent: &PgEnt, etab: Uuid) {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     for t in ["ent_agenda_rdv_fait", "ent_agenda_rdv_suite"] {
         sqlx::query(&format!("ALTER TABLE {t} DISABLE TRIGGER USER"))

@@ -579,6 +579,8 @@ pub enum Action {
     AgendaRdvConvoquer,
     /// Gérer les rendez-vous d'un service (reprogrammer, suivre) : secrétariat, direction, CPE.
     AgendaRdvGererService,
+    /// Monter et piloter une campagne de rendez-vous (rencontres parents-professeurs, entretiens) : hôtes, plages, ouverture.
+    AgendaCampagnesGerer,
     // ── S2-8 : communication complète ───────────────────────────────────────
     /// Préparer, prévisualiser et lancer des campagnes d'information (COM-05).
     CampagnesLancer,
@@ -1059,7 +1061,7 @@ pub enum Portee {
 }
 
 impl Action {
-    pub const TOUTES: [Action; 449] = [
+    pub const TOUTES: [Action; 450] = [
         Action::NotesLire,
         Action::NotesSaisir,
         Action::CompetencesEvaluer,
@@ -1172,6 +1174,7 @@ impl Action {
         Action::AgendaRdvProposer,
         Action::AgendaRdvConvoquer,
         Action::AgendaRdvGererService,
+        Action::AgendaCampagnesGerer,
         Action::CampagnesLancer,
         Action::RencontresGerer,
         Action::FormulairesGerer,
@@ -1834,6 +1837,7 @@ impl Action {
             Self::AgendaRdvProposer => "agenda.rdv.proposer",
             Self::AgendaRdvConvoquer => "agenda.rdv.convoquer",
             Self::AgendaRdvGererService => "agenda.rdv.gerer_service",
+            Self::AgendaCampagnesGerer => "agenda.campagnes.gerer",
             Self::CampagnesLancer => "campagnes.lancer",
             Self::RencontresGerer => "rencontres.gerer",
             Self::FormulairesGerer => "formulaires.gerer",
@@ -2289,6 +2293,7 @@ impl Action {
             Self::AgendaRdvProposer => "Proposer des rendez-vous aux familles",
             Self::AgendaRdvConvoquer => "Convoquer une famille (rendez-vous obligatoire)",
             Self::AgendaRdvGererService => "Gérer les rendez-vous d'un service",
+            Self::AgendaCampagnesGerer => "Monter et piloter une campagne de rendez-vous",
             Self::CampagnesLancer => "Lancer des campagnes d'information (e-mail, SMS, push)",
             Self::RencontresGerer => "Organiser les rencontres parents-professeurs",
             Self::FormulairesGerer => "Créer et publier formulaires, autorisations et consentements",
@@ -2564,6 +2569,7 @@ impl Action {
             | Self::AgendaLieuxParametrer
             | Self::AgendaRdvConvoquer
             | Self::AgendaRdvGererService
+            | Self::AgendaCampagnesGerer
             | Self::RencontresGerer
             | Self::FormulairesGerer
             | Self::ConsentementsLire
@@ -3825,6 +3831,7 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif) {
         d.push(etab(AgendaRdvGererService));
+        d.push(etab(AgendaCampagnesGerer));
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
         d.push(etab(AgendaEvenementsPublier));
