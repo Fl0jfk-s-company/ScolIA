@@ -37,3 +37,4 @@ jobs:
           echo "--- noyau (oom)"; sudo dmesg | grep -iE "oom|killed process|memory cgroup" | tail -15
           echo "--- journal systemd"; sudo journalctl --since "-15min" --no-pager 2>/dev/null | grep -iE "oom|run-.*scope|Failed|Killing|memory" | tail -15
 # relance avec plafond.sh
+# sonde 2 : 13G+12G, -j2
