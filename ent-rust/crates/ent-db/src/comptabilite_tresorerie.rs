@@ -848,7 +848,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         mouvement: Uuid,
-        b: &MotifBody,
+        b: &MotifTresorerieBody,
         maintenant: DateTime<Utc>,
     ) -> Result<MouvementBancaireDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::TresorerieGerer)
@@ -928,7 +928,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         mouvement: Uuid,
-        b: &MotifBody,
+        b: &MotifTresorerieBody,
         maintenant: DateTime<Utc>,
     ) -> Result<MouvementBancaireDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::TresorerieGerer)
@@ -1410,7 +1410,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         operation: Uuid,
-        b: &MotifBody,
+        b: &MotifTresorerieBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::TresorerieGerer)

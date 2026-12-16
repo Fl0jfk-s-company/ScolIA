@@ -1093,7 +1093,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             c.sec,
             SEC,
             m120.id,
-            &MotifBody { motif: "x".into() },
+            &MotifTresorerieBody { motif: "x".into() },
             t(9, 18),
         )
         .await,
@@ -1224,7 +1224,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             c.sec,
             SEC,
             frais.id,
-            &MotifBody { motif: " ".into() },
+            &MotifTresorerieBody { motif: " ".into() },
             t(9, 18),
         )
         .await,
@@ -1235,7 +1235,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             c.sec,
             SEC,
             frais.id,
-            &MotifBody {
+            &MotifTresorerieBody {
                 motif: "frais comptés par OD du comptable".into()
             },
             t(9, 18)
@@ -1329,7 +1329,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
         c.sec,
         SEC,
         m5.id,
-        &MotifBody {
+        &MotifTresorerieBody {
             motif: "erreur de pointage".into(),
         },
         t(9, 20),
@@ -1346,7 +1346,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             c.sec,
             SEC,
             m5.id,
-            &MotifBody {
+            &MotifTresorerieBody {
                 motif: "encore".into(),
             },
             t(9, 20),
@@ -1392,7 +1392,7 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             c.sec,
             SEC,
             m120.id,
-            &MotifBody {
+            &MotifTresorerieBody {
                 motif: "trop tard".into(),
             },
             t(9, 23),
@@ -1627,7 +1627,7 @@ async fn tresorerie_caisse_et_previsionnel() {
             c.sec,
             SEC,
             entree.id,
-            &MotifBody {
+            &MotifTresorerieBody {
                 motif: "erreur".into(),
             },
             t(9, 13),
@@ -1640,7 +1640,7 @@ async fn tresorerie_caisse_et_previsionnel() {
             c.sec,
             SEC,
             entree.id,
-            &MotifBody { motif: " ".into() },
+            &MotifTresorerieBody { motif: " ".into() },
             t(9, 13),
         )
         .await,
