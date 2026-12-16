@@ -15,7 +15,7 @@ jobs:
           free -h; nproc; systemctl --version | head -1; echo "uid=$(id -u) path=$PATH"
           sudo fallocate -l 12G /mnt/ent-swapfile && sudo chmod 600 /mnt/ent-swapfile && sudo mkswap /mnt/ent-swapfile && sudo swapon /mnt/ent-swapfile
           free -h
-      - name: 1 - environnement, fonction exportée, code de sortie, cwd
+      - name: "1 - environnement, fonction exportee, code de sortie"
         run: |
           export MON_ENV=ok CARGO_BUILD_JOBS=2
           f() { echo "fonction ok uid=$(id -u) MON_ENV=$MON_ENV JOBS=$CARGO_BUILD_JOBS RUNNER_TEMP=${RUNNER_TEMP:+defini} cargo=$(command -v cargo) cwd=$PWD"; exit 7; }
@@ -23,7 +23,7 @@ jobs:
           set +e
           scripts/ci/plafond.sh timeout 40m bash -c f
           echo "code de sortie: $? (attendu 7)"
-      - name: 2 - plafond atteint (mémoire + échange) : tué, le runner survit
+      - name: "2 - plafond atteint, processus tué, runner vivant"
         run: |
           set +e
           PLAFOND_HAUT=3G PLAFOND_MAX=4G PLAFOND_ECHANGE=2G scripts/ci/plafond.sh python3 -c "
