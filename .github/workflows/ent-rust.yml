@@ -108,6 +108,9 @@ jobs:
     name: Backend — clippy, compilation production, séparation L4
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     defaults:
       run:
@@ -147,11 +150,16 @@ jobs:
         run: |
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo clippy --locked -p ent-types --all-targets -- -D warnings
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   backend-lint-labo:
     name: Backend — clippy avec la feature labo
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 90 # 2026-12-14 : compilation à froid
     defaults:
       run:
@@ -185,11 +193,16 @@ jobs:
           pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
       - name: Clippy labo (bloquant sur les avertissements)
         run: cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   backend-build:
     name: Backend — compilation production, séparation L4
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 90 # 2026-12-14 : compilation à froid
     defaults:
       run:
@@ -233,11 +246,16 @@ jobs:
             fi
           done
           echo "OK : ent-api sans feature labo ne contient ni mot de passe public ni route de labo."
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   backend-archive:
     name: Backend — compilation des binaires de test (archives nextest)
     if: github.event.pull_request.draft != true && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 80
     env:
       # Mémoire (2026-11-16) : à 4 compilations simultanées, l'archive « avec labo » dépasse la mémoire du
@@ -344,6 +362,8 @@ jobs:
           name: inventaire
           path: ${{ runner.temp }}/inventaire
           retention-days: 7
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   tests-labo:
     name: Backend — tests avec labo (tranche ${{ matrix.tranche }}/20)
@@ -658,6 +678,9 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
@@ -710,6 +733,8 @@ jobs:
           cargo clippy --locked -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate -- -D warnings
       - name: Tests unitaires (design system, client API, modèle d'appel)
         run: cargo test --locked -p ent-web-ui -p ent-web-api -p ent-web-app --features ent-web-app/ssr
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   # En-têtes de sécurité et parité des droits SANS la feature labo : sorti de frontend-lint (2026-12-14), car l'étape
   # y était tuée quatre fois de suite (« signal d'arrêt », exit 143) après ~28 min de compilation cumulée sur le même
@@ -893,6 +918,9 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     # 4-12 : à froid (cache absent), l'archive dépasse 60 min sur un runner lent (annulée à 65 min, run 47341602277) ;
     # 120 min laissent le premier run finir et remplir le cache, les suivants repassent à ~30 min.
     timeout-minutes: 150
@@ -988,6 +1016,8 @@ jobs:
           name: inventaire-frontend
           path: ${{ runner.temp }}/inventaire-frontend
           retention-days: 7
+      - uses: ./.github/actions/arret-rapide
+        if: failure()
 
   # En-têtes de sécurité, parité des droits, tests contre le vrai backend, session par cookie : mêmes tests
   # qu'avant, répartis en tranches (un fil et un PostgreSQL éphémère par tranche, comme tests-labo).
