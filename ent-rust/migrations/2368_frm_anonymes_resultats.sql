@@ -41,7 +41,7 @@ END $$;
 -- Le texte libre d'un sondage anonyme se règle avant la première publication seulement (la promesse faite aux répondants ne
 -- change pas en cours de route) ; un sondage ne devient jamais nominatif, ni l'inverse (verrou déjà posé par 2364).
 CREATE OR REPLACE FUNCTION ent_frm_formulaire_fo4_garde() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF ent_frm_purge() THEN
         RETURN NEW;

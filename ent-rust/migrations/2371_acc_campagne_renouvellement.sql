@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS ent_acc_campagne (
 
 -- Une campagne ne se modifie pas et ne se supprime pas : elle se clôt une fois.
 CREATE OR REPLACE FUNCTION ent_acc_campagne_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF current_setting('ent.purge_etablissement', true) = 'on' THEN
         RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
