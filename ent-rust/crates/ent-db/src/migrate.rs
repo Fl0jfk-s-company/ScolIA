@@ -1082,6 +1082,9 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2771_examens_ex12_inscriptions"),
     // Socle 51, lot PBA2 (3022 : unités post-bac, CFA partenaires, sous-publics, périodisation, unité du contrat ; **fin de tableau**, règle 38).
     m!("3022_postbac_pba2_unites"),
+    // Socle 51, lot PBA4 (3024 : convention avec l'université, inscription parallèle ; 3025 : trinômes, colloscope, colles, notes, heures, crédits ; **fin de tableau**, règle 38).
+    m!("3024_postbac_pba4_cpge_inscription"),
+    m!("3025_postbac_pba4_cpge_colles"),
     // Socle 36 (suivi social, psychologique, protection de l'enfance), lot SO0 (plage 2720–2739) : règle d'accès des
     // familles, gel des notes cliniques, instantanés du dossier psychologue, clés composites. **Fin de tableau**,
     // règle 38. Numéro sous 6434 : `MIGRATION_TAG` inchangé.
