@@ -9,9 +9,16 @@ on:
   push:
     branches: [ENT]
     paths: ["ent-rust/**", ".github/workflows/ent-rust.yml"]
+  # File de versement native (organisation GitHub, dépôt public) : GitHub construit une branche temporaire
+  # `gh-readonly-queue/ENT/...` (ENT + les PR en file) et lance CE workflow dessus, événement `merge_group`.
+  # C'est la CI complète (même régime que ENT et les grappes : `event_name != 'pull_request'`). ENT n'avance que
+  # si elle est verte. Un `merge_group` ne connaît pas `paths` : il tourne toujours.
+  merge_group:
+    types: [checks_requested]
   pull_request:
     branches: [ENT]
-    paths: ["ent-rust/**", ".github/workflows/ent-rust.yml"]
+    # Pas de filtre `paths` : une règle de branche qui exige des vérifications bloque à jamais une PR dont aucun
+    # job n'a tourné (PR de documentation seule). Les jobs lourds sautent déjà d'eux-mêmes (`portee`).
     # 5-12 : file d'attente des runners saturée (une quinzaine de PR x ~50 jobs). Une PR en brouillon ne lance
     # que formatage et audits ; la CI complète démarre quand elle passe « prête pour relecture » (ready_for_review).
     types: [opened, synchronize, reopened, ready_for_review]
