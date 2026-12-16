@@ -1013,6 +1013,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2970_cg4_receptions"),
     m!("2971_cg6_factures"),
     m!("2972_cg7a_paiements"),
+    // Socle 48, lot CG7b : 2973 trésorerie (comptes bancaires, relevés, rapprochement, état mensuel signé, caisse, prévisions).
+    m!("2973_cg7b_tresorerie"),
     // Socle 49 (paie), lot RH16 (3060 : journal de lecture des bulletins par le salarié, en ajout seul ; sous 6434 : `MIGRATION_TAG` inchangé).
     m!("3060_paie_rh16_lecture"),
     // Socle 26, lot B0 (2610 : campagnes, dossiers de bourse, historique en ajout seul ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
@@ -1178,8 +1180,6 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2368_frm_anonymes_resultats"),
     // Socle 18, lot FO8 (2371 : campagne de renouvellement de rentrée ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2371_acc_campagne_renouvellement"),
-    // Socle 48, lot CG7b : 2973 trésorerie (comptes bancaires, relevés, rapprochement, état mensuel signé, caisse, prévisions).
-    m!("2973_cg7b_tresorerie"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

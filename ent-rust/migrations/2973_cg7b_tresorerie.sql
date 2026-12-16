@@ -461,7 +461,7 @@ BEGIN
     SELECT pg_get_constraintdef(c.oid) INTO v_def FROM pg_constraint c
      WHERE c.conrelid = 'public.ent_cg_geste'::regclass AND c.conname = 'ent_cg_geste_action_check';
     SELECT COALESCE(array_agg(DISTINCT m[1]), ARRAY[]::TEXT[]) INTO v_actions
-      FROM regexp_matches(COALESCE(v_def, ''), '''([a-z_0-9]+)''', 'g') AS m;
+      FROM regexp_matches(COALESCE(v_def, ''), '([a-z][a-z0-9]*_[a-z_0-9]+)', 'g') AS m;
     v_actions := v_actions || ARRAY['compte_bancaire_cree', 'compte_bancaire_desactive', 'releve_importe', 'rapprochement_auto',
                                     'rapprochement_manuel', 'rapprochement_defait', 'mouvement_ignore', 'mouvement_rouvert',
                                     'etat_rapprochement_prepare', 'etat_rapprochement_signe', 'caisse_creee', 'caisse_operation',
