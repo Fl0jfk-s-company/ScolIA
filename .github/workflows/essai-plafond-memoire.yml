@@ -1,0 +1,37 @@
+# Essai jetable (16-12) : vérifie qu'un plafond de mémoire par cgroup (systemd-run) tue le processus fautif
+# sans geler le runner. Supprimé une fois la mécanique validée.
+name: Essai plafond mémoire
+on:
+  push:
+    branches: ["claude/ci-plafond-memoire"]
+    paths: [".github/workflows/essai-plafond-memoire.yml"]
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          free -h; nproc; systemctl --version | head -1; echo "uid=$(id -u) path=$PATH"
+          sudo fallocate -l 12G /mnt/ent-swapfile && sudo chmod 600 /mnt/ent-swapfile && sudo mkswap /mnt/ent-swapfile && sudo swapon /mnt/ent-swapfile
+          free -h
+      - name: 1 - l'environnement et l'utilisateur passent
+        run: |
+          export MON_ENV=ok
+          sudo systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=6G -p MemorySwapMax=0 \
+            --setenv=PATH="$PATH" --setenv=MON_ENV="$MON_ENV" --setenv=HOME="$HOME" \
+            bash -c 'echo "dans le scope: uid=$(id -u) MON_ENV=$MON_ENV $(command -v cargo || echo sans-cargo) cwd=$PWD"'
+      - name: 2 - un processus qui dépasse le plafond est tué, le runner survit
+        run: |
+          set +e
+          sudo systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax=6G -p MemorySwapMax=0 \
+            python3 -c "
+          import time
+          b=[]
+          for i in range(40):
+              b.append(bytearray(500*1024*1024)); 
+              for j in range(0,len(b[-1]),4096): b[-1][j]=1
+              print(i, (i+1)*0.5, 'Go', flush=True)
+          "
+          echo "code de sortie: $?"
+          free -h
+          echo "runner vivant"
