@@ -6,8 +6,11 @@
 # seul le processus fautif est tué (code 137) : le runner survit, cargo échoue proprement et l'étape réessaie à -j1.
 #
 #   Pas de MemoryHigh : il ralentit le cgroup sans fin (essai du 16-12 : processus figé, jamais tué).
-#   MemoryMax     : plafond dur de mémoire vive ; on laisse ~3 Go au système et à l'agent du runner.
-#   MemorySwapMax : l'échange que le cgroup peut utiliser.
+#   MemoryMax     : plafond dur de mémoire vive ; on laisse ~2,5 Go au système et à l'agent du runner.
+#   MemorySwapMax : l'échange que le cgroup peut utiliser. Mesuré le 16-12 (sonde, clippy labo à froid) : deux
+#                   clippy-driver simultanés demandent ~18 Go (RAM + échange) ; à 12 Go + 6 Go le noyau tuait
+#                   rustc (OOM), à 13 Go + 12 Go on retrouve la marge qui passait avant le plafond.
+#   CARGO_BUILD_JOBS : 2 par défaut (moins de rustc simultanés = pic plus bas), sauf si l'appelant le fixe (-j1).
 #
 # L'environnement est recopié à l'identique (sudo -E est ignoré sur les runners) : sinon cargo perdrait
 # RUSTUP_TOOLCHAIN, CARGO_PROFILE_DEV_DEBUG, RUST_MIN_STACK… et recompilerait autrement.
@@ -22,6 +25,7 @@ fi
 # systemd-run cherche l'exécutable avec le PATH de sudo (secure_path), pas le nôtre : chemin absolu obligatoire.
 cmd="$(command -v -- "$1")" || { echo "plafond.sh : commande introuvable : $1" >&2; exit 127; }
 shift
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 reglages=()
 while IFS= read -r -d '' kv; do
   case "$kv" in
@@ -31,6 +35,6 @@ while IFS= read -r -d '' kv; do
 done < <(env -0)
 exec sudo systemd-run --scope --quiet --collect \
   --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
-  -p "MemoryMax=${PLAFOND_MAX:-12G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-6G}" \
+  -p "MemoryMax=${PLAFOND_MAX:-13G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-12G}" \
   "${reglages[@]}" \
   -- "$cmd" "$@"
