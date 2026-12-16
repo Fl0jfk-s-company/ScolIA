@@ -823,7 +823,7 @@ async fn defaire_rapprochement(
     State(st): State<AppState>,
     s: EntSession,
     Path(id): Path<Uuid>,
-    Json(b): Json<MotifBody>,
+    Json(b): Json<MotifTresorerieBody>,
 ) -> Res<Json<MouvementBancaireDto>> {
     Ok(Json(
         st.ent
@@ -837,7 +837,7 @@ async fn ignorer_mouvement(
     State(st): State<AppState>,
     s: EntSession,
     Path(id): Path<Uuid>,
-    Json(b): Json<MotifBody>,
+    Json(b): Json<MotifTresorerieBody>,
 ) -> Res<Json<MouvementBancaireDto>> {
     Ok(Json(
         st.ent
@@ -913,7 +913,7 @@ async fn annuler_operation_caisse(
     State(st): State<AppState>,
     s: EntSession,
     Path(id): Path<Uuid>,
-    Json(b): Json<MotifBody>,
+    Json(b): Json<MotifTresorerieBody>,
 ) -> Res<StatusCode> {
     st.ent
         .cg_annuler_operation_caisse_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())

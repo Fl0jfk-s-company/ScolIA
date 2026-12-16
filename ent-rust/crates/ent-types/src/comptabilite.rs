@@ -540,7 +540,7 @@ pub struct RapprocherBody {
 /// Corps portant un motif (ignorer un mouvement, défaire un rapprochement, annuler une opération de caisse…).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MotifBody {
+pub struct MotifTresorerieBody {
     pub motif: String,
 }
 
