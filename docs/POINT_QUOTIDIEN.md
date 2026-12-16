@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-16 (mercredi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Reprise du point par un nouveau fil : le dépôt est passé de `Fl0jfk/ScolIA` à `Fl0jfk-s-company/ScolIA`, la branche par défaut est maintenant **ENT**, et ENT a une **file de versement GitHub** (merge queue, déclencheur `merge_group`, PR 616).
+
+**Sur ENT.** ENT = **fd6d5ff2** (PR 617, effectif d'`Action::TOUTES` calculé, 11 h 29 UTC). **« ENT Rust » rouge sur cette tête** : le job « Frontend — compilation des binaires de test (archive nextest) » a échoué (manque de mémoire du runner, pas un défaut de code relevé). **Dernier run « ENT Rust » vert : 00c2e9cf** (PR 616, 10 h 32 UTC). Depuis hier soir : grappes 17, 18 et 21 versées (PR 606, 609, 613 : internat/restauration de la 504, AG4, AG5 campagnes de rendez-vous et liste d'attente), plus les PR de CI 614 (archive frontend à -j2 avec repli à -j1), 615 (arrêt rapide des grappes sur échec déterministe), 616 (file de versement) et 617. Verdicts des têtes depuis hier soir : verts 4fe2f039, 09686b3e, b4b41f55, 00c2e9cf ; rouges b66ff087, aad84d68, fea97a01, fd6d5ff2 ; annulés par le push suivant : e637ed24, 7c3a59f8, c5310efc. L'ancien run vert de référence (a6dc516e) est dépassé.
+
+**Prêt mais pas encore sur ENT.** **62 PR ouvertes vers ENT, 28 hors brouillon** (contre 87 hier : la file est passée par les grappes 15 à 21). Deux PR sont dans la file de versement : **618** (découpe d'ent-db, étape 1 : noyau `ent-db-noyau`) et **619** (caches écrits par ENT seulement, doc de la file). Leurs runs `merge_group` : 618 rouge (15 h 02 UTC), 619 rouge (13 h 53 UTC) puis un nouveau run 619 en cours depuis 17 h 07 UTC. La 618 est « blocked » (en attente de son tour ou d'un nouveau passage).
+
+**En cours** : fil de la découpe d'ent-db (618), fil de la CI (619), fil de grappes. La veille CI et ce point sont repris par ce fil.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : ENT est rouge depuis 11 h 29 UTC sur un manque de mémoire du job frontend (archive nextest), déjà vu les 14 et 15 décembre ; la PR 614 (-j2 / -j1) n'a pas suffi sur la tête fd6d5ff2. Les deux runs `merge_group` des PR 618 et 619 ont aussi échoué. Premier verdict à relever demain : le run de la file pour la 619, puis la 618. Limite de ce point : l'ancienne tâche planifiée du point (ancien dépôt) n'a pas pu être désactivée depuis ce fil (introuvable) ; elle a tiré à 17 h 45 UTC sans accès au nouveau dépôt.
+
+---
+
 ## 2026-12-15 (mardi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Pas de veille de la PR 93 : les verdicts viennent des runs d'ENT relevés ce soir.
