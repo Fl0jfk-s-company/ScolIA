@@ -278,6 +278,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("frm") view=modules::frm::PageFrm/>
                     <Route path=path!("frm/a-repondre") view=modules::frm::PageFrmARepondre/>
                     <Route path=path!("frm/resultats") view=modules::frm::PageFrmResultatsPublies/>
+                    <Route path=path!("frm/renouvellement") view=modules::frm::PageRenouvellement/>
+                    <Route path=path!("frm/campagne") view=modules::frm::PageCampagne/>
                     <Route path=path!("frm/desaccords/:eleve") view=modules::frm::PageDesaccords/>
                     <Route path=path!("frm/:id") view=modules::frm::PageFrmFormulaire/>
                     <Route path=path!("frm/:id/eleves/:eleve") view=modules::frm::PageFrmRepondre/>
