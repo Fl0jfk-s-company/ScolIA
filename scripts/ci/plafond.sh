@@ -19,6 +19,9 @@ if ! command -v systemd-run >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then
   echo "::warning::plafond mémoire indisponible (systemd-run ou sudo absent), commande lancée sans plafond"
   exec "$@"
 fi
+# systemd-run cherche l'exécutable avec le PATH de sudo (secure_path), pas le nôtre : chemin absolu obligatoire.
+cmd="$(command -v -- "$1")" || { echo "plafond.sh : commande introuvable : $1" >&2; exit 127; }
+shift
 reglages=()
 while IFS= read -r -d '' kv; do
   case "$kv" in
@@ -30,4 +33,4 @@ exec sudo systemd-run --scope --quiet --collect \
   --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
   -p "MemoryMax=${PLAFOND_MAX:-12G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-6G}" \
   "${reglages[@]}" \
-  -- "$@"
+  -- "$cmd" "$@"
