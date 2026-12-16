@@ -7,6 +7,7 @@
 //! * Verrou par hôte puis par créneau : deux familles ne prennent jamais le même créneau (R-AG4).
 //! * Plafonds : un rendez-vous par hôte et par enfant, N par famille (R-AG24).
 //! * Parents d'un même foyer / foyers distincts / interdiction : mêmes règles qu'AG4 (R-AG12).
+//!
 //! Reste (tranches suivantes) : calcul des hôtes depuis les services, EDT et absences dans la génération,
 //! attribution automatique des salles, vagues, parcours de fratrie, liste d'attente, tableau du soir.
 
@@ -859,37 +860,6 @@ async fn campagne_vue(
 }
 
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn h(h: u32, m: u32) -> NaiveTime {
-        NaiveTime::from_hms_opt(h, m, 0).unwrap()
-    }
-
-    #[test]
-    fn creneaux_sans_pause_courte() {
-        let v = decalages_creneaux(h(17, 0), h(18, 0), 10).unwrap();
-        assert_eq!(v, vec![0, 10, 20, 30, 40, 50]);
-    }
-
-    #[test]
-    fn pause_apres_quatre_vingt_dix_minutes() {
-        // 17h-20h, 10 min : 9 créneaux (90 min), une pause, puis la suite.
-        let v = decalages_creneaux(h(17, 0), h(20, 0), 10).unwrap();
-        assert_eq!(&v[..9], &[0, 10, 20, 30, 40, 50, 60, 70, 80]);
-        assert_eq!(v[9], 100, "le créneau de 90 min est laissé vide");
-        assert_eq!(*v.last().unwrap(), 170);
-    }
-
-    #[test]
-    fn plages_invalides_refusees() {
-        assert!(decalages_creneaux(h(18, 0), h(17, 0), 10).is_err());
-        assert!(decalages_creneaux(h(6, 0), h(19, 0), 10).is_err());
-        assert!(decalages_creneaux(h(8, 0), h(9, 0), 0).is_err());
-        assert!(decalages_creneaux(h(8, 0), h(20, 0), 5).is_err(), "plus de 60 créneaux");
-    }
-}
 
 impl PgEnt {
     // ───── AGD-151 (aide) : à qui puis-je demander un rendez-vous pour cet enfant ? ──────────────
@@ -1220,4 +1190,36 @@ async fn attente_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<At
         creneau_fin: fin,
         propose_jusqua: jusqua,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn h(h: u32, m: u32) -> NaiveTime {
+        NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn creneaux_sans_pause_courte() {
+        let v = decalages_creneaux(h(17, 0), h(18, 0), 10).unwrap();
+        assert_eq!(v, vec![0, 10, 20, 30, 40, 50]);
+    }
+
+    #[test]
+    fn pause_apres_quatre_vingt_dix_minutes() {
+        // 17h-20h, 10 min : 9 créneaux (90 min), une pause, puis la suite.
+        let v = decalages_creneaux(h(17, 0), h(20, 0), 10).unwrap();
+        assert_eq!(&v[..9], &[0, 10, 20, 30, 40, 50, 60, 70, 80]);
+        assert_eq!(v[9], 100, "le créneau de 90 min est laissé vide");
+        assert_eq!(*v.last().unwrap(), 170);
+    }
+
+    #[test]
+    fn plages_invalides_refusees() {
+        assert!(decalages_creneaux(h(18, 0), h(17, 0), 10).is_err());
+        assert!(decalages_creneaux(h(6, 0), h(19, 0), 10).is_err());
+        assert!(decalages_creneaux(h(8, 0), h(9, 0), 0).is_err());
+        assert!(decalages_creneaux(h(8, 0), h(20, 0), 5).is_err(), "plus de 60 créneaux");
+    }
 }
