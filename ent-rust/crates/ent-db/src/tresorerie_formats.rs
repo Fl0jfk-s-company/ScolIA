@@ -590,7 +590,7 @@ mod tests {
             iban_contrepartie: None,
         };
         let c = Uuid::new_v4();
-        let un = empreintes_mouvements(c, &[m.clone()]);
+        let un = empreintes_mouvements(c, std::slice::from_ref(&m));
         let deux = empreintes_mouvements(c, &[m.clone(), m.clone()]);
         assert_eq!(un[0], deux[0]);
         assert_ne!(deux[0], deux[1]);
