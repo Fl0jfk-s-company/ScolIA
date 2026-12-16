@@ -103,7 +103,7 @@ public extension ApiClient {
 
 extension Module {
     /// Assistant (socle 30) : questions sur les documents de l'établissement. Personnel autorisé à utiliser l'assistant.
-    public static let assistant = Module(id: "assistant", titre: "Assistant", ordre: 230, symbole: "sparkles")
+    public static let assistant = Module(id: "assistant", titre: "Assistant", ordre: 236, symbole: "sparkles")
 }
 
 extension DeclarationModule {
