@@ -1172,6 +1172,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // Socle 41, lot I9a (2833 : nuits du mois transmises au 24, versions en ajout seul et causes codées ; **fin de
     // tableau**, règle 38). Aucune fonction nouvelle. `MIGRATION_TAG` inchangé (sous 6434).
     m!("2833_internat_i9_nuits_mois"),
+    // Socle 19, lot AG4 (2384 : rendez-vous individuels ; **fin de tableau**, règle 38).
+    m!("2384_agenda_rdv"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

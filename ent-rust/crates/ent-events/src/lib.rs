@@ -795,6 +795,8 @@ pub enum AggregateKind {
     AgendaEvenement,
     /// Réservation de lieu (socle 19, lot AG3). Charge utile : identifiants seulement.
     AgendaReservation,
+    /// Rendez-vous individuel (socle 19, lot AG4). Charge utile : identifiants seulement.
+    AgendaRdv,
     /// Stages : paramètres, périodes, sites, contacts (socle 39, lot ST1). Les stages eux-mêmes
     /// et les organismes gardent `ConventionStage` et `Entreprise`.
     Stage,

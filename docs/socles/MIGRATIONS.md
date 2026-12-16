@@ -282,6 +282,10 @@ Plage **482–499** (repli de la messagerie, §27.2) : **482–484 consommées**
 Plage imposée **2380–2399** (conception : `19_AGENDA_RDV.md` §28.2, sur `ent-mc0hoe`). Écrites : **2380** `agenda_ag0_rencontres` (fil de faits `ent_rdv_fait` en ajout seul, FK composites de 192, `ON DELETE RESTRICT`, créneau « bloqué », présence ; unicités `(etablissement_id, id)` ajoutées à `ent_rencontre`, `ent_creneau_rdv`, `ent_classe`) et **2381** `agenda_evenement` (types locaux, séries, événements, audience, participants, coupon et réponses, journal en ajout seul ; `ent_salle` reçoit `UNIQUE (etablissement_id, id)`). **2386** `agenda_reservation_lieu` (lot AG3 : règle par salle, réservations avec contrainte d'exclusion anti-double réservation, fil de faits en ajout seul ; `MIGRATION_TAG` inchangé, `2823_internat…` reste la plus haute) est consommée ; **2382–2385 et 2387–2389 restent réservées** (réunions, disponibilités déclarées, rendez-vous, offres, programmes, reprise, bascule de 192), 2390–2399 en réserve. `MIGRATION_TAG` = `2381_agenda_evenement` ; **le test de tag trie désormais numériquement** (un numéro à quatre chiffres précède sinon `667_…` par ordre lexicographique). Aucune colonne JSON (D-036), aucune exception à déclarer ; `ent_agenda_journal.avant/apres` sont des textes. Détail : `19_AG0_AG1_RAPPORT.md`.
 
 
+## Mise à jour du 2026-12-10 (socle 19, lot AG4)
+Plage **2380–2399** : **2384** `agenda_rdv` écrite (rendez-vous individuels, participants, propositions, faits en ajout seul, suites chiffrées ; contrainte d'exclusion par hôte).
+
+
 ## Socle 39 — stages (D-035, D-052, D-057) — plage imposée 2780–2799
 
 `MIGRATION_TAG` = la migration au **numéro le plus haut** du répertoire : au-delà de 999 l'ordre alphabétique place `2780_…` avant `661_…`, le test `migration_tag_suit_la_derniere_migration` trie donc **numériquement** (2026-11-11). Les migrations versées sur `ENT` ne se modifient plus (PILOTAGE règle 15) : toute correction passe par une nouvelle migration.
