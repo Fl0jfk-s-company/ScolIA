@@ -27,6 +27,7 @@ enum RegistreEcrans {
             ecranSurveillanceExamen,
             ecranNotifications,
             ecranOrientation,
+            ecranPrelevements,
             ecranRencontres,
             ecranDossierAssiduite,
             ecranDispensesPresence,

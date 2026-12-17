@@ -27,6 +27,7 @@ object RegistreModules {
         DECLARATION_SURVEILLANCE_EXAMEN,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
+        declarationPrelevements,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
         DispensesPresenceModule.declaration,

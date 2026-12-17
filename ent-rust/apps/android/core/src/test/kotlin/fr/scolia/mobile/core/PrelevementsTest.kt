@@ -26,9 +26,9 @@ class PrelevementsTest {
 
     @Test
     fun module_pour_la_famille_seulement() {
-        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.PRELEVEMENTS))
-        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(Module.PRELEVEMENTS))
-        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("facturation.gerer", "etablissement"))).contient(Module.PRELEVEMENTS))
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_PRELEVEMENTS))
+        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_PRELEVEMENTS))
+        assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("facturation.gerer", "etablissement"))).contient(MODULE_PRELEVEMENTS))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
     }
 

@@ -25,6 +25,7 @@ public enum RegistreModules {
             .surveillanceExamen,
             .suiviPersonnel,
             declarationNotifications,
+            declarationPrelevements,
             declarationRencontres,
             DossierAssiduiteModule.declaration,
             DispensesPresenceModule.declaration,

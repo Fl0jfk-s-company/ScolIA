@@ -4,6 +4,8 @@ import SwiftUI
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
+let ecranPrelevements = EcranDeclare(.prelevements) { EcranPrelevements(modele: $0.modele) }
+
 /// Prélèvements (socle 25), miroir de `Prelevements.kt` : mes mandats (IBAN masqué), signature par passkey après lecture du
 /// texte exact, et les annonces reçues avant chaque prélèvement. Créer un mandat, changer de compte ou révoquer reste sur le
 /// web (D-003). Rien en cache hors ligne (données financières).

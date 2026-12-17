@@ -1,5 +1,12 @@
 import Foundation
 
+public extension Module {
+    /// Prélèvements SEPA (socle 25, P2 et P3) : mes mandats, signature par passkey, annonces avant prélèvement. Famille seulement.
+    static let prelevements = Module(id: "prelevements", titre: "Prélèvements", ordre: 240, symbole: "eurosign.circle")
+}
+
+public let declarationPrelevements = DeclarationModule(.prelevements) { $0.profil == .famille }
+
 // Prélèvements SEPA de la famille (socle 25, P2 mandats, P3a pré-notifications), miroir de `Prelevements.kt`. Sources :
 // `ent-types/src/paiements_mandats.rs` et `paiements_prelevements.rs`. Le serveur décide tout (payeur seul, signature,
 // droits). L'IBAN complet n'est jamais reçu : seul le masque l'est. Création d'un mandat, avenant, lots et créancier

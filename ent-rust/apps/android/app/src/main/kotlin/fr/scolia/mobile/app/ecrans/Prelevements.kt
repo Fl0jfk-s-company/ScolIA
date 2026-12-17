@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.core.MODULE_PRELEVEMENTS
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
 import fr.scolia.mobile.app.ui.MessageErreur
@@ -243,3 +244,5 @@ private fun EcranSignatureMandat(modele: AppModele, m: Mandat, retour: () -> Uni
         )
     }
 }
+
+val ecranPrelevements = EcranDeclare(MODULE_PRELEVEMENTS) { m, _, _ -> EcranPrelevements(m) }

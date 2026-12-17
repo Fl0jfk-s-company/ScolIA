@@ -279,28 +279,6 @@ fun EcranEnrolement(modele: AppModele) {
     }
 }
 
-fun icone(m: Module): ImageVector = when (m) {
-    Module.ACCUEIL -> Icons.Filled.Home
-    Module.APPEL -> Icons.Filled.CheckCircle
-    Module.VIE_SCOLAIRE -> Icons.Filled.Warning
-    Module.ABSENCES -> Icons.Filled.Info
-    Module.NOTES -> Icons.Filled.Star
-    Module.SAISIE_NOTES -> Icons.Filled.Edit
-    Module.AGENDA -> Icons.Filled.List
-    Module.EDT -> Icons.Filled.DateRange
-    Module.MESSAGERIE -> Icons.Filled.Email
-    Module.SIGNALER -> Icons.Filled.Lock
-    Module.MATERIEL -> Icons.Filled.Build
-    Module.FORMULAIRES -> Icons.Filled.Edit
-    Module.PRELEVEMENTS -> Icons.Filled.CheckCircle
-    Module.AESH -> Icons.Filled.Person
-    Module.MES_AMENAGEMENTS -> Icons.Filled.CheckCircle
-    Module.ELEVES_AMENAGES -> Icons.Filled.Person
-    Module.MES_CONVOCATIONS -> Icons.Filled.DateRange
-    Module.ELEVES -> Icons.Filled.Search
-    Module.MES_CLASSES -> Icons.Filled.List
-    Module.PROFIL -> Icons.Filled.AccountCircle
-}
 /**
  * Icône d'un module d'après le nom neutre de sa déclaration. Un module neuf réutilise un nom existant
  * (`liste`, `personne`, `calendrier`, `modifier`…) : aucune ligne à ajouter pour lui ici.

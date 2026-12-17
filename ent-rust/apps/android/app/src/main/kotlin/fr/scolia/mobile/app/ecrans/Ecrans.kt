@@ -76,28 +76,6 @@ class EcranDeclare(val module: Module, val contenu: ContenuModule)
 
 @Composable
 fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Module) -> Unit) {
-    when (module) {
-        Module.ACCUEIL -> Accueil(modele, c, ouvrir)
-        Module.APPEL -> EcranAppel(modele)
-        Module.VIE_SCOLAIRE -> EcranVieScolaire(modele)
-        Module.ABSENCES -> EcranAbsences(modele)
-        Module.NOTES -> EcranNotes(modele, c)
-        Module.AGENDA -> EcranAgenda(modele, c)
-        Module.SAISIE_NOTES -> EcranSaisieNotes(modele)
-        Module.EDT -> EcranEdt(modele, c)
-        Module.MESSAGERIE -> EcranMessagerie(modele)
-        Module.SIGNALER -> EcranSignaler(modele)
-        Module.MATERIEL -> EcranMateriel(modele)
-        Module.FORMULAIRES -> EcranFormulaires(modele)
-        Module.PRELEVEMENTS -> EcranPrelevements(modele)
-        Module.AESH -> EcranMesAccompagnes(modele)
-        Module.MES_AMENAGEMENTS -> EcranMesAmenagements(modele, c)
-        Module.ELEVES_AMENAGES -> EcranElevesAmenages(modele)
-        Module.MES_CONVOCATIONS -> EcranMesConvocations(modele)
-        Module.ELEVES -> EcranEleves(modele)
-        Module.MES_CLASSES -> EcranMesClasses(modele)
-        Module.PROFIL -> EcranProfil(modele, c)
-    }
     RegistreEcrans.pour(module)?.contenu?.invoke(modele, c, ouvrir)
 }
 

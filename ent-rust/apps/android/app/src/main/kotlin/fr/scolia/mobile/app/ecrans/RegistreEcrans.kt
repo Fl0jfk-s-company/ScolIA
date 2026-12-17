@@ -29,6 +29,7 @@ object RegistreEcrans {
         ecranSorties,
         ecranSurveillanceExamen,
         ecranNotifications,
+        ecranPrelevements,
         ecranOrientation,
         ecranRencontres,
         ecranDossierAssiduite,

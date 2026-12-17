@@ -10,6 +10,12 @@ import kotlinx.serialization.json.JsonObject
 // et `paiements_prelevements.rs`. Le serveur décide tout (payeur seul, signature, droits). L'IBAN complet n'est jamais
 // reçu : seul le masque l'est. Création d'un mandat, avenant, lots et créancier restent sur le web (D-003).
 
+
+/** Prélèvements SEPA (socle 25, P2 et P3) : mes mandats, signature par passkey, annonces avant prélèvement. Famille seulement. */
+val MODULE_PRELEVEMENTS = Module("PRELEVEMENTS", "Prélèvements", 240, "valide")
+
+val declarationPrelevements = declarer(MODULE_PRELEVEMENTS) { it.profil == Profil.FAMILLE }
+
 @Serializable
 data class Mandat(
     val id: String,

@@ -1,60 +1,5 @@
 import Foundation
 
-/// Écrans de l'appli quotidienne (D-003), dans l'ordre d'affichage par défaut.
-public enum Module: String, CaseIterable, Identifiable, Sendable {
-    case accueil, appel, vieScolaire, absences, notes, saisieNotes, agenda, edt, messagerie, formulaires, prelevements, signaler, materiel, aesh, mesAmenagements, elevesAmenages, mesConvocations, eleves, mesClasses, profil
-    public var id: String { rawValue }
-    public var titre: String {
-        switch self {
-        case .accueil: return "Accueil"
-        case .appel: return "Appel"
-        case .vieScolaire: return "Vie scolaire"
-        case .absences: return "Absences"
-        case .notes: return "Notes"
-        case .saisieNotes: return "Saisir des notes"
-        case .agenda: return "Cahier de textes"
-        case .edt: return "Emploi du temps"
-        case .messagerie: return "Messages"
-        case .formulaires: return "Formulaires"
-        case .prelevements: return "Prélèvements"
-        case .signaler: return "Signaler un incident"
-        case .materiel: return "Matériel"
-        case .aesh: return "Mes élèves"
-        case .mesAmenagements: return "Mes aménagements"
-        case .elevesAmenages: return "Élèves à aménagement"
-        case .mesConvocations: return "Convocations"
-        case .eleves: return "Élèves"
-        case .mesClasses: return "Mes classes"
-        case .profil: return "Mon compte"
-        }
-    }
-    /// Symbole SF Symbols.
-    public var symbole: String {
-        switch self {
-        case .accueil: return "house"
-        case .appel: return "checklist"
-        case .vieScolaire: return "exclamationmark.triangle"
-        case .absences: return "calendar.badge.exclamationmark"
-        case .notes: return "star"
-        case .saisieNotes: return "square.and.pencil"
-        case .agenda: return "book"
-        case .edt: return "calendar"
-        case .messagerie: return "envelope"
-        case .formulaires: return "doc.text"
-        case .prelevements: return "eurosign.circle"
-        case .signaler: return "lock.shield"
-        case .materiel: return "wrench.and.screwdriver"
-        case .aesh: return "person.2"
-        case .mesAmenagements: return "checkmark.shield"
-        case .elevesAmenages: return "person.badge.shield.checkmark"
-        case .mesConvocations: return "calendar.badge.clock"
-        case .eleves: return "magnifyingglass"
-        case .mesClasses: return "list.bullet.rectangle"
-        case .profil: return "person.crop.circle"
-        }
-    }
-}
-
 /// Famille de profil : sert uniquement à choisir la **source des données** (l'élève lui-même,
 /// l'enfant d'une famille, ou les classes du personnel), jamais à décider des écrans du personnel.
 public enum Profil: Sendable { case eleve, famille, personnel }
@@ -94,14 +39,6 @@ public enum Capacites {
     public static func espace(me: Me, droits: [Droit]) -> Espace {
         let profil = profilDe(me: me)
         if me.portee == "enrolement" { return Espace(profil: profil, modules: [.profil], enrolementRequis: true) }
-        var m: [Module] = [.accueil]
-        var enseigne = false
-        switch profil {
-        case .eleve: m += [.edt, .agenda, .notes, .messagerie, .formulaires, .mesAmenagements, .mesConvocations]
-        case .famille: m += [.absences, .notes, .agenda, .messagerie, .edt, .formulaires, .prelevements, .mesAmenagements, .mesConvocations]
-        case .personnel:
-            func a(_ action: String, _ portee: (String) -> Bool = { _ in true }) -> Bool {
-                droits.contains { $0.action == action && portee($0.portee) }
         let enseigne = profil == .personnel && droits.contains { portéesEnseignant.contains($0.portee) }
         var visibles: [Module] = []
         // Les déclarations sont jugées dans l'ordre d'affichage ; une règle peut lire celles déjà retenues.
