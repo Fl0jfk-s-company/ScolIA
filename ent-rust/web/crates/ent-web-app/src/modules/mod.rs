@@ -86,6 +86,7 @@ pub mod personnels_missions;
 pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
+pub mod pilotage_paiements;
 pub mod plans_apurement;
 pub mod porte_monnaie;
 pub mod postbac;

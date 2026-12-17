@@ -249,6 +249,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
                     <Route path=path!("rapprochement") view=modules::rapprochement::PageRapprochement/>
+                    <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                     <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
                     <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>

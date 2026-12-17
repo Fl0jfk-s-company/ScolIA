@@ -256,6 +256,54 @@ struct Ouverte {
     reste: i64,
 }
 
+/// Lignes d'un relevé à insérer : celles qui ne sont pas déjà connues (même compte, même date, même montant, même libellé,
+/// même référence, même identifiant de bout en bout, même sens), en comparant les effectifs.
+async fn lignes_a_inserer<'a>(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    compte_empreinte: Option<&str>,
+    releve_id: Uuid,
+    lignes: &'a [ent_bank::releve::LigneReleve],
+) -> Result<Vec<&'a ent_bank::releve::LigneReleve>, EntDbError> {
+    let (Some(min), Some(max)) = (lignes.iter().map(|l| l.date_operation).min(), lignes.iter().map(|l| l.date_operation).max()) else {
+        return Ok(Vec::new());
+    };
+    let connues: Vec<(NaiveDate, i64, String, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT l.date_operation, l.montant_centimes, l.libelle, coalesce(l.reference, ''), coalesce(l.end_to_end_id, ''), l.retour, count(*)::BIGINT
+           FROM ent_fin_releve_ligne l
+           JOIN ent_fin_releve r ON r.etablissement_id = l.etablissement_id AND r.id = l.releve_id
+          WHERE l.etablissement_id = $1 AND l.releve_id <> $2 AND r.compte_empreinte IS NOT DISTINCT FROM $3
+            AND l.date_operation BETWEEN $4 AND $5
+          GROUP BY 1, 2, 3, 4, 5, 6",
+    )
+    .bind(etab)
+    .bind(releve_id)
+    .bind(compte_empreinte)
+    .bind(min)
+    .bind(max)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut restant: std::collections::HashMap<(NaiveDate, i64, String, String, String, bool), i64> =
+        connues.into_iter().map(|(d, m, l, r, e, ret, n)| ((d, m, l, r, e, ret), n)).collect();
+    let mut a_inserer = Vec::new();
+    for l in lignes {
+        let cle = (
+            l.date_operation,
+            l.montant_centimes,
+            l.libelle.clone(),
+            l.reference.clone().unwrap_or_default(),
+            l.end_to_end_id.clone().unwrap_or_default(),
+            l.retour,
+        );
+        match restant.get_mut(&cle) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => a_inserer.push(l),
+        }
+    }
+    Ok(a_inserer)
+}
+
 async fn factures_ouvertes(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Ouverte>, EntDbError> {
     let rows: Vec<FactureRow> = sqlx::query_as(&format!(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture' ORDER BY f.emise_at, f.numero"
@@ -677,7 +725,11 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            for lot in r.lignes.chunks(5000) {
+            // Relevés qui se chevauchent (1-15 puis 1-31, 053 puis 054 du même jour) : une ligne déjà connue du même compte n'est
+            // pas reprise une seconde fois (sinon un prélèvement serait exécuté deux fois et les frais comptabilisés deux fois).
+            // Deux lignes identiques légitimes le même jour restent possibles : on compare des effectifs, pas des présences.
+            let nouvelles_lignes = lignes_a_inserer(&mut tx, etab, compte_emp.as_deref(), id, &r.lignes).await?;
+            for lot in nouvelles_lignes.chunks(5000) {
                 sqlx::query(
                     "INSERT INTO ent_fin_releve_ligne (id, etablissement_id, releve_id, rang, date_operation, date_valeur, montant_centimes,
                             libelle, reference, end_to_end_id, contrepartie_nom, code_banque, retour, motif_retour)
@@ -702,7 +754,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             }
-            nouvelles += r.lignes.len() as i64;
+            nouvelles += nouvelles_lignes.len() as i64;
             publier(
                 &mut tx,
                 etab,

@@ -82,6 +82,7 @@ mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
 mod paiements_mandats;
+mod paiements_pilotage;
 mod paiements_plans;
 mod paiements_porte_monnaie;
 mod paiements_prelevements;

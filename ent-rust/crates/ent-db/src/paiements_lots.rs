@@ -1058,6 +1058,21 @@ impl PgEnt {
                 "seul un lot non remis s'annule (après remise : rejet ou révocation, lot P4)",
             ));
         }
+        // Le fichier a déjà été produit : il a pu être déposé sur le portail de la banque sans que le geste « remis » soit posé.
+        // Refaire un lot du même mois risquerait un double prélèvement : on passe par la révocation (lot P4).
+        let (fichier_genere,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_remise WHERE etablissement_id = $1 AND lot_id = $2)",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if fichier_genere {
+            return Err(conflit(
+                "le fichier de ce lot a été généré : il peut avoir été déposé à la banque, le lot ne s'annule plus (révocation, lot P4)",
+            ));
+        }
         sqlx::query("UPDATE ent_fac_sepa_prelevement SET statut = 'annule' WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'prevu'")
             .bind(etab)
             .bind(id)

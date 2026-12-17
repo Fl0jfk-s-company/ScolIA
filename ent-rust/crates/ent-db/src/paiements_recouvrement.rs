@@ -208,6 +208,29 @@ async fn iban_masque(
     Ok(Some(domain_eleve::masquer_iban(&clair)))
 }
 
+/// Un remboursement vers l'IBAN d'un mandat ne se valide ni ne se remet si ce mandat n'est plus utilisable (révoqué,
+/// suspendu, caduc ou remplacé depuis la demande) : l'IBAN du valideur doit être celui qui a été vérifié.
+async fn exiger_mandat_utilisable(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+    let r: Option<(Option<Uuid>,)> = sqlx::query_as("SELECT mandat_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+    if let Some((Some(mandat),)) = r {
+        let (ok,): (bool,) = sqlx::query_as("SELECT ent_fin_mandat_utilisable($1, $2)")
+            .bind(etab)
+            .bind(mandat)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+        if !ok {
+            return Err(conflit("le mandat de ce remboursement n'est plus utilisable : refaire la demande avec un IBAN vérifié"));
+        }
+    }
+    Ok(())
+}
+
 async fn mandat_actif(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -1073,6 +1096,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        exiger_mandat_utilisable(&mut tx, etab, id).await?;
         let Some(suite) = statut_apres_validation(montant, seuil, &statut) else {
             return Err(conflit("ce remboursement n'attend plus de validation"));
         };
@@ -1157,6 +1181,7 @@ impl PgEnt {
         if statut != "valide" {
             return Err(conflit("seul un remboursement validé se remet"));
         }
+        exiger_mandat_utilisable(&mut tx, etab, id).await?;
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)

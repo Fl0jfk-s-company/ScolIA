@@ -1024,6 +1024,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_export::routes());
     // Relevés bancaires et rapprochement (socle 25, lots P5a et P5b : `paiements_banque.rs`).
     let r = r.merge(crate::paiements_banque::routes());
+    // Pilotage agrégé des paiements (socle 25, lot P11 : `paiements_pilotage.rs`).
+    let r = r.merge(crate::paiements_pilotage::routes());
     // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
     let r = r.merge(crate::paiements_caisse::routes());
     // Règlements, reçus et quittances (socle 25, lot P1d : `paiements_reglement.rs`).

@@ -15,6 +15,7 @@ pub mod flux_limite;
 mod dossier;
 mod personnels;
 mod paiements_banque;
+mod paiements_pilotage;
 mod personnels_delegations;
 mod paiements_caisse;
 mod paiements_attestation;
