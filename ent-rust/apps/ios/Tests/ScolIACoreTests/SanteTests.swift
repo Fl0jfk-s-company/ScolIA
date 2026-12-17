@@ -94,7 +94,8 @@ final class SanteTests: XCTestCase {
            {"version":1,"statut":"en_vigueur","ordonnance_requise":false,"cree_le":"2026-09-01T10:00:00Z","signatures":[],"manquantes":[]}]}
         """
         let s = FauxServeur(["GET /sante/eleves/e1/pai-v2": (200, pai)])
-        let p = try XCTUnwrap(try await client(s).paiDeLEleve("e1"))
+        let paiLu = try await client(s).paiDeLEleve("e1")
+        let p = try XCTUnwrap(paiLu)
         XCTAssertEqual(Sante.libelleEtatPai(p.etat), "En vigueur")
         let v = try XCTUnwrap(Sante.versionAffichee(p))
         XCTAssertEqual(v.version, 2)
