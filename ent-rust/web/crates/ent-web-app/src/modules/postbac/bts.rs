@@ -407,10 +407,17 @@ fn Classes(unite: Uuid) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| classes.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune classe rattachée" message="Rattachez une classe de BTS à son référentiel pour préparer les candidats."/> }.into_any(),
                 Some(Ok(l)) => {
-                    let o: Vec<(String, String)> = l.iter().map(|c| (c.referentiel_id.to_string(), format!("{} (année {})", c.classe_libelle, c.annee_formation))).collect();
+                    let refs_par_classe: Vec<(String, Uuid)> = l.iter().map(|c| (c.id.to_string(), c.referentiel_id)).collect();
+                    let o: Vec<(String, String)> = l.iter().map(|c| (c.id.to_string(), format!("{} (année {})", c.classe_libelle, c.annee_formation))).collect();
                     view! {
                         <Selection id="bts-cl-choix" libelle="Classe" valeur=choisi options=o/>
-                        {move || choisi.get().parse::<Uuid>().ok().map(|r| view! { <Candidats referentiel=r/> })}
+                        {move || {
+                            let c = choisi.get();
+                            refs_par_classe.iter().find(|(id, _)| *id == c).map(|(_, r)| {
+                                let r = *r;
+                                view! { <Candidats referentiel=r/> }
+                            })
+                        }}
                     }.into_any()
                 }
             }}
@@ -424,7 +431,11 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
         LocalResource::new(
             move || async move { session::client().bts_candidats(referentiel).await },
         );
-    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let version = RwSignal::new(0_u32);
+    let ecr = Ecriture::nouveau(Callback::new(move |_| {
+        liste.refetch();
+        version.update(|v| *v += 1);
+    }));
     view! {
         <RetourEcriture ecriture=ecr/>
         {move || match liste.get() {
@@ -437,7 +448,7 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
                     view! {
                         <li>
                             {format!("Session {} · {} · forme {}", c.session, libelle_voie(&c.voie), if c.forme == "progressive" { "progressive" } else { "globale" })}
-                            <ApercuModes candidat=cid ecriture=ecr/>
+                            <ApercuModes candidat=cid ecriture=ecr version=version/>
                         </li>
                     }
                 }).collect_view()}</ul>
@@ -447,11 +458,11 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn ApercuModes(candidat: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let apercu =
-        LocalResource::new(
-            move || async move { session::client().bts_apercu_modes(candidat).await },
-        );
+fn ApercuModes(candidat: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let apercu = LocalResource::new(move || async move {
+        let _ = version.get();
+        session::client().bts_apercu_modes(candidat).await
+    });
     view! {
         {move || match apercu.get() {
             None => view! { <Squelette lignes=1 libelle="Déduction des modes…"/> }.into_any(),
@@ -472,7 +483,6 @@ fn ApercuModes(candidat: Uuid, ecriture: Ecriture) -> impl IntoView {
                                 let n = session::client().bts_appliquer_modes(candidat).await?;
                                 Ok(format!("{n} mode(s) appliqué(s)."))
                             });
-                            apercu.refetch();
                         })>"Appliquer les modes proposés"</Bouton>
                     })}
                 }.into_any()

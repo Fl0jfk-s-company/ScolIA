@@ -30,31 +30,31 @@ pub(crate) fn erreur_bts(e: sqlx::Error) -> EntDbError {
         let m = d.message();
         match d.code().as_deref() {
             Some("23505") => return conflit("cet enregistrement existe déjà"),
-            Some("23503") => return introuvable(),
+            Some("23503") => return conflit("référence absente ou encore utilisée"),
             Some("23P01") => return conflit("une habilitation couvre déjà cette période pour cette voie"),
             Some("23514") => {
                 let t = if m.contains("crédits au lieu de 120") {
                     "les épreuves obligatoires doivent porter exactement 120 crédits"
                 } else if m.contains("deux épreuves facultatives") {
                     "au plus deux épreuves facultatives"
-                } else if m.contains("n'est plus en brouillon") || m.contains("figée") || m.contains("ne change plus") {
-                    "ce référentiel est publié : il ne se modifie plus (créez une nouvelle version)"
-                } else if m.contains("section de BTS ou une UFA") {
-                    "l'unité doit être une section de BTS ou une UFA"
-                } else if m.contains("ponctuel") && m.contains("ccf") {
-                    "candidat en épreuve ponctuelle : pas d'évaluation de CCF"
-                } else if m.contains("habilitation de la formation") {
-                    "aucune habilitation de la formation au CCF pour cette voie"
-                } else if m.contains("prévue en CCF") {
-                    "cette épreuve n'est pas prévue en CCF par le règlement particulier"
                 } else if m.contains("évaluation de CCF existe") {
                     "une évaluation de CCF existe déjà : le mode ne change plus"
+                } else if m.contains("ent_bts_ccf_evaluation") {
+                    "candidat en épreuve ponctuelle : pas d'évaluation de CCF"
+                } else if m.contains("habilitation de la formation") {
+                    "aucune habilitation vivante de la formation au CCF pour cette voie"
+                } else if m.contains("prévue en CCF") {
+                    "cette épreuve n'est pas prévue en CCF par le règlement particulier"
                 } else if m.contains("bénéfice absent") {
                     "bénéfice absent, échu, renoncé ou d'un autre élève"
                 } else if m.contains("définitive") {
                     "la renonciation est définitive"
-                } else if m.contains("épreuve ponctuelle") {
+                } else if m.contains("toutes les épreuves en ponctuel") {
                     "cette voie passe toutes les épreuves en ponctuel"
+                } else if m.contains("n'est plus en brouillon") || m.contains("figée") || m.contains("une version remplacée") {
+                    "ce référentiel est publié : il ne se modifie plus (créez une nouvelle version)"
+                } else if m.contains("section de BTS ou une UFA") {
+                    "l'unité doit être une section de BTS ou une UFA"
                 } else {
                     "valeur refusée par les règles du BTS"
                 };
@@ -679,9 +679,11 @@ impl PgEnt {
         .await
         .map_err(erreur_bts)?;
         sqlx::query(
-            "INSERT INTO ent_bts_stage_exigence (id, etablissement_id, referentiel_id, voie, annee_formation, semaines_min, semaines_max)
-             SELECT gen_random_uuid(), etablissement_id, $3, voie, annee_formation, semaines_min, semaines_max
-               FROM ent_bts_stage_exigence WHERE etablissement_id = $1 AND referentiel_id = $2",
+            "INSERT INTO ent_bts_stage_exigence (id, etablissement_id, referentiel_id, voie, annee_formation, semaines_min, semaines_max, epreuve_id)
+             SELECT gen_random_uuid(), x.etablissement_id, $3, x.voie, x.annee_formation, x.semaines_min, x.semaines_max,
+                    (SELECT n.id FROM ent_bts_epreuve o JOIN ent_bts_epreuve n ON n.etablissement_id = o.etablissement_id AND n.code = o.code AND n.referentiel_id = $3
+                      WHERE o.etablissement_id = x.etablissement_id AND o.id = x.epreuve_id)
+               FROM ent_bts_stage_exigence x WHERE x.etablissement_id = $1 AND x.referentiel_id = $2",
         )
         .bind(etab)
         .bind(source)
@@ -873,6 +875,15 @@ impl PgEnt {
             return Err(refus("la forme progressive hors formation continue, distance ou candidat individuel exige la dérogation du recteur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_bts_referentiel WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(n.referentiel_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if etat.as_deref() != Some("publie") {
+            return Err(conflit("le référentiel doit être publié pour recevoir des candidats"));
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_bts_candidat (id, etablissement_id, eleve_id, referentiel_id, session, voie, forme, derogation_forme_objet_id, cree_par)
@@ -1115,6 +1126,7 @@ impl PgEnt {
         let rows = sqlx::query(
             "SELECT e.id, e.code, e.forme_voies_ccf,
                     (SELECT m.mode FROM ent_bts_mode m WHERE m.etablissement_id = e.etablissement_id AND m.candidat_id = $2 AND m.epreuve_id = e.id ORDER BY m.version DESC LIMIT 1) AS actuel,
+                    (SELECT m.origine FROM ent_bts_mode m WHERE m.etablissement_id = e.etablissement_id AND m.candidat_id = $2 AND m.epreuve_id = e.id ORDER BY m.version DESC LIMIT 1) AS origine_actuelle,
                     (SELECT b.id FROM ent_bts_benefice b WHERE b.etablissement_id = e.etablissement_id AND b.eleve_id = $3 AND b.specialite_code = $4
                         AND b.epreuve_code = e.code AND b.valable_jusqu_session >= $5 AND b.renonce_le IS NULL ORDER BY b.session_obtention DESC LIMIT 1) AS benefice_id,
                     EXISTS (SELECT 1 FROM ent_exa_ccf_evaluation ev
@@ -1145,10 +1157,12 @@ impl PgEnt {
                 });
                 let actuel: Option<String> = r.get("actuel");
                 let verrouille: bool = r.get("verrouille");
+                // Une décision humaine motivée corrige la déduction : « appliquer » ne la réécrit jamais.
+                let decidee = r.get::<Option<String>, _>("origine_actuelle").as_deref() == Some("decision");
                 ModeApercu {
                     epreuve_id: r.get("id"),
                     epreuve_code: r.get("code"),
-                    change: actuel.as_deref() != Some(propose) && !verrouille,
+                    change: actuel.as_deref() != Some(propose) && !verrouille && !decidee,
                     benefice_id: if propose == "benefice" { benefice } else { None },
                     actuel,
                     propose: propose.to_string(),

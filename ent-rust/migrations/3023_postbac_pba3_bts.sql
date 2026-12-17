@@ -438,7 +438,8 @@ BEGIN
         END IF;
         SELECT r.unite_id, r.specialite_code INTO v_unite, v_spec FROM public.ent_bts_referentiel r WHERE r.etablissement_id = NEW.etablissement_id AND r.id = v_ref;
         IF NOT EXISTS (SELECT 1 FROM public.ent_bts_habilitation h
-                        WHERE h.etablissement_id = NEW.etablissement_id AND h.unite_id = v_unite AND h.specialite_code = v_spec AND h.voie = v_voie) THEN
+                        WHERE h.etablissement_id = NEW.etablissement_id AND h.unite_id = v_unite AND h.specialite_code = v_spec AND h.voie = v_voie
+                          AND h.du <= CURRENT_DATE AND (h.au IS NULL OR CURRENT_DATE < h.au) AND (h.retire_le IS NULL OR CURRENT_DATE < h.retire_le)) THEN
             RAISE EXCEPTION 'ent_bts_mode : aucune habilitation de la formation au CCF pour cette voie' USING ERRCODE = '23514';
         END IF;
     ELSIF NEW.mode = 'benefice' THEN
@@ -518,6 +519,12 @@ BEGIN
           FROM public.ent_bts_ccf_lien l WHERE l.etablissement_id = NEW.etablissement_id AND l.situation_id = NEW.remplace_id
         ON CONFLICT DO NOTHING;
     END IF;
+    -- Toute situation posée sur une épreuve d'examen que PBA3 gère est liée d'office à l'épreuve de BTS : la garde d'évaluation
+    -- ne dépend donc pas du chemin de création (routes d'EX11 comprises).
+    INSERT INTO public.ent_bts_ccf_lien (etablissement_id, situation_id, epreuve_id, lie_par)
+    SELECT x.etablissement_id, NEW.id, x.epreuve_id, NEW.cree_par
+      FROM public.ent_bts_exa_epreuve x WHERE x.etablissement_id = NEW.etablissement_id AND x.exa_epreuve_id = NEW.epreuve_id
+    ON CONFLICT DO NOTHING;
     RETURN NEW;
 END;
 $$;
