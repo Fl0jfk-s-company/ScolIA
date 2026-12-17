@@ -45,7 +45,7 @@ async fn preparer() -> Option<Env> {
     .unwrap();
     for sql in [
         format!("GRANT USAGE ON SCHEMA public TO {ROLE}"),
-        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier TO {ROLE}"),
+        format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ent_fiche_sante, ent_psy_dossier, ent_psy_dossier_instantane TO {ROLE}"),
         // Fail-closed au niveau du rôle : toute connexion qui oublie TenantTx ne voit rien.
         format!("ALTER ROLE {ROLE} SET app.rls_strict = 'on'"),
         // Rôle applicatif « permissif » (mode par défaut, sans réglage strict de rôle).
@@ -367,11 +367,16 @@ async fn rls_strict_depots_sante_psy_chiffrent_avec_l_id_stocke() {
         updated_by_user_id: e.user,
         updated_at: maintenant,
     };
-    let d1 = psy.upsert_dossier(&dossier("n1")).await.expect("création");
-    let d2 = psy.upsert_dossier(&dossier("n2")).await.expect("mise à jour");
+    // Socle 36, SO0 : la note clinique est gelée ; on vérifie le scellement des axes (même id de ligne conservé).
+    let mut v1 = dossier("");
+    v1.axes_suivi = "n1".into();
+    let mut v2 = dossier("");
+    v2.axes_suivi = "n2".into();
+    let d1 = psy.upsert_dossier(&v1).await.expect("création");
+    let d2 = psy.upsert_dossier(&v2).await.expect("mise à jour");
     assert_eq!(d1.id, d2.id, "id de ligne conservé");
     let relu = psy.get_dossier(e.etab_a, e.eleve).await.unwrap().expect("dossier");
-    assert_eq!(relu.note_confidentielle, "n2");
+    assert_eq!(relu.axes_suivi, "n2");
     // Vu de B : rien.
     assert!(psy.get_dossier(e.etab_b, e.eleve).await.unwrap().is_none());
     crate::tenant_tx::forcer_mode_test(None);

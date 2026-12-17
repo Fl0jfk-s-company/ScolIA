@@ -124,6 +124,8 @@ pub fn composer_serie(s: &SaisieSerie) -> Result<SerieSaisieDto, Erreurs> {
         effectif: s.effectif.clone(),
         adultes: s.adultes.clone(),
         point_rendez_vous: s.point_rendez_vous.clone(),
+        limite: String::new(),
+        paiement: String::new(),
         besoin_car: s.besoin_car,
         classes: s.classes.clone(),
     };

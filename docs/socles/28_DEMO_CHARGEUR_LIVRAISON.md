@@ -27,3 +27,31 @@ Reste (paliers suivants) : fiches agents et engagements du personnel (le compte 
 4. **Activer le module santé** par la demande, l'attestation puis le cercle (B6).
 5. **Publier l'EDT** puis générer les séances (M5).
 6. Facturation par le moteur, règlements et rejets, écritures rejouées.
+
+## Palier 8a : module santé
+
+`charger_sante` : rôle « Santé (démo) » (admin : demande, activation, cercle) et « DPO (démo) » (la déléguée à la protection des données atteste l'avis favorable N-1), l'infirmière scolaire entre dans le cercle de soins, puis activation N-1. Rejouable (déjà en N-1 : rien). Constat B6 de la répétition à blanc traité.
+
+## Palier 9 : enseignements
+
+`charger_enseignements` : 248 cours (classe × matière, fichier 08) et le service du professeur, avec le professeur principal. Rejouable.
+
+## Reste à coder
+
+Groupes de spécialités (08b, 13), grille horaire, emploi du temps publié (06), rôles paie et RGPD, puis les fichiers de vie scolaire.
+
+## Palier 10 : grille horaire et emploi du temps publié
+
+`charger_edt` : rôle « EDT (démo) » (gérer, publier, forcer l'effet), grille horaire du jeu (M1…S4, horaires du fichier 06), version « EDT de démonstration 2026-2027 », 618 placements de classes (le fichier 06 compte 708 créneaux), publication. Rejouable (version déjà publiée : rien ; version restée en brouillon : republiée).
+
+**Constat** : malgré le forçage motivé demandé au début de l'année, les 17 784 séances générées commencent au lendemain de l'exécution (2026-12-15) et non à la rentrée : le moteur ne génère pas de séances dans le passé. Les données d'historique du jeu qui visent une séance passée (appel, absences datées avant le chargement) ne pourront donc pas s'y rattacher telles quelles ; à traiter au palier de la vie scolaire (rattachement par date ou chargement via les services d'appel).
+
+
+
+## Palier 11 : groupes de spécialités
+
+`charger_groupes` (à lancer avant `charger_edt`) : 18 groupes d'enseignement (niveau|code, fichier 08b) avec leurs classes d'origine (celles du même niveau : un cours de groupe sans classe d'origine est un bloquant de publication, `cours_sans_classe`), 354 membres dès le début de l'année (fichier 13, via le numéro interne des élèves), un cours par groupe et son professeur. `charger_edt` pose alors les 708 créneaux du fichier 06 (618 classes + 90 groupes). Rejouable (tout à zéro au second passage).
+
+## Palier 12 : rôle paie et RH
+
+`charger_roles_paie` : rôle « Paie et RH (démo) » (16 droits RH et paie, aucun profil ne les a par défaut, D-017) attribué à la gestionnaire RH et paie, à la cheffe d'établissement et à l'admin. Rejouable. Pas de rôle RGPD dédié : la déléguée à la protection des données a déjà son rôle « DPO (démo) » (palier 8a). Les données de paie (fichiers 50 à 52) et la vie scolaire (notes, absences, discipline, messagerie, facturation) restent à charger.

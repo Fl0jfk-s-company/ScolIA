@@ -28,6 +28,15 @@ pub const MON_ESPACE_SALARIE: &str = "/web/rh/mon-espace";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : lecture `paie.bulletins.lire`, lancement `paie.calculer`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// Recette parallèle de la paie (socle 49, RH22) : `paie.bulletins.lire` ou `paie.calculer`.
+pub const RECETTE_PAIE: &str = "/web/paie/recette";
+pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
+/// Variables de paie du mois (socle 49, RH4) : `paie.variables.gerer` ou `paie.arreter`.
+pub const VARIABLES_PAIE: &str = "/web/paie/variables";
+/// Mes variables de paie (socle 49, RH4b) : le salarié voit les siennes et les conteste.
+pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
+/// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
+pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
@@ -38,6 +47,8 @@ pub const REPARTITION_PERSONNEL: &str = "/web/personnels/repartition";
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
+/// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
+pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 pub const APPEL: &str = "/web/appel";
@@ -112,6 +123,10 @@ pub const MON_AGENDA: &str = "/web/mon-agenda";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Internat (socle 41, lot I2) : appels de la nuit et cas ; le serveur juge le périmètre.
+pub const INTERNAT: &str = "/web/internat";
+/// Socle 41 : l'internat de mon enfant (absences, sorties, correspondants).
+pub const INTERNAT_FAMILLE: &str = "/web/famille/internat";
 /// Évaluations, conseils, bulletins (S2-7).
 pub const EVALUATIONS: &str = "/web/evaluations";
 /// Pilotage des évaluations (socle 21, V10) : direction ; évaluations communes : personnel qui lit ou saisit des notes.
@@ -159,6 +174,9 @@ pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
+/// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
+pub const PUBLICATIONS: &str = "/web/publications";
+pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
 pub const FORMULAIRES: &str = "/web/formulaires";
@@ -177,6 +195,10 @@ pub const ORIENTATION: &str = "/web/orientation";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
+/// Socle 51 : unités post-bac et CPGE (droits `postbac.unites` ou `postbac.cpge`).
+pub const POSTBAC: &str = "/web/postbac";
+/// Socle 51 : colles du colleur (droit `cpge.colles`).
+pub const MES_COLLES: &str = "/web/postbac/colles";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
 pub const PAYEURS_ELEVE: &str = "/web/payeurs";
 pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
@@ -501,6 +523,29 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MON_ESPACE_SALARIE,
             NomIcone::Personne,
         ));
+        v.push(entree(
+            "Mes variables de paie",
+            MES_VARIABLES_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
+        v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
+        v.push(entree(
+            "Arrêts et congés payés (paie)",
+            CONGES_ARRETS_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_gerer_variables_paie() || moteur.peut_arreter_paie()) {
+        v.push(entree(
+            "Variables de paie",
+            VARIABLES_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
+        v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
@@ -531,6 +576,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REVUE_ACCES_PERSONNEL,
             NomIcone::Passkey,
         ));
+    }
+    // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
+    if droits.personnel || droits.portail_famille || droits.mes_absences {
+        v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
     }
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
@@ -617,6 +666,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_lancer_campagne() {
         v.push(entree("Campagnes", CAMPAGNES, NomIcone::Annonce));
     }
+    if moteur.peut_publier() {
+        v.push(entree("Publications", PUBLICATIONS, NomIcone::Annonce));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree("Informations", INFORMATIONS, NomIcone::Annonce));
+    }
     if moteur.peut_gerer_rencontres() {
         v.push(entree("Rencontres", RENCONTRES, NomIcone::Agenda));
     }
@@ -627,6 +682,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // familles et les élèves voient les sorties où l'enfant est inscrit.
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
+    }
+    // Socle 41 : appels de la nuit à l'internat.
+    if moteur.a("internat.lire") || moteur.a("internat.appel") {
+        v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Internat de mon enfant",
+            INTERNAT_FAMILLE,
+            NomIcone::Ecole,
+        ));
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
@@ -667,6 +733,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("postbac.unites") || moteur.a_etablissement("postbac.cpge") {
+        v.push(entree("Post-bac", POSTBAC, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("cpge.colles") {
+        v.push(entree("Mes colles", MES_COLLES, NomIcone::Ecole));
     }
     if moteur.a_etablissement("comptabilite.lire") {
         v.push(entree("Écritures", ECRITURES_COMPTABLES, NomIcone::Salle));
@@ -766,6 +838,8 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 RENDEZ_VOUS,
@@ -797,6 +871,8 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES,
@@ -824,6 +900,8 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
             ],
@@ -847,11 +925,14 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,
@@ -884,6 +965,8 @@ mod tests {
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
+                MES_VARIABLES_PAIE,
+                MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 MESSAGES
@@ -910,8 +993,10 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 VOYAGES,
                 MESSAGES
             ]
@@ -1215,11 +1300,14 @@ mod tests {
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
+                MES_DOCUMENTS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
+                INFORMATIONS,
                 SANTE_ENFANT,
                 VOYAGES,
+                INTERNAT_FAMILLE,
                 MESSAGES,
                 REINSCRIPTION,
                 MES_FACTURES,

@@ -897,7 +897,22 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex6::routes());
     let r = r.merge(crate::examens_ex7::routes());
     let r = r.merge(crate::examens_ex8::routes());
+    let r = r.merge(crate::examens_ex11::routes());
+    let r = r.merge(crate::examens_ex10::routes());
+    let r = r.merge(crate::examens_ex9::routes());
     let r = r.merge(crate::examens_ex12::routes());
+    let r = r.merge(crate::suivi_so1::routes());
+    let r = r.merge(crate::suivi_so2::routes());
+    let r = r.merge(crate::suivi_so3::routes());
+    let r = r.merge(crate::suivi_so4::routes());
+    let r = r.merge(crate::suivi_so5::routes());
+    let r = r.merge(crate::suivi_so6::routes());
+    let r = r.merge(crate::suivi_so7::routes());
+    let r = r.merge(crate::suivi_so9::routes());
+    let r = r.merge(crate::suivi_so11::routes());
+    let r = r.merge(crate::examens_ex14::routes());
+    let r = r.merge(crate::examens_ex15::routes());
+    let r = r.merge(crate::examens_ex16::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());
@@ -919,6 +934,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
+    let r = r.merge(crate::publications_an1a::routes());
+    let r = r.merge(crate::publications_an2a::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
@@ -937,6 +955,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());
     let r = r.merge(crate::comptabilite::routes());
+    let r = r.merge(crate::comptabilite_achats::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::finances_grilles::routes());
@@ -962,11 +981,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in8a::routes());
     let r = r.merge(crate::inclusion_in8d::routes());
     let r = r.merge(crate::inclusion_in9::routes());
+    let r = r.merge(crate::cdi::routes());
     let r = r.merge(crate::competences_c1::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
     let r = r.merge(crate::bourses_b0::routes());
+    let r = r.merge(crate::postbac::routes());
     let r = r.merge(crate::paie_rh6::routes());
     let r = r.merge(crate::paie_rh7::routes());
     let r = r.merge(crate::paie_moi::routes());
@@ -1014,14 +1035,33 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_coffre::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
+    let r = r.merge(crate::apprentissage_contrats::routes());
     // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
     let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
     let r = r.merge(crate::mobile_domaines::routes());
+    // Socle 11, lot MB4b : appareils mobiles de la personne.
+    let r = r.merge(crate::mobile_appareils::routes());
     // Socle 49 (paie), lot RH16 : mes bulletins (`paie_rh16.rs`).
     let r = r.merge(crate::paie_rh16::routes());
     // Socle 49 (paie), lot RH12b : lancer, consulter, valider (avec dépôt des bulletins), annuler un calcul (`paie_rh12.rs`).
     let r = r.merge(crate::paie_rh12::routes());
+    // Socle 49 (paie), module temps et variables (RH3b, RH4a, RH4b, RH4c) : `paie_rh_temps.rs`.
+    let r = r.merge(crate::paie_rh_temps::routes());
+    // Socle 49 (paie), recette parallèle (RH5, RH22) : `paie_rh22.rs`.
+    let r = r.merge(crate::paie_rh22::routes());
+    // Socle 49 (paie), RH12c : du mois arrêté au calcul : `paie_rh12c.rs`.
+    let r = r.merge(crate::paie_rh12c::routes());
+    // Socle 49 (paie), RH13a : règles des absences, IJSS, maintien : `paie_rh13a.rs`.
+    let r = r.merge(crate::paie_rh13a::routes());
+    // Socle 49 (paie), RH13b : indemnité de congés payés, provision : `paie_rh13b.rs`.
+    let r = r.merge(crate::paie_rh13b::routes());
+    // Socle 49 (paie), RH13e : annualisation et régularisation : `paie_rh13e.rs`.
+    let r = r.merge(crate::paie_rh13e::routes());
+    // Socle 49 (paie), RH19b : journal de paie, taxe sur les salaires : `paie_rh19b.rs`.
+    let r = r.merge(crate::paie_rh19b::routes());
+    // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.
+    let r = r.merge(crate::paie_rh19c::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -5097,13 +5137,18 @@ struct CopiloteAskBody {
     question: String,
 }
 
+/// Quota par personne du copilote (DI-04) : 30 questions par minute, réglable par `ENT_RATE_COPILOTE_USER`.
+const QUOTA_COPILOTE_DEFAUT: ent_db::Quota = ent_db::Quota::new(30, 60);
+
 /// Copilote ENT — question en langage naturel, réponse lecture seule.
-/// Réservé au personnel (chaque intention revérifie la capacité du rôle).
+/// Réservé au personnel ; les droits sont ceux du moteur D-017, revérifiés pour chaque intention.
+/// Socle 30, CH0 : limite de débit par personne (429), refus de droit en **403** (corps inchangé).
 async fn copilote_ask(
     State(state): State<AppState>,
     session: EntSession,
     Json(body): Json<CopiloteAskBody>,
-) -> Result<Json<ent_db::ReponseCopilote>, (StatusCode, String)> {
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    use axum::response::IntoResponse;
     if !session
         .role_parsed()
         .map(|r| r.is_staff())
@@ -5121,6 +5166,24 @@ async fn copilote_ask(
             "question trop longue (300 caractères max)".into(),
         ));
     }
+    if let Some(quota) = ent_db::Quota::depuis_env("ENT_RATE_COPILOTE_USER", Some(QUOTA_COPILOTE_DEFAUT)) {
+        if let ent_db::Decision::Limite { retry_after_secs } = state
+            .ent
+            .limiteur_debit()
+            .verifier("copilote", "user", &session.user_id.to_string(), quota)
+            .await
+        {
+            let mut res = (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Trop de questions — réessayez dans un instant.",
+            )
+                .into_response();
+            if let Ok(v) = axum::http::HeaderValue::from_str(&retry_after_secs.to_string()) {
+                res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+            }
+            return Ok(res);
+        }
+    }
     let reponse = state
         .ent
         .copilote_repondre(
@@ -5131,7 +5194,8 @@ async fn copilote_ask(
         )
         .await
         .map_err(map_db)?;
-    Ok(Json(reponse))
+    let statut = if reponse.refusee { StatusCode::FORBIDDEN } else { StatusCode::OK };
+    Ok((statut, Json(reponse)).into_response())
 }
 
 /// Questions supportées par le copilote (aide / autocomplétion UI).
@@ -5266,15 +5330,12 @@ async fn publier_annonce(
         cible_classe: body.cible_classe,
         actor_user_id: session.user_id,
     };
+    // PD-01 : la confirmation immédiate est retirée de la route — l'aperçu chiffré (D8) est
+    // le seul chemin ; `confirmer` n'est conservé que pour répondre clairement aux anciens clients.
     if body.confirmer {
-        let a = state
-            .ent
-            .publier_annonce_for_actor(&session.role, cmd)
-            .await
-            .map_err(map_db)?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(serde_json::to_value(AnnonceDto::from(&a)).unwrap_or_default()),
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "la publication directe n'existe plus : créez l'aperçu puis confirmez-le".to_string(),
         ));
     }
     let apercu = state
@@ -5283,6 +5344,8 @@ async fn publier_annonce(
         .await
         .map_err(map_db)?;
     let mut v = serde_json::to_value(AnnonceDto::from(&apercu.annonce)).unwrap_or_default();
+    // Hors `AnnonceDto` : le contrat mobile des listes reste inchangé.
+    v["apercu_expire_le"] = serde_json::to_value(apercu.annonce.apercu_expire_le).unwrap_or_default();
     v["nb_eleves"] = apercu.nb_eleves.into();
     v["nb_responsables"] = apercu.nb_responsables.into();
     v["nb_eleves_sans_responsable"] = apercu.nb_eleves_sans_responsable.into();
@@ -5328,7 +5391,7 @@ async fn list_annonces(
 ) -> Result<Json<Vec<AnnonceDto>>, (StatusCode, String)> {
     let list = state
         .ent
-        .list_annonces_for_actor(session.etablissement_id, &session.role, 100)
+        .list_annonces_for_actor(session.etablissement_id, session.user_id, &session.role, 100)
         .await
         .map_err(map_db)?;
     Ok(Json(list.iter().map(AnnonceDto::from).collect()))
@@ -9383,22 +9446,16 @@ async fn pdf_courrier_orientation_psy(
     pdf_response(bytes, &format!("courrier-orientation-{eleve_id}.pdf"))
 }
 
+/// Socle 36, SO0 (DSOC-02, R-SOC15) : le courrier d'orientation ne part plus par courriel (le contenu psychologique d'un
+/// mineur n'a pas à transiter par un prestataire de messagerie). Route conservée pour les anciens clients : 410.
 async fn envoyer_courrier_orientation_psy(
-    State(state): State<AppState>,
-    session: EntSession,
-    Path(eleve_id): Path<Uuid>,
+    _session: EntSession,
+    Path(_eleve_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let n = state
-        .ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            eleve_id,
-        )
-        .await
-        .map_err(map_db)?;
-    Ok(Json(serde_json::json!({ "mails": n })))
+    Err((
+        StatusCode::GONE,
+        "l'envoi du courrier d'orientation par courriel est supprimé ; une communication explicite dans l'ENT le remplacera".into(),
+    ))
 }
 
 async fn list_fils(
