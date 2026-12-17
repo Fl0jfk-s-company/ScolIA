@@ -595,6 +595,36 @@ impl PgEnt {
                 });
                 continue;
             }
+            // Situation ouverte qui suspend (deuil, procédure, contestation…) ou plan d'apurement en cours :
+            // le foyer n'est jamais prélevé (R-F20, fiche P3b, échéancier dérogatoire du plan).
+            let suspension: Option<(String,)> = sqlx::query_as(
+                "SELECT CASE WHEN EXISTS (SELECT 1 FROM ent_pay_situation s
+                                           WHERE s.etablissement_id = $1 AND s.foyer_id = $2 AND s.suspend_relances AND s.fin IS NULL)
+                             THEN 'dossier_suspendu' ELSE 'plan_apurement' END
+                  WHERE EXISTS (SELECT 1 FROM ent_pay_situation s
+                                 WHERE s.etablissement_id = $1 AND s.foyer_id = $2 AND s.suspend_relances AND s.fin IS NULL)
+                     OR EXISTS (SELECT 1 FROM ent_pay_plan p
+                                 WHERE p.etablissement_id = $1 AND p.foyer_id = $2 AND p.statut IN ('actif', 'revocation_proposee'))",
+            )
+            .bind(etab)
+            .bind(foyer)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some((code,)) = suspension {
+                ecartes.push(Ecarte {
+                    foyer,
+                    facture: None,
+                    echeance: None,
+                    code: if code == "dossier_suspendu" { "dossier_suspendu" } else { "plan_apurement" },
+                    motif: if code == "dossier_suspendu" {
+                        "une situation ouverte suspend les prélèvements de ce foyer".into()
+                    } else {
+                        "un plan d'apurement est en cours".into()
+                    },
+                });
+                continue;
+            }
             let mandats: Vec<(Uuid, String, i32, bool)> = sqlx::query_as(
                 "SELECT id, statut, version, ent_fin_mandat_utilisable(etablissement_id, id) FROM ent_fac_sepa_mandat
                   WHERE etablissement_id = $1 AND foyer_id = $2 ORDER BY created_at DESC",
@@ -631,9 +661,21 @@ impl PgEnt {
             }
             for (f, c) in du {
                 // Le mandat annoncé s'il sert encore, sinon un mandat utilisable du foyer.
-                let mandat = c
+                // Jamais un autre mandat que celui annoncé au payeur (R-P6) : sinon l'échéance est écartée.
+                let annonce = c
                     .prenotification_mandat
-                    .and_then(|m| utilisables.iter().find(|u| u.0 == m))
+                    .and_then(|m| utilisables.iter().find(|u| u.0 == m));
+                if c.prenotification_mandat.is_some() && annonce.is_none() {
+                    ecartes.push(Ecarte {
+                        foyer,
+                        facture: Some(f.id),
+                        echeance: Some(c.id),
+                        code: "prenotification_inadaptee",
+                        motif: "le mandat annoncé dans la pré-notification ne sert plus".into(),
+                    });
+                    continue;
+                }
+                let mandat = annonce
                     .or_else(|| utilisables.first())
                     .map(|m| (m.0, m.2))
                     .unwrap_or((utilisables[0].0, utilisables[0].2));
