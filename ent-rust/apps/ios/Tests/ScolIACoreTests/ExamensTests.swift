@@ -17,9 +17,9 @@ final class ExamensTests: XCTestCase {
      {"candidat_id":"k3","eleve_id":"e2","epreuve_id":"p3","libelle":"Histoire","debut":"2026-06-18T12:00:00Z","duree_minutes":45,"salle":"A1","numero_table":1,"modifiee":false,"mesures":[]}]
     """
 
-    func testModulePourLaFamilleSeulement() {
+    func testModulePourLaFamilleEtLEleve() {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.examens))
-        XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.examens))
+        XCTAssertTrue(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.examens))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: [Droit(action: "cahier.ecrire", portee: "mes_classes")]).contient(.examens))
         XCTAssertEqual(Capacites.espace(me: me("parent"), droits: []).modules.last, .profil)
     }
@@ -76,6 +76,26 @@ final class ExamensTests: XCTestCase {
         XCTAssertEqual(Examens.detailInvitation(i[0]), "03/07/2026 à 18:30 · Gymnase · Convocations envoyées")
         XCTAssertEqual(Examens.decisionsInvitation(i[0]), ["Réponse attendue", "Accord de publication non donné", "Opposition au droit à l'image déposée"])
         XCTAssertEqual(Examens.decisionsInvitation(i[1]), ["Présence confirmée", "Accord de publication donné", "Aucune opposition déposée"])
+    }
+
+    func testResultatsPublies() async throws {
+        let s = FauxServeur(["GET /examens/mes-resultats": (200, """
+        [{"eleve_id":"e1","examen_code":"DNB","session_libelle":"2025","decision":"ajourne","mention":null,"moyenne":null,"date_resultat":"2025-07-05"},
+         {"eleve_id":"e1","examen_code":"BAC","session_libelle":"2026","decision":"admis","mention":"tres_bien","moyenne":15.5,"date_resultat":"2026-07-04"},
+         {"eleve_id":"e2","examen_code":"DNB","session_libelle":"2026","decision":"second_groupe","date_resultat":"2026-07-04"}]
+        """)])
+        let l = try await client(s).mesResultatsExamens()
+        let e1 = Examens.resultatsDe("e1", l)
+        XCTAssertEqual(e1.map(\.examenCode), ["BAC", "DNB"])
+        XCTAssertEqual(Examens.titreResultat(e1[0]), "BAC · 2026")
+        XCTAssertEqual(Examens.detailResultat(e1[0]), "Résultat du 04/07/2026 · Mention très bien · moyenne 15,50")
+        XCTAssertEqual(Examens.detailResultat(e1[1]), "Résultat du 05/07/2025")
+        XCTAssertEqual(Examens.libelleDecision("admis"), "Admis")
+        XCTAssertEqual(Examens.libelleDecision("ajourne"), "Ajourné")
+        XCTAssertEqual(Examens.libelleDecision("second_groupe"), "Second groupe")
+        XCTAssertEqual(Examens.libelleDecision("admis_apres_second_groupe"), "Admis après le second groupe")
+        XCTAssertEqual(Examens.resultatsDe("e2", l).map(\.examenCode), ["DNB"])
+        XCTAssertTrue(Examens.resultatsDe("e3", l).isEmpty)
     }
 
     func testRefusDuServeurRemonte() async {
