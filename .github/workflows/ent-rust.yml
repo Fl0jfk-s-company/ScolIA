@@ -973,10 +973,16 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
           echo "earlyoom non lance : le plafond cgroup protege le runner"
+      - name: "Dossier d'archive sur /mnt (17-12, « No space left on device » en écrivant l'archive sur le disque système, run 49991013765)"
+        working-directory: /
+        run: |
+          sudo mkdir -p /mnt/archives-ent
+          sudo chown "$USER" /mnt/archives-ent
+          df -h / /mnt
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
           # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
+          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file /mnt/archives-ent/frontend.tar.zst; }
           export -f archive
           timeout 40m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
@@ -994,12 +1000,12 @@ jobs:
           TMPDIR: ${{ runner.temp }}   # nextest dépaquette l'archive dans TMPDIR
         run: |
           mkdir -p "$RUNNER_TEMP/inventaire-frontend"
-          cargo nextest list --color never --archive-file "$RUNNER_TEMP/frontend.tar.zst" --workspace-remap . --message-format oneline > "$RUNNER_TEMP/inventaire-frontend/liste.txt"
+          cargo nextest list --color never --archive-file /mnt/archives-ent/frontend.tar.zst --workspace-remap . --message-format oneline > "$RUNNER_TEMP/inventaire-frontend/liste.txt"
           echo "$(wc -l < "$RUNNER_TEMP/inventaire-frontend/liste.txt") tests listés"
       - uses: actions/upload-artifact@v7
         with:
           name: archive-frontend
-          path: ${{ runner.temp }}/frontend.tar.zst
+          path: /mnt/archives-ent/frontend.tar.zst
           retention-days: 1
           compression-level: 0
       - uses: actions/upload-artifact@v7
