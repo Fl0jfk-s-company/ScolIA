@@ -190,7 +190,7 @@ impl PgEnt {
             "SELECT e.id, f.numero, f.compte_id, e.montant_centimes, (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen \
                FROM ent_fac_encaissement e \
                JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id \
-              WHERE e.etablissement_id = $1 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+              WHERE e.etablissement_id = $1 AND e.montant_centimes > 0 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture x WHERE x.etablissement_id = e.etablissement_id \
                                 AND x.origine_type LIKE 'encaissement\\_%' AND x.origine_id = e.id) \
               ORDER BY e.encaisse_at, e.id LIMIT $5",

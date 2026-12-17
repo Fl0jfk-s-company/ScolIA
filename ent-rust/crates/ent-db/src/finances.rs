@@ -2754,7 +2754,7 @@ pub(crate) fn annee_de(p: &Params, date: NaiveDate) -> String {
 // Lectures communes
 // ---------------------------------------------------------------------------
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(crate) struct FactureRow {
     pub id: Uuid,
     pub numero: String,
@@ -5039,8 +5039,10 @@ pub(crate) async fn compte_tx(
     let solde: i64 = factures.iter().map(FactureRow::reste).sum();
     // Crédit : trop-perçus non imputés + avoirs émis non imputés.
     let (trop_percu,): (i64,) = sqlx::query_as(
-        "SELECT coalesce(sum(non_impute_centimes), 0)::BIGINT FROM ent_fin_reglement
-          WHERE etablissement_id = $1 AND foyer_id = $2",
+        "SELECT (coalesce((SELECT sum(non_impute_centimes) FROM ent_fin_reglement WHERE etablissement_id = $1 AND foyer_id = $2), 0)
+               - coalesce((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
+                             FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.id = m.credit_id
+                            WHERE c.etablissement_id = $1 AND c.foyer_id = $2 AND c.origine = 'trop_percu'), 0))::BIGINT",
     )
     .bind(etab)
     .bind(foyer)
@@ -5049,7 +5051,10 @@ pub(crate) async fn compte_tx(
     .map_err(db)?;
     let (avoirs_libres,): (i64,) = sqlx::query_as(
         "SELECT coalesce(sum(-f.total_centimes - coalesce((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
-                   WHERE x.etablissement_id = f.etablissement_id AND x.piece = 'avoir' AND x.piece_id = f.id), 0)), 0)::BIGINT
+                   WHERE x.etablissement_id = f.etablissement_id AND x.piece = 'avoir' AND x.piece_id = f.id), 0)
+                   - coalesce((SELECT sum(CASE WHEN m.type = 'restitution' THEN -m.montant_centimes ELSE m.montant_centimes END)
+                                 FROM ent_pay_credit_mouvement m JOIN ent_pay_credit c ON c.id = m.credit_id
+                                WHERE c.source_avoir_id = f.id), 0)), 0)::BIGINT
            FROM ent_fac_facture f
           WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.type_piece = 'avoir' AND f.statut = 'emise'",
     )

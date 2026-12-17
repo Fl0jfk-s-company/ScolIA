@@ -91,6 +91,12 @@ public final class ServiceConnexion: @unchecked Sendable {
         return try await ouvrir(s.token)
     }
 
+    /// Signature d'un défi passkey du serveur hors connexion (mandat SEPA) : mêmes contrôles de domaine que la connexion.
+    public func signerDefi(_ options: JSONValue) async throws -> [String: Any] {
+        let demande = try PasskeyPont.demandeConnexion(options, rpIdAttendu: rpId)
+        return PasskeyPont.assertionPourServeur(try await passkey.signer(demande))
+    }
+
     public func terminerPasskey(_ defi: PasskeyChallenge) async throws -> EtatConnexion {
         let demande = try PasskeyPont.demandeConnexion(defi.options, rpIdAttendu: rpId)
         let assertion = try await passkey.signer(demande)

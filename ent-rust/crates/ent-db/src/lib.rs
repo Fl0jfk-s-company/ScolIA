@@ -644,6 +644,12 @@ mod perimetre;
 pub mod acces;
 pub mod paiements_banque;
 pub mod paiements_mandats;
+pub mod paiements_creancier;
+pub mod paiements_lots;
+pub mod paiements_pain008;
+pub mod paiements_plans;
+pub mod paiements_recouvrement;
+pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
 mod personnels_fiche;
@@ -1146,6 +1152,14 @@ mod tests_paiements_p1d;
 mod tests_paiements_p9_p10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6a_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]

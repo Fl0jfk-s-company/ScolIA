@@ -827,7 +827,7 @@ impl PgEnt {
     /// Facture, quittance : seulement les **payeurs du foyer concerné** (D-014, RP1-11),
     /// jamais les responsables d'un autre foyer du même élève.
     #[allow(clippy::too_many_arguments)]
-    async fn notify_payeurs_foyer_mail(
+    pub(crate) async fn notify_payeurs_foyer_mail(
         &self,
         etablissement_id: Uuid,
         foyer_id: Uuid,
