@@ -1472,6 +1472,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/apprentissage/maitre/{jeton}/visites/{id}/confirmer"),
     ("GET", "/apprentissage/maitre/{jeton}/entretiens"),
     ("POST", "/apprentissage/maitre/{jeton}/entretiens/{id}/signer"),
+    // Lien d'embauche (socle 49, RH2c) : jeton nominatif à usage unique dans le corps (empreinte seule en base, expirant, journalisé,
+    // débit limité par IP et par jeton) ; même réponse 404 pour tout lien refusé.
+    ("POST", "/rh/embauche/ouvrir"),
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];

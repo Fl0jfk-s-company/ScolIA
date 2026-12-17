@@ -684,6 +684,7 @@ struct EcranProfil: View {
                     NavigationLink("Mon espace RH") { EcranMonEspaceRh(modele: modele) }
                     NavigationLink("Mes bulletins") { EcranMesBulletins(modele: modele) }
                     NavigationLink("Mes variables de paie") { EcranMesVariablesPaie(modele: modele) }
+                    NavigationLink("Mon service") { EcranMonServiceRh(modele: modele) }
                 }
             }
             Section("Appareils connectés") {

@@ -637,30 +637,73 @@ impl PgEnt {
     /// Consomme un lien d'embauche (usage unique) et rend le salarié concerné. Tout échec (jeton mal formé, inconnu, expiré, déjà
     /// utilisé) rend le même refus : aucun indice sur l'existence du lien.
     pub async fn rh_utiliser_lien_embauche_a(&self, jeton: &str, maintenant: DateTime<Utc>) -> Result<(Uuid, Uuid), EntDbError> {
-        let invalide = || refus("lien invalide, expiré ou déjà utilisé");
-        let (e, secret) = jeton.split_once('.').ok_or_else(invalide)?;
-        let etab = Uuid::parse_str(e).map_err(|_| invalide())?;
-        if secret.len() != 64 || !secret.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(invalide());
-        }
+        let (etab, secret) = lire_jeton(jeton)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-            "UPDATE ent_rh_embauche_lien SET utilise_le = $3 \
-              WHERE etablissement_id = $1 AND jeton_hash = $2 AND utilise_le IS NULL AND expire_le > $3 \
-          RETURNING id, salarie_id, cree_par_user_id",
-        )
-        .bind(etab)
-        .bind(hacher(secret))
-        .bind(maintenant)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let (id, salarie, emetteur) = r.ok_or_else(invalide)?;
-        // Le candidat n'a pas de compte : l'ouverture est journalisée au nom de l'émetteur du lien.
-        journaliser_detail(&mut tx, etab, emetteur, "lien_embauche_utilise", Some(salarie), Some(id), None, maintenant).await?;
+        let (_, salarie) = consommer_lien(&mut tx, etab, secret, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok((etab, salarie))
     }
+
+    /// Ouvre un lien d'embauche **sans session** (route publique) : consomme le lien (usage unique) et rend la liste des pièces
+    /// à fournir pour le contrat du salarié, avec celles déjà au dossier. Tout en une transaction : si le dossier ne peut pas
+    /// être évalué (aucun contrat en cours ou à venir), le lien n'est **pas** consommé. Jamais de nom, d'identifiant de salarié,
+    /// de rémunération ni de pièce déjà déposée : seulement des natures de pièce.
+    pub async fn rh_ouvrir_lien_embauche_public(
+        &self,
+        jeton: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EmbaucheOuvertDto, EntDbError> {
+        let (etab, secret) = lire_jeton(jeton)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (_, salarie) = consommer_lien(&mut tx, etab, secret, maintenant).await?;
+        let jour = maintenant.date_naive();
+        let type_contrat = crate::paie_rh1b::type_du_contrat(&mut tx, etab, salarie, jour).await?;
+        let d = crate::paie_rh1b::dossier(&mut tx, etab, salarie, &type_contrat, jour).await?;
+        let attendues = crate::paie_rh1b::attendues(&mut tx, etab, &type_contrat).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(EmbaucheOuvertDto {
+            type_contrat,
+            pieces_attendues: attendues,
+            deja_deposees: d.pieces.into_iter().map(|p| p.nature_piece).collect(),
+            manquantes: d.manquantes,
+        })
+    }
+}
+
+/// Sépare le jeton `établissement.secret` ; tout défaut de forme donne le même refus que le rejeu.
+fn lire_jeton(jeton: &str) -> Result<(Uuid, &str), EntDbError> {
+    let invalide = || refus("lien invalide, expiré ou déjà utilisé");
+    let (e, secret) = jeton.split_once('.').ok_or_else(invalide)?;
+    let etab = Uuid::parse_str(e).map_err(|_| invalide())?;
+    if secret.len() != 64 || !secret.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(invalide());
+    }
+    Ok((etab, secret))
+}
+
+/// Marque le lien utilisé (`UPDATE … WHERE utilise_le IS NULL AND expire_le > now`) et journalise au nom de l'émetteur : le
+/// candidat n'a pas de compte. Rend `(id du lien, salarié)`.
+async fn consommer_lien(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    secret: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<(Uuid, Uuid), EntDbError> {
+    let invalide = || refus("lien invalide, expiré ou déjà utilisé");
+    let r: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE ent_rh_embauche_lien SET utilise_le = $3 \
+          WHERE etablissement_id = $1 AND jeton_hash = $2 AND utilise_le IS NULL AND expire_le > $3 \
+      RETURNING id, salarie_id, cree_par_user_id",
+    )
+    .bind(etab)
+    .bind(hacher(secret))
+    .bind(maintenant)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db)?;
+    let (id, salarie, emetteur) = r.ok_or_else(invalide)?;
+    journaliser_detail(tx, etab, emetteur, "lien_embauche_utilise", Some(salarie), Some(id), None, maintenant).await?;
+    Ok((id, salarie))
 }
 
 #[cfg(test)]

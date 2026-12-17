@@ -130,6 +130,46 @@ impl DroitsMoteur {
         self.a("paie.dsn.deposer")
     }
 
+    /// Lire les rapports collectifs sous secret statistique (`rh.rapports`, socle 49, RH9).
+    pub fn peut_lire_rapports_rh(&self) -> bool {
+        self.a("rh.rapports")
+    }
+
+    /// Lire les régimes d'engagement (`rh.regime.lire`) ; confirmer implique lire (socle 49, RH23).
+    pub fn peut_lire_regimes_rh(&self) -> bool {
+        self.a("rh.regime.lire") || self.a("rh.regime.confirmer")
+    }
+
+    /// Proposer et confirmer le régime d'un engagement (`rh.regime.confirmer`, socle 49, RH23).
+    pub fn peut_confirmer_regimes_rh(&self) -> bool {
+        self.a("rh.regime.confirmer")
+    }
+
+    /// Préparer, remettre et suivre les états vers les payeurs externes (`rh.etats.exporter`, socle 49, RH24).
+    pub fn peut_exporter_etats_rh(&self) -> bool {
+        self.a("rh.etats.exporter")
+    }
+
+    /// Arrêter un état payeur (`rh.etat.arreter`, socle 49, RH24).
+    pub fn peut_arreter_etats_rh(&self) -> bool {
+        self.a("rh.etat.arreter")
+    }
+
+    /// Déclarer les payeurs externes (`rh.payeur.parametrer`, socle 49, RH24).
+    pub fn peut_parametrer_payeurs_rh(&self) -> bool {
+        self.a("rh.payeur.parametrer")
+    }
+
+    /// Suivre les contrats de l'EPLE : AED, AESH, PEC (`rh.public.gerer`, socle 49, RH25).
+    pub fn peut_gerer_contrats_publics_rh(&self) -> bool {
+        self.a("rh.public.gerer")
+    }
+
+    /// Gérer les agents de la collectivité : habilitations, EPI, accidents de service (`rh.collectivite.gerer`, RH26).
+    pub fn peut_gerer_collectivite_rh(&self) -> bool {
+        self.a("rh.collectivite.gerer")
+    }
+
     /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
     pub fn peut_parametrer_paie(&self) -> bool {
         self.a("rh.parametrer")
@@ -378,6 +418,35 @@ mod tests {
         // « repas.gerer » limité à des classes ne suffit pas (le catalogue n'admet que l'établissement).
         let limite = DroitsMoteur::new(vec![droit("repas.gerer", "mes_classes")]);
         assert!(!limite.peut_lire_contraintes());
+    }
+
+    #[test]
+    fn droits_des_lots_rh9_et_rh23_a_rh26() {
+        let droit = |a: &str| droit(a, "etablissement");
+        let rien = DroitsMoteur::default();
+        assert!(
+            !rien.peut_lire_rapports_rh()
+                && !rien.peut_lire_regimes_rh()
+                && !rien.peut_exporter_etats_rh()
+        );
+        let d = DroitsMoteur::new(vec![
+            droit("rh.rapports"),
+            droit("rh.regime.confirmer"),
+            droit("rh.public.gerer"),
+        ]);
+        assert!(d.peut_lire_rapports_rh() && d.peut_gerer_contrats_publics_rh());
+        // Confirmer implique lire, mais pas l'inverse.
+        assert!(d.peut_lire_regimes_rh() && d.peut_confirmer_regimes_rh());
+        let l = DroitsMoteur::new(vec![droit("rh.regime.lire")]);
+        assert!(l.peut_lire_regimes_rh() && !l.peut_confirmer_regimes_rh());
+        // Arrêter, déclarer un payeur et exporter sont trois droits distincts.
+        let e = DroitsMoteur::new(vec![droit("rh.etats.exporter")]);
+        assert!(
+            e.peut_exporter_etats_rh()
+                && !e.peut_arreter_etats_rh()
+                && !e.peut_parametrer_payeurs_rh()
+        );
+        assert!(!e.peut_gerer_collectivite_rh());
     }
 
     #[test]

@@ -183,6 +183,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
+        // Lien d'embauche (socle 49, RH2c) : jeton de 256 bits dans le corps, usage unique ; seau par IP et par jeton.
+        "/rh/embauche/ouvrir" => r("EMBAUCHE_OUVRIR", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
         "/verifier" => r("VERIFIER_DEPOT", Some(Quota::new(10, 300)), None, None),
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.

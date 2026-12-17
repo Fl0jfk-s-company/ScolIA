@@ -8,6 +8,7 @@
 //! | titres de séjour : paliers J-90, J-30, échu ; le plus récent fait foi ; aucun numéro | `titres_de_sejour` |
 //! | requalification d'une chaîne de CDD (seuils [NV]) et registre unique dérivé des contrats | `requalification_et_registre` |
 //! | lien d'embauche à usage unique : rejeu, expiration, jeton falsifié refusés ; seule l'empreinte est stockée | `lien_d_embauche_usage_unique` |
+//! | ouverture publique du lien : pièces à fournir seulement, sans identité ; sans contrat le lien n'est pas consommé | `lien_d_embauche_public` |
 
 use super::*;
 use crate::tests_agenda_ag0::labo;
@@ -256,4 +257,53 @@ async fn lien_d_embauche_usage_unique() {
         .await
         .unwrap();
     assert_eq!(n, 2);
+}
+
+#[tokio::test]
+async fn lien_d_embauche_public() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    let s = salarie(&ent, &c, agent).await;
+    ent.rh_parametrer_pieces_a(
+        c.etab,
+        c.gest,
+        SEC,
+        &ParametrerPiecesBody {
+            type_contrat: "cdi".into(),
+            pieces: vec![
+                PieceAttendueDto { nature_piece: "identite".into(), obligatoire: true },
+                PieceAttendueDto { nature_piece: "rib".into(), obligatoire: true },
+                PieceAttendueDto { nature_piece: "diplome".into(), obligatoire: false },
+            ],
+        },
+        t(7, 8),
+    )
+    .await
+    .unwrap();
+    let l = ent.rh_creer_lien_embauche_a(c.etab, c.gest, SEC, s.id, 7, t(7, 9)).await.unwrap();
+    // Sans contrat en cours ou à venir, le dossier ne peut pas être évalué : refus, et le lien n'est PAS consommé.
+    invalide(ent.rh_ouvrir_lien_embauche_public(&l.jeton, t(7, 10)).await);
+    droits_contrat(&ent, &cast).await;
+    ent.rh_preparer_contrat_a(c.etab, c.gest, SEC, s.id, &cdi(jour(9, 1)), t(7, 9)).await.unwrap();
+    let o = ent.rh_ouvrir_lien_embauche_public(&l.jeton, t(7, 11)).await.unwrap();
+    assert_eq!(o.type_contrat, "cdi");
+    assert_eq!(o.pieces_attendues.len(), 3);
+    assert_eq!(o.manquantes, vec!["identite".to_string(), "rib".to_string()]);
+    assert!(o.deja_deposees.is_empty());
+    // Aucune identité ni identifiant dans la réponse.
+    let trace = format!("{o:?}");
+    assert!(!trace.contains(&s.id.to_string()) && !trace.contains(&c.etab.to_string()), "{trace}");
+    // Usage unique : le rejeu, comme un jeton falsifié, donne le même refus.
+    invalide(ent.rh_ouvrir_lien_embauche_public(&l.jeton, t(7, 12)).await);
+    invalide(ent.rh_ouvrir_lien_embauche_public("n'importe quoi", t(7, 12)).await);
+    // Journalisé au nom de l'émetteur, une seule fois (l'échec sans contrat n'a rien écrit).
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1 AND action = 'lien_embauche_utilise'")
+        .bind(c.etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
 }

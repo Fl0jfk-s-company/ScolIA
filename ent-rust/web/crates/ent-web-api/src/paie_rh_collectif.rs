@@ -1,0 +1,418 @@
+//! Socle 49 (paie), lots RH9, RH23, RH24, RH25 et RH26 : lectures et gestes des routes `/rh/rapports/*`, `/rh/regimes/*`,
+//! `/rh/payeurs`, `/rh/etats/*`, `/rh/suivis-publics/*` et `/rh/collectivite/*` d'`ent-api`, inchangés. Types d'`ent-types::paie_rh`.
+//! Aucune règle de rôle ici : le serveur reste l'autorité.
+
+use chrono::NaiveDate;
+use ent_types::paie_rh::{
+    AccidentServiceDto, AeshEleveDto, ComparaisonRemunerationDto, ContestationEtatDto,
+    ControleEtatDto, EffectifRegimeDto, EngagementARevoirDto, EpiDto, EtatPayeurDto,
+    ExportCollectiviteDto, HabilitationDto, MasseSalarialeDto, MonEngagementDto, MonEtatServiceDto,
+    PayeurExterneDto, RapportEffectifsDto, RegimeEngagementDto, SuiviPublicDto,
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+impl ApiClient {
+    // ───────────── RH9 : rapports collectifs sous secret statistique ─────────────
+
+    /// `GET /rh/rapports/effectifs?au=&depuis=` : effectifs par type de contrat, seuils d'obligation, entrées et sorties.
+    pub async fn rh_rapport_effectifs(
+        &self,
+        au: NaiveDate,
+        depuis: NaiveDate,
+    ) -> Result<RapportEffectifsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/rapports/effectifs?au={au}&depuis={depuis}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/rapports/masse-salariale?mois=` : masse salariale prévue par catégorie (premier jour du mois).
+    pub async fn rh_masse_salariale(&self, mois: NaiveDate) -> Result<MasseSalarialeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/rapports/masse-salariale?mois={mois}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/rapports/comparaison-remunerations?au=` : minimum, médiane et maximum par catégorie (lecture journalisée).
+    pub async fn rh_comparaison_remunerations(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<ComparaisonRemunerationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/rapports/comparaison-remunerations?au={au}"),
+            None,
+        )
+        .await
+    }
+
+    // ───────────── RH23 : régimes d'engagement ─────────────
+
+    /// `GET /rh/regimes/a-revoir?au=` : engagements sans régime ou à confirmer.
+    pub async fn rh_regimes_a_revoir(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<EngagementARevoirDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/regimes/a-revoir?au={au}"), None)
+            .await
+    }
+
+    /// `GET /rh/regimes/effectifs?au=` : effectif par régime, masqué sous le seuil de diffusion.
+    pub async fn rh_effectifs_par_regime(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<EffectifRegimeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/regimes/effectifs?au={au}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/engagements/{id}/regimes` : historique des régimes d'un engagement.
+    pub async fn rh_regimes_engagement(
+        &self,
+        engagement: Uuid,
+    ) -> Result<Vec<RegimeEngagementDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/engagements/{engagement}/regimes"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/engagements/{id}/regimes` : propose le régime, **déduit par le serveur** (aucun champ juridique envoyé).
+    pub async fn rh_proposer_regime(
+        &self,
+        engagement: Uuid,
+        du: NaiveDate,
+    ) -> Result<RegimeEngagementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/engagements/{engagement}/regimes"),
+            Some(json!({ "du": du })),
+        )
+        .await
+    }
+
+    /// `POST /rh/regimes/{id}/confirmation` : confirme un régime proposé.
+    pub async fn rh_confirmer_regime(&self, regime: Uuid) -> Result<RegimeEngagementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/regimes/{regime}/confirmation"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /rh/moi/engagements?au=` : mes engagements et qui me paie (jamais de montant).
+    pub async fn rh_mes_engagements(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<MonEngagementDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/moi/engagements?au={au}"), None)
+            .await
+    }
+
+    // ───────────── RH24 : états vers les payeurs externes ─────────────
+
+    /// `GET /rh/payeurs` : les payeurs externes déclarés.
+    pub async fn rh_payeurs(&self) -> Result<Vec<PayeurExterneDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/payeurs", None).await
+    }
+
+    /// `POST /rh/payeurs` : déclare un payeur externe.
+    pub async fn rh_declarer_payeur(
+        &self,
+        libelle: &str,
+        nature: &str,
+        format: &str,
+        jour_limite: i16,
+    ) -> Result<PayeurExterneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/rh/payeurs",
+            Some(json!({ "libelle": libelle, "nature": nature, "format": format, "jour_limite": jour_limite })),
+        )
+        .await
+    }
+
+    /// `POST /rh/payeurs/{id}/etats` : prépare l'état d'un mois (premier jour du mois).
+    pub async fn rh_preparer_etat(
+        &self,
+        payeur: Uuid,
+        mois: NaiveDate,
+    ) -> Result<EtatPayeurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/payeurs/{payeur}/etats"),
+            Some(json!({ "mois": mois })),
+        )
+        .await
+    }
+
+    /// `GET /rh/etats/du-mois?mois=` : les états d'un mois.
+    pub async fn rh_etats_du_mois(&self, mois: NaiveDate) -> Result<Vec<EtatPayeurDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/etats/du-mois?mois={mois}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/etats/en-retard` : identifiants des états remis trop tard ou pas encore remis.
+    pub async fn rh_etats_en_retard(&self) -> Result<Vec<Uuid>, ApiError> {
+        self.appel(Methode::Get, "/rh/etats/en-retard", None).await
+    }
+
+    /// `GET /rh/etats/{id}/controle` : anomalies relevées avant l'arrêté.
+    pub async fn rh_controler_etat(&self, etat: Uuid) -> Result<Vec<ControleEtatDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/rh/etats/{etat}/controle"), None)
+            .await
+    }
+
+    /// `POST /rh/etats/{id}/arret` : arrête l'état (plus de modification ensuite).
+    pub async fn rh_arreter_etat(&self, etat: Uuid) -> Result<EtatPayeurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/arret"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/{id}/remise` : marque l'état remis au payeur, avec l'accusé s'il existe déjà.
+    pub async fn rh_remettre_etat(
+        &self,
+        etat: Uuid,
+        accuse_ref: Option<&str>,
+    ) -> Result<EtatPayeurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/remise"),
+            Some(json!({ "accuse_ref": accuse_ref })),
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/{id}/accuse` : enregistre l'accusé de réception du payeur.
+    pub async fn rh_accuser_etat(
+        &self,
+        etat: Uuid,
+        accuse_ref: &str,
+    ) -> Result<EtatPayeurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/accuse"),
+            Some(json!({ "accuse_ref": accuse_ref })),
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/{id}/rectificatif` : ouvre un état rectificatif d'un état remis.
+    pub async fn rh_rectifier_etat(&self, etat: Uuid) -> Result<EtatPayeurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/rectificatif"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /rh/etats/{id}/contestations` : contestations d'un état.
+    pub async fn rh_contestations_etat(
+        &self,
+        etat: Uuid,
+    ) -> Result<Vec<ContestationEtatDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/etats/{etat}/contestations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/contestations/{id}/traitement` : répond à une contestation.
+    pub async fn rh_traiter_contestation(
+        &self,
+        contestation: Uuid,
+        reponse: &str,
+    ) -> Result<ContestationEtatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/contestations/{contestation}/traitement"),
+            Some(json!({ "reponse": reponse })),
+        )
+        .await
+    }
+
+    /// `GET /rh/moi/etat-service?mois=` : mon état de service du mois, avant arrêté.
+    pub async fn rh_mon_etat_service(
+        &self,
+        mois: NaiveDate,
+    ) -> Result<Vec<MonEtatServiceDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/moi/etat-service?mois={mois}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/etats/{id}/contestations` : je conteste une ligne (ou l'état) qui me concerne.
+    pub async fn rh_contester_etat(
+        &self,
+        etat: Uuid,
+        ligne: Option<Uuid>,
+        objet: &str,
+    ) -> Result<ContestationEtatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/rh/etats/{etat}/contestations"),
+            Some(json!({ "ligne_id": ligne, "objet": objet })),
+        )
+        .await
+    }
+
+    // ───────────── RH25 : contrats de l'EPLE ─────────────
+
+    /// `GET /rh/suivis-publics?cadre=` : suivis des contrats publics, filtrés ou non par cadre.
+    pub async fn rh_suivis_publics(
+        &self,
+        cadre: Option<&str>,
+    ) -> Result<Vec<SuiviPublicDto>, ApiError> {
+        let chemin = match cadre {
+            Some(c) => format!("/rh/suivis-publics?cadre={c}"),
+            None => "/rh/suivis-publics".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /rh/suivis-publics/proches?au=&horizon_jours=` : caps des six ans proches.
+    pub async fn rh_caps_proches(
+        &self,
+        au: NaiveDate,
+        horizon_jours: u32,
+    ) -> Result<Vec<SuiviPublicDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/suivis-publics/proches?au={au}&horizon_jours={horizon_jours}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/suivis-publics/{id}` : renseigne le bilan de sortie, la proposition de CDI ou le crédit de formation.
+    pub async fn rh_maj_suivi_public(
+        &self,
+        suivi: Uuid,
+        bilan_sortie_le: Option<NaiveDate>,
+        cdi_propose_le: Option<NaiveDate>,
+    ) -> Result<SuiviPublicDto, ApiError> {
+        let mut corps = serde_json::Map::new();
+        if let Some(d) = bilan_sortie_le {
+            corps.insert("bilan_sortie_le".into(), json!(d));
+        }
+        if let Some(d) = cdi_propose_le {
+            corps.insert("cdi_propose_le".into(), json!(d));
+        }
+        self.appel(
+            Methode::Post,
+            &format!("/rh/suivis-publics/{suivi}"),
+            Some(Value::Object(corps)),
+        )
+        .await
+    }
+
+    /// `GET /rh/suivis-publics/{id}/aesh` : élèves accompagnés par un AESH (aucune donnée médicale).
+    pub async fn rh_aesh_eleves(&self, suivi: Uuid) -> Result<Vec<AeshEleveDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/suivis-publics/{suivi}/aesh"),
+            None,
+        )
+        .await
+    }
+
+    // ───────────── RH26 : agents de la collectivité ─────────────
+
+    /// `GET /rh/habilitations?expirent_avant=&au=` : habilitations, toutes ou seulement celles qui expirent bientôt.
+    pub async fn rh_habilitations(
+        &self,
+        au: NaiveDate,
+        expirent_avant: Option<NaiveDate>,
+    ) -> Result<Vec<HabilitationDto>, ApiError> {
+        let chemin = match expirent_avant {
+            Some(d) => format!("/rh/habilitations?au={au}&expirent_avant={d}"),
+            None => format!("/rh/habilitations?au={au}"),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /rh/epi-agents?seulement_a_renouveler=&au=` : équipements de protection remis.
+    pub async fn rh_epi_agents(
+        &self,
+        au: NaiveDate,
+        seulement_a_renouveler: bool,
+    ) -> Result<Vec<EpiDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/epi-agents?au={au}&seulement_a_renouveler={seulement_a_renouveler}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /rh/accidents-service?seulement_non_transmis=` : accidents de service déclarés.
+    pub async fn rh_accidents_service(
+        &self,
+        seulement_non_transmis: bool,
+    ) -> Result<Vec<AccidentServiceDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/accidents-service?seulement_non_transmis={seulement_non_transmis}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /rh/accidents-service/{id}/transmission?le=` : marque l'accident transmis à la collectivité.
+    pub async fn rh_transmettre_accident(
+        &self,
+        accident: Uuid,
+        le: NaiveDate,
+    ) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/accidents-service/{accident}/transmission?le={le}"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /rh/collectivite/export?mois=` : export mensuel des absences transmises à la collectivité.
+    pub async fn rh_export_collectivite(
+        &self,
+        mois: NaiveDate,
+    ) -> Result<ExportCollectiviteDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/rh/collectivite/export?mois={mois}"),
+            None,
+        )
+        .await
+    }
+}

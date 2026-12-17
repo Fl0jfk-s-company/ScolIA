@@ -44,6 +44,20 @@ pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
 pub const ENTRETIENS_RH: &str = "/web/rh/entretiens";
 /// Déclarations sociales nominatives (socle 49, RH17) : `paie.dsn.generer` ou `paie.dsn.deposer`.
 pub const DSN_PAIE: &str = "/web/paie/dsn";
+/// Rapports collectifs sous secret statistique (socle 49, RH9) : `rh.rapports`.
+pub const RAPPORTS_RH: &str = "/web/rh/rapports";
+/// Régimes d'engagement (socle 49, RH23) : `rh.regime.lire` ou `rh.regime.confirmer`.
+pub const REGIMES_RH: &str = "/web/rh/regimes";
+/// Mes engagements et qui me paie, sans montant (socle 49, RH23) : tout le personnel.
+pub const MES_ENGAGEMENTS_RH: &str = "/web/rh/mes-engagements";
+/// États vers les payeurs externes (socle 49, RH24) : `rh.etats.exporter`.
+pub const ETATS_PAYEURS_RH: &str = "/web/rh/etats-payeurs";
+/// Mon état de service du mois, avec contestation (socle 49, RH24) : tout le personnel.
+pub const MON_ETAT_SERVICE_RH: &str = "/web/rh/mon-etat-service";
+/// Contrats de l'EPLE : AED, AESH, PEC (socle 49, RH25) : `rh.public.gerer`.
+pub const CONTRATS_PUBLICS_RH: &str = "/web/rh/contrats-publics";
+/// Agents de la collectivité (socle 49, RH26) : `rh.collectivite.gerer`.
+pub const COLLECTIVITE_RH: &str = "/web/rh/collectivite";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
@@ -534,6 +548,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MES_VARIABLES_PAIE,
             NomIcone::Agenda,
         ));
+        v.push(entree(
+            "Mes engagements",
+            MES_ENGAGEMENTS_RH,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Mon état de service",
+            MON_ETAT_SERVICE_RH,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_recruter_rh() {
         v.push(entree("Recrutement RH", RECRUTEMENT_RH, NomIcone::Personne));
@@ -543,6 +567,37 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
         v.push(entree("DSN", DSN_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_lire_rapports_rh() {
+        v.push(entree("Rapports RH", RAPPORTS_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_lire_regimes_rh() {
+        v.push(entree(
+            "Régimes d'engagement",
+            REGIMES_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.peut_exporter_etats_rh() {
+        v.push(entree(
+            "États vers les payeurs",
+            ETATS_PAYEURS_RH,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.peut_gerer_contrats_publics_rh() {
+        v.push(entree(
+            "Contrats de l'EPLE",
+            CONTRATS_PUBLICS_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.peut_gerer_collectivite_rh() {
+        v.push(entree(
+            "Agents de la collectivité",
+            COLLECTIVITE_RH,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
         v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
@@ -854,6 +909,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_ENGAGEMENTS_RH,
+                MON_ETAT_SERVICE_RH,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -887,6 +944,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_ENGAGEMENTS_RH,
+                MON_ETAT_SERVICE_RH,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
@@ -916,6 +975,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_ENGAGEMENTS_RH,
+                MON_ETAT_SERVICE_RH,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS
@@ -981,6 +1042,8 @@ mod tests {
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
                 MES_VARIABLES_PAIE,
+                MES_ENGAGEMENTS_RH,
+                MON_ETAT_SERVICE_RH,
                 MES_DOCUMENTS,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,

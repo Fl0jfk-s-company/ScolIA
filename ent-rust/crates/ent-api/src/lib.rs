@@ -232,6 +232,7 @@ mod paie_rh25;
 mod paie_rh26;
 mod paie_rh8;
 mod paie_rh9;
+mod paie_rh_embauche;
 pub mod tenant;
 mod ui;
 

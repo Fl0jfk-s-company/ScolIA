@@ -6,3 +6,4 @@
 .rhe-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem; }
 .rhe-preuve { display: grid; gap: 0.5rem; max-width: 32rem; padding: 1rem; border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; }
 @media (max-width: 480px) { .rhe-ligne strong { min-width: 0; } }
+.rhe-export { margin: 0.5rem 0 0; padding: 0.75rem 1rem; overflow-x: auto; white-space: pre; border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; background: var(--ui-fond-attenue, #f9fafb); font-family: ui-monospace, monospace; font-size: 0.875rem; }

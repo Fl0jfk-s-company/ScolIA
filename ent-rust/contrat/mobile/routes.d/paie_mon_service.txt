@@ -1,0 +1,9 @@
+# Liste blanche des routes de « Mon service » (socle 49, lots RH3a, RH23, RH24, écran RH-M1) appelées par les applis.
+# Fixtures dans `contrat/mobile/paie_mon_service/`. Les formes des réponses sont vérifiées par `ent-types` (test `mon_service_mobile`) et décodées par
+# `PaieMonServiceTest` (Kotlin) et `PaieMonServiceTests` (Swift). Le serveur ne rend que les données du salarié connecté : ses compteurs, ses
+# engagements (jamais un montant), son état de service du mois. Une écriture seulement : contester une ligne de mon état de service.
+
+GET /rh/compteurs/moi
+GET /rh/moi/engagements
+GET /rh/moi/etat-service
+POST /rh/etats/{id}/contestations

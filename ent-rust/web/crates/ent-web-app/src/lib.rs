@@ -125,6 +125,13 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
                     <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
                     <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
+                    <Route path=path!("rh/rapports") view=modules::rh_rapports::PageRapportsRh/>
+                    <Route path=path!("rh/regimes") view=modules::rh_regimes::PageRegimes/>
+                    <Route path=path!("rh/mes-engagements") view=modules::rh_regimes::PageMesEngagements/>
+                    <Route path=path!("rh/etats-payeurs") view=modules::rh_etats_payeurs::PageEtatsPayeurs/>
+                    <Route path=path!("rh/mon-etat-service") view=modules::rh_etats_payeurs::PageMonEtatService/>
+                    <Route path=path!("rh/contrats-publics") view=modules::rh_contrats_publics::PageContratsPublics/>
+                    <Route path=path!("rh/collectivite") view=modules::rh_collectivite::PageCollectivite/>
                     <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                     <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
                     <Route path=path!("paie/recette") view=modules::paie_recette::PageRecettePaie/>

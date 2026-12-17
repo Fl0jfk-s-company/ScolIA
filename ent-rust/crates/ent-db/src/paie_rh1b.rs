@@ -58,7 +58,7 @@ fn controler_nature(n: &str) -> Result<(), EntDbError> {
     }
 }
 
-async fn attendues(
+pub(crate) async fn attendues(
     conn: &mut PgConnection,
     etab: Uuid,
     type_contrat: &str,
@@ -82,7 +82,7 @@ async fn attendues(
 
 /// Type du contrat qui régit le dossier à `jour` : le contrat vivant (préparé, signé, en cours) dont la période contient le
 /// jour, sinon le prochain à venir (dossier d'embauche). Jamais fourni par l'appelant : « complet » ne se contourne pas.
-async fn type_du_contrat(
+pub(crate) async fn type_du_contrat(
     conn: &mut PgConnection,
     etab: Uuid,
     salarie: Uuid,
@@ -103,7 +103,7 @@ async fn type_du_contrat(
     .ok_or_else(|| refus("aucun contrat en cours ou à venir : le dossier ne peut pas être évalué"))
 }
 
-async fn dossier(
+pub(crate) async fn dossier(
     conn: &mut PgConnection,
     etab: Uuid,
     salarie: Uuid,

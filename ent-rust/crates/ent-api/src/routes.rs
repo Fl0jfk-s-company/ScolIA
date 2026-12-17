@@ -1000,6 +1000,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh26::routes());
     let r = r.merge(crate::paie_rh8::routes());
     let r = r.merge(crate::paie_rh9::routes());
+    // Socle 49 (paie), RH2c : route PUBLIQUE du lien d'embauche (jeton nominatif à usage unique ; liste fermée de la matrice).
+    let r = r.merge(crate::paie_rh_embauche::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).

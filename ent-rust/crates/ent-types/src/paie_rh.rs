@@ -1052,6 +1052,19 @@ pub struct LienEmbaucheDto {
     pub expire_le: DateTime<Utc>,
 }
 
+/// Ce que voit une personne qui ouvre son lien d'embauche (route publique, sans session) : les pièces à fournir pour son contrat.
+/// Aucun nom, aucun identifiant de salarié, aucune rémunération ; seulement des natures de pièce.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EmbaucheOuvertDto {
+    pub type_contrat: String,
+    /// Pièces attendues pour ce type de contrat, avec leur caractère obligatoire.
+    pub pieces_attendues: Vec<PieceAttendueDto>,
+    /// Natures de pièce déjà au dossier.
+    pub deja_deposees: Vec<String>,
+    /// Pièces obligatoires qui manquent encore.
+    pub manquantes: Vec<String>,
+}
+
 /// Ligne du registre unique du personnel, dérivée des contrats (RR-09, RHP-131).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RegistreLigneDto {
@@ -1596,6 +1609,101 @@ mod variables_mobiles {
             salarie_id: u('5'),
             motif: "Je n'ai pas reçu d'avance ce mois-ci.".into(),
             etat: "ouverte".into(),
+            reponse: None,
+        };
+        assert_eq!(serde_json::to_value(&c).unwrap(), fixture("contestation"));
+    }
+}
+
+#[cfg(test)]
+mod mon_service_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(nom: &str) -> serde_json::Value {
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/paie_mon_service/{nom}.json"));
+        serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")))
+            .unwrap()
+    }
+
+    fn u(c: char) -> Uuid {
+        Uuid::parse_str(&format!(
+            "{0}-{1}-{1}-{1}-{2}",
+            c.to_string().repeat(8),
+            c.to_string().repeat(4),
+            c.to_string().repeat(12),
+        ))
+        .unwrap()
+    }
+
+    fn d(a: i32, m: u32, j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(a, m, j).unwrap()
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let soldes = vec![
+            SoldeDto { code: "cp".into(), libelle: "Congés payés".into(), unite: "jours".into(), solde_milli: 12_500 },
+            SoldeDto { code: "heures_annualisees".into(), libelle: "Heures annualisées".into(), unite: "heures".into(), solde_milli: -3_250 },
+        ];
+        assert_eq!(serde_json::to_value(&soldes).unwrap(), fixture("soldes"));
+        let engagements = vec![
+            MonEngagementDto {
+                nature_engagement: "aed".into(),
+                du: d(2026, 9, 1),
+                au: None,
+                regime_juridique: Some("droit_public_contractuel".into()),
+                payeur_type: Some("eple_mutualisateur".into()),
+                traitement: Some("suivi_etat".into()),
+                confirme: true,
+            },
+            MonEngagementDto {
+                nature_engagement: "maitre_contractuel".into(),
+                du: d(2026, 9, 1),
+                au: Some(d(2027, 8, 31)),
+                regime_juridique: None,
+                payeur_type: None,
+                traitement: None,
+                confirme: false,
+            },
+        ];
+        assert_eq!(serde_json::to_value(&engagements).unwrap(), fixture("engagements"));
+        let etat = vec![MonEtatServiceDto {
+            etat_id: u('8'),
+            mois: d(2026, 12, 1),
+            etat: "prepare".into(),
+            lignes: vec![
+                EtatPayeurLigneDto {
+                    id: u('9'),
+                    engagement_id: u('a'),
+                    nature_code: "absence".into(),
+                    du: d(2026, 12, 3),
+                    au: d(2026, 12, 4),
+                    heures_centiemes: None,
+                    quantite: None,
+                    origine: "absence_socle15".into(),
+                },
+                EtatPayeurLigneDto {
+                    id: u('b'),
+                    engagement_id: u('a'),
+                    nature_code: "suppleance".into(),
+                    du: d(2026, 12, 10),
+                    au: d(2026, 12, 10),
+                    heures_centiemes: Some(350),
+                    quantite: None,
+                    origine: "saisie".into(),
+                },
+            ],
+        }];
+        assert_eq!(serde_json::to_value(&etat).unwrap(), fixture("etat_service"));
+        let c = ContestationEtatDto {
+            id: u('c'),
+            etat_id: u('8'),
+            ligne_id: Some(u('9')),
+            objet: "J'étais présent le 4 décembre.".into(),
+            traitee: false,
             reponse: None,
         };
         assert_eq!(serde_json::to_value(&c).unwrap(), fixture("contestation"));
