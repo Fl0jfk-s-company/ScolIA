@@ -245,6 +245,7 @@ fn CarteEpreuve(
             {(prevue && session_active).then(|| view! {
                 <div class="exa-actions">
                     <LienBouton href=format!("/web/examens/epreuves/{id}") variante=Variante::Secondaire>"Salles et surveillances"</LienBouton>
+                    <LienBouton href=format!("/web/examens/epreuves/{id}/suivi") variante=Variante::Secondaire>"Fraudes, oraux et CCF"</LienBouton>
                     <Bouton variante=Variante::Secondaire libelle_accessible=format!("Public et candidats : {}", e.libelle)
                         on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
                         {move || if ouvert.get() { "Masquer le public" } else { "Public et candidats" }}

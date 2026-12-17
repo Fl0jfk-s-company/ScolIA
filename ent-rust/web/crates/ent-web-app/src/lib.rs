@@ -170,6 +170,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
                     <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
                     <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>
+                    <Route path=path!("examens/epreuves/:id/suivi") view=modules::examens_speciales::PageSuiviEpreuve/>
                     <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
                     <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
                     <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>

@@ -68,6 +68,10 @@ fn Contenu() -> impl IntoView {
             <ul class="exa-liens">
                 <li><a href=navigation::EXAMENS_CALENDRIER>"Calendrier national"</a></li>
                 <li><a href=navigation::EXAMENS_REGLAGES>"Règles et référentiels"</a></li>
+                <li><a href="/web/examens/tableau-de-bord">"Tableau de bord"</a></li>
+                <li><a href="/web/examens/centre">"Centre d'examen"</a></li>
+                <li><a href="/web/examens/certifications-passages">"Certifications (Pix, ASSR, PSC1…)"</a></li>
+                <li><a href="/web/examens/ceremonies">"Cérémonies de remise"</a></li>
             </ul>
         </nav>
         {move || match sessions.get() {
