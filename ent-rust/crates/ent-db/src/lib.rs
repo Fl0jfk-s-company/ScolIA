@@ -1238,6 +1238,9 @@ mod tests_examens_ex14;
 mod tests_examens_ex15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex16;
+#[cfg(all(test, feature = "labo"))]
+mod tests_examens_ex18;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7a;
