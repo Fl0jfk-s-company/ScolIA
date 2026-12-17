@@ -43,6 +43,7 @@ mod communication_suivi;
 mod competences;
 mod competences_suivi;
 mod comptabilite;
+mod comptabilite_achats;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
