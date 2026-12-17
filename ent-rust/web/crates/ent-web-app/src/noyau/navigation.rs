@@ -578,7 +578,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
-    if droits.personnel && moteur.peut_exporter_etats_rh() {
+    if droits.personnel && (moteur.peut_exporter_etats_rh() || moteur.peut_arreter_etats_rh()) {
         v.push(entree(
             "États vers les payeurs",
             ETATS_PAYEURS_RH,

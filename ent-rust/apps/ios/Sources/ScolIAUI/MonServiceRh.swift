@@ -53,7 +53,7 @@ struct EcranMonServiceRh: View {
                             ForEach(e.lignes) { l in
                                 let ligne = Ligne(titre: PaieMonService.phraseLigne(l), detail: nil, droite: nil)
                                 if PaieMonService.contestable(e) {
-                                    Button { aContester = (e, l) } label: { ligne }
+                                    Button { aContester = (e, l); cle = UUID().uuidString } label: { ligne }
                                         .accessibilityHint("Contester cette ligne")
                                 } else {
                                     ligne
@@ -116,6 +116,8 @@ struct EcranMonServiceRh: View {
     private func chargerEtat() async {
         guard let client = modele.client, !sansDossier else { return }
         etats = nil
+        aContester = nil
+        objet = ""
         do {
             etats = try await client.paieMonEtatService(mois)
         } catch ErreurApi.nonAuthentifie {
@@ -124,6 +126,7 @@ struct EcranMonServiceRh: View {
             etats = []
         } catch {
             if Task.isCancelled || error is CancellationError { return }
+            etats = [] // l'erreur s'affiche ; pas de rond de chargement perpétuel
             erreur = error.localizedDescription
         }
     }

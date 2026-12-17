@@ -37,7 +37,7 @@ pub fn PageEtatsPayeurs() -> impl IntoView {
             titre="États vers les payeurs externes".to_string()
             sous_titre="Les états de service que ScolIA prépare pour le rectorat, la DSDEN, l'EPLE mutualisateur ou la collectivité : une personne les remet.".to_string()
         />
-        {move || if droits.get().personnel && moteur.get().peut_exporter_etats_rh() {
+        {move || if droits.get().personnel && (moteur.get().peut_exporter_etats_rh() || moteur.get().peut_arreter_etats_rh()) {
             view! { <Contenu/> }.into_any()
         } else {
             view! { <AccesRefuse message="Cette page est réservée à qui prépare les états vers les payeurs."/> }.into_any()
@@ -173,7 +173,8 @@ fn Contenu() -> impl IntoView {
                                 let retard = e.en_retard || en_retard_ids.contains(&id);
                                 let titre = titre_etat(&e, &nom);
                                 let etat = e.etat.clone();
-                                let (c, a, r, ac, rec) = (peut_controler(&etat), peut_arreter(&etat), peut_remettre(&etat), peut_accuser(&etat), peut_rectifier(&etat));
+                                let peut_exporter = moteur.get().peut_exporter_etats_rh();
+                                let (c, a, r, ac, rec) = (peut_controler(&etat) && peut_exporter, peut_arreter(&etat), peut_remettre(&etat) && peut_exporter, peut_accuser(&etat) && peut_exporter, peut_rectifier(&etat) && peut_exporter);
                                 view! {
                                     <li class="rhe-ligne">
                                         <strong>{titre}</strong>
@@ -266,6 +267,7 @@ fn Contenu() -> impl IntoView {
                                                     return Err(ent_web_api::ApiError::Invalide("La réponse fait de 3 à 300 caractères.".to_string()));
                                                 }
                                                 session::client().rh_traiter_contestation(cid, texte.trim()).await?;
+                                                contestations.set(None);
                                                 Ok("Réponse enregistrée.".to_string())
                                             });
                                         })>"Répondre"</Bouton>
@@ -325,6 +327,7 @@ fn MonEtat() -> impl IntoView {
             Some(Ok(l)) => view! {
                 {l.into_iter().map(|e| {
                     let etat_id = e.etat_id;
+                    let contestable = peut_controler(&e.etat);
                     view! {
                         <section class="rhe-section">
                             <h2 class="vs-section-titre">{format!("{} — {}", mois_en_lettres(e.mois), libelle_etat(&e.etat))}</h2>
@@ -334,6 +337,7 @@ fn MonEtat() -> impl IntoView {
                                     view! {
                                         <li class="rhe-ligne">
                                             <span>{phrase_ligne(&l)}</span>
+                                            {contestable.then(|| view! {
                                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                                 let texte = objet.get_untracked();
                                                 ecriture.lancer(async move {
@@ -345,6 +349,7 @@ fn MonEtat() -> impl IntoView {
                                                     Ok("Contestation enregistrée : la gestion va vous répondre.".to_string())
                                                 });
                                             })>"Contester cette ligne"</Bouton>
+                                            })}
                                         </li>
                                     }
                                 }).collect_view()}

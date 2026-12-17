@@ -85,11 +85,19 @@ suspend fun ApiClient.paieMesCompteurs(): List<MonSolde> =
 
 /** Mes engagements et qui me paie, sans aucun montant. */
 suspend fun ApiClient.paieMesEngagements(): List<MonEngagement> =
-    get(CheminsPaieMonService.ENGAGEMENTS, ListSerializer(MonEngagement.serializer()))
+    try {
+        get(CheminsPaieMonService.ENGAGEMENTS, ListSerializer(MonEngagement.serializer()))
+    } catch (e: ErreurApi.Introuvable) {
+        emptyList() // le serveur répond 404 quand le salarié n'a aucun engagement
+    }
 
 /** Mon état de service d'un mois (premier jour du mois, `AAAA-MM-01`), avant arrêté. */
 suspend fun ApiClient.paieMonEtatService(mois: String): List<MonEtatService> =
-    get(CheminsPaieMonService.etatService(mois), ListSerializer(MonEtatService.serializer()))
+    try {
+        get(CheminsPaieMonService.etatService(mois), ListSerializer(MonEtatService.serializer()))
+    } catch (e: ErreurApi.Introuvable) {
+        emptyList() // 404 du serveur = aucun état préparé ce mois-ci
+    }
 
 /** Je conteste une ligne de mon état de service. `cle` : même intention rejouée = même clé d'idempotence. */
 suspend fun ApiClient.paieContesterEtat(etat: String, ligne: String?, objet: String, cle: String? = null): MaContestationEtat =

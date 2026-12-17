@@ -532,8 +532,14 @@ impl PgEnt {
             .await
             .is_err()
         {
-            self.fin_exiger(etab, actor, role, Action::RhRegimeLire)
-                .await?;
+            if self
+                .fin_exiger(etab, actor, role, Action::RhRegimeLire)
+                .await
+                .is_err()
+            {
+                self.fin_exiger(etab, actor, role, Action::RhRegimeConfirmer)
+                    .await?;
+            }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<(String, String, i64)> = sqlx::query_as(

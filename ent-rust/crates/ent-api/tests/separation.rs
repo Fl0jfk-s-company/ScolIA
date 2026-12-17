@@ -1462,8 +1462,6 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/preinscription/demarrer"),
     ("POST", "/preinscription/verifier"),
     ("POST", "/inscriptions/invitations/accepter"),
-    // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
-    // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
     // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
@@ -1475,6 +1473,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Lien d'embauche (socle 49, RH2c) : jeton nominatif à usage unique dans le corps (empreinte seule en base, expirant, journalisé,
     // débit limité par IP et par jeton) ; même réponse 404 pour tout lien refusé.
     ("POST", "/rh/embauche/ouvrir"),
+    // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
+    // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];

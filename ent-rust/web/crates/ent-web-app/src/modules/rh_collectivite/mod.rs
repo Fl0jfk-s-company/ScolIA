@@ -60,10 +60,8 @@ fn Contenu() -> impl IntoView {
         let _ = version.get();
         async move { session::client().rh_accidents_service(true).await }
     });
-    let export = LocalResource::new(move || {
-        let m = mois.get();
-        async move { session::client().rh_export_collectivite(m).await }
-    });
+    // Lecture journalisée côté serveur : elle ne part que sur un geste explicite, jamais au chargement.
+    let nb_lignes = RwSignal::new(None::<(chrono::NaiveDate, usize)>);
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="rhe-section" aria-labelledby="col-hab">
@@ -139,15 +137,17 @@ fn Contenu() -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| mois.update(|m| *m = mois_precedent(*m)))>"Mois précédent"</Bouton>
                 <strong>{move || mois_en_lettres(mois.get())}</strong>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| mois.update(|m| *m = mois_suivant(*m)))>"Mois suivant"</Bouton>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = mois.get_untracked();
+                    ecriture.lancer(async move {
+                        let x = session::client().rh_export_collectivite(m).await?;
+                        let n = x.lignes.len();
+                        nb_lignes.set(Some((m, n)));
+                        Ok(phrase_export(n))
+                    });
+                })>"Préparer l'export du mois"</Bouton>
             </div>
-            {move || match export.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement de l'export…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| export.refetch())/> }.into_any(),
-                Some(Ok(x)) => view! {
-                    <p>{phrase_export(x.lignes.len())}</p>
-                    {(!x.lignes.is_empty()).then(|| view! { <pre class="rhe-export" tabindex="0" aria-label="Contenu de l'export au format texte">{x.csv.clone()}</pre> })}
-                }.into_any(),
-            }}
+            {move || nb_lignes.get().filter(|(m, _)| *m == mois.get()).map(|(_, n)| view! { <p>{phrase_export(n)}</p> })}
         </section>
     }
 }

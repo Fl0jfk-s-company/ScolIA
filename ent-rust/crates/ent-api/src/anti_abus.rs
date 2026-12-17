@@ -226,6 +226,9 @@ fn reponse_limite(retry_after_secs: u64) -> Response {
 pub fn identifiant_limite(champ: &str, id: &str) -> String {
     if champ == "contact" {
         ent_db::droits_demandes::normaliser_contact(id)
+    } else if champ == "jeton" {
+        // Le gestionnaire retire les espaces autour du jeton : le seau doit en faire autant.
+        id.trim().to_string()
     } else {
         id.to_string()
     }

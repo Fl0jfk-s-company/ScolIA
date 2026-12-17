@@ -120,8 +120,14 @@ impl ApiClient {
         &self,
         au: NaiveDate,
     ) -> Result<Vec<MonEngagementDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/rh/moi/engagements?au={au}"), None)
+        // Le serveur répond 404 quand le salarié n'a aucun engagement : c'est une liste vide.
+        match self
+            .appel(Methode::Get, &format!("/rh/moi/engagements?au={au}"), None)
             .await
+        {
+            Err(ApiError::Introuvable(_)) => Ok(Vec::new()),
+            autre => autre,
+        }
     }
 
     // ───────────── RH24 : états vers les payeurs externes ─────────────
@@ -248,13 +254,15 @@ impl ApiClient {
         &self,
         contestation: Uuid,
         reponse: &str,
-    ) -> Result<ContestationEtatDto, ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/rh/etats/contestations/{contestation}/traitement"),
-            Some(json!({ "reponse": reponse })),
-        )
-        .await
+    ) -> Result<(), ApiError> {
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/rh/etats/contestations/{contestation}/traitement"),
+                Some(json!({ "reponse": reponse })),
+            )
+            .await?;
+        Ok(())
     }
 
     /// `GET /rh/moi/etat-service?mois=` : mon état de service du mois, avant arrêté.
@@ -262,12 +270,18 @@ impl ApiClient {
         &self,
         mois: NaiveDate,
     ) -> Result<Vec<MonEtatServiceDto>, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/rh/moi/etat-service?mois={mois}"),
-            None,
-        )
-        .await
+        // 404 du serveur = aucun état préparé ce mois-ci : une liste vide.
+        match self
+            .appel(
+                Methode::Get,
+                &format!("/rh/moi/etat-service?mois={mois}"),
+                None,
+            )
+            .await
+        {
+            Err(ApiError::Introuvable(_)) => Ok(Vec::new()),
+            autre => autre,
+        }
     }
 
     /// `POST /rh/etats/{id}/contestations` : je conteste une ligne (ou l'état) qui me concerne.

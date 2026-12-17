@@ -47,3 +47,10 @@ Section de « Mon compte » (personnel seulement, rien affiché sans dossier RH)
 - RH19a et validation de date DSN : autre fil.
 - Création et suivi de formations (RH8), saisie de lignes d'état à la main (`POST /rh/etats/{id}/lignes`), déclaration d'habilitations, d'EPI et d'accidents, déclaration d'un suivi public et affectation d'un AESH : routes existantes, formulaires non écrits (les écrans livrés couvrent le suivi et les échéances).
 - Valeurs réglementaires : inchangées, [NV] conservés.
+
+## Limites connues (contre-revue)
+
+- **Lien d'embauche à usage unique** : l'ouverture consomme le lien ; si la réponse se perd ou si la page est rechargée, la personne reçoit « lien invalide » et la RH doit en émettre un autre. Un lien valide refusé faute de contrat à venir n'est pas distinguable, côté personne, d'un lien invalide, et rien n'est journalisé dans ce cas (transaction annulée). À concevoir avec la page publique : jeton de consultation rejouable sur une courte fenêtre, et signal à la RH.
+- **Lignes sans identité** (régimes à examiner, contrats publics, collectivité) : les DTO ne portent que des identifiants, jamais affichés ; les lignes n'indiquent que la nature, le cadre ou la date. Il faut que le serveur expose un libellé (nom ou matricule, sous le droit de lecture RH) avant d'afficher les agents.
+- **Export collectivité** : l'écran ne lit l'export que sur geste (lecture journalisée) et n'affiche que le nombre de lignes ; le CSV (colonne agent = identifiant) n'est pas montré. Le téléchargement avec matricule reste à faire.
+- Mobile : un modèle `LigneEtatService` décode encore `engagement_id`, inutilisé ; une date impossible (31 février) s'affiche brute en Kotlin et normalisée en Swift. Sans effet fonctionnel.

@@ -82,11 +82,21 @@ public extension ApiClient {
     func paieMesCompteurs() async throws -> [MonSolde] { try await get(CheminsPaieMonService.compteurs) }
 
     /// Mes engagements et qui me paie, sans aucun montant.
-    func paieMesEngagements() async throws -> [MonEngagement] { try await get(CheminsPaieMonService.engagements) }
+    func paieMesEngagements() async throws -> [MonEngagement] {
+        do {
+            return try await get(CheminsPaieMonService.engagements)
+        } catch ErreurApi.introuvable {
+            return [] // le serveur répond 404 quand le salarié n'a aucun engagement
+        }
+    }
 
     /// Mon état de service d'un mois (premier jour du mois, `AAAA-MM-01`), avant arrêté.
     func paieMonEtatService(_ mois: String) async throws -> [MonEtatService] {
-        try await get(CheminsPaieMonService.etatService(mois))
+        do {
+            return try await get(CheminsPaieMonService.etatService(mois))
+        } catch ErreurApi.introuvable {
+            return [] // 404 du serveur = aucun état préparé ce mois-ci
+        }
     }
 
     /// Je conteste une ligne de mon état de service. `cle` : même intention rejouée = même clé d'idempotence.

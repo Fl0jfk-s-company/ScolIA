@@ -121,6 +121,10 @@ private fun EtatDuMois(modele: AppModele) {
     var cle by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var occupe by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(mois) {
+        contestee = null
+        objet = ""
+    }
     LaunchedEffect(client, mois, rechargement) {
         etats = null
         try {
@@ -204,7 +208,7 @@ private fun EtatDuMois(modele: AppModele) {
                 null,
                 null,
                 modifier = if (PaieMonService.contestable(e)) {
-                    Modifier.clickable(onClickLabel = "Contester cette ligne") { contestee = e to ligne }
+                    Modifier.clickable(onClickLabel = "Contester cette ligne") { contestee = e to ligne; cle = UUID.randomUUID().toString() }
                 } else {
                     Modifier
                 },
