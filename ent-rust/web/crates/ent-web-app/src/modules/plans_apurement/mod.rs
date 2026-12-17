@@ -33,7 +33,7 @@ fn echeancier(p: &PlanDto) -> impl IntoView {
             let manquee = e.manquee_le.is_some();
             view! {
                 <li>{format!("{} : {}", e.date_echeance.format("%d/%m/%Y"), euros(e.montant_centimes))}
-                    {manquee.then(|| " — non réglée")}</li>
+                    {manquee.then_some(" — non réglée")}</li>
             }
         })
         .collect_view()
