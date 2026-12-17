@@ -38,28 +38,42 @@ fn vide_en_none(t: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// Nettoie une cellule : espaces, guillemets de CSV et marque d'ordre des octets (BOM) d'un export de tableur.
+fn cellule(t: &str) -> &str {
+    t.trim_matches(|c: char| c == '\u{feff}' || c == '"' || c.is_whitespace())
+}
+
+/// Vrai si la ligne est un en-tête : sa première cellule commence par « ref » ou « réf » (insensible à la casse).
+fn est_entete(premiere: &str) -> bool {
+    let p = premiere.to_lowercase();
+    p.starts_with("ref") || p.starts_with("réf")
+}
+
 /// Lit le fichier collé : une ligne par contrat, champs séparés par `;`. Contrats : `référence;SIRET;diplôme;début;fin`.
-/// Assiduité : `référence;mois (AAAA-MM-JJ);jours d'absence`. La première ligne est ignorée si elle est un en-tête
-/// (`nature` « contrats » : début illisible ; « assiduite » : mois illisible). Aucune règle : le serveur contrôle SIRET, dates, etc.
+/// Assiduité : `référence;mois (AAAA-MM-JJ);jours d'absence`. Une première ligne dont la première cellule commence par
+/// « réf » est un en-tête et est ignorée ; toute autre ligne est lue strictement (aucune ligne n'est écartée en silence).
+/// Aucune règle métier : le serveur contrôle SIRET, dates, etc.
 pub fn lire_fichier(nature: &str, texte: &str) -> Result<Vec<LigneImportEnvoi>, String> {
     let mut lignes = Vec::new();
+    let mut premiere = true;
     for (i, brut) in texte.lines().enumerate() {
         let n = i + 1;
         if brut.trim().is_empty() {
             continue;
         }
-        let c: Vec<&str> = brut.split(';').collect();
+        let c: Vec<&str> = brut.split(';').map(cellule).collect();
         let champ = |k: usize| c.get(k).copied().unwrap_or("");
-        let reference = champ(0).trim().to_string();
+        if std::mem::take(&mut premiere) && est_entete(champ(0)) {
+            continue;
+        }
+        let reference = champ(0).to_string();
         if reference.is_empty() {
             return Err(format!("Ligne {n} : la référence du contrat est vide."));
         }
         let ligne = if nature == "assiduite" {
-            let absents = match champ(2).trim().parse::<i32>() {
-                Ok(j) => j,
-                Err(_) if n == 1 && lignes.is_empty() => continue,
-                Err(_) => return Err(format!("Ligne {n} : nombre de jours d'absence attendu.")),
-            };
+            let absents = champ(2)
+                .parse::<i32>()
+                .map_err(|_| format!("Ligne {n} : nombre de jours d'absence attendu."))?;
             LigneImportEnvoi {
                 reference,
                 siret: None,
@@ -70,9 +84,6 @@ pub fn lire_fichier(nature: &str, texte: &str) -> Result<Vec<LigneImportEnvoi>, 
                 jours_absents_cfa: Some(absents),
             }
         } else {
-            if n == 1 && lignes.is_empty() && champ(3).trim().parse::<NaiveDate>().is_err() {
-                continue;
-            }
             LigneImportEnvoi {
                 reference,
                 siret: vide_en_none(champ(1)),
@@ -249,11 +260,11 @@ fn Suite(import: Uuid) -> impl IntoView {
         </section>
         <section class="fgc-section" aria-labelledby="imp-eca">
             <h2 id="imp-eca" class="vs-section-titre">"Écarts avec ScolIA"</h2>
-            <p>"Ces écarts sont signalés, jamais appliqués : corrigez le contrat sur sa fiche si le fichier du CFA fait foi."</p>
+            <p>"Les écarts sont recalculés à chaque affichage, même après validation d'une ligne ; ils sont signalés, jamais appliqués : corrigez le contrat sur sa fiche si le fichier du CFA fait foi."</p>
             {move || match ecarts.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ecarts.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun écart" message="Le fichier est cohérent avec les contrats connus."/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun écart" message="Aucun écart n'est relevé à cet instant entre le fichier et les contrats de ScolIA."/> }.into_any(),
                 Some(Ok(l)) => l.into_iter().map(vue_ecart).collect_view().into_any(),
             }}
         </section>
