@@ -1661,7 +1661,7 @@ pub struct MotivationDsnBody {
     pub motif: String,
 }
 
-/// Corps de `POST /paie/dsn/{id}/deposer` : une motivation par code d'anomalie non bloquante (R-RH55).
+/// Corps de `POST /paie/dsn/{id}/depot` : une motivation par code d'anomalie non bloquante (R-RH55).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeposerDsnBody {

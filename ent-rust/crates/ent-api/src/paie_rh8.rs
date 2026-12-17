@@ -34,7 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/formations/{id}/attestation", post(h_rh_attester_formation_a))
         .route("/rh/formations/{id}/opco", post(h_rh_opco_formation_a))
         .route("/rh/formations/{id}/annulation", post(h_rh_annuler_formation_a))
-        .route("/rh/formations/plan/{id}", get(h_rh_plan_formation_a))
+        .route("/rh/formations/plan/{annee}", get(h_rh_plan_formation_a))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -372,7 +372,7 @@ async fn h_rh_annuler_formation_a(
         .map_err(map_db)
 }
 
-/// `GET /rh/formations/plan/{id}`
+/// `GET /rh/formations/plan/{annee}`
 async fn h_rh_plan_formation_a(
     State(st): State<AppState>,
     s: EntSession,

@@ -47,7 +47,7 @@ pub fn phrase_mois(annee: i32, mois: i32) -> String {
 
 /// Une DSN n'est déposable que sans anomalie bloquante et tant qu'elle n'est pas déjà déposée.
 pub fn deposable(etat: &str, bloquants: i32) -> bool {
-    matches!(etat, "generee" | "controlee") && bloquants == 0
+    etat == "controlee" && bloquants == 0
 }
 
 pub fn phrase_anomalies(bloquants: i32, non_bloquants: i32) -> String {
