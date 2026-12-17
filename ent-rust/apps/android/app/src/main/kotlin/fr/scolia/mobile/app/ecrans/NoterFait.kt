@@ -62,7 +62,6 @@ fun BoutonObservation(modele: AppModele, eleveId: String, nom: String) {
     }
     fun fermer() { ouvert = false; texte = ""; categorie = null; visibilite = null; sens = NoterFait.Sens.POSITIVE; tente = false; erreur = null; fait = false }
     val erreurTexte = NoterFait.erreurTexte(texte)
-    val intention = "observer:$eleveId"
 
     AlertDialog(
         properties = DIALOGUE_SECURISE,
@@ -115,7 +114,7 @@ fun BoutonObservation(modele: AppModele, eleveId: String, nom: String) {
                         erreur = null
                         portee.launch {
                             try {
-                                modele.cles.executer(intention) { k -> modele.client!!.noterFait(corps, k) }
+                                modele.cles.executer(NoterFait.intention(corps)) { k -> modele.client!!.noterFait(corps, k) }
                                 fait = true
                             } catch (e: ErreurApi.NonAuthentifie) {
                                 modele.sessionPerdue()

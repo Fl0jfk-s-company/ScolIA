@@ -113,7 +113,7 @@ private struct FormulaireObservation: View {
         erreur = nil
         defer { envoi = false }
         do {
-            _ = try await modele.cles.executer("observer:\(eleveId)") { k in try await modele.client!.noterFait(corps, cle: k) }
+            _ = try await modele.cles.executer(NoterFait.intention(corps)) { k in try await modele.client!.noterFait(corps, cle: k) }
             fait = true
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()

@@ -6,6 +6,11 @@ import Foundation
 /// l'établissement s'applique.
 public enum NoterFait {
     public static let texteMax = 300
+    /// Intention de l'envoi : la clé d'idempotence est gardée après une coupure, donc elle suit le contenu (un fait modifié est un autre fait).
+    public static func intention(_ c: ObservationBody) -> String {
+        "observer:\(c.eleves.joined(separator: ",")):\(c.sens)|\(c.categorieId ?? "")|\(c.visibleFamille.map { String($0) } ?? "nil")|\(c.texte)"
+    }
+
     public static let messageCoupure = "Le fait n'est peut-être pas parti. Réessaie : il ne sera pas noté deux fois."
 
     public enum Sens: String, CaseIterable, Sendable {

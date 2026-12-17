@@ -40,6 +40,10 @@ object NoterFait {
         return ObservationBody(listOf(eleveId), sens.code, categorieId, texte(texte), visibleFamille)
     }
 
+    /** Intention de l'envoi : la clé d'idempotence est gardée après une coupure, donc elle suit le contenu (un fait modifié est un autre fait). */
+    fun intention(c: ObservationBody): String =
+        "observer:${c.eleves.joinToString(",")}:${c.sens}|${c.categorieId.orEmpty()}|${c.visibleFamille}|${c.texte}"
+
     const val MESSAGE_COUPURE = "Le fait n'est peut-être pas parti. Réessaie : il ne sera pas noté deux fois."
 
     fun confirmation(sens: Sens, visibleFamille: Boolean?, nom: String): String {

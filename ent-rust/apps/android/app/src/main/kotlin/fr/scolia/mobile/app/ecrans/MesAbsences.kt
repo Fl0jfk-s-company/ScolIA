@@ -54,13 +54,13 @@ import kotlinx.coroutines.launch
 /** Déclaration de l'écran « Mes absences » (une ligne dans [RegistreEcrans]). */
 val ecranMesAbsences = EcranDeclare(fr.scolia.mobile.core.AbsencesPersonnel.MODULE_MES_ABSENCES) { m, _, _ -> EcranMesAbsences(m) }
 
-/** Geste de l'agent sur l'une de ses absences, en attente de sa confirmation. */
-private sealed interface Geste {
+/** GesteAbsence de l'agent sur l'une de ses absences, en attente de sa confirmation. */
+private sealed interface GesteAbsence {
     val absence: AbsencePersonnel
-    data class Annuler(override val absence: AbsencePersonnel) : Geste
-    data class Prolonger(override val absence: AbsencePersonnel) : Geste
-    data class Ecourter(override val absence: AbsencePersonnel) : Geste
-    data class Confirmer(override val absence: AbsencePersonnel) : Geste
+    data class Annuler(override val absence: AbsencePersonnel) : GesteAbsence
+    data class Prolonger(override val absence: AbsencePersonnel) : GesteAbsence
+    data class Ecourter(override val absence: AbsencePersonnel) : GesteAbsence
+    data class Confirmer(override val absence: AbsencePersonnel) : GesteAbsence
 }
 
 /**
@@ -78,15 +78,15 @@ fun EcranMesAbsences(modele: AppModele) {
     var fin by rememberSaveable { mutableStateOf("") }
     var heureDebut by rememberSaveable { mutableStateOf("") }
     var heureFin by rememberSaveable { mutableStateOf("") }
-    var nature by rememberSaveable { mutableStateOf<String?>(null) }
-    var texte by rememberSaveable { mutableStateOf("") }
+    var nature by remember { mutableStateOf<String?>(null) }
+    var texte by remember { mutableStateOf("") }
     var provisoire by rememberSaveable { mutableStateOf(false) }
     var tente by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var recu by remember { mutableStateOf<DeclarationAbsence?>(null) }
-    var geste by remember { mutableStateOf<Geste?>(null) }
+    var geste by remember { mutableStateOf<GesteAbsence?>(null) }
     var dateGeste by remember { mutableStateOf("") }
     var erreurGeste by remember { mutableStateOf<String?>(null) }
 
@@ -240,10 +240,10 @@ fun EcranMesAbsences(modele: AppModele) {
 
         geste?.let { g ->
             val titre = when (g) {
-                is Geste.Annuler -> "Annuler cette absence ?"
-                is Geste.Prolonger -> "Prolonger l'absence"
-                is Geste.Ecourter -> "Reprendre plus tôt"
-                is Geste.Confirmer -> "Confirmer cette absence ?"
+                is GesteAbsence.Annuler -> "Annuler cette absence ?"
+                is GesteAbsence.Prolonger -> "Prolonger l'absence"
+                is GesteAbsence.Ecourter -> "Reprendre plus tôt"
+                is GesteAbsence.Confirmer -> "Confirmer cette absence ?"
             }
             AlertDialog(
                 properties = DIALOGUE_SECURISE,
@@ -253,11 +253,11 @@ fun EcranMesAbsences(modele: AppModele) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(AbsencesPersonnel.periode(g.absence))
                         when (g) {
-                            is Geste.Annuler -> Text("Rien n'est supprimé : l'absence est marquée annulée et la direction en est informée. Possible seulement avant son début.")
-                            is Geste.Confirmer -> Text("Un collègue l'a signalée pour vous. Confirmez que vous êtes bien absent(e) ; vous précisez le motif ensuite avec la direction.")
-                            is Geste.Prolonger, is Geste.Ecourter -> OutlinedTextField(
+                            is GesteAbsence.Annuler -> Text("Rien n'est supprimé : l'absence est marquée annulée et la direction en est informée. Possible seulement avant son début.")
+                            is GesteAbsence.Confirmer -> Text("Un collègue l'a signalée pour vous. Confirmez que vous êtes bien absent(e) ; vous précisez le motif ensuite avec la direction.")
+                            is GesteAbsence.Prolonger, is GesteAbsence.Ecourter -> OutlinedTextField(
                                 dateGeste, { dateGeste = it.take(10) },
-                                label = { Text(if (g is Geste.Prolonger) "Nouveau dernier jour (JJ/MM/AAAA)" else "Dernier jour d'absence (JJ/MM/AAAA)") },
+                                label = { Text(if (g is GesteAbsence.Prolonger) "Nouveau dernier jour (JJ/MM/AAAA)" else "Dernier jour d'absence (JJ/MM/AAAA)") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("absence-geste-date"),
                             )
                         }
@@ -271,7 +271,7 @@ fun EcranMesAbsences(modele: AppModele) {
                         onClick = {
                             val id = g.absence.id
                             val corpsFin: ChangerFinAbsenceBody? = AbsencesPersonnel.corpsFin(dateGeste)
-                            if ((g is Geste.Prolonger || g is Geste.Ecourter) && corpsFin == null) {
+                            if ((g is GesteAbsence.Prolonger || g is GesteAbsence.Ecourter) && corpsFin == null) {
                                 erreurGeste = "Écrivez le jour comme 05/12/2026."
                                 return@TextButton
                             }
@@ -280,10 +280,10 @@ fun EcranMesAbsences(modele: AppModele) {
                                 AbsencesPersonnel.MESSAGE_COUPURE,
                                 {
                                     when (g) {
-                                        is Geste.Annuler -> modele.cles.executer("annuler:$id") { k -> client.annulerAbsence(id, k) }
-                                        is Geste.Confirmer -> modele.cles.executer("confirmer:$id") { k -> client.confirmerAbsence(id, cle = k) }
-                                        is Geste.Prolonger -> modele.cles.executer(AbsencesPersonnel.intentionChangerFin("prolonger", id, corpsFin!!)) { k -> client.prolongerAbsence(id, corpsFin, k) }
-                                        is Geste.Ecourter -> modele.cles.executer(AbsencesPersonnel.intentionChangerFin("ecourter", id, corpsFin!!)) { k -> client.ecourterAbsence(id, corpsFin, k) }
+                                        is GesteAbsence.Annuler -> modele.cles.executer("annuler:$id") { k -> client.annulerAbsence(id, k) }
+                                        is GesteAbsence.Confirmer -> modele.cles.executer("confirmer:$id") { k -> client.confirmerAbsence(id, cle = k) }
+                                        is GesteAbsence.Prolonger -> modele.cles.executer(AbsencesPersonnel.intentionChangerFin("prolonger", id, corpsFin!!)) { k -> client.prolongerAbsence(id, corpsFin, k) }
+                                        is GesteAbsence.Ecourter -> modele.cles.executer(AbsencesPersonnel.intentionChangerFin("ecourter", id, corpsFin!!)) { k -> client.ecourterAbsence(id, corpsFin, k) }
                                     }
                                 },
                                 { geste = null },
@@ -299,7 +299,7 @@ fun EcranMesAbsences(modele: AppModele) {
 }
 
 @Composable
-private fun CarteAbsence(a: AbsencePersonnel, surGeste: (Geste) -> Unit) {
+private fun CarteAbsence(a: AbsencePersonnel, surGeste: (GesteAbsence) -> Unit) {
     Card(Modifier.fillMaxWidth().testTag("absence-${a.id}")) {
         Column(Modifier.padding(12.dp).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(AbsencesPersonnel.titre(a), style = MaterialTheme.typography.titleMedium)
@@ -308,12 +308,12 @@ private fun CarteAbsence(a: AbsencePersonnel, surGeste: (Geste) -> Unit) {
             if (a.decision == "externe") Text("Décision de l'employeur ; l'établissement la prend en compte.", style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (AbsencesPersonnel.peutConfirmer(a)) OutlinedButton({ surGeste(Geste.Confirmer(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Confirmer") }
+            if (AbsencesPersonnel.peutConfirmer(a)) OutlinedButton({ surGeste(GesteAbsence.Confirmer(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Confirmer") }
             if (AbsencesPersonnel.peutChangerFin(a)) {
-                OutlinedButton({ surGeste(Geste.Prolonger(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Prolonger") }
-                OutlinedButton({ surGeste(Geste.Ecourter(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Reprendre plus tôt") }
+                OutlinedButton({ surGeste(GesteAbsence.Prolonger(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Prolonger") }
+                OutlinedButton({ surGeste(GesteAbsence.Ecourter(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Reprendre plus tôt") }
             }
-            if (AbsencesPersonnel.peutAnnuler(a)) OutlinedButton({ surGeste(Geste.Annuler(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Annuler") }
+            if (AbsencesPersonnel.peutAnnuler(a)) OutlinedButton({ surGeste(GesteAbsence.Annuler(a)) }, Modifier.heightIn(min = 48.dp)) { Text("Annuler") }
         }
     }
 }
