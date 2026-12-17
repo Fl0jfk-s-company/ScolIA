@@ -40,6 +40,10 @@ import fr.scolia.mobile.core.AbsencesPersonnel
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import kotlinx.coroutines.launch
+import fr.scolia.mobile.core.absencesAValider
+import fr.scolia.mobile.core.absencesEquipe
+import fr.scolia.mobile.core.refuserAbsence
+import fr.scolia.mobile.core.validerAbsence
 
 /** Déclaration de l'écran « Absences de l'équipe » (une ligne dans [RegistreEcrans]). */
 val ecranAbsencesEquipe = EcranDeclare(fr.scolia.mobile.core.AbsencesPersonnel.MODULE_EQUIPE) { m, _, _ -> EcranAbsencesEquipe(m) }

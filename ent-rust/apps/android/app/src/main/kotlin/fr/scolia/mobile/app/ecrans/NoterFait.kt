@@ -31,6 +31,8 @@ import fr.scolia.mobile.core.CategorieFait
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.NoterFait
 import kotlinx.coroutines.launch
+import fr.scolia.mobile.core.categoriesDiscipline
+import fr.scolia.mobile.core.noterFait
 
 /**
  * « Noter un fait » d'une ligne d'appel (discipline, socle 13, lot D1) : le professeur note en quelques secondes une

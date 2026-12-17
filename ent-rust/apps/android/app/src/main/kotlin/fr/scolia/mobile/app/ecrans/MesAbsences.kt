@@ -50,6 +50,13 @@ import fr.scolia.mobile.core.DeclarationAbsence
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import kotlinx.coroutines.launch
+import fr.scolia.mobile.core.annulerAbsence
+import fr.scolia.mobile.core.confirmerAbsence
+import fr.scolia.mobile.core.declarerAbsence
+import fr.scolia.mobile.core.ecourterAbsence
+import fr.scolia.mobile.core.mesAbsencesPersonnel
+import fr.scolia.mobile.core.naturesAbsence
+import fr.scolia.mobile.core.prolongerAbsence
 
 /** Déclaration de l'écran « Mes absences » (une ligne dans [RegistreEcrans]). */
 val ecranMesAbsences = EcranDeclare(fr.scolia.mobile.core.AbsencesPersonnel.MODULE_MES_ABSENCES) { m, _, _ -> EcranMesAbsences(m) }

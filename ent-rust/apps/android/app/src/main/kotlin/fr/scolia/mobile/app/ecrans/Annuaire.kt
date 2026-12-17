@@ -25,6 +25,8 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.Annuaire
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.annuaire
+import fr.scolia.mobile.core.mesServices
 
 /** Déclarations des écrans « Annuaire » et « Mon service » (une ligne chacune dans [RegistreEcrans]). */
 val ecranAnnuaire = EcranDeclare(fr.scolia.mobile.core.Annuaire.MODULE) { m, _, _ -> EcranAnnuaire(m) }
