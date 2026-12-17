@@ -1601,3 +1601,121 @@ mod variables_mobiles {
         assert_eq!(serde_json::to_value(&c).unwrap(), fixture("contestation"));
     }
 }
+
+// ── Lots RH17c et RH18c : déclarations DSN, anomalies, retours, taux de prélèvement à la source ──
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnomalieDsnBody {
+    pub code: String,
+    /// `bloquante` ou `non_bloquante`.
+    pub gravite: String,
+    pub rubrique: String,
+}
+
+/// Corps de `POST /paie/dsn` : le fichier a été généré et contrôlé par `ent-dsn` ; le serveur ne garde que ses métadonnées.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnregistrerDsnBody {
+    pub annee: i32,
+    pub mois: i32,
+    /// `mensuelle`, `arret`, `reprise` ou `fin_contrat`.
+    pub nature: String,
+    /// `normale`, `neant` ou `annule_remplace`.
+    pub type_declaration: String,
+    pub norme: String,
+    /// Rang du mois : 0 sauf annule et remplace.
+    #[serde(default)]
+    pub rang: i32,
+    #[serde(default)]
+    pub annule_remplace_id: Option<Uuid>,
+    #[serde(default)]
+    pub objet_id: Option<Uuid>,
+    pub empreinte: String,
+    /// `production` ou `test_editeur`.
+    pub environnement: String,
+    #[serde(default)]
+    pub anomalies: Vec<AnomalieDsnBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DsnDto {
+    pub id: Uuid,
+    pub annee: i32,
+    pub mois: i32,
+    pub nature: String,
+    pub type_declaration: String,
+    pub norme: String,
+    pub rang: i32,
+    pub etat: String,
+    pub environnement: String,
+    pub controle_bloquants: i32,
+    pub controle_non_bloquants: i32,
+    pub deposee_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotivationDsnBody {
+    pub code: String,
+    pub motif: String,
+}
+
+/// Corps de `POST /paie/dsn/{id}/deposer` : une motivation par code d'anomalie non bloquante (R-RH55).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeposerDsnBody {
+    pub deposee_le: NaiveDate,
+    #[serde(default)]
+    pub motivations: Vec<MotivationDsnBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnomalieRetourBody {
+    pub code: String,
+    /// `bloquante`, `non_bloquante` ou `information`.
+    pub gravite: String,
+    pub rubrique: String,
+    #[serde(default)]
+    pub salarie_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TauxPasBody {
+    pub salarie_id: Uuid,
+    pub taux_centiemes: i64,
+    pub date_effet: NaiveDate,
+}
+
+/// Corps de `POST /paie/dsn/{id}/retours`. Le serveur contrôle que le retour répond à cette déclaration (empreinte).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetourDsnBody {
+    /// `accuse`, `bilan`, `crm_nominatif` ou `crm_cotisations`.
+    pub nature: String,
+    pub empreinte_declaration: String,
+    pub recu_le: NaiveDate,
+    #[serde(default)]
+    pub objet_id: Option<Uuid>,
+    #[serde(default)]
+    pub anomalies: Vec<AnomalieRetourBody>,
+    #[serde(default)]
+    pub taux: Vec<TauxPasBody>,
+}
+
+/// Réponse : nouvel état de la déclaration et tâches à créer (libellés sans donnée personnelle).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetourDsnDto {
+    pub etat: String,
+    pub taches: Vec<TacheDsnDto>,
+    pub taux_enregistres: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TacheDsnDto {
+    pub libelle: String,
+    pub echeance: NaiveDate,
+    pub salarie_id: Option<Uuid>,
+}

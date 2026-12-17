@@ -1189,6 +1189,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     // chacun porte la liste COMPLÈTE des gestes du journal RH ; 3065 est le dernier à l'étendre.
     m!("3064_paie_rh8_entretiens_formation"),
     m!("3065_paie_rh26_agents_collectivite"),
+    // Socle 49 (paie), lots RH17b et RH17c (2997 : déclarations DSN, anomalies, retours, taux de prélèvement ; **fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2997_paie_rh17_dsn"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

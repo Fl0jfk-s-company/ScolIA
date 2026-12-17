@@ -535,6 +535,7 @@ mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
+mod paie_dsn;
 mod paie_rh11;
 mod paie_rh12;
 mod paie_rh12c;
@@ -1410,6 +1411,8 @@ mod tests_paie_moi;
 mod tests_paie_rh7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh21;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_dsn;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh11;
 #[cfg(all(test, feature = "labo"))]

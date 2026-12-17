@@ -317,6 +317,10 @@ pub enum Action {
     PaieCalculer,
     /// Valider la paie calculée (confirmation renforcée, jamais ses propres variables ; RHP-288).
     PaieValider,
+    /// Générer et enregistrer une DSN (mensuelle ou signalement) et voir ses anomalies (RH17c, RHP-292).
+    PaieDsnGenerer,
+    /// Déposer une DSN et importer ses retours (confirmation renforcée ; RHP-293, RHP-187).
+    PaieDsnDeposer,
     /// Préparer les états aux payeurs externes (mutualisateur, rectorat).
     RhEtatsExporter,
     /// Voir le régime de chaque engagement et ce que ScolIA fait pour lui.
@@ -1443,6 +1447,8 @@ impl Action {
         RhEtatArreter,
         RhPublicGerer,
         RhCollectiviteGerer,
+        PaieDsnGenerer,
+        PaieDsnDeposer,
         // Socle 48, lot CG1 (droits de la comptabilité, sans rôle par défaut).
         ComptabiliteLire,
         ComptabiliteSaisir,
@@ -1736,6 +1742,8 @@ impl Action {
             Self::PaieLireAgrege => "paie.lire_agrege",
             Self::PaieCalculer => "paie.calculer",
             Self::PaieValider => "paie.valider",
+            Self::PaieDsnGenerer => "paie.dsn.generer",
+            Self::PaieDsnDeposer => "paie.dsn.deposer",
             Self::RhEtatsExporter => "rh.etats.exporter",
             Self::RhRegimeLire => "rh.regime.lire",
             Self::RhRegimeConfirmer => "rh.regime.confirmer",
@@ -2198,6 +2206,8 @@ impl Action {
             Self::PaieLireAgrege => "Lire la masse salariale et les coûts agrégés (jamais nominatifs)",
             Self::PaieCalculer => "Lancer le calcul de la paie du mois et simuler un bulletin",
             Self::PaieValider => "Valider la paie calculée (confirmation renforcée)",
+            Self::PaieDsnGenerer => "Générer et enregistrer une DSN et voir ses anomalies",
+            Self::PaieDsnDeposer => "Déposer une DSN et importer ses retours (confirmation renforcée)",
             Self::RhEtatsExporter => "Préparer les états aux payeurs externes (mutualisateur, rectorat)",
             Self::RhRegimeLire => "Voir le régime de chaque engagement et ce que ScolIA fait pour lui",
             Self::RhRegimeConfirmer => "Confirmer, corriger ou changer le régime d'un engagement",
@@ -2750,6 +2760,8 @@ impl Action {
             | Self::PaieLireAgrege
             | Self::PaieCalculer
             | Self::PaieValider
+            | Self::PaieDsnGenerer
+            | Self::PaieDsnDeposer
             | Self::RhEtatsExporter
             | Self::RhRegimeLire
             | Self::RhRegimeConfirmer
@@ -5863,6 +5875,7 @@ mod f1_droits_fins {
     }
 
     /// Socle 49, lot RH0 : les 35 droits RH et paie (`49_PAIE.md` §22.1 ; 27 d'origine, 6 des lots RH23 à RH26, et paie.calculer et paie.valider du lot RH12b) existent, se relisent, n'admettent que
+    /// Socle 49, lot RH0 : les 29 droits RH et paie (`49_PAIE.md` §22.1) existent, se relisent, n'admettent que
     /// l'établissement, et aucun profil historique (administrateur compris) ne les détient par défaut : c'est
     /// un rôle paramétré (D-017), accordé par l'administrateur, qui les ouvre.
     #[test]
@@ -5873,6 +5886,7 @@ mod f1_droits_fins {
             .filter(|a| a.code().starts_with("rh.") || a.code().starts_with("paie."))
             .collect();
         assert_eq!(rh.len(), 35, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
+        assert_eq!(rh.len(), 29, "{:?}", rh.iter().map(|a| a.code()).collect::<Vec<_>>());
         let mut vus = std::collections::HashSet::new();
         for a in &rh {
             assert!(vus.insert(a.code()), "doublon {}", a.code());
@@ -5919,6 +5933,7 @@ mod f1_droits_fins {
             Action::PaieArreter, Action::PaieExporter, Action::PaieIbanValider, Action::PaieBulletinsLire,
             Action::PaieVariablesDecider, Action::PaiePayer, Action::RhContratSigner, Action::RhDisciplinaire,
             Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieCalculer, Action::PaieValider,
+            Action::PaieLireAgrege, Action::RhRegistreLire, Action::PaieDsnGenerer, Action::PaieDsnDeposer,
         ] {
             assert!(a.accordee_par().is_empty(), "{} ne s'obtient par aucun autre droit", a.code());
         }
