@@ -476,8 +476,12 @@ fn vue_dto(v: ent_db::brouillons::BrouillonVue) -> BrouillonDto {
 async fn preparer_brouillon(
     State(state): State<AppState>,
     session: EntSession,
+    headers: HeaderMap,
     Json(b): Json<PreparerBody>,
 ) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
     let parametres = b
         .parametres
         .into_iter()

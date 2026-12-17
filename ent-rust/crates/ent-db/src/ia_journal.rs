@@ -188,8 +188,7 @@ pub async fn ia_journal_ecrire(
     for (s, n) in &e.donnees {
         sqlx::query(
             "INSERT INTO ent_ia_journal_donnee (etablissement_id, journal_id, classe_sensibilite, nb_elements) VALUES ($1,$2,$3,$4)
-             ON CONFLICT (etablissement_id, journal_id, classe_sensibilite) DO UPDATE
-                SET nb_elements = ent_ia_journal_donnee.nb_elements",
+             ON CONFLICT (etablissement_id, journal_id, classe_sensibilite) DO NOTHING",
         )
         .bind(etab)
         .bind(id)

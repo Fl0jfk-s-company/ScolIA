@@ -148,6 +148,6 @@ $$;
 ALTER TABLE public.ent_journal_modif ADD COLUMN IF NOT EXISTS origine TEXT;
 ALTER TABLE public.ent_journal_modif DROP CONSTRAINT IF EXISTS ent_journal_modif_origine_chk;
 ALTER TABLE public.ent_journal_modif ADD CONSTRAINT ent_journal_modif_origine_chk
-    CHECK (origine IS NULL OR origine ~ '^(assistant|palette|regle|controle):[0-9a-f-]{36}$');
+    CHECK (origine IS NULL OR origine ~ '^(assistant|palette|regle|controle):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 SELECT ent_rls_poser(ARRAY['ent_ia_journal', 'ent_ia_journal_capacite', 'ent_ia_journal_donnee', 'ent_ia_journal_alerte']);

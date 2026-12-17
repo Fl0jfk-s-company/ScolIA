@@ -365,11 +365,11 @@ impl PgEnt {
         if vue.etat != Etat::Propose {
             return Err(conflit("ce brouillon n'est plus confirmable"));
         }
-        let niveau = NiveauConfirmation::depuis(&vue.niveau)
-            .ok_or(EntDbError::SaisieInvalide("niveau de brouillon inconnu"))?;
-        if niveau == NiveauConfirmation::N3 && !authentification_forte {
+        if matches!(role, "parent" | "eleve") {
             return Err(EntDbError::Forbidden);
         }
+        let niveau_fige = NiveauConfirmation::depuis(&vue.niveau)
+            .ok_or(EntDbError::SaisieInvalide("niveau de brouillon inconnu"))?;
         let commande = CommandeIa::depuis_code(&vue.commande_code)
             .ok_or_else(|| conflit("commande retirée : brouillon non exécutable"))?;
 
@@ -414,6 +414,12 @@ impl PgEnt {
             }
         }
 
+        // Le plancher de l'établissement peut avoir monté depuis la préparation : on prend le plus haut des deux.
+        let niveau = niveau_fige.max(self.ia_niveau_exige(&mut tx, etab, commande).await?);
+        if niveau == NiveauConfirmation::N3 && !authentification_forte {
+            return Err(EntDbError::Forbidden);
+        }
+
         // Re-vérification : l'état simulé d'aujourd'hui doit donner la même empreinte que celle montrée.
         let ctx = ContexteCommande {
             etab,
@@ -441,12 +447,14 @@ impl PgEnt {
         }
 
         // Exécution : propose → confirme → execute, fait, journal métier et journal de l'IA dans la même transaction.
-        let retenus: Vec<i16> = vue
-            .elements
-            .iter()
-            .filter(|e| e.retenu)
-            .map(|e| e.rang)
-            .collect();
+        let retenus: Vec<i16> = sqlx::query_scalar(
+            "SELECT rang FROM ent_brouillon_element WHERE etablissement_id = $1 AND brouillon_id = $2 AND retenu ORDER BY rang",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let resultat = executer_en_transaction(
             &mut tx,
             commande,
@@ -529,12 +537,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE ent_brouillon_element SET retenu = $4, motif_ecart = CASE WHEN $4 THEN NULL ELSE 'decoche_par_la_personne' END
-              WHERE etablissement_id = $1 AND brouillon_id = $2 AND rang = $3",
+              WHERE etablissement_id = $1 AND brouillon_id = $2 AND rang = $3
+                AND EXISTS (SELECT 1 FROM ent_brouillon_action b WHERE b.etablissement_id = $1 AND b.id = $2
+                              AND b.auteur_user_id = $5 AND b.etat = 'propose' AND b.expire_le > now())",
         )
         .bind(etab)
         .bind(id)
         .bind(rang)
         .bind(retenu)
+        .bind(acteur)
         .execute(&mut *tx)
         .await
         .map_err(db)?
