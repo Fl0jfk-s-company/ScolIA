@@ -1378,6 +1378,7 @@ mod tests_paie_rh2;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh23;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2c;
