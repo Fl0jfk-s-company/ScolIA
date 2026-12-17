@@ -60,6 +60,16 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // héritées en clair restent lisibles et sont reprises par `rechiffrer_champs_sensibles`.
     ("ent_eleve_dispositif", &["libelle"]),
     ("ent_inc_besoin_signale", &["texte"]),
+    // Socle 36, lot SO2 : texte d'une version d'information préoccupante ou de signalement (toujours scellé ; clé de l'usage).
+    ("ent_ip_version", &["texte"]),
+    // Socle 36, lot SO3 : texte d'une préoccupation et de ses compléments (toujours scellé).
+    ("ent_sui_preoccupation", &["texte"]),
+    ("ent_sui_preoccupation_ajout", &["texte"]),
+    // Socle 36, lot SO4 : message facultatif d'une demande d'élève et réponses du destinataire (toujours scellés).
+    ("ent_sui_demande", &["message"]),
+    ("ent_sui_demande_suite", &["texte"]),
+    // Socle 36, lot SO5 : communication du psychologue à un titulaire (toujours scellée).
+    ("ent_sui_communication", &["texte"]),
     ("ent_inc_collectif_eleve", &["bilan"]),
     ("ent_inc_inclusion_bilan", &["texte"]),
     ("ent_inc_note_accompagnement", &["texte"]),
@@ -73,6 +83,7 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 2, lot E7 : motif d'une confidentialité renforcée, valeurs des versions d'identité sensibles
     // non courantes (une ligne scellée par champ).
     ("ent_eleve_confidentialite", &["motif_scelle"]),
+    ("ent_eleve_lien_decision", &["motif_scelle"]),
     ("ent_eleve_identite_scellee", &["valeur_scellee"]),
     ("ent_personne_version", &["valeurs_anterieures"]),
     (
@@ -84,6 +95,14 @@ pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     // Socle 49, lot RH1a : NIR et IBAN d'un salarié, IBAN d'une demande en attente (toujours scellés à l'écriture).
     ("ent_rh_salarie", &["nir_chiffre", "iban_chiffre"]),
     ("ent_rh_salarie_iban_demande", &["iban_chiffre"]),
+    // Socle 48, lot CG5 : IBAN, BIC et titulaire d'un fournisseur (toujours scellés à l'écriture).
+    ("ent_cg_fournisseur_banque", &["iban_chiffre", "bic_chiffre", "titulaire_chiffre"]),
+    // Socle 48, lot CG7a : compte émetteur des virements et fichier de virement généré (scellés à l'écriture).
+    ("ent_cg_virement_emetteur", &["iban_chiffre", "bic_chiffre", "titulaire_chiffre"]),
+    ("ent_cg_lot_paiement", &["fichier_chiffre"]),
+    // Socle 19, lot AG4 : motif libre d'un rendez-vous et suite rédigée par l'hôte (privée à son service).
+    ("ent_agenda_rdv", &["motif_detail"]),
+    ("ent_agenda_rdv_suite", &["texte"]),
 ];
 
 /// Coffre des champs sensibles (clone bon marché).

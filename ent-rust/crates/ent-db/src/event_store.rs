@@ -174,13 +174,18 @@ pub(crate) fn aggregate_str(a: AggregateKind) -> &'static str {
         AggregateKind::Voyage => "voyage",
         AggregateKind::AgendaEvenement => "agenda_evenement",
         AggregateKind::AgendaReservation => "agenda_reservation",
+        AggregateKind::AgendaRdv => "agenda_rdv",
+        AggregateKind::AgendaCampagne => "agenda_campagne",
         AggregateKind::Stage => "stage",
         AggregateKind::Demande => "demande",
         AggregateKind::Documents => "documents",
         AggregateKind::Espace => "espace",
         AggregateKind::Discipline => "discipline",
+        AggregateKind::Examen => "examen",
+        AggregateKind::Orientation => "orientation",
         AggregateKind::Accueil => "accueil",
         AggregateKind::Conseil => "conseil",
+        AggregateKind::Apprentissage => "apprentissage",
     }
 }
 
@@ -250,13 +255,18 @@ pub(crate) fn parse_aggregate(s: &str) -> AggregateKind {
         "voyage" => AggregateKind::Voyage,
         "agenda_evenement" => AggregateKind::AgendaEvenement,
         "agenda_reservation" => AggregateKind::AgendaReservation,
+        "agenda_rdv" => AggregateKind::AgendaRdv,
+        "agenda_campagne" => AggregateKind::AgendaCampagne,
         "stage" => AggregateKind::Stage,
         "demande" => AggregateKind::Demande,
         "documents" => AggregateKind::Documents,
         "espace" => AggregateKind::Espace,
         "discipline" => AggregateKind::Discipline,
+        "examen" => AggregateKind::Examen,
+        "orientation" => AggregateKind::Orientation,
         "accueil" => AggregateKind::Accueil,
         "conseil" => AggregateKind::Conseil,
+        "apprentissage" => AggregateKind::Apprentissage,
         _ => AggregateKind::Eleve,
     }
 }

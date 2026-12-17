@@ -70,7 +70,6 @@ data class Espace(
  * (D-003, D-017). Un module affiché à tort renverra 403, géré proprement.
  */
 object Capacites {
-    private const val PORTEE_ETABLISSEMENT = "etablissement"
     private val PORTEES_ENSEIGNANT = setOf("mes_classes", "mes_groupes")
 
     fun espacePour(me: Me, droits: List<Droit>): Espace {
@@ -116,9 +115,13 @@ object Capacites {
                 // Structure (socle 5) : « mes cours et mes groupes » en lecture ; aucune gestion de structure sur mobile (D-003).
                 if (enseigne) m += Module.MES_CLASSES
             }
+        val enseigne = profil == Profil.PERSONNEL && droits.any { it.portee in PORTEES_ENSEIGNANT }
+        val visibles = linkedSetOf<Module>()
+        // Les déclarations sont jugées dans l'ordre d'affichage ; une règle peut lire celles déjà retenues.
+        for (d in RegistreModules.declarations.sortedBy { it.module.ordre }) {
+            if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles))) visibles += d.module
         }
-        m += Module.PROFIL
-        return Espace(profil, ordreNavigation(m.sortedBy { it.ordinal }), false, enseigne)
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */
@@ -131,14 +134,9 @@ object Capacites {
         }
     }
 
-    /** Les actions du quotidien d'abord (appel pour un professeur, absences pour une famille). */
+    /** Les actions du quotidien d'abord (priorité déclarée par le module), « Mon compte » toujours en dernier. */
     private fun ordreNavigation(modules: List<Module>): List<Module> {
-        val prioritaires = listOf(
-            Module.ACCUEIL, Module.APPEL, Module.VIE_SCOLAIRE, Module.ABSENCES,
-            Module.MESSAGERIE, Module.NOTES, Module.EDT, Module.AGENDA, Module.SAISIE_NOTES, Module.SIGNALER, Module.MATERIEL,
-        )
-        val tri = modules.sortedBy { mod -> prioritaires.indexOf(mod).let { if (it < 0) Int.MAX_VALUE else it } }
-        // « Mon compte » toujours en dernier.
+        val tri = modules.sortedBy { mod -> RegistreModules.priorite(mod) ?: Int.MAX_VALUE }
         return tri.filter { it != Module.PROFIL } + modules.filter { it == Module.PROFIL }
     }
 }

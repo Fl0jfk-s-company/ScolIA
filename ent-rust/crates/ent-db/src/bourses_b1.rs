@@ -103,7 +103,7 @@ pub(crate) async fn notifier_decision(
          UNION
          SELECT ec.user_id, false FROM ent_eleve_compte ec JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
           WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2
-            AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date",
+            AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())",
     )
     .bind(etab)
     .bind(eleve)
@@ -159,7 +159,7 @@ impl PgEnt {
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                                   JOIN ent_eleve m ON m.etablissement_id = ec.etablissement_id AND m.id = ec.eleve_id
                                  WHERE ec.etablissement_id = d.etablissement_id AND ec.eleve_id = d.eleve_id AND ec.user_id = $2
-                                   AND m.date_naissance IS NOT NULL AND m.date_naissance <= (ent_aujourdhui() - interval '18 years')::date))
+                                   AND ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut, ent_aujourdhui())))
               ORDER BY c.annee_scolaire DESC, e.nom, e.prenom, d.id
               LIMIT 200",
         )

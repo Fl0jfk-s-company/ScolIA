@@ -14,10 +14,16 @@ import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.EntreeCache
+import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.LecteurHorsLigne
+import fr.scolia.mobile.core.InvitationAgentAcceptation
+import fr.scolia.mobile.core.InvitationAgentAcceptee
+import fr.scolia.mobile.core.InvitationAgentApercu
 import fr.scolia.mobile.core.LecteurRattachement
+import fr.scolia.mobile.core.ParcoursInvitation
 import fr.scolia.mobile.core.PasskeyChallenge
 import fr.scolia.mobile.core.Rattachement
 import fr.scolia.mobile.core.ServiceConnexion
@@ -66,6 +72,15 @@ private class Preferences(context: Context) {
         set(v) = p.edit().putString("email", v).apply()
 }
 
+/** Invitation d'agent ouverte par un lien (MB3c) : le jeton ne vit qu'en mémoire, jamais sur disque. */
+data class InvitationEnCours(
+    val jeton: String,
+    val apercu: InvitationAgentApercu? = null,
+    val acceptee: InvitationAgentAcceptee? = null,
+) {
+    override fun toString() = "InvitationEnCours(<masqué>)"
+}
+
 /** État global de l'appli : établissement actif, session, verrou. */
 class AppModele(app: Application) : AndroidViewModel(app) {
     private val prefs = Preferences(app)
@@ -82,6 +97,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     var occupe by mutableStateOf(false)
         private set
     var erreur by mutableStateOf<String?>(null)
+    var invitation by mutableStateOf<InvitationEnCours?>(null)
+        private set
     /** M5 (MB1) : aucun code ni biométrie sur l'appareil ; la coquille l'affiche en bandeau. */
     var appareilSansVerrou by mutableStateOf(false)
     val dernierEmail: String? get() = prefs.dernierEmail
@@ -90,6 +107,40 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         private set
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
+
+    /**
+     * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
+     * (R-AS32). Lu au démarrage, réécrit après chaque geste ou envoi.
+     */
+    val journalAppel = JournalAppelHorsLigne()
+
+    fun enregistrerJournalAppel() {
+        if (journalAppel.nbEnAttente() == 0) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        val minuit = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        cache.ecrire(CLE_JOURNAL_APPEL, EntreeCache(journalAppel.exporter(), maintenant, minuit))
+    }
+
+    private fun relireJournalAppel() {
+        val e = cache.lire(CLE_JOURNAL_APPEL) ?: return
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+            return
+        }
+        try {
+            journalAppel.importer(e.json)
+        } catch (x: Exception) {
+            cache.effacer(CLE_JOURNAL_APPEL)
+        }
+    }
+
+    private fun effacerJournalAppel() {
+        journalAppel.toutEffacer()
+        cache.effacer(CLE_JOURNAL_APPEL)
+    }
     var lecteur: LecteurHorsLigne? = null
         private set
     private var service: ServiceConnexion? = null
@@ -106,6 +157,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     init {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
+        relireJournalAppel()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
             configurer(it)
@@ -163,8 +215,31 @@ class AppModele(app: Application) : AndroidViewModel(app) {
                 // M2 (MB1) : le code d'invitation n'est ni gardé ni envoyé tant que le serveur n'a pas de route
                 // d'activation par invitation ; l'activation du compte se fait sur le web (lien reçu).
                 choisir(ok)
+                // MB3c : un lien d'invitation d'agent (jeton de forme exacte) ouvre l'écran d'acceptation.
+                ok.invitation?.takeIf { ParcoursInvitation.jetonValide(it) }?.let { ouvrirInvitation(it.trim()) }
             }
         }
+    }
+
+    /** Aperçu sans effet de l'invitation ; toute invitation non valide reçoit la même réponse du serveur. */
+    fun ouvrirInvitation(jeton: String) {
+        invitation = InvitationEnCours(jeton)
+        action {
+            val a = client!!.consulterInvitationAgent(jeton)
+            invitation = InvitationEnCours(jeton, apercu = a)
+        }
+    }
+
+    /** Nouvelle identité : sans session. Identité existante : avec la session de ce compte et confirmation explicite. */
+    fun accepterInvitation(corps: InvitationAgentAcceptation) = action {
+        val inv = invitation ?: return@action
+        val r = client!!.accepterInvitationAgent(corps, authentifie = corps.confirmerRattachement)
+        invitation = inv.copy(acceptee = r)
+    }
+
+    fun fermerInvitation() {
+        invitation = null
+        erreur = null
     }
 
     fun choisir(r: Rattachement) {
@@ -184,6 +259,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             s?.deconnexion() // révocation côté serveur au mieux (le jeton est lu avant effacement)
             coffre.effacer()
+            effacerJournalAppel()
             cache.toutEffacer()
             MemoirePushPrefs(getApplication(), r.baseUrl).effacer()
         }
@@ -250,12 +326,14 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     }
 
     fun deconnexion() = action {
+        effacerJournalAppel()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
     }
 
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
+        effacerJournalAppel()
         service?.oublier()
         etat = EtatConnexion.Deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
@@ -281,3 +359,5 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
