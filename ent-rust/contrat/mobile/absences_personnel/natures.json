@@ -1,0 +1,97 @@
+{
+  "corps": [
+    {
+      "code": "asa_service",
+      "famille": "autorisation",
+      "libelle": "Autorisation d'absence (nécessités du service)",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": true
+    },
+    {
+      "code": "convenance",
+      "famille": "autorisation",
+      "libelle": "Convenance personnelle (sans solde)",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": true
+    },
+    {
+      "code": "retard",
+      "famille": "autre",
+      "libelle": "Retard (moins de 4 h, même jour)",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": true
+    },
+    {
+      "code": "enfant_malade",
+      "famille": "famille",
+      "libelle": "Garde d'enfant malade",
+      "piece_attendue": "justificatif",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "evenement_familial",
+      "famille": "famille",
+      "libelle": "Événement familial (décès, mariage, naissance…)",
+      "piece_attendue": "justificatif",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "greve",
+      "famille": "greve",
+      "libelle": "Grève",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "maternite_paternite",
+      "famille": "parentalite",
+      "libelle": "Congé de maternité, de paternité, d'adoption",
+      "piece_attendue": "justificatif",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "representation",
+      "famille": "representation",
+      "libelle": "Mandat syndical, représentation du personnel",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "accident_service",
+      "famille": "sante",
+      "libelle": "Accident du travail / de service",
+      "piece_attendue": "justificatif",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "maladie",
+      "famille": "sante",
+      "libelle": "Arrêt de travail (maladie)",
+      "piece_attendue": "arret",
+      "texte_libre_permis": false
+    },
+    {
+      "code": "convocation",
+      "famille": "service",
+      "libelle": "Convocation (examen, jury, rectorat, justice)",
+      "piece_attendue": "convocation",
+      "texte_libre_permis": true
+    },
+    {
+      "code": "formation",
+      "famille": "service",
+      "libelle": "Formation",
+      "piece_attendue": "convocation",
+      "texte_libre_permis": true
+    },
+    {
+      "code": "inconnue",
+      "famille": "autre",
+      "libelle": "Je préciserai plus tard",
+      "piece_attendue": "aucune",
+      "texte_libre_permis": false
+    }
+  ],
+  "route": "GET /personnels/absences/natures",
+  "statut": 200
+}
