@@ -115,6 +115,8 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
     let f = detail.fournisseur.clone();
     let id = f.id;
     let bloque = f.etat == "bloque";
+    let actif = f.etat == "actif";
+    let archivable = matches!(f.etat.as_str(), "actif" | "bloque");
     let gerer = move || moteur.get().a("fournisseurs.gerer");
     let valider_iban = move || moteur.get().a("fournisseurs.iban.valider");
     view! {
@@ -190,7 +192,7 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
                                 })
                             })>"Débloquer"</Bouton>
                         }.into_any()
-                    } else {
+                    } else if actif {
                         view! {
                             <ActionMotif id="fo-bloquer" libelle_bouton="Bloquer le fournisseur" libelle_motif="Motif du blocage" ecriture=ecriture
                                 action=Callback::new(move |m: String| {
@@ -200,13 +202,17 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
                                     })
                                 })/>
                         }.into_any()
+                    } else {
+                        ().into_any()
                     }}
+                    {archivable.then(|| view! {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
                             session::client().cg_archiver_fournisseur(id).await?;
                             Ok("Fournisseur archivé.".to_string())
                         })
                     })>"Archiver"</Bouton>
+                    })}
                 </div>
             })}
         </section>
@@ -286,11 +292,11 @@ fn ProposerIban(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     Err(m) => erreur.set(Some(m)),
                     Ok(b) => {
                         erreur.set(None);
+                        iban.set(String::new());
                         ecriture.lancer(async move {
                             let r = session::client().cg_proposer_iban(id, &b).await?;
                             let n = r.alertes.len();
                             alertes.set(r.alertes);
-                            iban.set(String::new());
                             Ok(if n == 0 { "IBAN proposé : contre-appel puis validation attendus.".to_string() }
                                else { format!("IBAN proposé, {n} alerte(s) à lire.") })
                         })

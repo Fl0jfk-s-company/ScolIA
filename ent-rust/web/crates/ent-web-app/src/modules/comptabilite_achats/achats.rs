@@ -164,6 +164,7 @@ struct LigneSaisie {
     pu: RwSignal<String>,
     tva: RwSignal<String>,
     compte: RwSignal<String>,
+    categorie: RwSignal<String>,
 }
 
 impl LigneSaisie {
@@ -175,16 +176,23 @@ impl LigneSaisie {
             pu: RwSignal::new(String::new()),
             tva: RwSignal::new("20".to_string()),
             compte: RwSignal::new(String::new()),
+            categorie: RwSignal::new(String::new()),
         }
     }
     fn composer(&self) -> Result<LigneDemandeBody, String> {
-        composer_ligne_demande(
+        let mut l = composer_ligne_demande(
             &self.designation.get_untracked(),
             &self.quantite.get_untracked(),
             &self.pu.get_untracked(),
             &self.tva.get_untracked(),
             &self.compte.get_untracked(),
-        )
+        )?;
+        let cat = self.categorie.get_untracked();
+        if l.compte_numero.is_none() && cat.is_empty() {
+            return Err("Choisissez une catégorie d'achat ou saisissez un compte.".into());
+        }
+        l.categorie_code = Some(cat).filter(|c| !c.is_empty());
+        Ok(l)
     }
 }
 
@@ -198,6 +206,7 @@ fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
     let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
     let prochaine = RwSignal::new(1u32);
     let erreur = RwSignal::new(None::<String>);
+    let categories = LocalResource::new(|| async { session::client().cg_categories_achat().await });
     view! {
         <section aria-labelledby="ac-nouvelle">
             <h2 id="ac-nouvelle" class="vs-section-titre">"Nouvelle demande"</h2>
@@ -215,8 +224,15 @@ fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
                     <ChampTexte id=format!("ac-l-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
                     <ChampTexte id=format!("ac-l-pu-{}", l.cle) libelle="Prix unitaire HT (€)" valeur=l.pu inputmode="decimal"/>
                     <ChampTexte id=format!("ac-l-tva-{}", l.cle) libelle="TVA (%)" valeur=l.tva inputmode="decimal"/>
+                    {move || {
+                        let mut options = vec![(String::new(), "— choisir —".to_string())];
+                        if let Some(Ok(c)) = categories.get() {
+                            options.extend(c.into_iter().filter(|c| c.actif).map(|c| (c.code, c.libelle)));
+                        }
+                        view! { <Selection id=format!("ac-l-cat-{}", l.cle) libelle="Catégorie d'achat" valeur=l.categorie options=options/> }
+                    }}
                     <ChampTexte id=format!("ac-l-cpt-{}", l.cle) libelle="Compte (facultatif)" valeur=l.compte inputmode="numeric"
-                        aide="Laissé vide, le compte est celui de la catégorie d'achat."/>
+                        aide="Prime sur la catégorie si vous le saisissez."/>
                 </fieldset>
             </For>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
@@ -357,7 +373,7 @@ fn ActionDemande(
                 <summary>{libelle}</summary>
                 <ChampTexte id=format!("ac-derog-{id}") libelle="Dérogation à la règle des deux devis (facultatif)" valeur=derogation/>
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let m = Some(derogation.get_untracked().trim().to_string()).filter(|m| !m.is_empty());
+                    let m = Some(derogation.get_untracked().trim().chars().take(300).collect::<String>()).filter(|m| !m.is_empty());
                     ecriture.lancer(async move {
                         session::client().cg_soumettre_demande(id, m).await?;
                         Ok("Demande soumise à validation.".to_string())
@@ -413,7 +429,9 @@ fn NouvelleCommande(
                 Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| validees.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune demande validée à commander."</p> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(l)) => {
+                    cochees.set(Vec::new());
+                    view! {
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|d| {
                             let (id, texte) = (d.id, phrase_demande(&d));
@@ -428,7 +446,7 @@ fn NouvelleCommande(
                             view! { <li class="voy-ligne"><Case id=format!("ac-cmd-{id}") libelle=texte coche=coche/></li> }
                         }).collect_view()}
                     </ul>
-                }.into_any(),
+                }.into_any() }
             }}
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -466,6 +484,8 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
     let id = c.id;
     let ouverte = matches!(c.etat.as_str(), "emise" | "partielle");
     let envoyee = c.envoyee_le.is_some();
+    let emise = c.etat == "emise";
+    let soldable = !matches!(c.etat.as_str(), "close" | "annulee");
     let receptionnable = ouverte;
     let saisies: Vec<SaisieChamps> = detail
         .lignes
@@ -523,9 +543,9 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
                     </ul>
                 }.into_any()
             }}
-            {move || (moteur.get().a("achats.commander") && ouverte).then(|| view! {
+            {move || (moteur.get().a("achats.commander") && soldable).then(|| view! {
                 <div class="voy-ligne">
-                    {(!envoyee).then(|| view! {
+                    {(!envoyee && emise).then(|| view! {
                         <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             ecriture.lancer(async move {
                                 session::client().cg_envoyer_commande(id).await?;
@@ -533,6 +553,7 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
                             })
                         })>"Envoyer au fournisseur"</Bouton>
                     })}
+                    {emise.then(|| view! {
                     <ActionMotif id="ac-cmd-annuler" libelle_bouton="Annuler la commande" libelle_motif="Motif de l'annulation (l'engagement est libéré)" ecriture=ecriture
                         action=Callback::new(move |m: String| {
                             ecriture.lancer(async move {
@@ -540,6 +561,7 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
                                 Ok("Commande annulée, engagement libéré.".to_string())
                             })
                         })/>
+                    })}
                     <ActionMotif id="ac-cmd-solder" libelle_bouton="Solder le reliquat" libelle_motif="Motif (le reste ne sera pas livré)" ecriture=ecriture
                         action=Callback::new(move |m: String| {
                             ecriture.lancer(async move {

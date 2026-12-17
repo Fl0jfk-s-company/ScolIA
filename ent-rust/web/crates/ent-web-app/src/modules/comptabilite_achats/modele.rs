@@ -225,8 +225,8 @@ pub fn motif_obligatoire(m: &str) -> Result<String, String> {
     if m.is_empty() {
         return Err("Le motif est obligatoire.".into());
     }
-    if m.chars().count() > 500 {
-        return Err("Motif : 500 caractères au plus.".into());
+    if m.chars().count() > 300 {
+        return Err("Motif : 300 caractères au plus.".into());
     }
     Ok(m.to_string())
 }
