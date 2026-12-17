@@ -414,6 +414,17 @@ impl PgEnt {
                 if moyen != "especes" {
                     return Err(invalide("Seul un règlement en espèces entre en caisse."));
                 }
+                let (annule,): (i64,) = sqlx::query_as(
+                    "SELECT count(*) FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = $2",
+                )
+                .bind(etab)
+                .bind(rid)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if annule > 0 {
+                    return Err(conflit("Ce règlement est annulé : il n'entre pas en caisse."));
+                }
                 if b.montant_centimes.is_some_and(|m| m != montant) {
                     return Err(invalide("Le montant d'un encaissement est celui du règlement."));
                 }

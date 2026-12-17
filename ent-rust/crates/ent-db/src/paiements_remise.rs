@@ -57,6 +57,17 @@ impl PgEnt {
         if regs.iter().any(|(_, m, _)| m != "cheque") {
             return Err(invalide("Seuls des règlements en chèque se remettent par bordereau."));
         }
+        let (annules,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if annules > 0 {
+            return Err(conflit("Un de ces règlements est annulé : il ne se remet pas en banque."));
+        }
         let (deja,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_fin_remise_ligne WHERE etablissement_id = $1 AND reglement_id = ANY($2)",
         )
