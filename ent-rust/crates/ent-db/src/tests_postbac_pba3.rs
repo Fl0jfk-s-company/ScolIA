@@ -108,7 +108,7 @@ async fn bts_referentiel_exige_120_credits_et_se_fige_a_la_publication() {
     let (dir, parent) = (cast.direction.user_id, cast.parent_lea.user_id);
     donner(&ent, etab, dir, &["postbac.unites", "postbac.bts"]).await;
     let unite = unite_bts(&ent, etab, dir).await;
-    let spec = format!("S{}", &Uuid::new_v4().simple().to_string()[..6].to_uppercase());
+    let spec = format!("S{}", Uuid::new_v4().simple().to_string()[..6].to_uppercase());
     // Sans le droit, rien ne s'écrit.
     assert!(matches!(
         ent.bts_referentiels(etab, parent, "parent", Some(unite)).await,
@@ -144,7 +144,7 @@ async fn bts_habilitation_sans_chevauchement_et_mode_deduit_de_la_voie() {
     let dir = cast.direction.user_id;
     donner(&ent, etab, dir, &["postbac.unites", "postbac.bts"]).await;
     let unite = unite_bts(&ent, etab, dir).await;
-    let spec = format!("S{}", &Uuid::new_v4().simple().to_string()[..6].to_uppercase());
+    let spec = format!("S{}", Uuid::new_v4().simple().to_string()[..6].to_uppercase());
     let r = referentiel(&ent, etab, dir, unite, &spec).await;
     ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E1", "U1", 70, false, "ccf")).await.unwrap();
     ent.bts_epreuve_ajouter(etab, dir, "direction", r, &epreuve("E2", "U2", 50, false, "ponctuel")).await.unwrap();
