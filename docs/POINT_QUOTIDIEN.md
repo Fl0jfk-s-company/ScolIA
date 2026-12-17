@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-17 (jeudi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push et `merge_group`) ; pas de veille de PR par ce fil.
+
+**Sur ENT.** ENT = **c5311d08** (PR 626, socle 26 B2b : barème par campagne, cycle de l'accord, relances ; migration 2523 ; 7 h 58 UTC). **« ENT Rust » vert sur cette tête** (run de 14 h 39 UTC). **ENT est revenu au vert** : six têtes consécutives vertes depuis le rouge de fd6d5ff2 (hier 11 h 29 UTC) : 8d4692bc, 7367588e, 976795da, e0cc953f, 20124b61, c5311d08. Versées depuis hier soir : **618** (découpe d'ent-db, étape 1 : noyau `ent-db-noyau`), 620 (plafond de mémoire par cgroup pour les compilations lourdes), 622 (disque libéré avant les tests frontend, « No space left on device »), 623 (mobile : visiteurs, vie scolaire du jour, absences du personnel, annuaire, noter un fait, Android et iOS), 625 (socle 48, écrans CG-W1 et CG-W2 : fournisseurs, demandes, commandes, réceptions), 626.
+
+**Prêt mais pas encore sur ENT.** **73 PR ouvertes vers ENT, 39 hors brouillon** (62 et 28 hier). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : quatre entrées en attente (621, 505, 536, 628, runs `merge_group` lancés entre 16 h 29 et 17 h 32 UTC) ; la 624 a été éjectée (run rouge de 14 h 39 UTC). Sur la file, 621 avait échoué trois fois (nuit du 16 au 17, puis 6 h 19 UTC).
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le rouge d'ENT sur l'archive frontend (mémoire, puis disque) a été traité par les PR 620 et 622 ; le vert est revenu. Fragilité qui reste : la 621 a échoué trois fois dans la file, la 624 a été éjectée. Premier verdict à relever demain : les runs de la file pour 621, 505, 536 et 628.
+
+---
+
 ## 2026-12-16 (mercredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Reprise du point par un nouveau fil : le dépôt est passé de `Fl0jfk/ScolIA` à `Fl0jfk-s-company/ScolIA`, la branche par défaut est maintenant **ENT**, et ENT a une **file de versement GitHub** (merge queue, déclencheur `merge_group`, PR 616).
