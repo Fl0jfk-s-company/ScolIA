@@ -9,9 +9,10 @@ description = "Postgres local ENT — garde URL, migrations, repos socle élève
 [features]
 # Labo : cast Harry Potter, mot de passe public `LABO_PASSWORD`, scénarios.
 # DÉSACTIVÉE par défaut ; jamais dans l'image de production (L4).
-labo = []
+labo = ["ent-db-noyau/labo"]
 
 [dependencies]
+ent-db-noyau = { path = "../ent-db-noyau" }
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
@@ -55,5 +56,6 @@ url = "2"
 uuid = { workspace = true }
 
 [dev-dependencies]
+ent-db-noyau = { path = "../ent-db-noyau", features = ["test-support"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
