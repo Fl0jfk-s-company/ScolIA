@@ -368,6 +368,14 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Paiements (P1d) : enregistrer un règlement (guichet, chèques en série), imputer, émettre reçus et quittances.
+    PaiementsEncaisser,
+    /// Paiements (P1d) : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé) ★.
+    PaiementsAnnuler,
+    /// Paiements (P1d) : consulter les règlements, reçus et quittances.
+    PaiementsLire,
+    PaiementsParametrer,
+    PaiementsAttestation,
     /// Apprentissage (PBA9) : visites en entreprise, livret, entretiens tripartites et alertes de risque de rupture (coordinateur, formateur référent).
     ApprentissageLivret,
     /// Apprentissage (PBA10) : registre des dérogations de travaux réglementés, avis d'aptitude (fait daté sans contenu médical), référents.
@@ -1482,6 +1490,11 @@ impl Action {
         SuiviPastilleLire,
         SuiviStatistiquesLire,
         // Socle 51, lot PBA5 (sans rôle par défaut).
+        PaiementsEncaisser,
+        PaiementsAnnuler,
+        PaiementsLire,
+        PaiementsParametrer,
+        PaiementsAttestation,
         PostbacCrous,
         PostbacCrousSigner,
         ApprentissageContrats,
@@ -1778,6 +1791,11 @@ impl Action {
             Self::PostbacColles => "cpge.colles",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::PaiementsEncaisser => "paiements.encaisser",
+            Self::PaiementsAnnuler => "paiements.annuler",
+            Self::PaiementsLire => "paiements.lire",
+            Self::PaiementsParametrer => "paiements.parametrer",
+            Self::PaiementsAttestation => "paiements.attestation",
             Self::ApprentissageLivret => "apprentissage.livret",
             Self::ApprentissageDerogations => "apprentissage.derogations",
             Self::InteropCfa => "interop.cfa",
@@ -2234,6 +2252,11 @@ impl Action {
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::PaiementsEncaisser => "Paiements : enregistrer un règlement, l'imputer, émettre reçus et quittances",
+            Self::PaiementsAnnuler => "Paiements : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé)",
+            Self::PaiementsLire => "Paiements : consulter les règlements, reçus et quittances",
+            Self::PaiementsParametrer => "Paiements : régler le porte-monnaie de cantine (tarifs, seuil, plancher)",
+            Self::PaiementsAttestation => "Paiements : délivrer une attestation de paiement, de frais de garde, de situation ou un relevé pour un compte",
             Self::ApprentissageLivret => "Apprentissage : visites en entreprise, livret, entretiens tripartites, alertes de risque de rupture",
             Self::InteropCfa => "Apprentissage : échanges avec le CFA (export de l'assiduité, import de contrats en proposition, écarts)",
             Self::ApprentissageDerogations => "Apprentissage : dérogations de travaux réglementés, avis d'aptitude des mineurs, référents handicap et mobilité",
@@ -2499,6 +2522,12 @@ impl Action {
     pub fn accordee_par(self) -> &'static [Action] {
         match self {
             Self::FacturationLire => &[Self::FacturationGerer],
+            // Socle 25 (P1d) : mêmes détenteurs par défaut que la facturation (aucune rupture) ; le guichet encaisse et lit.
+            Self::PaiementsEncaisser => &[Self::FacturationGerer, Self::FacturationGuichet],
+            Self::PaiementsAnnuler => &[Self::FacturationGerer],
+            Self::PaiementsLire => &[Self::FacturationLire, Self::FacturationGerer, Self::FacturationGuichet],
+            Self::PaiementsParametrer => &[Self::FacturationGerer],
+            Self::PaiementsAttestation => &[Self::FacturationGerer, Self::FacturationGuichet],
             // F1 : lire tous les comptes inclut la vue guichet d'un compte.
             Self::FacturationGuichet => &[Self::FacturationLire, Self::FacturationGerer],
             // Socle 12 : faire l'appel de tout l'établissement inclut faire celui de ses séances.
@@ -2747,6 +2776,11 @@ impl Action {
             | Self::PostbacColles
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
+            | Self::PaiementsEncaisser
+            | Self::PaiementsAnnuler
+            | Self::PaiementsLire
+            | Self::PaiementsParametrer
+            | Self::PaiementsAttestation => &[Portee::Etablissement],
             | Self::ApprentissageLivret
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],

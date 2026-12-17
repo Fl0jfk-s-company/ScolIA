@@ -32,6 +32,8 @@ object RegistreModules {
         Visiteurs.DECLARATION,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
+        declarationPorteMonnaie,
+        declarationRecus,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
         DispensesPresenceModule.declaration,

@@ -30,6 +30,8 @@ public enum RegistreModules {
             .suiviPersonnel,
             Visiteurs.declaration,
             declarationNotifications,
+            declarationPorteMonnaie,
+            declarationRecus,
             declarationRencontres,
             DossierAssiduiteModule.declaration,
             DispensesPresenceModule.declaration,

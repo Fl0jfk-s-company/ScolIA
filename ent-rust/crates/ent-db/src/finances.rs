@@ -1723,6 +1723,24 @@ pub(crate) async fn lignes_annuelles(
             .find_map(|c| parts_par_cat.get(*c).filter(|v| !v.is_empty()))
             .map(|v| v.iter().filter(|p| p.rang == 1).map(|p| (p.foyer_id, p.part_bps)).collect())
             .unwrap_or_default();
+        // Socle 26, BA0 (BD-04, règle provisoire) : avec **plus d'un foyer payeur** sur la restauration ou l'internat, la
+        // bourse n'est jamais répartie entre eux (l'autre parent en profiterait, ou la moitié disparaîtrait) : aucune
+        // déduction automatique, une tâche à la comptabilité (« bénéficiaire à désigner », lot BA3).
+        if parts_bourse.len() > 1 && !bourses.is_empty() {
+            crate::facturation_payeurs::ouvrir_tache(
+                conn,
+                etab,
+                "part_non_couverte",
+                Some(eleve_id),
+                None,
+                Some("bourse"),
+                cal.premier_jour(),
+                "bourse non déduite : plusieurs foyers payeurs, bénéficiaire à désigner",
+                None,
+            )
+            .await?;
+        }
+        let bourses: Vec<(Uuid, String, i64)> = if parts_bourse.len() > 1 { Vec::new() } else { bourses };
         for (bourse_id, libelle, annuel) in bourses {
             let du = calcul::prorata(annuel, mois_dus, cal.nb_mois);
             for (foyer, part) in calcul::repartir(du, &parts_bourse) {

@@ -1071,6 +1071,20 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("2600_ia_reglages"),
     // Socle 26, lot B4 (2613 : échéances de versement d'une bourse à la famille ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2613_bourses_b4_echeances"),
+    // Socle 25, lot P1a (5500, plage 5500–5599 du socle 25) : caisses, sessions, mouvements, comptages (**fin de tableau**,
+    // règle 38). Ses fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("5500_paiements_p1a_caisses"),
+    // Socle 25, lot P1b (5501) : enveloppes de l'accueil (**fin de tableau**, règle 38). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("5501_paiements_p1b_enveloppes"),
+    // Socle 25, lot P1c (5502) : bordereaux de remise de chèques (**fin de tableau**, règle 38). `MIGRATION_TAG` inchangé.
+    m!("5502_paiements_p1c_remises"),
+    // Socle 25, lot P1d (5503) : contre-passation des encaissements, reçus et quittances stockés, annulation des règlements (**fin de
+    // tableau**, règle 38). Ses fonctions portent leur `search_path`. `MIGRATION_TAG` inchangé.
+    m!("5503_paiements_p1d_reglements"),
+    // Socle 25, lots P9 (5512) et P10 (5513) : porte-monnaie de cantine, attestations (**fin de tableau**, règle 38).
+    // Fonctions à `search_path` fixé. `MIGRATION_TAG` inchangé.
+    m!("5512_paiements_p9_porte_monnaie"),
+    m!("5513_paiements_p10_attestations"),
     // Socle 12, lot AS7a (2290 : retards, billets d'entrée numérotés, retards en lot ; **fin de tableau**, règle 38). Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2290_assiduite_as7_retards"),
     // Socle 38 examens, lot EX8 (2767, copies, répartition, anonymat ; **fin de tableau**, règle 38).
