@@ -1176,6 +1176,8 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2384_agenda_rdv"),
     m!("2385_agenda_campagne"),
     m!("2387_agenda_campagne_attente"),
+    // Socle 51, lot PBA3 (3023 : BTS : référentiel, habilitation de la formation, candidats, modes d'épreuve, bénéfices, pont EX11, crédits, attestation ; **fin de tableau**, règle 38). Plage 3022–3039 du socle 51. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("3023_postbac_pba3_bts"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un
