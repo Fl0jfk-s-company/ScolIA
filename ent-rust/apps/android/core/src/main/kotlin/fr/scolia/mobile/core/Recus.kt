@@ -42,7 +42,7 @@ data class RecuFamille(
 )
 
 /** Reçus et quittances des paiements reçus sur les comptes de la famille. Famille seulement. */
-val MODULE_MES_RECUS = Module("MES_RECUS", "Mes reçus", 236, "valide")
+val MODULE_MES_RECUS = Module("MES_RECUS", "Mes reçus", 108, "valide")
 
 val declarationRecus = declarer(MODULE_MES_RECUS) { it.profil == Profil.FAMILLE }
 

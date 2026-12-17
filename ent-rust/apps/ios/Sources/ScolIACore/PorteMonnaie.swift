@@ -57,7 +57,7 @@ public struct MonPorteMonnaie: Decodable, Equatable, Identifiable, Sendable {
 
 public extension Module {
     /// Porte-monnaie de cantine : élèves (leur solde) et familles.
-    static let porteMonnaie = Module(id: "porte_monnaie", titre: "Porte-monnaie cantine", ordre: 238, symbole: "eurosign.circle")
+    static let porteMonnaie = Module(id: "porte_monnaie", titre: "Porte-monnaie cantine", ordre: 107, symbole: "eurosign.circle")
 }
 
 public let declarationPorteMonnaie = DeclarationModule(.porteMonnaie) { $0.profil == .famille || $0.profil == .eleve }

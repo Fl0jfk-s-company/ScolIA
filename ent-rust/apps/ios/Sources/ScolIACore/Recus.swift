@@ -71,7 +71,7 @@ public struct RecuFamille: Decodable, Equatable, Identifiable, Sendable {
 
 public extension Module {
     /// Reçus et quittances des paiements reçus sur les comptes de la famille. Famille seulement.
-    static let recus = Module(id: "mes_recus", titre: "Mes reçus", ordre: 236, symbole: "doc.text")
+    static let recus = Module(id: "mes_recus", titre: "Mes reçus", ordre: 108, symbole: "doc.text")
 }
 
 public let declarationRecus = DeclarationModule(.recus) { $0.profil == .famille }
