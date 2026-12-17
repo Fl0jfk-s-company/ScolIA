@@ -514,6 +514,7 @@ pub mod postbac_pba5;
 pub mod ia_repo;
 pub mod ia_commandes;
 pub mod ia_journal;
+pub mod ia_taches;
 pub mod pilotage_pi1;
 pub mod pilotage_pi2;
 pub mod pilotage_pi3;

@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/taches-ouvertes/{tache}", put(ouvrir_tache))
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/journal", get(journal))
+        .route("/ia/taches/{tache}", post(lancer_tache))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(lire_brouillon))
         .route("/ia/brouillons/{id}/confirmer", post(confirmer_brouillon))
@@ -384,6 +385,52 @@ async fn journal(
     }
     let l: Vec<LigneJournalDto> = l.into_iter().map(LigneJournalDto::from).collect();
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(l)).into_response())
+}
+
+// ───────────────────────────── tâches ─────────────────────────────
+
+/// Corps d'une tâche : **aucun champ**. L'historique d'une conversation n'est jamais reçu du client (R-CH11) et une tâche typée n'a pas de
+/// question libre : tout champ inconnu est refusé.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LancerTacheBody {}
+
+#[derive(Debug, Serialize)]
+struct ReponseTacheDto {
+    texte: String,
+    avec_modele: bool,
+    partielle: bool,
+}
+
+async fn lancer_tache(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Path(tache): Path<String>,
+    corps: Option<Json<LancerTacheBody>>,
+) -> Res<impl IntoResponse> {
+    let _ = corps;
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let r = state
+        .ent
+        .ia_tache_executer(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &tache,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ReponseTacheDto {
+            texte: r.texte,
+            avec_modele: r.avec_modele,
+            partielle: r.partielle,
+        }),
+    ))
 }
 
 // ───────────────────────────── brouillons ─────────────────────────────

@@ -631,3 +631,80 @@ async fn refus_autrui_expiration_abandon_coupe_circuit() {
         .is_err());
     assert_eq!(nb_lectures(&ent, etab, annonce, prof).await, 0);
 }
+
+#[tokio::test]
+async fn taches_sans_modele_decision_journal_et_refus_neutre() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, admin, prof) = (cast.etablissement_id, cast.admin.user_id, cast.prof.user_id);
+    donner(
+        &ent,
+        etab,
+        admin,
+        &["ia.parametrer", "ia.utiliser", "ia.journal.lire"],
+    )
+    .await;
+    donner(&ent, etab, prof, &["ia.utiliser"]).await;
+    // Coupée : refus neutre, et une ligne « coupe » au journal.
+    ent.ia_desactiver(etab, admin, "admin").await.unwrap();
+    assert!(matches!(
+        ent.ia_tache_executer(etab, prof, "enseignant", "assistant.etat")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_ia_journal WHERE etablissement_id = $1 AND user_id = $2 AND decision = 'coupe'")
+        .bind(etab)
+        .bind(prof)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(n >= 1);
+    // Active : le déterministe répond, sans modèle, avec une ligne de journal et sa capacité.
+    ent.ia_parametrer(
+        etab,
+        admin,
+        "admin",
+        &IaReglageModif {
+            actif: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let r = ent
+        .ia_tache_executer(etab, prof, "enseignant", "assistant.etat")
+        .await
+        .unwrap();
+    assert!(
+        r.texte.starts_with("L'assistant est actif") && !r.avec_modele && !r.partielle,
+        "{r:?}"
+    );
+    let (nc,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_ia_journal_capacite c JOIN ent_ia_journal j ON j.id = c.journal_id
+          WHERE j.etablissement_id = $1 AND j.user_id = $2 AND c.capacite_id = 'assistant.etat.lire'",
+    )
+    .bind(etab)
+    .bind(prof)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(nc >= 1);
+    // Résumé du journal : réservé à `ia.journal.lire` ; refus neutre sinon.
+    assert!(matches!(
+        ent.ia_tache_executer(etab, prof, "enseignant", "assistant.journal")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let r = ent
+        .ia_tache_executer(etab, admin, "admin", "assistant.journal")
+        .await
+        .unwrap();
+    assert!(r.texte.contains("demande(s)"), "{r:?}");
+    // Tâche inconnue : même refus neutre.
+    assert!(matches!(
+        ent.ia_tache_executer(etab, prof, "enseignant", "tache.inventee")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+}
