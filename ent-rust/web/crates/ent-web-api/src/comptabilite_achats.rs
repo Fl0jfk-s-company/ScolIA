@@ -371,6 +371,234 @@ impl ApiClient {
     }
 }
 
+impl ApiClient {
+    // ── Factures fournisseurs (CG6, écran CG-W3) ────────────────────────────────────────────────────────
+
+    /// `GET /comptabilite/achats/factures?etat=…&fournisseur_id=…`.
+    pub async fn cg_factures(
+        &self,
+        etat: Option<&str>,
+        fournisseur: Option<Uuid>,
+    ) -> Result<Vec<FactureFournisseurDto>, ApiError> {
+        let f = fournisseur.map(|f| f.to_string());
+        let chemin = avec_requete(
+            "/comptabilite/achats/factures",
+            &[("etat", etat), ("fournisseur_id", f.as_deref())],
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /comptabilite/achats/factures/{id}`.
+    pub async fn cg_facture(&self, id: Uuid) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/achats/factures/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures` : dépôt (saisie manuelle).
+    pub async fn cg_deposer_facture(
+        &self,
+        b: &DeposerFactureBody,
+    ) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/factures",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/rapprocher`.
+    pub async fn cg_rapprocher_facture(&self, id: Uuid) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/rapprocher"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/bon-a-payer`.
+    pub async fn cg_bon_a_payer(&self, id: Uuid) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/bon-a-payer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/{accepter-ecart|debloquer|annuler}` : motif obligatoire.
+    pub async fn cg_decider_facture(
+        &self,
+        id: Uuid,
+        decision: &str,
+        motif: &str,
+    ) -> Result<FactureDetailDto, ApiError> {
+        if !["accepter-ecart", "debloquer", "annuler"].contains(&decision) {
+            return Err(ApiError::Decodage(format!(
+                "décision inconnue : {decision}"
+            )));
+        }
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/{decision}"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/litige`.
+    pub async fn cg_ouvrir_litige(
+        &self,
+        id: Uuid,
+        b: &OuvrirLitigeBody,
+    ) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/litige"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/litige/echanges`.
+    pub async fn cg_echange_litige(
+        &self,
+        id: Uuid,
+        message: &str,
+    ) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/litige/echanges"),
+            Some(json!({ "message": message })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/factures/{id}/litige/clore`.
+    pub async fn cg_clore_litige(
+        &self,
+        id: Uuid,
+        b: &ClorreLitigeBody,
+    ) -> Result<FactureDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/factures/{id}/litige/clore"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    // ── Paiements fournisseurs (CG7a, écran CG-W4) ──────────────────────────────────────────────────────
+
+    /// `GET /comptabilite/achats/emetteur` : compte émetteur des virements (masque seulement).
+    pub async fn cg_emetteur(&self) -> Result<Option<EmetteurVirementDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/achats/emetteur", None)
+            .await
+    }
+
+    /// `GET /comptabilite/achats/paiements/a-payer?horizon_jours=…`.
+    pub async fn cg_a_payer(
+        &self,
+        horizon: Option<i32>,
+    ) -> Result<Vec<FacturePayableDto>, ApiError> {
+        let h = horizon.map(|h| h.to_string());
+        let chemin = avec_requete(
+            "/comptabilite/achats/paiements/a-payer",
+            &[("horizon_jours", h.as_deref())],
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /comptabilite/achats/lots?etat=…`.
+    pub async fn cg_lots(&self, etat: Option<&str>) -> Result<Vec<LotPaiementDto>, ApiError> {
+        let chemin = avec_requete("/comptabilite/achats/lots", &[("etat", etat)]);
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /comptabilite/achats/lots/{id}`.
+    pub async fn cg_lot(&self, id: Uuid) -> Result<LotDetailDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/achats/lots/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/lots`.
+    pub async fn cg_preparer_lot(&self, b: &PreparerLotBody) -> Result<LotDetailDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/achats/lots", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /comptabilite/achats/lots/{id}/soumettre`.
+    pub async fn cg_soumettre_lot(&self, id: Uuid) -> Result<LotDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/lots/{id}/soumettre"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/lots/{id}/valider` : le valideur se réauthentifie (le mot de passe ne sert qu'à cet appel).
+    pub async fn cg_valider_lot(
+        &self,
+        id: Uuid,
+        mot_de_passe: String,
+    ) -> Result<LotDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/lots/{id}/valider"),
+            Some(json!({ "mot_de_passe": mot_de_passe })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/lots/{id}/fichier` : fichier de virement SEPA, identique à chaque téléchargement.
+    pub async fn cg_fichier_lot(&self, id: Uuid) -> Result<FichierVirementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/lots/{id}/fichier"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/lots/{id}/remettre` : constate la remise à la banque (jamais « payé » avant).
+    pub async fn cg_remettre_lot(
+        &self,
+        id: Uuid,
+        reference: Option<String>,
+    ) -> Result<LotDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/lots/{id}/remettre"),
+            Some(corps(&RemettreLotBody { reference })?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/lots/{id}/annuler`.
+    pub async fn cg_annuler_lot(
+        &self,
+        id: Uuid,
+        motif: Option<String>,
+    ) -> Result<LotDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/lots/{id}/annuler"),
+            Some(corps(&AnnulerLotBody { motif })?),
+        )
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::avec_requete;
