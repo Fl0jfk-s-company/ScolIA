@@ -6,11 +6,6 @@ package fr.scolia.mobile.core
  * déclaration n'est oubliée, que les identifiants sont uniques et que l'ordre d'affichage l'est aussi.
  */
 object RegistreModules {
-    val declarations: List<DeclarationModule> = ModulesHistoriques.declarations +
-        declarationNotifications +
-        declarationPorteMonnaie +
-        declarationRecus +
-        declarationRencontres
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
@@ -32,6 +27,8 @@ object RegistreModules {
         DECLARATION_SURVEILLANCE_EXAMEN,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
+        declarationPorteMonnaie,
+        declarationRecus,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
         DispensesPresenceModule.declaration,

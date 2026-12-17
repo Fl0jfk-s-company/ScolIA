@@ -8,11 +8,6 @@ import fr.scolia.mobile.core.Module
  * un module neuf ajoute son écran dans son fichier et une ligne ici. Le module d'identifiant inconnu n'affiche rien.
  */
 object RegistreEcrans {
-    private val declares: List<EcranDeclare> = ecransHistoriques +
-        ecranNotifications +
-        ecranPorteMonnaie +
-        ecranRecus +
-        ecranRencontres
     private val declares: List<EcranDeclare> = ecransHistoriques + listOf(
         ecranAnnonces,
         ecranCantine,
@@ -34,6 +29,8 @@ object RegistreEcrans {
         ecranSorties,
         ecranSurveillanceExamen,
         ecranNotifications,
+        ecranPorteMonnaie,
+        ecranRecus,
         ecranOrientation,
         ecranRencontres,
         ecranDossierAssiduite,
