@@ -146,7 +146,8 @@ fn lire_bloc(bloc: &Noeud, format: FormatReleve) -> Result<ReleveLu, ErreurRelev
     let mut rang = 0i32;
     for e in bloc.enfants_nommes("Ntry") {
         let statut = e.texte_chemin("Sts").or_else(|| e.texte_chemin("Sts/Cd")).unwrap_or("BOOK");
-        if est_053 && statut != "BOOK" {
+        // Jamais d'effet sur une écriture non comptabilisée (PDNG, INFO) : elle reste révocable, y compris en 054.
+        if statut != "BOOK" {
             continue;
         }
         let sens = signe(e.texte_chemin("CdtDbtInd"))?;
@@ -305,7 +306,7 @@ mod tests {
     #[test]
     fn camt054_garde_les_avis_et_decode_un_retour() {
         let doc = r#"<Document><BkToCstmrDbtCdtNtfctn><Ntfctn><Id>N1</Id>
-          <Ntry><Amt Ccy="EUR">80.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd><Sts>PDNG</Sts>
+          <Ntry><Amt Ccy="EUR">80.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd><Sts>BOOK</Sts>
           <BookgDt><Dt>2026-10-07</Dt></BookgDt>
           <NtryDtls><TxDtls><Refs><EndToEndId>SDD-1</EndToEndId></Refs>
           <RtrInf><Rsn><Cd>AC04</Cd></Rsn></RtrInf></TxDtls></NtryDtls></Ntry>
