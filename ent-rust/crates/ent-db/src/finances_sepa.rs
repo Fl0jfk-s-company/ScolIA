@@ -37,8 +37,8 @@ use uuid::Uuid;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
     aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row,
-    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, opt_texte, paliers_tx,
-    params_tx, poser_mode, prochain_numero, publier_finance, verrou_foyer, FactureRow,
+    comptes_payeurs, introuvable, invalide, mode_paiement, notifier_payeurs, paliers_tx,
+    params_tx, prochain_numero, publier_finance, verrou_foyer, FactureRow,
     SELECT_FACTURE,
 };
 use crate::finances_calcul::{self as calcul, Ecriture};
