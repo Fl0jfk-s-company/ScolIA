@@ -79,6 +79,7 @@ mod orientation_devenir;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
+mod paiements_banque;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;

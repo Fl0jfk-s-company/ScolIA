@@ -87,6 +87,7 @@ pub mod personnels_revue;
 pub mod postbac;
 pub mod protections;
 pub mod publications;
+pub mod rapprochement;
 pub mod recherche;
 pub mod recuperation;
 pub mod referentiel_admin;
