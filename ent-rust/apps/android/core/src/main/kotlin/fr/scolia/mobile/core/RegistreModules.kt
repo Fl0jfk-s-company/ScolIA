@@ -8,6 +8,8 @@ package fr.scolia.mobile.core
 object RegistreModules {
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
         Restauration.DECLARATION,
+        Voyages.DECLARATION,
+        Voyages.DECLARATION_MA_PART,
         Sante.DECLARATION_INFIRMERIE,
         Sante.DECLARATION_PAI,
         FamilleEvaluations.DECLARATION,
