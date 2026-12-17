@@ -7,6 +7,10 @@ package fr.scolia.mobile.core
  */
 object RegistreModules {
     val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
+        AbsencesPersonnel.DECLARATION_EQUIPE,
+        AbsencesPersonnel.DECLARATION_MES_ABSENCES,
+        Annuaire.DECLARATION,
+        Annuaire.DECLARATION_SERVICE,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
         DECLARATION_COMPETENCES,
@@ -25,6 +29,7 @@ object RegistreModules {
         DECLARATION_PERSONNES_AUTORISEES,
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
+        Visiteurs.DECLARATION,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
         declarationRencontres,

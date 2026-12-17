@@ -14,6 +14,8 @@ data class Espace(
     val enrolementRequis: Boolean,
     /** Le personnel a une portée « mes classes / mes groupes » (cours, appel, cahier de textes). */
     val enseigne: Boolean = false,
+    /** Droit `discipline.observer` : « Noter un fait » depuis la fiche d'appel (affichage seulement, le serveur juge). */
+    val observe: Boolean = false,
 ) {
     /** Onglets de la barre du bas (4 au plus + « Plus »). */
     val onglets: List<Module> get() = modules.take(4)
@@ -46,7 +48,8 @@ object Capacites {
         for (d in RegistreModules.declarations.sortedBy { it.module.ordre }) {
             if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles))) visibles += d.module
         }
-        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne)
+        val observe = profil == Profil.PERSONNEL && droits.any { it.action == "discipline.observer" }
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */

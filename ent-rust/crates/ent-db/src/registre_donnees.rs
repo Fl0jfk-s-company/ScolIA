@@ -338,6 +338,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
     t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
     t("brs_aide_dispositif", "finances", Portee::Etablissement),
+    t("brs_bareme", "finances", Portee::Etablissement),
     t("brs_campagne", "finances", Portee::Etablissement),
     t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
     t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
@@ -351,6 +352,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("brs_prime", "finances", Portee::Etablissement).perso().export(),
     t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
     t("brs_recours", "finances", Portee::Etablissement).perso().export(),
+    t("brs_relance", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
@@ -2348,15 +2350,15 @@ pub async fn neutraliser_files_restauration(
 
 /// Tables du domaine « évaluations » : `eva_*`, `ent_eva_*` et, depuis la passe 6, les anciennes tables `ent_note_*` et
 /// `ent_devoir_*` (contre-revue du pilote, M-B).
-#[cfg(test)]
-pub(crate) fn est_table_evaluation(nom: &str) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn est_table_evaluation(nom: &str) -> bool {
     nom.starts_with("eva_") || nom.starts_with("ent_eva_") || nom.starts_with("ent_note_") || nom.starts_with("ent_devoir_")
 }
 
 /// Une justification écrite n'est pas une simple longueur : elle doit dire QUI a reçu ou rédigé ce que la table contient
 /// (famille, élève, personne…) et compter au moins quatre mots (suites V5 passe 6, Faible 7).
-#[cfg(test)]
-pub(crate) fn justification_valable(raison: &str) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn justification_valable(raison: &str) -> bool {
     let r = raison.trim().to_lowercase();
     let qui = [
         "famille",
@@ -2670,7 +2672,7 @@ mod tests {
     ];
 
     /// Raison d'une table hors extrait par élève : au moins quatre mots et elle dit pourquoi aucun élève n'y est rattaché.
-    pub(crate) fn justification_valable_hors_eleve(raison: &str) -> bool {
+    pub fn justification_valable_hors_eleve(raison: &str) -> bool {
         let r = raison.trim().to_lowercase();
         r.len() >= 20
             && r.split_whitespace().count() >= 4
