@@ -107,7 +107,7 @@ impl PgEventStore {
     }
 }
 
-pub(crate) fn aggregate_str(a: AggregateKind) -> &'static str {
+pub fn aggregate_str(a: AggregateKind) -> &'static str {
     match a {
         AggregateKind::Eleve => "eleve",
         AggregateKind::Scolarite => "scolarite",
@@ -189,7 +189,7 @@ pub(crate) fn aggregate_str(a: AggregateKind) -> &'static str {
     }
 }
 
-pub(crate) fn parse_aggregate(s: &str) -> AggregateKind {
+pub fn parse_aggregate(s: &str) -> AggregateKind {
     match s {
         "scolarite" => AggregateKind::Scolarite,
         "foyer" => AggregateKind::Foyer,
