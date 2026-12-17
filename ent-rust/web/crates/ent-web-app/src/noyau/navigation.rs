@@ -38,6 +38,12 @@ pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+/// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
+pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
+/// Entretiens professionnels (socle 49, RH8) : `rh.entretiens.gerer`.
+pub const ENTRETIENS_RH: &str = "/web/rh/entretiens";
+/// Déclarations sociales nominatives (socle 49, RH17) : `paie.dsn.generer` ou `paie.dsn.deposer`.
+pub const DSN_PAIE: &str = "/web/paie/dsn";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
@@ -528,6 +534,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             MES_VARIABLES_PAIE,
             NomIcone::Agenda,
         ));
+    }
+    if droits.personnel && moteur.peut_recruter_rh() {
+        v.push(entree("Recrutement RH", RECRUTEMENT_RH, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.peut_gerer_entretiens_rh() {
+        v.push(entree("Entretiens RH", ENTRETIENS_RH, NomIcone::Personne));
+    }
+    if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
+        v.push(entree("DSN", DSN_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
         v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));

@@ -121,6 +121,7 @@ mod paie_rh12c;
 mod paie_rh13;
 mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_suite;
 mod paie_rh_temps;
 mod personnels_depart;
 mod personnels_missions;

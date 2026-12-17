@@ -992,6 +992,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh7::routes());
     let r = r.merge(crate::paie_moi::routes());
     let r = r.merge(crate::paie_rh21::routes());
+    let r = r.merge(crate::paie_dsn::routes());
+    let r = r.merge(crate::paie_rh2c::routes());
+    let r = r.merge(crate::paie_rh23::routes());
+    let r = r.merge(crate::paie_rh24::routes());
+    let r = r.merge(crate::paie_rh25::routes());
+    let r = r.merge(crate::paie_rh26::routes());
+    let r = r.merge(crate::paie_rh8::routes());
+    let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
