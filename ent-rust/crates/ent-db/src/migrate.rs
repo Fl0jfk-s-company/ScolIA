@@ -1176,6 +1176,19 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     m!("2384_agenda_rdv"),
     m!("2385_agenda_campagne"),
     m!("2387_agenda_campagne_attente"),
+    // Socle 49 (paie), lots RH23 (3061 : régimes d'engagement, garde R-RH81 ; étend aussi les gestes du journal RH pour RH24 et RH25),
+    // RH24 (3062 : payeurs externes, états mensuels, lignes typées, contestations) et RH25 (3063 : suivi des contrats de l'EPLE,
+    // AESH par élève). **Fin de tableau**, règle 38 ; leurs fonctions portent leur `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("3061_paie_rh23_regimes_engagement"),
+    m!("3062_paie_rh24_etats_payeurs"),
+    m!("3063_paie_rh25_contrats_publics"),
+    // Socle 49 (paie), lot RH2c (2983 : postes, candidats purgés, DPAE attestée, titres de séjour, liens d'embauche à usage unique ;
+    // numéro de la plage 2980–2999, **fin de tableau**, règle 38 : le dernier à étendre les gestes du journal RH). Sous 6434 : `MIGRATION_TAG` inchangé.
+    m!("2983_paie_rh2c_recrutement_dpae"),
+    // Socle 49 (paie), lots RH8 (3064 : entretiens, formation) et RH26 (3065 : habilitations, EPI, accidents de service) :
+    // chacun porte la liste COMPLÈTE des gestes du journal RH ; 3065 est le dernier à l'étendre.
+    m!("3064_paie_rh8_entretiens_formation"),
+    m!("3065_paie_rh26_agents_collectivite"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

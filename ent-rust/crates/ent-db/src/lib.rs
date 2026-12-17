@@ -519,6 +519,13 @@ mod comptabilite_paiements;
 mod comptabilite_demandes;
 mod comptabilite_fournisseurs;
 mod comptabilite_plan;
+mod paie_rh23;
+mod paie_rh2c;
+mod paie_rh24;
+mod paie_rh25;
+mod paie_rh9;
+mod paie_rh8;
+mod paie_rh26;
 mod paie_rh3;
 mod paie_rh3b;
 mod paie_rh4;
@@ -1371,6 +1378,19 @@ mod tests_paie_rh2;
 mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
+mod tests_paie_rh23;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh26;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh24;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh25;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]
