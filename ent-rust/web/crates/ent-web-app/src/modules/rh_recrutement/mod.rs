@@ -4,9 +4,7 @@
 
 pub mod modele;
 
-use ent_web_ui::{
-    AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante,
-};
+use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -60,7 +58,9 @@ fn Contenu() -> impl IntoView {
         let (i, q) = (intitule.get_untracked(), quotite.get_untracked());
         ecriture.lancer(async move {
             let bps = quotite_depuis_pourcentage(&q).ok_or_else(|| {
-                ent_web_api::ApiError::Invalide("La quotité est un pourcentage entre 1 et 100.".to_string())
+                ent_web_api::ApiError::Invalide(
+                    "La quotité est un pourcentage entre 1 et 100.".to_string(),
+                )
             })?;
             session::client()
                 .rh_poste_ouvrir(i.trim(), "cdd", bps, aujourdhui())

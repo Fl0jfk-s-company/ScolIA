@@ -38,7 +38,11 @@ fn Echeances() -> impl IntoView {
     let horizon = RwSignal::new(60u32);
     let liste = LocalResource::new(move || {
         let h = horizon.get();
-        async move { session::client().rh_entretiens_echeances(aujourdhui(), h).await }
+        async move {
+            session::client()
+                .rh_entretiens_echeances(aujourdhui(), h)
+                .await
+        }
     });
     view! {
         <div class="rhe-actions">

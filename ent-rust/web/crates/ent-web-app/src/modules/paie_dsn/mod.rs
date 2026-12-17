@@ -4,9 +4,7 @@
 
 pub mod modele;
 
-use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante,
-};
+use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 

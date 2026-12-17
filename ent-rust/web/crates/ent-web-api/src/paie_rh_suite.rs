@@ -74,13 +74,19 @@ impl ApiClient {
     }
 
     /// `GET /rh/registre-unique?au=` : registre unique du personnel, dérivé des contrats.
-    pub async fn rh_registre_unique(&self, au: NaiveDate) -> Result<Vec<RegistreLigneDto>, ApiError> {
+    pub async fn rh_registre_unique(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<RegistreLigneDto>, ApiError> {
         self.appel(Methode::Get, &format!("/rh/registre-unique?au={au}"), None)
             .await
     }
 
     /// `GET /rh/dpae/manquantes?au=` : contrats sans accusé de DPAE.
-    pub async fn rh_dpae_manquantes(&self, au: NaiveDate) -> Result<Vec<DpaeManquanteDto>, ApiError> {
+    pub async fn rh_dpae_manquantes(
+        &self,
+        au: NaiveDate,
+    ) -> Result<Vec<DpaeManquanteDto>, ApiError> {
         self.appel(Methode::Get, &format!("/rh/dpae/manquantes?au={au}"), None)
             .await
     }

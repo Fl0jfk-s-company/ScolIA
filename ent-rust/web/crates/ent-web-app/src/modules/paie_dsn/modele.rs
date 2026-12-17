@@ -36,8 +36,18 @@ pub fn libelle_nature(code: &str) -> &'static str {
 /// « Décembre 2026 » : le mois de la déclaration.
 pub fn phrase_mois(annee: i32, mois: i32) -> String {
     const NOMS: [&str; 12] = [
-        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre",
-        "Octobre", "Novembre", "Décembre",
+        "Janvier",
+        "Février",
+        "Mars",
+        "Avril",
+        "Mai",
+        "Juin",
+        "Juillet",
+        "Août",
+        "Septembre",
+        "Octobre",
+        "Novembre",
+        "Décembre",
     ];
     match usize::try_from(mois - 1).ok().and_then(|i| NOMS.get(i)) {
         Some(n) => format!("{n} {annee}"),
