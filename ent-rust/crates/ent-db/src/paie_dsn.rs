@@ -335,6 +335,14 @@ impl PgEnt {
                 "seule une DSN contrôlée, sans anomalie bloquante, se dépose",
             ));
         }
+        // La date de dépôt est une pièce probante : jamais avant le début du mois déclaré, jamais dans le futur (un jour de tolérance).
+        let debut = chrono::NaiveDate::from_ymd_opt(annee, u32::try_from(mois).unwrap_or(0), 1);
+        let limite = chrono::Utc::now().date_naive() + chrono::Duration::days(1);
+        if debut.is_none_or(|d| s.deposee_le < d) || s.deposee_le > limite {
+            return Err(refus(
+                "date de dépôt : après le début du mois déclaré et au plus tard demain",
+            ));
+        }
         let non: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, code FROM ent_dsn_anomalie WHERE etablissement_id = $1 AND declaration_id = $2 AND gravite = 'non_bloquante'",
         )
