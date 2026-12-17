@@ -1,0 +1,111 @@
+#if os(iOS)
+import ScolIACore
+import SwiftUI
+
+let ecranCdi = EcranDeclare(.cdi) { EcranCdi(modele: $0.modele, espace: $0.espace) }
+
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
+/// CDI (socle 45, BIB3), miroir de `Cdi.kt`. L'élève voit **ses** prêts (prolongation), ses réservations (annulation) et
+/// cherche au catalogue pour réserver quand tout est sorti. La famille voit des nombres et une échéance, jamais un titre
+/// (R-CDI3). Le comptoir reste sur le web. Rien n'est gardé hors ligne ; un refus du serveur se lit tel quel.
+struct EcranCdi: View {
+    let modele: AppModele
+    let espace: Espace
+
+    var body: some View {
+        if espace.profil == .famille {
+            AvecEnfants(modele: modele) { enfant in
+                List {
+                    Chargeur(modele: modele, cle: "cdi-enfant-\(enfant.id)", charger: { direct(try await modele.client!.pretsEnfantCdi(enfant.id)) }) { p, _ in
+                        Ligne(titre: enfant.prenom, detail: Cdi.libelleFamille(p), droite: p.prochaineEcheance.map { "prochaine échéance \(Cdi.jour($0))" })
+                    }
+                    Text("Les titres ne sont pas montrés aux familles.").font(.footnote)
+                }
+            }
+            .navigationTitle("CDI")
+        } else {
+            MesPretsCdiVue(modele: modele)
+                .navigationTitle("CDI")
+        }
+    }
+}
+
+private struct MesPretsCdiVue: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var message: String?
+    @State private var saisie = ""
+
+    var body: some View {
+        let q = saisie.trimmingCharacters(in: .whitespacesAndNewlines)
+        List {
+            Chargeur(modele: modele, cle: "cdi-moi-\(version)", charger: { direct(try await modele.client!.mesPretsCdi()) }) { m, _ in
+                Section("Mes prêts") {
+                    if let message { Text(message).font(.footnote) }
+                    if m.prets.isEmpty { Text("Aucun prêt en cours.") }
+                    ForEach(Cdi.pretsTries(m.prets)) { p in
+                        VStack(alignment: .leading) {
+                            Ligne(titre: Cdi.libellePret(p), detail: Cdi.libelleEcheance(p))
+                            action("Prolonger", id: "prolonge-\(p.id)", intention: Cdi.intentionProlongation(p.id)) { k in _ = try await modele.client!.prolongerPretCdi(p.id, cle: k) }
+                        }
+                    }
+                }
+                if !m.reservations.isEmpty {
+                    Section("Mes réservations") {
+                        ForEach(m.reservations) { r in
+                            VStack(alignment: .leading) {
+                                Ligne(titre: r.titre ?? "Document", detail: Cdi.libelleReservation(r))
+                                action("Annuler la réservation", id: "annule-\(r.id)", intention: Cdi.intentionAnnulation(r.id)) { k in try await modele.client!.annulerReservationCdi(r.id, cle: k) }
+                            }
+                        }
+                    }
+                }
+            }
+            Section("Chercher au catalogue") {
+                TextField("Un titre, un auteur", text: $saisie)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("cdi-recherche")
+            }
+            if q.count >= 2 {
+                Chargeur(modele: modele, cle: "cdi-notices-\(q)", charger: { direct(try await modele.client!.chercherNoticesCdi(q)) }) { l, _ in
+                    Section {
+                        if l.isEmpty { Text("Aucun document ne correspond.") }
+                        ForEach(l) { n in
+                            VStack(alignment: .leading) {
+                                Ligne(titre: n.titre, detail: n.auteurs.map { "\($0.prenom ?? "") \($0.nom)".trimmingCharacters(in: .whitespaces) }.joined(separator: ", "), droite: Cdi.libelleDisponibilite(n))
+                                if Cdi.reservable(n) {
+                                    action("Réserver", id: "reserve-\(n.id)", intention: Cdi.intentionReservation(n.id)) { k in _ = try await modele.client!.reserverNoticeCdi(n.id, cle: k) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bouton d'écriture : une intention, une clé d'idempotence ; le refus du serveur est lu tel quel.
+    private func action(_ libelle: String, id: String, intention: String, _ appel: @escaping (String) async throws -> Void) -> some View {
+        Button(libelle) {
+            Task {
+                do {
+                    _ = try await modele.cles.executer(intention) { k in try await appel(k) }
+                    message = nil
+                } catch ErreurApi.nonAuthentifie {
+                    modele.sessionPerdue()
+                } catch ErreurApi.appliTropAncienne(let m) {
+                    modele.miseAJourRequise = m
+                } catch {
+                    message = error.localizedDescription
+                }
+                version += 1
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier(id)
+    }
+}
+#endif

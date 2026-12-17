@@ -9,6 +9,7 @@ public enum RegistreModules {
             AbsencesPersonnel.declarationMesAbsences,
             Annuaire.declaration,
             Annuaire.declarationService,
+            Cdi.declaration,
             .annonces,
             .cantine,
             .competences,
