@@ -79,16 +79,9 @@ pub struct DossierFamilleVue {
     pub decide_le: Option<DateTime<Utc>>,
 }
 
-/// Avis de décision aux responsables de l'élève et à l'élève majeur : **aucun montant ni motif** dans le texte (il est lu dans
-/// l'ENT, derrière les droits). Idempotent par événement. Appelée dans la transaction de la décision.
-pub(crate) async fn notifier_decision(
-    conn: &mut sqlx::PgConnection,
-    etab: Uuid,
-    dossier: Uuid,
-    eleve: Uuid,
-    evenement: Uuid,
-    accord: bool,
-) -> Result<(), EntDbError> {
+/// Prénom de l'élève et destinataires d'un message de bourse : responsables (autorité parentale ou payeur, `true` = lien) et élève
+/// majeur (`false`). Une seule requête par liste.
+pub(crate) async fn destinataires_famille(conn: &mut sqlx::PgConnection, etab: Uuid, eleve: Uuid) -> Result<(String, Vec<(Uuid, bool)>), EntDbError> {
     let prenom: Option<(String,)> = sqlx::query_as("SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(eleve)
@@ -110,6 +103,20 @@ pub(crate) async fn notifier_decision(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    Ok((prenom, destinataires))
+}
+
+/// Avis de décision aux responsables de l'élève et à l'élève majeur : **aucun montant ni motif** dans le texte (il est lu dans
+/// l'ENT, derrière les droits). Idempotent par événement. Appelée dans la transaction de la décision.
+pub(crate) async fn notifier_decision(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    eleve: Uuid,
+    evenement: Uuid,
+    accord: bool,
+) -> Result<(), EntDbError> {
+    let (prenom, destinataires) = destinataires_famille(conn, etab, eleve).await?;
     let titre = if accord { "Bourse : décision" } else { "Bourse : réponse à la demande" };
     let corps = format!("La décision sur la demande de bourse de {prenom} est disponible. Ouvrez « Bourses » pour la lire.");
     let maintenant = Utc::now();
