@@ -23,15 +23,24 @@ pub const NATURES_DATE: [(&str, &str); 9] = [
 /// Natures de session.
 pub const NATURES_SESSION: [(&str, &str); 4] = [
     ("interne", "Examen interne"),
-    ("nationale_locale", "Examen national, épreuves au collège ou lycée"),
+    (
+        "nationale_locale",
+        "Examen national, épreuves au collège ou lycée",
+    ),
     ("centre_national", "Examen national, centre d'examen"),
     ("certification", "Certification"),
 ];
 
 /// Règle de prise en compte des notes d'une session.
 pub const REGLES_NOTES: [(&str, &str); 3] = [
-    ("evaluation_commune_comptee", "Évaluation commune, comptée dans la moyenne"),
-    ("evaluation_commune_non_comptee", "Évaluation commune, non comptée"),
+    (
+        "evaluation_commune_comptee",
+        "Évaluation commune, comptée dans la moyenne",
+    ),
+    (
+        "evaluation_commune_non_comptee",
+        "Évaluation commune, non comptée",
+    ),
     ("hors_carnet", "Hors carnet de notes"),
 ];
 
@@ -53,7 +62,11 @@ pub const FAMILLES_MESURE: [(&str, &str); 6] = [
     ("autre", "Autre"),
 ];
 
-pub const UNITES_MESURE: [(&str, &str); 3] = [("minutes", "Minutes"), ("fraction", "Fraction du temps"), ("aucun", "Sans paramètre")];
+pub const UNITES_MESURE: [(&str, &str); 3] = [
+    ("minutes", "Minutes"),
+    ("fraction", "Fraction du temps"),
+    ("aucun", "Sans paramètre"),
+];
 
 pub const NATURES_CERTIFICATION: [(&str, &str); 6] = [
     ("pix", "Pix"),
@@ -323,8 +336,14 @@ pub struct RecalculDto {
 pub const PROBLEMES_CONTROLE: [(&str, &str); 6] = [
     ("candidat_sans_place", "Un candidat n'a pas de place"),
     ("salle_sans_responsable", "Une salle n'a pas de responsable"),
-    ("capacite_depassee", "Une salle dépasse sa capacité d'examen"),
-    ("voisins_adjacents", "Deux élèves à séparer sont côte à côte"),
+    (
+        "capacite_depassee",
+        "Une salle dépasse sa capacité d'examen",
+    ),
+    (
+        "voisins_adjacents",
+        "Deux élèves à séparer sont côte à côte",
+    ),
     ("aucune_salle", "Aucune salle n'est prévue pour l'épreuve"),
     ("salle_sans_surveillant", "Une salle n'a pas de surveillant"),
 ];
