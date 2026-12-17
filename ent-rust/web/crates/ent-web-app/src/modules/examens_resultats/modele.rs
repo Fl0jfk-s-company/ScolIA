@@ -148,6 +148,9 @@ pub fn valider_remise(mode: &str, tiers: &str) -> Result<(String, Option<String>
         return Err("Choisissez le mode de remise.".into());
     }
     let t = tiers.trim();
+    if mode != "mandataire" && !t.is_empty() {
+        return Err("Un nom de tiers ne se saisit que pour une remise par mandataire.".into());
+    }
     if mode == "mandataire" && t.is_empty() {
         return Err("Un mandataire se nomme : qui retire le diplôme ?".into());
     }
@@ -188,6 +191,7 @@ mod tests {
         assert!(valider_remise("mandataire", " ").is_err());
         assert!(valider_remise("mandataire", "M. Durand").is_ok());
         assert!(valider_remise("autre", "").is_err());
+        assert!(valider_remise("courrier", "M. Durand").is_err());
         assert_eq!(valider_remise("courrier", "").unwrap().1, None);
     }
 

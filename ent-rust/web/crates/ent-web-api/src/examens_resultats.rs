@@ -1,6 +1,6 @@
 //! Examens (socle 38), lot EX13 : résultats officiels, publication à la date nationale, diplômes.
 //! Routes d'`ent-api/src/examens_ex13.rs`, inchangées ; types repris d'`ent-db::examens_ex13`. Le serveur décide de tout
-//! (droits, date nationale, versions, remise unique) ; aucun résultat n'est calculé ici.
+//! (droits, date nationale, remise unique) ; aucun résultat n'est calculé ici.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};

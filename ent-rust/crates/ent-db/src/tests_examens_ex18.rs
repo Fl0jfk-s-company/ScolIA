@@ -6,7 +6,7 @@
 //!   ajoutée sans RLS (ou absente de la liste) fait échouer le test ;
 //! - pour chaque table : RLS activée et forcée, politique `ent_rls_etablissement`, lecture sous un établissement inconnu ou sans
 //!   contexte : 0 ligne, sous le propriétaire : exactement ses lignes ;
-//! - sur une table réelle (`ent_exa_session`), lecture, UPDATE et DELETE sans filtre n'atteignent que l'établissement du
+//! - sur une table réelle (`ent_exa_indisponibilite`), lecture, UPDATE et DELETE sans filtre n'atteignent que l'établissement du
 //!   contexte, et l'écriture d'une ligne d'un autre établissement est refusée (`42501`).
 //!
 //! Sans `ENT_DATABASE_URL` (hors CI), les scénarios sont ignorés. Les numéros 2776 et 2777 sont réservés à la conception
@@ -43,7 +43,7 @@ async fn ex18_toutes_les_tables_d_examens_sont_isolees() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let des_migrations = tables_des_migrations();
-    assert!(des_migrations.len() >= 60, "au moins 60 tables d'examens attendues : {}", des_migrations.len());
+    assert_eq!(des_migrations.len(), 60, "60 tables d'examens attendues (2760 à 2775)");
     // Les tables de la base, sans RLS ou non listées, sont détectées dans les deux sens.
     let en_base: Vec<(String,)> = sqlx::query_as(
         "SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' \
@@ -63,10 +63,11 @@ async fn ex18_ecriture_croisee_refusee_sur_une_table_reelle() {
     let Some(e) = preparer().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    verifier_isolation_concrete(&e, "ent_exa_session", |id, etab, autre| {
+    // Table sans garde de suppression (les sessions ne se suppriment pas : `ent_exa_session_garde_trg`).
+    verifier_isolation_concrete(&e, "ent_exa_indisponibilite", |id, etab, autre| {
         format!(
-            "INSERT INTO ent_exa_session (id, etablissement_id, annee_id, nature, titre, du, au, cree_par) \
-             VALUES ('{id}', '{etab}', '{autre}', 'interne', 'Session {id}', ent_aujourdhui(), ent_aujourdhui(), '{autre}')"
+            "INSERT INTO ent_exa_indisponibilite (id, etablissement_id, user_id, du, au, declare_par) \
+             VALUES ('{id}', '{etab}', '{autre}', now(), now() + interval '1 hour', '{autre}')"
         )
     })
     .await;

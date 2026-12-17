@@ -104,7 +104,7 @@ fn Session(examen: String, session: String) -> impl IntoView {
         <h2 class="vs-section-titre">{format!("{examen} — {session}")}</h2>
         <section aria-labelledby="exa-res-liste">
             <h3 id="exa-res-liste" class="vs-section-titre">"Résultats"</h3>
-            <p class="texte-attenue">"La publication aux familles n'est possible qu'à la date nationale des résultats : le serveur la refuse avant. Un résultat corrigé après publication crée une nouvelle version."</p>
+            <p class="texte-attenue">"La publication aux familles n'est possible qu'à la date nationale des résultats : le serveur la refuse avant. Une fois publié, un résultat ne se corrige plus, sauf le passage du second groupe à admis ou ajourné."</p>
             {move || match resultats.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des résultats…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| resultats.refetch())/> }.into_any(),
