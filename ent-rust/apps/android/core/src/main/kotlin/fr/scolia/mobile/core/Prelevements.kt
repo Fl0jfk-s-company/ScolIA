@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 
 
 /** Prélèvements SEPA (socle 25, P2 et P3) : mes mandats, signature par passkey, annonces avant prélèvement. Famille seulement. */
-val MODULE_PRELEVEMENTS = Module("PRELEVEMENTS", "Prélèvements", 240, "valide")
+val MODULE_PRELEVEMENTS = Module("PRELEVEMENTS", "Prélèvements", 111, "valide")
 
 val declarationPrelevements = declarer(MODULE_PRELEVEMENTS) { it.profil == Profil.FAMILLE }
 

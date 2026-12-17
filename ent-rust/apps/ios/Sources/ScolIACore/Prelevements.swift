@@ -2,7 +2,7 @@ import Foundation
 
 public extension Module {
     /// Prélèvements SEPA (socle 25, P2 et P3) : mes mandats, signature par passkey, annonces avant prélèvement. Famille seulement.
-    static let prelevements = Module(id: "prelevements", titre: "Prélèvements", ordre: 240, symbole: "eurosign.circle")
+    static let prelevements = Module(id: "prelevements", titre: "Prélèvements", ordre: 111, symbole: "eurosign.circle")
 }
 
 public let declarationPrelevements = DeclarationModule(.prelevements) { $0.profil == .famille }
