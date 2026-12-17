@@ -427,3 +427,74 @@ impl PgEnt {
         ))
     }
 }
+
+/// Une tâche telle qu'ouverte (ou fermée) par l'établissement pour un profil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TacheOuverteVue {
+    pub tache_code: String,
+    pub profil: String,
+    pub ouverte: bool,
+    pub niveau_minimal: Option<String>,
+}
+
+/// Un fournisseur autorisé (liste blanche du code) et sa période. Aucune clé : les clés sont des secrets d'exploitation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FournisseurAutoriseVue {
+    pub classe: String,
+    pub fournisseur_code: String,
+    pub modele_code: String,
+    pub actif_du: chrono::DateTime<chrono::Utc>,
+    pub actif_au: Option<chrono::DateTime<chrono::Utc>>,
+    pub reference_contrat: Option<String>,
+    /// Le code figure encore dans la liste blanche du code (sinon la ligne est tenue pour inerte).
+    pub dans_liste_blanche: bool,
+}
+
+impl PgEnt {
+    /// Tâches ouvertes ou fermées par l'établissement (`ia.parametrer`). Une tâche inconnue du registre compilé est ignorée.
+    pub async fn ia_taches_ouvertes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<TacheOuverteVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, bool, Option<String>)> = sqlx::query_as(
+            "SELECT tache_code, profil, ouverte, niveau_minimal FROM ent_ia_tache_ouverte WHERE etablissement_id = $1 ORDER BY tache_code, profil",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter(|(code, ..)| ent_ia::tache(code).is_some())
+            .map(|(tache_code, profil, ouverte, niveau_minimal)| TacheOuverteVue { tache_code, profil, ouverte, niveau_minimal })
+            .collect())
+    }
+
+    /// Fournisseurs autorisés pour l'établissement (`ia.parametrer`). Vide tant que le lot CH8 n'a pas branché d'adaptateur.
+    pub async fn ia_fournisseurs_autorises(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<FournisseurAutoriseVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, String, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat
+                   FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 ORDER BY classe, actif_du DESC",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat)| FournisseurAutoriseVue {
+                dans_liste_blanche: ent_ia::fournisseur_autorise(&fournisseur_code),
+                classe,
+                fournisseur_code,
+                modele_code,
+                actif_du,
+                actif_au,
+                reference_contrat,
+            })
+            .collect())
+    }
+}

@@ -541,6 +541,7 @@ dependencies = [
  "ent-auth",
  "ent-db",
  "ent-discipline",
+ "ent-ia",
  "ent-obs",
  "ent-oidc",
  "ent-pdf",
