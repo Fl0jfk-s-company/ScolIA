@@ -1097,3 +1097,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ## Mise à jour du 2026-12-17 (paie, reprise des PR 519 et 498 sur ENT)
 **3064** `paie_rh8_entretiens_formation` (RH8, renumérotée depuis 3060, prise par RH16 ; plage 3060–3069 : 3060, 3061 à 3065, 3066 à 3069 occupées). Les migrations 2983, 3061, 3064 et 3065 étendent le journal RH par `ent_rh_journal_autoriser` (union) et non plus par une liste complète. **2997** `paie_rh17_dsn` en fin de tableau.
+
+### Socle 26, lot B2b (2026-12-17)
+**2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.

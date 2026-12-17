@@ -7,7 +7,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::bourses_b0::{
-    AccorderDossier, CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
+    CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,9 @@ pub fn routes() -> Router<AppState> {
         .route("/bourses/campagnes/{id}/pilotage.csv", get(pilotage_csv))
         .route("/moi/aides", get(mes_aides))
         .route("/moi/aides/fonds", get(mes_demandes_fonds))
+        .route("/bourses/campagnes/{id}/bareme", get(bareme).post(poser_bareme))
+        .route("/bourses/campagnes/{id}/incomplets", get(incomplets))
+        .route("/bourses/campagnes/{id}/relances", post(relancer))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -110,8 +113,8 @@ async fn instruire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     json(st.ent.bourses_dossier_instruire_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
-async fn accorder(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AccorderDossier>) -> Res<Json<DossierVue>> {
-    json(st.ent.bourses_dossier_accorder_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+async fn accorder(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2b::AccorderAvecCycle>) -> Res<Json<DossierVue>> {
+    json(st.ent.bourses_dossier_accorder_cycle_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
 
 async fn refuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<MotiverDossier>) -> Res<Json<DossierVue>> {
@@ -326,4 +329,24 @@ async fn mes_demandes_fonds(State(st): State<AppState>, s: EntSession) -> Res<Js
 /// Primes et aides locales publiées des enfants de la personne connectée.
 async fn mes_aides(State(st): State<AppState>, s: EntSession) -> Res<Json<b6::AidesFamilleVue>> {
     json(st.ent.bourses_mes_aides_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+/// Lot B2b : barème de la campagne (montant annuel et plafond indicatif par cycle et échelon).
+async fn bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2b::BaremeVue>> {
+    json(st.ent.bourses_bareme_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn poser_bareme(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2b::PoserBareme>) -> Res<Json<ent_db::bourses_b2b::BaremeVue>> {
+    json(st.ent.bourses_bareme_poser_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+/// Dossiers en cours auxquels manque une pièce requise (jamais le contenu d'une pièce).
+async fn incomplets(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ent_db::bourses_b2b::DossierIncompletVue>>> {
+    json(st.ent.bourses_incomplets_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+/// Relance des responsables de dossiers incomplets ; sans corps ni en-tête JSON : tous les dossiers incomplets.
+async fn relancer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, corps: Option<Json<ent_db::bourses_b2b::DemanderRelances>>) -> Res<Json<ent_db::bourses_b2b::BilanRelances>> {
+    let c = corps.map(|Json(c)| c).unwrap_or_default();
+    json(st.ent.bourses_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
 }
