@@ -84,7 +84,7 @@ fn nature_ligne(n: paie::Nature) -> &'static str {
     }
 }
 
-fn bornes_mois(annee: i32, mois: u32) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+pub(crate) fn bornes_mois(annee: i32, mois: u32) -> Result<(NaiveDate, NaiveDate), EntDbError> {
     if !(2000..=2200).contains(&annee) || !(1..=12).contains(&mois) {
         return Err(refus("période de paie hors bornes"));
     }
@@ -166,7 +166,7 @@ fn bulletin_dto(
 
 /// Instantané du référentiel en vigueur à `date` : valeurs validées de la plateforme puis de l'employeur ; la version d'une valeur est
 /// l'identifiant de sa ligne (R-RH51).
-async fn referentiel_a(
+pub(crate) async fn referentiel_a(
     conn: &mut PgConnection,
     etab: Uuid,
     employeur: Uuid,
@@ -220,11 +220,11 @@ async fn cumuls_de(
 }
 
 /// Ce que la base sait d'un salarié pour un mois : contrat, rémunération, profil.
-struct Charge {
-    salarie: Uuid,
-    matricule: String,
-    contrat: Uuid,
-    entrees: paie::Entrees,
+pub(crate) struct Charge {
+    pub(crate) salarie: Uuid,
+    pub(crate) matricule: String,
+    pub(crate) contrat: Uuid,
+    pub(crate) entrees: paie::Entrees,
 }
 
 fn anciennete_annees(depuis: NaiveDate, au: NaiveDate) -> u32 {
@@ -240,7 +240,7 @@ fn anciennete_annees(depuis: NaiveDate, au: NaiveDate) -> u32 {
 
 /// Charge le contrat vivant du mois, la rémunération à date et le profil ; `Ok(None)` : aucun contrat ce mois-là (rien à payer).
 /// `Err(motif)` : de quoi expliquer ce qui manque au dossier (le calcul entier est refusé).
-async fn charger(
+pub(crate) async fn charger(
     conn: &mut PgConnection,
     etab: Uuid,
     salarie: Uuid,

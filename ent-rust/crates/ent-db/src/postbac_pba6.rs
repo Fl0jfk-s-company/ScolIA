@@ -122,6 +122,28 @@ fn controler_jours(jours: &[(NaiveDate, String)]) -> Result<(), EntDbError> {
 }
 
 impl PgEnt {
+    /// Le calendrier d'alternance **de l'apprenti connecté** (son compte est rattaché à l'élève) sur une période de 93 jours au plus :
+    /// lieu de chaque jour publié (exceptions individuelles comprises). Aucun droit de catalogue ; un compte sans élève obtient une liste vide.
+    pub async fn mon_calendrier_alternance(&self, etab: Uuid, user: Uuid, du: NaiveDate, au: NaiveDate) -> Result<Vec<(NaiveDate, String)>, EntDbError> {
+        if au < du || (au - du).num_days() > 92 {
+            return Err(refus("période de 93 jours au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut v = Vec::new();
+        for (e,) in eleves {
+            v.extend(crate::postbac_pba7::lieux_sur(&mut tx, etab, e, du, au).await?);
+        }
+        v.sort();
+        v.dedup();
+        Ok(v)
+    }
+
     async fn alternance_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::ApprentissageCalendrier).await? {
             Ok(())

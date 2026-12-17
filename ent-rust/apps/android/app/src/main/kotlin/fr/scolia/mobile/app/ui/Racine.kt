@@ -76,9 +76,15 @@ import fr.scolia.mobile.core.Module
 fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
     val actif = modele.actif
     val miseAJour = MiseAJour.requise
+    val inv = modele.invitation
+    // Une identité existante doit d'abord se connecter (et se déverrouiller) : l'écran s'ouvre ensuite.
+    val invitationVisible = inv != null && (
+        inv.apercu?.identiteExistante != true || (modele.etat is EtatConnexion.Connecte && !modele.verrouille)
+        )
     when {
         miseAJour != null -> EcranMiseAJour(miseAJour, modele)
         actif == null -> EcranRattachement(modele)
+        invitationVisible -> EcranInvitation(modele, inv!!)
         modele.etat is EtatConnexion.Deconnecte || modele.etat is EtatConnexion.SecondFacteur -> EcranConnexion(modele)
         modele.verrouille -> EcranVerrou(onDeverrouiller, modele.erreur)
         else -> {
@@ -289,6 +295,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "messagerie" to Icons.Filled.Email,
     "signaler" to Icons.Filled.Lock,
     "materiel" to Icons.Filled.Build,
+    "retards" to Icons.Filled.DateRange,
     "formulaires" to Icons.Filled.Edit,
     "aesh" to Icons.Filled.Person,
     "mes_amenagements" to Icons.Filled.CheckCircle,

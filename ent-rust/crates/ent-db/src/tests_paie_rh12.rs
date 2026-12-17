@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use ent_types::paie_rh::*;
 use uuid::Uuid;
 
-fn jour(m: u32, d: u32) -> NaiveDate {
+pub(crate) fn jour(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, m, d).unwrap()
 }
 
@@ -93,7 +93,7 @@ const NAT: &[(&str, &str, i64)] = &[
     ("ccn_minimum_hierarchique", "b2", 210_000),
 ];
 
-const EMP: &[(&str, &str, i64)] = &[
+pub(crate) const EMP: &[(&str, &str, i64)] = &[
     ("taux_at_mp", "", 11_000),
     ("versement_mobilite_taux", "", 17_500),
     ("effectif_moyen", "", 30),
@@ -106,7 +106,7 @@ const EMP: &[(&str, &str, i64)] = &[
 ];
 
 /// Publie le référentiel national d'essai (deux comptes fictifs de la plateforme).
-async fn referentiel_national(ent: &PgEnt) {
+pub(crate) async fn referentiel_national(ent: &PgEnt) {
     for (code, cle, valeur) in NAT {
         let id = ent
             .paie_parametre_saisir(
@@ -131,7 +131,7 @@ async fn referentiel_national(ent: &PgEnt) {
     }
 }
 
-async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64)]) {
+pub(crate) async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64)]) {
     for (code, cle, valeur) in codes {
         let id = ent
             .rh_param_employeur_saisir_a(
@@ -158,7 +158,7 @@ async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str, &str, i64
     }
 }
 
-fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> AffecterProfilBody {
+pub(crate) fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> AffecterProfilBody {
     AffecterProfilBody {
         du,
         population: population.into(),
@@ -169,7 +169,7 @@ fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> Affe
 }
 
 /// Un contrat CDI signé avec sa rémunération ; rend l'identifiant du contrat.
-async fn contrat_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, salaire: i64) -> Uuid {
+pub(crate) async fn contrat_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, salaire: i64) -> Uuid {
     let k = ent
         .rh_preparer_contrat_a(c.etab, c.gest, SEC, salarie, &cdi(du), t(7, 9))
         .await
@@ -525,11 +525,32 @@ async fn calcul_validation_cumuls() {
         ent.paie_valider_a(c.etab, c.gest, SEC, k_oct.id, t(10, 12))
             .await,
     );
-    let v = ent
-        .paie_valider_a(c.etab, c.valid, COMPTA, k_oct.id, t(10, 12))
+    // RH16b : la validation dépose aussitôt les bulletins au coffre des salariés (un par bulletin, rejouable).
+    donner(&ent, c.etab, c.valid, &["paie.valider", "documents.emettre"]).await;
+    let rendu = crate::documents_pdf::RenduPdfDocuments;
+    let cachet = CachetDepot;
+    let moteur = crate::documents_repo::Moteur {
+        rendu: &rendu,
+        cachet: &cachet,
+        url_verification: "https://test.scolia.fr/verifier",
+    };
+    let acteur = crate::Acteur {
+        etablissement_id: c.etab,
+        user_id: c.valid,
+        role: COMPTA,
+    };
+    let (v, depot) = ent
+        .paie_valider_et_deposer_a(&acteur, k_oct.id, t(10, 12), &moteur)
         .await
         .unwrap();
     assert_eq!(v.etat, "valide");
+    let depot = depot.unwrap();
+    assert_eq!((depot.deposes, depot.deja_deposes), (2, 0));
+    let rejeu = ent
+        .rh_deposer_bulletins_a(&acteur, k_oct.id, &moteur)
+        .await
+        .unwrap();
+    assert_eq!((rejeu.deposes, rejeu.deja_deposes), (0, 2));
     // Annuler après validation : refus.
     en_conflit(
         ent.paie_annuler_a(c.etab, c.gest, SEC, k_oct.id, "erreur de saisie", t(10, 13))
@@ -728,4 +749,19 @@ fn invalide_ou_conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) {
         matches!(&r, Err(EntDbError::Refus(..))),
         "attendu un refus métier : {r:?}"
     );
+}
+
+struct CachetDepot;
+
+impl crate::documents::CachetEtablissement for CachetDepot {
+    fn sceller(
+        &self,
+        _: Uuid,
+        pdf: &[u8],
+    ) -> Result<crate::documents::Scelle, crate::documents::ErreurCachet> {
+        Ok(crate::documents::Scelle {
+            octets: pdf.to_vec(),
+            cle_ref: "cle-test".into(),
+        })
+    }
 }

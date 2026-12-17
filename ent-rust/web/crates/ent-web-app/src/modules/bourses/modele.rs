@@ -141,6 +141,58 @@ pub fn duree_lisible(heures: i64) -> String {
     }
 }
 
+/// Cibles d'une aide du fonds (mêmes codes que le serveur).
+pub const CIBLES_FONDS: [(&str, &str); 5] = [
+    ("restauration", "Restauration"),
+    ("internat", "Internat"),
+    ("scolarite", "Scolarité"),
+    ("voyage", "Voyage scolaire"),
+    ("autre", "Autre dépense"),
+];
+
+/// Motifs codés d'un refus ou d'une annulation au fonds (mêmes codes que le serveur ; jamais de texte libre).
+pub const MOTIFS_FONDS: [(&str, &str); 8] = [
+    ("situation_familiale", "Situation familiale"),
+    (
+        "ressources_insuffisantes",
+        "Ressources insuffisantes du foyer",
+    ),
+    ("plafond_du_fonds", "Plafond du fonds atteint"),
+    ("hors_conditions", "Hors des conditions du fonds"),
+    ("pieces_manquantes", "Pièces manquantes"),
+    ("doublon", "Demande en double"),
+    ("erreur_de_saisie", "Erreur de saisie"),
+    ("autre", "Autre motif"),
+];
+
+pub fn libelle_statut_fonds(statut: &str) -> &'static str {
+    match statut {
+        "deposee" => "Déposée",
+        "commission" => "En commission",
+        "accordee" => "Accordée",
+        "refusee" => "Refusée",
+        "annulee" => "Annulée",
+        _ => "Inconnu",
+    }
+}
+
+pub fn ton_statut_fonds(statut: &str) -> TonEtat {
+    match statut {
+        "accordee" => TonEtat::Ok,
+        "deposee" | "commission" => TonEtat::Info,
+        "refusee" => TonEtat::Mal,
+        _ => TonEtat::Neutre,
+    }
+}
+
+/// Part du plafond déjà accordée, en pourcentage entier borné à 100 (arithmétique entière, jamais de flottant).
+pub fn pourcentage_engage(accorde: i64, plafond: i64) -> i64 {
+    if plafond <= 0 {
+        return 0;
+    }
+    (accorde.saturating_mul(100) / plafond).clamp(0, 100)
+}
+
 pub fn libelle_statut_personnel(statut: &str) -> &'static str {
     match statut {
         "demande" => "Demande",
@@ -194,6 +246,16 @@ mod tests {
         assert_eq!(duree_lisible(53), "2 j 5 h");
         assert_eq!(duree_lisible(-3), "0 h");
         assert_eq!(options(&PRIMES).len(), 4);
+    }
+
+    #[test]
+    fn le_fonds_se_lit_en_pourcentage_entier() {
+        assert_eq!(pourcentage_engage(25_000, 100_000), 25);
+        assert_eq!(pourcentage_engage(100_000, 100_000), 100);
+        assert_eq!(pourcentage_engage(1, 0), 0);
+        assert_eq!(pourcentage_engage(200_000, 100_000), 100);
+        assert_eq!(ton_statut_fonds("commission"), TonEtat::Info);
+        assert_eq!(libelle_statut_fonds("refusee"), "Refusée");
     }
 
     #[test]

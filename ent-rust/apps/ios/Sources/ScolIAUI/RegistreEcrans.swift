@@ -6,10 +6,34 @@ import ScolIACore
 enum RegistreEcrans {
     private static let declares: [EcranDeclare] =
         ecransHistoriques + [
+            ecranAnnonces,
+            ecranCantine,
+            ecranCompetences,
+            ecranDisciplineFamille,
+            ecranBourses,
+            ecranBulletins,
+            ecranAFaire,
+            ecranDocuments,
+            ecranEcrireFamille,
+            ecranExamens,
+            ecranFactures,
+            ecranFinSeance,
+            ecranInternatFamille,
+            ecranInternatNuit,
+            ecranParler,
+            ecranSuiviPersonnel,
+            ecranPersonnesAutorisees,
+            ecranSorties,
+            ecranSurveillanceExamen,
             ecranNotifications,
             ecranPorteMonnaie,
             ecranRecus,
+            ecranOrientation,
             ecranRencontres,
+            ecranDossierAssiduite,
+            ecranDispensesPresence,
+            ecranRetards,
+            EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

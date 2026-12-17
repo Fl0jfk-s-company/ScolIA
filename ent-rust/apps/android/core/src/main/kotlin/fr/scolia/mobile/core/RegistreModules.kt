@@ -11,6 +11,34 @@ object RegistreModules {
         declarationPorteMonnaie +
         declarationRecus +
         declarationRencontres
+    val declarations: List<DeclarationModule> = ModulesHistoriques.declarations + listOf(
+        DECLARATION_ANNONCES,
+        DECLARATION_CANTINE,
+        DECLARATION_COMPETENCES,
+        DECLARATION_DISCIPLINE_FAMILLE,
+        DECLARATION_BOURSES,
+        DECLARATION_BULLETINS,
+        DECLARATION_A_FAIRE,
+        DECLARATION_DOCUMENTS,
+        DECLARATION_ECRIRE_FAMILLE,
+        DECLARATION_EXAMENS,
+        DECLARATION_FACTURES,
+        DECLARATION_FIN_SEANCE,
+        DECLARATION_INTERNAT_FAMILLE,
+        DECLARATION_INTERNAT_NUIT,
+        DECLARATION_PARLER,
+        DECLARATION_PERSONNES_AUTORISEES,
+        DECLARATION_SORTIES,
+        DECLARATION_SURVEILLANCE_EXAMEN,
+        DECLARATION_SUIVI_PERSONNEL,
+        declarationNotifications,
+        declarationRencontres,
+        DossierAssiduiteModule.declaration,
+        DispensesPresenceModule.declaration,
+        RetardsModule.declaration,
+        Apprentissage.DECLARATION,
+        Orientation.DECLARATION,
+    )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
 }

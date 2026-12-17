@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import fr.scolia.mobile.core.Apprentissage
 import fr.scolia.mobile.core.Module
 
 /**
@@ -12,6 +13,34 @@ object RegistreEcrans {
         ecranPorteMonnaie +
         ecranRecus +
         ecranRencontres
+    private val declares: List<EcranDeclare> = ecransHistoriques + listOf(
+        ecranAnnonces,
+        ecranCantine,
+        ecranCompetences,
+        ecranDisciplineFamille,
+        ecranBourses,
+        ecranBulletins,
+        ecranAFaire,
+        ecranDocuments,
+        ecranEcrireFamille,
+        ecranExamens,
+        ecranFactures,
+        ecranFinSeance,
+        ecranInternatFamille,
+        ecranInternatNuit,
+        ecranParler,
+        ecranSuiviPersonnel,
+        ecranPersonnesAutorisees,
+        ecranSorties,
+        ecranSurveillanceExamen,
+        ecranNotifications,
+        ecranOrientation,
+        ecranRencontres,
+        ecranDossierAssiduite,
+        ecranDispensesPresence,
+        ecranRetards,
+        EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
+    )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
 }
