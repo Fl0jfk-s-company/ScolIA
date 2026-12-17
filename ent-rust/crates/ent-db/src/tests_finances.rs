@@ -1798,6 +1798,7 @@ async fn ba0_bd04_bourse_deux_foyers_payeurs() {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
         .await
+        .unwrap()
         .unwrap();
     tx.commit().await.unwrap();
     for f in [f1, f2] {
