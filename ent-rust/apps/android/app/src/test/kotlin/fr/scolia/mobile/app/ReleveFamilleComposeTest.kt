@@ -10,7 +10,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import fr.scolia.mobile.app.ecrans.EcranDiscipline
 import fr.scolia.mobile.app.ecrans.EcranReleve
 import fr.scolia.mobile.app.ui.ThemeScolIA
 import fr.scolia.mobile.core.ApiClient
