@@ -348,6 +348,7 @@ mod tests {
     #[test]
     fn mes_surveillances_a_venir_d_abord() {
         let mk = |h: u32| MaSurveillanceDto {
+            salle_epreuve_id: None,
             id: Uuid::nil(),
             epreuve_id: Uuid::nil(),
             libelle_epreuve: format!("E{h}"),

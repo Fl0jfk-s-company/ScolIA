@@ -260,6 +260,7 @@ fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
     let _: web::SurveillanceDto = parite(&s4::SurveillanceVue { id, salle_epreuve_id: id, user_id: id, role: "lecteur".into() });
     let _: web::MaSurveillanceDto = parite(&s4::MaSurveillance {
         id,
+        salle_epreuve_id: id,
         epreuve_id: id,
         libelle_epreuve: "Maths".into(),
         salle: "B12".into(),

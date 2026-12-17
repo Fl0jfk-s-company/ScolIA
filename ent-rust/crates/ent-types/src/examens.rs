@@ -473,6 +473,9 @@ pub struct SurveillanceDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaSurveillanceDto {
     pub id: Uuid,
+    /// La salle de l'épreuve (appel, émargement et incidents depuis le mobile).
+    #[serde(default)]
+    pub salle_epreuve_id: Option<Uuid>,
     pub epreuve_id: Uuid,
     pub libelle_epreuve: String,
     pub salle: String,
