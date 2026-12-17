@@ -82,8 +82,8 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, _, _ -> EcranAppel(m) },
-    EcranDeclare(Module.VIE_SCOLAIRE) { m, _, _ -> EcranVieScolaire(m) },
+    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe) },
+    EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
     EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
@@ -148,7 +148,7 @@ private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele) {
+private fun EcranAppel(modele: AppModele, observe: Boolean) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -232,6 +232,7 @@ private fun EcranAppel(modele: AppModele) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
@@ -285,23 +286,6 @@ private fun EcranAppel(modele: AppModele) {
             },
             dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
         )
-    }
-}
-
-// ---------- Vie scolaire ----------
-
-@Composable
-private fun EcranVieScolaire(modele: AppModele) {
-    Titre("Absences à traiter")
-    Chargeur("vs", modele::sessionPerdue, { direct(modele.client!!.absencesATraiter()) }) { liste, _ ->
-        Text("Le traitement détaillé (décisions, courriers) se fait sur le web.", style = MaterialTheme.typography.bodySmall)
-        if (liste.isEmpty()) Text("Rien à traiter.")
-        LazyColumn {
-            items(liste, key = { it.id }) { a ->
-                Ligne(a.eleveLabel ?: "Élève", "Du ${dateFr(a.debut)} au ${dateFr(a.fin)} · ${a.motif}", a.statut)
-                HorizontalDivider()
-            }
-        }
     }
 }
 
