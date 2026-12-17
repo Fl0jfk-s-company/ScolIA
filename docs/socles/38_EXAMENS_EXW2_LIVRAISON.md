@@ -28,3 +28,6 @@ Un seul ajout, additif : `SituationVue.criteres` (identifiant, libellé, maximum
 
 ## Hors lot
 Écran des résultats officiels (EX13, PR 531 non versée), mobile (déclaration d'incident : le module « Surveillance d'examen » existe déjà), choix des évaluateurs parmi les seuls habilités, liste des situations remplaçables (l'identifiant se saisit).
+
+## Contre-revue (indépendante) et correctifs
+Corrigés : bouton « Passage tenu » (sans lui aucune note d'oral n'était saisissable), « Absent » marqué définitif et limité aux passages planifiés, état « planifie », bornes alignées sur le serveur (constat 1500, durée 5 à 120, pause 0 à 60, motif de correction 300, grille 20 critères), lecture des signaux avant l'`async`. Restent : l'écran est réservé à la gestion (pas de mode jury ou évaluateur seul), calcul 50/50 du chef-d'œuvre non affiché, rattrapage d'un absent, plusieurs témoins, filtre des candidats par salle.

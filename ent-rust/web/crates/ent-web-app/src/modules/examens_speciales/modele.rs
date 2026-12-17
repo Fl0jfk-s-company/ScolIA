@@ -92,9 +92,9 @@ pub fn valider_declaration(
         .parse::<Uuid>()
         .map_err(|_| "Choisissez le candidat.".to_string())?;
     let constat = constat.trim();
-    if constat.chars().count() < 10 || constat.chars().count() > 2000 {
+    if constat.chars().count() < 10 || constat.chars().count() > 1500 {
         return Err(
-            "Décrivez les faits constatés (10 à 2000 caractères), sans qualifier la fraude.".into(),
+            "Décrivez les faits constatés (10 à 1500 caractères), sans qualifier la fraude.".into(),
         );
     }
     let pieces = pieces.trim();
@@ -160,7 +160,7 @@ pub fn valider_observation(observation: &str) -> Result<Option<String>, String> 
 
 pub fn libelle_etat_passage(e: &str) -> &'static str {
     match e {
-        "prevu" => "Prévu",
+        "planifie" => "Planifié",
         "passe" | "fait" => "Passé",
         "absent" => "Absent",
         _ => "À suivre",
@@ -259,15 +259,15 @@ pub fn valider_planning(
         .trim()
         .parse::<i64>()
         .ok()
-        .filter(|d| (1..=240).contains(d))
-        .ok_or_else(|| "Durée d'un passage : 1 à 240 minutes.".to_string())?;
+        .filter(|d| (5..=120).contains(d))
+        .ok_or_else(|| "Durée d'un passage : 5 à 120 minutes.".to_string())?;
     let pause_minutes = match pause.trim() {
         "" => 0,
         p => p
             .parse::<i64>()
             .ok()
-            .filter(|p| (0..=120).contains(p))
-            .ok_or_else(|| "Pause entre deux passages : 0 à 120 minutes.".to_string())?,
+            .filter(|p| (0..=60).contains(p))
+            .ok_or_else(|| "Pause entre deux passages : 0 à 60 minutes.".to_string())?,
     };
     Ok(DemandePlanningDto {
         jury_id,
@@ -297,6 +297,9 @@ pub fn valider_note(
         return Err("L'appréciation fait 500 caractères au plus.".into());
     }
     let motif = motif_correction.trim();
+    if motif.chars().count() > 300 {
+        return Err("Le motif de correction fait 300 caractères au plus.".into());
+    }
     if verrouille && motif.is_empty() {
         return Err("Passage verrouillé : une correction se motive (nouvelle version).".into());
     }
@@ -369,6 +372,9 @@ pub fn lire_criteres(texte: &str) -> Result<Vec<CritereGrilleDto>, String> {
             libelle: lib.to_string(),
             maximum,
         });
+    }
+    if v.len() > 20 {
+        return Err("Une grille compte 20 critères au plus.".into());
     }
     if v.is_empty() {
         return Err("Donnez au moins un critère à la grille.".into());
@@ -629,6 +635,9 @@ mod tests {
     fn planning_borne_la_duree() {
         let j = u(1).to_string();
         assert!(valider_planning(&j, "", "2027-06-10", "08:00", "0", "").is_err());
+        assert!(valider_planning(&j, "", "2027-06-10", "08:00", "4", "").is_err());
+        assert!(valider_planning(&j, "", "2027-06-10", "08:00", "20", "61").is_err());
+        assert_eq!(libelle_etat_passage("planifie"), "Planifié");
         assert!(valider_planning(&j, "", "2027-06-10", "08:00", "20", "130").is_err());
         let p = valider_planning(&j, "", "2027-06-10", "08:00", "20", "").unwrap();
         assert_eq!((p.duree_minutes, p.pause_minutes), (20, 0));
@@ -714,7 +723,7 @@ mod tests {
     #[test]
     fn absence_justifiee_et_habilitation() {
         assert!(valider_motif_decision(" ").is_err());
-        assert!(valider_motif_decision("Certificat remis au secrétariat").is_ok());
+        assert!(valider_motif_decision("Absence admise par la direction").is_ok());
         assert!(valider_habilitation("EPS", "2027-01-01", "").is_err());
         assert!(valider_habilitation("eps", "2027-02-01", "2027-01-01").is_err());
         let (_, du, au) = valider_habilitation("eps", "2027-01-01", "").unwrap();

@@ -9,7 +9,7 @@
 //!   (application explicite), tirage unique de la question, notes en versions, verrou posé par la gestion (R-EX21).
 //!   **L'IA ne note jamais** (R-EX27) : aucune suggestion de note.
 //! - **CCF** : habilitations, situations avec grille, évaluation par critère ou absence justifiée avec motif, procès-verbal
-//!   arrêté (empreinte), signatures, transmission déclarée, calcul 50/50 du chef-d'œuvre affiché pour information.
+//!   arrêté (empreinte), signatures, transmission déclarée (le calcul 50/50 du chef-d'œuvre n'est pas encore affiché).
 //!
 //! Routes serveur : `ent-api/src/examens_ex9.rs`, `examens_ex10.rs`, `examens_ex11.rs`. Le serveur décide de tout ; l'écran
 //! ne propose que l'étape suivante et traduit les refus.
@@ -200,11 +200,14 @@ fn LigneFraude(f: FraudeDto, rep: Repertoire, ecriture: Ecriture) -> impl IntoVi
     let id = f.id;
     let a = actions_fraude(&f);
     let detail = RwSignal::new(false);
-    let fiche = LocalResource::new(move || async move {
-        if detail.get() {
-            Some(session_web::client().examens_fraude(id).await)
-        } else {
-            None
+    let fiche = LocalResource::new(move || {
+        let detail_now = detail.get();
+        async move {
+            if detail_now {
+                Some(session_web::client().examens_fraude(id).await)
+            } else {
+                None
+            }
         }
     });
     let reference = RwSignal::new(String::new());
@@ -552,6 +555,7 @@ fn LignePassage(
 ) -> impl IntoView {
     let id = p.id;
     let verrouille = p.verrouille;
+    let planifie = p.etat == "planifie";
     let ouvert = RwSignal::new(false);
     let note = RwSignal::new(String::new());
     let appreciation = RwSignal::new(String::new());
@@ -560,8 +564,9 @@ fn LignePassage(
     let version = RwSignal::new(0u32);
     let notes = LocalResource::new(move || {
         let _ = version.get();
+        let ouvert_now = ouvert.get();
         async move {
-            if ouvert.get() {
+            if ouvert_now {
                 Some(session_web::client().examens_oral_notes(id).await)
             } else {
                 None
@@ -601,16 +606,27 @@ fn LignePassage(
             <p class="texte-attenue">{format!("{} · {} → {}", jury, date_heure_paris(p.debut), date_heure_paris(p.fin))}</p>
             {p.question_tiree.clone().map(|q| view! { <p>{format!("Question tirée : {q}")}</p> })}
             <div class="exa-actions">
+                {planifie.then(|| view! {
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session_web::client().examens_oral_marquer(id, false).await?;
+                            Ok("Passage marqué tenu : les notes peuvent être saisies.".to_string())
+                        }))>"Passage tenu"</Bouton>
+                })}
+                {planifie.then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                     on_click=Callback::new(move |_| ecriture.lancer(async move {
                         let q = session_web::client().examens_oral_tirer(id).await?;
                         Ok(format!("Question tirée : {q}"))
                     }))>"Tirer la question"</Bouton>
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                })}
+                {planifie.then(|| view! {
+                <Bouton variante=Variante::Danger en_cours=ecriture.en_cours
                     on_click=Callback::new(move |_| ecriture.lancer(async move {
                         session_web::client().examens_oral_marquer(id, true).await?;
-                        Ok("Absence notée ; le passage reste en trace.".to_string())
-                    }))>"Absent"</Bouton>
+                        Ok("Absence notée (définitive : seul un rattrapage replace le passage) ; le passage reste en trace.".to_string())
+                    }))>"Absent (définitif)"</Bouton>
+                })}
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Notes"</Bouton>
             </div>
             {move || ouvert.get().then(|| view! {
