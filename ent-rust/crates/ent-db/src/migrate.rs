@@ -863,8 +863,6 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("6433_personnels_p7_depart"),
     // Socle 35 inclusion, IN8b suite (6434) : modèles de documents traduits (INC-237). Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6434**.
     m!("6434_inclusion_in8b_modeles_traduits"),
-    // Socle 6, lot P15a (6450) : planning de service. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6450**.
-    m!("6450_personnels_p15_planning_service"),
     // Socle 42 voyages, lot V7a (730, répercussions du cœur sur les séjours : journal avec source, tâches à décider ; **fin de
     // tableau**, règle 38). Sa fonction porte son `search_path`. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("730_sortie_repercussions"),
@@ -1157,16 +1155,6 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     // Audit 2026-12-11 (passe 2), P2-1 : majorité (précision de la date, 29 février). **Fin de tableau**, règle 38 ;
     // `MIGRATION_TAG` **passe à 6436**.
     m!("6436_audit_majorite_precision_29_fevrier"),
-    // Socle 6, lot P15a (6450) : planning de service. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6450**.
-    m!("6450_personnels_p15_planning_service"),
-    // Socle 43, lots P0 et T0 (6451) : activités périscolaires et transports. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6451**.
-    m!("6451_periscolaire_transports_p0_t0"),
-    // Socle 43, lots P1 à P3 et T1 (6452) : appel assiduité, avis de transport. Fin de tableau ; `MIGRATION_TAG` **passe à 6452**.
-    m!("6452_periscolaire_transports_p1_p3_t1"),
-    // Socle 43, lot P2 (suite) : remise de l'élève en fin de garderie (6453). Fin de tableau ; `MIGRATION_TAG` **passe à 6453**.
-    m!("6453_periscolaire_remise"),
-    // Socle 43, lot P2 (suite) : suppléance sur la séance (6454). Fin de tableau ; `MIGRATION_TAG` **passe à 6454**.
-    m!("6454_periscolaire_suppleance"),
     // Socle 9, lot X2a : correspondances confirmées, mémoire de la source (empreintes). **Fin de tableau**, règle 38.
     m!("3903_echanges_correspondance"),
     // Socle 22, lot C7b (2452 : éléments adaptés d'un dispositif, rattachés à l'élément ordinaire ; **fin de tableau**, règle 38).
@@ -1190,6 +1178,16 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("2387_agenda_campagne_attente"),
     // Socle 26, lot B2b (2523 : barème par campagne, cycle de l'accord, relances sur dossiers incomplets ; **fin de tableau**, règle 38). Plage 2520–2539. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
     m!("2523_bourses_b2b_bareme_cycle_relances"),
+    // Socle 6, lot P15a (6450) : planning de service. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6450**.
+    m!("6450_personnels_p15_planning_service"),
+    // Socle 43, lots P0 et T0 (6451) : activités périscolaires et transports. Ajoutée **à la fin** ; `MIGRATION_TAG` **passe à 6451**.
+    m!("6451_periscolaire_transports_p0_t0"),
+    // Socle 43, lots P1 à P3 et T1 (6452) : appel assiduité, avis de transport. Fin de tableau ; `MIGRATION_TAG` **passe à 6452**.
+    m!("6452_periscolaire_transports_p1_p3_t1"),
+    // Socle 43, lot P2 (suite) : remise de l'élève en fin de garderie (6453). Fin de tableau ; `MIGRATION_TAG` **passe à 6453**.
+    m!("6453_periscolaire_remise"),
+    // Socle 43, lot P2 (suite) : suppléance sur la séance (6454). Fin de tableau ; `MIGRATION_TAG` **passe à 6454**.
+    m!("6454_periscolaire_suppleance"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

@@ -122,15 +122,13 @@ impl PgEnt {
 
     /// Le responsable retire son enfant (motif « famille »).
     pub async fn retirer_inscription_famille_for_actor(&self, etab: Uuid, actor: Uuid, inscription_id: Uuid) -> Result<InscriptionDto, EntDbError> {
-        let eleve: Uuid = {
+        {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let e: Option<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(inscription_id).fetch_optional(&mut *tx).await.map_err(db)?;
             let (e,) = e.ok_or_else(introuvable)?;
             exiger_enfant_tx(&mut tx, etab, actor, e).await?;
-            e
-        };
-        let _ = eleve;
+        }
         self.retirer_interne(etab, actor, inscription_id, &RetirerBody { motif: "famille".to_string() }).await
     }
 
@@ -169,18 +167,23 @@ impl PgEnt {
             sqlx::query_as("SELECT activite_id, etat, jour, appel_id FROM ent_per_seance WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(seance_id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?
         };
+        let a = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let a = activite_tx(&mut tx, etab, activite_id, false).await?;
+            self.exiger_responsable_ou_gestion(&mut tx, etab, actor, role, &a, Some(seance_id)).await?;
+            a
+        };
         if etat == "annulee" {
             return Err(conflit("Cette séance est annulée."));
         }
-        if let Some(a) = appel {
-            return Ok(OuvertureAppelDto { appel_id: a, deja_ouvert: true });
+        if let Some(ap) = appel {
+            return Ok(OuvertureAppelDto { appel_id: ap, deja_ouvert: true });
         }
-        let (a, eleves) = {
+        let eleves = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let a = activite_tx(&mut tx, etab, activite_id, false).await?;
             let l: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit' ORDER BY eleve_id")
                 .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
-            (a, l.into_iter().map(|x| x.0).collect::<Vec<_>>())
+            l.into_iter().map(|x| x.0).collect::<Vec<_>>()
         };
         let type_activite = match a.nature.as_str() {
             "etude" => "etude",
