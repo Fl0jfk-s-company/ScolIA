@@ -9,7 +9,7 @@ pub struct PgAbsenceRhRepo {
 }
 
 /// Colonnes lues d'une absence (projection `ent_absence_rh`).
-pub(crate) const COLONNES: &str = "id, etablissement_id, user_id, debut, fin, motif, statut,
+pub const COLONNES: &str = "id, etablissement_id, user_id, debut, fin, motif, statut,
        created_by_user_id, created_at, valide_par_user_id, valide_le, refuse_par_user_id,
        refuse_le, annule_par_user_id, annule_le, confirmee";
 
@@ -70,7 +70,7 @@ fn map_sqlx(e: sqlx::Error) -> DomainError {
 }
 
 #[derive(sqlx::FromRow)]
-pub(crate) struct Row {
+pub struct Row {
     id: Uuid,
     etablissement_id: Uuid,
     user_id: Uuid,
@@ -90,7 +90,7 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    pub(crate) fn into_absence(self) -> AbsenceRh {
+    pub fn into_absence(self) -> AbsenceRh {
         AbsenceRh {
             id: self.id,
             etablissement_id: self.etablissement_id,
