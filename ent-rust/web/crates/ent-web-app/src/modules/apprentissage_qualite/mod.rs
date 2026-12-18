@@ -193,12 +193,14 @@ fn FormDecision(campagne: i16, ecriture: Ecriture) -> impl IntoView {
             jour.set(aujourdhui().to_string());
         }
     });
+    let choix = RwSignal::new(None::<bool>);
     let decider = move |habilitee: bool| {
         let d = match date_saisie(&jour.get_untracked()) {
             Ok(d) => d,
             Err(m) => return erreur.set(Some(m)),
         };
         erreur.set(None);
+        choix.set(None);
         ecriture.lancer(async move {
             session::client()
                 .taxe_decider(campagne, habilitee, d)
@@ -216,10 +218,21 @@ fn FormDecision(campagne: i16, ecriture: Ecriture) -> impl IntoView {
             <p>"La décision est définitive : elle ne se corrige pas."</p>
             <ChampTexte id=format!("tx-dc-{campagne}") libelle="Décision du" valeur=jour aide="AAAA-MM-JJ" requis=true/>
             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
-            <div class="fgc-actions">
-                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(true))>"Habilité"</Bouton>
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(false))>"Refusée"</Bouton>
-            </div>
+            {move || match choix.get() {
+                None => view! {
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choix.set(Some(true)))>"Habilité"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choix.set(Some(false)))>"Refusée"</Bouton>
+                    </div>
+                }.into_any(),
+                Some(h) => view! {
+                    <p role="status">{if h { "Confirmer l'habilitation (définitive) ?" } else { "Confirmer le refus (définitif) ?" }}</p>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(h))>"Confirmer"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choix.set(None))>"Revenir"</Bouton>
+                    </div>
+                }.into_any(),
+            }}
         </details>
     }
 }
@@ -425,16 +438,21 @@ fn Conseil() -> impl IntoView {
                 Some(Err(ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune réunion" message="Aucune réunion du conseil de perfectionnement n'est enregistrée."/> }.into_any(),
-                Some(Ok(l)) => l.into_iter().map(|r| view! { <UneReunion reunion=r ecriture=ecr/> }).collect_view().into_any(),
+                Some(Ok(l)) => l.into_iter().map(|r| view! { <UneReunion reunion=r ecriture=ecr rafraichir=Callback::new(move |_| liste.refetch())/> }).collect_view().into_any(),
             }}
         </section>
     }
 }
 
 #[component]
-fn UneReunion(reunion: ReunionPerfectionnementApi, ecriture: Ecriture) -> impl IntoView {
+fn UneReunion(
+    reunion: ReunionPerfectionnementApi,
+    ecriture: Ecriture,
+    rafraichir: Callback<()>,
+) -> impl IntoView {
     let id = reunion.id;
     let annulee = reunion.annulee_le.is_some();
+    let confirmer = RwSignal::new(false);
     let objet = RwSignal::new(reunion.objet.clone());
     let piece_cr = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -467,7 +485,7 @@ fn UneReunion(reunion: ReunionPerfectionnementApi, ecriture: Ecriture) -> impl I
                 }}
             </h3>
             {reunion.compte_rendu_objet_id.map(|_| view! { <p>"Compte rendu déposé."</p> })}
-            <Participants reunion=id annulee=annulee/>
+            <Participants reunion=id annulee=annulee rafraichir=rafraichir/>
             {(!annulee).then(|| view! {
                 <details>
                     <summary>"Compléter la réunion"</summary>
@@ -478,26 +496,42 @@ fn UneReunion(reunion: ReunionPerfectionnementApi, ecriture: Ecriture) -> impl I
                         <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton></div>
                     </form>
                 </details>
-                <div class="fgc-actions">
-                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                        ecriture.lancer(async move {
-                            session::client().conseil_annuler_reunion(id, aujourdhui()).await?;
-                            Ok("Réunion annulée (elle reste consultable).".to_string())
-                        });
-                    })>"Annuler la réunion"</Bouton>
-                </div>
+                {move || if confirmer.get() {
+                    view! {
+                        <p role="status">"Annuler cette réunion ? La réunion reste consultable mais ne change plus."</p>
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                confirmer.set(false);
+                                ecriture.lancer(async move {
+                                    session::client().conseil_annuler_reunion(id, aujourdhui()).await?;
+                                    Ok("Réunion annulée (elle reste consultable).".to_string())
+                                });
+                            })>"Confirmer l'annulation"</Bouton>
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(false))>"Revenir"</Bouton>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Annuler la réunion"</Bouton>
+                        </div>
+                    }.into_any()
+                }}
             })}
         </article>
     }
 }
 
 #[component]
-fn Participants(reunion: Uuid, annulee: bool) -> impl IntoView {
+fn Participants(reunion: Uuid, annulee: bool, rafraichir: Callback<()>) -> impl IntoView {
     let liste =
         LocalResource::new(
             move || async move { session::client().conseil_participants(reunion).await },
         );
-    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let ecr = Ecriture::nouveau(Callback::new(move |_| {
+        liste.refetch();
+        rafraichir.run(());
+    }));
     let personne = RwSignal::new(String::new());
     let qualite = RwSignal::new("representant_ufa".to_string());
     let erreur = RwSignal::new(None::<String>);

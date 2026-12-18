@@ -181,7 +181,7 @@ impl PgEnt {
         let reference = facultatif(&reference, 80, "référence trop longue (80 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_taxe_apprentissage_habilitation SET statut = 'deposee', deposee_le = $3, reference = $4, preuve_objet_id = $5 \
+            "UPDATE ent_taxe_apprentissage_habilitation SET statut = 'deposee', deposee_le = $3, reference = $4, preuve_objet_id = $5, deposee_par_user_id = $6 \
              WHERE etablissement_id = $1 AND campagne = $2 AND statut = 'a_deposer'",
         )
         .bind(etab)
@@ -189,6 +189,7 @@ impl PgEnt {
         .bind(deposee_le)
         .bind(reference)
         .bind(preuve_objet)
+        .bind(acteur)
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?
@@ -213,13 +214,14 @@ impl PgEnt {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_taxe_apprentissage_habilitation SET statut = $3, decision_le = $4 \
+            "UPDATE ent_taxe_apprentissage_habilitation SET statut = $3, decision_le = $4, decide_par_user_id = $5 \
              WHERE etablissement_id = $1 AND campagne = $2 AND statut = 'deposee'",
         )
         .bind(etab)
         .bind(campagne)
         .bind(if habilitee { "habilitee" } else { "refusee" })
         .bind(decision_le)
+        .bind(acteur)
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?
@@ -306,7 +308,10 @@ impl PgEnt {
         .bind(acteur)
         .execute(&mut *tx)
         .await
-        .map_err(erreur_ecriture)?;
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => conflit("ce versement est déjà annoncé (même verseur et même référence)"),
+            _ => erreur_ecriture(e),
+        })?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -327,13 +332,14 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_taxe_apprentissage_versement SET recu_le = $3, montant_recu_centimes = $4 \
+            "UPDATE ent_taxe_apprentissage_versement SET recu_le = $3, montant_recu_centimes = $4, recu_par_user_id = $5 \
              WHERE etablissement_id = $1 AND id = $2 AND recu_le IS NULL",
         )
         .bind(etab)
         .bind(versement)
         .bind(recu_le)
         .bind(montant_centimes)
+        .bind(acteur)
         .execute(&mut *tx)
         .await
         .map_err(erreur_ecriture)?
@@ -468,10 +474,11 @@ impl PgEnt {
     pub async fn perfectionnement_reunion_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, reunion: Uuid, le: NaiveDate) -> Result<(), EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE ent_perfectionnement_reunion SET annulee_le = $3 WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
+        let n = sqlx::query("UPDATE ent_perfectionnement_reunion SET annulee_le = $3, annulee_par_user_id = $4 WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
             .bind(etab)
             .bind(reunion)
             .bind(le)
+            .bind(acteur)
             .execute(&mut *tx)
             .await
             .map_err(erreur_ecriture)?
@@ -523,6 +530,19 @@ impl PgEnt {
         .map_err(db)?;
         if !ouverte {
             return Err(self.reunion_refus(&mut tx, etab, reunion).await);
+        }
+        // R-PBA38 : ni un apprenant, ni un responsable d'élève, ni une personne fusionnée dans une autre.
+        let (eligible,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_personne p WHERE p.etablissement_id = $1 AND p.id = $2 AND p.eleve_id IS NULL \
+               AND p.fusionnee_dans IS NULL AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.personne_id = p.id))",
+        )
+        .bind(etab)
+        .bind(personne)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !eligible {
+            return Err(refus("cette personne ne peut pas être convoquée (personnel de l'établissement attendu)"));
         }
         sqlx::query(
             "INSERT INTO ent_perfectionnement_participant (etablissement_id, reunion_id, personne_id, qualite, cree_par_user_id) VALUES ($1,$2,$3,$4,$5)",

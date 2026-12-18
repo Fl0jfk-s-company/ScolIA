@@ -10,10 +10,16 @@
 * **Routes** (`ent-api/src/apprentissage_qualite.rs`) : `/apprentissage/taxe/campagnes[...]`, `/apprentissage/taxe/versements[...]`, `/apprentissage/conseil/reunions[...]`.
 * **Web** `/web/apprentissage/qualite` : ouverture et suivi des campagnes (dépôt, décision), versements (annonce, réception, écart, bilan), réunions du conseil (création, convocation, présence, complément, annulation). Lien depuis `/web/apprentissage`.
 
+* **Après contre-revue :** seules les personnes qui ne représentent ni un élève ni un responsable d'élève sont convocables (R-PBA38) ; un versement déjà annoncé (même verseur, même référence) est refusé ; l'auteur du dépôt, de la décision, de la réception et de l'annulation est enregistré ; le déclencheur d'habilitation interdit de sauter une étape et de réécrire le dépôt ; décision et annulation demandent une confirmation.
+
 ## Mobile
 Aucun : administration d'établissement (D-003).
 
+## Vérifié
+Migration jouée deux fois sur un Postgres local (rejouable) et ses déclencheurs essayés à la main ; `cargo check` d'`ent-db` et d'`ent-api` ; web : 21 tests apprentissage, clippy `-D warnings`. **Non vérifié ici :** les 2 tests `tests_postbac_pba12` d'`ent-db` (la compilation du crate de test dépasse la mémoire du poste), ils tournent à la CI.
+
 ## Limites connues (recommandations, non faites)
+* Pas de versement doublon détecté sans référence ; le droit `postbac.unites` ouvre aussi la taxe (pas d'action dédiée) ; dates par défaut des écrans prises sur l'horloge du navigateur (comme les autres écrans).
 * **Instance du socle 46 :** le socle 46 (instances) n'est pas dans ENT ; la participation est donc portée par des tables propres (`ent_perfectionnement_*`), qu'il pourra référencer. Pas de convocation par message ni d'ordre du jour structuré.
 * Pièces (accusé de dépôt, compte rendu) et identifiants (CFA, personne, unité) saisis par identifiant copié, sans téléversement ni recherche.
 * Pas de lien avec la comptabilité analytique par formation (taxe reçue → socle 48) : le versement reçu n'écrit aucune écriture comptable.

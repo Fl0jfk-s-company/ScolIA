@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS public.ent_taxe_apprentissage_habilitation (
     decision_le DATE,
     reference TEXT CHECK (reference IS NULL OR char_length(btrim(reference)) BETWEEN 1 AND 80),
     preuve_objet_id UUID,
+    deposee_par_user_id UUID,
+    decide_par_user_id UUID,
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_taxe_habilitation_uq UNIQUE (etablissement_id, campagne),
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.ent_taxe_apprentissage_versement (
     annonce_le DATE NOT NULL,
     reference TEXT CHECK (reference IS NULL OR char_length(btrim(reference)) BETWEEN 1 AND 80),
     recu_le DATE,
+    recu_par_user_id UUID,
     montant_recu_centimes BIGINT CHECK (montant_recu_centimes IS NULL OR (montant_recu_centimes > 0 AND montant_recu_centimes < 100000000000)),
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -43,6 +46,8 @@ CREATE TABLE IF NOT EXISTS public.ent_taxe_apprentissage_versement (
     CONSTRAINT ent_taxe_versement_unite_fk FOREIGN KEY (etablissement_id, unite_id)
         REFERENCES public.ent_postbac_unite (etablissement_id, id) ON DELETE RESTRICT
 );
+-- Un même versement annoncé deux fois (même verseur, même référence, même campagne) est refusé : le doublon serait irréparable.
+CREATE UNIQUE INDEX IF NOT EXISTS ent_taxe_versement_ref_uq ON public.ent_taxe_apprentissage_versement (etablissement_id, campagne, lower(verseur_libelle), reference) WHERE reference IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ent_taxe_versement_campagne_idx ON public.ent_taxe_apprentissage_versement (etablissement_id, campagne, annonce_le);
 
 -- Réunion du conseil de perfectionnement d'un CFA partenaire, à laquelle l'UFA participe.
@@ -54,6 +59,7 @@ CREATE TABLE IF NOT EXISTS public.ent_perfectionnement_reunion (
     objet TEXT NOT NULL CHECK (char_length(btrim(objet)) BETWEEN 1 AND 300),
     compte_rendu_objet_id UUID,
     annulee_le DATE,
+    annulee_par_user_id UUID,
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_perfectionnement_reunion_etab_id_uq UNIQUE (etablissement_id, id),
@@ -89,11 +95,18 @@ BEGIN
         RAISE EXCEPTION 'habilitation : établissement et campagne ne se réécrivent pas';
     END IF;
     IF OLD.statut IN ('habilitee', 'refusee') AND (NEW.statut IS DISTINCT FROM OLD.statut OR NEW.decision_le IS DISTINCT FROM OLD.decision_le
-        OR NEW.deposee_le IS DISTINCT FROM OLD.deposee_le) THEN
+        OR NEW.deposee_le IS DISTINCT FROM OLD.deposee_le OR NEW.reference IS DISTINCT FROM OLD.reference
+        OR NEW.preuve_objet_id IS DISTINCT FROM OLD.preuve_objet_id) THEN
         RAISE EXCEPTION 'habilitation : décision définitive';
     END IF;
-    IF OLD.statut = 'deposee' AND NEW.statut = 'a_deposer' THEN
-        RAISE EXCEPTION 'habilitation : un dépôt ne se retire pas';
+    -- Étapes permises : à déposer vers déposée, déposée vers habilitée ou refusée ; le dépôt ne se réécrit pas.
+    IF NEW.statut IS DISTINCT FROM OLD.statut AND NOT ((OLD.statut = 'a_deposer' AND NEW.statut = 'deposee')
+        OR (OLD.statut = 'deposee' AND NEW.statut IN ('habilitee', 'refusee'))) THEN
+        RAISE EXCEPTION 'habilitation : étape non permise (déjà passée ou sautée)';
+    END IF;
+    IF OLD.statut = 'deposee' AND (NEW.deposee_le IS DISTINCT FROM OLD.deposee_le OR NEW.reference IS DISTINCT FROM OLD.reference
+        OR NEW.preuve_objet_id IS DISTINCT FROM OLD.preuve_objet_id) THEN
+        RAISE EXCEPTION 'habilitation : un dépôt ne se réécrit pas';
     END IF;
     RETURN NEW;
 END

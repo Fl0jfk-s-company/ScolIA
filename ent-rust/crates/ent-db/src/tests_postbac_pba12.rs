@@ -54,7 +54,7 @@ fn versement(campagne: i16, centimes: i64) -> NouveauVersement {
         unite_id: None,
         montant_centimes: centimes,
         annonce_le: aujourdhui(),
-        reference: Some("SOLTEA-1".into()),
+        reference: Some(format!("SOLTEA-{}", &Uuid::new_v4().simple().to_string()[..8])),
     }
 }
 
@@ -119,6 +119,12 @@ async fn taxe_habilitation_versements_et_ecart() {
     assert_eq!((bilan.annonce_centimes, bilan.annonce_recus_centimes, bilan.recu_centimes), (150_000, 100_000, 90_000));
     assert_eq!((bilan.en_attente, bilan.en_attente_centimes), (1, 50_000));
 
+    // Un même versement (verseur et référence) ne s'annonce pas deux fois.
+    let mut doublon = versement(c, 50_000);
+    doublon.reference = liste.iter().find(|x| x.id == a).unwrap().reference.clone();
+    doublon.verseur_libelle = "entreprise martin sas".into();
+    assert!(ent.taxe_versement_annoncer(etab, dir, "direction", &doublon).await.is_err(), "doublon refusé");
+
     // Le versement annoncé ne se réécrit pas et ne se supprime pas.
     assert!(sqlx::query("UPDATE ent_taxe_apprentissage_versement SET montant_annonce_centimes = 1 WHERE id = $1").bind(b).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_taxe_apprentissage_versement WHERE id = $1").bind(b).execute(ent.pool_verif()).await.is_err());
@@ -174,6 +180,38 @@ async fn conseil_de_perfectionnement_du_cfa_partenaire() {
     let p2 = personne(&ent, etab, "Bernard").await;
     assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, p1, "invité").await.is_err(), "qualité inconnue");
     assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, Uuid::new_v4(), "enseignant").await.is_err(), "personne inconnue");
+    // R-PBA38 : la personne qui représente un élève n'est pas convocable.
+    let eleve = ent
+        .create_eleve(domain_eleve::CreateEleve {
+            etablissement_id: etab,
+            nom: "Eleve".into(),
+            prenom: "Test".into(),
+            ine: None,
+            sexe: Some("M".into()),
+            date_naissance: Some(aujourdhui() - Duration::days(365 * 19)),
+            numero_badge: None,
+            redoublant: false,
+            classe: None,
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: Some(aujourdhui() - Duration::days(300)),
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let p_eleve = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, eleve_id) VALUES ($1,$2,'Majeur',$3)")
+        .bind(p_eleve)
+        .bind(etab)
+        .bind(eleve)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, p_eleve, "autre").await.is_err(), "un apprenant n'est pas convocable");
     ent.perfectionnement_convoquer(etab, dir, "direction", r, p1, "representant_ufa").await.unwrap();
     ent.perfectionnement_convoquer(etab, dir, "direction", r, p2, "enseignant").await.unwrap();
     assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, p1, "enseignant").await.is_err(), "déjà convoquée");
