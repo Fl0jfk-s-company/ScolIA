@@ -8,7 +8,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - run: locale -a | head; echo "LANG=$LANG"
       - uses: ./.github/actions/postgres18
       - run: |
-          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -c "select uuidv7(), current_setting('max_connections'), current_setting('fsync')"
-          df -h /dev/shm
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select current_setting('lc_collate'), current_setting('server_encoding'), (select string_agg(extname,',') from pg_available_extensions where name in ('pgcrypto','pg_trgm','uuid-ossp','btree_gist','citext','unaccent'))"
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select name from pg_available_extensions where name in ('pgcrypto','pg_trgm','uuid-ossp','btree_gist','citext','unaccent','pg_stat_statements') order by 1"
