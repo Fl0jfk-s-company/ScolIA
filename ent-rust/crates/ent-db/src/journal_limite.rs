@@ -9,10 +9,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Intervalle minimal entre deux lignes de la même cause : une minute.
-pub(crate) const INTERVALLE_JOURNAL: Duration = Duration::from_secs(60);
+pub const INTERVALLE_JOURNAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Default)]
-pub(crate) struct LimiteurJournal {
+pub struct LimiteurJournal {
     derniere: HashMap<&'static str, Instant>,
     /// Palier des faibles, lot 3 (faible 5 de la contre-revue E1 passe 5) : lignes écartées par cause depuis la dernière
     /// ligne écrite. Le nombre part avec la ligne suivante : aucun échec ne disparaît sans trace.
@@ -21,7 +21,7 @@ pub(crate) struct LimiteurJournal {
 
 impl LimiteurJournal {
     /// Vrai si une ligne pour `cause` peut être écrite à `maintenant` (et l'enregistre).
-    pub(crate) fn autoriser(
+    pub fn autoriser(
         &mut self,
         cause: &'static str,
         maintenant: Instant,
@@ -32,7 +32,7 @@ impl LimiteurJournal {
 
     /// Comme [`Self::autoriser`], et rend, quand la ligne peut s'écrire, le nombre de lignes écartées pour `cause` depuis
     /// la précédente (remis à zéro).
-    pub(crate) fn autoriser_compte(
+    pub fn autoriser_compte(
         &mut self,
         cause: &'static str,
         maintenant: Instant,
@@ -54,12 +54,12 @@ impl LimiteurJournal {
 /// Limiteur du processus, pour les journaux émis hors d'une boucle propriétaire.
 static GLOBAL: Mutex<Option<LimiteurJournal>> = Mutex::new(None);
 
-pub(crate) fn autoriser_global(cause: &'static str) -> bool {
+pub fn autoriser_global(cause: &'static str) -> bool {
     autoriser_global_compte(cause).is_some()
 }
 
 /// Limiteur du processus avec le nombre de lignes écartées depuis la précédente (`None` : ligne retenue).
-pub(crate) fn autoriser_global_compte(cause: &'static str) -> Option<u64> {
+pub fn autoriser_global_compte(cause: &'static str) -> Option<u64> {
     // Verrou empoisonné : on journalise (mieux vaut une ligne de trop qu'un silence).
     match GLOBAL.lock() {
         Ok(mut g) => g.get_or_insert_with(LimiteurJournal::default).autoriser_compte(
@@ -73,13 +73,13 @@ pub(crate) fn autoriser_global_compte(cause: &'static str) -> Option<u64> {
 
 /// Abonné de test minimal, partagé (T3) : garde (niveau, message) des événements émis sur le **fil courant**
 /// (`tracing::subscriber::with_default`), sans horloge ni base.
-#[cfg(test)]
-pub(crate) mod collecteur {
+#[cfg(any(test, feature = "test-support"))]
+pub mod collecteur {
     use std::sync::{Arc, Mutex};
 
-    pub(crate) type Journal = Arc<Mutex<Vec<(tracing::Level, String)>>>;
+    pub type Journal = Arc<Mutex<Vec<(tracing::Level, String)>>>;
 
-    pub(crate) struct Collecteur(pub(crate) Journal);
+    pub struct Collecteur(pub Journal);
 
     impl tracing::Subscriber for Collecteur {
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {

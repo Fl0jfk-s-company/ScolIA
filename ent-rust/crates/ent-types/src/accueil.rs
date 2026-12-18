@@ -123,3 +123,45 @@ pub struct RemiseDto {
     pub motif: String,
     pub a: DateTime<Utc>,
 }
+
+// ───────────────────────── AC4 : mise en sûreté ─────────────────────────
+
+/// Déclenchement d'une alerte (`incendie`, `intrusion`, `confinement`, `evacuation`, `autre`), réelle ou exercice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlerteSaisieDto {
+    pub kind: String,
+    #[serde(default)]
+    pub exercice: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlerteDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub exercice: bool,
+    pub declenchee_le: DateTime<Utc>,
+    pub levee_le: Option<DateTime<Utc>>,
+}
+
+/// Pointage d'un élève pendant l'alerte : `en_securite` ou `manquant`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointageSaisieDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+}
+
+/// Qui est dans l'établissement pendant l'alerte : compteurs et identifiants seulement (aucun nom d'élève ici).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PresentsAlerteDto {
+    pub produite_le: DateTime<Utc>,
+    pub alerte: AlerteDto,
+    /// Élèves comptés présents ou en retard à l'appel du jour.
+    pub eleves_en_classe: i32,
+    /// Internes présents ou à chercher (port de l'internat).
+    pub internes: i32,
+    /// Visiteurs et accompagnants sur site (AC0).
+    pub visiteurs: i32,
+    pub en_securite: i32,
+    /// Élèves comptés présents et pas encore pointés « en sécurité », ou pointés « manquant ».
+    pub a_chercher: Vec<Uuid>,
+}

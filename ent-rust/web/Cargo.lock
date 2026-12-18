@@ -809,8 +809,11 @@ dependencies = [
  "ent-auth",
  "ent-bank",
  "ent-brain",
+ "ent-db-noyau",
  "ent-discipline",
+ "ent-dsn",
  "ent-events",
+ "ent-ia",
  "ent-mail",
  "ent-object",
  "ent-oidc",
@@ -818,6 +821,42 @@ dependencies = [
  "ent-pdf",
  "ent-push",
  "ent-reprise",
+ "ent-rh-echeances",
+ "ent-sms",
+ "ent-types",
+ "ent-visio",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "ent-db-noyau"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "domain-eleve",
+ "ent-auth",
+ "ent-bank",
+ "ent-brain",
+ "ent-discipline",
+ "ent-dsn",
+ "ent-events",
+ "ent-ia",
+ "ent-mail",
+ "ent-object",
+ "ent-oidc",
+ "ent-paie",
+ "ent-pdf",
+ "ent-push",
+ "ent-reprise",
+ "ent-rh-echeances",
  "ent-sms",
  "ent-types",
  "ent-visio",
@@ -842,6 +881,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ent-dsn"
+version = "0.1.0"
+dependencies = [
+ "ent-paie",
+]
+
+[[package]]
 name = "ent-events"
 version = "0.1.0"
 dependencies = [
@@ -850,6 +896,13 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "ent-ia"
+version = "0.1.0"
+dependencies = [
+ "ent-auth",
 ]
 
 [[package]]
@@ -925,6 +978,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "ent-rh-echeances"
+version = "0.1.0"
+dependencies = [
+ "ent-dsn",
 ]
 
 [[package]]
