@@ -89,6 +89,7 @@ pub mod internat_vie;
 pub mod materiel;
 pub mod paie_moi;
 pub mod paie_rh;
+pub mod pilotage;
 pub mod paie_rh12c;
 pub mod paie_rh13a;
 pub mod paie_rh13b;

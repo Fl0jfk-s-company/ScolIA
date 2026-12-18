@@ -105,6 +105,8 @@ pub struct BilanPassagesQuotidiens {
     pub pai_soins_suspendus: usize,
     /// Avis « PAI à renouveler » émis (socle 34, lot S3b : échéance à J-30, une fois par date).
     pub pai_a_renouveler: usize,
+    /// Calculs d'indicateurs de pilotage écrits (socle 47, lot PI4 : calcul de nuit et file « à recalculer »).
+    pub pilotage_calculs: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -121,6 +123,7 @@ impl BilanPassagesQuotidiens {
         self.trousses_a_renouveler += autre.trousses_a_renouveler;
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
+        self.pilotage_calculs += autre.pilotage_calculs;
         self.erreurs += autre.erreurs;
     }
 }
@@ -311,6 +314,24 @@ impl PgEnt {
                     Err(e) => {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : renouvellements de PAI en échec");
+                    }
+                }
+                // Socle 47, lot PI4 (§24) : calcul des indicateurs de pilotage (une fois par jour et par période) puis file « à recalculer ».
+                match self.pilotage_calcul_nuit_systeme(etab, j).await {
+                    Ok(n) => b.pilotage_calculs += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : calcul de pilotage en échec");
+                    }
+                }
+                match self.pilotage_traiter_a_recalculer_systeme(etab, 100).await {
+                    Ok((faits, echecs)) => {
+                        b.pilotage_calculs += faits;
+                        b.erreurs += echecs;
+                    }
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
             }
