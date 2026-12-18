@@ -1055,7 +1055,7 @@ impl PgEnt {
 
     /// Le personnel agit sur un élève de sa portée (R-IT30) avec l'une des actions données ; `Forbidden` sinon
     /// (y compris pour un compte sans droit). Un élève protégé caché au tiers répond « introuvable » (E7).
-    async fn personnel_exiger(
+    pub(crate) async fn personnel_exiger(
         &self,
         etab: Uuid,
         actor: Uuid,

@@ -294,7 +294,27 @@ pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
 };
 
 /// Natures intégrées (livrées par le code). L'assemblage vérifie chacune ([`verifier_nature`]).
-pub const NATURES: &[NatureDecl] = &[CERTIFICAT_SCOLARITE, ATTESTATION_INSCRIPTION];
+/// Bulletin de paie du salarié (socle 49, RH16b) : un exemplaire par salarié, déposé dans son coffre « Mes documents ».
+/// Donnée de rémunération : C3, jamais de vérification publique, titre neutre hors droit, conservation longue.
+pub const PAIE_BULLETIN: NatureDecl = NatureDecl {
+    code: "paie.bulletin",
+    libelle: "Bulletin de paie",
+    titre_neutre: "Document de l'établissement",
+    famille: FamilleTrame::Bulletin,
+    serie: Serie::Per,
+    sensibilite: Sensibilite::C3,
+    domaine: Domaine::Rh,
+    destinataires: Destinataires::Etablissement,
+    signature: SignatureEtab::CachetSeul,
+    verification: Verification::Aucune,
+    correction: Correction::NouvelleVersion,
+    mentions_neutres: true,
+    conservation: "paie_bulletin",
+    actions_emission: &[Action::PaieValider],
+    langues: &["fr"],
+};
+
+pub const NATURES: &[NatureDecl] = &[CERTIFICAT_SCOLARITE, ATTESTATION_INSCRIPTION, PAIE_BULLETIN];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {
     NATURES.iter().find(|n| n.code == code)

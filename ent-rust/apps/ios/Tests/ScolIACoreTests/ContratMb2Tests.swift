@@ -89,6 +89,9 @@ final class ContratMb2Tests: XCTestCase {
             _ = try await $0.declarerIncident(Signalement.corps(intitule: "Clé USB perdue", description: "", sansDonneePersonnelle: false))
         },
         "rgpd_violations_mes_declarations": { _ = try await $0.mesDeclarations() },
+        "materiel_bien_scan": { _ = try await $0.bienParEtiquette("INF-014") },
+        "materiel_signaler": { _ = try await $0.signalerMateriel(Materiel.corpsBien(bienId: "b1", nature: "panne", urgence: "haute", description: "Écran noir")) },
+        "materiel_mes_demandes": { _ = try await $0.mesDemandesMateriel() },
     ]
 
     static func gabaritVersRegex(_ route: String) -> NSRegularExpression {
@@ -100,9 +103,21 @@ final class ContratMb2Tests: XCTestCase {
     }
 
     static func routes() throws -> [NSRegularExpression] {
-        let texte = try String(contentsOf: dossier.appendingPathComponent("routes.txt"), encoding: .utf8)
-        return texte.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }.map(gabaritVersRegex)
+        try lignes("routes").map(gabaritVersRegex)
+    }
+
+    /// Listes du contrat : le fichier historique `<nom>.txt` **et** tous les `<nom>.d/*.txt` (un fichier par module,
+    /// par ordre alphabétique). Un module neuf ajoute son fichier sans toucher au fichier historique.
+    static func lignes(_ nom: String) throws -> [String] {
+        let fm = FileManager.default
+        var fichiers = [dossier.appendingPathComponent("\(nom).txt")]
+        let d = dossier.appendingPathComponent("\(nom).d")
+        if let noms = try? fm.contentsOfDirectory(atPath: d.path) {
+            fichiers += noms.filter { $0.hasSuffix(".txt") }.sorted().map { d.appendingPathComponent($0) }
+        }
+        return try fichiers.filter { fm.fileExists(atPath: $0.path) }.flatMap { f in
+            try String(contentsOf: f, encoding: .utf8).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
 
     static func ligne(_ r: RequeteHttp) -> String {
@@ -163,13 +178,15 @@ final class ContratMb2Tests: XCTestCase {
         let c = client(s)
         _ = try? await c.passkeyLoginStart(email: "persona@ent.test")
         _ = try? await c.passkeyLoginFinish(token: "t", credential: [:])
+        _ = try? await c.consulterInvitationAgent(jeton: String(repeating: "ab", count: 48))
+        _ = try? await c.accepterInvitationAgent(jeton: String(repeating: "ab", count: 48), InvitationAgentAcceptation(motDePasse: "x"))
         _ = try? await c.passkeyRegisterStart()
         try? await c.passkeyRegisterFinish(token: "t", credential: [:], nom: "iPhone", motDePasse: "x")
         for chemin in [Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierClasse("4B"),
                        Chemins.cahier("e1"), Chemins.notes("e1"), Chemins.fils, Chemins.enfants] {
             _ = try? await c.getBrut(chemin)
         }
-        XCTAssertEqual(s.recues.count, 11)
+        XCTAssertEqual(s.recues.count, 13)
         let hors = s.recues.map(Self.ligne).filter { l in !liste.contains(where: { Self.correspond($0, l) }) }
         XCTAssertTrue(hors.isEmpty, "requêtes hors de routes.txt : \(hors)")
     }
