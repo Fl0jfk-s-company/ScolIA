@@ -17,6 +17,7 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_EQUIPE,
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         Annuaire.DECLARATION,
+        Achats.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         Cdi.DECLARATION,
         DECLARATION_ANNONCES,
