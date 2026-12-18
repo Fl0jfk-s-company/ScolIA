@@ -29,3 +29,7 @@ L'écran n'ajoute **aucune règle** : droits `formulaires.*`, portée de l'audie
 6. **Anciens écrans** : `/web/formulaires` (consentements, `communication_s28.rs`) reste en service jusqu'au retrait de l'ancien module (FO13) ; les deux entrées de navigation coexistent.
 7. Le contrat `GET /frm/a-repondre` ne porte pas le nom de l'élève : les enfants se distinguent par leur rang. Ajouter le prénom côté serveur serait un petit lot.
 8. Aucune validation sur appareil ni dans un navigateur (pas de test navigateur ajouté).
+
+## Lot WF2 (suite) : désaccords d'accord
+
+Écran `/web/frm/desaccords/:eleve` sur les routes `/accords/eleves/{id}/desaccords`, `/accords/desaccords` et `/accords/desaccords/{id}/lever` : liste des désaccords d'un élève, déclaration d'un désaccord de famille (image, sortie, général), levée par une pièce du dossier (identifiant saisi) et un motif. Le serveur décide des droits, de la pièce et de l'état. Limites : pas de sélecteur de pièces, pas de lien depuis la fiche élève, non validé dans un navigateur.

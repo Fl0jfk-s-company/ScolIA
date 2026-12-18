@@ -280,3 +280,31 @@ pub struct RecuReponseFrm {
     #[serde(default)]
     pub decisions: Vec<serde_json::Value>,
 }
+
+/// Un désaccord de famille ou d'objet sur un élève (`GET /accords/eleves/{id}/desaccords`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DesaccordFrm {
+    pub id: Uuid,
+    pub sujet_eleve_id: Uuid,
+    /// `image`, `sortie` ou `general`.
+    pub objet: String,
+    pub objet_code: Option<String>,
+    pub source: String,
+    pub declare_le: DateTime<Utc>,
+    pub leve_le: Option<DateTime<Utc>>,
+    pub leve_motif: Option<String>,
+}
+
+/// Corps de `POST /accords/desaccords`.
+#[derive(Clone, Debug, Serialize)]
+pub struct DeclarerDesaccordBody {
+    pub eleve_id: Uuid,
+    pub objet: String,
+}
+
+/// Corps de `POST /accords/desaccords/{id}/lever` : la levée exige une pièce du dossier de l'élève et un motif.
+#[derive(Clone, Debug, Serialize)]
+pub struct LeverDesaccordBody {
+    pub piece_document_id: Uuid,
+    pub motif: String,
+}

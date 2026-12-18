@@ -273,7 +273,8 @@ impl PgPsyRepo {
                 id = ent_psy_dossier.id,
                 axes_suivi = EXCLUDED.axes_suivi,
                 contacts_externes = EXCLUDED.contacts_externes,
-                note_confidentielle = EXCLUDED.note_confidentielle,
+                -- Socle 36, SO0 (DSOC-06) : la note héritée n'est jamais réécrite ici (gel) ; elle reste lisible du
+                -- seul psychologue jusqu'au cabinet. `ent_psy_dossier.note_confidentielle` ne change que par destruction.
                 suivi_actif = EXCLUDED.suivi_actif,
                 signale_famille = EXCLUDED.signale_famille,
                 updated_by_user_id = EXCLUDED.updated_by_user_id,
@@ -298,15 +299,14 @@ impl PgPsyRepo {
         .map_err(map_sqlx)?;
         if row.id != id_ligne {
             // Course : ligne créée entre-temps sous un autre id → rechiffrement avec l'id stocké.
-            let (axes, contacts, note) = self.sceller_dossier(row.id, d)?;
+            let (axes, contacts, _note) = self.sceller_dossier(row.id, d)?;
             sqlx::query(
-                "UPDATE ent_psy_dossier SET axes_suivi = $2, contacts_externes = $3, \
-                 note_confidentielle = $4 WHERE id = $1 AND etablissement_id = $5",
+                "UPDATE ent_psy_dossier SET axes_suivi = $2, contacts_externes = $3 \
+                 WHERE id = $1 AND etablissement_id = $4",
             )
             .bind(row.id)
             .bind(&axes)
             .bind(&contacts)
-            .bind(&note)
             .bind(row.etablissement_id)
             .execute(&mut *tx)
             .await

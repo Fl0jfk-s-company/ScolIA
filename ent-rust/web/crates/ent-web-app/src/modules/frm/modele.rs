@@ -554,6 +554,34 @@ pub fn valeur_depuis_saisie(
     Ok(Some(v))
 }
 
+pub fn libelle_objet_desaccord(o: &str) -> &'static str {
+    match o {
+        "image" => "Droit à l'image",
+        "sortie" => "Sorties facultatives",
+        "general" => "Désaccord général",
+        _ => "Autre objet",
+    }
+}
+
+pub fn libelle_source_desaccord(s: &str) -> &'static str {
+    match s {
+        "refus_apres_accord" => "refus après un accord",
+        "declare" | "declaration" => "déclaré",
+        _ => "origine enregistrée",
+    }
+}
+
+/// Pièce (identifiant de document du dossier) et motif d'une levée.
+pub fn composer_levee(piece: &str, motif: &str) -> Result<(Uuid, String), String> {
+    let p = Uuid::parse_str(piece.trim())
+        .map_err(|_| "L'identifiant de la pièce n'est pas valide.".to_string())?;
+    let m = motif.trim();
+    if m.is_empty() {
+        return Err("Le motif de la levée est obligatoire.".into());
+    }
+    Ok((p, m.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -843,5 +871,13 @@ mod tests {
         assert_eq!(date_saisie(Some(i)), "2027-03-20");
         assert_eq!(instant_depuis_date("", false).unwrap(), None);
         assert_eq!(date_affichee(None), "—");
+    }
+
+    #[test]
+    fn la_levee_exige_une_piece_valide_et_un_motif() {
+        let id = Uuid::from_u128(7).to_string();
+        assert!(composer_levee("abc", "x").is_err());
+        assert!(composer_levee(&id, "  ").is_err());
+        assert_eq!(composer_levee(&format!(" {id} "), " ok ").unwrap().1, "ok");
     }
 }
