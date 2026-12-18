@@ -798,11 +798,6 @@ pub enum Action {
     DemandesHseDecider,
     /// Attester le service fait des HSE (circuit facultatif, désactivé par défaut).
     DemandesHseAttester,
-    /// Socle 22, lot C5 (CMP-180, CMP-186) : enregistrer une attestation (ASSN, ASSR, PSC, Pix…) pour un élève ou une liste.
-    /// Professeur sur les élèves de ses classes ; secrétariat et direction sur l'établissement.
-    CompetencesAttestationsSaisir,
-    /// Socle 22, lot C5 (CMP-183) : corriger, renouveler ou annuler une attestation, avec motif. Secrétariat et direction.
-    CompetencesAttestationsCorriger,
     /// Gérer l'enveloppe d'HSE (en heures) par année et par site.
     DemandesHseEnveloppeGerer,
     /// Valider les tirages en couleur et les gros volumes de reprographie.
@@ -904,8 +899,6 @@ pub enum Action {
     ViolationsGerer,
     /// ★ Socle 27, palier G5 : décider le niveau de risque d'une violation (après avis du DPO tracé), justifier sa
     /// non-notification et confirmer l'information des personnes (RGP-245, RGP-252, RGP-253). Direction ; établissement
-        Action::CompetencesAttestationsSaisir,
-        Action::CompetencesAttestationsCorriger,
     /// seulement. Elle seule range une violation en « incident de sécurité » (RGP-259). À ne donner que par rôle
     /// nominatif ; le moteur de rôles ne l'interdit pas encore à l'auto-attribution (contre-revue G5, M5).
     ViolationsDecider,
@@ -1204,8 +1197,6 @@ impl Action {
         AmenagementsLire,
         ContraintesLire,
         SanteUrgenceLire,
-            Self::CompetencesAttestationsSaisir => "competences.attestations_saisir",
-            Self::CompetencesAttestationsCorriger => "competences.attestations_corriger",
         // A1
         ResponsablesLire,
         ResponsablesAdressesLire,
@@ -1541,8 +1532,6 @@ impl Action {
         DisciplineIncidentsTraiter,
         DisciplineIncidentsLire,
         DisciplineProceduresLire,
-            Self::CompetencesAttestationsSaisir => "Enregistrer des attestations (savoir nager, sécurité routière, Pix…) pour des élèves",
-            Self::CompetencesAttestationsCorriger => "Corriger, renouveler ou annuler une attestation d'élève",
         // Socle 13, lot D2 (punitions et retenues).
         DisciplineRetenuesGerer,
         // Socle 13, lot D3 (procédure du chef d'établissement et sanctions).
@@ -2024,7 +2013,6 @@ impl Action {
             Self::SantePremiersSecours => "sante.premiers_secours",
             Self::SanteMouvementsLire => "sante.mouvements.lire",
             Self::EquipesGerer => "equipes.gerer",
-            | Self::CompetencesAttestationsCorriger
             Self::SignatureHabiliter => "signature.habiliter",
             Self::StructureGerer => "structure.gerer",
             Self::AffectationsGerer => "affectations.gerer",
