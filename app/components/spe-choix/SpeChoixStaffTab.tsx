@@ -277,6 +277,52 @@ export default function SpeChoixStaffTab() {
     });
   }
 
+  /**
+   * Relance : PDF des élèves non validés (aucun choix / en cours), classe par classe, avec un QR neuf
+   * pour chacun (les liens ne sont jamais conservés : on ne peut pas réimprimer l'ancien QR).
+   * Les choix déjà faits sont conservés.
+   */
+  async function relanceNonValides(classe?: string) {
+    if (!selectedId || !c || !ov) return;
+    const cibles = ov.eleves.filter((e) => !e.valide && (!classe || (e.classe || "Sans classe") === classe));
+    if (cibles.length === 0) {
+      flash("Tous les élèves ont validé leurs choix.");
+      return;
+    }
+    const n = cibles.length;
+    if (
+      !window.confirm(
+        `${n} élève${n > 1 ? "s n'ont" : " n'a"} pas validé${classe ? ` en ${classe}` : ""}. Un nouveau QR sera imprimé pour ${n > 1 ? "chacun" : "lui"} : ` +
+          `l'ancien QR de ${n > 1 ? "ces élèves" : "cet élève"} cessera de fonctionner (les choix déjà faits sont gardés). Continuer ?`,
+      )
+    )
+      return;
+    await run(async () => {
+      const j = await api<{ liens: Array<{ eleveId: string; nom: string; prenom: string; classe: string; url: string }> }>(`/api/spe-choix/${selectedId}/qr`, {
+        method: "POST",
+        body: JSON.stringify({ onlyMissing: false, eleveIds: cibles.map((e) => e.id) }),
+      });
+      const byId = new Map(cibles.map((e) => [e.id, e]));
+      const cards = j.liens.map((l) => {
+        const e = byId.get(l.eleveId);
+        const nb = e?.nbChoix ?? 0;
+        const choix = choixParEleve.get(l.eleveId) ?? [];
+        return {
+          ...l,
+          statut: {
+            aucun: nb === 0,
+            label: nb === 0 ? "Aucun choix" : `En cours (${nb}/${c.maxChoix}) — pas validé`,
+            detail: choix.length ? choix.map((x) => `${x.spe} ${hm(x.startsAt)}`).join(", ") : undefined,
+          },
+        };
+      });
+      await exportQrSheetsPdf(c.title, cards, { relance: true });
+      await loadOv(selectedId);
+      const attention = c.status !== "ouverte" ? " Attention : la campagne n'est pas ouverte, les élèves ne pourront pas choisir." : "";
+      flash(`PDF de relance téléchargé (${cards.length} élève${cards.length > 1 ? "s" : ""}).${attention}`);
+    });
+  }
+
   /* ─── Export Excel ─── */
   async function exportXlsx() {
     if (!ov) return;
@@ -539,6 +585,19 @@ export default function SpeChoixStaffTab() {
                         >
                           QR de la classe{manquants > 0 ? ` (${manquants})` : ""}
                         </button>
+                        <button
+                          type="button"
+                          className={btn}
+                          disabled={busy || valides === all.length}
+                          title={
+                            valides === all.length
+                              ? "Tous les élèves de la classe ont validé"
+                              : "PDF pour le professeur : les élèves sans choix ou en cours, avec leur QR à redistribuer"
+                          }
+                          onClick={() => relanceNonValides(cl)}
+                        >
+                          Relance non validés{valides < all.length ? ` (${all.length - valides})` : ""}
+                        </button>
                       </div>
                     </div>
                     <div className="overflow-x-auto">
@@ -757,6 +816,22 @@ export default function SpeChoixStaffTab() {
                   >
                     Tout régénérer
                   </button>
+                </div>
+              </div>
+              <div className={`${card} space-y-2`}>
+                <h3 className="text-sm font-bold text-slate-900">Relance des élèves non validés</h3>
+                <p className="text-xs text-slate-500">
+                  Seulement les élèves sans aucun choix ou en cours, classe par classe : une liste pour le professeur puis leurs QR à redistribuer.
+                  Leur ancien QR cesse de fonctionner, leurs choix déjà faits sont gardés.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnDark} disabled={busy || stats.valides === stats.total} onClick={() => relanceNonValides()}>
+                    Toutes les classes ({stats.total - stats.valides})
+                  </button>
+                  <select className={input} value="" disabled={busy || stats.valides === stats.total} onChange={(e) => e.target.value && relanceNonValides(e.target.value)}>
+                    <option value="">Une seule classe…</option>
+                    {classesOfOv.map((cl) => <option key={cl} value={cl}>{cl}</option>)}
+                  </select>
                 </div>
               </div>
               <div className={`${card} space-y-2`}>
