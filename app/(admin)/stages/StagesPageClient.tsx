@@ -273,16 +273,52 @@ function StagesContent() {
           ? `Relance envoyée à ${data.email || "le signataire"}.`
           : `Relance non envoyée (${data.mail?.reason || "erreur"}).`,
       );
-      const refresh = await fetch(`/api/stages/conventions/${conventionId}/signature-panel`, {
-        cache: "no-store",
+      await refreshSignaturesDrawer(conventionId);
+    } catch (e: unknown) {
+      setSignaturesDrawerError(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setSignaturesDrawerBusyId(null);
+    }
+  }
+
+  async function refreshSignaturesDrawer(conventionId: string) {
+    const refresh = await fetch(`/api/stages/conventions/${conventionId}/signature-panel`, {
+      cache: "no-store",
+    });
+    const refreshed = (await refresh.json()) as StageSignaturePanelData & { error?: string };
+    if (refresh.ok) {
+      setSignaturesDrawerData((prev) => ({
+        ...refreshed,
+        photoUrl: prev?.photoUrl ?? refreshed.photoUrl,
+      }));
+    }
+  }
+
+  /** Convention signée par le tuteur déposée depuis le volet : valide sa signature. */
+  async function uploadSignedFromDrawer(signatureId: string, file: File) {
+    if (!signaturesDrawerData) return;
+    const conventionId = signaturesDrawerData.id;
+    setSignaturesDrawerBusyId(signatureId);
+    setSignaturesDrawerError(null);
+    try {
+      const paperPdfBase64 = await readFileAsDataUrl(file);
+      const res = await fetch(`/api/stages/conventions/${conventionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_signature_manual",
+          signatureId,
+          note: "Convention signée par le tuteur déposée",
+          paperPdfBase64,
+          paperFileName: file.name,
+          presentOnPaperSignatureIds: [],
+        }),
       });
-      const refreshed = (await refresh.json()) as StageSignaturePanelData & { error?: string };
-      if (refresh.ok) {
-        setSignaturesDrawerData((prev) => ({
-          ...refreshed,
-          photoUrl: prev?.photoUrl ?? refreshed.photoUrl,
-        }));
-      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data?.error || "Erreur");
+      setMsg("Signature du tuteur validée — convention signée enregistrée.");
+      await refreshSignaturesDrawer(conventionId);
+      await load();
     } catch (e: unknown) {
       setSignaturesDrawerError(e instanceof Error ? e.message : "Erreur");
     } finally {
@@ -1314,6 +1350,7 @@ function StagesContent() {
         busySignatureId={signaturesDrawerBusyId}
         onClose={closeSignaturesDrawer}
         onResend={(signatureId) => void resendSignatureFromDrawer(signatureId)}
+        onUploadSigned={(signatureId, file) => void uploadSignedFromDrawer(signatureId, file)}
         onOpenFull={() => {
           const id = signaturesDrawerData?.id;
           closeSignaturesDrawer();

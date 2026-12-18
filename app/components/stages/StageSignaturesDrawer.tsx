@@ -29,6 +29,8 @@ export type StageSignaturePanelData = {
   };
 };
 
+const UPLOAD_MAX_BYTES = 15 * 1024 * 1024;
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const a = parts[0]?.charAt(0) ?? "";
@@ -91,6 +93,7 @@ export default function StageSignaturesDrawer({
   busySignatureId,
   onClose,
   onResend,
+  onUploadSigned,
   onOpenFull,
 }: {
   open: boolean;
@@ -100,9 +103,34 @@ export default function StageSignaturesDrawer({
   busySignatureId: string | null;
   onClose: () => void;
   onResend: (signatureId: string) => void;
+  /** Dépôt de la convention signée par le tuteur (PDF) : valide sa signature. */
+  onUploadSigned?: (signatureId: string, file: File) => void;
   onOpenFull: () => void;
 }) {
   const titleId = useId();
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  function pickSignedFile(item: StageSignaturePanelItem, file: File | null | undefined) {
+    setUploadError(null);
+    if (!file || !onUploadSigned) return;
+    const okType =
+      /\.(pdf|jpe?g|png)$/i.test(file.name) ||
+      /^(application\/pdf|image\/(jpeg|png))$/.test(file.type);
+    if (!okType) {
+      setUploadError("PDF, JPG ou PNG uniquement.");
+      return;
+    }
+    if (file.size > UPLOAD_MAX_BYTES) {
+      setUploadError("Fichier trop lourd (15 Mo maximum).");
+      return;
+    }
+    const ok = window.confirm(
+      `Valider la signature de « ${item.label} » avec le fichier « ${file.name} » ?\n\n` +
+        "Ce document deviendra la convention principale. Les autres signatures en attente " +
+        "restent à recueillir dans ScolIA.",
+    );
+    if (ok) onUploadSigned(item.id, file);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -217,6 +245,12 @@ export default function StageSignaturesDrawer({
             </p>
           ) : null}
 
+          {uploadError ? (
+            <p className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+              {uploadError}
+            </p>
+          ) : null}
+
           {summary && summary.items.length === 0 ? (
             <p className="text-sm text-stone-500">Aucun signataire sur cette convention.</p>
           ) : null}
@@ -282,6 +316,27 @@ export default function StageSignaturesDrawer({
                         </span>
                       )}
                     </div>
+
+                    {canClickResend && onUploadSigned && item.role === "tuteur_entreprise" ? (
+                      <label
+                        className={`mt-2.5 flex w-full cursor-pointer items-center justify-center rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-900 shadow-sm hover:bg-emerald-50 ${
+                          busySignatureId ? "pointer-events-none opacity-50" : ""
+                        }`}
+                      >
+                        <input
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                          className="sr-only"
+                          disabled={Boolean(busySignatureId)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            pickSignedFile(item, f);
+                          }}
+                        />
+                        {busy ? "Enregistrement…" : "Déposer la convention signée par le tuteur"}
+                      </label>
+                    ) : null}
 
                     {canClickResend ? (
                       <button
