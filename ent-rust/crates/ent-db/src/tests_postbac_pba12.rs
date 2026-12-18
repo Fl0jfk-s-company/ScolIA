@@ -158,7 +158,7 @@ async fn conseil_de_perfectionnement_du_cfa_partenaire() {
         "direction",
         &NouvelleUnite {
             nature: "ufa".into(),
-            code: format!("U{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
+            code: format!("U{}", Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
             libelle: "UFA BTS".into(),
             formation_code: None,
             modele: None,
@@ -307,7 +307,7 @@ async fn reunion_rattachee_a_une_instance_du_socle_46() {
         "direction",
         &NouvelleUnite {
             nature: "ufa".into(),
-            code: format!("U{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
+            code: format!("U{}", Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
             libelle: "UFA".into(),
             formation_code: None,
             modele: None,
