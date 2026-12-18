@@ -1210,6 +1210,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("2384_agenda_rdv"),
     m!("2385_agenda_campagne"),
     m!("2387_agenda_campagne_attente"),
+    // Socle 26, lot B2b (2523 : barème par campagne, cycle de l'accord, relances sur dossiers incomplets ; **fin de tableau**, règle 38). Plage 2520–2539. Numéro sous 6429 : `MIGRATION_TAG` inchangé.
+    m!("2523_bourses_b2b_bareme_cycle_relances"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

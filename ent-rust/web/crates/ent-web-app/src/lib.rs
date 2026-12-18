@@ -240,6 +240,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
                     <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
+                    <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
+                    <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
+                    <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
+                    <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                     <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
                     <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
                     <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
@@ -248,26 +252,15 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-factures") view=modules::finances::PageFinancesFamille/>
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
                     <Route path=path!("bourses") view=modules::bourses::PageBoursesPersonnel/>
-                    <Route path=path!("rapprochement") view=modules::rapprochement::PageRapprochement/>
                     <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
                     <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
-                    <Route path=path!("reglements") view=modules::reglements::PageReglements/>
-                    <Route path=path!("mes-recus") view=modules::reglements::PageMesRecus/>
-                    <Route path=path!("porte-monnaie") view=modules::porte_monnaie::PagePorteMonnaie/>
-                    <Route path=path!("mon-porte-monnaie") view=modules::porte_monnaie::PageMonPorteMonnaie/>
-                    <Route path=path!("attestations") view=modules::attestations::PageAttestations/>
-                    <Route path=path!("mes-attestations") view=modules::attestations::PageMesAttestations/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
-                    <Route path=path!("mes-prelevements") view=modules::prelevements::PagePrelevementsFamille/>
-                    <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
-                    <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
-                    <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
-                    <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
+                    <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
@@ -366,6 +359,18 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/roles/nouveau") view=modules::roles::PageNouveauRole/>
                         <Route path=path!("direction/roles/groupes") view=modules::roles::PageResponsables/>
                         <Route path=path!("direction/roles/:id") view=modules::roles::PageRole/>
+                        <Route path=path!("rapprochement") view=modules::rapprochement::PageRapprochement/>
+                        <Route path=path!("reglements") view=modules::reglements::PageReglements/>
+                        <Route path=path!("mes-recus") view=modules::reglements::PageMesRecus/>
+                        <Route path=path!("porte-monnaie") view=modules::porte_monnaie::PagePorteMonnaie/>
+                        <Route path=path!("mon-porte-monnaie") view=modules::porte_monnaie::PageMonPorteMonnaie/>
+                        <Route path=path!("attestations") view=modules::attestations::PageAttestations/>
+                        <Route path=path!("mes-attestations") view=modules::attestations::PageMesAttestations/>
+                        <Route path=path!("mes-prelevements") view=modules::prelevements::PagePrelevementsFamille/>
+                        <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
+                        <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
+                        <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
+                        <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
                         <Route path=path!("regie-publique") view=modules::regie_publique::PageRegiePublique/>
