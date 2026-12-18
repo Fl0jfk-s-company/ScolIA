@@ -554,6 +554,7 @@ mod comptabilite_factures;
 mod comptabilite_paiements;
 mod comptabilite_demandes;
 mod comptabilite_notes_frais;
+mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
 mod comptabilite_plan;
 mod paie_rh3;
@@ -1435,6 +1436,8 @@ mod tests_comptabilite;
 mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh3;
 #[cfg(all(test, feature = "labo"))]

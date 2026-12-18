@@ -1180,6 +1180,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     m!("2523_bourses_b2b_bareme_cycle_relances"),
     // Socle 48, lot CG6b (3101 : notes de frais, lignes kilométriques, barème, tiers « personnel », règlement ; **fin de tableau**, règle 38). Numéro sous 6436 : `MIGRATION_TAG` inchangé.
     m!("3101_cg6b_notes_frais"),
+    // Socle 48, lot CG3b (3102 : demandes récurrentes, occurrences, relances du valideur, réglages de relance ; **fin de tableau**, règle 38). Numéro sous 6436 : `MIGRATION_TAG` inchangé.
+    m!("3102_cg3b_recurrences_relances"),
 ];
 
 /// Tag de la **dernière** migration du socle — exposé par `/health` pour qu'un

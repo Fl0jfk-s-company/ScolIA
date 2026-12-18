@@ -94,6 +94,7 @@ mod structure_periodes;
 mod comptabilite;
 mod comptabilite_achats;
 mod comptabilite_notes_frais;
+mod comptabilite_recurrences;
 mod paie_rh;
 mod materiel;
 mod messagerie_m2_m4;
@@ -566,6 +567,8 @@ mod tests_comptabilite;
 mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]

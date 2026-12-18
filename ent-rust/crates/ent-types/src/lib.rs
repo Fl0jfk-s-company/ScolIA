@@ -37,6 +37,7 @@ pub mod competences_suivi;
 pub mod comptabilite;
 pub mod comptabilite_achats;
 pub mod comptabilite_notes_frais;
+pub mod comptabilite_recurrences;
 pub mod conseils;
 pub mod demandes;
 pub mod discipline;
