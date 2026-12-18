@@ -16,7 +16,7 @@ const ADF: &str = "administratif";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
     })
     .await;
     Some((ent, cast))

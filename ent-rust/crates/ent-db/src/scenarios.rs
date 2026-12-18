@@ -34,7 +34,7 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     if assert_local_postgres_url(&url).is_err() {
         panic!("ENT_DATABASE_URL must be local");
     }
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))

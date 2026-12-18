@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<PgEnt> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
+    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
     })
     .await;
     Some(ent)
