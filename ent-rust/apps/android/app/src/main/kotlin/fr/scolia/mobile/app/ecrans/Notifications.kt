@@ -1,0 +1,171 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.MessageErreur
+import fr.scolia.mobile.app.ui.MiseAJour
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MODULE_NOTIFICATIONS
+import fr.scolia.mobile.core.Notifications
+import fr.scolia.mobile.core.PreferencesNotif
+import fr.scolia.mobile.core.definirPreferencesNotif
+import fr.scolia.mobile.core.mesEnvoisNotif
+import fr.scolia.mobile.core.mesPreferencesNotif
+import kotlinx.coroutines.launch
+
+val ecranNotifications = EcranDeclare(MODULE_NOTIFICATIONS) { m, _, _ -> EcranNotifications(m) }
+
+/**
+ * Préférences de notification (socle 8) : canaux, résumé quotidien, heures calmes, et mes derniers envois. Chaque personne
+ * règle les siennes ; le serveur valide. Le SMS reste désactivé tant qu'on ne l'active pas (consentement explicite).
+ * Rien en cache hors ligne.
+ */
+@Composable
+fun EcranNotifications(modele: AppModele) {
+    val client = modele.client!!
+    val version = 0
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Mes notifications")
+        Chargeur(version, modele::sessionPerdue, {
+            Lecture(client.mesPreferencesNotif() to client.mesEnvoisNotif(), false, System.currentTimeMillis())
+        }) { (prefs, envois), _ ->
+            Reglages(modele, prefs)
+            Text("Mes derniers envois", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            if (envois.isEmpty()) Text("Aucun envoi récent.", Modifier.testTag("envois-vide"))
+            envois.take(30).forEach { e ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("envoi-${e.id}")) {
+                    Text(e.titre, style = MaterialTheme.typography.bodyLarge)
+                    Text(Notifications.libelleEnvoi(e), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Reglages(modele: AppModele, p: PreferencesNotif) {
+    val client = modele.client!!
+    var email by remember(p) { mutableStateOf(p.email) }
+    var sms by remember(p) { mutableStateOf(p.sms) }
+    var push by remember(p) { mutableStateOf(p.push) }
+    var resume by remember(p) { mutableStateOf(p.resume) }
+    var debut by remember(p) { mutableStateOf(p.calmeDebut?.let(Notifications::heure).orEmpty()) }
+    var fin by remember(p) { mutableStateOf(p.calmeFin?.let(Notifications::heure).orEmpty()) }
+    var base by remember(p) { mutableStateOf(p) }
+    var tente by remember(p) { mutableStateOf(false) }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var enregistre by remember { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    val erreurCalme = Notifications.erreurCalme(debut, fin)
+    val nouveau = Notifications.corps(email, sms, push, resume, if (erreurCalme == null) debut else "", if (erreurCalme == null) fin else "")
+
+    @Composable
+    fun Interrupteur(titre: String, detail: String?, valeur: Boolean, tag: String, change: (Boolean) -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = valeur, role = Role.Switch, enabled = !envoi, onValueChange = change).testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(titre, style = MaterialTheme.typography.bodyLarge)
+                if (detail != null) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = valeur, onCheckedChange = null)
+        }
+    }
+
+    Text("Canaux", style = MaterialTheme.typography.titleMedium)
+    Interrupteur("E-mail", null, email, "canal-email") { email = it; enregistre = false }
+    Interrupteur("Notification sur le téléphone", null, push, "canal-push") { push = it; enregistre = false }
+    Interrupteur("SMS", "Désactivé tant que vous ne l'activez pas.", sms, "canal-sms") { sms = it; enregistre = false }
+
+    Text("Fréquence", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    listOf(Notifications.RESUME_IMMEDIAT to "Au fil de l'eau", Notifications.RESUME_QUOTIDIEN to "Un résumé par jour (e-mail et téléphone)").forEach { (code, libelle) ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = resume == code, role = Role.RadioButton, enabled = !envoi, onClick = { resume = code; enregistre = false }).testTag("resume-$code"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = resume == code, onClick = null)
+            Text(libelle, Modifier.padding(start = 8.dp))
+        }
+    }
+    if (Notifications.resumeSansEffet(nouveau)) Text("Sans e-mail ni notification sur le téléphone, le résumé ne sera pas reçu.", color = MaterialTheme.colorScheme.error)
+
+    Text("Heures calmes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Text("Aucune notification pendant ces heures. Laissez vide pour les désactiver.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(debut, { debut = it; enregistre = false }, label = { Text("De") }, placeholder = { Text("22:00") }, singleLine = true, enabled = !envoi, modifier = Modifier.weight(1f).testTag("calme-debut"))
+        OutlinedTextField(fin, { fin = it; enregistre = false }, label = { Text("À") }, placeholder = { Text("07:00") }, singleLine = true, enabled = !envoi, modifier = Modifier.weight(1f).testTag("calme-fin"))
+    }
+    if (erreurCalme != null && (tente || debut.isNotBlank() || fin.isNotBlank())) Text(erreurCalme, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("calme-erreur"))
+
+    MessageErreur(erreur)
+    if (enregistre) {
+        Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("notif-enregistre")) {
+            Text("Réglages enregistrés.", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    Button(
+        onClick = {
+            tente = true
+            if (erreurCalme != null) return@Button
+            envoi = true
+            portee.launch {
+                erreur = null
+                try {
+                    modele.cles.executer(Notifications.intention(nouveau)) { k -> client.definirPreferencesNotif(nouveau, k) }
+                    base = nouveau
+                    enregistre = true
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ErreurApi.HorsLigne) {
+                    erreur = Notifications.MESSAGE_COUPURE
+                } catch (e: Exception) {
+                    erreur = e.message
+                } finally {
+                    envoi = false
+                }
+            }
+        },
+        enabled = !envoi && nouveau != base,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("notif-enregistrer"),
+    ) { Text("Enregistrer") }
+}

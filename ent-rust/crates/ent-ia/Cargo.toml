@@ -1,0 +1,13 @@
+[package]
+name = "ent-ia"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Cœur IA (socle 30, lot CH1) : contrat des capacités, registre compilé, tâches, politique de décision. Pur : aucune base, aucun réseau, aucun client HTTP."
+
+# Brique pure, testable sans base ni réseau (frontière lisible pour la revue de sécurité, IA_COEUR §4.2). Le dépôt des réglages vit dans
+# `ent-db` (`ia_repo.rs`), les routes dans `ent-api`, les fournisseurs dans un crate séparé (CH8). Un test de garde interdit toute
+# dépendance réseau dans ce crate.
+[dependencies]
+ent-auth = { path = "../ent-auth" }

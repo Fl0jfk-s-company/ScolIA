@@ -97,8 +97,8 @@ impl PgFiliereRepo {
         Ok(rows.into_iter().map(FiliereRow::into_filiere).collect())
     }
 
-    pub async fn upsert_voeu(&self, v: &VoeuInscription) -> Result<VoeuInscription, DomainError> {
-        let mut txw = TenantTx::begin(&self.pool, v.etablissement_id).await.map_err(map_sqlx)?;
+    /// Écrit un vœu **dans la transaction de l'appelant** (OD2 : le fait et son événement partent ensemble).
+    pub async fn upsert_voeu_conn(conn: &mut sqlx::PgConnection, v: &VoeuInscription) -> Result<VoeuInscription, DomainError> {
         let row = sqlx::query_as::<_, VoeuRow>(
             r#"
             INSERT INTO ent_voeu_inscription (
@@ -114,18 +114,9 @@ impl PgFiliereRepo {
                       created_by_user_id, created_at
             "#,
         )
-        .bind(v.id)
-        .bind(v.etablissement_id)
-        .bind(v.eleve_id)
-        .bind(v.filiere_id)
-        .bind(v.rang)
-        .bind(&v.annee_scolaire)
-        .bind(v.created_by_user_id)
-        .bind(v.created_at)
-        .fetch_one(&mut *txw)
-        .await
-        .map_err(map_sqlx)?;
-        txw.commit().await.map_err(map_sqlx)?;
+        .bind(v.id).bind(v.etablissement_id).bind(v.eleve_id).bind(v.filiere_id).bind(v.rang).bind(&v.annee_scolaire)
+        .bind(v.created_by_user_id).bind(v.created_at)
+        .fetch_one(conn).await.map_err(map_sqlx)?;
         Ok(row.into_voeu())
     }
 
@@ -151,29 +142,6 @@ impl PgFiliereRepo {
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(VoeuRow::into_voeu).collect())
-    }
-
-    pub async fn delete_voeu(
-        &self,
-        etablissement_id: Uuid,
-        eleve_id: Uuid,
-        voeu_id: Uuid,
-    ) -> Result<bool, DomainError> {
-        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
-        let r = sqlx::query(
-            r#"
-            DELETE FROM ent_voeu_inscription
-            WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3
-            "#,
-        )
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .bind(voeu_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(r.rows_affected() > 0)
     }
 }
 

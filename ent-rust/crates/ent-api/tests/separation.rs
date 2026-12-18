@@ -529,6 +529,34 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
             ecrire_sur_b("lever-conflit-interet-B", "POST",
                 "/dossier/conflits-interet/00000000-0000-0000-0000-000000000001/lever", None),
             lire("conflits-interet", "/dossier/conflits-interet", &[Admin, Direction], &[Admin, Direction]),
+            // Socle 4 (lot A4a) : décisions sur l'autorité d'un lien. Aucune lecture ni écriture sur le lien d'un autre établissement.
+            ecrire_sur_b("lien-decision-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/decision-autorite",
+                Some(r#"{"qualite":"tuteur","reference_piece":"RG 1","motif":"Separation"}"#)),
+            ecrire_sur_b("lien-clore-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/clore", Some("{}")),
+            ecrire_sur_b("lien-decisions-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/decisions", None),
+            // Socle 4 (lot A3a) : foyers datés, adresses, résidence et foyer du jour. Aucune lecture ni écriture sur
+            // un foyer ou un élève d'un autre établissement ; jamais d'adresse dans un journal ni un événement.
+            ecrire_sur_b("foyer-lecture-B", "GET", "/dossier/foyers/00000000-0000-0000-0000-000000000001", None),
+            ecrire_sur_b("foyer-membre-ajout-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres",
+                Some(r#"{"personne_id":"00000000-0000-0000-0000-000000000002"}"#)),
+            ecrire_sur_b("foyer-membre-retrait-B", "POST",
+                "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres/00000000-0000-0000-0000-000000000002/retirer", Some("{}")),
+            ecrire_sur_b("foyer-demenagement-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/demenager",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            ecrire_sur_b("foyer-adresse-correction-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/adresse-corrigee",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            Spec { interdits: &["\"voie\":"], ..lire("residence-eleve", "/dossier/eleves/{eleve}/residence",
+                &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]) },
+            ecrire_sur_b("residence-definition-B", "POST", "/dossier/eleves/{eleve}/residences",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","mode":"principale","du":"2026-09-01","fondement":"declaration"}"#)),
+            ecrire_sur_b("residence-fermeture-B", "POST", "/dossier/eleves/{eleve}/residences/00000000-0000-0000-0000-000000000001/fermer",
+                Some(r#"{"au":"2026-12-31"}"#)),
+            ecrire_sur_b("exception-residence-B", "POST", "/dossier/eleves/{eleve}/exceptions-residence",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","du":"2026-10-01","au":"2026-10-03"}"#)),
+            ecrire_sur_b("exception-contestation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/contester", None),
+            ecrire_sur_b("exception-annulation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/annuler", None),
             // Socle 4 (lot A2) : coordonnées, vérification, préférences, consentements, divergences
             // et identité d'une personne. Aucune écriture ni lecture sur la personne d'un autre
             // établissement ; les listes ne portent que des valeurs masquées ; une coordonnée n'est
@@ -691,7 +719,8 @@ fn domaine_psy() {
 fn specs_domaine_documents() -> Vec<Spec> {
     vec![
             // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
-            lire("documents-liste", "/eleves/{eleve}/documents", TOUS, STAFF_HORS_PROF),
+            // SO0 (R-SOC32) : la psychologue ne lit pas le dossier de tous les élèves, donc pas leurs documents.
+            lire("documents-liste", "/eleves/{eleve}/documents", &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]),
             lire("document-fichier", "/documents/{doc}/fichier",
                 &[Admin, Direction, Administratif, Parent, Eleve], &[]),
             // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
@@ -1435,6 +1464,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/inscriptions/invitations/accepter"),
     // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
+    // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
+    // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}/livret"),
+    ("POST", "/apprentissage/maitre/{jeton}/livret"),
+    ("GET", "/apprentissage/maitre/{jeton}/visites"),
+    ("POST", "/apprentissage/maitre/{jeton}/visites/{id}/confirmer"),
+    ("GET", "/apprentissage/maitre/{jeton}/entretiens"),
+    ("POST", "/apprentissage/maitre/{jeton}/entretiens/{id}/signer"),
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];
@@ -2076,7 +2113,8 @@ fn specs_domaine_annuaire_et_vie_scolaire_famille() -> Vec<Spec> {
                 STAFF_HORS_PROF) },
             // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
             // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
-            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Psy, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy]),
+            // Socle 36, SO0 (R-SOC32) : la psychologue ne lit pas le journal de vie scolaire.
+            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere]),
             // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
     ]
 }
