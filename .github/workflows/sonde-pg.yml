@@ -11,5 +11,6 @@ jobs:
       - run: locale -a | head; echo "LANG=$LANG"
       - uses: ./.github/actions/postgres18
       - run: |
-          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select current_setting('lc_collate'), current_setting('server_encoding'), (select string_agg(extname,',') from pg_available_extensions where name in ('pgcrypto','pg_trgm','uuid-ossp','btree_gist','citext','unaccent'))"
-          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select name from pg_available_extensions where name in ('pgcrypto','pg_trgm','uuid-ossp','btree_gist','citext','unaccent','pg_stat_statements') order by 1"
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select current_setting('lc_collate')"
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -Atc "select name from pg_available_extensions where name in ('btree_gist','pg_trgm','unaccent') order by 1"
+          psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -c "create extension btree_gist" -c "create extension pg_trgm" -c "create extension unaccent"
