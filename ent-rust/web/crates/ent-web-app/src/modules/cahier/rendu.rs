@@ -63,7 +63,10 @@ fn Rendu(travail: Uuid, eleve: Option<Uuid>) -> impl IntoView {
         {move || match remise.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de votre travail…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| remise.refetch())/> }.into_any(),
-            Some(Ok(r)) => view! { <Contenu remise=r eleve=eleve on_change=Callback::new(move |_| remise.refetch())/> }.into_any(),
+            Some(Ok(r)) => view! {
+                <Contenu remise=r eleve=eleve on_change=Callback::new(move |_| remise.refetch())/>
+                {eleve.is_none().then(|| view! { <super::exercices::LienExercices travail=travail/> })}
+            }.into_any(),
         }}
     }
 }

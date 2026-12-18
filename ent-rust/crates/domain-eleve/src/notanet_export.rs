@@ -1,5 +1,7 @@
-//! Export Notanet / notes bac (P2 stub CSV).
+//! Export de travail Notanet (non officiel) — CSV ; n'est **pas** un fichier Notanet (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use uuid::Uuid;
 
@@ -9,30 +11,26 @@ pub struct LigneNotanet {
     pub nom: String,
     pub prenom: String,
     pub matiere: String,
-    pub note_sur_20: f64,
+    /// Valeur publiée telle quelle (aucun recalcul d'échelle, EX0 XD3).
+    pub note: f64,
+    /// Barème publié de la note.
+    pub sur: f64,
 }
 
 pub fn render_notanet_csv(lignes: &[LigneNotanet]) -> String {
-    let mut out = String::from("ine;nom;prenom;matiere;note\n");
+    let mut out = String::from("ine;nom;prenom;matiere;note;sur\n");
     for l in lignes {
         out.push_str(&format!(
-            "{};{};{};{};{:.2}\n",
-            esc(&l.ine),
-            esc(&l.nom),
-            esc(&l.prenom),
-            esc(&l.matiere),
-            l.note_sur_20
+            "{};{};{};{};{};{}\n",
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.matiere),
+            l.note,
+            l.sur
         ));
     }
     out
-}
-
-fn esc(s: &str) -> String {
-    if s.contains(';') || s.contains('"') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -61,5 +59,20 @@ mod tests {
     #[test]
     fn csv() {
         assert!(render_notanet_csv(&[]).starts_with("ine;nom;"));
+    }
+
+    #[test]
+    fn la_note_publiee_n_est_jamais_remise_sur_20() {
+        let l = LigneNotanet {
+            ine: "1".into(),
+            nom: "A".into(),
+            prenom: "B".into(),
+            matiere: "MATH".into(),
+            note: 7.5,
+            sur: 10.0,
+        };
+        let csv = render_notanet_csv(&[l]);
+        assert!(csv.ends_with("MATH;7.5;10\n"), "{csv}");
+        assert!(csv.starts_with("ine;nom;prenom;matiere;note;sur\n"));
     }
 }

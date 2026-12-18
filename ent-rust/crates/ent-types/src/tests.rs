@@ -284,6 +284,7 @@ fn finances_aller_retour() {
         total_credit_centimes: 100,
         empreinte: "ab".into(),
         created_at: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+        annule_le: None,
         contenu: None,
     };
     assert!(!serde_json::to_string(&e).unwrap().contains("contenu"));
