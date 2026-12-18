@@ -1,0 +1,10 @@
+{
+  "corps": {
+    "id": "00000000-0000-0000-0000-000000000007",
+    "numero": "DEM-2027-0060",
+    "statut": "prise",
+    "version": 3
+  },
+  "route": "POST /demandes/copies/{id}/valider",
+  "statut": 200
+}
