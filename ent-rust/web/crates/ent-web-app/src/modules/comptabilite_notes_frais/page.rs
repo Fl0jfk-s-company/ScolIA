@@ -1,0 +1,361 @@
+//! Écran des notes de frais (CG6b) : mes notes, saisie, file du valideur, du comptable et du règlement, totaux par personne.
+
+use ent_types::comptabilite_notes_frais::{LigneNoteFraisBody, NoteFraisDetailDto, NoteFraisDto};
+use ent_web_ui::{Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use super::modele::*;
+use crate::modules::comptabilite_achats::ActionMotif;
+use crate::modules::finances::modele::euros;
+use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+#[component]
+pub fn PageNotesFrais() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let choisie = RwSignal::new(None::<Uuid>);
+    let mes = LocalResource::new(|| async { session::client().cg_notes_frais(Some("mes"), None).await });
+    let a_valider = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_valider"), None).await });
+    let a_comptabiliser = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_comptabiliser"), None).await });
+    let a_regler = LocalResource::new(|| async { session::client().cg_notes_frais(Some("a_regler"), None).await });
+    let totaux = LocalResource::new(|| async { session::client().cg_notes_frais_totaux().await });
+    let bareme = LocalResource::new(|| async { session::client().cg_notes_frais_bareme(None).await });
+    let detail = LocalResource::new(move || {
+        let id = choisie.get();
+        async move {
+            match id {
+                Some(id) => session::client().cg_note_frais(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        mes.refetch();
+        a_valider.refetch();
+        a_comptabiliser.refetch();
+        a_regler.refetch();
+        totaux.refetch();
+        detail.refetch();
+    }));
+    let droits = move || {
+        let m = moteur.get();
+        DroitsNotes {
+            valideur: m.a("achats.valider"),
+            direction: m.a("budget.voter"),
+            comptable: m.a("comptabilite.saisir") || m.a("comptabilite.valider"),
+            regleur: m.a("paiements_fournisseurs.valider"),
+        }
+    };
+    view! {
+        <Title text="Notes de frais"/>
+        <EnTetePage
+            surtitre="Comptabilité".to_string()
+            titre="Notes de frais".to_string()
+            sous_titre="Vos dépenses avancées et vos trajets au barème kilométrique. Chaque dépense porte son justificatif ; personne ne valide, ne comptabilise ni ne rembourse sa propre note.".to_string()
+        />
+        <RetourEcriture ecriture=ecriture/>
+        {move || moteur.get().a("achats.demander").then(|| view! {
+            <section aria-labelledby="nf-mes">
+                <h2 id="nf-mes" class="vs-section-titre">"Mes notes de frais"</h2>
+                <ListeNotes ressource=mes choisie=choisie vide="Vous n'avez aucune note de frais."/>
+            </section>
+            <NouvelleNote ecriture=ecriture/>
+        })}
+        {move || (droits().valideur || droits().direction).then(|| view! {
+            <section aria-labelledby="nf-valider">
+                <h2 id="nf-valider" class="vs-section-titre">"À valider"</h2>
+                <ListeNotes ressource=a_valider choisie=choisie vide="Aucune note n'attend votre validation."/>
+            </section>
+        })}
+        {move || droits().comptable.then(|| view! {
+            <section aria-labelledby="nf-compta">
+                <h2 id="nf-compta" class="vs-section-titre">"À comptabiliser"</h2>
+                <ListeNotes ressource=a_comptabiliser choisie=choisie vide="Aucune note validée n'attend sa comptabilisation."/>
+            </section>
+        })}
+        {move || droits().regleur.then(|| view! {
+            <section aria-labelledby="nf-regler">
+                <h2 id="nf-regler" class="vs-section-titre">"À rembourser"</h2>
+                <ListeNotes ressource=a_regler choisie=choisie vide="Aucune note comptabilisée n'attend son remboursement."/>
+            </section>
+        })}
+        {move || match detail.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement de la note…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
+            Some(Ok(None)) => ().into_any(),
+            Some(Ok(Some(d))) => {
+                let a_moi = matches!(mes.get(), Some(Ok(l)) if l.iter().any(|n| n.id == d.note.id));
+                view! { <DetailNote detail=d a_moi=a_moi droits=droits() ecriture=ecriture/> }.into_any()
+            }
+        }}
+        <section aria-labelledby="nf-totaux">
+            <h2 id="nf-totaux" class="vs-section-titre">"Totaux par personne"</h2>
+            {move || match totaux.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des totaux…"/> }.into_any(),
+                // Sans droit de lecture des totaux, la section reste muette plutôt que d'alarmer.
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| totaux.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune note de frais soumise."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <p class="texte-attenue">"La direction voit des totaux, jamais le détail des notes."</p>
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.iter().map(|t| view! { <li class="voy-ligne">{phrase_total_agent(t)}</li> }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+        <section aria-labelledby="nf-bareme">
+            <h2 id="nf-bareme" class="vs-section-titre">"Barème kilométrique de l'année"</h2>
+            {move || match bareme.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement du barème…"/> }.into_any(),
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bareme.refetch())/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.iter().map(|b| view! { <li class="voy-ligne">{phrase_bareme(b)}</li> }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn ListeNotes(
+    ressource: LocalResource<Result<Vec<NoteFraisDto>, ent_web_api::ApiError>>,
+    choisie: RwSignal<Option<Uuid>>,
+    #[prop(into)] vide: String,
+) -> impl IntoView {
+    view! {
+        {move || match ressource.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des notes…"/> }.into_any(),
+            Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ressource.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à afficher" message=vide.clone()/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|n| {
+                        let (id, texte, etat, ton) = (n.id, phrase_note(&n), libelle_etat_note(&n.etat), ton_note(&n.etat));
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{texte}</span>
+                                <Badge libelle=etat ton=ton/>
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+/// Une ligne en cours de saisie : un signal par champ, clé croissante.
+#[derive(Clone, Copy)]
+struct LigneSaisie {
+    cle: u32,
+    nature: RwSignal<String>,
+    date: RwSignal<String>,
+    libelle: RwSignal<String>,
+    montant: RwSignal<String>,
+    tva: RwSignal<String>,
+    trajet: RwSignal<String>,
+    distance: RwSignal<String>,
+    cv: RwSignal<String>,
+    justificatif: RwSignal<String>,
+}
+
+impl LigneSaisie {
+    fn nouvelle(cle: u32) -> Self {
+        Self {
+            cle,
+            nature: RwSignal::new("repas".to_string()),
+            date: RwSignal::new(String::new()),
+            libelle: RwSignal::new(String::new()),
+            montant: RwSignal::new(String::new()),
+            tva: RwSignal::new("0".to_string()),
+            trajet: RwSignal::new(String::new()),
+            distance: RwSignal::new(String::new()),
+            cv: RwSignal::new(String::new()),
+            justificatif: RwSignal::new(String::new()),
+        }
+    }
+    fn composer(&self) -> Result<LigneNoteFraisBody, String> {
+        composer_ligne(
+            &self.nature.get_untracked(),
+            &self.date.get_untracked(),
+            &self.libelle.get_untracked(),
+            &self.montant.get_untracked(),
+            &self.tva.get_untracked(),
+            &self.trajet.get_untracked(),
+            &self.distance.get_untracked(),
+            &self.cv.get_untracked(),
+            &self.justificatif.get_untracked(),
+        )
+    }
+}
+
+#[component]
+fn NouvelleNote(ecriture: Ecriture) -> impl IntoView {
+    let objet = RwSignal::new(String::new());
+    let lignes = RwSignal::new(vec![LigneSaisie::nouvelle(0)]);
+    let prochaine = RwSignal::new(1u32);
+    let erreur = RwSignal::new(None::<String>);
+    let options: Vec<(String, String)> = NATURES.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect();
+    view! {
+        <section aria-labelledby="nf-nouvelle">
+            <h2 id="nf-nouvelle" class="vs-section-titre">"Nouvelle note de frais"</h2>
+            <p class="texte-attenue">"La note reste en brouillon jusqu'à sa soumission. Pour les trajets, indiquez la distance et la puissance fiscale : l'indemnité est calculée au barème, en tenant compte des kilomètres déjà indemnisés cette année."</p>
+            <ChampTexte id="nf-objet" libelle="Objet de la note" valeur=objet requis=true/>
+            <For each=move || lignes.get() key=|l| l.cle let:l>
+                <fieldset class="ui-champ">
+                    <legend class="ui-champ__libelle">{format!("Ligne {}", l.cle + 1)}</legend>
+                    <Selection id=format!("nf-l-nat-{}", l.cle) libelle="Nature" valeur=l.nature options=options.clone()/>
+                    <ChampTexte id=format!("nf-l-date-{}", l.cle) libelle="Date de la dépense" valeur=l.date genre="date"/>
+                    <ChampTexte id=format!("nf-l-lib-{}", l.cle) libelle="Libellé" valeur=l.libelle/>
+                    {move || if l.nature.get() == "kilometrique" {
+                        view! {
+                            <ChampTexte id=format!("nf-l-trajet-{}", l.cle) libelle="Trajet (départ, arrivée, motif)" valeur=l.trajet/>
+                            <ChampTexte id=format!("nf-l-km-{}", l.cle) libelle="Distance (km)" valeur=l.distance inputmode="numeric"/>
+                            <ChampTexte id=format!("nf-l-cv-{}", l.cle) libelle="Puissance fiscale (CV)" valeur=l.cv inputmode="numeric"/>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <ChampTexte id=format!("nf-l-mnt-{}", l.cle) libelle="Montant TTC avancé (€)" valeur=l.montant inputmode="decimal"/>
+                            <ChampTexte id=format!("nf-l-tva-{}", l.cle) libelle="Dont TVA (%)" valeur=l.tva inputmode="decimal"/>
+                            <ChampTexte id=format!("nf-l-just-{}", l.cle) libelle="Justificatif (identifiant du fichier déposé)" valeur=l.justificatif
+                                aide="Obligatoire pour soumettre : la photo du ticket ou de la facture."/>
+                        }.into_any()
+                    }}
+                </fieldset>
+            </For>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let k = prochaine.get_untracked();
+                prochaine.set(k + 1);
+                lignes.update(|v| v.push(LigneSaisie::nouvelle(k)));
+            })>"Ajouter une ligne"</Bouton>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let mut composees = Vec::new();
+                for l in lignes.get_untracked() {
+                    match l.composer() {
+                        Ok(c) => composees.push(c),
+                        Err(m) => { erreur.set(Some(format!("Ligne {} : {m}", l.cle + 1))); return; }
+                    }
+                }
+                match composer_note(&objet.get_untracked(), composees) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let d = session::client().cg_creer_note_frais(&b).await?;
+                            objet.set(String::new());
+                            Ok(format!("Note {} enregistrée en brouillon.", d.note.numero))
+                        })
+                    }
+                }
+            })>"Enregistrer le brouillon"</Bouton>
+        </section>
+    }
+}
+
+#[component]
+fn DetailNote(detail: NoteFraisDetailDto, a_moi: bool, droits: DroitsNotes, ecriture: Ecriture) -> impl IntoView {
+    let n = detail.note.clone();
+    let id = n.id;
+    let actions = actions_note(&n, a_moi, droits);
+    view! {
+        <section aria-labelledby="nf-detail">
+            <h2 id="nf-detail" class="vs-section-titre">{format!("Note {}", n.numero)}</h2>
+            <p>{phrase_note(&n)}</p>
+            {n.tiers_numero.clone().map(|t| view! { <p class="texte-attenue">{format!("Tiers « personnel » : {t}")}</p> })}
+            <ul class="voy-liste voy-liste--simple">
+                {detail.lignes.iter().map(|l| view! { <li class="voy-ligne">{phrase_ligne(l)}</li> }).collect_view()}
+            </ul>
+            {detail.alertes.iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a.clone()/> }).collect_view()}
+            {detail.reglement.as_ref().map(|r| view! {
+                <p>{format!("Remboursée le {} par {}{} : {}.", r.date_reglement.format("%d/%m/%Y"),
+                    if r.moyen == "cheque" { "chèque" } else { "virement" },
+                    r.reference.as_deref().map(|x| format!(" (référence {x})")).unwrap_or_default(), euros(r.montant_centimes))}</p>
+            })}
+            <h3>"Historique"</h3>
+            <ul class="voy-liste voy-liste--simple">
+                {detail.decisions.iter().map(|d| view! {
+                    <li class="voy-ligne">{format!("{} le {} : {}{}", d.etape, d.le.format("%d/%m/%Y %H:%M"), d.decision,
+                        d.motif.as_deref().map(|m| format!(" — {m}")).unwrap_or_default())}</li>
+                }).collect_view()}
+            </ul>
+            <div class="voy-ligne">
+                {actions.into_iter().map(|a| view! { <ActionNote id=id action=a ecriture=ecriture/> }).collect_view()}
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn ActionNote(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl IntoView {
+    let libelle = libelle_action(action);
+    let message = format!("Note de frais : {}.", libelle.to_lowercase());
+    if motif_requis(action) {
+        view! {
+            <ActionMotif id=format!("nf-{action}-{id}") libelle_bouton=libelle libelle_motif="Motif" ecriture=ecriture
+                action=Callback::new(move |m: String| {
+                    let message = message.clone();
+                    ecriture.lancer(async move {
+                        session::client().cg_decider_note_frais(id, action, Some(m)).await?;
+                        Ok(message)
+                    })
+                })/>
+        }.into_any()
+    } else if action == "soumettre" {
+        let derogation = RwSignal::new(String::new());
+        view! {
+            <details>
+                <summary>{libelle}</summary>
+                <ChampTexte id=format!("nf-derog-{id}") libelle="Motif de dérogation si une ligne dépasse le plafond (facultatif)" valeur=derogation/>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = Some(derogation.get_untracked().trim().chars().take(300).collect::<String>()).filter(|m| !m.is_empty());
+                    ecriture.lancer(async move {
+                        session::client().cg_soumettre_note_frais(id, m).await?;
+                        Ok("Note soumise à validation.".to_string())
+                    })
+                })>"Soumettre à validation"</Bouton>
+            </details>
+        }.into_any()
+    } else if action == "regler" {
+        let moyen = RwSignal::new("virement".to_string());
+        let reference = RwSignal::new(String::new());
+        view! {
+            <details>
+                <summary>{libelle}</summary>
+                <Selection id=format!("nf-moyen-{id}") libelle="Moyen de remboursement" valeur=moyen
+                    options=vec![("virement".to_string(), "Virement".to_string()), ("cheque".to_string(), "Chèque".to_string())]/>
+                <ChampTexte id=format!("nf-ref-{id}") libelle="Référence (facultatif)" valeur=reference/>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let b = ent_types::comptabilite_notes_frais::ReglerNoteFraisBody {
+                        moyen: moyen.get_untracked(),
+                        reference: Some(reference.get_untracked().trim().to_string()).filter(|r| !r.is_empty()),
+                    };
+                    ecriture.lancer(async move {
+                        session::client().cg_regler_note_frais(id, &b).await?;
+                        Ok("Remboursement constaté.".to_string())
+                    })
+                })>"Constater le remboursement"</Bouton>
+            </details>
+        }.into_any()
+    } else {
+        view! {
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let message = message.clone();
+                ecriture.lancer(async move {
+                    session::client().cg_avancer_note_frais(id, action).await?;
+                    Ok(message)
+                })
+            })>{libelle}</Bouton>
+        }.into_any()
+    }
+}

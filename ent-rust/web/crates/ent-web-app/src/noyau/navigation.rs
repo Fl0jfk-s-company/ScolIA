@@ -195,6 +195,8 @@ pub const ACHATS: &str = "/web/comptabilite/achats";
 /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
 pub const PAIEMENTS_FOURNISSEURS: &str = "/web/comptabilite/paiements";
+/// Socle 48 (CG6b) : notes de frais des agents (droits `achats.demander`, `achats.valider`, `comptabilite.saisir`…).
+pub const NOTES_FRAIS: &str = "/web/comptabilite/notes-frais";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -758,6 +760,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.a_etablissement("achats.receptionner")
     {
         v.push(entree("Achats", ACHATS, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("achats.demander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("comptabilite.saisir")
+        || moteur.a_etablissement("paiements_fournisseurs.valider")
+    {
+        v.push(entree("Notes de frais", NOTES_FRAIS, NomIcone::Salle));
     }
     if moteur.a_etablissement("factures_fournisseurs.deposer")
         || moteur.a_etablissement("factures_fournisseurs.gerer")
@@ -1495,6 +1504,20 @@ mod tests {
         assert!(v.contains(&ACHATS.to_string()));
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert!(!v.contains(&ACHATS.to_string()));
+    }
+
+    /// Socle 48 (CG6b) : notes de frais pour qui dépose, valide, comptabilise ou rembourse ; jamais pour un parent.
+    #[test]
+    fn notes_de_frais_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&NOTES_FRAIS.to_string()));
+        for code in ["achats.demander", "achats.valider", "comptabilite.saisir", "paiements_fournisseurs.valider"] {
+            let m = DroitsMoteur::new(vec![droit(code, "etablissement")]);
+            let v = adresses(droits_du_role("prof"), &m);
+            assert!(v.contains(&NOTES_FRAIS.to_string()), "{code}");
+        }
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(!v.contains(&NOTES_FRAIS.to_string()));
     }
 
     /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs selon les droits du moteur.
