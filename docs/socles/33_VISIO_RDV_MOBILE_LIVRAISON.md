@@ -5,7 +5,7 @@
 ## Ce qui est livré
 - Bouton **Rejoindre** sur mon rendez-vous parents-professeurs réservé (écran Rencontres, Android et iOS), proposé de 15 min avant le début jusqu'à la fin. Indicatif : le serveur reste juge.
 - Route unique `POST /visio/rdv/{creneau_id}/rejoindre` (serveur existant, `crates/ent-api/src/visio.rs`) : réponse `attente` (salle d'attente, message affiché) ou `admis` (adresse `wss://`, salle, jeton court).
-- Média : SDK LiveKit natif officiel, licence Apache-2.0. Android `io.livekit:livekit-android:2.32.0` (Maven Central) ; iOS `client-sdk-swift` ≥ 2.21.0 (Swift Package Manager).
+- Média : SDK LiveKit natif officiel, licence Apache-2.0. Android `io.livekit:livekit-android:2.32.0` (Maven Central ; sa seule dépendance hors Central, `audioswitch`, vient de JitPack, dépôt limité au groupe `com.github.davidliu`) ; iOS `client-sdk-swift` ≥ 2.21.0 (Swift Package Manager).
 - iOS : le SDK est branché dans l'appli (`App/SalleVisioLiveKit.swift`, `project.yml`) et injecté par `SalleVisioConfig` ; `Package.swift` reste sans dépendance native pour que `swift test` tourne sous Linux.
 - Permissions : micro (Android `RECORD_AUDIO`, iOS `NSMicrophoneUsageDescription`) et caméra, demandées à l'entrée en salle.
 
