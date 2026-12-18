@@ -14,12 +14,18 @@
 use std::{env, fs, path::PathBuf};
 
 fn numero(nom: &str) -> u32 {
-    nom.split('_').next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0)
+    nom.split('_')
+        .next()
+        .and_then(|p| p.parse::<u32>().ok())
+        .unwrap_or(0)
 }
 
 fn main() {
     let racine = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let dossier = racine.join("../../migrations").canonicalize().expect("répertoire ent-rust/migrations introuvable");
+    let dossier = racine
+        .join("../../migrations")
+        .canonicalize()
+        .expect("répertoire ent-rust/migrations introuvable");
     let versees = racine.join("../ent-db/src/migrations_versees.txt");
     println!("cargo:rerun-if-changed={}", dossier.display());
     println!("cargo:rerun-if-changed={}", versees.display());
@@ -33,7 +39,11 @@ fn main() {
         .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
         .collect();
     sur_disque.sort_by(|a, b| (numero(a), a).cmp(&(numero(b), b)));
-    assert!(!sur_disque.is_empty(), "aucune migration dans {}", dossier.display());
+    assert!(
+        !sur_disque.is_empty(),
+        "aucune migration dans {}",
+        dossier.display()
+    );
 
     let figees: Vec<String> = fs::read_to_string(&versees)
         .unwrap_or_else(|e| panic!("lecture de {} : {e}", versees.display()))
@@ -62,7 +72,10 @@ fn main() {
     );
     for nom in &ordre {
         let chemin = dossier.join(format!("{nom}.sql"));
-        code.push_str(&format!("    ({nom:?}, include_str!({:?})),\n", chemin.to_string_lossy()));
+        code.push_str(&format!(
+            "    ({nom:?}, include_str!({:?})),\n",
+            chemin.to_string_lossy()
+        ));
     }
     code.push_str("];\n\n");
     code.push_str(
