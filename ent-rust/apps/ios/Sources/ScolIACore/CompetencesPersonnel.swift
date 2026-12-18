@@ -296,7 +296,7 @@ public enum CompetencesPersonnel {
 
 extension Module {
     /// Positionner un élève (socle 22) : personnel qui a le droit `competences.evaluer`. Miroir de `MODULE_POSITIONNER_COMPETENCES`.
-    public static let positionnerCompetences = Module(id: "positionnerCompetences", titre: "Positionner", ordre: 236, symbole: "checkmark.seal")
+    public static let positionnerCompetences = Module(id: "positionnerCompetences", titre: "Positionner", ordre: 238, symbole: "checkmark.seal")
 }
 
 extension DeclarationModule {

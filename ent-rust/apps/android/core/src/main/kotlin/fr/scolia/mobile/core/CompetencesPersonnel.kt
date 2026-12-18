@@ -259,6 +259,6 @@ suspend fun ApiClient.annulerPositionnement(id: String, motif: String, cle: Stri
     )
 
 /** Positionner un élève (socle 22) : personnel qui a le droit `competences.evaluer`. Le serveur juge l'élève et la période. */
-val MODULE_POSITIONNER_COMPETENCES = Module("POSITIONNER_COMPETENCES", "Positionner", 236, "valide")
+val MODULE_POSITIONNER_COMPETENCES = Module("POSITIONNER_COMPETENCES", "Positionner", 238, "valide")
 
 val DECLARATION_POSITIONNER_COMPETENCES = declarer(MODULE_POSITIONNER_COMPETENCES) { it.profil == Profil.PERSONNEL && it.a(CompetencesPersonnel.ACTION_EVALUER) }
