@@ -107,7 +107,7 @@ jobs:
   #                    séparation labo / production (L4)                                 ┐ en parallèle
   #   backend-archive  compile UNE fois les binaires de test (avec labo, sans labo) et les publie  ┘
   #   tests-labo       20 tranches (cargo nextest, partition count:i/20), chacune sur son PostgreSQL
-  #   tests-sans-labo  tests `-p ent-api -p ent-db` sans la feature labo (comme avant)
+  #   tests-sans-labo  tests `-p ent-api -p ent-db -p ent-db-noyau` sans la feature labo (comme avant)
   #   backend          job final : agrège les résultats ET vérifie que chaque test listé a été exécuté.
   # Le nom du dernier job reste « Backend (clippy, compilation, tests) » (contrôle stable).
   # ---------------------------------------------------------------------------------------------
@@ -150,13 +150,11 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy (bloquant sur les avertissements)
         run: |
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo clippy --locked -p ent-types --all-targets -- -D warnings
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets -- -D warnings
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked -p ent-types --all-targets -- -D warnings
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
@@ -196,11 +194,9 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy labo (bloquant sur les avertissements)
-        run: cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
+        run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
@@ -239,11 +235,9 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: "Compilation (profil production, SANS la feature labo)"
-        run: cargo build --locked --workspace
+        run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
         run: |
           set -eu
@@ -321,13 +315,11 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
           # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          archive() { cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
+          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
           export -f archive
           timeout 30m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
@@ -336,7 +328,7 @@ jobs:
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
           # Un essai à -j2 borné à 30 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          archive() { cargo nextest archive --locked -p ent-api -p ent-db --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
+          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
           export -f archive
           timeout 30m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
@@ -356,8 +348,8 @@ jobs:
           done
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
         run: |
-          cargo test --locked --workspace --features ent-api/labo,ent-lab/labo --doc
-          cargo test --locked -p ent-api -p ent-db --doc
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked --workspace --features ent-api/labo,ent-lab/labo --doc
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-api -p ent-db -p ent-db-noyau --doc
       - uses: actions/upload-artifact@v7
         with:
           name: archives-nextest
@@ -729,19 +721,17 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
         run: |
-          cargo clippy --locked -p ent-web-ui -p ent-web-api -p ent-web-app --all-targets --features ent-web-app/ssr -- -D warnings
-          cargo clippy --locked -p ent-web-server -p ent-web-session --all-targets -- -D warnings
-          cargo clippy --locked -p ent-web-server -p ent-web-session --all-targets --features ent-web-server/labo -- -D warnings
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked -p ent-web-ui -p ent-web-api -p ent-web-app --all-targets --features ent-web-app/ssr -- -D warnings
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked -p ent-web-server -p ent-web-session --all-targets -- -D warnings
+          $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked -p ent-web-server -p ent-web-session --all-targets --features ent-web-server/labo -- -D warnings
           cargo clippy --locked -p ent-web-app --lib --target wasm32-unknown-unknown --features hydrate -- -D warnings
       - name: Tests unitaires (design system, client API, modèle d'appel)
-        run: cargo test --locked -p ent-web-ui -p ent-web-api -p ent-web-app --features ent-web-app/ssr
+        run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-ui -p ent-web-api -p ent-web-app --features ent-web-app/ssr
       - uses: ./.github/actions/arret-rapide
         if: failure()
 
@@ -786,15 +776,13 @@ jobs:
       - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
         # Un essai à -j2 ; tué par earlyoom : un seul nouvel essai à -j1.
         run: |
-          essai() { cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
+          essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
           essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
 
   # Build de production du WebAssembly (profil wasm-release, wasm-opt, précompression) : seule vérification
@@ -908,13 +896,11 @@ jobs:
         # puis l'étape de build réessaie une fois à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 6 -s 25 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Build Leptos du serveur (release)
         run: |
           # Un essai à -j2 borné à 40 min ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          build() { cargo leptos build --release --server-only; }
+          build() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo leptos build --release --server-only; }
           export -f build
           timeout 40m bash -c build || {
             echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
@@ -988,20 +974,18 @@ jobs:
         # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
         run: |
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          nohup sudo earlyoom -m 8 -s 50 -r 0 --avoid '(^|/)(Runner\.Listener|Runner\.Worker|dotnet)$' > "$RUNNER_TEMP/earlyoom.log" 2>&1 &
-          sleep 1
-          pgrep -a earlyoom || echo "::warning::earlyoom non démarré"
+          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
           # Un essai à -j2 borné à 55 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
-          archive() { cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
+          archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --archive-file "$RUNNER_TEMP/frontend.tar.zst"; }
           export -f archive
           timeout 40m bash -c archive || {
             echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
             CARGO_BUILD_JOBS=1 timeout 60m bash -c archive
           }
       - name: Tests de documentation (cargo test --doc, non couverts par nextest)
-        run: cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
+        run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server -p ent-web-session --features ent-web-server/labo,ent-api/labo --doc
       - name: Libérer la cible (l'archive la contient, son dépaquetage saturerait le disque)
         run: |
           df -h /
@@ -1058,6 +1042,11 @@ jobs:
         working-directory: ent-rust/web
     steps:
       - uses: actions/checkout@v7
+      - name: Libérer du disque (« No space left on device » à l'extraction de l'archive, tranche 2/6, 17-12 et 16-12)
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
         with:
