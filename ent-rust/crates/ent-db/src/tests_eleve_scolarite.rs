@@ -962,6 +962,22 @@ async fn majorite_evenements_uniques_sans_date() {
     assert_eq!(m, NaiveDate::from_ymd_opt(2026, 3, 14));
     let (b,): (Option<NaiveDate>,) = sqlx::query_as("SELECT ent_eleve_majorite_le('2008-02-29', 'jour', 'declaree')").fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(b, domain_eleve::date_majorite(NaiveDate::from_ymd_opt(2008, 2, 29), "jour", "declaree"));
+    assert_eq!(b, NaiveDate::from_ymd_opt(2026, 3, 1), "29 février : 1er mars (audit P2-1)");
+    // `ent_eleve_est_majeur` : année seule, contestée ou inconnue => mineur ; jour exact => majeur le jour des 18 ans.
+    for (nais, prec, st, jour, attendu) in [
+        ("2008-01-01", "annee", "declaree", "2026-06-01", false),
+        ("2008-03-14", "jour", "contestee", "2026-06-01", false),
+        ("2008-03-14", "jour", "declaree", "2026-03-13", false),
+        ("2008-03-14", "jour", "declaree", "2026-03-14", true),
+        ("2008-02-29", "jour", "declaree", "2026-02-28", false),
+        ("2008-02-29", "jour", "declaree", "2026-03-01", true),
+    ] {
+        let (r,): (bool,) = sqlx::query_as("SELECT ent_eleve_est_majeur($1::date, $2, $3, $4::date)")
+            .bind(nais).bind(prec).bind(st).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+        assert_eq!(r, attendu, "{nais} {prec} {st} au {jour}");
+    }
+    let (r,): (bool,) = sqlx::query_as("SELECT ent_eleve_est_majeur(NULL, 'jour', 'declaree', '2026-06-01')").fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(!r, "date inconnue : mineur");
 }
 
 /// R-E15 : « aujourd'hui » est le jour de l'ÉTABLISSEMENT. Deux établissements aux fuseaux

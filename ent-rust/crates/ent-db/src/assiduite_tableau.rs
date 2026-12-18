@@ -129,7 +129,7 @@ impl PgEnt {
             .map_err(db)?;
         let lignes: Vec<LigneExclu> = sqlx::query_as(
             "SELECT l.appel_id, l.eleve_id, e.nom, e.prenom, e.classe,
-                    COALESCE(e.date_naissance + INTERVAL '18 years' > $2, true) AS mineur,
+                    NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2) AS mineur,
                     ent_cdt_heure_locale(l.etablissement_id, l.exclusion_cours_le) AS depuis,
                     GREATEST(0, EXTRACT(EPOCH FROM ($3 - l.exclusion_cours_le)) / 60)::bigint AS minutes,
                     a.creneau_id

@@ -55,6 +55,8 @@ const EXCLUES: &[(&str, &str)] = &[
     ("POST /auth/passkey/register/start", "propre à la session : joué par le banc MB2"),
     ("POST /auth/passkey/register/finish", "cérémonie WebAuthn : authentificateur réel (MB4)"),
     ("POST /auth/logout", "propre à la session : ne vise aucun objet d'autrui"),
+    ("POST /invitations/personnel/consulter", "sans session : jeton d'invitation à usage unique, aucun objet d'autrui (MB3b)"),
+    ("POST /invitations/personnel/accepter", "sans session : jeton d'invitation à usage unique, aucun objet d'autrui (MB3b)"),
     ("POST /devices/push", "propre à la session : inscription de l'appareil de la personne (recette MB0)"),
     (
         "GET /rgpd/violations/declarations",
@@ -63,6 +65,18 @@ const EXCLUES: &[(&str, &str)] = &[
     (
         "POST /rgpd/violations/declarations",
         "propre à la session : signalement déclaré par la personne elle-même (G5 complément), aucun objet d'autrui visé",
+    ),
+    (
+        "GET /materiel/interventions",
+        "propre à la session : le non-gestionnaire ne relit que ses propres demandes (M6), aucun objet d'autrui visé",
+    ),
+    (
+        "POST /materiel/interventions",
+        "propre à la session : demande ouverte par la personne elle-même (M6) ; le bien visé est cherché dans son établissement",
+    ),
+    (
+        "GET /materiel/biens/scan",
+        "banc MB2 : parité web / appli pour chaque persona, et refus (404) d'une étiquette d'un autre établissement (M6)",
     ),
     (
         "POST /eva/evaluations",
@@ -665,7 +679,11 @@ fn sessions_conformes(web: &Value, appli: &Value) -> bool {
             .collect()
     };
     let (cw, ca) = (courante(web), courante(appli));
-    ids(web) == ids(appli) && stable(web) == stable(appli) && cw.len() == 1 && ca.len() == 1 && cw != ca
+    ids(web) == ids(appli)
+        && stable(web) == stable(appli)
+        && cw.len() == 1
+        && ca.len() == 1
+        && cw != ca
 }
 
 macro_rules! monde_ou_skip {

@@ -7,19 +7,31 @@
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
 @import "absences-rattrapages.css";
+@import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
+@import "paie-rh-sst.css";
+@import "paie-mon-espace.css";
+@import "personnels-moi.css";
 @import "personnels-missions.css";
 @import "personnels-annuaire.css";
 @import "personnels-depart.css";
 @import "personnels-repartition.css";
 @import "inclusion.css";
+@import "competences.css";
+@import "competences-suivi.css";
 @import "personnels-revue.css";
 @import "grille-notes.css";
 @import "rgpd-droits.css";
 @import "discipline.css";
 @import "evaluations-pilotage.css";
+@import "evaluations-secretariat.css";
+@import "cahier-exercices.css";
 @import "rgpd-violations.css";
+@import "sante-consignes.css";
+@import "finances-comptes.css";
+@import "sante-inaptitudes.css";
+@import "matieres-offre.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {

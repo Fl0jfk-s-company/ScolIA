@@ -66,11 +66,14 @@ labo = ["ent-db/labo"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
+ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
 ent-db = { path = "../ent-db" }
 ent-discipline = { path = "../ent-discipline" }
+ent-visio = { path = "../ent-visio" }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 ent-sms = { path = "../ent-sms" }
 ent-obs = { path = "../ent-obs" }
 ent-types = { path = "../ent-types" }

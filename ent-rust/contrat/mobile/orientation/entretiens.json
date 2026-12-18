@@ -1,0 +1,17 @@
+[
+  {
+    "demande_origine": "famille",
+    "eleve_id": "00000000-0000-4000-8000-000000000010",
+    "id": "00000000-0000-4000-8000-000000000012",
+    "lieu": "Bureau de la vie scolaire",
+    "motif": "Projet après la 3e",
+    "points_abordes": null,
+    "prevu_le": null,
+    "responsable_user_id": null,
+    "suites_convenues": "Rencontrer la conseillère d'orientation.",
+    "suites_publiees": true,
+    "tenu_le": "2026-12-01T10:00:00Z",
+    "etat": "tenu",
+    "version": 3
+  }
+]

@@ -684,6 +684,11 @@ mod coordonnees;
 pub use coordonnees::*;
 #[path = "dossier_contact.rs"]
 mod contact;
+#[path = "dossier_foyers.rs"]
+mod foyers;
+pub use foyers::foyer_du_jour_tx;
+#[path = "dossier_liens_juridiques.rs"]
+mod liens_juridiques;
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
@@ -1528,6 +1533,21 @@ impl PgEnt {
             return Err(invalide("lien réservé à l'élève majeur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (incoherent,): (bool,) = sqlx::query_as(
+            "SELECT COALESCE(bool_or(qualite IS NOT NULL AND autorite_parentale <> $3), false)
+               FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(lien_id)
+        .bind(saisie.autorite_parentale && !soi_meme)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if incoherent {
+            return Err(EntDbError::ConflitDossier(
+                "l'autorité de ce lien est fixée par une décision juridique : passer par une décision",
+            ));
+        }
         if let Some(f) = saisie.foyer_id {
             self.exiger_foyer_tx(&mut tx, etab, f).await?;
         }
@@ -2179,6 +2199,26 @@ impl PgEnt {
         // Liens : doublons (même élève) retirés et copiés tels quels dans la table de fusion
         // (D-036 : copie typée, colonne pour colonne), autres déplacés. La clé étrangère vers la
         // fusion est différée : la ligne de fusion est écrite en fin de transaction.
+        // Un lien en doublon qui porte des décisions juridiques (A4a, ajout seul) ne peut pas disparaître : la fusion attend.
+        let (decisions,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien l JOIN ent_eleve_lien_decision d
+                              ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2
+                               AND EXISTS (SELECT 1 FROM ent_eleve_lien c
+                                            WHERE c.etablissement_id = l.etablissement_id
+                                              AND c.eleve_id = l.eleve_id AND c.personne_id = $3))",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .bind(cible.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if decisions {
+            return Err(EntDbError::ConflitDossier(
+                "fusion impossible : un lien en doublon porte des décisions juridiques, à traiter d'abord",
+            ));
+        }
         let fusion_id = Uuid::new_v4();
         let liens_supprimes: Vec<(Uuid,)> = sqlx::query_as(
             "WITH sup AS (
@@ -2192,11 +2232,11 @@ impl PgEnt {
                  (fusion_id, etablissement_id, id, eleve_id, user_id, foyer_id, lien, peut_voir_notes,
                   peut_voir_vs, peut_justifier_absence, created_at, peut_autoriser_sorties, est_payeur,
                   part_paiement, personne_id, autorite_parentale, garde, date_debut, date_fin, suspendu_le,
-                  suspendu_par, suspension_motif, suspension_reference, updated_at)
+                  suspendu_par, suspension_motif, suspension_reference, updated_at, qualite)
              SELECT $4, s.etablissement_id, s.id, s.eleve_id, s.user_id, s.foyer_id, s.lien, s.peut_voir_notes,
                     s.peut_voir_vs, s.peut_justifier_absence, s.created_at, s.peut_autoriser_sorties, s.est_payeur,
                     s.part_paiement, s.personne_id, s.autorite_parentale, s.garde, s.date_debut, s.date_fin,
-                    s.suspendu_le, s.suspendu_par, s.suspension_motif, s.suspension_reference, s.updated_at
+                    s.suspendu_le, s.suspendu_par, s.suspension_motif, s.suspension_reference, s.updated_at, s.qualite
                FROM sup s
              RETURNING eleve_id",
         )
@@ -2472,12 +2512,12 @@ impl PgEnt {
                  (id, etablissement_id, eleve_id, user_id, foyer_id, lien, peut_voir_notes, peut_voir_vs,
                   peut_justifier_absence, created_at, peut_autoriser_sorties, est_payeur, part_paiement,
                   personne_id, autorite_parentale, garde, date_debut, date_fin, suspendu_le, suspendu_par,
-                  suspension_motif, suspension_reference, updated_at)
+                  suspension_motif, suspension_reference, updated_at, qualite)
              SELECT s.id, s.etablissement_id, s.eleve_id, s.user_id, s.foyer_id, s.lien, s.peut_voir_notes,
                     s.peut_voir_vs, s.peut_justifier_absence, s.created_at, s.peut_autoriser_sorties,
                     s.est_payeur, s.part_paiement, s.personne_id, s.autorite_parentale, s.garde, s.date_debut,
                     s.date_fin, s.suspendu_le, s.suspendu_par, s.suspension_motif, s.suspension_reference,
-                    s.updated_at
+                    s.updated_at, s.qualite
                FROM ent_personne_fusion_lien_supprime s
               WHERE s.etablissement_id = $1 AND s.fusion_id = $2
              RETURNING eleve_id",
