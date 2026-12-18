@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -892,8 +894,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 **2944** `pil_instantane` (socle 47, lot PI3 : instantanés figés et leurs lignes, jamais modifiés ni supprimés ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +5 pour 2943 et 2944.
 
 **2946** `pil_tableaux` (socle 47, lot PI2 : modèles de tableau de bord par profil, tuiles, épingles personnelles ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +3.
-
-**2949** `pil_modalite_cle` (socle 47, lot PI4 : index unique des modalités d'axe par clé source et par établissement, pour que les ports des socles créent leurs modalités sans doublon ; aucune table nouvelle, compte RLS inchangé).
 
 ### Socle 44, lot M1 (2026-12-05)
 
