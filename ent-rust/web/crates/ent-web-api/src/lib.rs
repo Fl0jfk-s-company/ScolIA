@@ -221,6 +221,7 @@ pub use sante_mouvements::{
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
+};
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use securite::EtatSession;
 pub use securite::{

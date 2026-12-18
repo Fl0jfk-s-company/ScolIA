@@ -48,6 +48,8 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
+/// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
+pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
@@ -78,8 +80,6 @@ pub const REMISES_DISCIPLINE: &str = "/web/discipline/remises";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
 /// Infirmerie (S2-11) : tableau du jour ; fiche d'un élève : `/web/infirmerie/eleves/{id}`.
 pub const INFIRMERIE: &str = "/web/infirmerie";
-/// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
-pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
 /// Consignes de santé (socle 34, S2c) : liste du jour par audience, publication par le cercle de soins.
 pub const CONSIGNES_SANTE: &str = "/web/sante/consignes";
 /// Inaptitudes à l'EPS (socle 34, S4) : cercle de soins, direction, professeurs d'EPS.
@@ -482,6 +482,22 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_lire_sante() {
         v.push(entree("Infirmerie", INFIRMERIE, NomIcone::Personne));
     }
+    if moteur.peut_lire_sante()
+        || moteur.peut_saisir_sante()
+        || moteur.peut_gerer_accompagnement()
+        || moteur.peut_lire_amenagements()
+    {
+        v.push(entree(
+            "Consignes de santé",
+            CONSIGNES_SANTE,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Inaptitudes à l'EPS",
+            INAPTITUDES_EPS,
+            NomIcone::Personne,
+        ));
+    }
     if moteur.peut_envoyer_sante()
         || moteur.peut_saisir_registre_sante()
         || moteur.peut_lire_mouvements_sante()
@@ -489,16 +505,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Envois à l'infirmerie",
             MOUVEMENTS_SANTE,
-    if moteur.peut_lire_sante()
-        || moteur.peut_saisir_sante()
-        || moteur.peut_gerer_accompagnement()
-        || moteur.peut_lire_amenagements()
-            "Consignes de santé",
-            CONSIGNES_SANTE,
-            NomIcone::Personne,
-        ));
-            "Inaptitudes à l'EPS",
-            INAPTITUDES_EPS,
             NomIcone::Personne,
         ));
     }
