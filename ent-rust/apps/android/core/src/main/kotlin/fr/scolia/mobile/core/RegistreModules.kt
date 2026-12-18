@@ -18,6 +18,7 @@ object RegistreModules {
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
         Annuaire.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
+        Cdi.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
         DECLARATION_COMPETENCES,

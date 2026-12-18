@@ -1,0 +1,22 @@
+{
+  "corps": [
+    {
+      "auteurs": [
+        {
+          "autorite_id": "00000000-0000-4000-8000-000000000005",
+          "nom": "Herbert",
+          "prenom": "Frank",
+          "role": "auteur"
+        }
+      ],
+      "disponibles": 0,
+      "etat": "actif",
+      "exemplaires": 2,
+      "id": "00000000-0000-4000-8000-000000000004",
+      "nature": "livre",
+      "titre": "Dune"
+    }
+  ],
+  "route": "GET /cdi/notices",
+  "statut": 200
+}
