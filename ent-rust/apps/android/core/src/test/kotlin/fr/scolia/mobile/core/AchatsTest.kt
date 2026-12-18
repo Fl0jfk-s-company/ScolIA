@@ -52,4 +52,31 @@ class AchatsTest {
             ),
         )
     }
+
+    @Test
+    fun la_reception_avec_ecarts_valide_la_saisie_avant_envoi() {
+        val d = DetailCommandeAchat(
+            CommandeAchat("c1", "BC-1", "F", "Objet", "emise"),
+            listOf(LigneCommandeAchat("l1", "Ramette", 10, "u", 4), LigneCommandeAchat("l2", "Stylos", 5, "u", 5), LigneCommandeAchat("l3", "Reçu", 1, "u", 0)),
+        )
+        val s = Achats.saisiesInitiales(d)
+        assertEquals(listOf("l1", "l2"), s.map { it.ligneId })
+        assertEquals("4", s[0].conforme)
+        // Tout conforme : pas de nature requise.
+        val ok = Achats.receptionAvecEcarts(s, null, "", "2026-12-18")!!
+        assertEquals(listOf(4, 5), ok.lignes.map { it.quantiteConforme })
+        assertNull(ok.commentaire)
+        // Un écart sans nature : refusé ; avec nature : envoyé.
+        val avecEcart = listOf(Achats.SaisieLigne("l1", "3", "1"), Achats.SaisieLigne("l2", "", ""))
+        assertNull(Achats.receptionAvecEcarts(avecEcart, null, "", "2026-12-18"))
+        val c = Achats.receptionAvecEcarts(avecEcart, "abime", " carton écrasé ", "2026-12-18")!!
+        assertEquals(1, c.lignes.size)
+        assertEquals("abime", c.lignes[0].ecartNature)
+        assertEquals(1, c.lignes[0].quantiteEcart)
+        assertEquals("carton écrasé", c.commentaire)
+        // Saisies invalides ou vides.
+        assertNull(Achats.receptionAvecEcarts(listOf(Achats.SaisieLigne("l1", "x", "0")), null, "", "2026-12-18"))
+        assertNull(Achats.receptionAvecEcarts(listOf(Achats.SaisieLigne("l1", "-1", "0")), null, "", "2026-12-18"))
+        assertNull(Achats.receptionAvecEcarts(listOf(Achats.SaisieLigne("l1", "0", "0")), null, "", "2026-12-18"))
+    }
 }

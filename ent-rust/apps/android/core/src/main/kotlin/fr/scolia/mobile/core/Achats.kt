@@ -43,6 +43,9 @@ data class DetailCommandeAchat(
 data class ReceptionLigneAchatBody(
     @SerialName("commande_ligne_id") val commandeLigneId: String,
     @SerialName("quantite_conforme") val quantiteConforme: Int,
+    @SerialName("quantite_ecart") val quantiteEcart: Int = 0,
+    /** `manquant`, `abime` ou `non_conforme` ; obligatoire dès qu'il y a un écart. */
+    @SerialName("ecart_nature") val ecartNature: String? = null,
 )
 
 @Serializable
@@ -84,6 +87,35 @@ object Achats {
         val lignes = d.lignes.filter { it.resteARecevoir > 0 }.map { ReceptionLigneAchatBody(it.id, it.resteARecevoir) }
         return if (lignes.isEmpty()) null else ReceptionAchatBody(jour, null, lignes)
     }
+
+    /** Natures d'écart connues du serveur, avec leur libellé. */
+    val NATURES_ECART: List<Pair<String, String>> = listOf("manquant" to "Manquant", "abime" to "Abîmé", "non_conforme" to "Non conforme")
+
+    /** Saisie d'une ligne : reçu conforme et en écart, textes tels que tapés. */
+    class SaisieLigne(val ligneId: String, val conforme: String, val ecart: String)
+
+    private fun entier(t: String): Int? = t.trim().ifEmpty { "0" }.toIntOrNull()?.takeIf { it in 0..100_000 }
+
+    /**
+     * Réception avec écarts : une ligne par saisie non vide. Retourne `null` si la saisie est incohérente (nombre invalide,
+     * rien reçu ni en écart, écart sans nature) : le bouton reste alors inactif. Le serveur juge ensuite (surlivraison, droit).
+     */
+    fun receptionAvecEcarts(saisies: List<SaisieLigne>, nature: String?, commentaire: String, jour: String): ReceptionAchatBody? {
+        val lignes = mutableListOf<ReceptionLigneAchatBody>()
+        for (s in saisies) {
+            val c = entier(s.conforme) ?: return null
+            val e = entier(s.ecart) ?: return null
+            if (c == 0 && e == 0) continue
+            if (e > 0 && nature == null) return null
+            lignes += ReceptionLigneAchatBody(s.ligneId, c, e, if (e > 0) nature else null)
+        }
+        if (lignes.isEmpty()) return null
+        return ReceptionAchatBody(jour, commentaire.trim().take(500).ifEmpty { null }, lignes)
+    }
+
+    /** Saisie de départ : tout le reste à recevoir, conforme, aucun écart. */
+    fun saisiesInitiales(d: DetailCommandeAchat): List<SaisieLigne> =
+        d.lignes.filter { it.resteARecevoir > 0 }.map { SaisieLigne(it.id, it.resteARecevoir.toString(), "0") }
 
     fun intention(verbe: String, id: String): String = "achats-$verbe:$id"
 }

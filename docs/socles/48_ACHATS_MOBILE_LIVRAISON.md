@@ -12,6 +12,14 @@ serveur neuve** : il consomme `ent-api/src/comptabilite_achats.rs` (CG4). Visibl
   `contrat/mobile/receptions_achats/`, test `ContratModule` sur les deux plateformes.
 - **Les demandes d'achat (créer, soumettre, valider, refuser, renvoyer) sont dans le module `DemandesAchat`** (PR 657),
   pas ici : ma première tranche couvrait les mêmes gestes et a été réduite pour ne pas faire doublon.
-- Reste de CG-M1 : photographier une facture ou un justificatif (dépôt de fichier), réception avec écarts, bon à payer.
+- **Réception avec écarts** : « Saisir un écart » charge le détail, propose par ligne « reçu conforme » et « en écart »
+  (valeurs de départ : tout le reste conforme), une nature (manquant, abîmé, non conforme) et un commentaire (500 car. max.).
+  Le noyau (`Achats.receptionAvecEcarts`) refuse une saisie incohérente (nombre invalide, rien saisi, écart sans nature) ; le
+  serveur juge le reste (surlivraison, droit). Même route que « tout reçu conforme », clé d'idempotence distincte.
+- **Hors périmètre mobile : photographier une facture.** `POST /comptabilite/achats/factures` attend un JSON structuré
+  (`fournisseur_id`, `reference_fournisseur`, `date_facture`, lignes…) avec une simple référence de pièce ; il n'existe pas
+  d'envoi de fichier adapté à l'appareil photo, et la saisie d'une facture est une tâche complexe (D-003) : elle reste sur le
+  web. À rouvrir si le serveur gagne un dépôt de pièce justificative.
+- Reste de CG-M1 : bon à payer (web).
 
 **Vérifié :** tests du noyau Kotlin en local. **Non compilé ici :** écran Compose et tout le Swift (CI Android et Mac).

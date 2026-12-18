@@ -40,11 +40,28 @@ public struct DetailCommandeAchat: Decodable, Equatable, Sendable {
 public struct ReceptionLigneAchatBody: Encodable, Equatable, Sendable {
     public let commandeLigneId: String
     public let quantiteConforme: Int
+    public let quantiteEcart: Int
+    /// `manquant`, `abime` ou `non_conforme` ; obligatoire dès qu'il y a un écart.
+    public let ecartNature: String?
+
+    public init(commandeLigneId: String, quantiteConforme: Int, quantiteEcart: Int = 0, ecartNature: String? = nil) {
+        self.commandeLigneId = commandeLigneId
+        self.quantiteConforme = quantiteConforme
+        self.quantiteEcart = quantiteEcart
+        self.ecartNature = ecartNature
+    }
 }
 
 public struct ReceptionAchatBody: Encodable, Equatable, Sendable {
     public let dateReception: String
+    public let commentaire: String?
     public let lignes: [ReceptionLigneAchatBody]
+
+    public init(dateReception: String, commentaire: String? = nil, lignes: [ReceptionLigneAchatBody]) {
+        self.dateReception = dateReception
+        self.commentaire = commentaire
+        self.lignes = lignes
+    }
 }
 
 public struct ResultatReceptionAchat: Decodable, Equatable, Sendable {
@@ -95,6 +112,47 @@ public enum Achats {
     public static func receptionComplete(_ d: DetailCommandeAchat, jour: String) -> ReceptionAchatBody? {
         let lignes = d.lignes.filter { $0.resteARecevoir > 0 }.map { ReceptionLigneAchatBody(commandeLigneId: $0.id, quantiteConforme: $0.resteARecevoir) }
         return lignes.isEmpty ? nil : ReceptionAchatBody(dateReception: jour, lignes: lignes)
+    }
+
+    /// Natures d'écart connues du serveur, avec leur libellé.
+    public static let naturesEcart: [(code: String, libelle: String)] = [("manquant", "Manquant"), ("abime", "Abîmé"), ("non_conforme", "Non conforme")]
+
+    /// Saisie d'une ligne : reçu conforme et en écart, textes tels que tapés.
+    public struct SaisieLigne: Equatable, Sendable {
+        public let ligneId: String
+        public var conforme: String
+        public var ecart: String
+        public init(ligneId: String, conforme: String, ecart: String) {
+            self.ligneId = ligneId
+            self.conforme = conforme
+            self.ecart = ecart
+        }
+    }
+
+    private static func entier(_ t: String) -> Int? {
+        let n = t.trimmingCharacters(in: .whitespaces)
+        guard let v = Int(n.isEmpty ? "0" : n), (0...100_000).contains(v) else { return nil }
+        return v
+    }
+
+    /// Réception avec écarts : une ligne par saisie non vide. `nil` si la saisie est incohérente (nombre invalide, rien reçu
+    /// ni en écart, écart sans nature) : le bouton reste inactif. Le serveur juge ensuite (surlivraison, droit).
+    public static func receptionAvecEcarts(_ saisies: [SaisieLigne], nature: String?, commentaire: String, jour: String) -> ReceptionAchatBody? {
+        var lignes: [ReceptionLigneAchatBody] = []
+        for s in saisies {
+            guard let c = entier(s.conforme), let e = entier(s.ecart) else { return nil }
+            if c == 0 && e == 0 { continue }
+            if e > 0 && nature == nil { return nil }
+            lignes.append(ReceptionLigneAchatBody(commandeLigneId: s.ligneId, quantiteConforme: c, quantiteEcart: e, ecartNature: e > 0 ? nature : nil))
+        }
+        if lignes.isEmpty { return nil }
+        let note = String(commentaire.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        return ReceptionAchatBody(dateReception: jour, commentaire: note.isEmpty ? nil : note, lignes: lignes)
+    }
+
+    /// Saisie de départ : tout le reste à recevoir, conforme, aucun écart.
+    public static func saisiesInitiales(_ d: DetailCommandeAchat) -> [SaisieLigne] {
+        d.lignes.filter { $0.resteARecevoir > 0 }.map { SaisieLigne(ligneId: $0.id, conforme: String($0.resteARecevoir), ecart: "0") }
     }
 
     public static func intention(_ verbe: String, _ id: String) -> String { "achats-\(verbe):\(id)" }

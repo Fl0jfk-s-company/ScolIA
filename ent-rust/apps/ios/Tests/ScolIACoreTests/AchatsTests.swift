@@ -34,6 +34,28 @@ final class AchatsTests: XCTestCase {
         XCTAssertNil(Achats.receptionComplete(vide, jour: "2026-12-18"))
     }
 
+    func testLaReceptionAvecEcartsValideLaSaisieAvantEnvoi() throws {
+        let d = DetailCommandeAchat(
+            commande: CommandeAchat(id: "c1", numero: "BC-1", fournisseurNom: "P", objet: "o", etat: "emise", dateLivraisonPrevue: nil, lieuLivraison: nil, totalTtcCentimes: 0),
+            lignes: [LigneCommandeAchat(id: "l1", designation: "Ramette", quantite: 10, unite: "u", resteARecevoir: 4), LigneCommandeAchat(id: "l2", designation: "Stylos", resteARecevoir: 0)])
+        var s = Achats.saisiesInitiales(d)
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s[0].conforme, "4")
+        s[0].conforme = "3"
+        s[0].ecart = "1"
+        XCTAssertNil(Achats.receptionAvecEcarts(s, nature: nil, commentaire: "", jour: "2026-12-18"))
+        let corps = try XCTUnwrap(Achats.receptionAvecEcarts(s, nature: "abime", commentaire: "  carton écrasé ", jour: "2026-12-18"))
+        XCTAssertEqual(corps.lignes[0].quantiteConforme, 3)
+        XCTAssertEqual(corps.lignes[0].quantiteEcart, 1)
+        XCTAssertEqual(corps.lignes[0].ecartNature, "abime")
+        XCTAssertEqual(corps.commentaire, "carton écrasé")
+        s[0].ecart = "x"
+        XCTAssertNil(Achats.receptionAvecEcarts(s, nature: "abime", commentaire: "", jour: "2026-12-18"))
+        s[0].conforme = "0"
+        s[0].ecart = "0"
+        XCTAssertNil(Achats.receptionAvecEcarts(s, nature: nil, commentaire: "", jour: "2026-12-18"))
+    }
+
     func testLesAchatsSeMontrentSelonLesDroits() {
         XCTAssertTrue(Capacites.espace(me: me("prof"), droits: [Droit(action: "achats.receptionner", portee: "etablissement")]).contient(.achats))
         XCTAssertFalse(Capacites.espace(me: me("direction"), droits: [Droit(action: "achats.valider", portee: "etablissement")]).contient(.achats))
