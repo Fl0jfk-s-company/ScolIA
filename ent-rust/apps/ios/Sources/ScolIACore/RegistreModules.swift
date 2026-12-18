@@ -24,6 +24,7 @@ public enum RegistreModules {
             .internatFamille,
             .internatNuit,
             .parler,
+            .positionnerCompetences,
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,

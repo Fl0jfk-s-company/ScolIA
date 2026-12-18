@@ -36,12 +36,13 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_heure_paris};
 use modele::{
-    classer, decompte, echelle_synthese, elements_positionnables, libelle_source, libelle_statut,
-    lignes_famille, niveau_propose, options_echelles, options_elements, options_motifs,
+    aide_echelle, classer, decompte, echelle_imposee, echelle_synthese, elements_positionnables,
+    libelle_motif_non_evaluable, libelle_source, libelle_statut, lignes_famille, niveau_propose,
+    options_echelles, options_elements, options_motifs, options_motifs_non_evaluable,
     options_niveaux, options_statuts, options_statuts_synthese, peut_annuler, phrase_famille,
     phrase_positionnement, phrase_proposition, phrase_synthese, verifier_positionnement,
-    verifier_synthese, ErreursPositionnement, ErreursSynthese, STATUT_POSITIONNE,
-    STATUT_SYNTHESE_VALIDE,
+    verifier_synthese, ErreursPositionnement, ErreursSynthese, STATUT_NON_EVALUABLE,
+    STATUT_POSITIONNE, STATUT_SYNTHESE_VALIDE,
 };
 
 const RACINE: &str = "/web/competences";
@@ -277,6 +278,8 @@ fn TableauPositionnements(
                         None => libelle_statut(&p.statut).to_string(),
                     };
                     let ton = ton_statut(&p.statut, annule);
+                    // Motif interne d'un « non évaluable » (CC-17) : le serveur ne le rend qu'au personnel.
+                    let motif_interne = p.motif_non_evaluable.as_deref().map(|m| libelle_motif_non_evaluable(m).to_string());
                     let annulable = peut_annuler(&p);
                     let p_hist = p.clone();
                     let p_annul = p.clone();
@@ -291,6 +294,7 @@ fn TableauPositionnements(
                             <td>{p.date.format("%d/%m/%Y").to_string()}</td>
                             <td>
                                 <Badge libelle=etat ton=ton/>
+                                {motif_interne.map(|m| view! { <span class="texte-attenue">{format!(" — motif interne : {m}")}</span> })}
                                 {annule.then(|| view! { <span class="texte-attenue">" annulé"</span> })}
                             </td>
                             <td>{libelle_source(&p.source)}</td>
@@ -443,8 +447,24 @@ fn ChampsPositionner(
             .unwrap_or_default()
     }));
     let niveau = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
     let date = RwSignal::new(String::new());
     let erreurs = RwSignal::new(ErreursPositionnement::default());
+    // Échelle propre de l'élément choisi (CECRL, LSL, acquis : lot C7a) ; en cas d'erreur de lecture, l'échelle de la
+    // classe reste proposée et le serveur tranche.
+    let echelle_propre = LocalResource::new(move || {
+        let choix = element.get();
+        async move {
+            match Uuid::parse_str(&choix) {
+                Ok(e) => session::client()
+                    .cmp_element_echelle(e)
+                    .await
+                    .ok()
+                    .and_then(|x| x.echelle),
+                Err(_) => None,
+            }
+        }
+    });
     // La version en vigueur du référentiel choisi ; le détail est chargé seulement une fois le choix fait.
     let detail = LocalResource::new(move || {
         let choix = referentiel.get();
@@ -471,6 +491,13 @@ fn ChampsPositionner(
             &element.get_untracked(),
             &statut.get_untracked(),
             &niveau.get_untracked(),
+            // Un motif choisi puis un autre statut : il ne part pas avec la saisie.
+            if statut.get_untracked() == STATUT_NON_EVALUABLE {
+                motif.get_untracked()
+            } else {
+                String::new()
+            }
+            .as_str(),
             &date.get_untracked(),
             aujourdhui(),
         );
@@ -492,6 +519,7 @@ fn ChampsPositionner(
     let err_element = Signal::derive(move || erreurs.get().element);
     let err_statut = Signal::derive(move || erreurs.get().statut);
     let err_niveau = Signal::derive(move || erreurs.get().niveau);
+    let err_motif = Signal::derive(move || erreurs.get().motif);
     let err_date = Signal::derive(move || erreurs.get().date);
     view! {
         <Selection id="cmpsv-ref" libelle="Référentiel" valeur=referentiel options=options_ref/>
@@ -514,18 +542,33 @@ fn ChampsPositionner(
         <Selection id="cmpsv-statut" libelle="Statut" valeur=statut options=options_statuts() requis=true erreur=err_statut
             aide="« Absent » et « dispensé » viennent de l'évaluation : ils ne se saisissent pas ici."/>
         {move || (statut.get() == STATUT_POSITIONNE).then(|| {
-            let opts_echelles = echelles.with_value(|e| options_echelles(e));
+            let propre = echelle_propre.get().flatten();
+            let imposee = echelles.with_value(|e| echelle_imposee(e, propre.as_deref()).cloned());
+            let aide = aide_echelle(imposee.as_ref());
+            let choix_echelle = imposee.is_none().then(|| {
+                let opts_echelles = echelles.with_value(|e| options_echelles(e));
+                view! {
+                    <Selection id="cmpsv-echelle" libelle="Échelle de la classe" valeur=echelle options=opts_echelles
+                        aide="Celle que l'établissement a choisie pour le niveau de l'élève ; le serveur refuse un niveau d'une autre échelle."/>
+                }
+            });
             view! {
-                <Selection id="cmpsv-echelle" libelle="Échelle de la classe" valeur=echelle options=opts_echelles
-                    aide="Celle que l'établissement a choisie pour le niveau de l'élève ; le serveur refuse un niveau d'une autre échelle."/>
+                {choix_echelle}
                 {move || {
-                    let opts = echelles.with_value(|e| {
-                        e.iter().find(|x| x.code == echelle.get()).map(options_niveaux).unwrap_or_default()
-                    });
+                    let opts = match imposee.clone() {
+                        Some(e) => options_niveaux(&e),
+                        None => echelles.with_value(|e| {
+                            e.iter().find(|x| x.code == echelle.get()).map(options_niveaux).unwrap_or_default()
+                        }),
+                    };
                     niveau.set(String::new());
-                    view! { <Selection id="cmpsv-niveau" libelle="Niveau" valeur=niveau options=opts requis=true erreur=err_niveau/> }
+                    view! { <Selection id="cmpsv-niveau" libelle="Niveau" valeur=niveau options=opts requis=true erreur=err_niveau aide=aide.clone()/> }
                 }}
             }
+        })}
+        {move || (statut.get() == STATUT_NON_EVALUABLE).then(|| view! {
+            <Selection id="cmpsv-motif-ne" libelle="Motif interne" valeur=motif options=options_motifs_non_evaluable() requis=true erreur=err_motif
+                aide="Visible de l'équipe seulement : ni la famille ni l'élève ne le voient."/>
         })}
         <ChampTexte id="cmpsv-date" libelle="Date (facultatif)" genre="date" valeur=date erreur=err_date
             aide="Vide : aujourd'hui. Jamais dans le futur."/>
