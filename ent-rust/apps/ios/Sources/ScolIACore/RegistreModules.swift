@@ -32,6 +32,7 @@ public enum RegistreModules {
             declarationNotifications,
             declarationPorteMonnaie,
             declarationRecus,
+            declarationAttestations,
             declarationPrelevements,
             declarationRencontres,
             DossierAssiduiteModule.declaration,

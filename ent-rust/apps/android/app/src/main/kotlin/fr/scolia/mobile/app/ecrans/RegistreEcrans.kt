@@ -36,6 +36,7 @@ object RegistreEcrans {
         ecranNotifications,
         ecranPorteMonnaie,
         ecranRecus,
+        ecranAttestations,
         ecranPrelevements,
         ecranOrientation,
         ecranRencontres,
