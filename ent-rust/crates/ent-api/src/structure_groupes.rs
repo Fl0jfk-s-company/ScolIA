@@ -299,3 +299,62 @@ async fn a_affecter(
             .map_err(map_db)?,
     ))
 }
+
+#[cfg(test)]
+mod tests_alignement_web {
+    //! Garde : le JSON du serveur se lit avec les types partagés du frontend, et le corps du frontend avec le serveur.
+    use super::*;
+    use ent_types::structure_groupes as dto;
+
+    fn groupe() -> GroupeVue {
+        GroupeVue {
+            id: Uuid::nil(),
+            annee_id: Uuid::nil(),
+            code: "LV2-ESP".into(),
+            libelle: "Espagnol LV2".into(),
+            nature: "enseignement".into(),
+            nature_a_verifier: false,
+            offre_id: None,
+            capacite: Some(24),
+            capacite_bloquante: true,
+            ouvre_droits: true,
+            ouvert_le: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            ferme_le: None,
+            classes: vec![Uuid::nil()],
+            effectif: 18,
+        }
+    }
+
+    #[test]
+    fn groupe_detail_et_fermeture_lisibles_par_le_frontend() {
+        let d = GroupeDetail {
+            groupe: groupe(),
+            membres: vec![],
+            cours_ouverts: vec![Uuid::nil()],
+        };
+        let lu: dto::GroupeDetailDto =
+            serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
+        assert_eq!((lu.groupe.effectif, lu.cours_ouverts.len()), (18, 1));
+        let f = GroupeFerme {
+            groupe: groupe(),
+            membres_clos: 3,
+            affectations_futures_annulees: 1,
+            responsables_clos: 0,
+            cours_fermes: vec![],
+            creneaux_touches: 2,
+        };
+        let lu: dto::GroupeFermeDto =
+            serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
+        assert_eq!((lu.membres_clos, lu.creneaux_touches), (3, 2));
+    }
+
+    #[test]
+    fn corps_de_fermeture_lisible_par_le_serveur() {
+        let c = dto::FermerGroupeDto {
+            a_la_date: None,
+            apercu: true,
+        };
+        let lu: FermerBody = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert!(lu.apercu && lu.a_la_date.is_none());
+    }
+}

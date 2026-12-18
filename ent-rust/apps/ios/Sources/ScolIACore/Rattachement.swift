@@ -64,7 +64,11 @@ public struct LecteurRattachement: Sendable {
         guard Self.slugValide(slug) else { return .refuse("Adresse d'établissement invalide.") }
         if Self.reserves.contains(slug) { return .refuse("Ce lien n'est pas celui d'un établissement.") }
         guard let url = URL(string: "https://\(hote)") else { return .refuse("Lien illisible.") }
-        let invitation = param("invitation").flatMap { Self.invitationValide($0) ? $0 : nil }
+        // Le lien envoyé par e-mail à un agent est `/invitation-personnel?token=…` (MB3a) ; `/rejoindre` porte
+        // `invitation`. Sur tout autre chemin, aucun code n'est lu.
+        let chemin = c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path
+        let cle: String? = chemin == "/invitation-personnel" ? "token" : (chemin == "/rejoindre" ? "invitation" : nil)
+        let invitation = cle.flatMap { param($0) }.flatMap { Self.invitationValide($0) ? $0 : nil }
         return .ok(Rattachement(baseURL: url, slug: slug, invitation: invitation))
     }
 

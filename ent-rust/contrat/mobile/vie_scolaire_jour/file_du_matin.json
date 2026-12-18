@@ -1,0 +1,39 @@
+{
+  "corps": {
+    "compteurs": {
+      "sans_nouvelles": 1
+    },
+    "entrees": [
+      {
+        "absence_id": "00000000-0000-4000-8000-000000000001",
+        "alerte_id": null,
+        "categorie": "sans_nouvelles",
+        "classe": "4B",
+        "classe_seance": null,
+        "cle": "sans_nouvelles:73f081c6-fbda-47ee-9a54-0dc85ec65f98",
+        "contacts_joints": 0,
+        "contacts_sans_succes": 0,
+        "creneau_id": null,
+        "depuis": "08:00:00",
+        "detail_code": null,
+        "eleve_id": "00000000-0000-4000-8000-000000000002",
+        "intervenant_user_id": null,
+        "mineur": true,
+        "minutes_depuis": 27,
+        "nb_seances": 1,
+        "niveau": 6,
+        "nom": "Potter",
+        "prenom": "Harry",
+        "pris_jusqua": null,
+        "pris_par": null,
+        "raisons": [],
+        "rang": 1,
+        "vigilance": false
+      }
+    ],
+    "heure_locale": "08:27:55.964281",
+    "jour": "2027-03-08"
+  },
+  "route": "GET /assiduite/file-du-matin",
+  "statut": 200
+}

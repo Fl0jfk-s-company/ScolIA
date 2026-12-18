@@ -1,0 +1,17 @@
+{
+  "corps": {
+    "acquis_le": null,
+    "categorie": "audiovisuel",
+    "etat": "en_service",
+    "etiquette": "INF-014",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "libelle": "Vidéoprojecteur salle B12",
+    "lieu_libelle": "Salle B12",
+    "numero_serie": "SN-4411",
+    "prete": false,
+    "reservable": false,
+    "version": 1
+  },
+  "route": "GET /materiel/biens/scan",
+  "statut": 200
+}
