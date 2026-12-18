@@ -51,6 +51,7 @@ Hors de ce lot : enveloppes et crédits par discipline (CGA-131 à CGA-138), eng
 
 **Reste de CG13b** : annexe détaillée (fonds dédiés, contributions volontaires en nature classe 87), affectation du résultat par délibération, paquet de publication, validation par l'expert-comptable (K-CG3, jalon externe). Vérification sur base laissée à la CI.
 
+<<<<<<< HEAD
 ## Analytique : clés, unités d'œuvre, coûts de revient, synthèses (lot CG11, migration 2978)
 
 `PUT /comptabilite/analytique/cles` (`comptabilite.parametrer`) définit une clé (surface, effectifs ou manuelle) : un poids par section, toutes d'un même axe et actives. `POST /comptabilite/analytique/lignes/{id}/cle` (`comptabilite.saisir`) l'applique à une ligne de charge ou de produit en brouillard : parts au prorata des poids, **somme exacte** (plus grand reste). `PUT /comptabilite/exercices/{id}/unites` saisit une unité d'œuvre (repas, nuitée, élève, jour) d'une section ; `GET /comptabilite/analytique/synthese?exercice=&axe=` rend, par section, charges, produits, résultat et **coût de revient** par unité, avec les montants non répartis (invariant somme analytique = somme comptable). Aucune donnée nominative.
@@ -111,3 +112,8 @@ Droits (aucun rôle par défaut, D-017) : `paiements_fournisseurs.preparer` (pr�
 **Fait** : factures au bon à payer échues dans l'horizon regroupées en lot ; chaque ligne paie sur l'IBAN validé hors carence (jamais l'IBAN imprimé, R-CG26), revérifié à la validation et à la génération ; jour d'exécution ouvré ; lot soumis, validé par une autre personne que le préparateur après réauthentification par mot de passe, qui n'a ni proposé ni validé un IBAN du lot, seconde validation d'une troisième personne (`budget.voter`) au-delà du seuil de lot ; fichier **pain.001.001.03** généré une seule fois, scellé en base, identifiant et date figés (retéléchargement identique, empreinte SHA-256) ; remise constatée : un paiement et une écriture de règlement validée par ligne, facture « payée » ; annulation motivée avant la remise ; unicité d'une facture dans les lots actifs (verrou par entité).
 
 **Omissions déclarées** : écrans (CG-W), jours fériés TARGET (seuls samedi et dimanche sont exclus), compensation des avoirs dans le montant payé, paiement des factures d'immobilisation (exclues des lots, règlement par écriture manuelle), réauthentification par passkey (mot de passe pour l'instant), dépôt automatique du fichier à la banque, retour bancaire (CG7b).
+=======
+## Écrans web de la clôture, des FEC conservés et des comptes annuels (CG-W5 et CG-W6, 2026-12-12)
+
+Sur l'écran des écritures (`/web/comptabilite/ecritures`), module `comptabilite/cloture.rs` : pré-clôture (contrôles, résultat provisoire, rien n'est écrit), clôture définitive proposée seulement quand tous les contrôles sont verts et après confirmation, **comptes annuels** (bilan actif et passif, compte de résultat, colonne N-1, version de travail recalculable, figeage seulement d'un brouillon équilibré), export FEC conservé (numéro continu, empreinte), relecture à l'identique et annulation motivée. Droits : `comptabilite.lire`, `.valider` (calcul), `.parametrer` (clôture, figeage), `.exporter` ; le serveur reste juge.
+>>>>>>> origin/claude/compta-ecrans-cg8b

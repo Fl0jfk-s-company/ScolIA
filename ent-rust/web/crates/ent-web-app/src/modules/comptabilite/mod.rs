@@ -5,6 +5,7 @@
 
 mod budget;
 mod cloture;
+mod fec;
 mod modele;
 
 use ent_types::comptabilite::{EcritureDto, ExerciceDto};
@@ -21,6 +22,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use budget::Budget;
 use cloture::Cloture;
+use fec::FecConserves;
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
@@ -93,6 +95,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <Analytique exercice=exercice axes=axes ecriture=ecriture/>
                 <Budget exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Plan plan=plan ecriture=ecriture/>
             }.into_any(),
         }}
