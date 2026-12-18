@@ -177,6 +177,34 @@ pub fn composer_recurrence(
     })
 }
 
+/// Réglages de relance depuis la saisie (quatre entiers) : tout champ vide reste inchangé.
+pub fn composer_parametres(apres: &str, intervalle: &str, max: &str, rattrapage: &str) -> Result<ModifierAchatsParametreBody, String> {
+    fn champ(s: &str, nom: &str, min: i32, max: i32) -> Result<Option<i32>, String> {
+        let t = s.trim();
+        if t.is_empty() {
+            return Ok(None);
+        }
+        let n: i32 = t.parse().map_err(|_| format!("{nom} : un nombre entier."))?;
+        if !(min..=max).contains(&n) {
+            return Err(format!("{nom} : de {min} à {max}."));
+        }
+        Ok(Some(n))
+    }
+    Ok(ModifierAchatsParametreBody {
+        relance_apres_jours: champ(apres, "Première relance (jours)", 1, 60)?,
+        relance_intervalle_jours: champ(intervalle, "Intervalle entre relances (jours)", 1, 60)?,
+        relance_max: champ(max, "Nombre de relances", 1, 20)?,
+        rattrapage_max_jours: champ(rattrapage, "Rattrapage des échéances manquées (jours)", 0, 60)?,
+    })
+}
+
+pub fn phrase_parametres(p: &AchatsParametreDto) -> String {
+    format!(
+        "Première relance après {} jour(s), puis tous les {} jour(s), au plus {} fois ; une échéance de plus de {} jour(s) n'est pas rattrapée.",
+        p.relance_apres_jours, p.relance_intervalle_jours, p.relance_max, p.rattrapage_max_jours
+    )
+}
+
 /// Gestes proposés sur une récurrence selon son état (le serveur contrôle : propriétaire, état).
 pub fn actions_recurrence(etat: &str) -> Vec<&'static str> {
     match etat {
@@ -262,6 +290,18 @@ mod tests {
         assert!(composer_recurrence("x", "hebdomadaire", "1", "21/12/2026", "", l.clone()).is_err());
         assert!(composer_recurrence("x", "hebdomadaire", "1", "2026-12-21", "2026-12-01", l).is_err());
         assert!(composer_recurrence("x", "hebdomadaire", "1", "2026-12-21", "", vec![]).is_err());
+    }
+
+    #[test]
+    fn reglages_de_relance_controles_avant_envoi() {
+        let b = composer_parametres("3", "", "4", " 7 ").unwrap();
+        assert_eq!((b.relance_apres_jours, b.relance_intervalle_jours, b.relance_max, b.rattrapage_max_jours), (Some(3), None, Some(4), Some(7)));
+        assert!(composer_parametres("0", "", "", "").is_err());
+        assert!(composer_parametres("", "61", "", "").is_err());
+        assert!(composer_parametres("", "", "x", "").is_err());
+        assert!(composer_parametres("", "", "", "-1").is_err());
+        let p = AchatsParametreDto { relance_apres_jours: 3, relance_intervalle_jours: 2, relance_max: 4, rattrapage_max_jours: 7 };
+        assert!(phrase_parametres(&p).starts_with("Première relance après 3 jour(s), puis tous les 2"));
     }
 
     #[test]

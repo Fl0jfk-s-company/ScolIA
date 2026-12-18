@@ -87,6 +87,7 @@ pub fn PageRecurrences() -> impl IntoView {
                 <ListeAttente ressource=a_traiter ecriture=ecriture relancer=false vide="Aucune demande n'attend votre décision."/>
             </section>
         })}
+        {move || moteur.get().a("comptabilite.parametrer").then(|| view! { <ReglagesRelance ecriture=ecriture/> })}
         {move || moteur.get().a("achats.commander").then(|| view! {
             <section aria-labelledby="rec-groupes">
                 <h2 id="rec-groupes" class="vs-section-titre">"Regroupements proposés"</h2>
@@ -300,5 +301,44 @@ fn ActionRecurrence(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl 
                 })
             })>{libelle}</Bouton>
         }.into_any()
+    }
+}
+
+#[component]
+fn ReglagesRelance(ecriture: Ecriture) -> impl IntoView {
+    let courant = LocalResource::new(|| async { session::client().cg_achats_relance_parametres().await });
+    let apres = RwSignal::new(String::new());
+    let intervalle = RwSignal::new(String::new());
+    let max = RwSignal::new(String::new());
+    let rattrapage = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="rec-reglages">
+            <h2 id="rec-reglages" class="vs-section-titre">"Réglages des relances"</h2>
+            {move || match courant.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement des réglages…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| courant.refetch())/> }.into_any(),
+                Some(Ok(p)) => view! { <p>{phrase_parametres(&p)}</p> }.into_any(),
+            }}
+            <p class="texte-attenue">"Laissez vide un champ à ne pas changer."</p>
+            <ChampTexte id="rec-p-apres" libelle="Première relance après (jours)" valeur=apres inputmode="numeric"/>
+            <ChampTexte id="rec-p-int" libelle="Puis tous les (jours)" valeur=intervalle inputmode="numeric"/>
+            <ChampTexte id="rec-p-max" libelle="Nombre de relances automatiques au plus" valeur=max inputmode="numeric"/>
+            <ChampTexte id="rec-p-ratt" libelle="Échéance de récurrence rattrapée jusqu'à (jours de retard)" valeur=rattrapage inputmode="numeric"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                match composer_parametres(&apres.get_untracked(), &intervalle.get_untracked(), &max.get_untracked(), &rattrapage.get_untracked()) {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(b) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            session::client().cg_achats_relance_parametres_modifier(&b).await?;
+                            courant.refetch();
+                            Ok("Réglages des relances enregistrés.".to_string())
+                        })
+                    }
+                }
+            })>"Enregistrer les réglages"</Bouton>
+        </section>
     }
 }

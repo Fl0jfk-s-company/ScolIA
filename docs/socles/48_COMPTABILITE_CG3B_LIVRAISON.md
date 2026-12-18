@@ -18,7 +18,7 @@
 
 ## Hors lot
 - **Carte mobile** (SwiftUI, Compose) : non planifiée dans les docs mobiles, à ajouter avec la prochaine passe mobile.
-- **Écran des réglages de relance** : réglables par l'API ; l'écran viendra avec CG-W (réglages d'achats).
+- **Écran des réglages de relance** : livré (section « Réglages des relances » de l’écran, droit `comptabilite.parametrer`).
 - Les destinataires de relance sont ceux du droit par rôle de base ou attribution de rôle ; **les délégations datées ne sont pas consultées** (limite connue, comme pour les inscriptions).
 - Commande automatique depuis une récurrence : volontairement absente (un humain relit et soumet).
 

@@ -48,6 +48,11 @@ impl ApiClient {
         self.appel(Methode::Get, "/comptabilite/achats/relances/parametres", None).await
     }
 
+    /// `PUT /comptabilite/achats/relances/parametres` (`comptabilite.parametrer`) : seuls les champs présents changent.
+    pub async fn cg_achats_relance_parametres_modifier(&self, b: &ModifierAchatsParametreBody) -> Result<AchatsParametreDto, ApiError> {
+        self.appel(Methode::Put, "/comptabilite/achats/relances/parametres", Some(corps(b)?)).await
+    }
+
     /// `GET /comptabilite/achats/relances/en-attente?portee=mes|a_traiter`.
     pub async fn cg_demandes_en_attente(&self, portee: Option<&str>) -> Result<Vec<DemandeEnAttenteDto>, ApiError> {
         let chemin = avec_requete("/comptabilite/achats/relances/en-attente", &[("portee", portee)]);
