@@ -141,3 +141,45 @@ async fn admettre(
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ce type sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, corps: &EntreeDto) {
+        let attendu = serde_json::json!({
+            "route": "POST /visio/rdv/{creneau_id}/rejoindre",
+            "statut": 200,
+            "corps": serde_json::to_value(corps).unwrap(),
+        });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/visio_rdv/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_au_type() {
+        verifier(
+            "attente",
+            &EntreeDto { etat: "attente", url: None, salle: None, jeton: None, role: None },
+        );
+        verifier(
+            "admis",
+            &EntreeDto {
+                etat: "admis",
+                url: Some("wss://visio.scolia.fr".into()),
+                salle: Some("rdv-00000000".into()),
+                jeton: Some("jeton-de-test".into()),
+                role: Some("participant"),
+            },
+        );
+    }
+}

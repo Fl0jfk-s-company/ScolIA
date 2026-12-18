@@ -122,6 +122,8 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Lecture du QR code de rattachement (Apache-2.0, sans service Google).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Visioconférence des rendez-vous (socle 33) : SDK LiveKit natif (Apache-2.0), version épinglée.
+    implementation("io.livekit:livekit-android:2.32.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

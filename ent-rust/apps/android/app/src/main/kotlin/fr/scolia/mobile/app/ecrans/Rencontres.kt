@@ -43,6 +43,8 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_RENCONTRES
 import fr.scolia.mobile.core.RencontreFamille
+import fr.scolia.mobile.core.VisioRdv
+import fr.scolia.mobile.core.rejoindreVisio
 import fr.scolia.mobile.core.Rencontres
 import fr.scolia.mobile.core.annulerCreneau
 import fr.scolia.mobile.core.creneauxRencontre
@@ -101,6 +103,39 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
     var erreur by remember { mutableStateOf<String?>(null) }
     var resultat by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
+    // Salle de visio ouverte : adresse et jeton rendus par le serveur, gardés en mémoire seulement (jamais sauvegardés).
+    var entree by remember { mutableStateOf<VisioRdv.Issue.Entree?>(null) }
+    var attente by remember { mutableStateOf(false) }
+    val salle = entree
+    if (salle != null) {
+        SalleVisio(salle.url, salle.jeton, quitter = { entree = null })
+        return
+    }
+
+    fun rejoindre(creneauId: String) {
+        envoi = true
+        erreur = null
+        attente = false
+        portee.launch {
+            try {
+                when (val i = VisioRdv.issue(client.rejoindreVisio(creneauId))) {
+                    is VisioRdv.Issue.EnAttente -> attente = true
+                    is VisioRdv.Issue.Entree -> entree = i
+                    is VisioRdv.Issue.Refus -> erreur = i.message
+                }
+            } catch (x: ErreurApi.NonAuthentifie) {
+                modele.sessionPerdue()
+            } catch (x: ErreurApi.AppliTropAncienne) {
+                MiseAJour.exiger(x.message)
+            } catch (x: kotlinx.coroutines.CancellationException) {
+                throw x
+            } catch (x: Exception) {
+                erreur = VisioRdv.messageErreur(x)
+            } finally {
+                envoi = false
+            }
+        }
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Rencontres") }
@@ -112,6 +147,7 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
             }
         }
         MessageErreur(erreur)
+        if (attente) Text(VisioRdv.MESSAGE_ATTENTE, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("visio-attente"))
         Chargeur(r.rencontreId + r.eleveId + version, modele::sessionPerdue, {
             Lecture(client.creneauxRencontre(r.rencontreId, r.eleveId), false, System.currentTimeMillis())
         }) { enseignants, _ ->
@@ -139,6 +175,9 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
                         if (Rencontres.reserverPossible(c)) {
                             Button(onClick = { action = Action.Reserver(e, c) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("reserver-${c.id}")) { Text("Réserver") }
                         } else if (Rencontres.annulerPossible(c)) {
+                            if (VisioRdv.rejoignable(c, java.time.Instant.now())) {
+                                Button(onClick = { rejoindre(c.id) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("rejoindre-${c.id}")) { Text("Rejoindre") }
+                            }
                             OutlinedButton(onClick = { action = Action.Annuler(e, c) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("annuler-${c.id}")) { Text("Annuler") }
                         }
                     }
