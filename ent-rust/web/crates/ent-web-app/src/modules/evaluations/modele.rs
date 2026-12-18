@@ -252,6 +252,49 @@ pub fn nom_fichier(base: &str) -> String {
     }
 }
 
+/// Objets d'une demande d'explication (codes du serveur).
+pub const CIBLES_DEMANDE: [(&str, &str); 4] = [
+    ("appreciation", "Une appréciation"),
+    ("mention", "La mention ou l'avis du conseil"),
+    ("moyenne", "Une moyenne"),
+    ("autre", "Autre chose"),
+];
+
+pub fn libelle_cible_demande(code: &str) -> &str {
+    CIBLES_DEMANDE
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, l)| *l)
+        .unwrap_or(code)
+}
+
+/// Demande d'explication saisie : le message est obligatoire (1000 caractères au plus) ; la matière est facultative.
+pub fn composer_demande(
+    cible: &str,
+    matiere: &str,
+    message: &str,
+) -> Result<ent_types::evaluations::DemandeExplicationSaisieDto, String> {
+    if !CIBLES_DEMANDE.iter().any(|(c, _)| *c == cible) {
+        return Err("Choisissez ce sur quoi porte la demande.".to_string());
+    }
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Écrivez votre question.".to_string());
+    }
+    if message.chars().count() > 1000 {
+        return Err("Le message est limité à 1000 caractères.".to_string());
+    }
+    let matiere = matiere.trim();
+    if matiere.chars().count() > 120 {
+        return Err("La matière est limitée à 120 caractères.".to_string());
+    }
+    Ok(ent_types::evaluations::DemandeExplicationSaisieDto {
+        cible: cible.to_string(),
+        matiere: (!matiere.is_empty()).then(|| matiere.to_string()),
+        message: message.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -371,5 +414,21 @@ mod tests {
         let j = NaiveDate::from_ymd_opt(2026, 8, 10).unwrap();
         assert_eq!(periode_par_defaut(&l, j), Some(Uuid::from_u128(2)));
         assert_eq!(periode_par_defaut(&[], j), None);
+    }
+
+    #[test]
+    fn demande_d_explication() {
+        let d = composer_demande("mention", " Maths ", " Pourquoi ? ").unwrap();
+        assert_eq!(d.matiere.as_deref(), Some("Maths"));
+        assert_eq!(d.message, "Pourquoi ?");
+        assert!(composer_demande("mention", "", "x")
+            .unwrap()
+            .matiere
+            .is_none());
+        assert!(composer_demande("inconnue", "", "x").is_err());
+        assert!(composer_demande("autre", "", "  ").is_err());
+        assert!(composer_demande("autre", "", &"a".repeat(1001)).is_err());
+        assert_eq!(libelle_cible_demande("moyenne"), "Une moyenne");
+        assert_eq!(libelle_cible_demande("zz"), "zz");
     }
 }

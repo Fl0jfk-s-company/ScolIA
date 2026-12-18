@@ -99,6 +99,7 @@ async fn routes_voyages_droits_cloisonnement_commandes_et_defauts_nextjs() {
         ("POST", "/voyages".to_string()),
         ("GET", "/voyages/tableau".to_string()),
         ("GET", "/voyages/famille".to_string()),
+        ("GET", format!("/voyages/famille/{fantome}")),
         ("GET", format!("/voyages/{fantome}")),
         ("POST", format!("/voyages/{fantome}/commandes/soumettre")),
         ("POST", format!("/voyages/{fantome}/circulaire")),

@@ -1361,7 +1361,7 @@ async fn m0b_d8_d27_annonce_apercu_confirmation_retrait_et_enveloppe_neutre() {
         .await
         .unwrap();
     assert!(vue_famille.iter().all(|a| a.id != ap.annonce.id), "aperçu visible de la famille");
-    assert!(ent.list_annonces_for_actor(etab, role(Role::Direction), 100).await.unwrap().iter().any(|a| a.id == ap.annonce.id));
+    assert!(ent.list_annonces_for_actor(etab, dir, role(Role::Direction), 100).await.unwrap().iter().any(|a| a.id == ap.annonce.id));
     // Un professeur ne confirme ni ne retire.
     assert!(matches!(
         ent.confirmer_annonce_for_actor(role(Role::Prof), etab, cast.prof.user_id, ap.annonce.id).await,
@@ -1532,11 +1532,11 @@ async fn m0b_d18_annonce_ciblee_par_identifiant_de_classe_survit_au_renommage() 
         .await
         .unwrap();
     assert!(autre.iter().all(|x| x.id != a.id), "l'annonce d'une classe atteint une autre famille");
-    // Un libellé inconnu ne fait pas échouer la publication (l'ancien ciblage par libellé
-    // reste possible quand aucune classe du référentiel ne porte ce nom).
-    ent.publier_annonce_for_actor(role(Role::Direction), annonce(etab, dir, "classe", Some("Classe inconnue")))
-        .await
-        .unwrap();
+    // Un libellé inconnu n'atteint personne : refusé dès l'aperçu (ANN-256, socle 17 lot AN0).
+    let r = ent
+        .publier_annonce_for_actor(role(Role::Direction), annonce(etab, dir, "classe", Some("Classe inconnue")))
+        .await;
+    assert!(matches!(r, Err(EntDbError::Refus(_, _))), "{r:?}");
 }
 
 // ─── D20 : fusion de fiches ─────────────────────────────────────────────────────────────────
