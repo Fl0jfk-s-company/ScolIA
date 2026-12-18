@@ -8,7 +8,7 @@ let ecranOrientation = EcranDeclare(.orientation) { EcranOrientation(modele: $0.
 
 /// Orientation (socle 37) : l'élève, ou la famille pour chacun de ses enfants, suit la rencontre obligatoire et les
 /// entretiens d'orientation. Les points abordés ne sont jamais montrés ; les suites seulement si l'équipe les a partagées.
-/// Seule écriture : la famille confirme la date proposée ou la décline avec un motif (le serveur juge). Vœux et carnet : web. 403 et 404 sans oracle.
+/// Écritures : la famille confirme la date proposée ou la décline avec un motif ; l'élève écrit dans son carnet (le serveur juge). Vœux : web. 403 et 404 sans oracle.
 struct EcranOrientation: View {
     let modele: AppModele
     let profil: Profil
@@ -64,6 +64,77 @@ private struct SuiviOrientation: View {
                               .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "),
                           droite: Orientation.libelleEntretien(e.etat))
                 }
+            }
+        }
+        Section("Carnet d'orientation") {
+            Chargeur(modele: modele, cle: "orientation-carnet-\(eleve)-\(version)", charger: {
+                do { return direct(try await modele.client!.carnetOrientation(profil == .eleve ? nil : eleve)) }
+                catch ErreurApi.interdit { return direct([EntreeCarnetOrientation]()) }
+                catch ErreurApi.introuvable { return direct([EntreeCarnetOrientation]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text(profil == .eleve ? "Ton carnet est vide." : "Aucune entrée partagée avec la famille.") }
+                ForEach(liste) { c in
+                    Ligne(titre: c.titre,
+                          detail: [Orientation.libelleNatureCarnet(c.nature), Orientation.libelleVisibiliteCarnet(c.visibilite), c.contenu]
+                              .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "))
+                    ForEach(c.commentaires) { Text("« \($0.texte) »").foregroundStyle(.secondary) }
+                }
+            }
+        }
+        if profil == .eleve {
+            NouvelleEntreeCarnetVue(modele: modele) { version += 1 }
+        }
+    }
+}
+
+/// L'élève écrit dans son carnet : nature, visibilité (préréglée « équipe »), titre, contenu. Clé d'idempotence par saisie.
+private struct NouvelleEntreeCarnetVue: View {
+    let modele: AppModele
+    let apres: () -> Void
+    @State private var nature = "reflexion"
+    @State private var visibilite = "partagee_equipe"
+    @State private var titre = ""
+    @State private var contenu = ""
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Section("Ajouter à mon carnet") {
+            if let erreur { Text(erreur).foregroundStyle(.red) }
+            Picker("Nature", selection: $nature) {
+                ForEach(Orientation.naturesCarnet, id: \.code) { Text($0.libelle).tag($0.code) }
+            }
+            TextField("Titre", text: $titre)
+            TextField("Ce que je veux noter (facultatif)", text: $contenu, axis: .vertical).lineLimit(3...10)
+            Picker("Visible par", selection: $visibilite) {
+                ForEach(Orientation.visibilitesCarnet, id: \.code) { Text($0.libelle).tag($0.code) }
+            }
+            Button("Ajouter") { Task { await envoyer() } }
+                .disabled(envoi || !Orientation.entreeValide(titre: titre, contenu: contenu))
+        }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        let t = titre.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = contenu.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entree = NouvelleEntreeCarnet(nature: nature, titre: t, contenu: c.isEmpty ? nil : c, visibilite: visibilite)
+        do {
+            _ = try await modele.cles.executer("orientation-carnet:\(nature):\(visibilite):\(t):\(c)") { (k: String) async throws -> Bool in
+                try await modele.client!.ecrireCarnetOrientation(entree, cle: k)
+                return true
+            }
+            titre = ""; contenu = ""
+            apres()
+        } catch {
+            switch error {
+            case ErreurApi.nonAuthentifie: modele.sessionPerdue()
+            case ErreurApi.appliTropAncienne(let m): modele.miseAJourRequise = m
+            case ErreurApi.horsLigne: erreur = "Pas de réseau : ton entrée n'est pas partie. Réessaie, elle ne sera pas enregistrée deux fois."
+            default: erreur = error.localizedDescription
             }
         }
     }

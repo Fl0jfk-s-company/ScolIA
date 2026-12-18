@@ -83,6 +83,7 @@ mod edt_contrainte;
 mod absence_rh;
 mod lsun_export;
 pub mod csv_travail;
+pub mod residence;
 mod protection;
 mod indicateur;
 /// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.

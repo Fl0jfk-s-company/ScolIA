@@ -73,4 +73,25 @@ class OrientationTest {
         assertTrue(Orientation.motifValide("Indisponible"))
         assertFalse(Orientation.motifValide("x".repeat(501)))
     }
+
+    @Test
+    fun carnet_lecture_et_ecriture() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /orientation/carnet" to ReponseHttp(200, """[{"id":"c1","annee_id":"a","nature":"reflexion","titre":"Mon projet","contenu":"Santé","formation_id":null,"activite_id":null,"visibilite":"partagee_equipe","version":1,"cree_le":"2026-12-01T10:00:00Z","modifie_le":"2026-12-01T10:00:00Z","commentaires":[{"id":"k1","auteur_user_id":"u","texte":"Bien vu","cree_le":"2026-12-02T10:00:00Z"}]}]"""),
+                "GET /orientation/carnet?eleve_id=e%201" to ReponseHttp(200, "[]"),
+                "POST /orientation/carnet" to ReponseHttp(201, """{"id":"c2"}"""),
+            ),
+        )
+        val c = client(s)
+        val e = c.carnetOrientation().single()
+        assertEquals("L'équipe éducative", Orientation.libelleVisibiliteCarnet(e.visibilite))
+        assertEquals("Bien vu", e.commentaires.single().texte)
+        assertTrue(c.carnetOrientation("e 1").isEmpty())
+        c.ecrireCarnetOrientation(NouvelleEntreeCarnetBody("interet", "Métiers du soin", null, "privee"), "k9")
+        assertTrue(s.recues.last().corps!!.contains("\"visibilite\":\"privee\""))
+        assertFalse(Orientation.entreeValide("  ", ""))
+        assertTrue(Orientation.entreeValide("Titre", ""))
+        assertFalse(Orientation.entreeValide("x".repeat(201), ""))
+    }
 }

@@ -98,9 +98,12 @@ impl PgEnt {
     /// Saisit ou corrige le positionnement d'observation d'un élève sur un élément (CMP-125, CMP-128). Le même auteur, pour le
     /// même élève, le même élément et la même date, **corrige** son positionnement (nouvelle version) au lieu d'en créer un.
     pub async fn competences_positionner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: Positionner) -> Result<PositionnementVue, EntDbError> {
-        if !Role::parse(role).is_some_and(|r| r.is_staff()) || !self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id).await? {
+        if !Role::parse(role).is_some_and(|r| r.is_staff()) {
             return Err(EntDbError::Forbidden);
         }
+        // Un professeur qui peut évaluer l'élève positionne partout ; le coordonnateur d'un dispositif positionne **seulement**
+        // les élèves de son dispositif, **seulement** sur des éléments adaptés (lot C7b, CMP-136).
+        let direct = self.autoriser_eleve(etab, acteur, role, Action::CompetencesEvaluer, cmd.eleve_id).await?;
         // R-C5 : « absent » et « dispensé » viennent de l'évaluation du 21 ; on ne les saisit pas ici.
         if !["positionne", "non_evalue", "non_evaluable"].contains(&cmd.statut.as_str()) {
             return Err(refus(RefusMetier::Invalide, "statut de positionnement inconnu (absent et dispensé viennent de l'évaluation)"));
@@ -115,6 +118,9 @@ impl PgEnt {
             _ => {}
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !direct && !crate::competences_c7b::coordonne_l_eleve(&mut tx, etab, acteur, cmd.eleve_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let jour = jour_etab(&mut tx, etab).await?;
         let date = cmd.date.unwrap_or(jour);
         if date > jour {
@@ -131,8 +137,8 @@ impl PgEnt {
         }
         c2_exiger_periode_ouverte(&mut tx, etab, date).await?;
         // L'élément : version publiée, non retiré, pas un simple bloc de regroupement.
-        let element: Option<(String,)> = sqlx::query_as(
-            "SELECT e.nature FROM cmp_element e JOIN cmp_referentiel_version v ON v.etablissement_id = e.etablissement_id AND v.id = e.version_id
+        let element: Option<(String, bool)> = sqlx::query_as(
+            "SELECT e.nature, e.adapte FROM cmp_element e JOIN cmp_referentiel_version v ON v.etablissement_id = e.etablissement_id AND v.id = e.version_id
               WHERE e.etablissement_id = $1 AND e.id = $2 AND e.retire_le IS NULL AND v.etat = 'publiee'",
         )
         .bind(etab)
@@ -140,7 +146,10 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (nature,) = element.ok_or_else(|| refus(RefusMetier::Conflit, "élément inconnu, retiré ou d'une version non publiée"))?;
+        let (nature, adapte) = element.ok_or_else(|| refus(RefusMetier::Conflit, "élément inconnu, retiré ou d'une version non publiée"))?;
+        if !direct && !adapte {
+            return Err(EntDbError::Forbidden);
+        }
         if nature == "bloc" {
             return Err(refus(RefusMetier::Invalide, "un bloc de regroupement ne se positionne pas : positionnez ses éléments"));
         }

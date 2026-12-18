@@ -1165,7 +1165,7 @@ impl PgEnt {
         let urgences: Vec<LigneEleve> = sqlx::query_as(
             "SELECT p.id, p.eleve_id, e.nom, e.prenom, e.classe,
                     ent_cdt_heure_locale(p.etablissement_id, p.cree_le) AS depuis,
-                    COALESCE(e.date_naissance + INTERVAL '18 years' > $2, true) AS mineur,
+                    NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2) AS mineur,
                     1::bigint AS nb
                FROM ent_asd_prevenir p
                JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
@@ -1196,7 +1196,7 @@ impl PgEnt {
                           WHERE l.etablissement_id = al.etablissement_id AND al.kind = 'non_arrivee'
                             AND l.id::text = al.cle AND l.exclusion_cours_le IS NOT NULL),
                         ent_cdt_heure_locale(al.etablissement_id, al.cree_le)) AS depuis,
-                    COALESCE(e.date_naissance + INTERVAL '18 years' > $2, true) AS mineur
+                    NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2) AS mineur
                FROM ent_asd_alerte al
                JOIN ent_eleve e ON e.etablissement_id = al.etablissement_id AND e.id = al.eleve_id
               WHERE al.etablissement_id = $1 AND al.jour = $2 AND al.statut <> 'traitee'
@@ -1234,7 +1234,7 @@ impl PgEnt {
         let episodes: Vec<LigneEleve> = sqlx::query_as(
             "SELECT a.id, a.eleve_id, e.nom, e.prenom, e.classe,
                     MIN(s.heure_debut) AS depuis,
-                    COALESCE(e.date_naissance + INTERVAL '18 years' > $2, true) AS mineur,
+                    NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2) AS mineur,
                     COUNT(*)::bigint AS nb
                FROM ent_asd_absence a
                JOIN ent_asd_absence_seance s
@@ -1252,7 +1252,7 @@ impl PgEnt {
                                  WHERE sit.etablissement_id = a.etablissement_id AND sit.eleve_id = a.eleve_id
                                    AND sit.nature = 'localisation' AND sit.etat = 'active'
                                    AND sit.debut_jour <= $2 AND sit.fin_jour >= $2)
-              GROUP BY a.id, a.eleve_id, e.nom, e.prenom, e.classe, e.date_naissance
+              GROUP BY a.id, a.eleve_id, e.nom, e.prenom, e.classe, e.date_naissance, e.date_naissance_precision, e.date_naissance_statut
               ORDER BY MIN(s.heure_debut), a.id",
         )
         .bind(etab)

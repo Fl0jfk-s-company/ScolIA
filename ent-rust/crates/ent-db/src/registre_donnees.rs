@@ -338,6 +338,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
     t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
     t("brs_aide_dispositif", "finances", Portee::Etablissement),
+    t("brs_bareme", "finances", Portee::Etablissement),
     t("brs_campagne", "finances", Portee::Etablissement),
     t("brs_dossier", "finances", Portee::Etablissement).perso().export(),
     t("brs_dossier_historique", "finances", Portee::Etablissement).perso().export()
@@ -351,7 +352,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("brs_prime", "finances", Portee::Etablissement).perso().export(),
     t("brs_quotient", "finances", Portee::Etablissement).perso().export(),
     t("brs_recours", "finances", Portee::Etablissement).perso().export(),
+    t("brs_relance", "finances", Portee::Etablissement).perso().export(),
     t("cmp_element", "evaluations_pedagogie", Portee::Etablissement),
+    t("cmp_element_adapte_de", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_echelle", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_element_niveau", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (élément, niveau), figée avec la version publiée"),
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
@@ -447,6 +450,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_accueil_lecture", "vie_pratique", Portee::Etablissement),
     t("ent_accueil_remise", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_accueil_visite", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_adresse", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_adresse_protegee", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_aesh_affectation", "sante", Portee::Etablissement).perso().sante().export(),
     // Socle 29 (lot P2) : l'index des tâches est une PROJECTION reconstructible (§8.10, R-PO24) :
@@ -462,12 +466,21 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_affectation", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_affectation_supprimee", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_audience", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_agenda_campagne", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_agenda_campagne_attente", "emploi_du_temps_structure", Portee::Etablissement).perso(),
+    t("ent_agenda_campagne_creneau", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_agenda_campagne_hote", "emploi_du_temps_structure", Portee::Etablissement).perso(),
     t("ent_agenda_coupon", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_agenda_coupon_reponse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_evenement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_journal", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_lieu_regle", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_agenda_participant", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_agenda_rdv", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_agenda_rdv_fait", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_agenda_rdv_participant", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_agenda_rdv_proposition", "emploi_du_temps_structure", Portee::Etablissement).perso(),
+    t("ent_agenda_rdv_suite", "emploi_du_temps_structure", Portee::Etablissement).perso(),
     t("ent_agenda_reservation", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_reservation_fait", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_serie", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
@@ -721,6 +734,16 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cours", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_cours_a_traiter", "emploi_du_temps_structure", Portee::Etablissement).perso(),
     t("ent_cours_membre", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_cpge_colle", "structure_scolaire", Portee::Etablissement),
+    t("ent_cpge_colle_heure", "structure_scolaire", Portee::Etablissement).perso(),
+    t("ent_cpge_colle_note", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_cpge_colloscope", "structure_scolaire", Portee::Etablissement),
+    t("ent_cpge_convention_universite", "structure_scolaire", Portee::Etablissement),
+    t("ent_cpge_credit_annuel", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_cpge_inscription_journal", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_cpge_inscription_parallele", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_cpge_trinome", "structure_scolaire", Portee::Etablissement),
+    t("ent_cpge_trinome_membre", "dossier_eleve", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "période datée (du, au) : l'appartenance au trinôme porte ses propres dates"),
     t("ent_creneau_rdv", "emploi_du_temps_structure", Portee::Etablissement).perso().neutralise(N_RDV),
     t("ent_delegation", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_delegation_droit", "identite_acces", Portee::Etablissement).perso().export(),
@@ -896,6 +919,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // (clés de la source, compteurs, codes). Le fichier brut vit dans le socle 7.
     t("ent_ech_canal", "echanges", Portee::Etablissement),
     t("ent_ech_connecteur_etab", "echanges", Portee::Etablissement),
+    t("ent_ech_correspondance", "echanges", Portee::Etablissement),
     t("ent_ech_enregistrement", "echanges", Portee::Etablissement),
     t("ent_ech_lot", "echanges", Portee::Etablissement),
     t("ent_ech_lot_etape", "echanges", Portee::Etablissement),
@@ -903,6 +927,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ech_profil_degre", "echanges", Portee::Etablissement),
     t("ent_ech_reception", "echanges", Portee::Etablissement).fichiers(Fichiers::Reference),
     t("ent_ech_rejet", "echanges", Portee::Etablissement),
+    t("ent_ech_valeur_source", "echanges", Portee::Etablissement),
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_calendrier_ab", "emploi_du_temps_structure", Portee::Etablissement),
@@ -970,6 +995,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eleve_interdiction", "vie_scolaire", Portee::Etablissement).perso().export(),
     t("ent_eleve_invitation", "dossier_eleve", Portee::Etablissement).perso().neutralise(N_ELINV),
     t("ent_eleve_lien", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_eleve_lien_decision", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_majorite_evenement", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_mobilite", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_modalite", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
@@ -985,6 +1011,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_eleve_photo_refus", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_proposition", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_eleve_proposition_champ", "dossier_eleve", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille : datée par la proposition"),
+    t("ent_eleve_residence", "dossier_personnes", Portee::Etablissement).perso().export(),
+    t("ent_eleve_residence_exception", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_eleve_scolarisation", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_scolarite_annee", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_eleve_scolarite_ecart", "dossier_eleve", Portee::Etablissement).perso().export(),
@@ -1147,7 +1175,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_formulaire", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_formulaire_reponse", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_foyer", "dossier_personnes", Portee::Etablissement).perso().export(),
+    t("ent_foyer_adresse", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_foyer_iban_histo", "finances", Portee::Etablissement).perso(),
+    t("ent_foyer_membre", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_foyer_quotient", "finances", Portee::Etablissement).perso().export(),
     t("ent_frm_audience_critere", "dossier_eleve", Portee::Etablissement).exc(Exception::SansHorodatage, "critère d'audience (ligne fille du formulaire), daté par le formulaire"),
     t("ent_frm_auteur", "dossier_eleve", Portee::Etablissement).perso(),
@@ -1313,6 +1343,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_appel_attendu", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_appel_rappel", "vie_pratique", Portee::Etablissement),
     // Passe 2 (M5) : la nature « interdiction_auteur » et la note de clôture révèlent la cause d'un blocage (donnée de protection).
+    t("ent_internat_bilan", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_bilan_ligne", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_cas", "vie_pratique", Portee::Etablissement).perso().export().hors_export(&["nature", "issue_note"]),
     t("ent_internat_cas_etape", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_internat_chambre", "vie_pratique", Portee::Etablissement),
@@ -1342,6 +1374,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_liste_chambre", "vie_pratique", Portee::Etablissement),
     t("ent_internat_lit", "vie_pratique", Portee::Etablissement),
     t("ent_internat_nuit_exceptionnelle", "vie_pratique", Portee::Etablissement).perso().export(),
+    t("ent_internat_nuit_mois", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_internat_nuit_non_servie", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres", "vie_pratique", Portee::Etablissement),
     t("ent_internat_parametres_vie", "vie_pratique", Portee::Etablissement),
     t("ent_internat_perte_droit_fait", "vie_pratique", Portee::Etablissement).perso(),
@@ -1489,6 +1523,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ntf_reglage_personne", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_ntf_remise", "communication_technique", Portee::Etablissement).perso().neutralise(N_NTF_REMISE),
     t("ent_ntf_resume", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_ntf_suivi_eleve", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_ntf_suivi_nature", "communication_technique", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne de détail d'un suivi daté (cree_le du suivi), clé (suivi, nature)"),
     t("ent_objet", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
     t("ent_offre_cible", "structure_scolaire", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (offre ↔ cible), datée par l'offre"),
     t("ent_offre_enseignement", "structure_scolaire", Portee::Etablissement),
@@ -2054,12 +2090,15 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("eva_v15_transfert", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     t("pil_a_recalculer", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
     t("pil_calcul", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
+    t("pil_epingle", "identite_acces", Portee::Etablissement).perso(),
     t("pil_instantane", "identite_acces", Portee::Etablissement).perso(),
     t("pil_instantane_valeur", "identite_acces", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne d'un instantané figé : l'horodatage est celui de l'instantané (`fige_le`)"),
     t("pil_modalite", "etablissement", Portee::Etablissement),
     t("pil_parametre_indicateur", "etablissement", Portee::Etablissement),
     t("pil_parametre_journal", "identite_acces", Portee::Etablissement).perso(),
     t("pil_periode", "etablissement", Portee::Etablissement),
+    t("pil_tableau_modele", "etablissement", Portee::Etablissement),
+    t("pil_tableau_modele_tuile", "etablissement", Portee::Etablissement),
     t("pil_valeur", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
     t("ref_asd_nature_motif", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_academique", "assiduite", Portee::ReferentielGlobal),
@@ -2309,15 +2348,15 @@ pub async fn neutraliser_files_restauration(
 
 /// Tables du domaine « évaluations » : `eva_*`, `ent_eva_*` et, depuis la passe 6, les anciennes tables `ent_note_*` et
 /// `ent_devoir_*` (contre-revue du pilote, M-B).
-#[cfg(test)]
-pub(crate) fn est_table_evaluation(nom: &str) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn est_table_evaluation(nom: &str) -> bool {
     nom.starts_with("eva_") || nom.starts_with("ent_eva_") || nom.starts_with("ent_note_") || nom.starts_with("ent_devoir_")
 }
 
 /// Une justification écrite n'est pas une simple longueur : elle doit dire QUI a reçu ou rédigé ce que la table contient
 /// (famille, élève, personne…) et compter au moins quatre mots (suites V5 passe 6, Faible 7).
-#[cfg(test)]
-pub(crate) fn justification_valable(raison: &str) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn justification_valable(raison: &str) -> bool {
     let r = raison.trim().to_lowercase();
     let qui = [
         "famille",
@@ -2631,7 +2670,7 @@ mod tests {
     ];
 
     /// Raison d'une table hors extrait par élève : au moins quatre mots et elle dit pourquoi aucun élève n'y est rattaché.
-    pub(crate) fn justification_valable_hors_eleve(raison: &str) -> bool {
+    pub fn justification_valable_hors_eleve(raison: &str) -> bool {
         let r = raison.trim().to_lowercase();
         r.len() >= 20
             && r.split_whitespace().count() >= 4
