@@ -82,7 +82,7 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe) },
+    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe, c.espace.punit, c.espace.incident) },
     EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
@@ -148,7 +148,7 @@ private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele, observe: Boolean) {
+private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = false, incident: Boolean = false) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -233,6 +233,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(

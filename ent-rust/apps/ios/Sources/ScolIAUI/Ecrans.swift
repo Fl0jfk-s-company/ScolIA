@@ -129,7 +129,7 @@ struct EcranModule: View {
 /// Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier.
 let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.accueil) { Accueil(modele: $0.modele, me: $0.me, espace: $0.espace, ouvrir: $0.ouvrir) },
-    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe) },
+    EcranDeclare(.appel) { EcranAppel(modele: $0.modele, observe: $0.espace.observe, punit: $0.espace.punit, incident: $0.espace.incident) },
     EcranDeclare(.vieScolaire) { EcranVieScolaireJour(modele: $0.modele, monId: $0.me.userId) },
     EcranDeclare(.absences) { c in AvecEnfants(modele: c.modele) { EcranAbsences(modele: c.modele, enfant: $0) } },
     EcranDeclare(.notes) { EcranNotes(modele: $0.modele, me: $0.me, espace: $0.espace) },
@@ -206,6 +206,8 @@ struct Annonces: View {
 struct EcranAppel: View {
     let modele: AppModele
     let observe: Bool
+    var punit = false
+    var incident = false
     @State private var appel: Appel?
     @State private var erreur: String?
     @State private var confirmer = false
@@ -286,6 +288,7 @@ struct EcranAppel: View {
                     Text(l.eleveLabel ?? "Élève")
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
+                    if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in

@@ -41,3 +41,22 @@ final class FileDisciplineTests: XCTestCase {
         ])
     }
 }
+
+/// Discipline D11 : faits vus par la famille, miroir de `FaitsFamilleTest`.
+final class FaitsFamilleTests: XCTestCase {
+    func testOrdreTitreEtComplements() {
+        let a = FaitFamille(incidentId: "1", survenuLe: "2027-02-02T14:00:00Z", lieu: "Salle de cours", place: "victime", etat: "Traité")
+        let b = FaitFamille(incidentId: "2", survenuLe: "2027-03-08T10:15:00Z", lieu: "Cour", categories: ["Violence verbale"], place: "mis en cause", texte: " Une altercation. ", suite: "Entretien", etat: "En cours de traitement")
+        XCTAssertEqual(FaitsFamille.ordonner([a, b]).map(\.incidentId), ["2", "1"])
+        XCTAssertEqual(FaitsFamille.titre(b), "Fait du 08/03/2027 · mis en cause")
+        XCTAssertEqual(FaitsFamille.detail(b), "Cour · Violence verbale · En cours de traitement")
+        XCTAssertEqual(FaitsFamille.complements(b), ["Une altercation.", "Suite : Entretien"])
+        XCTAssertEqual(FaitsFamille.complements(a), [])
+    }
+
+    func testFixturesDuContratDecodeesParLeVraiClient() async throws {
+        try await ContratModule.verifier("faits_famille", cas: [
+            "faits": { _ = try await $0.faitsFamille("00000000-0000-0000-0000-000000000003") },
+        ])
+    }
+}

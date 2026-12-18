@@ -40,3 +40,23 @@ class FileDisciplineTest {
         ContratModule.verifier("file_discipline", mapOf("file" to { c -> c.fileDiscipline() }))
     }
 }
+
+/** Discipline D11 : faits vus par la famille. */
+class FaitsFamilleTest {
+    @Test
+    fun ordre_titre_et_complements() {
+        val a = FaitFamille("1", "2027-02-02T14:00:00Z", "Salle de cours", emptyList(), "victime", null, null, "Traité")
+        val b = FaitFamille("2", "2027-03-08T10:15:00Z", "Cour", listOf("Violence verbale"), "mis en cause", " Une altercation. ", "Entretien", "En cours de traitement")
+        val l = FaitsFamille.ordonner(listOf(a, b))
+        assertEquals(listOf("2", "1"), l.map { it.incidentId })
+        assertEquals("Fait du 08/03/2027 · mis en cause", FaitsFamille.titre(b))
+        assertEquals("Cour · Violence verbale · En cours de traitement", FaitsFamille.detail(b))
+        assertEquals(listOf("Une altercation.", "Suite : Entretien"), FaitsFamille.complements(b))
+        assertEquals(emptyList(), FaitsFamille.complements(a))
+    }
+
+    @Test
+    fun fixtures_du_contrat_decodees_par_le_vrai_client() = kotlinx.coroutines.test.runTest {
+        ContratModule.verifier("faits_famille", mapOf("faits" to { c -> c.faitsFamille("00000000-0000-0000-0000-000000000003") }))
+    }
+}

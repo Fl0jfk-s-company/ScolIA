@@ -176,7 +176,11 @@ mod tests_contrat_mobile {
     /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
     /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
     fn verifier(module: &str, nom: &str, route: &str, corps: serde_json::Value) {
-        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        verifier_statut(module, nom, route, 200, corps);
+    }
+
+    fn verifier_statut(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
         let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../contrat/mobile/{module}/{nom}.json"));
         if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
@@ -284,6 +288,62 @@ mod tests_contrat_mobile {
             "exclusions",
             "GET /discipline/exclusions",
             serde_json::to_value(exclusions).unwrap(),
+        );
+    }
+
+    #[test]
+    fn fixtures_sanctions_depuis_l_appel() {
+        let types = vec![TypePunitionDto {
+            id: Uuid::from_u128(1),
+            nature: "retenue".into(),
+            libelle: "Retenue".into(),
+            duree_defaut_minutes: Some(60),
+            actif: true,
+            ordre: 1,
+        }];
+        verifier(
+            "sanctions_appel",
+            "types",
+            "GET /discipline/punitions/types",
+            serde_json::to_value(types).unwrap(),
+        );
+        let donnee = PunitionDonneeDto {
+            id: Uuid::from_u128(2),
+            numero: "PUN-2027-0044".into(),
+            eleve_id: Uuid::from_u128(3),
+            fait_constate: false,
+            etat: "donnee".into(),
+            alertes_motif_interne: vec![],
+        };
+        verifier_statut(
+            "sanctions_appel",
+            "exclure",
+            "POST /appels/{id}/discipline/exclusion",
+            201,
+            serde_json::to_value(&donnee).unwrap(),
+        );
+        verifier_statut(
+            "sanctions_appel",
+            "punir",
+            "POST /discipline/punitions",
+            201,
+            serde_json::to_value(vec![donnee]).unwrap(),
+        );
+        let incident = crate::discipline_d1::IncidentDeclareDto {
+            id: Uuid::from_u128(4),
+            numero: "INC-2027-0008".into(),
+            etat: "declare".into(),
+            gravite: "ordinaire".into(),
+            fait_constate: true,
+            engagement_obligatoire: false,
+            alertes_texte_interne: vec![],
+        };
+        verifier_statut(
+            "sanctions_appel",
+            "incident",
+            "POST /discipline/incidents",
+            201,
+            serde_json::to_value(incident).unwrap(),
         );
     }
 }

@@ -200,6 +200,19 @@ pub struct SuiteBody {
     pub motif: Option<String>,
 }
 
+/// Un fait vu par la famille : sa part seulement, texte rédigé pour elle (`GET /eleves/{id}/discipline/faits`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaitFamilleDto {
+    pub incident_id: Uuid,
+    pub survenu_le: DateTime<Utc>,
+    pub lieu: String,
+    pub categories: Vec<String>,
+    pub place: String,
+    pub texte: Option<String>,
+    pub suite: Option<String>,
+    pub etat: String,
+}
+
 #[cfg(test)]
 mod tests_contrat_mobile {
     use super::*;
@@ -255,6 +268,35 @@ mod tests_contrat_mobile {
                 engagement_obligatoire: false,
             },
         ];
+        verifier(
+            "faits_famille",
+            "faits",
+            "GET /eleves/{id}/discipline/faits",
+            200,
+            serde_json::to_value(vec![
+                FaitFamilleDto {
+                    incident_id: Uuid::from_u128(20),
+                    survenu_le: Utc.with_ymd_and_hms(2027, 3, 8, 10, 15, 0).unwrap(),
+                    lieu: "Cour".into(),
+                    categories: vec!["Violence verbale".into()],
+                    place: "mis en cause".into(),
+                    texte: Some("Une altercation a eu lieu pendant la récréation.".into()),
+                    suite: Some("Entretien avec la vie scolaire".into()),
+                    etat: "En cours de traitement".into(),
+                },
+                FaitFamilleDto {
+                    incident_id: Uuid::from_u128(21),
+                    survenu_le: Utc.with_ymd_and_hms(2027, 2, 2, 14, 0, 0).unwrap(),
+                    lieu: "Salle de cours".into(),
+                    categories: vec![],
+                    place: "victime".into(),
+                    texte: None,
+                    suite: None,
+                    etat: "Traité".into(),
+                },
+            ])
+            .unwrap(),
+        );
         verifier(
             "file_discipline",
             "file",
