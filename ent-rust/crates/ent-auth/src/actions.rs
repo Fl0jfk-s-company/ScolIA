@@ -1505,6 +1505,8 @@ impl Action {
         IaDonneesSensibles,
         ConseilsTenir,
         AccueilAlerte,
+        CompetencesAttestationsSaisir,
+        CompetencesAttestationsCorriger,
         FacturationGuichet,
         FacturationEmettre,
         FacturationAvoirs,
@@ -1570,8 +1572,6 @@ impl Action {
         SanteRegistreLire,
         SantePremiersSecours,
         SanteMouvementsLire,
-        CompetencesAttestationsSaisir,
-        CompetencesAttestationsCorriger,
     }
 
     pub fn code(self) -> &'static str {
