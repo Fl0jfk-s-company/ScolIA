@@ -287,8 +287,8 @@ mod tests {
             derniere_relance_le: None,
             relance_possible: true,
         };
-        assert_eq!(phrase_attente(&d), "DA-2026-00007 — Cartouches : 200,00 € HT, attend la direction depuis 5 jour(s), 2 relance(s)");
+        assert_eq!(phrase_attente(&d), "DA-2026-00007 — Cartouches : 200,00\u{a0}€ HT, attend la direction depuis 5 jour(s), 2 relance(s)");
         let g = GroupeRegroupableDto { fournisseur_id: Uuid::nil(), fournisseur_numero: "F000003".into(), nb_demandes: 2, total_ht_centimes: 30_000, demandes: vec![] };
-        assert_eq!(phrase_groupe(&g), "Fournisseur F000003 : 2 demandes validées, 300,00 € HT au total");
+        assert_eq!(phrase_groupe(&g), "Fournisseur F000003 : 2 demandes validées, 300,00\u{a0}€ HT au total");
     }
 }
