@@ -88,6 +88,8 @@ pub mod personnels_moi;
 pub mod personnels_repartition;
 pub mod personnels_revue;
 pub mod postbac;
+pub mod postbac_crous;
+pub mod postbac_statut;
 pub mod protections;
 pub mod publications;
 pub mod recherche;

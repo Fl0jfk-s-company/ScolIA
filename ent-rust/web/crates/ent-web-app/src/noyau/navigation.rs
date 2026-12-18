@@ -55,6 +55,9 @@ pub const APPEL: &str = "/web/appel";
 pub const CLASSES: &str = "/web/classes";
 /// Socle 51 : suivi des apprentis et dérogations de travaux réglementés (droits `apprentissage.livret` ou `apprentissage.derogations`).
 pub const APPRENTISSAGE: &str = "/web/apprentissage";
+/// Socle 51 (post-bac) : statut d'apprenant daté (droit `eleves.scolarite.gerer`) et étudiants boursiers (droit `postbac.crous`).
+pub const POSTBAC_STATUT: &str = "/web/postbac/statut";
+pub const POSTBAC_CROUS: &str = "/web/postbac/crous";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -802,6 +805,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.a_etablissement("apprentissage.derogations")
     {
         v.push(entree("Apprentis", APPRENTISSAGE, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("eleves.scolarite.gerer") {
+        v.push(entree(
+            "Statut d'apprenant",
+            POSTBAC_STATUT,
+            NomIcone::Ecole,
+        ));
+    }
+    if moteur.a_etablissement("postbac.crous") {
+        v.push(entree(
+            "Étudiants boursiers",
+            POSTBAC_CROUS,
+            NomIcone::Ecole,
+        ));
     }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {

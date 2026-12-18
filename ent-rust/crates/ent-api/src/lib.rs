@@ -7,6 +7,8 @@ pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
 mod apprentissage_contrats;
+mod postbac_crous;
+mod postbac_statut;
 mod apprentissage_maitre;
 mod apprentissage_suivi;
 mod auth;

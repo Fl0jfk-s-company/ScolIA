@@ -262,6 +262,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
                     <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
+                    <Route path=path!("postbac/statut") view=modules::postbac_statut::PagePostbacStatut/>
+                    <Route path=path!("postbac/crous") view=modules::postbac_crous::PagePostbacCrous/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
