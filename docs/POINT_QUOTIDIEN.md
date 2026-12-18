@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-18 (vendredi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push et `merge_group`).
+
+**Sur ENT.** ENT = **3d8c01ff** (PR 638, nettoyeur planifié des runs fantômes de la file). **Pas de verdict sur cette tête** : son run « ENT Rust » est en cours depuis 15 h 23 UTC. **ENT est de nouveau rouge sur deux têtes** : 57763d3c (PR 634, socle 51 PBA8, écran des fichiers reçus du CFA) et b5d3e149 (PR 635, socle 48 CG-W3 et CG-W4, factures et paiements fournisseurs). Pas de run enregistré pour 1555bd2b (PR 637, 22 Go de disque libérés sur les jobs d'archive et de tests). **Dernier run vert relevé : c5311d08** (hier). Versées depuis hier soir : 634, 635, 637 (qui remplace la 636) et 638.
+
+**Prêt mais pas encore sur ENT.** **67 PR ouvertes vers ENT, 41 hors brouillon** (73 et 39 hier). La **619** (caches écrits par ENT seulement, doc de la file) est toujours ouverte. File de versement : deux runs `merge_group` en cours (648 depuis 17 h 17 UTC, 654 depuis 17 h 35 UTC). Échecs du jour dans la file : 637 et 638 (10 h 18 et 10 h 42 UTC, puis verts à 10 h 56), 648 (15 h 03), 624 (7 h 22, éjectée de nouveau).
+
+**En cours** : fils de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le disque des runners (manque de place sur l'archive frontend) a coûté deux têtes rouges sur ENT ce matin ; la PR 637 (22 Go libérés) est versée mais son effet n'est pas encore confirmé par un run vert sur ENT. Premier verdict à relever demain : le run de 3d8c01ff, puis les runs de la file pour 648 et 654.
+
+---
+
 ## 2026-12-17 (jeudi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les runs « ENT Rust » (push et `merge_group`) ; pas de veille de PR par ce fil.
