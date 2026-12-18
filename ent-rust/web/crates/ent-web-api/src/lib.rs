@@ -107,6 +107,7 @@ mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
 mod dispenses_presence;
+mod ia_documents;
 mod dossier_annuel;
 pub mod internat;
 pub mod internat_exercices;

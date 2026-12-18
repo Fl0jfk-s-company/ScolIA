@@ -33,3 +33,5 @@ pub use vocab::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_documents;

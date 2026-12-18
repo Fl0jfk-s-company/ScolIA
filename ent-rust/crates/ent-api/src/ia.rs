@@ -34,6 +34,11 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/journal", get(journal))
         .route("/ia/taches/{tache}", post(lancer_tache))
+        .route("/ia/documents", post(document_creer).get(documents_lister))
+        .route("/ia/documents/rechercher", post(document_rechercher))
+        .route("/ia/documents/question", post(document_question))
+        .route("/ia/documents/{id}/valider", post(document_valider))
+        .route("/ia/documents/{id}/retirer", post(document_retirer))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(lire_brouillon))
         .route("/ia/brouillons/{id}/confirmer", post(confirmer_brouillon))
@@ -762,4 +767,199 @@ mod tests {
         };
         assert!(zero.en_parametre().is_err());
     }
+}
+
+// ───────────────────────────── CH7b : base documentaire de l'établissement ─────────────────────────────
+
+const MENTION_IA: &str = "Réponse produite par une IA à partir des documents publiés de l'établissement : vérifiez-la dans le document cité.";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuestionDocumentBody {
+    question: String,
+}
+
+#[derive(Debug, Serialize)]
+struct SourceDocumentDto {
+    id: Uuid,
+    titre: String,
+    extrait: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ReponseDocumentDto {
+    reponse: Option<String>,
+    sources: Vec<SourceDocumentDto>,
+    avec_modele: bool,
+    /// Mention « produit par une IA » : présente seulement si un texte a été produit par le modèle.
+    mention: Option<&'static str>,
+}
+
+fn reponse_document_dto(r: ent_db::ia_documentation::ReponseDocument) -> ReponseDocumentDto {
+    ReponseDocumentDto {
+        mention: r.avec_modele.then_some(MENTION_IA),
+        avec_modele: r.avec_modele,
+        reponse: r.reponse,
+        sources: r
+            .sources
+            .into_iter()
+            .map(|d| SourceDocumentDto {
+                id: d.id,
+                titre: d.titre,
+                extrait: d.extrait,
+            })
+            .collect(),
+    }
+}
+
+async fn question_document(
+    state: AppState,
+    session: EntSession,
+    headers: HeaderMap,
+    tache: &'static str,
+    b: QuestionDocumentBody,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let r = state
+        .ent
+        .ia_doc_question(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            tache,
+            &b.question,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(reponse_document_dto(r)),
+    ))
+}
+
+async fn document_rechercher(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<QuestionDocumentBody>,
+) -> Res<impl IntoResponse> {
+    question_document(state, session, headers, "document.rechercher", b).await
+}
+
+async fn document_question(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<QuestionDocumentBody>,
+) -> Res<impl IntoResponse> {
+    question_document(state, session, headers, "document.repondre", b).await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreerDocumentBody {
+    titre: String,
+    public_vise: String,
+    texte: String,
+    #[serde(default)]
+    document_source_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+struct DocumentGereDto {
+    id: Uuid,
+    titre: String,
+    public_vise: String,
+    /// `a_valider`, `validee` ou `retiree`.
+    etat: &'static str,
+    cree_par: Uuid,
+    cree_le: DateTime<Utc>,
+    validee_le: Option<DateTime<Utc>>,
+    retiree_le: Option<DateTime<Utc>>,
+}
+
+async fn documents_lister(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<impl IntoResponse> {
+    let l = state
+        .ent
+        .ia_doc_lister(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    let l: Vec<DocumentGereDto> = l
+        .into_iter()
+        .map(|d| DocumentGereDto {
+            id: d.id,
+            titre: d.titre,
+            public_vise: d.public_vise,
+            etat: d.etat,
+            cree_par: d.cree_par,
+            cree_le: d.cree_le,
+            validee_le: d.validee_le,
+            retiree_le: d.retiree_le,
+        })
+        .collect();
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(l)))
+}
+
+async fn document_creer(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<CreerDocumentBody>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let id = state
+        .ent
+        .ia_doc_creer(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b.titre,
+            &b.public_vise,
+            &b.texte,
+            b.document_source_id,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
+}
+
+async fn document_valider(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    state
+        .ent
+        .ia_doc_valider(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn document_retirer(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    state
+        .ent
+        .ia_doc_retirer(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

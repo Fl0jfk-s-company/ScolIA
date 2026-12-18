@@ -1216,6 +1216,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ia_journal", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal_alerte", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal_capacite", "conformite", Portee::Etablissement).perso(),
+    // CH7b (2635) : entrées de documentation publique de l'établissement ; seuls l'auteur et le validateur sont des données de personne.
+    t("ent_ia_documentation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_journal_donnee", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_langue", "conformite", Portee::Etablissement),
     t("ent_ia_ouverture", "conformite", Portee::Etablissement).perso(),

@@ -81,6 +81,7 @@ pub fn App() -> impl IntoView {
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
                     <Route path=path!("") view=modules::accueil::PageAccueil/>
                     <Route path=path!("a-faire") view=modules::afaire::PageAFaire/>
+                    <Route path=path!("assistant/documents") view=modules::assistant_documents::PageAssistantDocuments/>
                     <Route path=path!("mes-files") view=modules::mes_files::PageMesFiles/>
                     <Route path=path!("mes-files/:code") view=modules::mes_files::PageFile/>
                     <Route path=path!("supervision-files") view=modules::mes_files::PageSupervisionFiles/>

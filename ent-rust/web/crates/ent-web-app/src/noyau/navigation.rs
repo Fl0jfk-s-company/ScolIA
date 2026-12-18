@@ -148,6 +148,7 @@ pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 pub const MES_LIENS: &str = "/web/mes-liens";
 /// À-faire unifié (socle 29, lot P3) : familles et élèves majeurs.
 pub const A_FAIRE: &str = "/web/a-faire";
+pub const ASSISTANT_DOCUMENTS: &str = "/web/assistant/documents";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
 pub const MES_FILES: &str = "/web/mes-files";
 pub const SUPERVISION_FILES: &str = "/web/supervision-files";
@@ -258,6 +259,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             || moteur.a("responsables.protege.gerer"))
     {
         v.push(entree("Mes files", MES_FILES, NomIcone::Personne));
+    }
+    // Socle 30 (CH7b) : les documents publiés de l'établissement, pour qui peut utiliser l'assistant (le serveur reste juge).
+    if droits.personnel && moteur.a("ia.utiliser") {
+        v.push(entree(
+            "Documents de l'établissement (assistant)",
+            ASSISTANT_DOCUMENTS,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.a("recherche.globale") {
         v.push(entree("Recherche", RECHERCHE, NomIcone::Personne));

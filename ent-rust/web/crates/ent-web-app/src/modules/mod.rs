@@ -7,6 +7,7 @@ pub mod acces_controle;
 pub mod accompagnement;
 pub mod accueil;
 pub mod afaire;
+pub mod assistant_documents;
 pub mod agenda;
 pub mod amenagements;
 pub mod appel;
