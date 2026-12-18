@@ -42,6 +42,23 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        // Socle 4, lot A3a : foyers, adresses, résidence et foyer du jour.
+        .route("/dossier/foyers", post(foyer_creer))
+        .route("/dossier/foyers/{id}", get(foyer_lire))
+        .route("/dossier/foyers/{id}/membres", post(foyer_membre_ajouter))
+        .route("/dossier/foyers/{id}/membres/{personne_id}/retirer", post(foyer_membre_retirer))
+        .route("/dossier/foyers/{id}/demenager", post(foyer_demenager))
+        .route("/dossier/foyers/{id}/adresse-corrigee", post(foyer_adresse_corriger))
+        .route("/dossier/eleves/{id}/residence", get(residence_eleve))
+        .route("/dossier/eleves/{id}/residences", post(residence_definir))
+        .route("/dossier/eleves/{id}/residences/{rid}/fermer", post(residence_fermer))
+        .route("/dossier/eleves/{id}/exceptions-residence", post(exception_declarer))
+        .route("/dossier/eleves/{id}/exceptions-residence/{xid}/contester", post(exception_contester))
+        .route("/dossier/eleves/{id}/exceptions-residence/{xid}/annuler", post(exception_annuler))
+        // Socle 4, lot A4a : qualité juridique d'un lien, décisions sur l'autorité, fin de lien.
+        .route("/dossier/liens/{id}/decision-autorite", post(lien_decision))
+        .route("/dossier/liens/{id}/clore", post(lien_clore))
+        .route("/dossier/liens/{id}/decisions", get(lien_decisions))
         .route("/dossier/eleves/{id}/fiche", get(fiche))
         .route("/dossier/eleves/{id}/chronologie", get(chronologie))
         .route(
@@ -1960,4 +1977,136 @@ async fn resoudre_ma_divergence(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Socle 4, lot A3a : foyers, adresses, résidence ──────────────────────────────────────────────────────────────
+// Aucune règle ici : droits, périodes, rythmes et cloisonnement sont dans `ent-db` (`dossier_foyers.rs`).
+
+use ent_types::dossier_foyers::*;
+
+async fn foyer_creer(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerFoyerBody>) -> Res<(StatusCode, Json<FoyerDto>)> {
+    let d = st.ent.foyer_creer_for_actor(s.etablissement_id, s.user_id, &s.role, &b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
+async fn foyer_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FoyerDto>> {
+    Ok(Json(st.ent.foyer_lire_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn foyer_membre_ajouter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AjouterMembreBody>,
+) -> Res<Json<FoyerDto>> {
+    Ok(Json(st.ent.foyer_membre_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
+}
+
+async fn foyer_membre_retirer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, personne)): Path<(Uuid, Uuid)>,
+    Json(b): Json<RetirerMembreBody>,
+) -> Res<Json<FoyerDto>> {
+    Ok(Json(
+        st.ent.foyer_membre_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id, personne, &b).await.map_err(map_db)?,
+    ))
+}
+
+async fn foyer_demenager(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AdresseFoyerBody>,
+) -> Res<Json<EffetAdresseDto>> {
+    Ok(Json(st.ent.foyer_demenager_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
+}
+
+async fn foyer_adresse_corriger(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AdresseFoyerBody>,
+) -> Res<Json<EffetAdresseDto>> {
+    Ok(Json(st.ent.foyer_adresse_corriger_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
+}
+
+async fn residence_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ResidenceEleveDto>> {
+    Ok(Json(st.ent.residence_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn residence_definir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ResidenceBody>,
+) -> Res<(StatusCode, Json<ResidenceDto>)> {
+    let d = st.ent.residence_definir_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
+async fn residence_fermer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, rid)): Path<(Uuid, Uuid)>,
+    Json(b): Json<FermerResidenceBody>,
+) -> Res<Json<ResidenceDto>> {
+    Ok(Json(st.ent.residence_fermer_for_actor(s.etablissement_id, s.user_id, &s.role, id, rid, &b).await.map_err(map_db)?))
+}
+
+async fn exception_declarer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ExceptionResidenceBody>,
+) -> Res<(StatusCode, Json<ExceptionResidenceDto>)> {
+    let d = st.ent.exception_residence_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
+async fn exception_contester(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, xid)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ExceptionResidenceDto>> {
+    Ok(Json(
+        st.ent.exception_residence_changer_statut_for_actor(s.etablissement_id, s.user_id, &s.role, id, xid, true).await.map_err(map_db)?,
+    ))
+}
+
+async fn exception_annuler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, xid)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ExceptionResidenceDto>> {
+    Ok(Json(
+        st.ent.exception_residence_changer_statut_for_actor(s.etablissement_id, s.user_id, &s.role, id, xid, false).await.map_err(map_db)?,
+    ))
+}
+
+// ── Socle 4, lot A4a : qualité juridique d'un lien ──────────────────────────────────────────────────────────────
+// Aucune règle ici : droits, pièce exigée, effets et motif scellé sont dans `ent-db` (`dossier_liens_juridiques.rs`).
+
+use ent_types::dossier_liens_juridiques::*;
+
+async fn lien_decision(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecisionAutoriteBody>,
+) -> Res<Json<DecisionAutoriteDto>> {
+    Ok(Json(st.ent.lien_decision_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
+}
+
+async fn lien_clore(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CloreLienBody>,
+) -> Res<Json<DecisionAutoriteDto>> {
+    Ok(Json(st.ent.lien_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
+}
+
+async fn lien_decisions(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<HistoriqueLienDto>> {
+    Ok(Json(st.ent.lien_decisions_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }

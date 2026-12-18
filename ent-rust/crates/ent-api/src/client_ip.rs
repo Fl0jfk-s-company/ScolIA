@@ -96,6 +96,15 @@ fn canonique(ip: IpAddr) -> IpAddr {
 }
 
 impl ConfianceProxy {
+    /// La socket `pair` appartient-elle à un proxy de confiance déclaré en CIDR ? (Sans objet pour `Sauts`.)
+    pub(crate) fn approuve(&self, pair: IpAddr) -> bool {
+        match self {
+            ConfianceProxy::Aucune => false,
+            ConfianceProxy::Sauts(_) => true,
+            ConfianceProxy::Cidrs(c) => c.iter().any(|c| c.contient(pair)),
+        }
+    }
+
     /// Analyse la valeur de `ENT_TRUST_PROXY`. Toute valeur illisible donne
     /// `Aucune` (échec sûr : on ne fait pas confiance à l'en-tête).
     pub fn analyser(valeur: &str) -> ConfianceProxy {

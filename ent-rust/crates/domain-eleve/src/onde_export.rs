@@ -1,5 +1,7 @@
-//! Export ONDE / BE1D — CSV minimal 1D (P2 stub).
+//! Export de travail ONDE (non officiel) — CSV ; n'est **pas** un fichier ONDE (socle 9, X0).
+//! Formats officiels : socles 22, 23, 37, 38, 50 sur le moteur d'exports du socle 9 (X7).
 
+use crate::csv_travail::cellule_csv;
 use crate::DomainError;
 use chrono::NaiveDate;
 use uuid::Uuid;
@@ -20,24 +22,16 @@ pub fn render_onde_csv(lignes: &[LigneOnde]) -> String {
     for l in lignes {
         out.push_str(&format!(
             "{};{};{};{};{};{};{}\n",
-            esc(&l.ine),
-            esc(&l.nom),
-            esc(&l.prenom),
-            esc(&l.date_naissance),
-            esc(&l.sexe),
-            esc(&l.classe),
-            esc(&l.mef),
+            cellule_csv(&l.ine),
+            cellule_csv(&l.nom),
+            cellule_csv(&l.prenom),
+            cellule_csv(&l.date_naissance),
+            cellule_csv(&l.sexe),
+            cellule_csv(&l.classe),
+            cellule_csv(&l.mef),
         ));
     }
     out
-}
-
-fn esc(s: &str) -> String {
-    if s.contains(';') || s.contains('"') || s.contains('\n') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
 }
 
 #[derive(Debug, Clone)]
