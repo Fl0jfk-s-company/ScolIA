@@ -17,7 +17,7 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
 }
 
 /// Encode une valeur de paramètre de requête (lettres, chiffres, `-_.~` conservés).
-fn encoder(v: &str) -> String {
+pub(crate) fn encoder(v: &str) -> String {
     v.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {

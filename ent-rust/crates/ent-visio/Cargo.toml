@@ -12,3 +12,7 @@ description = "Brique visio (socle 33, D-026) : vocabulaire, cadres par contexte
 serde = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
+serde_json = { workspace = true }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"

@@ -1,0 +1,8 @@
+/* Échéances RH et santé-sécurité (socle 49, RH-W3 et RH-W6). Classes préfixées `rhe-`. */
+.rhe-section { margin-block: 1.5rem; }
+.rhe-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.rhe-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 1rem; border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; }
+.rhe-ligne strong { min-width: 10rem; }
+.rhe-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem; }
+.rhe-preuve { display: grid; gap: 0.5rem; max-width: 32rem; padding: 1rem; border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; }
+@media (max-width: 480px) { .rhe-ligne strong { min-width: 0; } }

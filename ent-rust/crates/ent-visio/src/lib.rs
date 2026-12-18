@@ -12,6 +12,7 @@
 //! Le dépôt (migration 2660, RLS) et les routes viennent aux lots VI1 suivants.
 
 pub mod cadres;
+pub mod livekit;
 pub mod port;
 pub mod regles;
 pub mod vocab;

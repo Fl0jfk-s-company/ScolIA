@@ -1,30 +1,6 @@
 package fr.scolia.mobile.core
 
 /**
- * Écrans de l'appli quotidienne (D-003). Les tâches complexes restent sur le web.
- * L'ordre de l'énumération est l'ordre d'affichage dans la navigation.
- */
-enum class Module(val titre: String) {
-    ACCUEIL("Accueil"),
-    APPEL("Appel"),
-    VIE_SCOLAIRE("Vie scolaire"),
-    ABSENCES("Absences"),
-    NOTES("Notes"),
-    SAISIE_NOTES("Saisir des notes"),
-    AGENDA("Cahier de textes"),
-    EDT("Emploi du temps"),
-    MESSAGERIE("Messages"),
-    /** Formulaires publiés à remplir (socle 18) : la famille pour son enfant, l'élève pour lui-même. */
-    FORMULAIRES("Formulaires"),
-    SIGNALER("Signaler un incident"),
-    /** Inclusion (IN10a) : élèves accompagnés par l'AESH connecté. */
-    AESH("Mes élèves"),
-    /** Inclusion (IN10a) : aménagements de l'élève, ou de l'enfant pour une famille. */
-    MES_AMENAGEMENTS("Mes aménagements"),
-    PROFIL("Mon compte"),
-}
-
-/**
  * Famille de profil : sert uniquement à choisir la **source des données** (l'élève lui-même,
  * l'enfant d'une famille, ou les classes du personnel), jamais à décider des écrans du
  * personnel : ceux-ci découlent des droits renvoyés par le serveur.
@@ -38,6 +14,8 @@ data class Espace(
     val enrolementRequis: Boolean,
     /** Le personnel a une portée « mes classes / mes groupes » (cours, appel, cahier de textes). */
     val enseigne: Boolean = false,
+    /** Droit `discipline.observer` : « Noter un fait » depuis la fiche d'appel (affichage seulement, le serveur juge). */
+    val observe: Boolean = false,
 ) {
     /** Onglets de la barre du bas (4 au plus + « Plus »). */
     val onglets: List<Module> get() = modules.take(4)
@@ -58,45 +36,20 @@ data class Espace(
  * (D-003, D-017). Un module affiché à tort renverra 403, géré proprement.
  */
 object Capacites {
-    private const val PORTEE_ETABLISSEMENT = "etablissement"
     private val PORTEES_ENSEIGNANT = setOf("mes_classes", "mes_groupes")
 
     fun espacePour(me: Me, droits: List<Droit>): Espace {
         val profil = profilDe(me)
         if (me.portee == "enrolement") return Espace(profil, listOf(Module.PROFIL), true)
 
-        val m = linkedSetOf(Module.ACCUEIL)
-        var enseigne = false
-        when (profil) {
-            Profil.ELEVE -> m += listOf(Module.EDT, Module.AGENDA, Module.NOTES, Module.MESSAGERIE, Module.FORMULAIRES, Module.MES_AMENAGEMENTS)
-            Profil.FAMILLE -> m += listOf(Module.ABSENCES, Module.NOTES, Module.AGENDA, Module.MESSAGERIE, Module.EDT, Module.FORMULAIRES, Module.MES_AMENAGEMENTS)
-            Profil.PERSONNEL -> {
-                fun a(action: String, portee: (String) -> Boolean = { true }) =
-                    droits.any { it.action == action && portee(it.portee) }
-                enseigne = droits.any { it.portee in PORTEES_ENSEIGNANT }
-                // Appel : porté par les cours du professeur (mes classes / groupes) ou par la
-                // déclaration d'absences. La liste de ses créneaux reste filtrée côté serveur.
-                if ((a("absences.lire") && enseigne) || a("absences.declarer")) m += Module.APPEL
-                if (a("absences.lire") { it == PORTEE_ETABLISSEMENT } || a("appel.verifier") ||
-                    a("absences.justifier") || a("assiduite.signaler")
-                ) {
-                    m += Module.VIE_SCOLAIRE
-                }
-                // Saisie de notes sur la grille d'évaluation `/eva/*` (palier « notes eva ») ; l'ancienne route
-                // `POST /eleves/{id}/notes` reste fermée (410, V0 D1). Le serveur ne rend que les cours du compte.
-                if (a("notes.saisir")) m += Module.SAISIE_NOTES
-                if (enseigne) m += Module.AGENDA
-                m += listOf(Module.MESSAGERIE, Module.EDT)
-                // Registre des violations (socle 27) : tout personnel déclare en trente secondes ; le registre reste
-                // sur le web. Élèves et familles passent par le guichet des droits.
-                if (a("violations.declarer")) m += Module.SIGNALER
-                // Inclusion (IN10a) : aucun droit n'est émis pour l'AESH (le serveur juge sur l'affectation en cours) ;
-                // « Mes élèves » est proposé au personnel qui n'a ni appel, ni vie scolaire, ni saisie de notes.
-                if (Module.APPEL !in m && Module.VIE_SCOLAIRE !in m && !a("notes.saisir")) m += Module.AESH
-            }
+        val enseigne = profil == Profil.PERSONNEL && droits.any { it.portee in PORTEES_ENSEIGNANT }
+        val visibles = linkedSetOf<Module>()
+        // Les déclarations sont jugées dans l'ordre d'affichage ; une règle peut lire celles déjà retenues.
+        for (d in RegistreModules.declarations.sortedBy { it.module.ordre }) {
+            if (d.visiblePour(ContexteModule(profil, droits, enseigne, visibles))) visibles += d.module
         }
-        m += Module.PROFIL
-        return Espace(profil, ordreNavigation(m.sortedBy { it.ordinal }), false, enseigne)
+        val observe = profil == Profil.PERSONNEL && droits.any { it.action == "discipline.observer" }
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */
@@ -109,14 +62,9 @@ object Capacites {
         }
     }
 
-    /** Les actions du quotidien d'abord (appel pour un professeur, absences pour une famille). */
+    /** Les actions du quotidien d'abord (priorité déclarée par le module), « Mon compte » toujours en dernier. */
     private fun ordreNavigation(modules: List<Module>): List<Module> {
-        val prioritaires = listOf(
-            Module.ACCUEIL, Module.APPEL, Module.VIE_SCOLAIRE, Module.ABSENCES,
-            Module.MESSAGERIE, Module.NOTES, Module.EDT, Module.AGENDA, Module.SAISIE_NOTES, Module.SIGNALER,
-        )
-        val tri = modules.sortedBy { mod -> prioritaires.indexOf(mod).let { if (it < 0) Int.MAX_VALUE else it } }
-        // « Mon compte » toujours en dernier.
+        val tri = modules.sortedBy { mod -> RegistreModules.priorite(mod) ?: Int.MAX_VALUE }
         return tri.filter { it != Module.PROFIL } + modules.filter { it == Module.PROFIL }
     }
 }
