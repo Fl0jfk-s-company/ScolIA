@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -1089,12 +1091,3 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 26, lot B2b (2026-12-17)
 **2523** `bourses_b2b_bareme_cycle_relances` (table `brs_bareme` : montant annuel et plafond de ressources indicatif par campagne, cycle et échelon, modifiable tant que la campagne est ouverte, jamais supprimé ; colonne `brs_dossier.cycle` : cycle retenu à l'accord, collège limité à l'échelon 3 ; table `brs_relance` : relances sur dossiers incomplets, ajout seul). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; plage 2520–2539 du socle 26 ; sous 6429 : `MIGRATION_TAG` inchangé.
-
-**6451** `periscolaire_transports_p0_t0` (socle 43, lots P0 et T0 : activités périscolaires, inscriptions et liste d'attente, séances et appel, lignes à facturer, lignes de transport, arrêts, abonnements avec exclusion de chevauchement), numéro haut volontairement ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6451**. Tables avec RLS **+8** (`tests_rls.rs`), registre des données +8. À revérifier libre et à renuméroter si besoin juste avant le versement.
-
-**6452** `periscolaire_transports_p1_p3_t1` (socle 43, lots P1 à P3 et T1 : `appel_id` sur les séances d'activité pour l'appel d'assiduité du socle 12 ; table `ent_transport_avis`, figée, un avis par ligne, jour et nature) ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6452**. Tables avec RLS **+1** (`tests_rls.rs`), registre des données +1. À revérifier libre et à renuméroter si besoin juste avant le versement.
-
-**6453** `periscolaire_remise` (socle 43, lot P2 : remise de l'élève en fin de garderie, fait figé `ent_per_remise`, une par séance et par élève ; l'habilitation vient du socle 4 : titulaires, personnes autorisées à récupérer, interdictions) ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6453**. Tables avec RLS **+1** (`tests_rls.rs`), registre des données +1. À revérifier libre et à renuméroter si besoin juste avant le versement.
-
-**6454** `periscolaire_suppleance` (socle 43, lot P2 : agent suppléant posé sur une séance à venir, trois colonnes sur `ent_per_seance`, clé étrangère vers `ent_agent`) ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6454**. Aucune nouvelle table : RLS et registre inchangés. À revérifier libre et à renuméroter si besoin juste avant le versement.
-**6450** `personnels_p15_planning_service` (socle 6 personnels, lot P15a : postes de service, cycles, exceptions, échanges), numéro haut volontairement (collisions avec les autres fils) ; ajoutée **à la fin** du tableau de `migrate.rs` (règle 38) ; **`MIGRATION_TAG` passe à 6450**. Tables avec RLS **+4** (`tests_rls.rs`), registre des données +4. À revérifier libre et à renuméroter si besoin juste avant le versement.
