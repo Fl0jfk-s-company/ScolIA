@@ -70,7 +70,6 @@ mod examens_certifs_ceremonie;
 mod finances;
 mod finances_comptes;
 pub mod finances_grilles;
-mod personnels_delegations;
 mod frm;
 mod inclusion;
 mod individu;
@@ -84,10 +83,11 @@ mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
 mod paiements_mandats;
-mod structure_lieux;
 mod personnels_annuaire;
+mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
+mod structure_lieux;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
