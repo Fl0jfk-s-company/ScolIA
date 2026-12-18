@@ -1,0 +1,21 @@
+name: PostgreSQL 18 local
+description: >-
+  PostgreSQL 18 installé sur le runner (dépôt PGDG), données en mémoire (tmpfs), authentification « trust »,
+  base ent_ci_test et rôle ent_ci, port 5432. Remplace le conteneur de service : les pulls anonymes de registre
+  échouent (« Data limit exceeded » sur ECR Public, « 429 » sur Docker Hub, 18-12).
+runs:
+  using: composite
+  steps:
+    - name: Installer et démarrer PostgreSQL 18
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo systemctl stop postgresql || true
+        sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+        sudo apt-get install -y --no-install-recommends postgresql-18 >/dev/null
+        sudo pg_dropcluster --stop 18 main 2>/dev/null || true
+        sudo mkdir -p /dev/shm/pg18
+        sudo pg_createcluster 18 ci -d /dev/shm/pg18 -p 5432 --start -- --auth=trust --username=postgres
+        for i in $(seq 1 30); do pg_isready -h 127.0.0.1 -p 5432 && break; sleep 1; done
+        sudo -u postgres psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -c "CREATE ROLE ent_ci SUPERUSER LOGIN" -c "CREATE DATABASE ent_ci_test OWNER ent_ci"
+        psql "postgres://ent_ci@127.0.0.1:5432/ent_ci_test" -c "select version()"
