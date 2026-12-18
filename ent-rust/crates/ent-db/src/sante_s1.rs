@@ -1119,8 +1119,6 @@ mod tests {
                                   "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
                                   "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs"];
-        const TABLES: [&str; 6] = ["ent_san_", "ent_pai", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
-                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs"];
         const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
                                    "ent_contrainte_publiee"];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
