@@ -486,10 +486,10 @@ pub fn valider(r: &Regle) -> Result<(), Vec<String>> {
         }
     }
     match &r.population {
-        Population::Niveau(v) | Population::Regime(v) => {
-            if v.is_empty() || v.chars().count() > 40 || v.chars().any(char::is_control) {
-                f.push("population : valeur invalide".into());
-            }
+        Population::Niveau(v) | Population::Regime(v)
+            if v.is_empty() || v.chars().count() > 40 || v.chars().any(char::is_control) =>
+        {
+            f.push("population : valeur invalide".into());
         }
         _ => {}
     }

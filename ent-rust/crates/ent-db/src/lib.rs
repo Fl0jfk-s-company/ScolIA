@@ -1589,7 +1589,7 @@ mod integration_tests {
         if assert_local_postgres_url(&url).is_err() {
             panic!("ENT_DATABASE_URL must be local — refus de lancer L1 sur un hôte distant");
         }
-        let mut ent = PgEnt::connect(&url).await.expect("connect local");
+        let ent = PgEnt::connect(&url).await.expect("connect local");
         ent.migrate().await.expect("migrate");
         Some(ent)
     }
