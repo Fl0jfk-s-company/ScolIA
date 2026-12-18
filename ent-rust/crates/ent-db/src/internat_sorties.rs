@@ -581,7 +581,7 @@ async fn remise_pour_tx(
     Ok(remise_de(&code, relation))
 }
 
-async fn remise_sql_tx(
+pub(crate) async fn remise_sql_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
@@ -1055,7 +1055,7 @@ impl PgEnt {
 
     /// Le personnel agit sur un élève de sa portée (R-IT30) avec l'une des actions données ; `Forbidden` sinon
     /// (y compris pour un compte sans droit). Un élève protégé caché au tiers répond « introuvable » (E7).
-    async fn personnel_exiger(
+    pub(crate) async fn personnel_exiger(
         &self,
         etab: Uuid,
         actor: Uuid,

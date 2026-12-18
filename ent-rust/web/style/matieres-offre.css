@@ -1,0 +1,11 @@
+/* Matières et offre d'enseignements (socle 5, S5). */
+.mo-filtres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-espace-3, 0.75rem);
+    align-items: flex-end;
+    margin-block: var(--ui-espace-3, 0.75rem);
+}
+.mo-filtres > * {
+    flex: 1 1 14rem;
+}

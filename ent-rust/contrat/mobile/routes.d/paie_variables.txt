@@ -1,0 +1,8 @@
+# Liste blanche des routes de « Mes variables de paie » (socle 49, lots RH4a à RH4c) appelées par les applis.
+# Fixtures dans `contrat/mobile/paie_variables/`. Les formes des réponses sont vérifiées par `ent-types` (test `variables_mobiles`) et décodées par
+# `PaieVariablesTest` (Kotlin) et `PaieVariablesTests` (Swift). Le serveur ne rend que les variables du salarié connecté.
+# Une écriture seulement : contester une variable qui me concerne (la gestion répond, rien n'est modifié sans réponse).
+
+GET /paie/mes-periodes
+GET /paie/periodes/{id}/mes-variables
+POST /paie/variables/{id}/contestation

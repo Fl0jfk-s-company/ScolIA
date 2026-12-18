@@ -17441,7 +17441,7 @@ async function api(path, opts = {}) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
   if (!res.ok) {
-    let msg = (data && (data.error || data.message)) || text || ('HTTP ' + res.status);
+    let msg = (data && (data.error || data.message || data.reponse)) || text || ('HTTP ' + res.status);
     if (typeof msg !== 'string') msg = JSON.stringify(msg);
     if (res.status === 503 && (!navigator.onLine || /hors ligne|offline|indisponible/i.test(msg))) {
       msg = 'Hors ligne — reconnectez le réseau pour charger ou enregistrer des données.';
