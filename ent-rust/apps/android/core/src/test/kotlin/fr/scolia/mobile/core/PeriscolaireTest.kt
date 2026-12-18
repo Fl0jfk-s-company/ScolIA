@@ -99,14 +99,14 @@ class PeriscolaireTest {
     @Test
     fun modules_selon_les_droits() {
         val prof = Capacites.espacePour(me("prof"), listOf(Droit("periscolaire.lire", "etablissement")))
-        assertTrue(prof.contient(Module.PERISCOLAIRE))
-        assertFalse(prof.contient(Module.TRANSPORT))
+        assertTrue(prof.contient(PeriscolaireModules.ACTIVITES))
+        assertFalse(prof.contient(PeriscolaireModules.TRANSPORT))
         val cpe = Capacites.espacePour(me("cpe"), listOf(Droit("transport.lire", "etablissement"), Droit("periscolaire.gerer", "etablissement")))
-        assertTrue(cpe.contient(Module.PERISCOLAIRE) && cpe.contient(Module.TRANSPORT))
+        assertTrue(cpe.contient(PeriscolaireModules.ACTIVITES) && cpe.contient(PeriscolaireModules.TRANSPORT))
         assertEquals(Module.PROFIL, cpe.modules.last(), "« Mon compte » reste en dernier")
         // Élève et famille : jamais ces modules (le serveur refuserait : 403).
-        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(Module.PERISCOLAIRE))
-        assertFalse(Capacites.espacePour(me("eleve"), emptyList()).contient(Module.TRANSPORT))
+        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(PeriscolaireModules.ACTIVITES))
+        assertFalse(Capacites.espacePour(me("eleve"), emptyList()).contient(PeriscolaireModules.TRANSPORT))
     }
 
     @Test
@@ -120,7 +120,7 @@ class PeriscolaireTest {
         assertEquals("Liste d'attente", PeriscolaireFamille.libelleEtat("attente"))
         val s = SeanceFamille("e", "Léa", "Étude", "2026-12-07", "17:00:00", "18:00:00", "annulee")
         assertEquals("Léa · Étude · 17:00–18:00 · ANNULÉE", PeriscolaireFamille.libelleSeance(s))
-        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(Module.ACTIVITES_ENFANT))
+        assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(PeriscolaireModules.ACTIVITES_ENFANT))
     }
 
     @Test

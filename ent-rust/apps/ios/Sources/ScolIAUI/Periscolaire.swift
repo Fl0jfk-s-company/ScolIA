@@ -11,6 +11,10 @@ private func aujourdhuiISO() -> String {
     return f.string(from: Date())
 }
 
+let ecranPeriscolaire = EcranDeclare(.periscolaire) { EcranPeriscolaire(modele: $0.modele) }
+let ecranTransport = EcranDeclare(.transport) { EcranTransport(modele: $0.modele) }
+let ecranActivitesEnfant = EcranDeclare(.activitesEnfant) { EcranActivitesEnfant(modele: $0.modele) }
+
 /// Périscolaire (socle 43, lot P0), miroir de `Periscolaire.kt` (écran) : l'appel d'une séance d'activité (club,
 /// étude, garderie). Créer une activité, inscrire et facturer restent sur le web (D-003) ; le serveur valide l'appel.
 struct EcranPeriscolaire: View {

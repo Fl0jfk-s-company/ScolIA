@@ -41,6 +41,7 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
+import fr.scolia.mobile.core.PeriscolaireModules
 import fr.scolia.mobile.core.AppelActivite
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.InscriptionActivite
@@ -69,6 +70,11 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
+
+/** Déclarations d'écran des modules du périscolaire (une ligne chacune dans [RegistreEcrans]). */
+val ecranPeriscolaire = EcranDeclare(PeriscolaireModules.ACTIVITES) { m, _, _ -> EcranPeriscolaire(m) }
+val ecranTransport = EcranDeclare(PeriscolaireModules.TRANSPORT) { m, _, _ -> EcranTransport(m) }
+val ecranActivitesEnfant = EcranDeclare(PeriscolaireModules.ACTIVITES_ENFANT) { m, _, _ -> EcranActivitesEnfant(m) }
 
 /**
  * Périscolaire (socle 43, lot P0) : l'appel d'une séance d'activité (club, étude, garderie). Créer une activité,
