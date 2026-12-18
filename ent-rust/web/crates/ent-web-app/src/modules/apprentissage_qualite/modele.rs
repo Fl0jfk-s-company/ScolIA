@@ -73,6 +73,20 @@ pub fn campagne_saisie(texte: &str) -> Result<i16, String> {
     }
 }
 
+/// Retour de la convocation des membres d'une instance.
+pub fn texte_convocation(convoquees: usize, ignorees: usize) -> String {
+    let c = match convoquees {
+        0 => "Aucune personne convoquée".to_string(),
+        1 => "1 personne convoquée".to_string(),
+        n => format!("{n} personnes convoquées"),
+    };
+    if ignorees == 0 {
+        format!("{c}.")
+    } else {
+        format!("{c} ; {ignorees} ignorée(s) (déjà convoquée, ou non convocable : élève, responsable d'élève).")
+    }
+}
+
 pub fn libelle_statut_habilitation(statut: &str) -> &'static str {
     match statut {
         "a_deposer" => "À déposer",
@@ -142,6 +156,13 @@ mod tests {
         assert_eq!(texte_ecart(0), "conforme à l'annonce");
         assert_eq!(texte_ecart(-10_000), "100,00 € de moins que l'annonce");
         assert_eq!(texte_ecart(250), "2,50 € de plus que l'annonce");
+    }
+
+    #[test]
+    fn convocation_en_clair() {
+        assert_eq!(texte_convocation(2, 0), "2 personnes convoquées.");
+        assert!(texte_convocation(0, 3).starts_with("Aucune personne convoquée ; 3 ignorée(s)"));
+        assert_eq!(texte_convocation(1, 0), "1 personne convoquée.");
     }
 
     #[test]

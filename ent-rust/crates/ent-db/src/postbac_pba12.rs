@@ -80,6 +80,7 @@ pub struct ReunionPerfectionnement {
     pub reunion_le: NaiveDate,
     pub objet: String,
     pub compte_rendu_objet_id: Option<Uuid>,
+    pub instance_id: Option<Uuid>,
     pub annulee_le: Option<NaiveDate>,
     pub participants: i64,
     pub presents: i64,
@@ -405,6 +406,7 @@ impl PgEnt {
         cfa: Uuid,
         reunion_le: NaiveDate,
         objet: &str,
+        instance: Option<Uuid>,
     ) -> Result<Uuid, EntDbError> {
         self.qualite_exiger(etab, acteur, role).await?;
         let objet = texte(objet, 300, "objet requis (300 caractères au plus)")?;
@@ -423,14 +425,15 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO ent_perfectionnement_reunion (id, etablissement_id, cfa_partenaire_id, reunion_le, objet, cree_par_user_id) \
-             VALUES ($1,$2,$3,$4,$5,$6)",
+            "INSERT INTO ent_perfectionnement_reunion (id, etablissement_id, cfa_partenaire_id, reunion_le, objet, instance_id, cree_par_user_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7)",
         )
         .bind(id)
         .bind(etab)
         .bind(cfa)
         .bind(reunion_le)
         .bind(objet)
+        .bind(instance)
         .bind(acteur)
         .execute(&mut *tx)
         .await
@@ -562,6 +565,53 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Convoque d'un geste les membres en exercice, à la date de la réunion, de l'instance du socle 46 rattachée à la réunion.
+    /// Les personnes déjà convoquées ou non convocables (apprenant, responsable d'élève) sont ignorées et comptées. Rend
+    /// (convoquées, ignorées).
+    pub async fn perfectionnement_convoquer_instance(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        reunion: Uuid,
+        qualite: &str,
+    ) -> Result<(usize, usize), EntDbError> {
+        self.qualite_exiger(etab, acteur, role).await?;
+        if !QUALITES_PARTICIPANT.contains(&qualite) {
+            return Err(refus("qualité inconnue (représentant de l'UFA, enseignant, direction, autre)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(Option<Uuid>, NaiveDate, bool)> = sqlx::query_as(
+            "SELECT instance_id, reunion_le, annulee_le IS NOT NULL FROM ent_perfectionnement_reunion WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(reunion)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let (instance, le, annulee) = r.ok_or_else(introuvable)?;
+        if annulee {
+            return Err(conflit("réunion annulée"));
+        }
+        let instance = instance.ok_or_else(|| refus("cette réunion n'est rattachée à aucune instance"))?;
+        let composition = self.instances_composition(etab, instance, le).await?;
+        let mut vus: Vec<Uuid> = Vec::new();
+        let (mut convoquees, mut ignorees) = (0usize, 0usize);
+        for p in composition.lignes.iter().filter_map(|l| l.personne_id) {
+            if vus.contains(&p) {
+                continue;
+            }
+            vus.push(p);
+            match self.perfectionnement_convoquer(etab, acteur, role, reunion, p, qualite).await {
+                Ok(()) => convoquees += 1,
+                Err(EntDbError::Forbidden) => return Err(EntDbError::Forbidden),
+                Err(_) => ignorees += 1,
+            }
+        }
+        Ok((convoquees, ignorees))
+    }
+
     /// Note la présence d'un participant (présent, excusé, absent) ; modifiable tant que la réunion n'est pas annulée.
     pub async fn perfectionnement_presence(
         &self,
@@ -607,7 +657,7 @@ impl PgEnt {
         self.qualite_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as::<_, ReunionPerfectionnement>(
-            "SELECT r.id, r.cfa_partenaire_id, r.reunion_le, r.objet, r.compte_rendu_objet_id, r.annulee_le, \
+            "SELECT r.id, r.cfa_partenaire_id, r.reunion_le, r.objet, r.compte_rendu_objet_id, r.instance_id, r.annulee_le, \
                     count(p.personne_id) AS participants, count(p.personne_id) FILTER (WHERE p.presence = 'present') AS presents \
              FROM ent_perfectionnement_reunion r \
              LEFT JOIN ent_perfectionnement_participant p ON p.etablissement_id = r.etablissement_id AND p.reunion_id = r.id \

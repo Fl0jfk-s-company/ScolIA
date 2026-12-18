@@ -53,6 +53,8 @@ pub struct ReunionPerfectionnementApi {
     pub reunion_le: NaiveDate,
     pub objet: String,
     pub compte_rendu_objet_id: Option<Uuid>,
+    /// Instance du socle 46 rattachée (facultatif).
+    pub instance_id: Option<Uuid>,
     pub annulee_le: Option<NaiveDate>,
     pub participants: i64,
     pub presents: i64,
@@ -65,6 +67,12 @@ pub struct ParticipantPerfectionnementApi {
     pub prenom: String,
     pub qualite: String,
     pub presence: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConvocationInstanceApi {
+    pub convoquees: usize,
+    pub ignorees: usize,
 }
 
 impl ApiClient {
@@ -175,11 +183,12 @@ impl ApiClient {
         cfa: Uuid,
         reunion_le: NaiveDate,
         objet: &str,
+        instance: Option<Uuid>,
     ) -> Result<Uuid, ApiError> {
         self.appel(
             Methode::Post,
             "/apprentissage/conseil/reunions",
-            Some(serde_json::json!({ "cfa_partenaire_id": cfa, "reunion_le": reunion_le, "objet": objet })),
+            Some(serde_json::json!({ "cfa_partenaire_id": cfa, "reunion_le": reunion_le, "objet": objet, "instance_id": instance })),
         )
         .await
     }
@@ -233,6 +242,20 @@ impl ApiClient {
             Methode::Post,
             &format!("/apprentissage/conseil/reunions/{reunion}/participants"),
             Some(serde_json::json!({ "personne_id": personne, "qualite": qualite })),
+        )
+        .await
+    }
+
+    /// Convoque les membres en exercice de l'instance rattachée ; rend (convoquées, ignorées).
+    pub async fn conseil_convoquer_instance(
+        &self,
+        reunion: Uuid,
+        qualite: &str,
+    ) -> Result<ConvocationInstanceApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/conseil/reunions/{reunion}/convoquer-instance"),
+            Some(serde_json::json!({ "qualite": qualite })),
         )
         .await
     }

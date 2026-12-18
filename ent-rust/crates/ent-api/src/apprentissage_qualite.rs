@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/conseil/reunions/{id}/completer", post(reunion_completer))
         .route("/apprentissage/conseil/reunions/{id}/annuler", post(reunion_annuler))
         .route("/apprentissage/conseil/reunions/{id}/participants", get(participants).post(convoquer))
+        .route("/apprentissage/conseil/reunions/{id}/convoquer-instance", post(convoquer_instance))
         .route("/apprentissage/conseil/reunions/{id}/presence", post(presence))
 }
 
@@ -159,7 +160,7 @@ async fn reunions(State(st): State<AppState>, s: EntSession, Query(q): Query<Reu
     Ok(Json(json!(v
         .into_iter()
         .map(|r| json!({"id": r.id, "cfa_partenaire_id": r.cfa_partenaire_id, "reunion_le": r.reunion_le, "objet": r.objet,
-            "compte_rendu_objet_id": r.compte_rendu_objet_id, "annulee_le": r.annulee_le, "participants": r.participants, "presents": r.presents}))
+            "compte_rendu_objet_id": r.compte_rendu_objet_id, "instance_id": r.instance_id, "annulee_le": r.annulee_le, "participants": r.participants, "presents": r.presents}))
         .collect::<Vec<_>>())))
 }
 
@@ -168,12 +169,13 @@ struct ReunionBody {
     cfa_partenaire_id: Uuid,
     reunion_le: NaiveDate,
     objet: String,
+    instance_id: Option<Uuid>,
 }
 
 async fn reunion_creer(State(st): State<AppState>, s: EntSession, Json(b): Json<ReunionBody>) -> Res<(StatusCode, Json<Uuid>)> {
     let id = st
         .ent
-        .perfectionnement_reunion_creer(s.etablissement_id, s.user_id, &s.role, b.cfa_partenaire_id, b.reunion_le, &b.objet)
+        .perfectionnement_reunion_creer(s.etablissement_id, s.user_id, &s.role, b.cfa_partenaire_id, b.reunion_le, &b.objet, b.instance_id)
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -240,4 +242,18 @@ async fn presence(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct QualiteBody {
+    qualite: String,
+}
+
+async fn convoquer_instance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<QualiteBody>) -> Res<Json<Value>> {
+    let (convoquees, ignorees) = st
+        .ent
+        .perfectionnement_convoquer_instance(s.etablissement_id, s.user_id, &s.role, id, &b.qualite)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(json!({"convoquees": convoquees, "ignorees": ignorees})))
 }

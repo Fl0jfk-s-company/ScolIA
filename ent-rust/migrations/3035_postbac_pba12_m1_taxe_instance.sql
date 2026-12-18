@@ -1,4 +1,4 @@
--- 3035 — Socle 51, lot PBA12-M1 : taxe d'apprentissage (habilitation annuelle, versements annoncés et reçus) et participation de
+-- 3035 — Socle 51, lot PBA12-M1 (dépend de 2921, instances du socle 46) : taxe d'apprentissage (habilitation annuelle, versements annoncés et reçus) et participation de
 -- l'UFA au conseil de perfectionnement du CFA partenaire (réunions, participants, présence). Valable quel que soit le modèle
 -- (L6241-5) ; les parties M2 de PBA12 (Qualiopi, BPF, SIFA) ne sont pas ici. R-PBA38 : AUCUNE donnée d'apprenant dans ces tables.
 -- Additive et rejouable ; sans colonne JSON ni tableau ; les fonctions fixent leur `search_path`.
@@ -58,13 +58,17 @@ CREATE TABLE IF NOT EXISTS public.ent_perfectionnement_reunion (
     reunion_le DATE NOT NULL,
     objet TEXT NOT NULL CHECK (char_length(btrim(objet)) BETWEEN 1 AND 300),
     compte_rendu_objet_id UUID,
+    -- Instance du socle 46 (facultatif) : ses membres en exercice à la date de la réunion peuvent être convoqués d'un geste.
+    instance_id UUID,
     annulee_le DATE,
     annulee_par_user_id UUID,
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_perfectionnement_reunion_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_perfectionnement_reunion_cfa_fk FOREIGN KEY (etablissement_id, cfa_partenaire_id)
-        REFERENCES public.ent_cfa_partenaire (etablissement_id, id) ON DELETE RESTRICT
+        REFERENCES public.ent_cfa_partenaire (etablissement_id, id) ON DELETE RESTRICT,
+    CONSTRAINT ent_perfectionnement_reunion_instance_fk FOREIGN KEY (etablissement_id, instance_id)
+        REFERENCES public.ent_instance (etablissement_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS ent_perfectionnement_reunion_date_idx ON public.ent_perfectionnement_reunion (etablissement_id, reunion_le);
 
@@ -142,7 +146,8 @@ BEGIN
         RAISE EXCEPTION 'une réunion du conseil de perfectionnement ne se supprime pas (elle s''annule)';
     END IF;
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.etablissement_id IS DISTINCT FROM OLD.etablissement_id
-       OR NEW.cfa_partenaire_id IS DISTINCT FROM OLD.cfa_partenaire_id OR NEW.reunion_le IS DISTINCT FROM OLD.reunion_le THEN
+       OR NEW.cfa_partenaire_id IS DISTINCT FROM OLD.cfa_partenaire_id OR NEW.reunion_le IS DISTINCT FROM OLD.reunion_le
+       OR NEW.instance_id IS DISTINCT FROM OLD.instance_id THEN
         RAISE EXCEPTION 'réunion : CFA et date ne se réécrivent pas (annuler puis recréer)';
     END IF;
     IF OLD.annulee_le IS NOT NULL AND NEW.annulee_le IS DISTINCT FROM OLD.annulee_le THEN

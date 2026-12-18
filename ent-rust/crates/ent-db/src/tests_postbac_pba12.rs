@@ -2,6 +2,7 @@
 //! Scénarios contre la base locale de test (feature `labo`).
 
 use super::*;
+use crate::instances_dem0::{AjouterSiege, CreerInstance, SaisirMandat};
 use crate::postbac_pba12::NouveauVersement;
 use crate::postbac_pba2::{NouveauCfa, NouvelleUnite};
 use crate::tests_paie_rh1::donner;
@@ -171,13 +172,15 @@ async fn conseil_de_perfectionnement_du_cfa_partenaire() {
 
     assert!(matches!(ent.perfectionnement_reunions(etab, cast.parent_lea.user_id, "parent", None).await, Err(EntDbError::Forbidden)));
     let le = aujourdhui() + Duration::days(20);
-    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa_sans_ufa, le, "Bilan").await.is_err(), "CFA sans UFA partenaire");
-    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", Uuid::new_v4(), le, "Bilan").await.is_err());
-    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa, le, "   ").await.is_err(), "objet vide");
-    let r = ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa, le, "Bilan de l'année").await.unwrap();
+    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa_sans_ufa, le, "Bilan", None).await.is_err(), "CFA sans UFA partenaire");
+    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", Uuid::new_v4(), le, "Bilan", None).await.is_err());
+    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa, le, "   ", None).await.is_err(), "objet vide");
+    let r = ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa, le, "Bilan de l'année", None).await.unwrap();
 
     let p1 = personne(&ent, etab, "Durand").await;
     let p2 = personne(&ent, etab, "Bernard").await;
+    assert!(ent.perfectionnement_convoquer_instance(etab, dir, "direction", r, "autre").await.is_err(), "réunion sans instance");
+    assert!(ent.perfectionnement_reunion_creer(etab, dir, "direction", cfa, le, "Avec instance", Some(Uuid::new_v4())).await.is_err(), "instance inconnue");
     assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, p1, "invité").await.is_err(), "qualité inconnue");
     assert!(ent.perfectionnement_convoquer(etab, dir, "direction", r, Uuid::new_v4(), "enseignant").await.is_err(), "personne inconnue");
     // R-PBA38 : la personne qui représente un élève n'est pas convocable.
@@ -237,4 +240,97 @@ async fn conseil_de_perfectionnement_du_cfa_partenaire() {
     assert!(ent.perfectionnement_reunion_completer(etab, dir, "direction", r, "x", None).await.is_err());
     assert!(sqlx::query("UPDATE ent_perfectionnement_reunion SET reunion_le = reunion_le + 1 WHERE id = $1").bind(r).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_perfectionnement_reunion WHERE id = $1").bind(r).execute(ent.pool_verif()).await.is_err());
+}
+
+#[tokio::test]
+async fn reunion_rattachee_a_une_instance_du_socle_46() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["postbac.unites"]).await;
+    let annee = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, DATE '2026-09-01', DATE '2027-08-31')")
+        .bind(annee)
+        .bind(etab)
+        .bind(format!("PBA12-{annee}"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let instance = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: None, libelle: Some("Conseil de perfectionnement".into()), annee_id: annee, du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(), au: None })
+        .await
+        .unwrap();
+    let mut sieges = Vec::new();
+    for _ in 0..3 {
+        sieges.push(
+            ent.instance_siege_ajouter_for_actor(etab, dir, "direction", instance.id, AjouterSiege { college_code: None, qualite: None, titulaire_siege_id: None, voix: None, libelle: None })
+                .await
+                .unwrap(),
+        );
+    }
+    let membre_a = personne(&ent, etab, "Membre A").await;
+    let membre_b = personne(&ent, etab, "Membre B").await;
+    // Une personne qui représente un élève siège à l'instance mais n'est jamais convoquée ici (R-PBA38).
+    let eleve = cast.eleve_lea_id;
+    let p_eleve = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, eleve_id) VALUES ($1,$2,'Delegue',$3) ON CONFLICT DO NOTHING")
+        .bind(p_eleve)
+        .bind(etab)
+        .bind(eleve)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (p_eleve,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    for (siege, p) in sieges.iter().zip([membre_a, membre_b, p_eleve]) {
+        ent.mandat_saisir_for_actor(
+            etab,
+            dir,
+            "direction",
+            SaisirMandat { siege_id: siege.id, personne_id: p, fondement: "designation".into(), du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(), au_prevu: None, designant: Some("Direction".into()), piece_id: None },
+        )
+        .await
+        .unwrap();
+    }
+
+    let cfa = ent
+        .cfa_declarer(etab, dir, "direction", &NouveauCfa { raison_sociale: "CFA Est".into(), siret: siret_valide(), uai: None, contact_nom: None, contact_courriel: None })
+        .await
+        .unwrap();
+    ent.unite_creer(
+        etab,
+        dir,
+        "direction",
+        &NouvelleUnite {
+            nature: "ufa".into(),
+            code: format!("U{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase()),
+            libelle: "UFA".into(),
+            formation_code: None,
+            modele: None,
+            cfa_partenaire_id: Some(cfa),
+            numero_declaration_activite: None,
+            du: aujourdhui() - Duration::days(30),
+        },
+    )
+    .await
+    .unwrap();
+    let r = ent
+        .perfectionnement_reunion_creer(etab, dir, "direction", cfa, aujourdhui() + Duration::days(15), "Bilan", Some(instance.id))
+        .await
+        .unwrap();
+    assert!(matches!(ent.perfectionnement_convoquer_instance(etab, cast.parent_lea.user_id, "parent", r, "autre").await, Err(EntDbError::Forbidden)));
+    assert!(ent.perfectionnement_convoquer_instance(etab, dir, "direction", r, "invité").await.is_err());
+    assert_eq!(ent.perfectionnement_convoquer_instance(etab, dir, "direction", r, "autre").await.unwrap(), (2, 1), "deux membres convoqués, le délégué élève ignoré");
+    assert_eq!(ent.perfectionnement_convoquer_instance(etab, dir, "direction", r, "autre").await.unwrap(), (0, 3), "rejeu : plus rien à convoquer");
+    let ps = ent.perfectionnement_participants(etab, dir, "direction", r).await.unwrap();
+    assert_eq!(ps.len(), 2);
+    assert!(ps.iter().all(|p| p.presence == "convoque"));
+    let l = ent.perfectionnement_reunions(etab, dir, "direction", Some(cfa)).await.unwrap();
+    assert_eq!(l[0].instance_id, Some(instance.id));
+    // Le rattachement ne se réécrit pas.
+    assert!(sqlx::query("UPDATE ent_perfectionnement_reunion SET instance_id = NULL WHERE id = $1").bind(r).execute(ent.pool_verif()).await.is_err());
 }

@@ -25,7 +25,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     campagne_saisie, centimes_en_texte, libelle_presence, libelle_qualite,
-    libelle_statut_habilitation, montant_saisi, texte_ecart,
+    libelle_statut_habilitation, montant_saisi, texte_convocation, texte_ecart,
 };
 
 pub const ADRESSE_APPRENTISSAGE_QUALITE: &str = "/web/apprentissage/qualite";
@@ -398,6 +398,7 @@ fn Conseil() -> impl IntoView {
     let cfa = RwSignal::new(String::new());
     let jour = RwSignal::new(String::new());
     let objet = RwSignal::new(String::new());
+    let instance = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let creer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -413,10 +414,14 @@ fn Conseil() -> impl IntoView {
         if o.trim().is_empty() {
             return erreur.set(Some("L'objet de la réunion est obligatoire.".to_string()));
         }
+        let i = match uuid_optionnel(&instance.get_untracked()) {
+            Ok(i) => i,
+            Err(m) => return erreur.set(Some(m)),
+        };
         erreur.set(None);
         ecr.lancer(async move {
             session::client()
-                .conseil_creer_reunion(c, d, o.trim())
+                .conseil_creer_reunion(c, d, o.trim(), i)
                 .await?;
             Ok("Réunion créée.".to_string())
         });
@@ -430,6 +435,7 @@ fn Conseil() -> impl IntoView {
                 <ChampTexte id="cs-cfa" libelle="Identifiant du CFA partenaire" valeur=cfa requis=true aide="Copié depuis la page des unités ; le CFA doit être partenaire d'une UFA de l'établissement."/>
                 <ChampTexte id="cs-j" libelle="Date de la réunion" valeur=jour requis=true aide="AAAA-MM-JJ"/>
                 <ChampTexte id="cs-o" libelle="Objet" valeur=objet requis=true aide="300 caractères au plus."/>
+                <ChampTexte id="cs-i" libelle="Identifiant de l'instance (socle instances)" valeur=instance aide="Facultatif ; permet de convoquer d'un geste les membres en exercice de l'instance."/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecr.en_cours>"Créer la réunion"</Bouton></div>
             </form>
@@ -453,6 +459,7 @@ fn UneReunion(
     let id = reunion.id;
     let annulee = reunion.annulee_le.is_some();
     let confirmer = RwSignal::new(false);
+    let instance = reunion.instance_id;
     let objet = RwSignal::new(reunion.objet.clone());
     let piece_cr = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -486,6 +493,16 @@ fn UneReunion(
             </h3>
             {reunion.compte_rendu_objet_id.map(|_| view! { <p>"Compte rendu déposé."</p> })}
             <Participants reunion=id annulee=annulee rafraichir=rafraichir/>
+            {(instance.is_some() && !annulee).then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            let r = session::client().conseil_convoquer_instance(id, "autre").await?;
+                            Ok(texte_convocation(r.convoquees, r.ignorees))
+                        });
+                    })>"Convoquer les membres de l'instance"</Bouton>
+                </div>
+            })}
             {(!annulee).then(|| view! {
                 <details>
                     <summary>"Compléter la réunion"</summary>
