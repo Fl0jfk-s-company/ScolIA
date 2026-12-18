@@ -105,6 +105,8 @@ pub struct BilanPassagesQuotidiens {
     pub pai_soins_suspendus: usize,
     /// Avis « PAI à renouveler » émis (socle 34, lot S3b : échéance à J-30, une fois par date).
     pub pai_a_renouveler: usize,
+    /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
+    pub regie_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -121,6 +123,7 @@ impl BilanPassagesQuotidiens {
         self.trousses_a_renouveler += autre.trousses_a_renouveler;
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
+        self.regie_relances += autre.regie_relances;
         self.erreurs += autre.erreurs;
     }
 }
@@ -317,6 +320,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : jour de l'établissement illisible");
+            }
+        }
+        // Socle 48, CG4b (CGA-187) : relance des régisseurs dont un justificatif manque après le délai (24 h entre deux relances).
+        match self.cg_relancer_retards_regie_systeme(etab, Utc::now()).await {
+            Ok(r) => b.regie_relances += r.nb_relancees as usize,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de la régie d'avances en échec");
             }
         }
         for (famille, compteur) in [(&PHOTOS, &mut b.photos_orphelines), (&EXPORTS_ARGENT, &mut b.exports_orphelins)] {

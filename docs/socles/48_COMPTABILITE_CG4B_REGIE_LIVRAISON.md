@@ -23,9 +23,13 @@ Sources : `conceptions/LOTS_COMPTA_FICHES_CODE.md` §CG4b, `48_COMPTABILITE.md` 
 ## Web
 `/web/comptabilite/regie` (entrée « Régie d'avances » pour `regie.gerer` ou `regie.depenser`) : régies et soldes en phrases, alertes (retard, refus, reconstitution), création, mouvements d'avance, clôture, saisie de dépense avec photo (champ fichier avec capture), dépôt du justificatif, décisions du comptable, relance des retards.
 
+## Planification et mobile
+- **Relances quotidiennes** : `cg_relancer_retards_regie_systeme` est appelée par le planificateur horaire existant (`passages_quotidiens_etablissement_a`, compteur `regie_relances` du bilan) ; trois relances au plus, espacées de 24 h, donc idempotent d'un passage à l'autre.
+- **Mobile** (Android et iOS, ordre d'affichage 250) : module « Régie d'avances » visible du personnel qui détient `regie.depenser` ; liste de la régie et des dépenses, saisie d'une dépense (montant, objet, commerçant, date du jour) avec photo du ticket facultative, dépôt ou remplacement de la photo du justificatif, clé d'idempotence par saisie. Contrat : `contrat/mobile/routes.d/regie_avances.txt` et fixtures `contrat/mobile/regie_avances/`.
+
 ## Hors lot
-- **Mobile** : la photo d'un justificatif au téléphone relève du lot CG-M1 (tronc commun de la comptabilité mobile, non codé) ; l'écran web accepte déjà la capture photo depuis un navigateur mobile. Aucun client Kotlin ou Swift ajouté ici.
-- Planification effective de la relance (la fonction système existe, son déclenchement quotidien n'est pas câblé) ; rapprochement des tickets par OCR ; régie publique (CG12) ; compte de charge proposé automatiquement à partir de l'objet.
+- Mobile hors régisseur : création, avance, validation et clôture restent sur le web (D-003) ; le tronc commun de la comptabilité mobile (CG-M1) reste à coder.
+- Rapprochement des tickets par OCR ; régie publique (CG12) ; compte de charge proposé automatiquement à partir de l'objet.
 
 ## Limites connues (contre-revue)
 - Le motif d'un refus est écrasé si la dépense est ensuite régularisée ou annulée (le journal des gestes n'accepte que des codes) : à conserver par une colonne dédiée.
@@ -34,4 +38,4 @@ Sources : `conceptions/LOTS_COMPTA_FICHES_CODE.md` §CG4b, `48_COMPTABILITE.md` 
 - Un gestionnaire qui est aussi régisseur ne valide, ne régularise ni n'annule sa propre dépense ; le régisseur n'annule plus une dépense sans justificatif passé le délai.
 
 ## Vérifications
-3 scénarios labo et 5 tests unitaires serveur, 8 tests web, 72 tests de droits, Clippy `-D warnings` serveur et web propres. Non exécuté : suite complète d'`ent-db`, build wasm, mobile.
+3 scénarios labo et 5 tests unitaires serveur, 8 tests web, 72 tests de droits, Clippy `-D warnings` serveur et web propres. Non exécuté : suite complète d'`ent-db`, build wasm, tests Kotlin et Swift (pas de Gradle ni de Xcode ici ; relus contre les écrans voisins).
