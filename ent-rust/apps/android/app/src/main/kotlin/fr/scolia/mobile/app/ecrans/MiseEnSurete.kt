@@ -1,0 +1,240 @@
+package fr.scolia.mobile.app.ecrans
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
+import fr.scolia.mobile.app.ui.MessageErreur
+import fr.scolia.mobile.app.ui.MiseAJour
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.AlerteSurete
+import fr.scolia.mobile.core.DeclencherAlerteBody
+import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MiseEnSurete
+import fr.scolia.mobile.core.PointageAlerteBody
+import fr.scolia.mobile.core.PresentsAlerte
+import fr.scolia.mobile.core.alerteOuverte
+import fr.scolia.mobile.core.declencherAlerte
+import fr.scolia.mobile.core.ficheEleve
+import fr.scolia.mobile.core.leverAlerte
+import fr.scolia.mobile.core.pointerAlerte
+import fr.scolia.mobile.core.presentsAlerte
+import kotlinx.coroutines.launch
+
+/** Déclaration de l'écran du module « Mise en sûreté » (une ligne dans [RegistreEcrans]). */
+val ecranMiseEnSurete = EcranDeclare(MiseEnSurete.MODULE) { m, _, _ -> EcranMiseEnSurete(m) }
+
+private class EtatAlerte(val alerte: AlerteSurete?, val presents: PresentsAlerte?)
+
+/** Ce que la personne doit confirmer avant l'envoi. */
+private sealed interface Geste {
+    data class Declencher(val corps: DeclencherAlerteBody) : Geste
+    data class Lever(val alerte: AlerteSurete) : Geste
+    data class Pointer(val corps: PointageAlerteBody, val nom: String) : Geste
+}
+
+/**
+ * Accueil et sûreté (socle 14, AC4a), alerte de mise en sûreté : déclencher (réelle ou exercice, jamais confondus), voir qui
+ * est là, pointer les élèves « en sécurité » ou « manquant », lever. Le serveur décide de tout (droit, une seule alerte
+ * ouverte, heures). Lecture directe, aucune copie hors ligne ; chaque écriture passe par une confirmation. Les noms d'élèves
+ * se lisent un à un avec les droits de la personne et restent en mémoire.
+ */
+@Composable
+fun EcranMiseEnSurete(modele: AppModele) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    var kind by remember { mutableStateOf(MiseEnSurete.KINDS.first()) }
+    var exercice by remember { mutableStateOf(false) }
+    var geste by remember { mutableStateOf<Geste?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    val noms = remember { mutableStateMapOf<String, String?>() }
+    val portee = rememberCoroutineScope()
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Mise en sûreté")
+        info?.let {
+            Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("surete-info")) { Text(it, Modifier.padding(16.dp)) }
+        }
+        MessageErreur(erreur)
+        Chargeur(version, modele::sessionPerdue, {
+            val a = client.alerteOuverte()
+            // Levée entre les deux lectures : le serveur répond 409 aux présents, l'état « aucune alerte » est alors le bon.
+            val p = a?.let { try { client.presentsAlerte() } catch (e: ErreurApi.Refus) { if (e.statut == 409) null else throw e } }
+            Lecture(if (a != null && p == null) EtatAlerte(null, null) else EtatAlerte(a, p), false, System.currentTimeMillis())
+        }) { etat, recharger ->
+            val alerte = etat.alerte
+            if (alerte == null) {
+                Text("Aucune alerte en cours.", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("surete-aucune"))
+                Column(Modifier.selectableGroup()) {
+                    MiseEnSurete.KINDS.forEach { k ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = kind == k, role = Role.RadioButton, onClick = { kind = k }),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = kind == k, onClick = null)
+                            Text(MiseEnSurete.libelleKind(k), Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = exercice, onCheckedChange = { exercice = it }, modifier = Modifier.testTag("surete-exercice"))
+                    Text("Exercice (pas une alerte réelle)", Modifier.padding(start = 8.dp))
+                }
+                Button(
+                    onClick = { erreur = null; info = null; geste = Geste.Declencher(DeclencherAlerteBody(kind, exercice)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("surete-declencher"),
+                ) { Text(if (exercice) "Lancer l'exercice" else "Déclencher l'alerte") }
+            } else {
+                Text(
+                    "${MiseEnSurete.titre(alerte)} depuis ${MiseEnSurete.heure(alerte.declencheeLe)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("surete-en-cours"),
+                )
+                etat.presents?.let { p ->
+                    Text(MiseEnSurete.resume(p), modifier = Modifier.testTag("surete-resume"))
+                    val ids = p.aChercher.take(MAX_NOMS)
+                    LaunchedEffect(ids) {
+                        // Sans droit de lecture du nom (403, 404) : référence courte. Autre échec : on réessaiera, rien n'est mémorisé.
+                        ids.filter { it !in noms }.forEach { id ->
+                            try {
+                                noms[id] = client.ficheEleve(id).let { "${it.prenom} ${it.nom}" }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: ErreurApi.Interdit) {
+                                noms[id] = null
+                            } catch (e: ErreurApi.Introuvable) {
+                                noms[id] = null
+                            } catch (e: Exception) {
+                                // réessai au prochain rechargement
+                            }
+                        }
+                    }
+                    if (p.aChercher.isEmpty()) Text(MiseEnSurete.messageListeVide(p), Modifier.testTag("surete-liste-vide"))
+                    else Titre("À chercher")
+                    ids.forEach { id ->
+                        val nom = MiseEnSurete.nomOuReference(id, noms[id])
+                        Text(nom)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiseEnSurete.STATUTS_POINTAGE.forEach { s ->
+                                OutlinedButton(
+                                    onClick = { erreur = null; geste = Geste.Pointer(PointageAlerteBody(id, s), nom) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("surete-pointer-$s-$id"),
+                                ) { Text(MiseEnSurete.libelleStatut(s)) }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                    if (p.aChercher.size > ids.size) Text("Et ${p.aChercher.size - ids.size} autres : voir la liste complète sur le web.")
+                }
+                Button(
+                    onClick = { erreur = null; info = null; geste = Geste.Lever(alerte) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("surete-lever"),
+                ) { Text("Lever l'alerte") }
+            }
+            TextButton(onClick = recharger, modifier = Modifier.heightIn(min = 48.dp)) { Text("Actualiser") }
+        }
+    }
+
+    geste?.let { g ->
+        val (titre, texte, bouton) = when (g) {
+            is Geste.Declencher -> Triple(MiseEnSurete.questionDeclencher(g.corps), MiseEnSurete.avertissementDeclencher(g.corps), if (g.corps.exercice) "Lancer l'exercice" else "Déclencher")
+            is Geste.Lever -> Triple("Lever l'alerte ?", "${MiseEnSurete.titre(g.alerte)}. Une alerte levée ne se rouvre pas : il faudrait en déclencher une nouvelle.", "Lever l'alerte")
+            is Geste.Pointer -> Triple("${g.nom} : ${MiseEnSurete.libelleStatut(g.corps.statut).lowercase()} ?", "Le pointage est enregistré avec votre nom et l'heure.", MiseEnSurete.libelleStatut(g.corps.statut))
+        }
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { if (!envoi) geste = null },
+            title = { Text(titre) },
+            text = { Text(texte) },
+            confirmButton = {
+                TextButton(
+                    enabled = !envoi,
+                    modifier = Modifier.testTag("surete-confirmer"),
+                    onClick = {
+                        envoi = true
+                        portee.launch {
+                            erreur = null
+                            try {
+                                when (g) {
+                                    is Geste.Declencher -> {
+                                        val a = modele.cles.executer(MiseEnSurete.intentionDeclencher(g.corps), MiseEnSurete.FAMILLE_DECLENCHER) { k -> client.declencherAlerte(g.corps, k) }
+                                        info = MiseEnSurete.infoDeclenchee(a)
+                                    }
+                                    is Geste.Lever -> {
+                                        modele.cles.executer(MiseEnSurete.intentionLever(g.alerte.id)) { k -> client.leverAlerte(g.alerte.id, k) }
+                                        info = "Alerte levée."
+                                        noms.clear()
+                                    }
+                                    is Geste.Pointer -> {
+                                        modele.cles.executer(MiseEnSurete.intentionPointer(g.corps), MiseEnSurete.famillePointer(g.corps)) { k -> client.pointerAlerte(g.corps, k) }
+                                        info = "${g.nom} : ${MiseEnSurete.libelleStatut(g.corps.statut).lowercase()}."
+                                    }
+                                }
+                                version++
+                            } catch (e: ErreurApi.NonAuthentifie) {
+                                modele.sessionPerdue()
+                            } catch (e: ErreurApi.AppliTropAncienne) {
+                                MiseAJour.exiger(e.message)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: ErreurApi.HorsLigne) {
+                                erreur = MiseEnSurete.MESSAGE_COUPURE
+                                version++
+                            } catch (e: Exception) {
+                                // « Une alerte est déjà ouverte », droit retiré : message du serveur, puis état relu.
+                                erreur = e.message
+                                version++
+                            } finally {
+                                envoi = false
+                                geste = null
+                            }
+                        }
+                    },
+                ) { Text(bouton) }
+            },
+            dismissButton = { TextButton(enabled = !envoi, onClick = { geste = null }) { Text("Annuler") } },
+        )
+    }
+}
+
+/** Au plus ce nombre de noms demandés d'un coup : le reste se lit sur le web. */
+private const val MAX_NOMS = 40

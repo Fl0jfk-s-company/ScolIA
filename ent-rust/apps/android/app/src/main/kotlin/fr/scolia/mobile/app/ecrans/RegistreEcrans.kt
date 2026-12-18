@@ -28,6 +28,7 @@ object RegistreEcrans {
         ecranInternatFamille,
         ecranInternatNuit,
         ecranParler,
+        ecranMiseEnSurete,
         ecranSuiviPersonnel,
         ecranPersonnesAutorisees,
         ecranSorties,
