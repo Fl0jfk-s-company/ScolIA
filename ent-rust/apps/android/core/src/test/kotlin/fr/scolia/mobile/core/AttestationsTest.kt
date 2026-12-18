@@ -33,9 +33,9 @@ class AttestationsTest {
         assertEquals(2, l.size)
         val a = Attestations.ordonnees(l).first()
         assertEquals("A000007", a.numero)
-        assertEquals("Attestation de paiement A000007 · 300,00 €", Attestations.titre(a))
+        assertEquals("Attestation de paiement A000007 · 300,00\u00A0€", Attestations.titre(a))
         assertEquals("Du 01/09/2026 au 31/12/2026", Attestations.periode(a))
-        assertEquals("Léa · Cantine : 300,00 €", Attestations.libelleLigne(a.lignes.single()))
+        assertEquals("Léa · Cantine : 300,00\u00A0€", Attestations.libelleLigne(a.lignes.single()))
         assertNull(Attestations.alerteConformite(a))
         assertTrue(Attestations.alerteConformite(l.first { it.numero == "A000003" })!!.contains("empreinte"))
     }
