@@ -140,7 +140,7 @@ private fun VisionneuseDocument(modele: AppModele, doc: LigneCoffre, retour: () 
 private const val PAGES_MAX = 40
 
 /** Rendu en mémoire : le fichier temporaire (exigé par `PdfRenderer`) vit dans le cache privé et est supprimé aussitôt lu. */
-private fun rendre(contexte: Context, octets: ByteArray, largeur: Int): List<Bitmap> {
+internal fun rendre(contexte: Context, octets: ByteArray, largeur: Int): List<Bitmap> {
     val f = File.createTempFile("coffre", ".pdf", contexte.cacheDir)
     try {
         f.writeBytes(octets)

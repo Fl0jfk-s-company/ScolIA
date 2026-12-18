@@ -40,6 +40,7 @@ pub fn PageBoursesFamille() -> impl IntoView {
             }
         }}
         <AidesFamille/>
+        <FondsFamille/>
     }
 }
 
@@ -93,6 +94,41 @@ fn AidesFamille() -> impl IntoView {
                         }).collect_view()}
                         {a.aides_locales.into_iter().map(|l| view! {
                             <li>{format!("{} — {} ({}, {}) {} : ", l.eleve_prenom, l.dispositif_libelle, l.financeur_libelle, l.cible_libelle, l.annee_scolaire)}<strong>{euros(l.montant_centimes)}</strong></li>
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Demandes au fonds social et au fonds des cantines (lecture seule) : état, somme et motif codé, jamais l'avis de la commission.
+#[component]
+fn FondsFamille() -> impl IntoView {
+    let demandes =
+        LocalResource::new(|| async { session::client().bourses_mes_demandes_fonds().await });
+    view! {
+        {move || match demandes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="pile carte" aria-labelledby="brs-fonds-famille">
+                    <h2 id="brs-fonds-famille" class="vs-section-titre">"Aides du fonds social et des cantines"</h2>
+                    <ul>
+                        {l.into_iter().map(|d| {
+                            let etat = match d.etat.as_str() {
+                                "en_cours" => "En cours d'examen",
+                                "accordee" => "Accordée",
+                                "refusee" => "Refusée",
+                                _ => "Annulée",
+                            };
+                            let somme = match d.montant_accorde_centimes {
+                                Some(m) => format!(" : {}", euros(m)),
+                                None => String::new(),
+                            };
+                            let motif = d.motif_libelle.map(|m| format!(" ({m})")).unwrap_or_default();
+                            view! {
+                                <li>{format!("{} — {}, {} {} · réf. {} · {}{}{}", d.eleve_prenom, d.nature_libelle, d.cible_libelle, d.annee_scolaire, d.reference, etat, somme, motif)}</li>
+                            }
                         }).collect_view()}
                     </ul>
                 </section>

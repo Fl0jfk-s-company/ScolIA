@@ -818,3 +818,92 @@ pub struct PrecontroleDto {
     pub manques: Vec<String>,
     pub parametres_absents: Vec<ParametreAbsentDto>,
 }
+
+#[cfg(test)]
+mod variables_mobiles {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(nom: &str) -> serde_json::Value {
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/paie_variables/{nom}.json"));
+        serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")))
+            .unwrap()
+    }
+
+    fn u(c: char) -> Uuid {
+        Uuid::parse_str(&format!(
+            "{0}-{1}-{1}-{1}-{2}",
+            c.to_string().repeat(8),
+            c.to_string().repeat(4),
+            c.to_string().repeat(12),
+        ))
+        .unwrap()
+    }
+
+    fn d(a: i32, m: u32, j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(a, m, j).unwrap()
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let periodes = vec![
+            PeriodeDto {
+                id: u('1'),
+                employeur_id: u('2'),
+                mois: d(2026, 12, 1),
+                etat: "ouverte".into(),
+            },
+            PeriodeDto {
+                id: u('3'),
+                employeur_id: u('2'),
+                mois: d(2026, 11, 1),
+                etat: "arretee".into(),
+            },
+        ];
+        assert_eq!(
+            serde_json::to_value(&periodes).unwrap(),
+            fixture("periodes")
+        );
+        let variables = vec![
+            VariableDto {
+                id: u('4'),
+                salarie_id: u('5'),
+                rubrique_code: "heure_supplementaire".into(),
+                rubrique_libelle: "Heures supplémentaires".into(),
+                unite: "heure".into(),
+                quantite: 1500,
+                mois_fait: d(2026, 12, 1),
+                regularisation: false,
+                source_type: "rh_heure".into(),
+                etat: "validee".into(),
+            },
+            VariableDto {
+                id: u('6'),
+                salarie_id: u('5'),
+                rubrique_code: "retenue".into(),
+                rubrique_libelle: "Retenue".into(),
+                unite: "centimes".into(),
+                quantite: -3000,
+                mois_fait: d(2026, 12, 1),
+                regularisation: false,
+                source_type: "manuelle".into(),
+                etat: "brouillon".into(),
+            },
+        ];
+        assert_eq!(
+            serde_json::to_value(&variables).unwrap(),
+            fixture("variables")
+        );
+        let c = ContestationDto {
+            id: u('7'),
+            variable_id: u('6'),
+            salarie_id: u('5'),
+            motif: "Je n'ai pas reçu d'avance ce mois-ci.".into(),
+            etat: "ouverte".into(),
+            reponse: None,
+        };
+        assert_eq!(serde_json::to_value(&c).unwrap(), fixture("contestation"));
+    }
+}

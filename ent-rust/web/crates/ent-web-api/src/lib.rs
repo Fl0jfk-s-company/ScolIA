@@ -22,6 +22,7 @@ mod acces_traces;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_imports;
 mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
@@ -43,11 +44,13 @@ mod communication_suivi;
 mod competences;
 mod competences_suivi;
 mod comptabilite;
+mod comptabilite_achats;
 mod demandes;
 mod discipline_d1;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_vs;
+mod documents_coffre;
 mod documents_courrier;
 mod dossier;
 mod droits_moteur;
@@ -61,6 +64,7 @@ mod evaluations_v15;
 mod evaluations_v3;
 mod evaluations_v7;
 mod evaluations_v8;
+mod examens_centre;
 mod examens_certifs_ceremonie;
 mod finances;
 mod finances_comptes;
@@ -72,30 +76,61 @@ mod inscriptions;
 mod journee_vs;
 mod materiel;
 mod orientation;
+mod orientation_affelnet;
+mod orientation_devenir;
+mod orientation_param;
+mod orientation_parcoursup;
+mod orientation_suivi;
 mod paiements_mandats;
 mod personnels_annuaire;
 mod personnels_invitation;
 mod postbac;
+mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
     TypeActiviteOri,
 };
+pub use orientation_affelnet::{
+    CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+};
+pub use orientation_devenir::{
+    AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
+};
+pub use orientation_param::{ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ParametresOri};
+pub use orientation_parcoursup::{
+    AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
+    ValeurFicheOri, VoeuPsupOri,
+};
+pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
 mod dispenses_presence;
 mod dossier_annuel;
+pub mod internat;
+pub mod internat_exercices;
+pub mod internat_famille;
+pub mod internat_groupes;
+pub mod internat_personnes;
+pub mod internat_rentree;
+pub mod internat_saisie;
+pub mod internat_temps;
 mod paie_rh;
 mod paie_rh12;
+mod paie_rh12c;
+mod paie_rh13;
+mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_temps;
 mod personnels_depart;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod portail;
+mod publications;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
@@ -136,6 +171,7 @@ pub use communication_suivi::{FilNonTraite, LienAVerifier, ReglagePlageCalme};
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
+pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
@@ -160,6 +196,10 @@ pub use ent_types::sante::{
     OuvrirDispositifBody, PaiARevoirDto, PaiBaseDto, PaiCompletDto, PassageSanteDto,
     PersonneUrgenceDto, PlanifierReunionBody, ProtocoleSanteDto, PublierContrainteBody,
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
+};
+pub use examens_centre::{
+    ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
+    ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
 };
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
@@ -192,15 +232,18 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, CampagneBourse, DispositifAide, DossierBourse,
-    DossierBourseFamille, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, PilotageBourses,
-    PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, DemandeFonds,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
+    FondsBourse, LigneBaremeBourse, PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse,
+    RecoursBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -260,6 +303,17 @@ pub use finances_comptes::{
 pub use inscriptions::ClientPreinscription;
 pub use postbac::{
     DemandeJustificatifApi, LigneCrousApi, ListeCrousApi, PeriodeStatutApi, PropositionRepriseApi,
+    CfaPartenaire, Choix, Colle, Colloscope, ConventionCpge, EffectifStatut, EtudiantNonInscrit,
+    HeuresColleur, MembreTrinome, NoteColle, OffreRotation, ReferencesPostbac, SousPublic, Trinome,
+    UnitePostbac,
+};
+pub use suivi::{
+    AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
+    DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
+    DossierProtectionDto, DureeConservationDto, EcheanceDto, EntretienDto, LigneDemandeDto,
+    LignePreoccupationDto, MaDemandeDto, MembreCercleDto, MonAideDto, NiveauSuiviDto, RdvAgendaDto,
+    RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
+    StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
 
 /// Issue d'une connexion par mot de passe.

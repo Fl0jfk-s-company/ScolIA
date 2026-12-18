@@ -121,7 +121,7 @@ pub(crate) async fn entite_id(conn: &mut PgConnection, etab: Uuid) -> Result<Uui
 }
 
 /// Numéro suivant d'un compteur (ligne verrouillée par l'`UPDATE` : deux transactions concurrentes se succèdent, aucun trou).
-async fn compteur_suivant(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
+pub(crate) async fn compteur_suivant(conn: &mut PgConnection, etab: Uuid, entite: Uuid, cle: &str) -> Result<i64, EntDbError> {
     sqlx::query(
         "INSERT INTO ent_cg_compteur (etablissement_id, entite_id, cle, valeur) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING",
     )
@@ -1115,6 +1115,21 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<EcritureDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let dto = self.cg_saisir_od_tx(&mut tx, etab, actor, s, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// Corps de la saisie d'une opération diverse, dans la transaction de l'appelant (qui a vérifié le droit `comptabilite.saisir`).
+    pub(crate) async fn cg_saisir_od_tx(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        s: &SaisirOdBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EcritureDto, EntDbError> {
         let libelle = s.libelle.trim();
         if libelle.is_empty() || libelle.chars().count() > 200 {
             return Err(refus("libellé de l'écriture de 1 à 200 caractères"));
@@ -1136,10 +1151,9 @@ impl PgEnt {
         if piece.is_some_and(|p| p.chars().count() > 120) {
             return Err(refus("référence de pièce de 120 caractères au plus"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
+        let entite = entite_id(&mut *tx, etab).await?;
         let (journal_id, _, jtype) =
-            journal_par_code_ou_type(&mut tx, etab, entite, Some(s.journal_code.as_deref().unwrap_or("OD")), "od").await?;
+            journal_par_code_ou_type(&mut *tx, etab, entite, Some(s.journal_code.as_deref().unwrap_or("OD")), "od").await?;
         if matches!(jtype.as_str(), "ventes" | "paie") {
             return Err(refus("aucune opération diverse dans le journal des ventes ni de la paie"));
         }
@@ -1147,7 +1161,7 @@ impl PgEnt {
             return Err(refus("pièce obligatoire (R-CG13), sauf pour les à-nouveaux"));
         }
         // La saisie se date dans une période ouverte (la validation le recontrôle) : pas de report silencieux d'une saisie.
-        let (date, exercice) = date_et_exercice(&mut tx, etab, entite, s.date_ecriture).await?;
+        let (date, exercice) = date_et_exercice(&mut *tx, etab, entite, s.date_ecriture).await?;
         if date != s.date_ecriture {
             return Err(conflit("la période de cette date est close"));
         }
@@ -1171,7 +1185,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (i, l) in s.lignes.iter().enumerate() {
-            let (compte, actif, nature) = compte_par_numero(&mut tx, etab, entite, l.compte_numero.trim()).await?;
+            let (compte, actif, nature) = compte_par_numero(&mut *tx, etab, entite, l.compte_numero.trim()).await?;
             if !actif {
                 return Err(refus("compte inactif"));
             }
@@ -1225,7 +1239,7 @@ impl PgEnt {
                     return Err(refus("seules les lignes de charge et de produit (classes 6 et 7) ont une section analytique"));
                 }
                 crate::comptabilite_analytique::poser_part(
-                    &mut tx,
+                    &mut *tx,
                     etab,
                     ligne_id,
                     section,
@@ -1236,9 +1250,8 @@ impl PgEnt {
                 .await?;
             }
         }
-        geste(&mut tx, etab, actor, "ecriture_saisie", Some(id), None, maintenant).await?;
-        let dto = charger_ecriture(&mut tx, etab, id).await?;
-        tx.commit().await.map_err(db)?;
+        geste(&mut *tx, etab, actor, "ecriture_saisie", Some(id), None, maintenant).await?;
+        let dto = charger_ecriture(&mut *tx, etab, id).await?;
         Ok(dto)
     }
 
@@ -1632,7 +1645,7 @@ async fn exercice_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<E
 
 /// Valide une écriture en brouillard : contrôles de service (messages clairs), puis numéro, empreinte, état. Les gardes de base
 /// (déclencheurs de 2964) répètent les contrôles : aucune validation ne leur échappe.
-async fn valider_une(
+pub(crate) async fn valider_une(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,

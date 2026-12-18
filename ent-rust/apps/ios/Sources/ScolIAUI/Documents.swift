@@ -37,7 +37,7 @@ struct EcranDocuments: View {
     }
 }
 
-private struct VueSurPdf: UIViewRepresentable {
+struct VueSurPdf: UIViewRepresentable {
     let document: PDFDocument
     func makeUIView(context: Context) -> PDFView {
         let v = PDFView()

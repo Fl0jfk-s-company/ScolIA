@@ -1,0 +1,150 @@
+{
+  "corps": [
+    {
+      "actif": true,
+      "code_scolia": "comportement",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "libelle": "Comportement",
+      "ordre": 0,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "violence_verbale_personnel",
+      "engagement_obligatoire": true,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "libelle": "Violence verbale envers un personnel",
+      "ordre": 10,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "violence_verbale_eleve",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000003",
+      "libelle": "Violence verbale envers un élève",
+      "ordre": 20,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "violence_physique_personnel",
+      "engagement_obligatoire": true,
+      "id": "00000000-0000-4000-8000-000000000004",
+      "libelle": "Violence physique envers un personnel",
+      "ordre": 30,
+      "saisine_conseil_obligatoire": true
+    },
+    {
+      "actif": true,
+      "code_scolia": "violence_physique_eleve",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000005",
+      "libelle": "Violence physique envers un élève",
+      "ordre": 40,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "acte_grave",
+      "engagement_obligatoire": true,
+      "id": "00000000-0000-4000-8000-000000000006",
+      "libelle": "Acte grave",
+      "ordre": 50,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "principes_republique",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000007",
+      "libelle": "Atteinte aux principes de la République",
+      "ordre": 60,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "harcelement",
+      "engagement_obligatoire": true,
+      "id": "00000000-0000-4000-8000-000000000008",
+      "libelle": "Harcèlement ou cyberharcèlement",
+      "ordre": 70,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "arme",
+      "engagement_obligatoire": true,
+      "id": "00000000-0000-4000-8000-000000000009",
+      "libelle": "Port ou introduction d'une arme",
+      "ordre": 80,
+      "saisine_conseil_obligatoire": true
+    },
+    {
+      "actif": true,
+      "code_scolia": "atteinte_biens",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000010",
+      "libelle": "Atteinte aux biens",
+      "ordre": 90,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "vol",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000011",
+      "libelle": "Vol",
+      "ordre": 100,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "telephone",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000012",
+      "libelle": "Usage du téléphone",
+      "ordre": 110,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "fraude",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000013",
+      "libelle": "Fraude",
+      "ordre": 120,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "substances",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000014",
+      "libelle": "Substances",
+      "ordre": 130,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "intrusion",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000015",
+      "libelle": "Intrusion",
+      "ordre": 140,
+      "saisine_conseil_obligatoire": false
+    },
+    {
+      "actif": true,
+      "code_scolia": "autre",
+      "engagement_obligatoire": false,
+      "id": "00000000-0000-4000-8000-000000000016",
+      "libelle": "Autre",
+      "ordre": 150,
+      "saisine_conseil_obligatoire": false
+    }
+  ],
+  "route": "GET /discipline/categories",
+  "statut": 200
+}
