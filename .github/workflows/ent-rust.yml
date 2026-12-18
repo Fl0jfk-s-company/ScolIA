@@ -288,7 +288,10 @@ jobs:
         # ne servent pas à la compilation Rust.
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
@@ -377,7 +380,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -434,7 +437,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -481,7 +484,7 @@ jobs:
     timeout-minutes: 90 # 2026-12-14 : compilation à froid d'ent-api/ent-db > 45 min sur une grappe
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -935,7 +938,10 @@ jobs:
         # de compilation. Ces répertoires d'image du runner ne servent pas à la compilation Rust.
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -1023,7 +1029,7 @@ jobs:
         tranche: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # miroir ECR Public : Docker Hub refuse (429) les pulls simultanes (16-12)
         env:
           POSTGRES_USER: ent_ci
           POSTGRES_DB: ent_ci_test
@@ -1043,7 +1049,10 @@ jobs:
       - name: Libérer du disque (« No space left on device » à l'extraction de l'archive, tranche 2/6, 17-12 et 16-12)
         working-directory: /
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+          # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
       - uses: ./.github/actions/postgres-rapide
       - uses: dtolnay/rust-toolchain@master
@@ -1220,8 +1229,8 @@ jobs:
     if: needs.portee.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Image officielle Swift (Docker Hub) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
-    container: swift:6.1-noble
+    # Image officielle Swift (miroir ECR Public, Docker Hub refuse les pulls anonymes) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
+    container: public.ecr.aws/docker/library/swift:6.1-noble
     defaults:
       run:
         # bash explicite : `-eo pipefail` (un `swift test` en échec derrière `tee` fait échouer le job).
