@@ -8,10 +8,17 @@
 use crate::tenant_tx::TenantTx;
 use crate::PgEnt;
 use chrono::{DateTime, Utc};
+use sqlx::Row;
 use uuid::Uuid;
 
 /// Appareils actifs au plus par personne et par établissement.
 pub const APPAREILS_ACTIFS_MAX: i64 = 10;
+/// La clé ne s'inscrit avec la durée longue que dans les 15 minutes qui suivent la passkey (preuve récente).
+pub const FRAICHEUR_PASSKEY_S: i64 = 900;
+/// Une session liée sans requête signée lit encore pendant 15 minutes après la dernière signée (R-MO5).
+pub const LECTURE_SANS_SIGNATURE_S: i64 = 900;
+/// Écriture de la dernière signature amortie : au plus une par minute et par session.
+const AMORTISSEMENT_SIGNATURE_S: i64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppareilMobile {
@@ -77,6 +84,7 @@ impl PgEnt {
         nom: &str,
         plateforme: &str,
         cle_publique: &str,
+        verrou_configure: bool,
         maintenant: DateTime<Utc>,
     ) -> Result<AppareilMobile, ErreurAppareil> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
@@ -103,6 +111,20 @@ impl PgEnt {
             return Err(ErreurAppareil::TropDAppareils);
         }
         let id = Uuid::new_v4();
+        let duree_longue: bool = verrou_configure
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT assurance = 'passkey' AND created_at >= $4 - make_interval(secs => $5)
+                   FROM ent_session
+                  WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
+            )
+            .bind(session_id)
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(maintenant)
+            .bind(FRAICHEUR_PASSKEY_S as f64)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(false);
         let inseree = sqlx::query(
             "INSERT INTO ent_mob_appareil
                  (id, etablissement_id, user_id, session_id, nom, plateforme, cle_publique, cree_le, derniere_vue_le)
@@ -124,6 +146,29 @@ impl PgEnt {
             tx.rollback().await?;
             return Err(ErreurAppareil::CleDejaUtilisee);
         }
+        // MB4c : une session **mobile** est liée à l'appareil (dès lors, ses requêtes sont signées). La durée longue
+        // (R-MO3, R-MO9) n'est accordée qu'à une session ouverte par passkey depuis moins de `FRAICHEUR_PASSKEY_S`, sur un
+        // téléphone verrouillé ; sinon la session garde la durée du web.
+        sqlx::query(
+            "UPDATE ent_session
+                SET appareil_id = $4,
+                    derniere_signature_le = $5,
+                    derniere_signature_t = NULL,
+                    expires_at = CASE WHEN $6 THEN LEAST(created_at + make_interval(days => $7), $5 + make_interval(days => $8))
+                                      ELSE expires_at END,
+                    inactivite_max_secs = CASE WHEN $6 THEN NULL ELSE inactivite_max_secs END
+              WHERE id = $1 AND etablissement_id = $2 AND user_id = $3 AND client = 'mobile' AND revoked_at IS NULL",
+        )
+        .bind(session_id)
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(id)
+        .bind(maintenant)
+        .bind(duree_longue)
+        .bind(crate::auth_repo::session_mobile_max_jours() as i32)
+        .bind(crate::auth_repo::session_mobile_jours() as i32)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(AppareilMobile {
             id,
@@ -222,5 +267,172 @@ impl PgEnt {
         }
         tx.commit().await?;
         Ok(true)
+    }
+}
+
+/// Appareil actif vu par la couche de signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppareilActif {
+    pub user_id: Uuid,
+    pub cle_publique: String,
+}
+
+impl PgEnt {
+    /// Clé et titulaire d'un appareil **non révoqué** (`None` : inconnu ou révoqué).
+    pub async fn mob_appareil_actif(
+        &self,
+        etablissement_id: Uuid,
+        appareil_id: Uuid,
+    ) -> Result<Option<AppareilActif>, sqlx::Error> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let r: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT user_id, cle_publique FROM ent_mob_appareil
+              WHERE id = $1 AND etablissement_id = $2 AND revoque_le IS NULL",
+        )
+        .bind(appareil_id)
+        .bind(etablissement_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(r.map(|(user_id, cle_publique)| AppareilActif {
+            user_id,
+            cle_publique,
+        }))
+    }
+
+    /// Note une requête signée valide : fenêtre de lecture de la session et dernière vue de l'appareil. Écriture
+    /// amortie et **strictement croissante** sur l'instant signé : une signature rejouée (même instant ou plus
+    /// ancien) n'ouvre pas de nouvelle fenêtre de lecture.
+    pub async fn mob_noter_signature(
+        &self,
+        etablissement_id: Uuid,
+        session_id: Uuid,
+        appareil_id: Uuid,
+        instant_signe: i64,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let res = sqlx::query(
+            "UPDATE ent_session SET derniere_signature_le = $4, derniere_signature_t = $5
+              WHERE id = $1 AND appareil_id = $2 AND etablissement_id = $3 AND revoked_at IS NULL
+                AND (derniere_signature_le IS NULL
+                     OR derniere_signature_le < $4 - make_interval(secs => $6))
+                AND (derniere_signature_t IS NULL OR derniere_signature_t < $5)",
+        )
+        .bind(session_id)
+        .bind(appareil_id)
+        .bind(etablissement_id)
+        .bind(maintenant)
+        .bind(instant_signe)
+        .bind(AMORTISSEMENT_SIGNATURE_S as f64)
+        .execute(&mut *tx)
+        .await?;
+        if res.rows_affected() > 0 {
+            sqlx::query(
+                "UPDATE ent_mob_appareil SET derniere_vue_le = $3
+                  WHERE id = $1 AND etablissement_id = $2 AND revoque_le IS NULL",
+            )
+            .bind(appareil_id)
+            .bind(etablissement_id)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Politique mobile de l'établissement (valeurs par défaut sans ligne).
+    pub async fn mob_politique(
+        &self,
+        etablissement_id: Uuid,
+    ) -> Result<PolitiqueMobile, sqlx::Error> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let r = sqlx::query(
+            r#"SELECT verrouillage_min, apercus_defaut, postes_partages, refuser_appareil_modifie_c2,
+                      pause_eleves, presence_grace_familles_s, presence_grace_personnels_s
+                 FROM ent_mob_politique WHERE etablissement_id = $1"#,
+        )
+        .bind(etablissement_id)
+        .fetch_optional(&mut *tx)
+        .await
+        ?;
+        tx.commit().await?;
+        Ok(match r {
+            None => PolitiqueMobile::default(),
+            Some(r) => PolitiqueMobile {
+                verrouillage_min: r.get::<i16, _>("verrouillage_min"),
+                apercus_defaut: r.get("apercus_defaut"),
+                postes_partages: r.get("postes_partages"),
+                refuser_appareil_modifie_c2: r.get("refuser_appareil_modifie_c2"),
+                pause_eleves: r.get("pause_eleves"),
+                presence_grace_familles_s: r.get::<i16, _>("presence_grace_familles_s"),
+                presence_grace_personnels_s: r.get::<i16, _>("presence_grace_personnels_s"),
+            },
+        })
+    }
+
+    /// Remplace la politique de l'établissement (bornes contrôlées par la base).
+    pub async fn mob_definir_politique(
+        &self,
+        etablissement_id: Uuid,
+        par: Uuid,
+        p: &PolitiqueMobile,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        sqlx::query(
+            r#"INSERT INTO ent_mob_politique (
+                   etablissement_id, verrouillage_min, apercus_defaut, postes_partages,
+                   refuser_appareil_modifie_c2, pause_eleves, presence_grace_familles_s,
+                   presence_grace_personnels_s, modifie_par, modifie_le)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())
+               ON CONFLICT (etablissement_id) DO UPDATE SET
+                   verrouillage_min = EXCLUDED.verrouillage_min, apercus_defaut = EXCLUDED.apercus_defaut,
+                   postes_partages = EXCLUDED.postes_partages,
+                   refuser_appareil_modifie_c2 = EXCLUDED.refuser_appareil_modifie_c2,
+                   pause_eleves = EXCLUDED.pause_eleves,
+                   presence_grace_familles_s = EXCLUDED.presence_grace_familles_s,
+                   presence_grace_personnels_s = EXCLUDED.presence_grace_personnels_s,
+                   modifie_par = EXCLUDED.modifie_par, modifie_le = now()"#,
+        )
+        .bind(etablissement_id)
+        .bind(p.verrouillage_min)
+        .bind(&p.apercus_defaut)
+        .bind(p.postes_partages)
+        .bind(p.refuser_appareil_modifie_c2)
+        .bind(&p.pause_eleves)
+        .bind(p.presence_grace_familles_s)
+        .bind(p.presence_grace_personnels_s)
+        .bind(par)
+        .execute(&mut *tx)
+        .await
+        ?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolitiqueMobile {
+    pub verrouillage_min: i16,
+    pub apercus_defaut: String,
+    pub postes_partages: bool,
+    pub refuser_appareil_modifie_c2: bool,
+    pub pause_eleves: String,
+    pub presence_grace_familles_s: i16,
+    pub presence_grace_personnels_s: i16,
+}
+
+impl Default for PolitiqueMobile {
+    fn default() -> Self {
+        Self {
+            verrouillage_min: 5,
+            apercus_defaut: "deverrouille".into(),
+            postes_partages: true,
+            refuser_appareil_modifie_c2: true,
+            pause_eleves: "fin_des_cours".into(),
+            presence_grace_familles_s: 0,
+            presence_grace_personnels_s: 60,
+        }
     }
 }

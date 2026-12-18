@@ -802,7 +802,7 @@ async fn socle1_sessions_web_inactivite_mobile_longue_et_appareils() {
         "email": c.email, "etablissement_id": etab, "client": "mobile"}))).await;
     assert_eq!(st, StatusCode::OK);
     let rcr: ent_auth::RequestChallengeResponse = serde_json::from_value(defi["options"].clone()).unwrap();
-    let assertion = dev.do_authentication(origine, rcr).expect("assertion logicielle");
+    let assertion = dev.do_authentication(origine.clone(), rcr).expect("assertion logicielle");
     let (st, b) = appel(&app, "POST", "/auth/passkey/login/finish", None, Some(json!({
         "token": defi["token"], "credential": assertion}))).await;
     assert_eq!(st, StatusCode::OK);
@@ -817,28 +817,25 @@ async fn socle1_sessions_web_inactivite_mobile_longue_et_appareils() {
     assert_eq!(liste.len(), 2, "{liste:?}");
     assert_eq!(liste.iter().filter(|s| s["courante"] == true).count(), 1);
 
-    // 3 h sans activité : la session web expire, pas la mobile.
-    // (L'échéance mobile est ramenée à J+1 : la prolongation à l'usage doit la repousser.)
-    sqlx::query("UPDATE ent_session SET expires_at = now() + interval '1 day' WHERE user_id = $1 AND client = 'mobile'")
-        .bind(c.id)
-        .execute(&pool().await)
-        .await
-        .unwrap();
+    // 3 h sans activité : la session web expire ; la session mobile aussi tant qu'aucun appareil n'est lié (MB4 : la
+    // durée longue ne s'obtient qu'avec la clé d'appareil, couverte par `tests_mobile_mb4`).
     sqlx::query("UPDATE ent_session SET last_seen_at = now() - interval '3 hours' WHERE user_id = $1")
         .bind(c.id)
         .execute(&pool().await)
         .await
         .unwrap();
     assert!(!vivante(&app, &c.jeton).await, "web : inactivité > 2 h");
-    assert!(vivante(&app, &mobile).await, "mobile : pas de délai d'inactivité");
-    // F-7 : l'écart est calculé côté SQL (aucune comparaison à l'heure réelle du test).
-    let (restant_plus_de_80_jours,): (bool,) = sqlx::query_as(
-        "SELECT expires_at > now() + interval '80 days' FROM ent_session WHERE user_id = $1 AND client = 'mobile'")
-        .bind(c.id)
-        .fetch_one(&pool().await)
-        .await
-        .unwrap();
-    assert!(restant_plus_de_80_jours, "mobile prolongée à l'usage");
+    assert!(!vivante(&app, &mobile).await, "mobile sans appareil lié : durée du web");
+    // Nouvelle connexion par passkey pour la suite.
+    let (st, defi) = appel(&app, "POST", "/auth/passkey/login/start", None, Some(json!({
+        "email": c.email, "etablissement_id": etab, "client": "mobile"}))).await;
+    assert_eq!(st, StatusCode::OK);
+    let rcr: ent_auth::RequestChallengeResponse = serde_json::from_value(defi["options"].clone()).unwrap();
+    let assertion = dev.do_authentication(origine, rcr).expect("assertion logicielle");
+    let (st, b) = appel(&app, "POST", "/auth/passkey/login/finish", None, Some(json!({
+        "token": defi["token"], "credential": assertion}))).await;
+    assert_eq!(st, StatusCode::OK);
+    let mobile = b["token"].as_str().unwrap().to_string();
 
     // Déconnexion ciblée : on ne touche pas aux sessions d'autrui.
     let (_, liste) = appel(&app, "GET", "/auth/sessions", Some(&mobile), None).await;

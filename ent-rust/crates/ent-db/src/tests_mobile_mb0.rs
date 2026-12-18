@@ -123,6 +123,20 @@ async fn clients_web_et_mobile_passkey_inchanges() {
     assert!(duree_accordee(&ent, web.session_id).await <= Duration::hours(13));
     let mobile = session_passkey(&ent, user, &email, etab, ClientSession::Mobile).await;
     assert_eq!(mobile.client, ClientSession::Mobile);
+    // MB4 : la durée longue n'est accordée qu'avec une clé d'appareil inscrite (jusque-là, durée du web).
+    assert!(duree_accordee(&ent, mobile.session_id).await <= Duration::hours(13));
+    ent.mob_appareil_enroler(
+        etab,
+        user,
+        mobile.session_id,
+        "Téléphone",
+        "ios",
+        &format!("B{}", "A".repeat(86)),
+        true,
+        chrono::Utc::now(),
+    )
+    .await
+    .expect("enrôlement de l'appareil");
     assert!(duree_accordee(&ent, mobile.session_id).await > Duration::days(80));
     // Passkey mais client web : durée web.
     let web_pk = session_passkey(&ent, user, &email, etab, ClientSession::Web).await;
@@ -718,8 +732,9 @@ async fn passkey_mobile_donne_la_duree_mobile_et_la_lecture_la_confirme() {
             .expect("session passkey");
         assert_eq!(s.assurance, AssuranceSession::Passkey);
         assert_eq!(s.client == ClientSession::Mobile, mobile_attendu);
+        // MB4 : jamais la durée longue avant l'inscription d'une clé d'appareil (testée dans `tests_mobile_mb4`).
         let duree = duree_accordee(&ent, s.session_id).await;
-        assert_eq!(duree > Duration::days(80), mobile_attendu, "durée {duree}");
+        assert!(duree <= Duration::hours(13), "durée {duree}");
         let relue = ent
             .resolve_session(&format!("Bearer {}", s.token))
             .await
@@ -874,7 +889,10 @@ async fn migration_2220_ramene_les_sessions_mobiles_sans_passkey_et_se_rejoue_sa
     // La session passkey n'est pas touchée.
     let (client, _, _, _, close) = lire(passkey_session.session_id).await;
     assert_eq!(client, "mobile");
-    assert!(duree_accordee(&ent, passkey_session.session_id).await > Duration::days(80) && !close);
+    // MB4 : la durée de cette session est celle du web tant qu'aucun appareil n'est inscrit.
+    assert!(
+        duree_accordee(&ent, passkey_session.session_id).await <= Duration::hours(13) && !close
+    );
     // Rejeu : aucun changement.
     let avant = lire(recente.session_id).await;
     sqlx::raw_sql(sql)
