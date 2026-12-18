@@ -33,6 +33,7 @@ object RegistreEcrans {
         ecranSorties,
         ecranSurveillanceExamen,
         ecranColles,
+        ecranVerificationAppels,
         ecranVisiteurs,
         ecranNotifications,
         ecranOrientation,

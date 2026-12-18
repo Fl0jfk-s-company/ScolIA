@@ -30,6 +30,7 @@ enum RegistreEcrans {
             ecranSorties,
             ecranSurveillanceExamen,
             ecranColles,
+            ecranVerificationAppels,
             ecranVisiteurs,
             ecranNotifications,
             ecranOrientation,

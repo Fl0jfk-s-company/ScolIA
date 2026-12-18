@@ -30,6 +30,7 @@ object RegistreModules {
         DECLARATION_SORTIES,
         DECLARATION_SURVEILLANCE_EXAMEN,
         DECLARATION_COLLES,
+        DECLARATION_VERIFICATION_APPELS,
         Visiteurs.DECLARATION,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,

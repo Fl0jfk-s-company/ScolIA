@@ -28,6 +28,7 @@ public enum RegistreModules {
             .sorties,
             .surveillanceExamen,
             .colles,
+            .verificationAppels,
             .suiviPersonnel,
             Visiteurs.declaration,
             declarationNotifications,
