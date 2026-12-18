@@ -1,5 +1,7 @@
 # Registre des numéros de migration
 
+> **Gelé depuis le 2026-12-18** : les nouvelles notes de lot vont dans `docs/socles/migrations/<première migration>.md` (voir le README de ce répertoire) ; le tableau `MIGRATIONS` et `MIGRATION_TAG` sont générés par `ent-db-noyau/build.rs`. Ne plus ajouter de section ici.
+
 Chaque session qui écrit des migrations reçoit une plage réservée ici, pour éviter les collisions entre branches (cf. `03_INSCRIPTIONS.md` §2.2 point 22). `MIGRATION_TAG` vaut toujours la plus haute migration présente (255 après le lot 7, car 250–259 sont plus hautes que les plages 170–219 ; la liste de `migrate.rs` reste en ordre croissant).
 
 | Plage | Attribution | Branche | État (2026-11-06) |
@@ -1068,9 +1070,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 
 ### Socle 38, lot EX16 (2026-12-14)
 **2775** `examens_ex16_centre` (socle 38, lot EX16 « centre d'examen, pilotage, traçabilité ») : `ent_exa_centre_candidat` et `ent_exa_centre_surveillant` (listes reçues de l'autorité, données minimales, supprimables **seulement après la fin de la session** : déclencheur), `ent_exa_centre_reception` (sujets nationaux : heure, coffre, deux témoins), `ent_exa_centre_ouverture` (deux témoins, scellés, observation obligatoire si abîmés ; exige la réception), `ent_exa_centre_bordereau` (remise des copies ; exige l'ouverture), `ent_exa_purge_rapport` (nombres seulement), `ent_exa_amenagement_lecture` (journal de lecture des décisions d'aménagement). Ajout seul sur la chaîne, le rapport et le journal. Sept tables avec RLS. Aucun JSON, tableau ni BYTEA. Fin de tableau (règle 38). Rejouée deux fois sur PostgreSQL 16 : OK.
-
-### Socle 8, lot N8 (2026-12-13)
-**3809** `ntf_preuves` (socle 8, lot N8 : `ent_ntf_trace` en ajout seul — ouvert, lu, accusé, prise de connaissance par lien, escalade, correction — sans clé étrangère vers le destinataire pour ne pas bloquer sa purge (lot N13) ; `ent_ntf_correction`, une correction par avis remis (CN-02) ; vue publiée `ent_ntf_etat_v` en `security_invoker`, sans contenu ni coordonnée ; RLS posée dans la migration). Compte RLS de `tests_rls.rs` : +2. Sa fonction `ent_trg_ntf_trace_ajout_seul` porte son `search_path`. Sous 6434 : `MIGRATION_TAG` inchangé.
 ### Socle 45 (CDI), lot BIB3 (2026-12-13)
 **2913** `cdi_reservations` (réserve 2913–2918 du socle : `ent_reservation` — réservation d'une notice, file par ordre de création, mise de côté d'un exemplaire 7 jours ; la personne est détachée à la clôture, R-CDI1 ; garde : ni suppression ni modification d'une réservation close). Ajoutée **à la fin** de `migrate.rs` (règle 38) ; numéro sous 6434 : `MIGRATION_TAG` inchangé.
 
