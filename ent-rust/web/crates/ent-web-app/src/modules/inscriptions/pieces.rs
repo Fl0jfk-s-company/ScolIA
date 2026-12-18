@@ -96,7 +96,7 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
     view! {
         <li class="pile">
             <p>
-                <strong>{p.libelle.clone()}{p.bloquante.then(|| " (bloquante)")}</strong>" · "
+                <strong>{p.libelle.clone()}{p.bloquante.then_some(" (bloquante)")}</strong>" · "
                 <Badge libelle=libelle_piece(&p.statut) ton=ton_piece(&p.statut)/>
                 {p.nb_pages.map(|n| format!(" · {n} page(s)"))}
             </p>
@@ -253,7 +253,7 @@ fn LigneAccord(x: AccordDto, dossier_id: Uuid, apres: Callback<()>) -> impl Into
                 <Badge libelle=libelle_reponse_accord(&x.reponse) ton=ton_accord(&x.reponse)/>
                 {x.repondu_le.map(|d| format!(" · {}", date_heure_paris(d)))}
                 {(!libelle_moyen(x.moyen.as_deref()).is_empty()).then(|| format!(" · {}", libelle_moyen(x.moyen.as_deref())))}
-                {x.demande_en_cours.then(|| " · demande envoyée, réponse attendue")}
+                {x.demande_en_cours.then_some(" · demande envoyée, réponse attendue")}
             </p>
             <RetourEcriture ecriture=ecriture/>
             <ChampTexte id=format!("ins-acc-motif-{rang}") libelle="Motif (désaccord, dispense ou levée)".to_string() valeur=motif/>

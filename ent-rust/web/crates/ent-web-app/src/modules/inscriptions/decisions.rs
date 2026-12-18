@@ -104,8 +104,8 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
             <p>
                 <Badge libelle=libelle_sens(&d.sens) ton=ton_sens(&d.sens)/>
                 " "{date_heure_paris(d.decide_le)}" · "{libelle_origine(&d.origine)}
-                {d.alternative.then(|| " · offre alternative")}
-                {d.depassement_capacite.then(|| " · au-delà de la capacité (confirmé)")}
+                {d.alternative.then_some(" · offre alternative")}
+                {d.depassement_capacite.then_some(" · au-delà de la capacité (confirmé)")}
             </p>
             {d.reserve.clone().map(|r| view! { <p>"Réserve : "{r}</p> })}
             {d.motif_interne.clone().map(|m| view! { <p class="texte-attenue">"Motif interne (jamais communiqué) : "{m}</p> })}
